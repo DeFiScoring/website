@@ -54,13 +54,15 @@ check("worker name, main, workers_dev, preview_urls match the inventory",
   cfg.name === inv.worker.name && cfg.main === inv.worker.main && cfg.workers_dev === false && cfg.preview_urls === false);
 check("no routes, no custom domain, no cron", Array.isArray(cfg.routes) && cfg.routes.length === 0 && !cfg.route && (cfg.triggers?.crons || []).length === 0);
 const placeholder = inv.placeholder_prefix;
-const ids = [cfg.account_id, ...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
+const ids = [...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
 // The owner provisioned the production D1 database on 2026-12-20 (#1073); its
-// id is the one pinned in INT-005's allowlist. The account and every staging
-// id stay placeholders.
+// id is the one pinned in INT-005's allowlist. Every staging id stays a
+// placeholder. The account is shared (owner decision 2026-12-22): neither the
+// config nor the inventory names it.
 const PROVISIONED_D1 = JSON.parse(read("tools/intel/infra/deploy.v1.json")).provisioned_resources.d1[0];
-check(`the account and every staging id are ${placeholder} placeholders; the production D1 id is the owner-provisioned one`,
-  ids[0].startsWith(placeholder) && ids[1] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.slice(2).every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
+check(`every staging id is an ${placeholder} placeholder; the production D1 id is the owner-provisioned one; no account id is recorded (shared account)`,
+  ids[0] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.length > 1 && ids.slice(1).every((i) => typeof i === "string" && i.startsWith(placeholder))
+  && !("account_id" in cfg) && inv.account.mode === "shared" && !("account_id" in inv.account), ids);
 const prodTokens = [prod.name, prod.account_id, ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.binding]), ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.binding]), ...(prod.routes || []).map((r) => r.pattern.split("/")[0])].filter(Boolean);
 const intelText = read("tools/intel/infra/wrangler.jsonc") + read("tools/intel/contracts/bindings.v1.json");
 const prodHits = prodTokens.filter((t) => new RegExp(`(^|[^A-Za-z0-9_-])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`).test(intelText));

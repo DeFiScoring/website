@@ -33,7 +33,7 @@ import * as yaml from "js-yaml";
 import {
   DEPLOY_CONTRACT_VERSION, DEPLOY_REASONS, parseJsonc, configDigest, confirmPhrase, checkProvisioned, provisionedMatches,
   checkMigrations, createdObjects, deployDecision, validateDeployContract, INTEL_DEPLOY_PATHS, INTEL_DEPLOY_ARGV, INTEL_PROVISIONED,
-  INTEL_INGEST_STOPPED, tokenizeSql, separateAccountVerified,
+  INTEL_INGEST_STOPPED, tokenizeSql, separateAccountVerified, deployAccountVerified,
 } from "../tools/intel/lib/infra.mjs";
 import { validate, deployArgsProblems } from "../tools/intel/isolation.mjs";
 import { runCheck } from "../scripts/intel-infra-check.mjs";
@@ -76,8 +76,8 @@ check("paths: the retired INT-005 duplicates are gone (wrangler.intel.jsonc, too
   ["tools/intel/infra/wrangler.intel.jsonc", "tools/intel/migrations", "tools/intel/worker/index.mjs"].every((p) => !fs.existsSync(path.join(root, p))));
 check("config: the shipped config passes INT-003 in config mode", iso(CONFIG).length === 0, iso(CONFIG));
 const pre = iso(CONFIG, "preflight");
-check("config: the INT-003 preflight refuses the shipped config only for the account placeholder",
-  pre.length === 1 && pre[0].code === "placeholder" && pre[0].path === "account_id", pre);
+check("config: the INT-003 preflight finds no placeholder at the deployed top level (shared account: no account_id; the D1 id is provisioned)",
+  pre.length === 0, pre);
 check("config: Worker intel-engine, the contract's worker and every verifier secret's scope agree",
   CONFIG.name === "intel-engine" && DEPLOY.worker === CONFIG.name && INVENTORY.worker.name === CONFIG.name
   && Object.values(IDS.identities).flatMap((i) => (i.credentials || []).map((c) => c.verifier)).filter((v) => v?.store === "cloudflare-worker-secret").every((v) => v.scope === CONFIG.name));
@@ -87,7 +87,9 @@ check("config: the recorded D1 id is the provisioned one, in config, inventory, 
 check("config: no route, cron, workers.dev or preview URL; ingestion off (INTEL_INGEST_ENABLED 0, INTEL_INGEST_STATE stopped)",
   Array.isArray(CONFIG.routes) && CONFIG.routes.length === 0 && CONFIG.triggers.crons.length === 0 && CONFIG.workers_dev === false && CONFIG.preview_urls === false
   && Object.entries(INTEL_INGEST_STOPPED).every(([k, v]) => CONFIG.vars[k] === v && CONFIG.env["intel-staging"].vars[k] === v));
-check("config: the account stays a placeholder (no account id in the repository)", CONFIG.account_id.startsWith(INVENTORY.placeholder_prefix) && INVENTORY.account.account_id === CONFIG.account_id);
+check("config: shared-account mode, and no account id anywhere in the repository's intel config, inventory or contract",
+  !("account_id" in CONFIG) && !("account_id" in INVENTORY.account) && INVENTORY.account.mode === "shared" && DEPLOY.account_mode === "shared"
+  && /^decided 2026-12-22\b.*\bshared\b/.test(INVENTORY.account.decision) && !JSON.stringify(DEPLOY).includes(PROD_CFG.account_id));
 check("contract: the deployment hold is true", DEPLOY.deployment_hold === true);
 
 // ---------------------------------------------------------------- provisioned allowlist
@@ -334,20 +336,22 @@ check("deploy contract: widening, aliasing or re-pointing the provisioned list i
     (d) => { d.provisioned_resources.d1[0].id = PROD_D1.database_id; }, (d) => { d.provisioned_resources.kv = ["intel-kv"]; }, (d) => { delete d.provisioned_resources; }, (d) => { d.provisioned_resources.d1[0].extra = 1; }]
     .every((m) => dcRefuses(m, "provisioned-resources-not-pinned")));
 check("deploy contract: a provisioned resource listed as unprovisioned is refused", dcRefuses((d) => { d.not_provisioned.resources.push("intel-quarantine"); }, "not-provisioned-overlaps"));
-check("deploy contract: the credential note says the token exists, is not authorized and is not isolation evidence",
-  /NOT authorized for deployment/.test(DEPLOY.credential.purpose) && /no evidence of resource isolation/.test(DEPLOY.credential.purpose) && !/do not create or store one/.test(DEPLOY.credential.purpose));
+check("deploy contract: the credential note states that the account-level token reaches production and that the risk is accepted with the shared-account decision",
+  /RISK IS ACCEPTED WITH THAT DECISION/.test(DEPLOY.credential.purpose) && /can change production resources/.test(DEPLOY.credential.purpose) && /governs only this workflow/.test(DEPLOY.credential.purpose));
+check("deploy contract: account_mode must be separate or shared",
+  dcRefuses((d) => { delete d.account_mode; }, "account-mode") && dcRefuses((d) => { d.account_mode = "production"; }, "account-mode") && dcRefuses((d) => { d.account_mode = "Shared"; }, "account-mode"));
 
 // ---------------------------------------------------------------- deploy decision
-const PROVISIONED_TEXT = CONFIG_TEXT.replace(CONFIG.account_id, "a".repeat(32));
+const PROVISIONED_TEXT = CONFIG_TEXT;
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const deployable = checkProvisioned(DEPLOYABLE);
 const good = () => ({
   contract: { ...DEPLOY, deployment_hold: false }, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
   configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: { ok: true, placeholders: [] }, migrationsCheck: mig, provisionedCheck: deployable, deployArgsOk: true,
-  credentialPresent: true, accountPresent: true, accountIsolationVerified: true,
+  credentialPresent: true, accountPresent: true, accountIsolationVerified: true, inventoryAccountMode: DEPLOY.account_mode,
 });
-check("decision: only with every condition met (a synthetic hold-false contract, a separate account) → allowed", deployDecision(good()).allowed === true, deployDecision(good()));
+check("decision: only with every condition met (a synthetic hold-false contract, a verified account for the recorded mode) → allowed", deployDecision(good()).allowed === true, deployDecision(good()));
 check("decision: the confirmation is `deploy <worker> <sha256 of the config bytes> <commit>`",
   confirmPhrase(DEPLOY.worker, "x", SHA) === `deploy ${DEPLOY.worker} ${configDigest("x")} ${SHA}` && /^[0-9a-f]{64}$/.test(configDigest("x")));
 const DENY = [
@@ -380,6 +384,10 @@ const DENY = [
   ["a non-boolean deployment hold", { contract: { ...DEPLOY, deployment_hold: "false" } }, "deployment-held"],
   ["an unverified account boundary (the production account)", { accountIsolationVerified: false }, "account-isolation-unverified"],
   ["a truthy non-boolean account check", { accountIsolationVerified: "true" }, "account-isolation-unverified"],
+  ["an inventory recording the other account mode", { inventoryAccountMode: "separate" }, "account-mode-mismatch"],
+  ["no inventory account mode", { inventoryAccountMode: undefined }, "account-mode-mismatch"],
+  ["a contract without an account mode", { contract: { ...DEPLOY, deployment_hold: false, account_mode: undefined }, inventoryAccountMode: undefined }, "account-mode-mismatch"],
+  ["an unknown account mode recorded in both", { contract: { ...DEPLOY, deployment_hold: false, account_mode: "any" }, inventoryAccountMode: "any" }, "account-mode-mismatch"],
   ["an invalid config", { configCheck: { ok: false, placeholders: [] } }, "config-invalid"],
   ["invalid migrations", { migrationsCheck: { ok: false } }, "migrations-invalid"],
   ["the shipped config's unprovisioned release bucket", { provisionedCheck: shippedP }, "resources-not-provisioned"],
@@ -401,11 +409,31 @@ check("decision: no input, a missing contract or missing checks → denied",
   !deployDecision(null).allowed && !deployDecision({}).allowed && !deployDecision({ ...good(), contract: undefined }).allowed
   && !deployDecision({ ...good(), configCheck: undefined }).allowed && !deployDecision({ ...good(), migrationsCheck: undefined }).allowed);
 check("decision: every reason is a declared reason", DENY.every(([, , r]) => DEPLOY_REASONS.includes(r)) && DEPLOY_REASONS.every((r) => DENY.some(([, , x]) => x === r)));
-check("account check: shared account, case lookalike, absent and malformed values fail closed",
+check("account check (separate): the production account, a case lookalike, absent and malformed values fail closed",
   !separateAccountVerified(PROD_CFG.account_id, PROD_CFG.account_id) && !separateAccountVerified(PROD_CFG.account_id.toUpperCase(), PROD_CFG.account_id) && !separateAccountVerified(undefined, PROD_CFG.account_id)
   && !separateAccountVerified("synthetic-account", PROD_CFG.account_id) && !separateAccountVerified(` ${PROD_CFG.account_id}`, PROD_CFG.account_id) && !separateAccountVerified("a".repeat(32), undefined));
 const otherAccount = (PROD_CFG.account_id.toLowerCase() === "a".repeat(32) ? "b" : "a").repeat(32);
-check("account check: a syntactically valid distinct account passes this preliminary check (the hold still denies)", separateAccountVerified(otherAccount, PROD_CFG.account_id));
+const PROD_ACCT = PROD_CFG.account_id;
+check("account check (separate): a syntactically valid distinct account passes", separateAccountVerified(otherAccount, PROD_ACCT)
+  && deployAccountVerified({ mode: "separate", envAccount: otherAccount, configAccount: undefined, productionAccount: PROD_ACCT })
+  && !deployAccountVerified({ mode: "separate", envAccount: PROD_ACCT, configAccount: undefined, productionAccount: PROD_ACCT }));
+// Shared mode (owner decision 2026-12-22): exactly the production account in
+// the environment, and no account_id in the config.
+const SH = { mode: "shared", productionAccount: PROD_ACCT };
+check("account check (shared): the production account in the environment, with no config account_id, passes (any letter case)",
+  deployAccountVerified({ ...SH, envAccount: PROD_ACCT, configAccount: undefined }) && deployAccountVerified({ ...SH, envAccount: PROD_ACCT.toUpperCase(), configAccount: undefined }));
+check("account check (shared): any other well-formed account in the environment is refused",
+  !deployAccountVerified({ ...SH, envAccount: otherAccount, configAccount: undefined }));
+check("account check (shared): absent, empty, malformed or padded environment accounts are refused",
+  [undefined, null, "", "synthetic-account", PROD_ACCT + "0", ` ${PROD_ACCT}`, `${PROD_ACCT}\n`, PROD_ACCT.slice(1)].every((e) => !deployAccountVerified({ ...SH, envAccount: e, configAccount: undefined })));
+check("account check (shared): any account_id in the config is refused, even the production one, a placeholder, null or empty",
+  [PROD_ACCT, otherAccount, "UNPROVISIONED-intel-account", null, ""].every((c) => !deployAccountVerified({ ...SH, envAccount: PROD_ACCT, configAccount: c })));
+check("account check (shared): an unreadable production account refuses",
+  !deployAccountVerified({ ...SH, envAccount: PROD_ACCT, configAccount: undefined, productionAccount: undefined })
+  && !deployAccountVerified({ ...SH, envAccount: "", configAccount: undefined, productionAccount: "" }));
+check("account check: an unknown or missing mode refuses whatever the accounts",
+  [undefined, "", "any", "SHARED", "Separate"].every((mode) => !deployAccountVerified({ mode, envAccount: PROD_ACCT, configAccount: undefined, productionAccount: PROD_ACCT })
+    && !deployAccountVerified({ mode, envAccount: otherAccount, configAccount: undefined, productionAccount: PROD_ACCT })));
 check("deploy argv: the workflow's deploy command passes INT-003's allowlist; with --message, a route or another config it does not",
   deployArgsProblems(INTEL_DEPLOY_ARGV, { inventory: INVENTORY, configPath: DEPLOY.config }).length === 0
   && deployArgsProblems([...INTEL_DEPLOY_ARGV, "--message", "x"], { inventory: INVENTORY, configPath: DEPLOY.config }).length > 0
@@ -415,8 +443,8 @@ check("deploy argv: the workflow's deploy command passes INT-003's allowlist; wi
 // ---------------------------------------------------------------- scripts
 const node = (args, env = {}, pre = []) => spawnSync(process.execPath, [...pre, ...args], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
 const chk = node(["scripts/intel-infra-check.mjs"]);
-check("intel-infra-check: exits 0 and reports the account placeholder and the unprovisioned release bucket",
-  chk.status === 0 && /0 error\(s\)/.test(chk.stdout) && /account_id/.test(chk.stdout) && /intel-release-channel/.test(chk.stdout), chk.stdout + chk.stderr);
+check("intel-infra-check: exits 0 and reports the unprovisioned release bucket (no account placeholder in shared mode)",
+  chk.status === 0 && /0 error\(s\)/.test(chk.stdout) && !/account_id/.test(chk.stdout) && /intel-release-channel/.test(chk.stdout), chk.stdout + chk.stderr);
 const phrase = node(["scripts/intel-infra-check.mjs", "--confirm-phrase", "--commit", SHA]).stdout.trim();
 check("intel-infra-check --confirm-phrase --commit prints the phrase for the current config bytes at that commit", phrase === confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), phrase);
 const head = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
@@ -433,7 +461,7 @@ check("intel-infra-check: an unknown argument is a usage error (2)", node(["scri
     put(DEPLOY.config, CONFIG_TEXT.replace('"name": "intel-engine"', '"name": "defiscoring"'));
     const bad = node(["scripts/intel-infra-check.mjs", "--root", tmp]);
     check("intel-infra-check: a copy whose Worker is renamed to defiscoring exits 1 and names the rule", bad.status === 1 && /wrong-name|production-id/.test(bad.stdout), bad.stdout);
-    put(DEPLOY.config, CONFIG_TEXT.replace(CONFIG.account_id, PROD_CFG.account_id));
+    put(DEPLOY.config, CONFIG_TEXT.replace('"name": "intel-engine",', `"name": "intel-engine",\n  "account_id": "${PROD_CFG.account_id}",`));
     const wrongAcct = runCheck(tmp);
     check("runCheck: the production account in the config is refused (wrong-account), without printing it",
       !wrongAcct.ok && wrongAcct.configErrors.some((e) => e.rule === "wrong-account") && !node(["scripts/intel-infra-check.mjs", "--root", tmp]).stdout.includes(PROD_CFG.account_id), wrongAcct.configErrors.map((e) => e.rule));
@@ -485,16 +513,48 @@ const trip = (what) => { process.stderr.write("NETWORK-CALL " + what + "\\n"); t
 net.Socket.prototype.connect = function () { trip("socket"); };
 tls.connect = () => trip("tls"); dns.lookup = () => trip("dns"); globalThis.fetch = async () => trip("fetch");`);
 const TOKEN = ["synthetic", "deploy", "token", randomUUID()].join("-");
-const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: otherAccount };
+const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: PROD_ACCT };
 const gateRun = (env) => node(["scripts/intel-deploy-gate.mjs"], env, ["--import", NET_GUARD]);
 const gate = gateRun(gateEnv);
-check("intel-deploy-gate: the shipped tree is DENIED even for a separate account with every other condition met",
-  gate.status === 1 && /DENIED \(placeholders-present, resources-not-provisioned, deployment-held\)/.test(gate.stdout), gate.stdout + gate.stderr);
-const gateShared = gateRun({ ...gateEnv, CLOUDFLARE_ACCOUNT_ID: PROD_CFG.account_id });
-check("intel-deploy-gate: the production account is denied on four independent grounds, including the hold and the account boundary",
-  gateShared.status === 1 && /DENIED \(placeholders-present, resources-not-provisioned, deployment-held, account-isolation-unverified\)/.test(gateShared.stdout), gateShared.stdout);
+check("intel-deploy-gate: the shipped tree is DENIED for the shared (production) account with every other condition met: the unprovisioned release bucket and the hold",
+  gate.status === 1 && /DENIED \(resources-not-provisioned, deployment-held\)/.test(gate.stdout), gate.stdout + gate.stderr);
+const gateShared = gateRun({ ...gateEnv, CLOUDFLARE_ACCOUNT_ID: otherAccount });
+check("intel-deploy-gate: in shared mode any other account is also denied by the account check",
+  gateShared.status === 1 && /DENIED \(resources-not-provisioned, deployment-held, account-isolation-unverified\)/.test(gateShared.stdout), gateShared.stdout);
 check("intel-deploy-gate: neither the credential nor either account id is ever printed",
   [gate, gateShared].every((g) => ![TOKEN, otherAccount, PROD_CFG.account_id].some((v) => (g.stdout + g.stderr).includes(v))));
+{
+  // The gate reads the account mode from the tree it runs in. In a copy whose
+  // contract records "separate" while the inventory records "shared", every
+  // account is refused (account-mode-mismatch); the separate-mode account
+  // rule then refuses the production account and not another one.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-gate-"));
+  try {
+    for (const rel of ["scripts/intel-deploy-gate.mjs", "scripts/intel-infra-check.mjs", "tools/intel/lib/infra.mjs", "tools/intel/isolation.mjs",
+      "tools/intel/contracts/identities.v1.json", "tools/intel/contracts/d1-schema.v1.json", DEPLOY.inventory, "tools/intel/infra/deploy.v1.json", DEPLOY.config, "wrangler.jsonc",
+      ...MIGS.map((m) => `${DEPLOY.migrations_dir}/${m.name}`)]) {
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(tmp, rel));
+    }
+    fs.mkdirSync(path.join(tmp, "migrations"), { recursive: true });
+    const run = (acct) => spawnSync(process.execPath, ["--import", NET_GUARD, path.join(tmp, "scripts/intel-deploy-gate.mjs")], { cwd: tmp, encoding: "utf8", env: { PATH: process.env.PATH, ...gateEnv, CLOUDFLARE_ACCOUNT_ID: acct } });
+    const base = run(PROD_ACCT);
+    check("intel-deploy-gate (tree copy): the copy is denied like the tree (resources-not-provisioned, deployment-held)", /DENIED \(resources-not-provisioned, deployment-held\)/.test(base.stdout), base.stdout + base.stderr);
+    const dep = JSON.parse(read("tools/intel/infra/deploy.v1.json"));
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify({ ...dep, account_mode: "separate" }));
+    const sepProd = run(PROD_ACCT), sepOther = run(otherAccount);
+    check("intel-deploy-gate (tree copy): a contract recording separate against a shared inventory is DENIED (account-mode-mismatch) for any account",
+      [sepProd, sepOther].every((g) => /account-mode-mismatch/.test(g.stdout)), sepProd.stdout + sepOther.stdout);
+    check("intel-deploy-gate (tree copy): with the contract recording separate, the production account is DENIED (account-isolation-unverified) and another account is not",
+      /account-isolation-unverified/.test(sepProd.stdout) && !/account-isolation-unverified/.test(sepOther.stdout), sepProd.stdout + sepOther.stdout);
+    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify(dep));
+    fs.writeFileSync(path.join(tmp, DEPLOY.config), CONFIG_TEXT.replace('"name": "intel-engine",', `"name": "intel-engine",\n  "account_id": "${PROD_ACCT}",`));
+    const withAcct = run(PROD_ACCT);
+    check("intel-deploy-gate (tree copy): in shared mode a config that names an account_id, even the production one, is DENIED (account-isolation-unverified)",
+      /account-isolation-unverified/.test(withAcct.stdout), withAcct.stdout);
+    fs.writeFileSync(path.join(tmp, DEPLOY.config), CONFIG_TEXT);
+    check("intel-deploy-gate (tree copy): never prints either account id", [base, sepProd, sepOther, withAcct].every((g) => ![PROD_ACCT, otherAccount].some((v) => (g.stdout + g.stderr).toLowerCase().includes(v.toLowerCase()))));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
 const gateOther = gateRun({ ...gateEnv, INTEL_DEPLOY_CONFIG: "wrangler.jsonc" });
 check("intel-deploy-gate: a config path other than the contract's is DENIED (config-path-mismatch)", gateOther.status === 1 && /config-path-mismatch/.test(gateOther.stdout), gateOther.stdout);
 const gateRetired = gateRun({ ...gateEnv, INTEL_DEPLOY_CONFIG: "tools/intel/infra/wrangler.intel.jsonc" });
