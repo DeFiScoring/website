@@ -1,0 +1,130 @@
+{
+  "schema": "analysis-plan/2",
+  "mode": "panel",
+  "book_id": "book_1",
+  "view_hash": "sha256:v1",
+  "membership_version": 7,
+  "cutoff": 1797336000000,
+  "scenario": "collateral −15%",
+  "consent_version": 3,
+  "policy_revision": "pol-1",
+  "deterministic": [],
+  "tasks": [
+    {
+      "pin": {
+        "book_id": "book_1",
+        "view_hash": "sha256:v1",
+        "membership_version": 7,
+        "policy_revision": "pol-1",
+        "consent_version": 3,
+        "cutoff": 1797336000000,
+        "scenario": "collateral −15%"
+      },
+      "evidence": {},
+      "task": "portfolio",
+      "kind": "model",
+      "model": "@cf/openai/gpt-oss-20b",
+      "model_revision": "workers-ai-binding-messages/1",
+      "destination": "cloudflare-workers-ai",
+      "fields": [
+        "positions",
+        "loan_health",
+        "exposure"
+      ],
+      "tools": [
+        "read_view",
+        "read_loan_health"
+      ],
+      "can_spawn": false,
+      "limits": {
+        "input_tokens": 6000,
+        "output_tokens": 800
+      },
+      "prompt_hash": "sha256:edf80011d103ab2cd246ce14338ca3cbad6b923757538d2581ee6f6e976141ee",
+      "permissions": [
+        "read:positions,loan_health,exposure"
+      ]
+    },
+    {
+      "pin": {
+        "book_id": "book_1",
+        "view_hash": "sha256:v1",
+        "membership_version": 7,
+        "policy_revision": "pol-1",
+        "consent_version": 3,
+        "cutoff": 1797336000000,
+        "scenario": "collateral −15%"
+      },
+      "evidence": {
+        "trace_digest": "sha256:c576dd6ee796aaf86565c666176aa42092ef2e62b9d28eeb831779ce8a4a5d5c"
+      },
+      "task": "trade_flow",
+      "kind": "model",
+      "model": "@cf/openai/gpt-oss-20b",
+      "model_revision": "workers-ai-binding-messages/1",
+      "destination": "cloudflare-workers-ai",
+      "fields": [
+        "flows",
+        "economic_transactions"
+      ],
+      "tools": [
+        "read_view",
+        "read_flows"
+      ],
+      "can_spawn": false,
+      "limits": {
+        "input_tokens": 6000,
+        "output_tokens": 800
+      },
+      "prompt_hash": "sha256:1bc4a9fdc2fe00cc75357a5c689a02495846643ad878225b70f29c9032860c8a",
+      "permissions": [
+        "read:flows,economic_transactions"
+      ]
+    },
+    {
+      "pin": {
+        "book_id": "book_1",
+        "view_hash": "sha256:v1",
+        "membership_version": 7,
+        "policy_revision": "pol-1",
+        "consent_version": 3,
+        "cutoff": 1797336000000,
+        "scenario": "collateral −15%"
+      },
+      "evidence": {},
+      "task": "editor",
+      "kind": "model",
+      "model": "@cf/openai/gpt-oss-20b",
+      "model_revision": "workers-ai-binding-messages/1",
+      "destination": "cloudflare-workers-ai",
+      "fields": [
+        "specialist_outputs"
+      ],
+      "tools": [],
+      "can_spawn": false,
+      "limits": {
+        "input_tokens": 6000,
+        "output_tokens": 800
+      },
+      "prompt_hash": "sha256:f42364ef3dbfa21257beaba922f2d55bdd0c3e2c078695e56ae8b719ad0bde74",
+      "permissions": [
+        "read:specialist_outputs"
+      ]
+    }
+  ],
+  "unavailable": [
+    {
+      "task": "source",
+      "reason": "missing news_rights"
+    }
+  ],
+  "news": {
+    "decisions": [],
+    "digest": null
+  },
+  "max_calls": 3,
+  "rate_revision": "synthetic-2026-12-15",
+  "price_book_digest": "sha256:674fbc7151f10afb9fc610514a9b0a30c944e66b880c0a57fe0e81a17ea5c68e",
+  "max_list_nano": "4320000",
+  "plan_hash": "sha256:be1b073032834b512f65b8611d67831c276cce29356649c738056f7028e1fd40"
+}

@@ -401,7 +401,8 @@ phase = "C31";
 phase = "C32";
 {
   const view0 = { book_id: view.book_id, view_hash: view.view_hash, membership_version: view.membership_version, cutoff: view.cutoff, policy_revision: view.policy_revision, status: view.status };
-  const plan = A.compilePlan({ view: view0, mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true, model: "@cf/openai/gpt-oss-20b", consent_version: 1, available: { trace: true } }, reviewedNews(view0, [{ id: 'c1', source: 'src-1' }]));
+  const plan = A.compilePlan({ view: view0, mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true, model: "@cf/openai/gpt-oss-20b", consent_version: 1 },
+    reviewedNews(view0, [{ id: 'c1', source: 'src-1' }]), { trace: { ...view0, digest: "sha256:synthetic-reconciled-flow" } });
   const maxList = BigInt(plan.plan?.max_list_nano ?? -1);
   const rate = P.rateFor(P.PRICE_BOOK, "@cf/openai/gpt-oss-20b");
   check("C32", "a 3-specialist + editor plan discloses a hard maximum = calls × per-task token limits × rates (4 × (6000×200 + 800×300) nano)",
