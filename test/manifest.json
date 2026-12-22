@@ -466,6 +466,7 @@
   {"id": "rwa-provenance", "file": "test/rwa-provenance.mjs", "lane": "runner", "prerequisites": [], "owner": "designated owner", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "rwa-report-snapshot", "file": "test/rwa-report-snapshot.mjs", "lane": "runner", "prerequisites": [], "owner": "#265", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "s18-assurance-probes", "file": "test/s18-assurance-probes.mjs", "lane": "runner", "prerequisites": [], "owner": "#821", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
+  {"id": "s18-launch-matrix", "file": "test/s18-launch-matrix.mjs", "lane": "runner", "prerequisites": [], "owner": "#873", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "s18-independent-reconstruction", "file": "test/s18-independent-reconstruction.mjs", "lane": "runner", "prerequisites": [], "owner": "#803", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "s18-pro-report-oracle", "file": "test/s18-pro-report-oracle.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#871", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "s28-validation-oracle", "file": "test/s28-validation-oracle.mjs", "lane": "runner", "prerequisites": [], "owner": "#248", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
