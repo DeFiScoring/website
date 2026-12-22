@@ -2,9 +2,8 @@
  *
  * Synthetic data only (scripts/intel-backup-rehearsal.mjs builds it) on the
  * INT-019 ei_* tables and the INT-020 bucket/key layout. The D1 schema is the
- * #1143 migrations when they are found (INTEL_D1_MIGRATIONS_DIR, or
- * tools/intel/migrations/ once #1143 lands), else the script's stand-in; the
- * first line printed says which.
+ * #1143 migrations when INTEL_D1_MIGRATIONS_DIR names them, else the script's
+ * stand-in; the first line printed says which.
  *
  * Covers the positive round trip; determinism (same input and reordered
  * input give the same bytes); detection of a truncated table, a tampered row,
@@ -495,7 +494,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
   check("contract: schema ids, markers and tokens match the library", contract.manifest.schema_id === MANIFEST_SCHEMA && contract.report.schema_id === REPORT_SCHEMA
     && contract.isolation_rule.isolation_markers.join() === "intel,rehearsal,local" && contract.isolation_rule.production_tokens.join() === "prod,production,live" && lib.includes('["intel", "rehearsal", "local"]') && lib.includes('["prod", "production", "live"]'));
   check("library: no import from worker/, no network primitive", !/from\s+["'][^"']*worker\//.test(lib) && !/\bfetch\(|node:https?|node:net|WebSocket/.test(lib));
-  check("branch: the #1143 migration files are not copied into this branch", !fs.existsSync(path.join(root, "tools/intel/migrations")) || !fs.readdirSync(path.join(root, "tools/intel/migrations")).length || schema.via === "tools/intel/migrations");
+  check("branch: the retired synthetic tools/intel/migrations/ is not present to be picked up", !fs.existsSync(path.join(root, "tools/intel/migrations")));
   const doc = fs.readFileSync(path.join(root, "docs/intel/backup-restore.md"), "utf8");
   check("docs: runbook names the offline command, the dependencies, RPO/RTO owner decision and what is not done",
     doc.includes("node scripts/intel-backup-rehearsal.mjs") && doc.includes("#1087") && doc.includes("#1088") && doc.includes("#1143") && /RPO[^\n]*\*\*24 hours\*\*/.test(doc) && /RTO[^\n]*\*\*4 hours\*\*/.test(doc) && /no production restoration/i.test(doc));

@@ -144,8 +144,13 @@ check("preflight refuses the committed config, and only for its placeholders (no
   const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
   const pr = validate(cfg, { inventory: inv, production, mode: "preflight" });
-  check("…and the intel-production preflight of that same config still refuses production's placeholder D1 id",
-    pr.length === 1 && pr[0].code === "placeholder" && pr[0].path === "d1_databases[0].database_id", pr);
+  check("…and the intel-production preflight of that same config refuses nothing more than the top level's placeholders",
+    pr.every((p) => p.code === "placeholder" && !p.path.startsWith("env.")), pr);
+  const unprovisionedProd = clone(cfg), unprovisionedInv = clone(inv);
+  unprovisionedProd.d1_databases[0].database_id = unprovisionedInv.bindings.find((b) => b.type === "d1").id = "UNPROVISIONED-d1-intel-metadata-db";
+  const pr2 = validate(unprovisionedProd, { inventory: unprovisionedInv, production, mode: "preflight" });
+  check("…and a placeholder production D1 id is still refused by the intel-production preflight",
+    pr2.length === 1 && pr2[0].code === "placeholder" && pr2[0].path === "d1_databases[0].database_id", pr2);
   const placeholderStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging refuses the staging block's own placeholder", placeholderStaging.some((p) => p.path === "env.intel-staging.d1_databases[0].database_id"), placeholderStaging);
 }
