@@ -15,3 +15,9 @@
   - Policies are snapshotted and pinned by hash. Signatures and revocations are compared on strictly decoded bytes, and keys are also revoked by SPKI fingerprint.
   - The signer role is bound to the trusted key, and the signer must not be an author, executor or reviewer.
   - Answer-key matching and the wording lint fold zero-width characters, NFKC forms and Cyrillic/Greek lookalikes. Every input string is linted against field allowlists, and negation is allowed in limitations only.
+- Fixes from a second independent check, before merge:
+  - Executed evidence names the methodology version it measured, so results for one version cannot qualify another.
+  - Dates that contradict the report are refused, and so is a missing revocation feed.
+  - A drift scan with a large epsilon, or with a status its numbers do not support, is refused.
+  - Evaluation records outside their declared window are a leakage finding. Answers hidden by sentence ends, invisible characters or combining marks are found.
+  - Malformed or throwing input is refused rather than thrown.

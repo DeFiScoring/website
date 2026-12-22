@@ -171,7 +171,7 @@ export function trySnapshot(value, opts) {
   try { return { ok: true, value: plainSnapshot(value, opts) }; } catch (e) {
     if (e instanceof MethodologyError) return { ok: false, problem: e.code };
     if (e instanceof RangeError) return { ok: false, problem: "input_too_deep" };
-    throw e;
+    return { ok: false, problem: "input_unreadable" }; // a Proxy trap threw
   }
 }
 

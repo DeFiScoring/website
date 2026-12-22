@@ -128,7 +128,8 @@ export function limitProblems(l) {
   return p;
 }
 
-function status(value, limit, n_ref, n_cur, min_samples) {
+/** The status the documented rule gives a statistic. The gate recomputes it, so a stored status is not trusted. */
+export function indicatorStatus(value, limit, n_ref, n_cur, min_samples) {
   if (value === null || n_ref < min_samples || n_cur < min_samples) return "insufficient_history";
   if (isPending(limit)) return "limit_not_set";
   return value > limit.max ? "breached" : "within_limits";
@@ -183,8 +184,8 @@ export function driftScan(input) {
       const k = ks(r, c);
       return {
         indicator: name, n_reference: r.length, n_current: c.length,
-        psi: { value: p.value, edges: p.edges, bins: p.bins, status: status(p.value, lim.psi, r.length, c.length, min_samples), limit: lim.psi ?? null },
-        ks: { ...k, status: status(k.value, lim.ks, r.length, c.length, min_samples), limit: lim.ks ?? null },
+        psi: { value: p.value, edges: p.edges, bins: p.bins, status: indicatorStatus(p.value, lim.psi, r.length, c.length, min_samples), limit: lim.psi ?? null },
+        ks: { ...k, status: indicatorStatus(k.value, lim.ks, r.length, c.length, min_samples), limit: lim.ks ?? null },
       };
     });
     const breached = indicators.flatMap((i) => ["psi", "ks"].filter((st) => i[st].status === "breached").map((st) => `${i.indicator}:${st}`));
@@ -202,6 +203,28 @@ export function driftScan(input) {
 function seal(r) {
   const body = plainSnapshot(r, { maxNodes: MAX_SAMPLES * 4 + 1000 });
   return Object.freeze({ ...body, drift_hash: digest(body) });
+}
+
+/**
+ * Problems with a stored scan that its hash cannot show: a hash proves the
+ * record is unchanged since hashing, not that driftScan wrote it. Checks the
+ * shape, and that every status follows from its value, limit and sample sizes.
+ */
+export function driftRecordProblems(d) {
+  const num = (x) => typeof x === "number" && Number.isFinite(x);
+  const obj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+  if (!Array.isArray(d?.indicators) || !obj(d.method) || !num(d.method.min_samples) || !num(d.method.epsilon)) return ["malformed"];
+  const p = [], names = new Set();
+  for (const i of d.indicators) {
+    if (!obj(i) || typeof i.indicator !== "string" || names.has(i.indicator) || !num(i.n_reference) || !num(i.n_current)) { p.push("malformed"); continue; }
+    names.add(i.indicator);
+    for (const st of ["psi", "ks"]) {
+      const s = i[st];
+      if (!obj(s) || !(s.value === null || num(s.value)) || limitProblems(s.limit).length) { p.push("malformed"); continue; }
+      if (s.status !== indicatorStatus(s.value, s.limit, i.n_reference, i.n_current, d.method.min_samples)) p.push(`status:${i.indicator}:${st}`);
+    }
+  }
+  return [...new Set(p)];
 }
 
 /** Recompute drift_hash. */
