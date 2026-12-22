@@ -52,6 +52,14 @@
     });
   }
 
+  // Every deferred script has run by DOMContentLoaded.
+  function scriptsRun() {
+    return domReady ? Promise.resolve()
+      : new Promise(function (r) { document.addEventListener("DOMContentLoaded", r, { once: true }); });
+  }
+  var domReady = document.readyState === "complete";
+  document.addEventListener("DOMContentLoaded", function () { domReady = true; });
+
   /* ---------- Confetti ---------- */
   function confetti() {
     var canvas = document.createElement("canvas");
@@ -273,6 +281,15 @@
     document.getElementById("ob-skip").addEventListener("click", function () { finishOnboarding("skipped"); });
     document.getElementById("ob-signin").addEventListener("click", async function () {
       var btn = this;
+      if (!domReady) { // the wallet picker and step 2's scripts run after this file
+        if (btn.getAttribute("aria-busy") === "true") return;
+        var label = btn.textContent;
+        btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
+        btn.textContent = "Loading…";
+        await scriptsRun();
+        btn.removeAttribute("aria-busy"); btn.textContent = label;
+        if (!isOpen()) return; // closed while waiting
+      }
       var session = window.DefiAuth.snapshot();
       if (session.isSignedIn) {
         if (session.primaryWallet) renderStep(2);
@@ -583,19 +600,16 @@
     openModal();
   }
 
-  document.addEventListener("DOMContentLoaded", function () {
-    // Open modal once DefiAuth has resolved its initial state, so step 1's
-    // "Continue" vs "Connect" button shows the right label.
-    if (window.DefiAuth && window.DefiAuth.init) {
-      window.DefiAuth.init().then(function () {
-        maybeOpenModal();
-        renderNudge();
-      });
-    } else {
-      maybeOpenModal();
-      renderNudge();
-    }
-  });
+  // Open modal once DefiAuth has resolved its initial state, so step 1's
+  // "Continue" vs "Connect" button shows the right label. Step 1 needs only
+  // auth.js, which runs before this file, and is the largest thing a new
+  // visitor sees, so it does not wait for the page's other scripts (#537).
+  // Resuming at a later step does: those steps read scripts that run later.
+  var authReady = window.DefiAuth && window.DefiAuth.init ? window.DefiAuth.init() : Promise.resolve();
+  authReady.then(function () {
+    return (getOb().step || 1) > 1 ? scriptsRun() : null;
+  }).then(maybeOpenModal);
+  Promise.all([authReady, scriptsRun()]).then(renderNudge);
 
   // Existing dashboard fires `defi:scan` on every manual rescan; count it
   // and re-evaluate whether to surface the nudge.
