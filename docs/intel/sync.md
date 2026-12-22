@@ -12,12 +12,14 @@ One `sync()` call runs these steps, in this order:
 |---|---|---|
 | `fetch-revocation`, `apply-revocation` | The revocation notice is applied before any new release (INT-029, #1097). Without the INT-029 module, these are no-ops. | See `docs/intel/revocation.md` (INT-029). |
 | `fetch-manifest` | `GET manifests/latest` with the bearer token, under a byte cap. | Offline or refused. The active generation keeps serving. |
-| `verify-manifest` | Checks, in order: the Ed25519 envelope signature, then the canonical payload, the manifest shape, channel and validity window, and finally the generation against the high-water mark. | Refused. Nothing is written. |
+| `verify-manifest` | Checks, in order: the Ed25519 envelope signature, then the canonical payload, the manifest shape, channel and validity window, and finally the generation against the high-water mark. Once a newer manifest verifies, the high-water mark is raised before any object is fetched (see "Rollback, equivocation, local tampering"). | Refused. Nothing is written. |
 | `fetch-objects` | `GET objects/sha256/<hex>` for each listed object. Checks the size, then the SHA-256, then the record shape. The record must match its manifest entry. | Refused. Nothing is written. |
 | `write-staging` | Writes the envelope, the objects and the derived `index.json` to `staging/<random>/`. | Staging is removed. |
 | `promote-generation` | Renames the staging directory to `generations/g<generation>-<manifest sha256>/`, then re-verifies it from disk. | The directory is removed. The pointer is unchanged. |
 | `write-pointer` | Replaces `state.json` with one atomic rename. The new state records the new active generation, the high-water mark and the retained generations. | The previous state stays in force. |
 | `cleanup` | Prunes generations that are neither active nor retained. | Harmless. The next run prunes them. |
+
+**One sync at a time.** `sync()` takes an exclusive lock, `sync.lock`, which records the process id; a second sync on the same directory gets `sync-in-progress`. A lock left by a process that no longer exists is taken over. Right before the pointer write, `state.json` is read again: if the high-water mark or the active generation changed since the run began, the run stops with `concurrent-update` and overwrites nothing.
 
 **Interruption.** A crash before any step leaves the previous generation active and verified. The test kills the process before every step. The next run removes leftover staging directories and `state.json.tmp-*` files. Only after `write-pointer` does the new generation serve.
 
@@ -40,7 +42,7 @@ manifest  { schema, version, channel, generation, release_id, created_at, expire
 
 - **Payload type in the signed message.** The signed message includes the payload type. A revocation notice therefore can never verify as a manifest, and the reverse.
 - **Canonical payload.** The payload must be canonical: sorted keys, no whitespace, no duplicate keys. Two parsers can then never read it differently.
-- **Keys.** The keyring uses the INT-018 format (`tools/intel/lib/signature.js`). Only keys with identity `release` count. The key must be `active` or `retiring`, and inside `not_before..not_after` at verification time.
+- **Keys.** The keyring uses the INT-018 format (`tools/intel/lib/signature.js`); `public_key` is base64url raw bytes or an Ed25519 JWK without private members. Only keys with identity `release` count. The key must be `active` or `retiring`, and inside `not_before..not_after` at verification time.
 - **Database mapping.** `generation` corresponds to `ei_releases.version` in `tools/intel/infra/migrations/0002_intel_admission_releases.sql`. The `admission` fields name the candidate and its admitting decision.
 
 The suites build releases with a **test double** for the INT-027 publisher: `test/lib/intel-release-double.mjs`. It signs with throw-away keys made at run time, and it is not a release tool.
@@ -79,11 +81,14 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 
 | Case | Result |
 |---|---|
-| A generation below the high-water mark | `rollback-refused` (NT-T10-a, client part) |
+| A generation below the high-water mark | `rollback-refused` (NT-T10-a, client part). The high-water mark is the highest generation whose signed manifest has verified, even if its objects could not be fetched, so a blocked download cannot be followed by an older release. |
 | The same generation with another manifest digest | `equivocation` |
 | `previous` names the high-water generation with another digest | `chain-mismatch` |
-| An object, the index or the stored envelope changed on disk | `local-tampered`: retrieval fails closed |
-| `state.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. The operator must investigate and reset the directory by hand. |
+| An object, the index or the stored envelope changed on disk | `local-tampered`: retrieval fails closed. A sync of the same manifest re-stages the generation instead of reporting `unchanged`. |
+| `state.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. |
+| `state.json` missing while generations are stored | `state-missing`: refused, never treated as a fresh client. |
+
+**Recovery.** After `state-corrupt` or `state-missing`, the operator runs `recoverState()`. It verifies every stored manifest envelope and sets the high-water mark to the highest generation among them; there is no active generation until the next sync. Deleting the whole directory still resets the floor. The device is untrusted, so the rollback floor is a defence against a hostile channel, not against the device owner.
 
 ## Reasons
 
@@ -101,7 +106,7 @@ The manifest reasons are:
 
 The object and record reasons are `object-size-mismatch`, `object-digest-mismatch`, `record-malformed` and `record-manifest-mismatch`.
 
-The local reasons are `state-corrupt`, `store-error`, `local-tampered` and `no-generation`.
+The local reasons are `state-corrupt`, `state-missing`, `sync-in-progress`, `concurrent-update`, `store-error`, `local-tampered` and `no-generation`.
 
 The revocation reasons, used by INT-029, are `revoked` and `stale`.
 

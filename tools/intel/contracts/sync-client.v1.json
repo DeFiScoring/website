@@ -95,7 +95,8 @@
   "local_layout": {
     "state": "state.json (replaced by one atomic rename)",
     "generations": "generations/g<generation>-<manifest sha256>/{manifest.envelope.json,objects/<hex>,index.json}",
-    "staging": "staging/<random>/ (removed at the start of every sync)"
+    "staging": "staging/<random>/ (removed at the start of every sync)",
+    "lock": "sync.lock (exclusive; holds the pid; a lock whose process is gone is taken over)"
   },
   "steps": [
     "fetch-revocation",
@@ -145,6 +146,9 @@
     "record-malformed",
     "record-manifest-mismatch",
     "state-corrupt",
+    "state-missing",
+    "sync-in-progress",
+    "concurrent-update",
     "store-error",
     "local-tampered",
     "no-generation",
@@ -173,15 +177,18 @@
   },
   "guarantees": [
     "verify signature, then manifest, then every object digest and record before activation",
+    "the high-water mark is raised when a signed manifest verifies, before its objects are fetched",
     "refuse a lower generation, equivocation and a broken chain",
+    "one sync at a time per directory (lock file); state.json re-read before the pointer write",
     "a crash at any step leaves the previous generation active",
     "offline: serve last-known-good until manifest expiry, then fail closed",
-    "re-verify the active generation on open; local tampering fails closed",
-    "state.json corrupt: refuse to sync rather than reset the high-water mark"
+    "re-verify the active generation on open and before reporting unchanged; local tampering fails closed and the next sync re-stages",
+    "state.json corrupt or missing next to stored generations: refuse to sync; recoverState() rebuilds the floor from stored signed manifests"
   ],
   "negative_tests": [
     "NT-T08-a",
     "NT-T10-a (client part)",
     "NT-T11-a (handler part)"
-  ]
+  ],
+  "envelope_keys": "INT-018 keyring: public_key as base64url raw bytes or an Ed25519 JWK without private members"
 }

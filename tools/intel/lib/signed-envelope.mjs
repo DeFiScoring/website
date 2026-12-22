@@ -124,7 +124,11 @@ export function usableKey(keyring, keyId, nowS) {
   const nb = toSeconds(k.not_before), na = toSeconds(k.not_after);
   if (!Number.isFinite(nb) || !Number.isFinite(na) || nowS < nb || nowS >= na) return { ok: false, reason: REASONS.KEY_WINDOW };
   let raw;
-  try { raw = fromBase64Url(k.public_key); } catch { return { ok: false, reason: REASONS.KEY_WEAK }; }
+  // INT-018 keyrings hold a base64url raw key or an Ed25519 JWK ({ kty: "OKP", crv: "Ed25519", x }).
+  const pk = k.public_key;
+  const x = typeof pk === "string" ? pk : isObj(pk) && pk.kty === "OKP" && pk.crv === "Ed25519" && !("d" in pk) && typeof pk.x === "string" ? pk.x : null;
+  if (x === null) return { ok: false, reason: REASONS.KEY_WEAK };
+  try { raw = fromBase64Url(x); } catch { return { ok: false, reason: REASONS.KEY_WEAK }; }
   if (weakPublicKeyReason(raw)) return { ok: false, reason: REASONS.KEY_WEAK };
   return { ok: true, raw };
 }

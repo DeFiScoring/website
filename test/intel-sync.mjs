@@ -341,6 +341,108 @@ await tamper("the stored manifest re-signed by nobody", (g) => { const p = path.
   check("local tamper (state.json): the store reports state-corrupt and sync refuses rather than resetting the high-water mark", st.reason === REASONS.STATE_CORRUPT && !r.ok && r.reason === REASONS.STATE_CORRUPT, { st, r });
 }
 
+/* ---------- independent review findings (regressions) ---------- */
+{
+  // R1: one sync at a time; a second concurrent sync is refused, so a slow stale run cannot roll back.
+  const ch = channelStore();
+  await ch.publish(relKey, rel1);
+  const dir = tmpRoot();
+  await client(ch, { root: dir }).sync();
+  const rel3 = await buildRelease([recA, recB, recC], { generation: 3, previous: { generation: 2, manifest_sha256: sha2 }, created: T0 + 7200e3 });
+  const slow = new Map(ch.map);
+  slow.set("manifests/latest", await sign(relKey, "intel.release-manifest.v1", rel2.manifest));
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  for (const [k, v] of rel2.objects) slow.set(k, async () => { await gate; return v; });
+  const fast = new Map(ch.map);
+  fast.set("manifests/latest", await sign(relKey, "intel.release-manifest.v1", rel3.manifest));
+  for (const [k, v] of rel3.objects) fast.set(k, v);
+  clock = BASE + 60e3;
+  const pB = client(ch, { root: dir, transport: memoryTransport(slow) }).sync();
+  await new Promise((r) => setTimeout(r, 20));
+  const rA = await client(ch, { root: dir, transport: memoryTransport(fast) }).sync();
+  release();
+  const rB = await pB;
+  check("review R1: a second sync on the same directory while one runs is refused (sync-in-progress)", !rA.ok && rA.reason === REASONS.SYNC_IN_PROGRESS && rB.ok && rB.generation === 2, { rA, rB });
+  const rA2 = await client(ch, { root: dir, transport: memoryTransport(fast) }).sync();
+  const rOld = await client(ch, { root: dir, transport: memoryTransport(slow) }).sync();
+  check("review R1: after the lock is released the newer generation activates and the older one is then refused", rA2.ok && rA2.generation === 3 && !rOld.ok && rOld.reason === REASONS.ROLLBACK && (await client(ch, { root: dir }).status()).generation === 3, { rA2, rOld });
+  check("review R1: no lock file is left behind", !fs.existsSync(path.join(dir, "sync.lock")));
+  fs.writeFileSync(path.join(dir, "sync.lock"), JSON.stringify({ pid: 2 ** 22 + 7, at: 0 }));
+  const rStale = await client(ch, { root: dir, transport: memoryTransport(fast) }).sync();
+  check("review R1: a lock left by a process that no longer exists is taken over", rStale.ok && rStale.outcome === OUTCOMES.UNCHANGED, rStale);
+  fs.writeFileSync(path.join(dir, "sync.lock"), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  const rLive = await client(ch, { root: dir, transport: memoryTransport(fast) }).sync();
+  check("review R1: a lock held by a live process is respected", !rLive.ok && rLive.reason === REASONS.SYNC_IN_PROGRESS, rLive);
+  fs.rmSync(path.join(dir, "sync.lock"));
+  // The pointer step re-reads state: an external change since the run began is refused, not overwritten.
+  const dir2 = tmpRoot();
+  await client(ch, { root: dir2 }).sync();
+  const c2 = client(ch, { root: dir2, transport: memoryTransport(fast), faults: (st) => { if (st === "write-pointer") { const p = path.join(dir2, "state.json"); const j = JSON.parse(fs.readFileSync(p, "utf8")); j.high_water = { generation: 9, manifest_sha256: "e".repeat(64) }; fs.writeFileSync(p, JSON.stringify(j)); } } });
+  const rC = await c2.sync();
+  check("review R1: a state change between load and pointer write is refused (concurrent-update), not overwritten", !rC.ok && rC.reason === REASONS.CONCURRENT_UPDATE && c2.loadState().state.high_water.generation === 9, rC);
+  clock = BASE;
+}
+{
+  // R2: a deleted state.json is not a fresh client.
+  const ch = channelStore();
+  await ch.publish(relKey, rel1);
+  const dir = tmpRoot();
+  const c = client(ch, { root: dir });
+  await c.sync();
+  await ch.publish(relKey, rel2);
+  await c.sync();
+  fs.rmSync(path.join(dir, "state.json"));
+  await ch.publish(relKey, rel1);
+  const r = await client(ch, { root: dir }).sync();
+  check("review R2: state.json deleted next to stored generations → state-missing, the older manifest is not activated", !r.ok && r.reason === REASONS.STATE_MISSING && (await client(ch, { root: dir }).status()).state === "unavailable", r);
+  const rec = await client(ch, { root: dir }).recoverState();
+  check("review R2: recoverState rebuilds the high-water mark from the stored signed manifests (generation 2)", rec.ok && rec.high_water.generation === 2 && rec.high_water.manifest_sha256 === sha2, rec);
+  const r1 = await client(ch, { root: dir }).sync();
+  await ch.publish(relKey, rel2);
+  const r2 = await client(ch, { root: dir }).sync();
+  check("review R2: after recovery the older generation is refused and generation 2 is re-activated", !r1.ok && r1.reason === REASONS.ROLLBACK && r2.ok && r2.generation === 2, { r1, r2 });
+}
+{
+  // R3: "unchanged" only when the active generation still verifies.
+  const ch = channelStore();
+  await ch.publish(relKey, rel1);
+  const dir = tmpRoot();
+  const c = client(ch, { root: dir });
+  await c.sync();
+  const g = path.join(c.dirs.gens, fs.readdirSync(c.dirs.gens)[0]);
+  fs.writeFileSync(path.join(g, "index.json"), "{}");
+  const r = await c.sync();
+  check("review R3: a sync over a tampered active generation re-stages it instead of reporting unchanged", r.ok && r.outcome === OUTCOMES.ACTIVATED && (await c.status()).state === "ready", { r, st: await c.status() });
+}
+{
+  // R4: a verified newer manifest raises the floor even when its objects cannot be fetched.
+  const ch = channelStore();
+  await ch.publish(relKey, rel1);
+  const c = client(ch);
+  await c.sync();
+  const rel3 = await buildRelease([recA, recB, recC], { generation: 3, previous: null, created: T0 + 7200e3 });
+  await ch.publish(relKey, rel3);
+  for (const k of rel3.objects.keys()) ch.map.set(k, { reason: REASONS.UNAUTHORIZED });
+  clock = BASE + 60e3;
+  const r3 = await c.sync();
+  await ch.publish(relKey, rel2);
+  const r2 = await c.sync();
+  check("review R4: after a verified generation-3 manifest whose objects were blocked, generation 2 is refused as rollback", !r3.ok && !r2.ok && r2.reason === REASONS.ROLLBACK && (await c.status()).generation === 1 && c.loadState().state.high_water.generation === 3, { r3, r2 });
+  clock = BASE;
+}
+{
+  // R5: an INT-018 JWK-form release key verifies; a JWK carrying private material does not.
+  const jwkKey = await makeKey("release-jwk");
+  const ring = { [jwkKey.keyId]: { ...jwkKey.entry, public_key: { kty: "OKP", crv: "Ed25519", x: jwkKey.entry.public_key } } };
+  const ch = channelStore();
+  await ch.publish(jwkKey, rel1);
+  const r = await client(ch, { keyring: ring }).sync();
+  const bad = { [jwkKey.keyId]: { ...jwkKey.entry, public_key: { kty: "OKP", crv: "Ed25519", x: jwkKey.entry.public_key, d: "AAAA" } } };
+  const r2 = await client(ch, { keyring: bad }).sync();
+  check("review R5: an Ed25519 JWK public key verifies; a JWK with a private component is refused", r.ok && !r2.ok && r2.reason === ENV_REASONS.KEY_WEAK, { r, r2 });
+}
+
 /* ---------- authenticated loopback channel ---------- */
 const TOKEN = "synthetic-sync-token-" + "x".repeat(24);
 const tokenHash = Buffer.from(await webcrypto.subtle.digest("SHA-256", enc.encode(TOKEN))).toString("hex");

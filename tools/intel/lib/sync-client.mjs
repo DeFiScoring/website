@@ -13,10 +13,18 @@
  *     manifest's shape, channel, expiry and generation, then the size and
  *     SHA-256 of every object, then each object's record shape. Unknown
  *     fields are refused, not ignored.
- *   - No rollback, no equivocation. A generation below the high-water mark is
- *     refused; the same generation with a different manifest digest is refused;
- *     a manifest whose `previous` names the high-water generation must name its
- *     digest too.
+ *   - No rollback, no equivocation. The high-water mark is the highest
+ *     generation whose signed manifest has been verified (raised before its
+ *     objects are fetched, so a blocked download cannot be followed by an
+ *     older release). A lower generation is refused; the same generation with
+ *     a different manifest digest is refused; a manifest whose `previous`
+ *     names the high-water generation must name its digest too.
+ *   - One sync at a time. An exclusive lock file guards each run (a lock whose
+ *     process is gone is taken over), and state.json is re-read and compared
+ *     right before the pointer is replaced.
+ *   - A missing state.json next to stored generations is refused
+ *     (state-missing), never treated as a fresh client; recoverState()
+ *     rebuilds the floor from the stored signed manifests.
  *   - Atomic activation. A generation is staged in its own directory, renamed
  *     into generations/, and only then is state.json replaced by one atomic
  *     rename. A crash at any step leaves the previous generation active; the
@@ -101,6 +109,9 @@ export const REASONS = Object.freeze({
   RECORD_MALFORMED: "record-malformed",
   RECORD_MISMATCH: "record-manifest-mismatch",
   STATE_CORRUPT: "state-corrupt",
+  STATE_MISSING: "state-missing",
+  SYNC_IN_PROGRESS: "sync-in-progress",
+  CONCURRENT_UPDATE: "concurrent-update",
   STORE_ERROR: "store-error",
   TAMPERED: "local-tampered",
   NO_GENERATION: "no-generation",
@@ -363,7 +374,11 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   function step(name) { if (faults) faults(name); }
 
   function loadState() {
-    if (!fs.existsSync(dirs.state)) return { ok: true, state: emptyState(channel) };
+    if (!fs.existsSync(dirs.state)) {
+      let stored = [];
+      try { stored = fs.readdirSync(dirs.gens).filter((n) => GEN_DIR_RE.test(n)); } catch { /* no generations yet */ }
+      return stored.length ? { ok: false, reason: REASONS.STATE_MISSING } : { ok: true, state: emptyState(channel) };
+    }
     try {
       const s = JSON.parse(fs.readFileSync(dirs.state, "utf8"));
       if (!validState(s, channel)) return { ok: false, reason: REASONS.STATE_CORRUPT };
@@ -467,9 +482,62 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     for (const n of fs.readdirSync(dirs.gens)) if (!keep.has(n)) fs.rmSync(path.join(dirs.gens, n), { recursive: true, force: true });
   }
 
-  async function sync() {
+  const lockFile = path.join(root, "sync.lock");
+  function acquireLock() {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const fd = fs.openSync(lockFile, "wx", 0o600);
+        try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() })); } finally { fs.closeSync(fd); }
+        return true;
+      } catch (e) {
+        if (e.code !== "EEXIST") return false;
+        let holder = null;
+        try { holder = JSON.parse(fs.readFileSync(lockFile, "utf8")); } catch { /* torn or empty lock */ }
+        let alive = true;
+        if (holder && Number.isSafeInteger(holder.pid)) {
+          try { process.kill(holder.pid, 0); } catch (k) { alive = k.code === "EPERM"; }
+        } else {
+          // A lock with no readable owner: stale only once it is old.
+          try { alive = Date.now() - fs.statSync(lockFile).mtimeMs < 60000; } catch { alive = false; }
+        }
+        if (alive) return false;
+        try { fs.rmSync(lockFile, { force: true }); } catch { return false; }
+      }
+    }
+    return false;
+  }
+  function releaseLock() { try { fs.rmSync(lockFile, { force: true }); } catch { /* already gone */ } }
+
+  /** Rebuild the high-water mark from the stored signed manifests (operator recovery after state-missing or state-corrupt). */
+  async function recoverState() {
+    ensureDirs();
+    if (!acquireLock()) return { ok: false, reason: REASONS.SYNC_IN_PROGRESS };
     try {
-      ensureDirs();
+      let best = null;
+      for (const n of fs.readdirSync(dirs.gens)) {
+        const mm = GEN_DIR_RE.exec(n);
+        if (!mm) continue;
+        let bytes;
+        try { bytes = new Uint8Array(fs.readFileSync(path.join(dirs.gens, n, "manifest.envelope.json"))); } catch { continue; }
+        const v = await verifyEnvelope(bytes, { keyring, expectType: MANIFEST_PAYLOAD_TYPE, nowS: nowS(), maxBytes: pol.max_manifest_bytes });
+        if (!v.ok || v.payload_sha256 !== mm[2] || v.payload.generation !== Number(mm[1]) || v.payload.channel !== channel) continue;
+        if (!best || v.payload.generation > best.generation) best = { generation: v.payload.generation, manifest_sha256: v.payload_sha256 };
+      }
+      const s = { ...emptyState(channel), high_water: best };
+      saveState(s);
+      opened = null;
+      return { ok: true, high_water: best };
+    } finally { releaseLock(); }
+  }
+
+  async function sync() {
+    ensureDirs();
+    if (!acquireLock()) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.SYNC_IN_PROGRESS };
+    try { return await syncLocked(); } finally { releaseLock(); }
+  }
+
+  async function syncLocked() {
+    try {
       cleanupStaging();
       const ls = loadState();
       if (!ls.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: ls.reason };
@@ -498,15 +566,21 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       const hw = s.high_water;
       if (hw) {
         if (m.generation < hw.generation) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.ROLLBACK };
-        if (m.generation === hw.generation) {
-          if (v.payload_sha256 !== hw.manifest_sha256) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.EQUIVOCATION };
-          if (s.active && s.active.manifest_sha256 === v.payload_sha256) return { ok: true, outcome: OUTCOMES.UNCHANGED, generation: m.generation };
-        }
+        if (m.generation === hw.generation && v.payload_sha256 !== hw.manifest_sha256) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.EQUIVOCATION };
         if (m.previous && m.previous.generation === hw.generation && m.previous.manifest_sha256 !== hw.manifest_sha256) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.CHAIN_MISMATCH };
       }
       if (revocation && revocation.admitManifest) {
-        const a = revocation.admitManifest(m, v.payload_sha256, s);
+        const a = await revocation.admitManifest(m, v.payload_sha256, s, nowS());
         if (!a.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: a.reason };
+      }
+      if (s.active && s.active.generation === m.generation && s.active.manifest_sha256 === v.payload_sha256) {
+        // Only report unchanged when the active generation still verifies; otherwise re-stage it.
+        if ((await openGeneration(s.active)).ok) return { ok: true, outcome: OUTCOMES.UNCHANGED, generation: m.generation };
+      }
+      if (!hw || m.generation > hw.generation) {
+        // Raise the floor as soon as the signed manifest verifies, before any object is fetched.
+        s = { ...s, high_water: { generation: m.generation, manifest_sha256: v.payload_sha256 } };
+        saveState(s);
       }
 
       step("fetch-objects");
@@ -538,15 +612,25 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       step("promote-generation");
       const ref = { generation: m.generation, manifest_sha256: v.payload_sha256 };
       const target = path.join(dirs.gens, genDirName(ref.generation, ref.manifest_sha256));
-      if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true }); // never active: equal refs returned "unchanged" above
-      fs.renameSync(stage, target);
+      if (fs.existsSync(target)) {
+        // A previous copy of this generation that failed verification (or a crash leftover):
+        // move it aside first so the target is never half-replaced.
+        const aside = path.join(dirs.staging, "replaced-" + randomBytes(6).toString("hex"));
+        fs.renameSync(target, aside);
+        fs.renameSync(stage, target);
+        fs.rmSync(aside, { recursive: true, force: true });
+      } else fs.renameSync(stage, target);
       fsyncDir(dirs.gens);
       const check = await openGeneration(ref);
       if (!check.ok) { fs.rmSync(target, { recursive: true, force: true }); return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.STORE_ERROR }; }
 
       step("write-pointer");
+      const recheck = loadState();
+      if (!recheck.ok || JSON.stringify(recheck.state.high_water) !== JSON.stringify(s.high_water) || JSON.stringify(recheck.state.active) !== JSON.stringify(s.active)) {
+        return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.CONCURRENT_UPDATE };
+      }
       const retained = [s.active, ...s.retained].filter((r) => r && !(r.generation === ref.generation && r.manifest_sha256 === ref.manifest_sha256)).slice(0, pol.retain_generations - 1);
-      const next = { ...s, active: ref, high_water: ref, retained, last_success_at: nowS() };
+      const next = { ...s, active: ref, high_water: s.high_water && s.high_water.generation > ref.generation ? s.high_water : ref, retained, last_success_at: nowS() };
       if (next.revocation && next.revocation.failed_closed) next.revocation = { ...next.revocation, failed_closed: false };
       saveState(next);
       opened = check;
@@ -561,7 +645,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     }
   }
 
-  return Object.freeze({ sync, status, search, get, loadState, openGeneration, dirs, policy: pol });
+  return Object.freeze({ sync, status, search, get, loadState, openGeneration, recoverState, dirs, policy: pol });
 }
 
 function toHit(record, digest, generation) {
