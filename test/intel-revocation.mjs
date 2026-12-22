@@ -314,7 +314,7 @@ async function revokedSetup() {
   j.revocation = null;
   fs.writeFileSync(p, JSON.stringify(j));
   const s = await client(ch, { root: dir }).search("retry");
-  check("local tamper: clearing the applied notice from state.json fails closed (stale), never un-revokes", !s.ok && s.reason === REASONS.STALE, s);
+  check("local tamper: clearing the applied notice from state.json fails closed at once (stale)", !s.ok && s.reason === REASONS.STALE, s);
 }
 {
   const { ch, dir } = await revokedSetup();
@@ -337,6 +337,66 @@ async function revokedSetup() {
   fs.writeFileSync(p, JSON.stringify(j));
   const st = await client(ch, { root: dir }).status();
   check("local tamper: an unexpected field in the revocation state is state-corrupt", st.state === "unavailable" && st.reason === SYNC_REASONS.STATE_CORRUPT, st);
+}
+
+/* ---------- independent review findings (regressions) ---------- */
+async function revokedGen2() {
+  // N1 applied, gen 2 active; N2 revokes gen 2 and rolls back to gen 1.
+  const ch = channelStore();
+  const pub = publisher();
+  const n1 = await pub.next();
+  ch.map.set(NOTICE_PATH, n1.bytes);
+  await ch.publish(relKey, rel1);
+  const dir = tmpRoot();
+  await client(ch, { root: dir }).sync();
+  await ch.publish(relKey, rel2);
+  await client(ch, { root: dir }).sync();
+  const n2 = await pub.next({ issuedAt: T0 + 60e3, addGenerations: [{ generation: 2, reason_code: "poisoned" }], rollbackTo: { generation: 1, manifest_sha256: sha1 } });
+  ch.map.set(NOTICE_PATH, n2.bytes);
+  await client(ch, { root: dir }).sync();
+  return { ch, dir, n1, n2 };
+}
+{
+  const { ch, dir, n1 } = await revokedGen2();
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  const rec = await client(ch, { root: dir }).recoverState();
+  ch.map.set(NOTICE_PATH, n1.bytes);
+  await ch.publish(relKey, rel2);
+  const r = await client(ch, { root: dir }).sync();
+  const st = await client(ch, { root: dir }).status();
+  check("review R1: after recoverState, replaying the older notice with the revoked generation is refused (notice-rollback); nothing serves gen 2", rec.ok && !r.ok && r.reason === REASONS.NOTICE_ROLLBACK && st.generation !== 2, { rec, r, st });
+  check("review R1: recoverState seeds the revocation floor from the stored notice (fail closed until the next good sync)", client(ch, { root: dir }).loadState().state.revocation?.failed_closed === true);
+}
+{
+  const { ch, dir, n1 } = await revokedGen2();
+  const p = path.join(dir, "state.json");
+  const j = JSON.parse(fs.readFileSync(p, "utf8"));
+  j.revocation = null;
+  fs.writeFileSync(p, JSON.stringify(j));
+  ch.map.set(NOTICE_PATH, n1.bytes);
+  await ch.publish(relKey, rel2);
+  const r = await client(ch, { root: dir }).sync();
+  check("review R1: with the applied notice cleared from state.json, a replayed older notice is still refused (stored notices are the floor) — local edits never un-revoke", !r.ok && r.reason === REASONS.NOTICE_ROLLBACK && (await client(ch, { root: dir }).status()).generation !== 2, r);
+}
+{
+  // R3: a client that already failed closed rolls back when a later notice names a retained target.
+  const ch = channelStore();
+  const pub = publisher();
+  ch.map.set(NOTICE_PATH, (await pub.next()).bytes);
+  await ch.publish(relKey, rel1);
+  const c = client(ch);
+  await c.sync();
+  await ch.publish(relKey, rel2);
+  await c.sync();
+  ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 60e3, addGenerations: [{ generation: 2, reason_code: "poisoned" }] })).bytes);
+  await c.sync();
+  const failed = await c.status();
+  ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 120e3, rollbackTo: { generation: 1, manifest_sha256: sha1 } })).bytes);
+  await c.sync();
+  check("review R3: a failed-closed client rolls back when a later notice names a retained generation", failed.state === "unavailable" && (await c.status()).generation === 1, { failed, now: await c.status() });
+}
+{
+  check("review R2: the default notice validity (the revocation-suppression bound) is 2 days", POLICY_DEFAULTS.max_notice_validity_s === 2 * 86400);
 }
 
 /* ---------- crashes around revocation ---------- */

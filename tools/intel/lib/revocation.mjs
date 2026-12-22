@@ -28,8 +28,15 @@
  *     closed ("stale") until a fresh notice is applied. A client that has never
  *     applied a notice serves nothing.
  *   - The applied notice is kept as its signed envelope and re-verified on
- *     every retrieval; state.json holds only its digest, so editing local
- *     state cannot un-revoke anything.
+ *     every retrieval; state.json holds only its digest. When state.json has
+ *     lost it (operator recovery, a local edit), the highest-sequence notice
+ *     still stored and verifying is the floor, so an older notice cannot be
+ *     replayed to un-revoke. Deleting the whole client directory resets the
+ *     floor; a fresh device is protected from the first notice it applies.
+ *   - Suppression bound: a channel that keeps serving the last applied
+ *     notice can delay a newer revocation by at most that notice's validity
+ *     (max_notice_validity_s, default 2 days). Binding each manifest to a
+ *     minimum notice sequence is proposed to INT-027.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -46,7 +53,7 @@ export const GENERATION_ENTRY_FIELDS = Object.freeze(["generation", "reason_code
 export const RECORD_ENTRY_FIELDS = Object.freeze(["digest", "reason_code", "record_id"]);
 export const REASON_CODES = Object.freeze(["poisoned", "secret-leak", "rights-withdrawn", "incorrect", "superseded", "compromised-key", "other"]);
 
-export const POLICY_DEFAULTS = Object.freeze({ max_notice_bytes: 1024 * 1024, max_notice_validity_s: 7 * 86400, max_entries: 10000, clock_skew_s: 300 });
+export const POLICY_DEFAULTS = Object.freeze({ max_notice_bytes: 1024 * 1024, max_notice_validity_s: 2 * 86400, max_entries: 10000, clock_skew_s: 300 });
 export const POLICY_CAPS = Object.freeze({ max_notice_bytes: 4 * 1024 * 1024, max_notice_validity_s: 30 * 86400, max_entries: 100000, clock_skew_s: 900 });
 
 export const REASONS = Object.freeze({
@@ -274,7 +281,26 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     return { ok: true, notice: v.payload, sha };
   }
 
+  /** The highest-sequence notice stored locally that still verifies (expired allowed). */
+  async function bestStored(nowS) {
+    let best = null;
+    let names = [];
+    try { names = fs.readdirSync(noticeDir).filter((n) => /^notice-[0-9a-f]{64}\.json$/.test(n)); } catch { return null; }
+    for (const n of names) {
+      const sha = n.slice(7, 71);
+      const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { allowExpired: true });
+      if (a.ok && (!best || a.notice.sequence > best.notice.sequence)) best = a;
+    }
+    return best;
+  }
+
   return Object.freeze({
+    /** For recoverState(): the revocation state rebuilt from stored notices, or null. */
+    async recover(nowS) {
+      const b = await bestStored(nowS);
+      return b ? { notice_sha256: b.sha, failed_closed: true } : null;
+    },
+
     validState(r) {
       return r === null || (isObj(r) && keysExactly(r, ["failed_closed", "notice_sha256"]) && typeof r.failed_closed === "boolean" && HEX_RE.test(r.notice_sha256));
     },
@@ -329,6 +355,9 @@ export function revocationHooks({ keyring, channel, root, policy }) {
         const a = await loadApplied(s, nowS, { allowExpired: true });
         if (!a.ok) return { ok: false, reason: a.reason };
         prev = a;
+      } else {
+        // state.json lost the applied notice: the stored notices are the floor.
+        prev = await bestStored(nowS);
       }
       const succ = checkSuccession(prev?.notice, prev?.sha, n, v.payload_sha256);
       if (!succ.ok) return { ok: false, reason: succ.reason };
@@ -340,7 +369,9 @@ export function revocationHooks({ keyring, channel, root, policy }) {
       const retained = s.retained.filter((g) => !generationRevoked(view, g.generation));
       let active = s.active;
       let failed = s.revocation ? s.revocation.failed_closed : false;
-      if (active && generationRevoked(view, active.generation)) {
+      if ((active && generationRevoked(view, active.generation)) || (!active && failed)) {
+        // The active generation is revoked, or the client already failed closed:
+        // roll back when the notice names a retained, verified, unrevoked target.
         active = null;
         failed = true;
         const to = n.rollback_to;

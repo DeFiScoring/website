@@ -529,6 +529,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
         if (!best || v.payload.generation > best.generation) best = { generation: v.payload.generation, manifest_sha256: v.payload_sha256 };
       }
       const s = { ...emptyState(channel), high_water: best };
+      if (revocation && revocation.recover) s.revocation = await revocation.recover(nowS());
       saveState(s);
       opened = null;
       return { ok: true, high_water: best };

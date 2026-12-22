@@ -40,10 +40,10 @@ Publisher helpers (pure; the private key is passed in and never stored):
 4. **Generations.** A revoked generation, or one below `min_generation`:
    - is dropped from the retained list, and its directory is pruned;
    - if it is the active one, the client rolls back to `rollback_to` when that generation is retained locally and verifies. Otherwise it **fails closed** with `revoked`. It never downloads an older generation to roll back to.
-   - A newer generation that is not revoked activates later, and clears the fail-closed state.
+   - A newer generation that is not revoked activates later, and clears the fail-closed state. A client that has already failed closed also rolls back when a later notice names a retained `rollback_to`.
 5. **New manifests.** A manifest that is not already active is refused with `revoked` if it is revoked, below `min_generation`, or lists revoked content. Revoked bytes therefore never reach a client that does not hold them.
 6. **Staleness.** Once the applied notice passes `expires_at`, retrieval fails closed with `stale` until a fresh notice is applied. An expired notice from the channel is refused with `notice-expired`.
-7. **Local state.** The applied notice is kept as its signed envelope (`revocations/notice-<sha256>.json`) and re-verified on every read. `state.json` holds only its digest and the fail-closed flag. Clearing that field gives `stale`, and editing or deleting the file gives `local-tampered`. Local edits therefore cannot un-revoke anything.
+7. **Local state.** The applied notice is kept as its signed envelope (`revocations/notice-<sha256>.json`) and re-verified on every read. `state.json` holds only its digest and the fail-closed flag. Clearing that field gives `stale`, and editing or deleting the file gives `local-tampered`. When `state.json` has lost the applied notice (after `recoverState()` or a local edit), the highest-sequence stored notice that still verifies becomes the floor, so replaying an older notice is refused. `recoverState()` also starts the client failed closed until its next good sync. Deleting the whole client directory resets the floor: a new device is protected from the first notice it applies.
 
 A crash before `fetch-revocation` or `apply-revocation` leaves the previous notice in force, and the next sync applies the new one.
 
@@ -60,7 +60,7 @@ Envelope and transport reasons are the INT-028 ones.
 
 The defaults, with hard caps in the contract:
 - `max_notice_bytes`: 1 MiB;
-- `max_notice_validity_s`: 7 days (cap 30). It is also the most a client can go without a fresh notice before failing closed;
+- `max_notice_validity_s`: 2 days (cap 30). It is also the most a client can go without a fresh notice before failing closed, and the longest a hostile channel can delay a newer revocation by replaying the last applied one;
 - `max_entries`: 10000;
 - `clock_skew_s`: 300.
 
@@ -78,6 +78,9 @@ DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test
 ```
 
 ## Limitations
+
+- **Suppression window.** A channel that keeps serving the last applied notice delays a newer revocation by at most that notice's validity. Proposal to INT-027 (#1095): each manifest carries `min_revocation_sequence`, so a release cannot be activated under an older notice. Until then, keep the notice validity short.
+- **Chain across gaps.** `previous_notice_sha256` is checked for sequence `n + 1` only. When a client skips notices, it checks that the new one keeps every earlier entry and does not lower `min_generation`, but not the digests in between. A fork across a gap needs the release key.
 
 - INT-025 (#1093) has not landed. `admissionPlan()` returns the candidates to move to `revoked`, but nothing writes them to `ei_admission_decisions` yet.
 - Revoked object bytes remain inside a still-active or retained generation directory until that generation is pruned. They are excluded from retrieval, not erased. For `secret-leak`, also revoke the generation, so its directory is pruned at the next sync.
