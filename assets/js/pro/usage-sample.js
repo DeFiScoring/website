@@ -10,88 +10,1052 @@ export const USAGE_SAMPLE = Object.freeze({
   "digest": "sha256:674fbc7151f10afb9fc610514a9b0a30c944e66b880c0a57fe0e81a17ea5c68e",
   "note": "Synthetic list rates for arithmetic only. Not a published price."
  },
- "rights": [
-  {
-   "action": "report_save",
-   "label": "Save a report",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "plan_includes_personal_reports",
-   "host_fees": null
+ "accounts": {
+  "free": {
+   "invoice": {
+    "subscription": {
+     "plan": "Free",
+     "list_price_usd_month": 0,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 0,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 1,
+    "watched": 5
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "plan_has_no_alerts",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": "possible, charged by the host, not DeFi Scoring"
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_local_export",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": false,
+     "consumes": "legacy_allowance",
+     "reason": "plan_has_no_explanations",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "budget_reservation_required",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    }
+   ]
   },
-  {
-   "action": "report_export_pdf",
-   "label": "Export a report as PDF",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "plan_includes_personal_reports",
-   "host_fees": null
+  "pro": {
+   "invoice": {
+    "subscription": {
+     "plan": "Pro",
+     "list_price_usd_month": 15,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 20,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 3,
+    "watched": 50
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": "possible, charged by the host, not DeFi Scoring"
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_local_export",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": true,
+     "consumes": "legacy_allowance",
+     "reason": "daily_allowance",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "budget_reservation_required",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "upgrade_required",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    }
+   ]
   },
-  {
-   "action": "report_export_csv",
-   "label": "Export a report as CSV",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "plan_includes_personal_reports",
-   "host_fees": null
+  "plus": {
+   "invoice": {
+    "subscription": {
+     "plan": "Plus",
+     "list_price_usd_month": 49,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 200,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 10,
+    "watched": 500
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": "possible, charged by the host, not DeFi Scoring"
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_local_export",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": true,
+     "consumes": "legacy_allowance",
+     "reason": "daily_allowance",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "budget_reservation_required",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "legacy_plus_pdf",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    }
+   ]
   },
-  {
-   "action": "report_export_json",
-   "label": "Export a report as JSON",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "plan_includes_personal_reports",
-   "host_fees": null
+  "organization": {
+   "invoice": {
+    "subscription": {
+     "plan": "Enterprise",
+     "list_price_usd_month": null,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 100000,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 100000,
+    "watched": 100000
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "plan_includes_personal_reports",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": "possible, charged by the host, not DeFi Scoring"
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_local_export",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": true,
+     "consumes": "legacy_allowance",
+     "reason": "daily_allowance",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "budget_reservation_required",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "legacy_plus_pdf",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "not_offered_before_flag",
+     "host_fees": null
+    }
+   ]
   },
-  {
-   "action": "deterministic_scenario",
-   "label": "Run a stress scenario",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "deterministic_no_inference",
-   "host_fees": null
+  "expired": {
+   "invoice": {
+    "subscription": {
+     "plan": "Free",
+     "list_price_usd_month": 0,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 0,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 1,
+    "watched": 5
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "plan_has_no_alerts",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": "possible, charged by the host, not DeFi Scoring"
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_local_export",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": false,
+     "consumes": "legacy_allowance",
+     "reason": "not_entitled",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "not_entitled",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "subscription_expired",
+     "host_fees": null
+    }
+   ]
   },
-  {
-   "action": "alert_evaluation",
-   "label": "Evaluate alerts",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "deterministic_no_inference",
-   "host_fees": null
-  },
-  {
-   "action": "cache_hit",
-   "label": "Reopen a cached result",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "deterministic_no_inference",
-   "host_fees": null
-  },
-  {
-   "action": "mcp_read",
-   "label": "Read from an external assistant (MCP)",
-   "allowed": true,
-   "consumes": "none",
-   "reason": "deterministic_no_inference",
-   "host_fees": "possible, charged by the host, not DeFi Scoring"
-  },
-  {
-   "action": "legacy_explanation",
-   "label": "Daily AI explanation",
-   "allowed": true,
-   "consumes": "legacy_allowance",
-   "reason": "daily_allowance",
-   "host_fees": null
-  },
-  {
-   "action": "hosted_specialist_run",
-   "label": "Hosted AI review",
-   "allowed": false,
-   "consumes": "metered_usage",
-   "reason": "budget_reservation_required",
-   "host_fees": null
+  "restricted": {
+   "invoice": {
+    "subscription": {
+     "plan": "Free",
+     "list_price_usd_month": 0,
+     "source": "worker/lib/tiers.js (unchanged)"
+    },
+    "legacy_explanations": {
+     "included": 0,
+     "billed": false
+    },
+    "metered_ai": {
+     "billed": false,
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
+    },
+    "mcp_reads": {
+     "billed_by_defiscoring": false,
+     "host_fees": "possible, set by the host"
+    },
+    "checkout_dependency": "unresolved"
+   },
+   "limits": {
+    "linked": 0,
+    "watched": 5
+   },
+   "rights": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "deterministic_scenario",
+     "label": "Run a stress scenario",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "alert_evaluation",
+     "label": "Evaluate alerts",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "cache_hit",
+     "label": "Reopen a cached result",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "deterministic_no_inference",
+     "host_fees": null
+    },
+    {
+     "action": "mcp_read",
+     "label": "Read from an external assistant (MCP)",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "local_file_export",
+     "label": "Local file export",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "anonymous_export",
+     "label": "Anonymous public export",
+     "allowed": true,
+     "consumes": "none",
+     "reason": "existing_public_export",
+     "host_fees": null
+    },
+    {
+     "action": "legacy_explanation",
+     "label": "Daily AI explanation",
+     "allowed": false,
+     "consumes": "legacy_allowance",
+     "reason": "not_entitled",
+     "host_fees": null
+    },
+    {
+     "action": "hosted_specialist_run",
+     "label": "Hosted AI review",
+     "allowed": false,
+     "consumes": "metered_usage",
+     "reason": "not_entitled",
+     "host_fees": null
+    }
+   ],
+   "legacy_reports": [
+    {
+     "action": "report_save",
+     "label": "Save a report",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_pdf",
+     "label": "Export a report as PDF",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_csv",
+     "label": "Export a report as CSV",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    },
+    {
+     "action": "report_export_json",
+     "label": "Export a report as JSON",
+     "allowed": false,
+     "consumes": "none",
+     "reason": "account_restricted",
+     "host_fees": null
+    }
+   ]
   }
- ],
+ },
+ "capacity": {
+  "linked": [
+   "Wallet 01",
+   "Wallet 02",
+   "Wallet 03",
+   "Wallet 04",
+   "Wallet 05",
+   "Wallet 06",
+   "Wallet 07",
+   "Wallet 08",
+   "Wallet 09",
+   "Wallet 10"
+  ],
+  "watched": [
+   "Watch 01",
+   "Watch 02",
+   "Watch 03",
+   "Watch 04",
+   "Watch 05",
+   "Watch 06",
+   "Watch 07",
+   "Watch 08",
+   "Watch 09",
+   "Watch 10",
+   "Watch 11",
+   "Watch 12",
+   "Watch 13",
+   "Watch 14",
+   "Watch 15",
+   "Watch 16",
+   "Watch 17",
+   "Watch 18",
+   "Watch 19",
+   "Watch 20",
+   "Watch 21",
+   "Watch 22",
+   "Watch 23",
+   "Watch 24",
+   "Watch 25",
+   "Watch 26",
+   "Watch 27",
+   "Watch 28",
+   "Watch 29",
+   "Watch 30",
+   "Watch 31",
+   "Watch 32",
+   "Watch 33",
+   "Watch 34",
+   "Watch 35",
+   "Watch 36",
+   "Watch 37",
+   "Watch 38",
+   "Watch 39",
+   "Watch 40",
+   "Watch 41",
+   "Watch 42",
+   "Watch 43",
+   "Watch 44",
+   "Watch 45",
+   "Watch 46",
+   "Watch 47",
+   "Watch 48",
+   "Watch 49",
+   "Watch 50",
+   "Watch 51",
+   "Watch 52",
+   "Watch 53",
+   "Watch 54",
+   "Watch 55",
+   "Watch 56",
+   "Watch 57",
+   "Watch 58",
+   "Watch 59",
+   "Watch 60"
+  ],
+  "scheduled": [
+   {
+    "label": "Wallet 01 review",
+    "wallet": "Wallet 01",
+    "scope": "linked",
+    "state": "active"
+   },
+   {
+    "label": "Wallet 08 review",
+    "wallet": "Wallet 08",
+    "scope": "linked",
+    "state": "active"
+   },
+   {
+    "label": "Watch 56 review",
+    "wallet": "Watch 56",
+    "scope": "watched",
+    "state": "active"
+   }
+  ]
+ },
  "quote": {
   "payer_id": "pay_north",
   "book_id": "book_north",
@@ -581,9 +1545,9 @@ export const USAGE_SAMPLE = Object.freeze({
   },
   "expires_at": "2026-12-15T12:12:00.000Z",
   "remaining_allowance": {
-   "nano": "1",
-   "usd": "0.000000001",
-   "label": "less than one cent"
+   "nano": "0",
+   "usd": "0.0",
+   "label": null
   },
   "no_ai_alternative": "Included deterministic calculation: no model call, no charge.",
   "sufficient": false,
@@ -667,6 +1631,387 @@ export const USAGE_SAMPLE = Object.freeze({
    "label": null
   }
  },
+ "smaller": {
+  "quote": {
+   "payer_id": "pay_north",
+   "book_id": "book_north",
+   "rate_revision": "synthetic-2026-12-15",
+   "tariff_multiplier": "5",
+   "lines": [
+    {
+     "task": "portfolio",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "trade_flow",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "source",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    }
+   ],
+   "estimate": {
+    "nano": "7575000",
+    "usd": "0.007575",
+    "label": "less than one cent"
+   },
+   "maximum": {
+    "nano": "11250000",
+    "usd": "0.01125",
+    "label": null
+   },
+   "expires_at": "2026-12-15T12:12:00.000Z",
+   "remaining_allowance": {
+    "nano": "12000000",
+    "usd": "0.012",
+    "label": null
+   },
+   "no_ai_alternative": "Included deterministic calculation: no model call, no charge.",
+   "sufficient": true
+  },
+  "receipt": {
+   "specialists": [
+    {
+     "task": "portfolio",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "trade_flow",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "source",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    }
+   ],
+   "shared_editor": null,
+   "waived_attempts": [
+    {
+     "task": "trade_flow",
+     "request_id": "r2",
+     "attempt": 1,
+     "reason": "superseded internal retry: vendor cost only"
+    }
+   ],
+   "billable_total": {
+    "nano": "7575000",
+    "usd": "0.007575",
+    "label": "less than one cent"
+   },
+   "unused_hold": {
+    "nano": "3675000",
+    "usd": "0.003675",
+    "label": "less than one cent"
+   },
+   "no_charge_reason": null,
+   "final_price_version": "synthetic-2026-12-15",
+   "quote_maximum": {
+    "nano": "11250000",
+    "usd": "0.01125",
+    "label": null
+   }
+  },
+  "job_id": "run_49ef0d2e6b669c26c931"
+ },
+ "renewed": {
+  "quote": {
+   "payer_id": "pay_north",
+   "book_id": "book_north",
+   "rate_revision": "synthetic-2026-12-15",
+   "tariff_multiplier": "5",
+   "lines": [
+    {
+     "task": "portfolio",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "trade_flow",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "source",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "editor",
+     "model": "@cf/openai/gpt-oss-120b",
+     "rates_usd_per_m": {
+      "input": "0.35",
+      "output": "0.75"
+     },
+     "estimated_tokens": {
+      "input": 3000,
+      "output": 450
+     },
+     "max_tokens": {
+      "input": 4200,
+      "output": 1160
+     },
+     "estimate": {
+      "nano": "6937500",
+      "usd": "0.0069375",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "11700000",
+      "usd": "0.0117",
+      "label": null
+     }
+    }
+   ],
+   "estimate": {
+    "nano": "14512500",
+    "usd": "0.0145125",
+    "label": null
+   },
+   "maximum": {
+    "nano": "22950000",
+    "usd": "0.02295",
+    "label": null
+   },
+   "expires_at": "2026-12-15T12:22:00.000Z",
+   "remaining_allowance": {
+    "nano": "40000000",
+    "usd": "0.04",
+    "label": null
+   },
+   "no_ai_alternative": "Included deterministic calculation: no model call, no charge.",
+   "sufficient": true
+  },
+  "receipt": {
+   "specialists": [
+    {
+     "task": "portfolio",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "trade_flow",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "source",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    }
+   ],
+   "shared_editor": {
+    "task": "editor",
+    "input_tokens": 3000,
+    "output_tokens": 450,
+    "nano": "6937500",
+    "usd": "0.0069375"
+   },
+   "waived_attempts": [
+    {
+     "task": "trade_flow",
+     "request_id": "r2",
+     "attempt": 1,
+     "reason": "superseded internal retry: vendor cost only"
+    }
+   ],
+   "billable_total": {
+    "nano": "14512500",
+    "usd": "0.0145125",
+    "label": null
+   },
+   "unused_hold": {
+    "nano": "8437500",
+    "usd": "0.0084375",
+    "label": "less than one cent"
+   },
+   "no_charge_reason": null,
+   "final_price_version": "synthetic-2026-12-15",
+   "quote_maximum": {
+    "nano": "22950000",
+    "usd": "0.02295",
+    "label": null
+   }
+  },
+  "job_id": "run_c28855eb54980ea698e2"
+ },
+ "history": [
+  {
+   "id": "run_881b266d625945002f1a",
+   "at": "2026-12-15T12:02:00.000Z",
+   "state": "refunded",
+   "maximum": "22950000",
+   "captured": "14512500",
+   "refunded": "1000000",
+   "reason": null
+  },
+  {
+   "id": "run_3003ed10adcfeb230430",
+   "at": "2026-12-15T12:04:00.000Z",
+   "state": "released",
+   "maximum": "4000000",
+   "captured": "0",
+   "refunded": "0",
+   "reason": "canceled before dispatch"
+  },
+  {
+   "id": "run_ecbc2ed8cc4e0a3c2f7d",
+   "at": "2026-12-15T12:05:00.000Z",
+   "state": "uncertain",
+   "maximum": "6000000",
+   "captured": "0",
+   "refunded": "0",
+   "reason": null
+  }
+ ],
+ "duplicate_request": {
+  "replay": true,
+  "job_id": "run_881b266d625945002f1a"
+ },
  "statement": {
   "ok": true,
   "payer_id": "pay_north",
@@ -703,7 +2048,10 @@ export const USAGE_SAMPLE = Object.freeze({
      "label": null
     },
     "rate_revision": "synthetic-2026-12-15",
-    "disputed": null
+    "disputed": {
+     "reference": "DSP-SAMPLE-01",
+     "state": "open"
+    }
    },
    {
     "seq": 9,
@@ -750,11 +2098,13 @@ export const USAGE_SAMPLE = Object.freeze({
    "period": "2026-12"
   }
  },
- "statement_csv": "seq,kind,job_id,amount_usd,rate_revision,disputed\n3,billed_usage,run_881b266d625945002f1a,0.0145125,synthetic-2026-12-15,\n9,reversal,run_881b266d625945002f1a,-0.001,synthetic-2026-12-15,\n,total_exact,,0.0135125,,\n,total_rounded,,0.01,,\n",
+ "statement_csv": "seq,kind,job_id,amount_usd,rate_revision,disputed\n3,billed_usage,run_881b266d625945002f1a,0.0145125,synthetic-2026-12-15,DSP-SAMPLE-01\n9,reversal,run_881b266d625945002f1a,-0.001,synthetic-2026-12-15,\n,total_exact,,0.0135125,,\n,total_rounded,,0.01,,\n",
  "ceiling": {
   "id": "member:m_owner",
   "nano": "50000000",
   "used": "19512500",
+  "payer_limit": "100000000",
+  "book_limit": "100000000",
   "probe": {
    "max_usd": "0.031",
    "result": "over_ceiling_cap"

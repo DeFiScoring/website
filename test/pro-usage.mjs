@@ -16,7 +16,7 @@ check("no address appears in the sample", !/0x[0-9a-f]{40}/i.test(renderSample()
 check("collection stays disabled", S.collection === "collection_disabled");
 
 // #856 plan rights
-const rows = V.rightsRows(S);
+const rows = V.rightsRows(S.accounts.pro);
 const byAction = Object.fromEntries(rows.map((r) => [r.action, r]));
 check("#856 Pro saves and exports PDF, CSV and JSON with nothing metered",
   ["report_save", "report_export_pdf", "report_export_csv", "report_export_json"].every((a) => byAction[a].uses === "Nothing metered" && !byAction[a].ai), rows);
@@ -24,12 +24,21 @@ check("#856 scenarios, alerts and cached results are included", ["deterministic_
 check("#856 the legacy daily allowance is its own kind, not billed", byAction.legacy_explanation.uses === "Daily allowance" && /Not billed/.test(byAction.legacy_explanation.detail));
 check("#856 a hosted run is the only metered action and needs an accepted price", rows.filter((r) => r.ai).map((r) => r.action).join() === "hosted_specialist_run" && /after you accept a price/.test(byAction.hosted_specialist_run.detail));
 check("#856 an external assistant's fees are its provider's, never ours", /provider, not DeFi Scoring/.test(byAction.mcp_read.detail) && byAction.mcp_read.uses === "Nothing metered");
+check("#856 all six account samples preserve public exports, and restricted personal export is labelled unavailable",
+  Object.keys(S.accounts).length === 6 && Object.values(S.accounts).every((a) => a.rights.find((r) => r.action === "anonymous_export").allowed)
+  && V.rightsRows(S.accounts.restricted).find((r) => r.action === "report_export_pdf").uses === "Unavailable");
+check("#856 the legacy preview data keeps PDF on Plus, while the enabled report data includes it on Pro",
+  !S.accounts.pro.legacy_reports.find((r) => r.action === "report_export_pdf").allowed
+  && S.accounts.plus.legacy_reports.find((r) => r.action === "report_export_pdf").allowed && byAction.report_export_pdf.allowed);
+check("#856 the zero balance sample rejects hosted work without changing the report right",
+  S.none.remaining_allowance.nano === "0" && V.acceptanceState(S.none, { now: Date.parse(S.clock), ticked: true }).reason === "insufficient_allowance" && byAction.report_save.allowed);
 
 // #860 quote and acceptance
 const now = Date.parse(S.clock);
 check("#860 the quote shows estimate 0.0145125 and hard maximum 0.02295", S.quote.estimate.usd === "0.0145125" && S.quote.maximum.usd === "0.02295");
 const ql = V.quoteRows(S.quote);
 check("#860 each task shows model, rates, estimated and maximum tokens", ql.length === 4 && ql.every((l) => l.model && /per million tokens/.test(l.rates) && /in, .* out/.test(l.max_tokens)), ql[0]);
+check("#860 input and output rates show the customer fixture tariff", /USD 1\.0 in \/ 1\.5 out/.test(ql[0].rates) && /USD 1\.75 in \/ 3\.75 out/.test(ql.at(-1).rates));
 check("#860 a sub-cent task estimate is labelled, not shown as free", ql.some((l) => l.estimate.note === "less than one cent" && l.estimate.text !== "USD 0"), ql.map((l) => l.estimate));
 check("#860 accepting needs the explicit tick", V.acceptanceState(S.quote, { ticked: false, now }).reason === "not_confirmed" && V.acceptanceState(S.quote, { ticked: true, now }).can);
 check("#860 a truthy non-boolean is not a tick", V.acceptanceState(S.quote, { ticked: "on", now }).can === false);
@@ -46,6 +55,10 @@ const rr = V.receiptRows(S.receipt);
 check("#860 receipt: three specialists, the shared editor and a waived retry", rr.length === 5 && rr.filter((r) => /specialist$/.test(r.part)).length === 3 && rr.some((r) => r.part === "Shared editor") && rr.some((r) => /Not charged: superseded internal retry/.test(r.note)), rr);
 check("#860 receipt: charged 0.0145125, released 0.0084375, on the stated price book",
   S.receipt.billable_total.usd === "0.0145125" && S.receipt.unused_hold.usd === "0.0084375" && S.receipt.final_price_version === S.price_book.revision);
+check("#860 reported tokens distinguish each specialist, the editor and a waived attempt", rr[0].input === "2,000" && rr[0].output === "350" && rr.find((row) => row.part === "Shared editor").input === "3,000" && rr.at(-1).input === "—");
+check("#860 the smaller quote generates its own sub-cent receipt without an editor", S.smaller.receipt.billable_total.usd === "0.007575" && S.smaller.receipt.billable_total.label === "less than one cent" && S.smaller.receipt.unused_hold.usd === "0.003675" && V.receiptRows(S.smaller.receipt).every((row) => row.part !== "Shared editor"));
+check("#860 a fresh quote extends expiry and has its own job", S.renewed.quote.expires_at > S.quote.expires_at && S.renewed.job_id !== S.hold.job_id);
+check("#860 history is derived from the ledger and replays the original job", S.history.map((row) => row.state).join() === "refunded,released,uncertain" && S.duplicate_request.replay && S.duplicate_request.job_id === S.hold.job_id);
 
 // #860 statement
 const sv = V.statementView(S.statement);
@@ -57,6 +70,7 @@ check("#860 a run waiting for reconciliation is held, not charged", /waiting for
 check("#860 an invoice without an amount is Unavailable, never zero", sv.lines.find((l) => /^Invoice/.test(l.kind)).value === "Unavailable" && /unknown, not zero/.test(sv.lines.find((l) => /^Invoice/.test(l.kind)).note));
 check("#860 exact total 0.0135125, rounded once to 0.01", sv.total_exact === "USD 0.0135125" && sv.total_rounded === "USD 0.01");
 check("#860 the CSV has the exact and rounded totals", /total_exact,,0\.0135125/.test(S.statement_csv) && /total_rounded,,0\.01/.test(S.statement_csv));
+check("#860 the dispute reference is visible on the statement and exported", sv.lines.some((l) => l.kind === "Hosted AI run" && l.note.includes("DSP-SAMPLE-01 · open")) && S.statement_csv.includes("DSP-SAMPLE-01"));
 const vv = V.statementView(S.viewer_statement);
 check("#860 a report viewer sees no financial detail", vv.ok === false && /Only the payer and finance/.test(vv.message) && !JSON.stringify(S.viewer_statement).includes("nano"));
 check("#860 money: a missing amount is Unavailable, never 0", V.moneyText(null).text === "Unavailable" && V.moneyText({ usd: null }).note === "unknown, not zero");
@@ -80,7 +94,7 @@ check("#861 actions: active → pause/cancel; paused by you → resume/cancel; p
   V.recurringActions("active").join() === "pause,cancel" && V.recurringActions("paused", "user").join() === "resume,cancel" && V.recurringActions("paused", "plan_downgraded").join() === "reconfirm,cancel" && V.recurringActions("canceled").length === 0);
 
 // shared
-check("every reason code shown on this page has plain text", [...S.rights.map((x) => x.reason), ...Object.values(S.acceptance_refusals), S.ceiling.probe.result, ...r.ticks.map((t) => t.reason).filter(Boolean), r.paused_example.reason, S.collection, "not_payer"]
+check("every reason code shown on this page has plain text", [...Object.values(S.accounts).flatMap((a) => [...a.rights, ...a.legacy_reports].map((x) => x.reason)), ...Object.values(S.acceptance_refusals), S.ceiling.probe.result, ...r.ticks.map((t) => t.reason).filter(Boolean), r.paused_example.reason, S.collection, "not_payer"]
   .every((c) => V.REASON_TEXT[c]), null);
 check("the state table covers charged, sub-cent, held, reconciliation, not charged and unavailable", V.STATE_TABLE.map((x) => x.state).join("|") === "Charged|Less than one cent|Held|Waiting for reconciliation|Not charged|Unavailable");
 const page = fs.readFileSync(new URL("../dashboard/usage.html", import.meta.url), "utf8");
