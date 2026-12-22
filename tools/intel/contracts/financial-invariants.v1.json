@@ -101,7 +101,7 @@
     "DIV-002": {
       "sut": "loan-health",
       "kind": "resolution-conservative",
-      "summary": "18-place fixed point truncates products and the health factor: within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)."
+      "summary": "18-place fixed point truncates collateral products (since #850 the state compares the truncated sums, not the truncated health factor): within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)."
     },
     "DIV-003": {
       "sut": "loan-health",

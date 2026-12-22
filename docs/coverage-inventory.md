@@ -27,12 +27,12 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 
 Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
-### Legacy reads in `worker/index.js`
+### Legacy RPC reads
 
 | Where | Variables | Fallback |
 |---|---|---|
-| worker/index.js ethCall (Ethereum-only token reads) | `ETH_RPC_URL` | https://ethereum-rpc.publicnode.com |
-| worker/index.js GAS_CHAINS (/api/gas) | `ETH_RPC_URL`, `ARB_RPC_URL`, `POLY_RPC_URL` | public endpoints (publicnode) |
+| worker/lib/providers.js publicRpcFor (Ethereum-only legacy fallback) | `ETH_RPC_URL` | configured ETH_RPC_URL only when RPC_URL_1 is unset; otherwise no override |
+| worker/handlers/gas.js GAS_CHAINS (/api/gas) | `ETH_RPC_URL`, `ARB_RPC_URL`, `POLY_RPC_URL` | public endpoints (publicnode) |
 
 ## Providers
 
@@ -79,6 +79,7 @@ Default environment: secrets `ETHERSCAN_API_KEY`; vars `ETH_RPC_URL` from `wrang
 Out of scope for the table above (input to the #115 capability registry); listed so a new outbound caller is noticed:
 
 - `worker/handlers/auth-google.js`
+- `worker/handlers/gas.js`
 - `worker/index.js`
 - `worker/lib/email.js`
 - `worker/lib/fx.js`

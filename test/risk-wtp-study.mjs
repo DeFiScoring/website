@@ -69,6 +69,15 @@ check('passing gate → proceed with the capability that reached accepted scope'
 const { summary, lint } = W.researchSummary({ protocol, status: contactOnly, interviews, gateResult: g, comparison: cmp, decision: d });
 check('summary is anonymized and pricing is unchanged', !JSON.stringify(summary).includes('org1') && summary.gate.rows[0].org === 'O1' && summary.pricing_changed === false && lint.length === 0);
 
+check('a duplicate organization cannot inflate the first-six gate', W.gate([four[0], ...four]).result === 'inconclusive');
+check('a tied recruitment sequence cannot select the favorable organization', W.gate(four.map((r, i) => i === 5 ? { ...r, recruited_seq: 1 } : r)).result === 'inconclusive');
+{
+  const questions = ['Q1'], exclusions = ['excluded'];
+  const frozen = W.freezeProtocol({ questions, exclusions, frozen_at: '2026-12-01' });
+  questions.push('Q2'); exclusions.pop();
+  check('frozen input arrays are detached from caller mutations', frozen.questions.length === 1 && frozen.exclusions.length === 1 && Object.isFrozen(frozen.questions));
+}
+
 const failed = results.filter((r) => !r).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

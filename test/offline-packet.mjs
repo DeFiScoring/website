@@ -1,7 +1,7 @@
 // #870 offline evidence packet and isolated reader. Synthetic book; no network.
 import { buildPacket, NOT_RECALLABLE } from "../worker/lib/offline-packet.js";
 import { readPacket } from "../scripts/offline-reader.mjs";
-import { buildPortfolioStore, POSITIONS, VALUATION, T0 } from "./fixtures/portfolio/book.mjs";
+import { buildPortfolioStore, POSITIONS, VALUATION, PERIODS, T0 } from "./fixtures/portfolio/book.mjs";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -13,7 +13,8 @@ const DAY = 86_400_000;
 const ps = buildPortfolioStore();
 const north = ps.books.get("book_north");
 const [old, rev] = north.revisions;
-const args = (r = rev) => ({ book: north, rev: r, positions: POSITIONS, valuation: VALUATION, latest_revision: rev.revision, now: T0 });
+const args = (r = rev) => ({ book: north, rev: r, positions: POSITIONS, valuation: VALUATION,
+  returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 });
 const allow = { export: "allowed", addresses: "denied" };
 
 console.log("build");
@@ -31,8 +32,10 @@ console.log("isolated reader");
 const r = readPacket(text, { now: T0 + DAY });
 check("checksum verified before display", r.state === "checksum_ok", r.state);
 check("reproduces subtotal 18000.00", r.recomputed.subtotal_usd === "18000.00", r.recomputed);
-check("reproduces breached loan W2 at 0.8000, deficit 500.00", r.recomputed.loans.some((l) => l.breached && l.health_factor === "0.8000" && l.deficit_usd === "500.00" && l.scope.endsWith("W2")), r.recomputed.loans);
+check("reproduces breached loan W2 at 0.8000, deficit 500.00", r.recomputed.loans.some((l) => l.breached && l.health_factor === "0.8000" && l.deficit_usd === "500.00" && l.scope === "lend_fixture|W2|account"), r.recomputed.loans);
 check("reproduces flow-adjusted P&L 150.00", r.recomputed.pnl_usd === "150.00", null);
+check("recomputes the linked return from valuation periods", r.recomputed.linked_return_pct === "1.4764"
+  && r.recomputed.linked_return_pct === rev.flow.linked_return_pct, r.recomputed.linked_return_pct);
 check("reproduces the unsupported holding H-04 (excluded, not zero)", r.recomputed.unsupported.join() === "H-04", null);
 check("recomputation matches the published values from the same revision", r.matches_published && r.revision === "pr-north-2", r);
 check("issuer shown as unverified (no signature)", r.issuer === "unverified", null);
@@ -42,11 +45,31 @@ const hist = readPacket(JSON.stringify(buildPacket(args(old), allow).packet), { 
 check("packet from a superseded revision says so", hist.correction_at_export === "superseded_at_export", hist);
 const tampered = text.replace('"12500.00"', '"13500.00"');
 check("changed file → invalid_digest and nothing shown", readPacket(tampered, { now: T0 }).state === "invalid_digest" && readPacket(tampered, { now: T0 }).shown === null, null);
-const p = JSON.parse(text); p.schema = "ds-offline-packet/9";
 const { createHash } = await import("node:crypto");
 const { canonical } = await import("../worker/lib/pi-hash.js");
-const { digest, ...body } = p; p.digest = "sha256:" + createHash("sha256").update(canonical(body)).digest("hex");
-check("unknown version (valid digest) → unknown_version, nothing shown", readPacket(JSON.stringify(p), { now: T0 }).state === "unknown_version", null);
+const seal = ({ digest, ...body }) => JSON.stringify({ ...body, digest: "sha256:" + createHash("sha256").update(canonical(body)).digest("hex") });
+check("unknown version (valid digest) → unknown_version, nothing shown",
+  readPacket(seal({ ...b.packet, schema: "ds-offline-packet/9" }), { now: T0 }).state === "unknown_version", null);
+const legacy = structuredClone(b.packet);
+legacy.schema = "ds-offline-packet/1";
+delete legacy.return_periods;
+delete legacy.published.linked_return_pct;
+for (const row of legacy.loan_inputs) row.scope = row.scope.replace(/\|account$/, "");
+check("version 1 account-only packets still verify", readPacket(seal(legacy), { now: T0 }).matches_published, null);
+const mismatched = { ...b.packet, published: { ...b.packet.published, breached: [...b.packet.published.breached, "lend_fixture|W9|account"] } };
+check("extra published breaches fail parity even with a valid checksum", !readPacket(seal(mismatched), { now: T0 }).matches_published, null);
+check("a checksummed packet with missing valuation is refused", readPacket(seal({ ...b.packet, valuation: null }), { now: T0 }).state === "invalid_packet", null);
+const restrictedInput = args();
+restrictedInput.valuation = { ...VALUATION, private_memo: "fixture memo" };
+restrictedInput.rev = { ...rev, method: { ...rev.method, private_memo: "fixture memo" } };
+check("projection excludes fields beyond the declared valuation and method contract",
+  !JSON.stringify(buildPacket(restrictedInput, allow).packet).includes("fixture memo"), null);
+const separateMarket = { ...POSITIONS[0], claim_id: "test-market", scope: "market", market: "test-market" };
+const mixed = buildPacket({ ...args(), positions: [...POSITIONS, POSITIONS[0], separateMarket] }, allow);
+const mixedRead = readPacket(JSON.stringify(mixed.packet), { now: T0 });
+check("duplicate claims count once and isolated market inputs stay separate", mixed.packet.loan_inputs.length === 5
+  && mixedRead.recomputed.loans.some((loan) => loan.scope === "lend_fixture|W1|market:test-market")
+  && mixedRead.recomputed.loans.find((loan) => loan.scope === "lend_fixture|W1|account").health_factor === "1.2500", null);
 
 console.log("reader in isolation");
 const src = readFileSync(new URL("../scripts/offline-reader.mjs", import.meta.url), "utf8");

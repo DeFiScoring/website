@@ -58,14 +58,14 @@ const syntheticFixtures = Object.freeze({
   positions: () => [
     { positions: [lhPos("a-c", "acct_A", "collateral", "12500"), lhPos("a-d", "acct_A", "debt", "8000"), lhPos("b-c", "acct_B", "collateral", "2000"), lhPos("b-d", "acct_B", "debt", "2000")] },
     { positions: [lhPos("e-c", "acct_E", "collateral", "1000"), lhPos("e-d", "acct_E", "debt", "800")] },
-    { positions: [lhPos("f-c", "acct_F", "collateral", "2.000000000000000001", { threshold: "1" }), lhPos("f-d", "acct_F", "debt", "2")] }, // DIV-002
+    { positions: [lhPos("f-c", "acct_F", "collateral", "2.000000000000000001", { threshold: "1" }), lhPos("f-d", "acct_F", "debt", "2")] }, // was DIV-002 until #850 (CX-006, now fixed)
   ],
 });
 
 /* Realistic mutants of the real modules (applied only to a temporary copy). */
 const PM_FILE = "worker/lib/position-math.js", LH_FILE = "worker/lib/loan-health.js", DEC_FILE = "worker/lib/decimal.js";
 const MUTANTS = [
-  { id: "FM01", area: "Liquidation boundary", file: LH_FILE, before: "state = h < S ? 'breached'", after: "state = h <= S ? 'breached'" },
+  { id: "FM01", area: "Liquidation boundary", file: LH_FILE, before: "state = weighted < debt ? 'breached'", after: "state = weighted <= debt ? 'breached'" },
   { id: "FM02", area: "Liquidation boundary", file: PM_FILE, before: 'out.relation = c < 0 ? "below"', after: 'out.relation = c <= 0 ? "below"' },
   { id: "FM03", area: "Conservation", file: PM_FILE, before: 'const debt = sum(per_leg.filter((l) => l.side === "debt").map((l) => l.value));', after: 'const debt = sum(per_leg.filter((l) => l.side === "debt").map((l) => l.value).slice(1));' },
   { id: "FM04", area: "Conservation", file: PM_FILE, before: 'const eligible = l.side === "collateral" && l.collateral_enabled !== false;', after: 'const eligible = l.side === "collateral";' },
@@ -97,10 +97,11 @@ const MUTANTS = [
   { id: "R12", area: "Liquidation boundary", file: PM_FILE, before: "const c = cmp(weighted_collateral, debt);", after: "const c = cmp(round(weighted_collateral, 8), round(debt, 8));" },
   { id: "R13", area: "Scaling", file: PM_FILE, before: "return { n: n / g, d: d / g };", after: "return { n, d };" },
   { id: "R14", area: "Scope netting", file: LH_FILE, before: "if (seen.has(p.claim_id)) { dupes.push(p.claim_id); continue; }", after: "if (seen.has(p.claim_id)) { dupes.push(p.claim_id); }" },
-  { id: "R15", area: "Liquidation boundary", file: LH_FILE, before: "const div = (a, b) => (a * S) / b;", after: "const div = (a, b) => (a * S + b / 2n) / b;" },
+  // R15 retargeted after #850: the state no longer reads the truncated HF, so the mutant now restores that comparison.
+  { id: "R15", area: "Liquidation boundary", file: LH_FILE, before: "state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';", after: "state = h < S ? 'breached' : h === S ? 'at_threshold' : 'healthy';" },
   { id: "R16", area: "Rounding direction", file: LH_FILE, before: "debt += mul(v, S + sh);", after: "debt += mul(v, S + sh) / 10n * 10n;" },
   { id: "R17", area: "Shock", file: LH_FILE, before: "gross += shocked; weighted += mul(shocked, t);", after: "gross += shocked; weighted += mul(v, t);" },
-  { id: "R18", area: "Display rounding", file: LH_FILE, before: "if (h < S) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);", after: "if (h <= S) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);" },
+  { id: "R18", area: "Display rounding", file: LH_FILE, before: "if (weighted < debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);", after: "if (weighted <= debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);" },
   { id: "R19", area: "Applicability", file: LH_FILE, before: "if (f.length > 18) return null;", after: "if (f.length > 19) return null;" },
   { id: "R20", area: "Decimal rounding", file: DEC_FILE, before: "q += neg ? -1n : 1n;", after: "q += 1n;" },
   { id: "R21", area: "Decimal rounding", file: DEC_FILE, before: "(q % 2n !== 0n)", after: "(q % 2n === 0n)" },

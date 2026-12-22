@@ -1,0 +1,91 @@
+{
+  "version": "intel-routing/1",
+  "issue": "#1121",
+  "module": "tools/intel/lib/routing.js",
+  "description": "Model routing and inference resource budgets for the isolated internal engineering-intelligence system. Routes only to licence-qualified, unrevoked models with a qualified capability backed by an evidence reference, within risk ceiling, context window and memory. A bounded scheduler enforces concurrency, queue, memory, timeout, cancellation and halt limits; every outcome is a result, never an unbounded wait.",
+  "risks": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "route_refusals": [
+    "invalid_task",
+    "unsupported_task",
+    "no_qualified_model",
+    "licence_not_qualified",
+    "risk_exceeds_ceiling",
+    "context_too_large",
+    "insufficient_memory",
+    "registry_unavailable",
+    "hardware_unknown"
+  ],
+  "run_outcomes": [
+    "completed",
+    "refused",
+    "overloaded",
+    "cancelled",
+    "timeout",
+    "runtime_error",
+    "halted",
+    "output_limit_exceeded"
+  ],
+  "task": {
+    "required": [
+      "task_id",
+      "kind",
+      "risk",
+      "context_tokens",
+      "max_output_tokens"
+    ],
+    "optional": [
+      "timeout_ms"
+    ]
+  },
+  "registry_entry": {
+    "required": [
+      "model_id",
+      "licence_qualified",
+      "risk_ceiling",
+      "max_context_tokens",
+      "memory_mb",
+      "capabilities"
+    ],
+    "optional": [
+      "digest",
+      "revoked"
+    ],
+    "capability": "{qualified:true, evidence_ref:<benchmark result id>}; qualified without evidence_ref is not a qualification",
+    "owner": "INT-051 (#1119); the caller supplies registry entries in the routing shape"
+  },
+  "hardware": {
+    "required": [
+      "memory_mb_available"
+    ],
+    "owner": "INT-050 (#1118); the caller supplies available host memory, and unknown hardware refuses routing"
+  },
+  "runtime_adapter": {
+    "method": "generate({model_id, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out}>",
+    "must": "honour signal and return nonnegative safe integer input and output token counts",
+    "owner": "INT-049 (#1117); production integration requires an adapter, and createMockRuntime is for tests only"
+  },
+  "selection": "eligible model with the smallest memory_mb; ties by model_id",
+  "human_review": "set on every high-risk route; advisory to the caller",
+  "limits_defaults": {
+    "max_concurrent": 2,
+    "max_queue": 8,
+    "per_model_concurrency": 1,
+    "memory_budget_mb": "current hardware.memory_mb_available minus memory_reserve_mb (default 1024), clamped at zero and capped by a configured ceiling",
+    "default_timeout_ms": 30000,
+    "max_prompt_bytes": 262144,
+    "queue_timeout_ms": 60000
+  },
+  "invariants": [
+    "No route without a licence-qualified, unrevoked model and evidenced capability.",
+    "Running tasks never exceed max_concurrent or per_model_concurrency; queued tasks never exceed max_queue; new starts fit within the effective memory budget.",
+    "Overload is refused immediately (overloaded/queue_full), never queued without bound.",
+    "A queued task that has not started within queue_timeout_ms resolves as overloaded/queue_timeout, so a stuck runtime holding every slot cannot strand the queue.",
+    "Timeout, cancellation and halt resolve promptly; the running slot is held until the runtime settles.",
+    "An active reservation cannot be reused after the model digest or the declared memory changes.",
+    "Every submission resolves exactly once with a declared outcome."
+  ]
+}

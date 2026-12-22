@@ -68,6 +68,12 @@ export function createHaController({
 
   // ---- persisted state -------------------------------------------------------------
   const route = store.get("route") || { serving: null, epoch: 0, preferred: instances[0]?.id ?? null, routing: "enabled" };
+  // The stored route identifies the last serving instance. Connector sessions
+  // are process-local, so a restarted controller must await a verified connect.
+  if (route.serving !== null) {
+    route.serving = null;
+    route.epoch++;
+  }
   const drains = store.get("drains") || {};
   let seq = store.get("session_seq") || 0, reqSeq = 0;
   const persist = () => { store.put("route", route); store.put("drains", drains); store.put("session_seq", seq); };

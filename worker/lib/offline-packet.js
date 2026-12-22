@@ -14,8 +14,9 @@
 // ----------------------------------------------------------------------------
 
 import { hashOf } from './pi-hash.js';
+import { scopeKey } from './loan-health.js';
 
-export const PACKET_SCHEMA = 'ds-offline-packet/1';
+export const PACKET_SCHEMA = 'ds-offline-packet/2';
 export const NOT_RECALLABLE = 'Copies already exported cannot be recalled or updated by DeFi Scoring.';
 const FORBIDDEN = /token|secret|password|api[_-]?key|bearer|session|cookie/i;
 
@@ -23,21 +24,36 @@ const FORBIDDEN = /token|secret|password|api[_-]?key|bearer|session|cookie/i;
  * rev: a revision record; positions: loan inputs by alias; valuation: { start, close, contributions, withdrawals }
  * policy: { export: 'allowed' | 'denied', addresses: 'allowed' | 'denied' }; prefs: { include_addresses?: bool }
  */
-export function buildPacket({ book, rev, positions, valuation, latest_revision, now }, policy, prefs = {}) {
-  if (policy.export !== 'allowed') return { ok: false, code: 'export_denied_by_policy' };
+export function buildPacket({ book, rev, positions, valuation, returnPeriods, latest_revision, now }, policy, prefs = {}) {
+  if (policy?.export !== 'allowed') return { ok: false, code: 'export_denied_by_policy' };
   const includeAddresses = prefs.include_addresses === true && policy.addresses === 'allowed';
+  const seen = new Set();
+  const loanInputs = [];
+  for (const position of positions) {
+    // Match the portfolio calculation's first observation per claim.
+    if (seen.has(position.claim_id)) continue;
+    seen.add(position.claim_id);
+    loanInputs.push({ scope: scopeKey(position), side: position.side, asset: position.asset_id,
+      value_usd: position.value_usd, ...(position.threshold != null ? { threshold: position.threshold } : {}) });
+  }
+  const periods = returnPeriods?.map(({ start, end, flow_after, currency }) =>
+    ({ start, end, ...(flow_after != null ? { flow_after } : {}), ...(currency ? { currency } : {}) }));
+  const hasPeriods = periods?.length > 0;
   const body = {
     schema: PACKET_SCHEMA,
     exported_at: new Date(now).toISOString(),
     book: { alias: book.alias },
-    revision: rev.revision, cutoff: rev.cutoff, method: rev.method,
+    revision: rev.revision, cutoff: rev.cutoff, method: { id: rev.method.id, version: rev.method.version },
     correction_at_export: rev.revision === latest_revision ? { status: 'current_at_export' } : { status: 'superseded_at_export', superseded_by: latest_revision },
-    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio' },
+    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio',
+      linked_return_pct: 'percent, 4 dp, half-up' },
     scope_aliases: [...new Set(positions.map((p) => p.account_id))],
     holdings: rev.holdings.map((h) => ({ id: h.id, alias: h.alias, asset: h.asset, value_usd: h.value_usd, supported: h.supported, ...(h.reason ? { reason: h.reason } : {}) })),
-    loan_inputs: positions.map((p) => ({ scope: `${p.protocol}|${p.account_id}`, side: p.side, asset: p.asset_id, value_usd: p.value_usd, ...(p.threshold ? { threshold: p.threshold } : {}) })),
-    valuation: { ...valuation },
-    published: { subtotal_usd: rev.subtotal_usd, breached: rev.loans.breached, pnl_usd: rev.flow.pnl_usd, unsupported: rev.unsupported },
+    loan_inputs: loanInputs,
+    valuation: { start: valuation.start, close: valuation.close, contributions: [...valuation.contributions], withdrawals: [...valuation.withdrawals] },
+    published: { subtotal_usd: rev.subtotal_usd, breached: [...rev.loans.breached], pnl_usd: rev.flow.pnl_usd, unsupported: [...rev.unsupported],
+      ...(hasPeriods ? { linked_return_pct: rev.flow.linked_return_pct ?? null } : {}) },
+    ...(hasPeriods ? { return_periods: periods } : {}),
     limitations: ['Unsupported holdings are excluded from the subtotal, not valued at zero.', 'No cross-scope health factor is given.',
       'This file is a snapshot at the cutoff; it does not update.', NOT_RECALLABLE],
     evidence_index: rev.provenance.map((p) => ({ id: p.id, class: p.class })),

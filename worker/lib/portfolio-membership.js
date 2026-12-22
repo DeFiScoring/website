@@ -45,7 +45,7 @@ export function canonicalAccount(chain, address) {
     const m = /^(?:eip155:)?(\d+)$/.exec(s);
     cid = m ? Number(m[1]) : CHAIN_IDS[s] ?? null;
   }
-  if (!cid || typeof address !== 'string') return null;
+  if (!Number.isSafeInteger(cid) || cid <= 0 || typeof address !== 'string') return null;
   const a = address.trim().replace(/^[a-z]+:/i, '').toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(a)) return null;
   return `eip155:${cid}:${a}`;
@@ -227,7 +227,7 @@ export function versionKnownAt(book, k = Infinity) {
 
 /** The as-operated book at t (what was in it), frozen as a snapshot with a hash. */
 export function snapshotAt(book, t, k = Infinity) {
-  const members = membersAt(book, t, k).map((e) => ({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: e.flags }));
+  const members = Object.freeze(membersAt(book, t, k).map((e) => Object.freeze({ account_id: e.account_id, source: e.source, purpose: e.purpose, role: e.role, flags: Object.freeze({ ...e.flags }) })));
   // The membership version the snapshot was taken from (#1018): the last event
   // known at k. It is inside the hash, so a view sealed from this snapshot can
   // be checked against the version it claims.
@@ -260,26 +260,59 @@ export function constantCohort(book, t0, t1, k = Infinity) {
 
 /**
  * One economic balance per (account, asset) from rows reported by several
- * sources. The highest-precedence source wins; every other row that differs
- * is kept in `conflicts` for review, never dropped or averaged.
+ * sources. A consistent highest-precedence source wins; every lower row
+ * that differs is kept in conflicts for review. If equally authoritative
+ * rows disagree, quantity is null and all evidence is retained for review.
+ * No arrival-order selection, averaging or summing imported duplicates.
  * Row: { chain, address | account_id, asset_id, quantity (decimal string), source, row_ref }
  */
+function balanceAccount(r) {
+  const explicit = typeof r.account_id === 'string' ? /^eip155:(\d+):(0x[0-9a-f]{40})$/i.exec(r.account_id) : null;
+  const byId = explicit ? canonicalAccount(explicit[1], explicit[2]) : null;
+  const byPair = canonicalAccount(r.chain, r.address);
+  if (r.account_id != null && !byId) return null;
+  if ((r.chain != null || r.address != null) && !byPair) return null;
+  if (byId && byPair && byId !== byPair) return null;
+  return byPair ?? byId;
+}
+
+// Compare decimal strings exactly, without coercing to Number, while
+// retaining the winning source's original precision for display.
+function comparableQuantity(q) {
+  if (typeof q !== 'string' || !/^-?\d+(\.\d+)?$/.test(q)) return null;
+  const neg = q.startsWith('-');
+  const [whole, fractional = ''] = (neg ? q.slice(1) : q).split('.');
+  const i = whole.replace(/^0+(?=\d)/, '');
+  const f = fractional.replace(/0+$/, '');
+  return (neg && (i !== '0' || f) ? '-' : '') + i + (f ? '.' + f : '');
+}
+const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const ref = (r) => String(r.row_ref ?? '');
+
 export function resolveBalances(rows) {
   const groups = new Map();
   const rejected = [];
   for (const r of rows) {
-    const id = canonicalAccount(r.chain, r.address) ?? r.account_id ?? null;
-    if (!id || !SOURCES.includes(r.source) || typeof r.quantity !== 'string') { rejected.push({ row_ref: r.row_ref ?? null, reason: 'unrecognised row' }); continue; }
+    const id = r && balanceAccount(r);
+    const normalized = comparableQuantity(r?.quantity);
+    if (!id || !SOURCES.includes(r.source) || normalized === null || typeof r.asset_id !== 'string' || !r.asset_id.trim()) {
+      rejected.push({ row_ref: r?.row_ref ?? null, reason: 'unrecognised row' });
+      continue;
+    }
     const key = id + '|' + r.asset_id;
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ ...r, account_id: id });
+    groups.get(key).push({ ...r, account_id: id, normalized });
   }
   const balances = [];
-  for (const [, g] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    g.sort((a, b) => SOURCE_PRECEDENCE.indexOf(a.source) - SOURCE_PRECEDENCE.indexOf(b.source));
+  for (const [, g] of [...groups.entries()].sort(([a], [b]) => cmp(a, b))) {
+    g.sort((a, b) => SOURCE_PRECEDENCE.indexOf(a.source) - SOURCE_PRECEDENCE.indexOf(b.source) ||
+      cmp(ref(a), ref(b)) || cmp(a.quantity, b.quantity));
     const win = g[0];
-    const conflicts = g.slice(1).filter((x) => x.quantity !== win.quantity).map((x) => ({ source: x.source, quantity: x.quantity, row_ref: x.row_ref ?? null }));
-    balances.push({ account_id: win.account_id, asset_id: win.asset_id, quantity: win.quantity, source: win.source, rows: g.length, conflicts, review: conflicts.length > 0 });
+    const disputed = g.some((x) => x.source === win.source && x.normalized !== win.normalized);
+    const conflicts = (disputed ? g : g.slice(1).filter((x) => x.normalized !== win.normalized))
+      .map((x) => ({ source: x.source, quantity: x.quantity, row_ref: x.row_ref ?? null }));
+    balances.push({ account_id: win.account_id, asset_id: win.asset_id, quantity: disputed ? null : win.quantity, source: win.source, rows: g.length, conflicts, review: conflicts.length > 0 });
   }
+  rejected.sort((a, b) => cmp(ref(a), ref(b)));
   return { balances, rejected };
 }

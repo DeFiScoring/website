@@ -161,6 +161,16 @@ check("a PASS name is kept whole, arrows included", checkName("cli: ready → 0"
 for (const [f, want] of [["cli: ready → 0  →  {\"got\":1}", "cli: ready → 0"], ["[4] a → b → {\"x\":1}", "[4] a → b"], ["[3] a → b  → detail", "[3] a → b"], ["plain failure", "plain failure"], ["a → b", "a → b"], ["[7] a → b", "[7] a"]]) { // "[n] " suites always print a detail after the last arrow
   check(`a FAIL name with an arrow of its own keeps it: ${JSON.stringify(f.slice(0, 30))}`, checkName(f, { failed: true }) === want, checkName(f, { failed: true }));
 }
+{
+  // tools/intel/ci/check-name.mjs is a copy (tools/intel may not import outside itself, INT-003).
+  // emit.mjs and the runner's scanner must name a check the same way, or keys stop matching.
+  const local = (await import("../tools/intel/ci/check-name.mjs")).checkName;
+  const src = (f) => fs.readFileSync(path.join(root, f), "utf8").match(/export function checkName[\s\S]*?\n\}\n/)?.[0];
+  const samples = ["cli: ready → 0  →  {\"got\":1}", "[4] a → b → {\"x\":1}", "[3] a → b  → detail", "plain failure", "a → b", "[7] a → b", "x  —  y", "n  42", "flag  true", "keeps 2  spaces 3", "  padded  ", "", 7];
+  check("emit's checkName copy is the runner's, byte for byte", src("tools/intel/ci/check-name.mjs") && src("tools/intel/ci/check-name.mjs") === src("test/lib/run-summary.mjs"));
+  check("emit's checkName copy gives the runner's names, passed and failed", samples.every((t) => local(t) === checkName(t) && local(t, { failed: true }) === checkName(t, { failed: true })));
+  check("tools/intel/ci imports nothing outside tools/intel (INT-003 isolation)", fs.readdirSync(path.join(root, "tools/intel/ci")).filter((f) => f.endsWith(".mjs")).every((f) => !/from\s+["']\.\.\/\.\.\/\.\.\//.test(fs.readFileSync(path.join(root, "tools/intel/ci", f), "utf8"))));
+}
 const leakRecs = one({ name: "x", code: 1, status: "failed", passed: 0, total: 1, ms: 1, reason: "exit 0 but a FAIL line was printed: rejects  →  {\"token\":\"tok3nZZ\"}", assertions: [{ outcome: "failed", name: "rejects" }] });
 check("a test reason never carries check detail", !toJsonl(leakRecs).includes("tok3nZZ"), leakRecs.find((r) => r.schema === "ci-intel/test/1").reason);
 const paths = clip("crashed: Error: ENOENT open '/home/runner/work/repo/x.json' at file:///tmp/a/b.mjs:3; C:\\Users\\me\\a.js; ~/.npm/_logs/x.log; (/opt/node/lib/x.js)");

@@ -19,6 +19,8 @@
 // Pro report never depends on this module.
 // Contract: docs/data-contracts/risk-diligence-annex.md.
 // ----------------------------------------------------------------------------
+import { canonicalJson } from "../../../assets/js/pro/canon.js";
+
 export const ANNEX_VERSION = "diligence-annex/1";
 export const ASSET_KINDS = Object.freeze({
   native_asset: ["chain", "issuance_policy", "governance_role"],
@@ -95,30 +97,70 @@ export function buildAnnex({ subjects, facts, inventory, as_of, revision, supers
   return { version: ANNEX_VERSION, revision, supersedes, as_of, sections, inventory: inventory.map(({ id, kind, version, validation_state, approved_use, owner }) => ({ id, kind, version, validation_state, approved_use, owner })), inventory_errors: validateInventory(inventory), rejected };
 }
 
-/** Two renderings of the same annex. */
+/** PDF model row: keep the legacy four display cells, followed by the
+ * permitted provenance and limitations. Use only the already-filtered annex,
+ * never the original source fact. Clone structured fields so editing a print
+ * model cannot change the frozen annex that the machine package is built from.
+ */
+const copy = (value) => JSON.parse(canonicalJson(value));
+const same = (a, b) => {
+  try { return canonicalJson(a) === canonicalJson(b); } catch { return false; }
+};
+const printLine = (r) => [
+  r.attribute, r.state, copy(r.value ?? ""), r.limitation ?? r.reason ?? r.note ?? "",
+  copy({
+    source: r.source ?? null, sources: r.sources ?? null,
+    observed_at: r.observed_at ?? null, effective_at: r.effective_at ?? null,
+    reviewer: r.reviewer ?? null, recheck_at: r.recheck_at ?? null,
+    limitation: r.limitation ?? null, reason: r.reason ?? null, note: r.note ?? null,
+  }),
+];
+const INVENTORY_FIELDS = ["id", "kind", "version", "validation_state", "approved_use", "owner"];
+
+/** Two renderings of the same permitted annex. */
 export function renderPdfModel(annex) {
-  return { title: "Institutional diligence (optional appendix)", revision: annex.revision, as_of: annex.as_of, supersedes: annex.supersedes ?? null, pages: annex.sections.map((s) => ({ heading: `${s.subject} (${s.kind})`, lines: s.rows.map((r) => [r.attribute, r.state, r.value ?? "", r.limitation ?? r.reason ?? r.note ?? ""]) })), inventory: annex.inventory.map((m) => [m.id, m.kind, m.version, m.validation_state, m.approved_use, m.owner]) };
+  return {
+    title: "Institutional diligence (optional appendix)", revision: annex.revision, as_of: annex.as_of,
+    supersedes: annex.supersedes ?? null,
+    pages: annex.sections.map((s) => ({
+      heading: `${s.subject} (${s.kind})`, classification_note: s.classification_note,
+      lines: s.rows.map(printLine),
+    })),
+    inventory: annex.inventory.map((m) => INVENTORY_FIELDS.map((k) => m[k] ?? null)),
+  };
 }
 export function renderPackage(annex) {
   return JSON.stringify({ revision: annex.revision, as_of: annex.as_of, supersedes: annex.supersedes, sections: annex.sections, inventory: annex.inventory });
 }
-/** Export parity: read both renderings back and compare cell by cell. */
+/** Export parity: read both renderings back and compare identity, rows and
+ * permitted provenance cell by cell, including extra rows and malformed data.
+ */
 export function exportParity(pdf, pkg) {
-  const p = JSON.parse(pkg);
+  let p;
+  try { p = JSON.parse(pkg); canonicalJson(p); } catch { return { equal: false, diffs: ["package"] }; }
+  if (!Array.isArray(p?.sections) || !Array.isArray(p?.inventory) ||
+      p.revision == null || p.as_of == null ||
+      p.sections.some((s) => !s || !Array.isArray(s.rows) || s.rows.some((r) => !r || typeof r !== "object")) ||
+      p.inventory.some((m) => !m || typeof m !== "object")) return { equal: false, diffs: ["package"] };
+  if (!Array.isArray(pdf?.pages) || !Array.isArray(pdf?.inventory)) return { equal: false, diffs: ["pdf"] };
   const diffs = [];
   if (pdf.revision !== p.revision || pdf.as_of !== p.as_of) diffs.push("header");
-  // The correction link must be in both renderings (S18-F13).
   if ((pdf.supersedes ?? null) !== (p.supersedes ?? null)) diffs.push("supersedes");
-  if ((pdf.pages?.length ?? 0) !== p.sections.length) diffs.push("pages");
-  p.sections.forEach((s, i) => s.rows.forEach((r, j) => {
-    const l = pdf.pages[i]?.lines[j];
-    if (!l || l[0] !== r.attribute || l[1] !== r.state || l[2] !== (r.value ?? "") || l[3] !== (r.limitation ?? r.reason ?? r.note ?? "")) diffs.push(`${s.subject}.${r.attribute}`);
-  }));
-  // The model inventory is compared cell by cell, not by count (S18-F13).
+  if (pdf.pages.length !== p.sections.length) diffs.push("pages");
+  p.sections.forEach((s, i) => {
+    const page = pdf.pages[i];
+    if (page?.heading !== `${s.subject} (${s.kind})` || page?.classification_note !== s.classification_note) diffs.push(`${s.subject}.heading`);
+    if (!Array.isArray(page?.lines) || page.lines.length !== s.rows.length) diffs.push(`${s.subject}.rows`);
+    s.rows.forEach((r, j) => {
+      const l = page?.lines?.[j];
+      if (!same(l, printLine(r))) diffs.push(`${s.subject}.${r.attribute}`);
+    });
+  });
   if (pdf.inventory.length !== p.inventory.length) diffs.push("inventory");
   p.inventory.forEach((m, i) => {
     const row = pdf.inventory[i] ?? [];
-    ["id", "kind", "version", "validation_state", "approved_use", "owner"].forEach((k, j) => { if (row[j] !== m[k]) diffs.push(`inventory.${m.id}.${k}`); });
+    if (!Array.isArray(row) || row.length !== INVENTORY_FIELDS.length) diffs.push(`inventory.${m.id}.cells`);
+    INVENTORY_FIELDS.forEach((k, j) => { if (!same(row[j], m[k] ?? null)) diffs.push(`inventory.${m.id}.${k}`); });
   });
   return { equal: diffs.length === 0, diffs };
 }

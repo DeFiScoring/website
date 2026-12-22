@@ -507,7 +507,11 @@ the D1 schema. Migrations must therefore be backward compatible with the
 previous release (expand first, contract later). Use only additive tables and
 columns, and drop nothing that the previous Worker reads. A release that
 cannot meet this needs an owner-planned, written rollback and must not rely
-on a one-click rollback.
+on a one-click rollback. `test/worker-schema-compat.mjs` checks this with
+the real code: the previous schema commit's Worker (`git archive`) on the
+upgraded, populated schema answers every listed route exactly as on its own
+schema, and this Worker answers them on the pre-upgrade schema as on the
+upgraded one (or the route is listed in `NEEDS_MIGRATION`).
 
 ## 7. D1 readiness gate for releases with new migrations
 
@@ -571,7 +575,8 @@ stays only for the transition to the evidence manifest below (#550).
 ### Evidence manifest (#550)
 
 The manifest replaces the slot list. It is written from the same read-only
-dump #391 reads (the two `SELECT`s in `DUMP_SQL`), reviewed, and then
+dump #391 reads (the three `SELECT`s in `DUMP_SQL`: ledger, columns, and
+indexes and triggers), reviewed, and then
 evaluated against the candidate tree:
 
 ```bash
@@ -585,7 +590,8 @@ node scripts/release-schema-gate.mjs --manifest d1-evidence.json --max-age-hours
 Run the first command from the commit that was migrated: the manifest
 records the sha256 of each applied file as it is in that checkout. It also
 records the database id, the capture time, the `d1_migrations` names in
-order, the column rows and their fingerprint. The gate recomputes
+order, the column rows and their fingerprint, and the index and trigger rows
+(`objects`, with uniqueness and key columns) and theirs. The gate recomputes
 readiness from the manifest against the candidate, so a manifest claiming
 `ready` is not believed. It reads the database id from the candidate's
 `wrangler.jsonc` (`HEALTH_DB`).
@@ -593,20 +599,26 @@ readiness from the manifest against the candidate, so a manifest claiming
 | Condition | State | Exit |
 |---|---|---|
 | No manifest | `missing` | 1 |
-| Not JSON, wrong schema, a recorded name without a sha256, or columns that no longer hash to `columns_sha256` | `malformed` | 1 |
+| Not JSON, wrong schema, a recorded name without a sha256, columns that no longer hash to `columns_sha256`, or `objects` missing (a two-query dump) or no longer hashing to `objects_sha256` | `malformed` | 1 |
 | No maximum age given (`--max-age-hours` or `D1_EVIDENCE_MAX_AGE_HOURS`) | `unconfigured` | 1 |
 | `database_id` is not `wrangler.jsonc`'s `HEALTH_DB` id | `wrong-database` | 1 |
 | Taken longer ago than the maximum age, or in the future | `stale` | 1 |
 | At the upload re-check, the manifest's sha256 is not the one the candidate job evaluated (`--expect-sha256`) | `evidence-changed` | 1 |
+| `--artifact-manifest release-manifest.json` names another commit than `--candidate-commit`, or no commit is given | `other-candidate` | 1 |
 | A recorded name the candidate lacks, including a rename that keeps the slot number | `renamed` | 1 |
 | A candidate file whose bytes differ from the recorded sha256 | `changed` | 1 |
-| #391 readiness, recomputed, is `drift` | `drift` | 1 |
+| #391 readiness, recomputed, is `drift` (a table, column, index or trigger missing, different or unexplained) | `drift` | 1 |
 | A candidate migration the manifest does not record | `pending` | 1 |
 | None of the above | `ready` | 0 |
 
-`scripts/release-record.mjs finalize --schema-evidence schema.json` writes
-the manifest's sha256, capture time and database id into the release
-record beside the state. Each state has a fixture in
+Every result also names the **expected schema revision** of the candidate
+(`expected_revision`: its newest migration file, the file count and a sha256
+over each file's name and bytes) and the candidate commit it was evaluated
+for. `scripts/release-record.mjs finalize --schema-evidence schema.json`
+writes the manifest's sha256, capture time and database id, the expected
+revision and that commit into the release record beside the state, and
+flags evidence judged for another commit than the record's
+(`commit_matches: false`). Each state has a fixture in
 `test/worker-release-contract.mjs`.
 
 **Not switched on yet.** Wiring this into `deploy.yml` (in `candidate` with
@@ -623,6 +635,12 @@ The prepared workflow change is
 `docs/handoffs/2026-12-14/S03-550-deploy.patch`. It assumes a committed
 manifest at `release/d1-evidence.json` and a repository variable
 `D1_EVIDENCE_MAX_AGE_HOURS`. Both names are proposals.
+`docs/handoffs/2026-12-16/S03-readiness-deploy.patch` applies on top of it:
+the candidate job passes `--candidate-commit "$GITHUB_SHA"` and hands the
+whole evidence result (with the expected revision) to the release record,
+and the upload re-check runs after the artifact is verified, with
+`--artifact-manifest release-manifest.json`, so the evidence and the artifact
+must name the same commit.
 
 The candidate job also re-checks that the commit is still `main`'s head, so a
 superseded run never enters `production`. Live run 48618902464 showed why
@@ -650,7 +668,7 @@ their credential, and the result belongs in this section. Until then, treat
 an apply whose outcome you did not see as unknown, and do not just run it
 again:
 
-1. Take the read-only dump: the two `DUMP_SQL` queries in
+1. Take the read-only dump: the three `DUMP_SQL` queries in
    `scripts/schema-readiness.mjs`. Use `--remote` and the read-only console
    or `wrangler d1 execute --json`. This writes nothing.
 2. Run `node scripts/schema-readiness.mjs --dump d1-dump.json`.

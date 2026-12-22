@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DeFi Scoring · Research journey checks</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0a0a;--panel:#17191b;--line:#373b40;--text:#f5f5f5;--muted:#bbbfc5;--cyan:#00f5ff;--warn:#facc15;--bad:#ff9393}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);overflow-wrap:anywhere}
+header,main{max-width:1152px;margin:auto;padding:16px max(16px,env(safe-area-inset-left))}header{border-bottom:1px solid var(--line)}header p{margin:4px 0;color:var(--muted)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button,select,input{font:inherit}button,nav a,select{min-height:44px;padding:9px 12px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;text-decoration:none;cursor:pointer}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--warn);outline-offset:3px}nav a[aria-current=page],button.primary{background:var(--cyan);color:#101416;border-color:var(--cyan);font-weight:700}
+button:disabled{cursor:not-allowed;opacity:.55}a{color:var(--cyan)}h1{font-size:clamp(1.5rem,4vw,2rem);line-height:1.2;margin:4px 0 10px}h2{font-size:1.2rem;margin:0 0 10px}h3{font-size:1rem;margin:0 0 6px}p{margin:0 0 12px}section{display:none}section.active{display:block}.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}.card+ .card{margin-top:12px}.layout>.card+.card{margin:0}.muted{color:var(--muted)}.warn{color:var(--warn)}.bad{color:var(--bad)}.status{border-left:4px solid var(--warn);padding:8px 12px;background:#24211a;margin:12px 0}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.field{display:grid;gap:6px;margin:12px 0}.field select{width:100%}#assistant label:has(input){display:flex;align-items:center;gap:8px;min-height:44px}#consent{width:22px;height:22px;flex:none}dl{margin:0}dt{color:var(--muted);margin-top:10px}dd{margin:0;font-variant-numeric:tabular-nums}ul{padding-left:20px}li{margin:5px 0}.steps{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.steps button[aria-current=step]{border-color:var(--cyan);color:var(--cyan)}.skip{position:absolute;left:8px;top:-100px;background:var(--bg);padding:10px}.skip:focus{top:8px}.small{font-size:.875rem}.hidden,[hidden]{display:none!important}#announcement{min-height:24px;color:var(--cyan)}
+@media(min-width:768px){.layout{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}header,main{padding-inline:32px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><strong>DeFi Scoring</strong><p>Research prototype · simulated data</p>
+<nav aria-label="Research journeys"><a href="#subscription" aria-current="page">Subscription</a><a href="#assistant">Research assistant</a><a href="#trust">Trust center</a></nav></header>
+<main id="main" tabindex="-1">
+<div id="announcement" role="status" aria-live="polite"></div>
+<section id="subscription" class="active" aria-labelledby="subscription-title">
+<h1 id="subscription-title" tabindex="-1">Subscription and access</h1>
+<p class="muted">Buyer · example organization · no payment collection</p>
+<div class="steps" aria-label="Subscription steps" id="steps"></div>
+<div class="layout"><article class="card">
+<h2 id="sub-title" tabindex="-1"></h2><p id="sub-desc"></p>
+<div class="field"><label for="sub-state">Simulate request state</label><select id="sub-state"><option value="ready">Ready</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="partial">Partial</option><option value="stale">Stale</option><option value="denied">Denied</option><option value="offline">Offline</option><option value="error">Error</option></select></div>
+<p class="status" id="sub-message" aria-live="polite"></p>
+<div class="controls"><button class="primary" id="sub-submit">Submit simulated request</button><button id="sub-retry">Retry same request</button><button id="sub-back">Previous step</button><button id="sub-next">Next step</button></div>
+<p id="receipt" aria-live="polite">No receipt yet.</p>
+</article><aside class="card"><h2>Access and contract scope</h2>
+<dl><dt>Service period</dt><dd>Example: 1–31 January 2027</dd><dt>Admitted coverage</dt><dd>Proposed only · Ethereum / Aave V3 Core; other chains excluded</dd><dt>Permitted use</dt><dd>Personal review; client issue and partner redistribution separate</dd><dt>Support / retention</dt><dd>Not agreed; no service commitment</dd><dt>Outbound delivery</dt><dd class="warn">Denied · external AI and webhook destinations off</dd><dt>Access</dt><dd id="access-status">Active fixture · no live entitlement</dd></dl>
+<div class="controls"><button id="suspend">Simulate suspension</button><button id="restore">Restore fixture access</button><button id="cancel">End fixture subscription</button></div>
+<p id="report-access">Historical authorized reports and personal local exports remain separate from new client issuance.</p>
+</aside></div></section>
+<section id="assistant" aria-labelledby="assistant-title">
+<h1 id="assistant-title" tabindex="-1">Evidence-based research assistant</h1><p class="muted">Member / advisor · internal analysis and external host are separate</p>
+<div class="layout"><article class="card"><h2>Question and scope</h2>
+<div class="field"><label for="entry">Entry surface</label><select id="entry"><option>Risk Profiler (U007)</option><option>AI Risk Advisor (U008)</option></select></div>
+<div class="field"><label for="scope">Research scope</label><select id="scope"><option value="missing">No book scope selected</option><option value="supported">Book North · Ethereum / Aave V3 Core (synthetic)</option><option value="unsupported">Base · unsupported</option></select></div>
+<div class="field"><label for="host">Processing destination</label><select id="host"><option value="internal">Internal research fixture</option><option value="external">Customer-selected external host · disabled</option></select></div>
+<div class="field"><label for="ai-state">Simulate state</label><select id="ai-state"><option value="ready">Ready</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="partial">Partial · missing oracle</option><option value="stale">Stale</option><option value="denied">Denied</option><option value="offline">Offline</option><option value="error">Inference unavailable</option><option value="contradiction">Conflicting generated claim</option><option value="personal">Personalized request</option></select></div>
+<label><input id="consent" type="checkbox"> I consent to simulated local processing for this question only</label>
+<div class="controls"><button class="primary" id="explain">Review evidence</button><button id="skip">Skip questionnaire</button><button id="withdraw">Withdraw consent</button></div>
+<p class="status" id="ai-message" aria-live="polite">Choose a scope or return without providing any data.</p>
+<button id="return-ai">Return to question</button>
+</article><aside class="card"><h2>Evidence and review</h2><p id="ai-evidence">No current assessment. No source is inferred for a missing scope.</p>
+<details id="evidence-detail" hidden><summary>EX-104 · synthetic source record</summary><p>Block 24,000,000 · observed 12:00:18 UTC, source time 12:00:00 UTC · specimen hf-demo.1. P-01: collateral USD 12,500, debt USD 8,000, threshold 80%, LTV 64%, HF 1.25. P-02 missing oracle, P-03 Base excluded; one of three positions computable, not a monetary coverage ratio.</p><p>15% collateral drop → USD 10,625 and HF 1.0625; fees and interest excluded. Illustrative scenario, not a forecast.</p></details>
+<p id="review-log" aria-live="polite">Human review log: no handoff requested. Generated text cannot become an approved rating.</p><button id="handoff" disabled>Record simulated human handoff</button>
+</aside></div></section>
+<section id="trust" aria-labelledby="trust-title">
+<h1 id="trust-title" tabindex="-1">Trust center and recovery</h1><p class="muted">Public · no account or book details · simulated status, not service telemetry</p>
+<div class="layout"><article class="card"><h2>Service health</h2>
+<div class="field"><label for="trust-state">Simulate evidence / recovery state</label><select id="trust-state"><option value="stopped">Website reachable · feed stopped</option><option value="unknown">Unknown health</option><option value="healthy">Current fixture</option><option value="403">403 · denied</option><option value="404">404 · not found</option><option value="offline">Offline</option><option value="stale">Stale</option><option value="quota">Rate limited</option><option value="unsupported">Unsupported</option><option value="unavailable">Unavailable</option><option value="superseded">Superseded</option></select></div>
+<p id="trust-banner" class="status" aria-live="polite"></p>
+<dl><dt>Website</dt><dd id="site-health"></dd><dt>Source / scoring</dt><dd id="feed-health"></dd><dt>Finality</dt><dd id="finality"></dd><dt>Report export</dt><dd id="export-health"></dd><dt>Current result (card / chart / badge / embed)</dt><dd id="current-score"></dd><dt>Coverage</dt><dd>Proposed Ethereum / Aave V3 Core only; coverage outside this scope unknown.</dd></dl>
+<div class="controls"><button class="primary" id="recover">Check evidence again</button></div>
+</article><aside class="card"><h2>Incident and correction history</h2><p class="warn">SIM-0412 · sample interruption 12:02:00 UTC</p><p>Last verified observation 12:00:00 UTC; report export delayed. No live claim.</p><p><button id="replacement">Open simulated replacement</button></p><p id="correction">EX-103 superseded by EX-104 at 12:00:18 UTC. Prior downloaded copies are not updated automatically.</p>
+<h3>Help, policies and challenges</h3><p>These are fixture paths, not live links for this prototype.</p><div class="controls"><button data-help="Report a problem">Report a problem</button><button data-help="Terms">Terms</button><button data-help="Privacy">Privacy</button><button data-help="Accessibility">Accessibility</button><button data-help="Challenge result">Challenge result</button><button data-help="Methodology">Methodology</button></div><p id="help-message" aria-live="polite"></p></aside></div></section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);const say=msg=>{$('announcement').textContent=msg};
+const views=['subscription','assistant','trust'];
+function navigate(){const dest=views.includes(location.hash.slice(1))?location.hash.slice(1):'subscription';for(const v of views)$(v).classList.toggle('active',v===dest);document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+dest)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});}
+window.addEventListener('hashchange',()=>{navigate();const title={subscription:'subscription-title',assistant:'assistant-title',trust:'trust-title'}[location.hash.slice(1)];if(title)$(title)?.focus()});navigate();
+const steps=[['U154','Trial request','Request a sample trial. No trial begins.'],['U155','Organization onboarding','Verify example organization and buyer role. No identity data collected.'],['U156','Quote and SLA','A quote is a request for review, not a price or service promise.'],['U157','Seat allocation','Request one fixture seat; personal Pro does not need a team seat.'],['U158','Invoice status','Manual invoice status: no payment details, collection or settlement.'],['U159','Renewal','Review the next service period; no automatic charge.'],['U160','Cancellation and recovery','End fixture access without deleting historical records.'],['U161','Restrictions','Confirm admitted chains, uses, support and denied outbound delivery separately.']];
+let step=0,requests=new Map(),access='active';
+const failures={loading:'Request status is loading; no duplicate request sent.',empty:'No record yet; do not assume a plan.',partial:'Some required contract fields are missing.',stale:'Contract evidence is dated, not current.',denied:'This role does not have permission to submit.',offline:'Offline — nothing sent.',error:'Request status unavailable — retry with the same key.'};
+function renderSub(){const [id,name,desc]=steps[step];$('sub-title').textContent=id+' · '+name;$('sub-desc').textContent=desc;const state=$('sub-state').value;$('sub-message').textContent=state==='ready'?'Ready for a simulated request.':failures[state];$('sub-submit').disabled=state!=='ready';$('sub-retry').disabled=state==='denied'||state==='offline'||state==='loading';$('sub-back').disabled=step===0;$('sub-next').disabled=step===steps.length-1;$('receipt').textContent=requests.has(id)?'Existing receipt: '+requests.get(id):'No receipt yet.';document.querySelectorAll('#steps button').forEach((b,i)=>{if(i===step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});}
+function setStep(i){step=i;$('sub-state').value='ready';renderSub();$('sub-title').focus()}
+steps.forEach(([id,name],i)=>{const b=document.createElement('button');b.textContent=name;b.type='button';b.addEventListener('click',()=>setStep(i));$('steps').append(b)});$('sub-state').addEventListener('change',renderSub);$('sub-back').onclick=()=>setStep(step-1);$('sub-next').onclick=()=>setStep(step+1);
+function submit(){if($('sub-state').value!=='ready')return;const id=steps[step][0];if(requests.has(id)){say('Duplicate request: existing receipt returned.')}else{requests.set(id,'SIM-'+id+'-01');say('Simulated request recorded once.')}renderSub()}
+$('sub-submit').onclick=submit;$('sub-retry').onclick=()=>{if($('sub-retry').disabled)return;$('sub-state').value='ready';submit()};
+function setAccess(a){access=a;$('access-status').textContent=a==='active'?'Active fixture · no live entitlement':a==='suspended'?'Suspended · read-only':'Ended · historical access only';$('report-access').textContent=a==='active'?'Authorized personal reports and local exports remain separate from reviewed client issues.':'Historical authorized reports and permitted local exports retained; new client issuance and new monitoring paused.';say('Fixture access '+a+'. No live account changed.')}
+$('suspend').onclick=()=>setAccess('suspended');$('restore').onclick=()=>setAccess('active');$('cancel').onclick=()=>setAccess('ended');renderSub();
+function aiReset(msg){$('ai-message').textContent=msg;$('ai-evidence').textContent='No current assessment. Dated evidence only if explicitly opened in an authorized scope.';$('evidence-detail').hidden=true;$('evidence-detail').open=false;$('handoff').disabled=true}
+for(const id of ['scope','host','entry','ai-state','consent'])$(id).addEventListener('change',()=>aiReset('Question changed. Review scope and consent again.'));
+$('explain').onclick=()=>{const scope=$('scope').value,host=$('host').value,state=$('ai-state').value;
+if(scope==='missing')return aiReset('Missing scope — no book selected. Return to choose a scope; no inference made.');
+if(scope==='unsupported')return aiReset('Unsupported scope — Base excluded from this fixture; no assessment.');
+if(host==='external')return aiReset('Customer-selected host disabled. Nothing disclosed.');
+if(!$('consent').checked)return aiReset('Consent required for this simulated question; skip or return without data.');
+if(state==='personal'){aiReset('Personalized recommendations are outside this research flow. Human review is available.');$('handoff').disabled=false;return}
+if(state==='contradiction'){aiReset('Contradictory claim withheld. Deterministic evidence only; human review is available.');$('handoff').disabled=false;return}
+if(state!=='ready'){aiReset(({loading:'Loading — no result.',empty:'No evidence — no result.',partial:'Oracle unavailable — no new result.',stale:'Evidence stale — current result suppressed at 12:02 UTC.',denied:'Missing permission — no assessment.',offline:'Offline — no submission.',error:'Inference unavailable — deterministic fallback only.'})[state]);return}
+$('ai-message').textContent='AI draft — simulated explanation only, not an approved rating.';$('ai-evidence').textContent='EX-104 · 12:00:00 UTC · 1 of 3 positions computable. Historical specimen only.';$('evidence-detail').hidden=false;};
+$('skip').onclick=()=>aiReset('Questionnaire skipped. No inference or data reuse.');$('withdraw').onclick=()=>{$('consent').checked=false;aiReset('Consent withdrawn. No draft or new processing.');$('review-log').textContent='Consent withdrawn; any simulated review log is historical.'};$('return-ai').onclick=()=>{$('scope').focus();say('Returned to question without submission.');};$('handoff').onclick=()=>{$('review-log').textContent='Simulated handoff HR-23 · human review pending; no approved rating.';$('handoff').disabled=true};
+const recovery={'403':['Permission denied. No private scope revealed.','Return to public status'],'404':['Item not found. No existence inference.','Return to public status'],offline:['Offline — health cannot be confirmed.','Retry fixture'],stale:['Evidence stale; current result suppressed.','Check evidence again'],quota:['Rate limited; wait before retry.','Retry fixture'],unsupported:['Unsupported scope; nothing inferred.','Return to public status'],unavailable:['Service unavailable; no new result.','Retry fixture'],superseded:['Result replaced; prior copy remains dated.','Open replacement']};
+function renderTrust(){const s=$('trust-state').value;const current=s==='healthy';$('site-health').textContent=(s==='stopped'||current)?'Operational · synthetic evidence at 12:02:00 UTC':'Unknown — no health evidence';$('feed-health').textContent=s==='stopped'?'Interrupted · last verified 12:00:00 UTC':current?'Operational · synthetic evidence at 12:00:18 UTC':'Unknown — no current evidence';$('finality').textContent=current?'Provisional specimen, not finalized':'Unknown';$('export-health').textContent=s==='stopped'?'Delayed · synthetic':'Unknown';$('current-score').textContent=current?'Historical specimen EX-104 · 12:00:00 UTC · not a current rating':'Paused — not current; dated history only';$('trust-banner').textContent=recovery[s]?.[0]??(s==='stopped'?'Website reachable; feed interrupted. Current scores paused.':s==='unknown'?'Health unknown; no current scores.':'Synthetic evidence available; no live score.');$('recover').textContent=recovery[s]?.[1]??'Check evidence again'}
+$('trust-state').onchange=renderTrust;
+$('recover').onclick=()=>{const s=$('trust-state').value;if(s==='superseded'){$('replacement').click();$('replacement').focus()}else if(['403','404','unsupported'].includes(s)){$('trust-state').value='unknown';renderTrust();$('trust-title').focus();say('Returned to public status.')}else say('Fixture rechecked; no new evidence or network request.')};
+$('replacement').onclick=()=>{$('correction').textContent='Replacement EX-104 · observed 12:00:18 UTC. EX-103 remains superseded; copies already downloaded cannot be recalled.';say('Opened replacement record.')};document.querySelectorAll('[data-help]').forEach(b=>b.onclick=()=>{$('help-message').textContent=b.dataset.help+' · simulated recovery path only. No data sent.'});renderTrust();
+</script>
+</body>
+</html>

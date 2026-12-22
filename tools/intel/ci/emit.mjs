@@ -16,7 +16,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schema.mjs";
-import { checkName } from "../../../test/lib/run-summary.mjs";
+import { checkName } from "./check-name.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
 import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, RECORD_PATH, DEFAULT_SCOPE } from "./coverage.mjs";

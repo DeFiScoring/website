@@ -1,0 +1,88 @@
+{
+  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone.",
+  "schema": "intel.collector-upload",
+  "version": "1.1.0",
+  "status": "provisional",
+  "issue": 1079,
+  "collector_context": {
+    "events": ["workflow_run"],
+    "refs": ["refs/heads/main"],
+    "workflow_dir": ".github/workflows",
+    "workflow_files": ["intel-collector.yml"],
+    "workflow_files_note": "File names only: the collector workflow is proposed, not yet in the repository (test/toolchain.mjs refuses a full path to a workflow that does not exist).",
+    "environment": "intel-collector",
+    "signing_secret": "INTEL_COLLECTOR_SIGNING_KEY"
+  },
+  "trusted_source": {
+    "workflow_paths": [".github/workflows/ci.yml", ".github/workflows/tests.yml"],
+    "branches": ["main"],
+    "events": ["push", "schedule", "workflow_dispatch", "merge_group"]
+  },
+  "limits": {
+    "max_zip_bytes": 52428800,
+    "max_entries": 1000,
+    "max_entry_bytes": 20971520,
+    "max_total_bytes": 209715200,
+    "max_ratio": 100,
+    "max_name_bytes": 255,
+    "max_depth": 8,
+    "max_age_days": 30,
+    "timeout_ms": 30000
+  },
+  "redirect_hosts": {
+    "scheme": "https:",
+    "suffixes": [".blob.core.windows.net", ".actions.githubusercontent.com"]
+  },
+  "embedded_provenance_file": "intel-provenance.json",
+  "trust_labels": ["trusted", "untrusted"],
+  "states": ["accepted", "refused"],
+  "refusals": {
+    "untrusted-workflow": "the run's workflow file is not on the trusted list; nothing is downloaded",
+    "run-not-completed": "the run has not completed",
+    "repo-mismatch": "the run or artifact belongs to another repository",
+    "mismatched": "the artifact's run, commit, name or attempt differs from what was asked for",
+    "expired": "the artifact is listed expired, or storage answers 410",
+    "stale": "the artifact is older than max_age_days",
+    "digest-missing": "the API states no digest for the artifact",
+    "tampered": "the downloaded bytes do not have the digest the API states",
+    "oversized": "the artifact, an entry, or the total uncompressed size is over its limit",
+    "redirect-untrusted": "the download redirects to a host or scheme not on the list",
+    "not-zip": "the bytes are not a readable zip archive",
+    "unsupported-zip": "zip64, multi-disk or another feature the reader refuses",
+    "too-many-entries": "more entries than max_entries",
+    "traversal": "an entry name is absolute, has a drive letter or backslash, contains .., is empty, too long or too deep, or has control characters",
+    "duplicate-entry": "two entries with the same name (case-insensitive)",
+    "symlink": "an entry is a symbolic link",
+    "encrypted": "an entry is encrypted",
+    "unsupported-method": "an entry uses a compression method other than stored or deflate",
+    "ratio-exceeded": "an entry's declared uncompressed size is more than max_ratio times its compressed size",
+    "size-mismatch": "an entry inflates to another size than it declares",
+    "crc-mismatch": "an entry's CRC-32 differs from the one it declares",
+    "overlap": "two entries' data ranges overlap, or an entry's data lies outside the archive",
+    "header-mismatch": "an entry's local header disagrees with its central directory record",
+    "rate-limited": "the GitHub API or storage answered with a rate limit",
+    "permission-denied": "401, or 403 without a rate-limit signal",
+    "not-found": "404",
+    "fetch-failed": "network error, timeout or another status"
+  },
+  "envelope": {
+    "fields": ["schema_version", "collected_at", "trust", "trust_reasons", "provenance", "artifact", "entries", "embedded_provenance"],
+    "provenance_fields": ["source", "repo", "run_id", "run_attempt", "workflow_path", "event", "head_sha", "head_branch", "head_repo", "run_started_at"],
+    "artifact_fields": ["id", "name", "digest", "size_in_bytes", "created_at"],
+    "entry_fields": ["name", "size", "sha256"]
+  },
+  "ingest": {
+    "consumes": ["intel.ingest-api.v1", "intel.payload-validation.v1", "intel.signed-request.v1", "intel.ci-records.v1"],
+    "method": "POST",
+    "path": "/ingest",
+    "audience": "intel-ingest",
+    "identity": "collector",
+    "content_type": "application/x-ndjson",
+    "producer": "intel-collector",
+    "batch_schema_version": 1,
+    "max_batch_bytes": "INT-014 LIMITS.maxBatchBytes (tools/intel/lib/validate.js), the size the ingest Worker accepts by default",
+    "records_from": "entries whose name ends in .jsonl, validated with INT-007 validateArtifact()",
+    "bound_fields": "provenance and run records: repository, commit, run_id (and run_attempt); attempt records: attempt",
+    "refusals": ["not-accepted", "untrusted", "no-records", "invalid-records", "records-mismatch", "too-large"]
+  }
+}

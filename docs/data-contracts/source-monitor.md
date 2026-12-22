@@ -1,12 +1,11 @@
 # Read-only feed monitor: probes and status (#201)
 
-Contract version: **2** · Module: `worker/lib/source-monitor.js` · Tests: `test/source-monitor.mjs` · Fixtures: #332 replay datasets (`test/datasets/`)
+Contract version: **2** · Modules: `worker/lib/source-monitor.js`, `worker/lib/source-probe-results-d1.js` · Tests: `test/source-monitor.mjs` (persistence: `test/lib/probe-results-checks.mjs`) · Fixtures: #332 replay datasets (`test/datasets/`)
 
 The monitor watches upstream feeds separately from the product paths that use them. It is a pure module with an injected `fetch`. It reads upstreams and returns result rows. It imports only the #194 credential-free locator (`safeLocator` from `worker/lib/evidence.js`) — no observation, cohort, score or alert writer (a static check enforces this) — and it holds no binding.
 
-The following are later changes, each coordinated with its owner:
+Persistence is in place (see [Persistence](#persistence-source_probe_results)), but nothing calls it yet. The following are later changes, each coordinated with its owner:
 
-- persistence in a `source_probe_results` table (#200 slot);
 - the admin health section (`/api/admin/health`, session 07);
 - the cron entry or separate Worker (#193);
 - operator notification wiring;
@@ -96,6 +95,24 @@ When several conditions hold, the most severe is reported: `unknown` > `failing`
 `licence` is the source's configured `licence_class`, or `unknown` when none is configured. The monitor does not validate the vocabulary; reconciling the licence lists is #195's decision.
 
 **Tolerances and intervals are provisional** (`failAfter` 3, latency 5 s, divergence 200 bp, interval 15 min). They are set from a baseline measurement before being approved.
+
+## Persistence (`source_probe_results`)
+
+`migrations/0062_source_probe_results.sql` creates `PROBE_RESULTS_SCHEMA` from `worker/lib/source-probe-results-d1.js` unchanged (slot claimed on #200). It is additive: one table, apart from every product table. The writer imports only the monitor's error vocabulary, and its SQL names no other table (a static check enforces both). The monitor module itself still holds no SQL and no binding.
+
+- **Columns.** One row per probe result, with the fields of the probe result above. `drift` is stored as JSON. `at` is kept as given, and also as epoch milliseconds (`at_ms`). Every filter, every ordering and the idempotency key `(source_id, probe_id, at_ms)` use `at_ms`, because ISO times with and without fractional seconds do not sort as text.
+- **`recordProbeResults(db, results, { now })`** writes each row that passes `resultProblem` and reports the others by index: `{ ok, written, duplicates, refused: [{ index, reason }] }`. A replayed row is ignored. A D1 error is reported (`d1_error`), never thrown. Statements stay under D1's 100-parameter limit.
+- **`readProbeResults(db, { since, source_ids?, limit? })`** returns rows in the exact `probeOnce` shape, oldest first, so `aggregate` gives the same per-source rows from D1 as from memory. Past `limit` (at most 10,000), the newest rows are kept.
+- **`pruneProbeResults(db, { before })`** deletes older rows. Scheduling retention is #142's.
+
+| Result problem | Refused when |
+|---|---|
+| `bad_ids` | `source_id` or `probe_id` is missing. |
+| `bad_time` | `at` is not an ISO-8601 UTC time. |
+| `bad_outcome` | `ok` and `error` disagree, or `error` is not a probe error above. |
+| `url_in_request` | `request` is not a locator: it has a scheme, user info or no method. The table also refuses `://` itself. |
+| `credential_in_request` | A key-like query parameter or key-like path segment is still in the locator, so `safeLocator` did not build it. |
+| `bad_number` | `attempts` is not a whole number of 0 or more, or another numeric field is not finite. |
 
 ## Notification: once per incident
 

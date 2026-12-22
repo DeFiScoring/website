@@ -34,6 +34,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ciRunId, ciAttemptId } from "./ci-join.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/failure-records.v1.json"), "utf8"));
@@ -196,7 +197,7 @@ export function captureRun(input) {
       byConclusion[c] = (byConclusion[c] ?? 0) + 1;
     }
     records.push({
-      kind: "ci.attempt", ...base, id: `ci.attempt:${repo}:${run.id}:${n}`, attempt: n, retry_of: n > 1 ? n - 1 : null,
+      kind: "ci.attempt", ...base, id: `ci.attempt:${repo}:${run.id}:${n}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, retry_of: n > 1 ? n - 1 : null,
       status: a?.status ?? null, conclusion, raw_conclusion: a?.conclusion ?? null,
       started_at: a?.run_started_at ?? null, ended_at: a && a.status === "completed" ? (a.updated_at ?? null) : null,
       jobs_total: jobs.length, jobs_by_conclusion: byConclusion, provenance: prov,
@@ -207,7 +208,7 @@ export function captureRun(input) {
       if (c === "unknown") note(`job ${j.id}`, j.conclusion);
       const failedStep = (j.steps ?? []).find((s) => s.conclusion === "failure" || s.conclusion === "timed_out");
       records.push({
-        kind: "ci.job", ...base, id: `ci.job:${repo}:${run.id}:${n}:${j.id}`, attempt: n, job_id: j.id, job_name: j.name,
+        kind: "ci.job", ...base, id: `ci.job:${repo}:${run.id}:${n}:${j.id}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name: j.name,
         conclusion: c, raw_conclusion: j.conclusion ?? null, failed_step: failedStep?.name ?? null, provenance: prov,
       });
       if (!FAILING.has(c)) continue;
@@ -218,7 +219,7 @@ export function captureRun(input) {
         const message = r.text == null ? null : r.text.slice(0, MSG_MAX);
         const fp = fingerprint({ workflow_path: run.path ?? null, job_name: j.name, step_name: failedStep?.name ?? null, kind: f.failure_kind, suite: f.suite, message });
         records.push({
-          kind: "ci.failure", ...base, id: `ci.failure:${repo}:${run.id}:${n}:${j.id}:${index}`, attempt: n, job_id: j.id, job_name: j.name,
+          kind: "ci.failure", ...base, id: `ci.failure:${repo}:${run.id}:${n}:${j.id}:${index}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name: j.name,
           step_name: failedStep?.name ?? null, conclusion: c, failure_kind: f.failure_kind, suite: f.suite, message,
           message_source: f.message_source, redactions: r.count, fingerprint: fp.fingerprint,
           fingerprint_version: CONTRACT.fingerprint.version, fingerprint_basis: fp.basis, root_cause: null, provenance: prov,
@@ -239,7 +240,7 @@ export function captureRun(input) {
   }
 
   records.unshift({
-    kind: "ci.run-outcome", ...base, id: `ci.run-outcome:${repo}:${run.id}`,
+    kind: "ci.run-outcome", ...base, id: `ci.run-outcome:${repo}:${run.id}`, ci_run: ciRunId(repo, run.id),
     workflow_path: run.path ?? null, event: run.event ?? null, head_sha: run.head_sha,
     head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
     attempts: numbers.length, retried: numbers.length > 1, outcome: runOutcome(attemptConclusions),

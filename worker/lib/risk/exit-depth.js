@@ -14,7 +14,7 @@
 
 import { Q, swapExactIn } from "./liquidation-journal.js";
 
-export const EXIT_DEPTH_VERSION = "exit-depth/1";
+export const EXIT_DEPTH_VERSION = "exit-depth/2";
 const q = Q.of, ZERO = q(0), ONE = q(1);
 
 /**
@@ -51,6 +51,21 @@ export function shareCapacity(capacity, claims) {
   return { capacity: q(capacity).toString(), filled_total: q(capacity).sub(left).toString(), remaining: left.toString(), claims: out };
 }
 
+// Retries may repeat the same quote observation, but capacity is keyed by id.
+// Disagreement in amount or state is unresolved; never choose an observation
+// by input order or add a second copy of the capacity.
+function uniqueQuotes(quotes) {
+  const byId = new Map();
+  for (const quote of quotes) {
+    const candidate = { ...quote, size: q(quote.size).toString(), state: quote.state ?? "quoted" };
+    const prior = byId.get(candidate.id);
+    if (!prior) byId.set(candidate.id, candidate);
+    else if (prior.state === "conflicting_quote" || prior.size !== candidate.size || prior.state !== candidate.state)
+      byId.set(candidate.id, { id: candidate.id, size: "0", state: "conflicting_quote" });
+  }
+  return [...byId.values()];
+}
+
 /**
  * Classify one exit of `amount` units into three buckets:
  *  - executable: within observable pool depth at the slippage limit;
@@ -64,9 +79,9 @@ export function exitBuckets({ amount, pool, max_slippage, quotes = [], depth_use
   const executable = depth.min(amount);
   let rest = q(amount).sub(executable), conditional = ZERO;
   const quoteRows = [];
-  for (const qt of quotes) {
+  for (const qt of uniqueQuotes(quotes)) {
     if (rest.isZero()) break;
-    if (qt.state === "disputed") { quoteRows.push({ id: qt.id, used: "0", state: "disputed" }); continue; }
+    if (qt.state === "disputed" || qt.state === "conflicting_quote") { quoteRows.push({ id: qt.id, used: "0", state: qt.state }); continue; }
     const take = rest.min(qt.size); conditional = conditional.add(take); rest = rest.sub(take);
     quoteRows.push({ id: qt.id, used: take.toString(), state: qt.state ?? "quoted", confirmed: false });
   }
@@ -77,9 +92,10 @@ export function exitBuckets({ amount, pool, max_slippage, quotes = [], depth_use
 /** Two or more exits at once: they share pool depth and quote capacity in the given order. */
 export function competingExits({ exits, pool, max_slippage, quotes }) {
   let depthUsed = ZERO;
-  const quoteLeft = new Map(quotes.map((x) => [x.id, q(x.size)]));
+  const unique = uniqueQuotes(quotes);
+  const quoteLeft = new Map(unique.map((x) => [x.id, q(x.size)]));
   return exits.map((e) => {
-    const qs = quotes.map((x) => ({ ...x, size: quoteLeft.get(x.id).toString() }));
+    const qs = unique.map((x) => ({ ...x, size: quoteLeft.get(x.id).toString() }));
     const b = exitBuckets({ amount: e.amount, pool, max_slippage, quotes: qs, depth_used: depthUsed.toString() });
     depthUsed = depthUsed.add(b.executable);
     for (const r of b.quotes) if (quoteLeft.has(r.id)) quoteLeft.set(r.id, quoteLeft.get(r.id).sub(r.used));

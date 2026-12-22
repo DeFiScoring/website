@@ -188,10 +188,10 @@
     {
       "id": "CX-006",
       "property": "LH-01",
-      "status": "known_divergence",
-      "divergence_id": "DIV-002",
+      "status": "fixed",
+      "divergence_id": null,
       "sut": "worker/lib/loan-health.js",
-      "reason": "Exact HF 1.0000000000000000005 (> 1) is truncated to 1 at 18 places: reported at_threshold, exactly healthy. Conservative.",
+      "reason": "Regression (was DIV-002 until #850): exact HF 1.0000000000000000005 (> 1) truncates to 1.0000 at 4 places, but the state now compares exact weighted collateral with debt, so it is reported healthy.",
       "found_at": "681edb54",
       "seed": null,
       "case_index": null,
@@ -541,6 +541,46 @@
         },
         "basis": "hypothetical",
         "kind": "lt_shock_out_of_range"
+      }
+    },
+    {
+      "id": "CX-015",
+      "property": "LH-01",
+      "status": "known_divergence",
+      "divergence_id": "DIV-002",
+      "sut": "worker/lib/loan-health.js",
+      "reason": "Exact weighted collateral 0.5000000000000000005 (> debt 0.5) truncates to 0.5 at 18 places: reported at_threshold, exactly healthy. Conservative.",
+      "found_at": "016a4a47",
+      "seed": null,
+      "case_index": null,
+      "source": "example",
+      "input": {
+        "positions": [
+          {
+            "claim_id": "p0",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "collateral",
+            "asset_id": "ast_c0",
+            "value_usd": "1.000000000000000001",
+            "threshold": "0.5"
+          },
+          {
+            "claim_id": "p1",
+            "protocol": "lend-x",
+            "account_id": "acct_A",
+            "scope": "account",
+            "side": "debt",
+            "asset_id": "ast_d0",
+            "value_usd": "0.5"
+          }
+        ],
+        "shock": {},
+        "keys": [
+          0,
+          1
+        ]
       }
     }
   ]

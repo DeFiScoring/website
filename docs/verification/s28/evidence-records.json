@@ -9,7 +9,7 @@
     {
       "id": "S28-F01",
       "title": "events before coverage start counted as missed",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "medium",
       "issue": "#249",
       "owner": "session 05 (scripts/validation/outcomes.mjs)",
@@ -17,6 +17,18 @@
       "expected": "An event whose start precedes data_range.start is censored: excluded from events and missed, reported as censored.",
       "limitation": "warningMetrics never reads data_range.start. Through runWalkForward, events are only attached after a decision, so this path is reached by direct callers and by a coverage start later than the first decision.",
       "observed": {
+        "production": {
+          "events": 1,
+          "missed": 0,
+          "censored_events": 1
+        },
+        "oracle": {
+          "events": 1,
+          "missed": 0,
+          "censored_events": 1
+        }
+      },
+      "prior_observed": {
         "production": {
           "events": 2,
           "missed": 1
@@ -26,12 +38,13 @@
           "missed": 0,
           "censored_events": 1
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F02",
       "title": "null price labels a peg-loss event",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "high",
       "issue": "#249",
       "owner": "session 05 (scripts/validation/outcomes.mjs)",
@@ -39,14 +52,19 @@
       "expected": "A missing or non-numeric price is a gap: it ends a breach and cannot start one. Two at-par readings around a 30-hour hole give no event.",
       "limitation": "Reachable through a real export: an 'unavailable' archive entry is admitted with value null (checked), and the fixture labeller in test/fixtures/walk-forward-data.mjs passes value through as price unchanged. See also S28-F10.",
       "observed": {
+        "production": 0,
+        "oracle": 0
+      },
+      "prior_observed": {
         "production": 1,
         "oracle": 0
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F03",
       "title": "null price labels a 100% drawdown",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "high",
       "issue": "#249",
       "owner": "session 05 (scripts/validation/outcomes.mjs)",
@@ -55,18 +73,28 @@
       "limitation": "Same entry path as S28-F02.",
       "observed": {
         "production": {
+          "events": 0,
+          "max_decline": null
+        },
+        "oracle": {
+          "events": 0
+        }
+      },
+      "prior_observed": {
+        "production": {
           "events": 1,
           "max_decline": 1
         },
         "oracle": {
           "events": 0
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F04",
       "title": "NaN depth hides a real liquidity shock",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "low",
       "issue": "#249",
       "owner": "session 05 (scripts/validation/outcomes.mjs)",
@@ -74,14 +102,19 @@
       "expected": "A non-finite depth not flagged unavailable is skipped like an unavailable one; a later 90% fall in the window is still an event.",
       "limitation": "Not reachable through an admitted archive: pit-archive admission refuses NaN ('non-finite number in canonical JSON', checked in S28-F10). Reachable only by callers that pass series built outside the archive.",
       "observed": {
+        "production": 1,
+        "oracle": 1
+      },
+      "prior_observed": {
         "production": 0,
         "oracle": 1
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F05",
       "title": "walk-forward drops events preceded only by abstentions",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "high",
       "issue": "#248",
       "owner": "session 05 (scripts/validation/walk-forward.mjs)",
@@ -91,18 +124,29 @@
       "observed": {
         "production": {
           "events_fixture_model": 8,
+          "events_selective_abstainer": 8,
+          "abstentions_selective_abstainer": 120
+        },
+        "oracle": {
+          "events_selective_abstainer": 8
+        }
+      },
+      "prior_observed": {
+        "production": {
+          "events_fixture_model": 8,
           "events_selective_abstainer": 0,
           "abstentions_selective_abstainer": 120
         },
         "oracle": {
           "events_selective_abstainer": 8
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F06",
       "title": "null severity without the abstained flag is silent",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "low",
       "issue": "#248",
       "owner": "session 05 (scripts/validation/walk-forward.mjs)",
@@ -112,15 +156,23 @@
       "observed": {
         "production": {
           "decisions": 480,
+          "abstentions": 480,
+          "warnings": 0
+        }
+      },
+      "prior_observed": {
+        "production": {
+          "decisions": 480,
           "abstentions": 0,
           "warnings": 0
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F07",
       "title": "comparison scores unresolved horizons as non-events",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "medium",
       "issue": "#251",
       "owner": "session 05 (scripts/validation/baseline-comparison.mjs)",
@@ -131,17 +183,29 @@
         "production": {
           "rows": 824,
           "unresolved_rows": 200,
+          "unresolved_scored_as_non_event": 0,
+          "unresolved_censored": 200
+        },
+        "oracle": {
+          "unresolved_scored_as_non_event": 0
+        }
+      },
+      "prior_observed": {
+        "production": {
+          "rows": 824,
+          "unresolved_rows": 200,
           "unresolved_scored_as_non_event": 120
         },
         "oracle": {
           "unresolved_scored_as_non_event": 0
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F08",
       "title": "comparison minimum counts event rows, before pairing",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "medium",
       "issue": "#251",
       "owner": "session 05 (scripts/validation/baseline-comparison.mjs)",
@@ -149,6 +213,30 @@
       "expected": "min_events counts distinct events (as the walk-forward runner does), and applies to the paired set each comparison uses.",
       "limitation": "Distinct events are inferred from distinct subjects because each fixture subject has one event.",
       "observed": {
+        "production": {
+          "min_events": 2,
+          "with_min_events_10_complete_cells": [],
+          "complete_cells_with_fewer_distinct_events_than_min": 0,
+          "complete_cells_with_fewer_paired_distinct_events_than_min": 0,
+          "cells": {
+            "stablecoin|calm": {
+              "status": "insufficient",
+              "counted_as_events": 4,
+              "paired_reported_events": 1,
+              "distinct_events": 4,
+              "paired_distinct_events": 1
+            },
+            "stablecoin|stress": {
+              "status": "insufficient",
+              "counted_as_events": 4,
+              "paired_reported_events": 1,
+              "distinct_events": 4,
+              "paired_distinct_events": 1
+            }
+          }
+        }
+      },
+      "prior_observed": {
         "production": {
           "min_events": 2,
           "with_min_events_10_complete_cells": [
@@ -170,12 +258,13 @@
             }
           }
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F09",
       "title": "overlapping test windows across folds accepted",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "low",
       "issue": "#248",
       "owner": "session 05 (scripts/validation/walk-forward.mjs)",
@@ -184,15 +273,22 @@
       "limitation": "Folds are reported separately and never summed today, so no double count is published yet. It becomes a defect when fold results are aggregated.",
       "observed": {
         "production": {
+          "refused": true,
+          "overlap_days": 16
+        }
+      },
+      "prior_observed": {
+        "production": {
           "refused": false,
           "overlap_days": 16
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-F10",
       "title": "archive admits an 'observed' entry with no value",
-      "status": "divergence",
+      "status": "resolved",
       "severity": "medium",
       "issue": "#245",
       "owner": "pit-archive owner (validation/lib/pit-archive.js; #909 open on the same file)",
@@ -200,6 +296,19 @@
       "expected": "status 'observed' (and 'observed_zero') require a value; a null or absent value is refused, so a gap must be recorded as 'unavailable' with a reason.",
       "limitation": "Combined with S28-F02/F03, an 'observed' null price becomes a fabricated peg-loss or 100% drawdown event. Not changed here because #909 has open edits to pit-archive.js.",
       "observed": {
+        "production": {
+          "observed_null": "refused:missing_value",
+          "observed_missing": "refused:missing_value",
+          "observed_nan": "refused:error",
+          "observed_zero_null": "refused:missing_value",
+          "observed_zero_value": "admitted:observed_zero:0",
+          "unavailable_null": "admitted:unavailable:null"
+        },
+        "oracle": {
+          "observed_null": "refused"
+        }
+      },
+      "prior_observed": {
         "production": {
           "observed_null": "admitted:observed:null",
           "observed_missing": "admitted:observed:null",
@@ -209,7 +318,8 @@
         "oracle": {
           "observed_null": "refused"
         }
-      }
+      },
+      "resolution": "DFS-20261221-S07; synthetic regression only, pending PR review"
     },
     {
       "id": "S28-A01",
@@ -247,5 +357,5 @@
       }
     }
   ],
-  "measured_at_revision": "2e6340fa9b8c190610c297b01d6e43c9c2a98054"
+  "measured_at_revision": "dc7257293ea9cd570835c2ac6ff70656f5da62e8 (S07 local patch, before commit)"
 }
