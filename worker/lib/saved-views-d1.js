@@ -229,7 +229,8 @@ export class D1SavedViews {
       const done = await this.db.batch(stmts);
       if (!done[done.length - 1].meta.changes) return notFound();
     } catch (e) {
-      if (name && /UNIQUE constraint failed: saved_views\.user_id, saved_views\.kind, saved_views\.name/.test(String(e?.message))) return fail("name_taken", 409, { field: "name" });
+      const taken = name && await this.db.prepare("SELECT 1 FROM saved_views WHERE user_id = ? AND kind = ? AND name = ? AND id <> ?").bind(userId, row.kind, name, id).first();
+      if (taken) return fail("name_taken", 409, { field: "name" });
       throw e;
     }
     const after = await this.#row(userId, id);
