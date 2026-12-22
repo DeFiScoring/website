@@ -1,0 +1,64 @@
+{
+ "schema": "intel.rejected-solution/1",
+ "id": "rs1:2049305415eeaee1636b37e3518647d972ca2faf9fa62b7512d29c28fdbb9af4",
+ "polarity": "rejected",
+ "knowledge_state": "knowledge-candidate",
+ "problem": {
+  "summary": "A fired alert rule whose channel is deferred (D1 call budget exhausted) must still deliver on a later tick.",
+  "issues": [
+   "#757"
+  ],
+  "fingerprint": null,
+  "regression_fixture": null
+ },
+ "approach": {
+  "summary": "Advance the rule's last_value reference before dispatching its channels.",
+  "change": "worker/handlers/cron.js scanAlertRules: write last_value before dispatchRule()",
+  "status": "tried"
+ },
+ "context": {
+  "revision": "11df31d54f0a4c5c16becb64b32563372e40f2fc",
+  "files": [
+   {
+    "path": "worker/handlers/cron.js",
+    "sha256": "7175487affb47b5b7a6a8f336792feeaf1365a3c705bf84ca65a7351c651acda"
+   }
+  ],
+  "environment": "Node 22, D1 shim (test/d1.mjs)"
+ },
+ "reason": {
+  "code": "regressed",
+  "detail": "Once the reference has moved past the crossing, a deferred channel never sees the crossing again, so the event is lost. The accepted fix writes the reference only when the rule did not fire, or after a non-deferred dispatch.",
+  "evidence": [
+   {
+    "kind": "commit",
+    "ref": "11df31d54f0a4c5c16becb64b32563372e40f2fc",
+    "observed": "commit message: 'a fired rule's last_value used to be advanced before dispatch, so a deferred event never fired again. A deferred rule now keeps its reference.'",
+    "verification": "recorded"
+   },
+   {
+    "kind": "pull_request",
+    "ref": "PR #906",
+    "observed": "merged 2026-12-19; test/alert-claim-cron.mjs 1,099-rule burst fires every rule exactly once",
+    "verification": "recorded"
+   }
+  ]
+ },
+ "invalidation": {
+  "criteria": [
+   {
+    "kind": "file_changed",
+    "path": "worker/handlers/cron.js"
+   }
+  ]
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T16:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#757",
+   "PR #906"
+  ]
+ }
+}
