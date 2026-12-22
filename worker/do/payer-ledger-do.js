@@ -69,8 +69,8 @@ export class PayerLedgerDO {
     const prior = key && this.sql.exec('SELECT period FROM reservation_keys WHERE key = ?', key).toArray()[0];
     if (op === 'reserve' && prior && prior.period !== scope.period) return refused('idempotency_conflict');
     const period = prior?.period ?? (op === 'reserve' ? scope.period : args.period ?? authority?.period);
-    if (['reserve', 'dispatch'].includes(op) && !authority) return refused('authority_unavailable');
-    if (['reserve', 'dispatch'].includes(op)) {
+    if (['reserve', 'dispatch', 'claim_attempt'].includes(op) && !authority) return refused('authority_unavailable');
+    if (['reserve', 'dispatch', 'claim_attempt'].includes(op)) {
       const freeze = this.sql.exec('SELECT reason FROM payer_freeze WHERE id = 1').toArray()[0];
       if (freeze) return { ...refused('frozen'), reason: freeze.reason };
     }
@@ -107,14 +107,22 @@ export class PayerLedgerDO {
       }
       case 'dispatch': {
         const job = L.jobs.get(key);
-        if (job?.state !== 'reserved') return L.dispatch(key);
+        if (job?.state !== 'reserved') return L.dispatch(key, now, args.workflow_id);
         if (authority.period !== period) return refused('wrong_period');
         if (authority.policy_version !== job.policy_version) return refused('stale_policy');
         const membership = this.membership(authority, job);
         if (!membership || membership.version !== job.membership_version) return refused('stale_membership');
         if (!membership.members?.includes(job.member_id)) return refused('permission_denied');
         if (!(Number.isFinite(now) && now < job.quote_expires_at)) return refused('quote_expired');
-        out = L.dispatch(key);
+        out = L.dispatch(key, now, args.workflow_id);
+        break;
+      }
+      case 'claim_attempt': {
+        const job = L.jobs.get(key);
+        const member = job && this.membership(authority, job);
+        if (!job || authority.period !== period || authority.policy_version !== job.policy_version || member?.version !== job.membership_version
+          || !member?.members?.includes(job.member_id)) return refused('permission_denied');
+        out = L.claimAttempt(key, args.workflow_id, args.task);
         break;
       }
       case 'allocate': out = L.allocate(key, args.tasks); break;

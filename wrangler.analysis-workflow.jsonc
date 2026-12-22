@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "defiscoring-analysis-workflow",
+  "main": "worker/analysis-workflow-entry.js",
+  "compatibility_date": "2025-04-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "ai": { "binding": "ANALYSIS_AI" },
+  "workflows": [
+    { "name": "defiscoring-analysis", "binding": "ANALYSIS_WORKFLOW", "class_name": "AnalysisWorkflow" }
+  ],
+  "queues": {
+    "consumers": [
+      { "queue": "defiscoring-analysis-refs", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 }
+    ]
+  }
+  // The private ANALYSIS_CONTEXT and PAYER_LEDGER bindings are supplied by an
+  // isolated environment. The workflow refuses work when either is absent.
+}
