@@ -470,6 +470,9 @@ const SUITES = [
   ["alert-claim-cron", "scheduled alert scan sends nothing without a durable claim (#757)"],
   ["recovery-fence", "fenced recovery drill: write authority survives a restore (#755)"],
   ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
+  ["trust-register", "trust page statements confirmed against code; every Worker call site and CSP origin maps to a processor (#541)"],
+  ["report-issue", "in-app issue report: caller controls only title and body; labels allowlisted, mentions defused (#541)"],
+  ["error-exposure", "no new exception text in responses; billing and errorBody routes keep driver text in logs only (CWE-209)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its

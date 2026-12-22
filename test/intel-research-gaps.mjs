@@ -1,0 +1,202 @@
+/* Automatic research-gap discovery (INT-068, #1136) and the shared skill
+ * registry: positive, negative and adversarial cases on synthetic inputs.
+ *
+ * Acceptance: known synthetic gaps are surfaced without fabricating
+ * evidence. Eight gaps are planted (failing, regressed, unmeasured, missing
+ * evidence, three kinds of stale knowledge); exactly those eight are found,
+ * every citation resolves to an input with the same values, and a clean
+ * control finds none.
+ *
+ * Standalone, offline: node --no-warnings test/intel-research-gaps.mjs
+ */
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { discover, checkCitations, reportDigestOk, describe, KINDS } from "../tools/intel/eval/gaps.mjs";
+import { sealRegistry, checkRegistry, topoOrder, dependents, prerequisitesOf } from "../tools/intel/eval/skills.mjs";
+import { compare } from "../tools/intel/eval/longitudinal.mjs";
+import { tasks, cohort, run } from "./fixtures/intel-eval/build.mjs";
+import { suiteResult } from "./lib/suite-result.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) passed++; else failed++;
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 700)));
+}
+const clone = (x) => structuredClone(x);
+const ids = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}-${String(from + i).padStart(3, "0")}`);
+const passing = (list) => { const s = new Set(list); return (t) => (s.has(t) ? "pass" : "fail"); };
+const NOW = "2026-12-19T12:00:00Z";
+
+/* ---------- skill registry ---------- */
+const REG = sealRegistry({ skills: [
+  { skill: "parsing", risk: "high", prerequisites: [] },
+  { skill: "queries", risk: "medium", prerequisites: ["parsing"] },
+  { skill: "caching", risk: "high", prerequisites: ["parsing"] },
+  { skill: "docs", risk: "low", prerequisites: [] },
+  { skill: "planning", risk: "medium", prerequisites: ["queries", "caching"] },
+] });
+check("registry: sealed registry checks out", checkRegistry(REG).ok, checkRegistry(REG));
+check("registry: prerequisite order", topoOrder(REG).join() === "docs,parsing,caching,queries,planning", topoOrder(REG));
+const D = dependents(REG);
+check("registry: transitive dependents", D.get("parsing").join() === "caching,planning,queries" && D.get("queries").join() === "planning" && D.get("docs").length === 0);
+check("registry: transitive prerequisites", prerequisitesOf(REG, "planning").join() === "caching,parsing,queries");
+{
+  const cyc = sealRegistry({ skills: [{ skill: "a", risk: "low", prerequisites: ["b"] }, { skill: "b", risk: "low", prerequisites: ["a"] }] });
+  check("registry: a cycle → prerequisite_cycle", checkRegistry(cyc).code === "prerequisite_cycle");
+  const self = sealRegistry({ skills: [{ skill: "a", risk: "low", prerequisites: ["a"] }] });
+  check("registry: a self-prerequisite → prerequisite_cycle", checkRegistry(self).code === "prerequisite_cycle");
+  check("registry: unknown prerequisite", checkRegistry(sealRegistry({ skills: [{ skill: "a", risk: "low", prerequisites: ["z"] }] })).code === "unknown_prerequisite");
+  check("registry: duplicate skill", checkRegistry(sealRegistry({ skills: [{ skill: "a", risk: "low", prerequisites: [] }, { skill: "a", risk: "high", prerequisites: [] }] })).code === "duplicate_skill");
+  check("registry: unknown risk → malformed", checkRegistry(sealRegistry({ skills: [{ skill: "a", risk: "severe", prerequisites: [] }] })).code === "registry_malformed");
+  const edited = clone(REG); edited.skills[0].risk = "low";
+  check("registry: edited without resealing → registry_digest_mismatch", checkRegistry(edited).code === "registry_digest_mismatch");
+}
+
+/* ---------- synthetic evaluation: 30 held-out tasks each for four skills, none for docs ---------- */
+const T = { parsing: tasks("pa", 30, { skill: "parsing" }), queries: tasks("qu", 30, { skill: "queries" }), caching: tasks("ca", 30, { skill: "caching" }), planning: tasks("pl", 30, { skill: "planning" }) };
+const C1 = cohort("skills", 1, Object.values(T).flat());
+const COH = new Map([[C1.digest, C1]]);
+const V1 = [...ids("pa", 1, 28), ...ids("qu", 1, 10), ...ids("ca", 1, 28), ...ids("pl", 1, 27)];
+const V2 = [...ids("pa", 1, 28), ...ids("qu", 1, 10), ...ids("ca", 1, 14), ...ids("pl", 1, 27)];   // caching: 14 broken
+const base = run("g-v1", C1, { version: "v1", outcome: passing(V1), started_at: "2026-12-10T00:00:00Z" });
+const cand = run("g-v2", C1, { version: "v2", outcome: passing(V2), started_at: "2026-12-17T00:00:00Z" });
+const REPORT = compare(base, cand, { cohorts: COH }).report;
+check("fixture: the INT-067 report exists and checks out", REPORT && reportDigestOk(REPORT));
+
+const K = (id, skills, { admitted = true, verified_at = "2026-12-01T00:00:00Z", source = null, revision = null } = {}) => ({ id, skills, admitted, verified_at, source, revision });
+const src = (uri) => ({ kind: "resource", system: "github", uri });
+const KNOWLEDGE = [
+  K("k-parse-1", ["parsing"], { source: src("repo://parser.md"), revision: "r1" }),      // superseded: resolver says r2
+  K("k-parse-2", ["parsing"], { verified_at: "2026-05-01T00:00:00Z" }),                  // 232 days old
+  K("k-parse-3", ["parsing"], { source: src("repo://grammar.md"), revision: "r1" }),     // current
+  K("k-q-1", ["queries"]),
+  K("k-c-1", ["caching"], { admitted: false }),                                          // awaiting admission: does not count
+  K("k-d-1", ["docs"], { source: src("repo://docs.md"), revision: "r1" }),               // source ambiguous
+  K("k-p-1", ["planning", "queries"]),
+];
+const REVISIONS = { "repo://parser.md": { status: "resolved", revision: "r2" }, "repo://grammar.md": { status: "resolved", revision: "r1" }, "repo://docs.md": { status: "pending" } };
+const resolveSource = (s) => REVISIONS[s.uri] ?? { status: "unknown" };
+const INPUT = { registry: REG, reports: [REPORT], knowledge: KNOWLEDGE, now: NOW, resolveSource };
+
+/* ---------- the planted gaps ---------- */
+const OUT = discover(INPUT);
+const G = OUT.result?.gaps || [];
+const sig = (g) => `${g.kind}:${g.skill}${g.kind === "stale_knowledge" ? ":" + g.evidence[0].id : ""}`;
+const EXPECTED = [
+  "regressed_skill:caching", "failing_skill:caching", "failing_skill:queries", "missing_evidence:caching",
+  "stale_knowledge:parsing:k-parse-1", "stale_knowledge:parsing:k-parse-2", "stale_knowledge:docs:k-d-1", "unmeasured_skill:docs",
+];
+check("discover: ok", OUT.ok, OUT);
+check("discover: exactly the eight planted gaps, in priority order", G.map(sig).join() === EXPECTED.join(), G.map(sig));
+check("discover: priorities = risk × (1 + dependents) × kind weight (24, 18, 12, 12, 12, 12, 1, 1)", G.map((g) => g.priority).join() === "24,18,12,12,12,12,1,1", G.map((g) => g.priority));
+const byKey = Object.fromEntries(G.map((g) => [sig(g), g]));
+check("regressed: cites the report digest, broken tasks and p, marked exploratory",
+  byKey["regressed_skill:caching"]?.evidence[0].digest === REPORT.digest && byKey["regressed_skill:caching"].evidence[0].broken === 14 && byKey["regressed_skill:caching"].evidence[0].exploratory === true, byKey["regressed_skill:caching"]);
+check("failing: 10/30 with the Wilson upper bound below 0.8", byKey["failing_skill:queries"]?.evidence[0].k === 10 && byKey["failing_skill:queries"].evidence[0].ci[1] < 0.8, byKey["failing_skill:queries"]?.evidence);
+check("unmeasured: docs cited as an absence in the report (0 pairs)", byKey["unmeasured_skill:docs"]?.evidence[0].type === "absence" && byKey["unmeasured_skill:docs"].evidence[0].pairs === 0);
+check("missing evidence: cited as a query over the knowledge set (0 admitted, 1 awaiting)",
+  byKey["missing_evidence:caching"]?.evidence[0].admitted_found === 0 && byKey["missing_evidence:caching"].evidence[0].unadmitted_found === 1 && /awaiting admission/.test(byKey["missing_evidence:caching"].summary));
+check("stale: superseded source cites both revisions", byKey["stale_knowledge:parsing:k-parse-1"]?.evidence[0].reasons.join() === "source_superseded" && byKey["stale_knowledge:parsing:k-parse-1"].evidence[0].current_revision === "r2");
+check("stale: age", byKey["stale_knowledge:parsing:k-parse-2"]?.evidence[0].reasons.join() === "age");
+check("stale: an ambiguous source is unresolved, never guessed", byKey["stale_knowledge:docs:k-d-1"]?.evidence[0].reasons.join() === "source_unresolved" && byKey["stale_knowledge:docs:k-d-1"].evidence[0].source_status === "pending");
+check("no gap for healthy skills (parsing and planning pass; k-parse-3 is current)", !G.some((g) => ["failing_skill", "regressed_skill"].includes(g.kind) && ["parsing", "planning"].includes(g.skill)) && !G.some((g) => g.evidence[0].id === "k-parse-3"));
+check("gaps are proposals with risk and dependents", G.every((g) => g.status === "proposed" && /^gap_[0-9a-f]{24}$/.test(g.id)) && byKey["missing_evidence:caching"].dependents.join() === "planning");
+
+/* ---------- no fabricated evidence ---------- */
+{
+  const c = checkCitations(OUT.result, INPUT);
+  check("citations: every reference resolves to an input, with the same values", c.ok, c.problems);
+  const t1 = clone(OUT.result); t1.gaps.find((g) => g.kind === "failing_skill").evidence[0].k = 3;
+  check("citations: an altered copied value is caught", checkCitations(t1, INPUT).problems.some((p) => p.problem === "value_differs:k"));
+  const t2 = clone(OUT.result); t2.gaps[0].evidence[0].digest = "0".repeat(64);
+  check("citations: a report that is not an input is caught", checkCitations(t2, INPUT).problems.some((p) => p.problem === "report_not_in_inputs"));
+  const t3 = clone(OUT.result); t3.gaps.find((g) => g.kind === "stale_knowledge").evidence[0].id = "k-invented";
+  check("citations: an invented knowledge item is caught", checkCitations(t3, INPUT).problems.some((p) => p.problem === "knowledge_not_in_inputs"));
+  const withAdmitted = { ...INPUT, knowledge: [...KNOWLEDGE, K("k-c-2", ["caching"])] };
+  check("citations: a stated absence that is false against the inputs is caught", checkCitations(OUT.result, withAdmitted).problems.some((p) => p.problem === "absence_false"));
+  const r2 = discover(withAdmitted);
+  check("an admitted item for caching removes its missing-evidence gap (and nothing else changes)",
+    r2.ok && !r2.result.gaps.some((g) => g.kind === "missing_evidence") && r2.result.gaps.length === 7, r2.result?.gaps.map(sig));
+  check("summaries quote only cited numbers", G.every((g) => (g.summary.match(/\d+\/\d+/g) || []).every((q) => { const [k, n] = q.split("/").map(Number); return g.evidence.some((e) => e.k === k && e.n === n); })));
+  const noReports = discover({ ...INPUT, reports: [] }).result;
+  check("with no reports, no report-derived gap is invented", noReports.gaps.every((g) => ["missing_evidence", "stale_knowledge"].includes(g.kind)), noReports.gaps.map(sig));
+  const noResolver = discover({ ...INPUT, resolveSource: null }).result;
+  check("without a source resolver, no source staleness is claimed (only age)", noResolver.options.source_resolution === "none" && noResolver.gaps.filter((g) => g.kind === "stale_knowledge").map((g) => g.evidence[0].id).join() === "k-parse-2");
+}
+
+/* ---------- clean control: no false gaps ---------- */
+{
+  const TD = tasks("do", 30, { skill: "docs" });
+  const C2 = cohort("skills", 2, [...Object.values(T).flat(), ...TD]);
+  const good = [...ids("pa", 1, 28), ...ids("qu", 1, 28), ...ids("ca", 1, 28), ...ids("pl", 1, 28), ...ids("do", 1, 29)];
+  const b2 = run("c-v1", C2, { version: "v1", outcome: passing(good) });
+  const c2 = run("c-v2", C2, { version: "v2", outcome: passing(good), started_at: "2026-12-18T00:00:00Z" });
+  const clean = compare(b2, c2, { cohorts: new Map([[C2.digest, C2]]) }).report;
+  const kn = ["parsing", "queries", "caching", "docs", "planning"].map((s) => K(`ok-${s}`, [s], { source: src(`repo://${s}.md`), revision: "r1" }));
+  const r = discover({ registry: REG, reports: [clean], knowledge: kn, now: NOW, resolveSource: () => ({ status: "resolved", revision: "r1" }) });
+  check("clean control: no gaps at all", r.ok && r.result.gaps.length === 0 && r.result.warnings.length === 0, r.result?.gaps.map(sig));
+}
+
+/* ---------- uncertainty: no gap claimed beyond what the sample shows ---------- */
+{
+  // parsing at 22/30 (0.73): below target on the point estimate, but the Wilson upper bound is above 0.8.
+  // docs with only 10 held-out tasks, all failing: too few to call failing.
+  const TP = tasks("up", 30, { skill: "parsing" }), TDOC = tasks("ud", 10, { skill: "docs" });
+  const C3 = cohort("uncertain", 1, [...TP, ...TDOC]);
+  const pass22 = passing(ids("up", 1, 22));
+  const u1 = run("u-v1", C3, { version: "v1", outcome: pass22 }), u2 = run("u-v2", C3, { version: "v2", outcome: pass22, started_at: "2026-12-18T00:00:00Z" });
+  const rep = compare(u1, u2, { cohorts: new Map([[C3.digest, C3]]) }).report;
+  const r = discover({ registry: REG, reports: [rep], knowledge: [], now: NOW }).result;
+  const pc = rep.by_skill.skills.parsing.candidate;
+  check("uncertain: 22/30 has rate < 0.8 but Wilson upper ≥ 0.8 (fixture premise)", pc.rate < 0.8 && pc.ci[1] >= 0.8, pc);
+  check("uncertain: no failing gap for parsing at 22/30", !r.gaps.some((g) => g.kind === "failing_skill" && g.skill === "parsing"), r.gaps.map(sig));
+  const dg = r.gaps.find((g) => g.kind === "unmeasured_skill" && g.skill === "docs");
+  check("uncertain: docs with 10 failing tasks is unmeasured (10 < 20 pairs), not failing", dg?.evidence[0].pairs === 10 && !r.gaps.some((g) => g.kind === "failing_skill" && g.skill === "docs"), r.gaps.map(sig));
+  check("uncertain: citations still resolve", checkCitations(r, { reports: [rep], knowledge: [] }).ok);
+}
+
+/* ---------- inputs that contribute nothing ---------- */
+{
+  const tampered = clone(REPORT); tampered.by_skill.skills.queries.candidate.k = 29;
+  const r = discover({ ...INPUT, reports: [tampered] }).result;
+  check("a tampered report is rejected with a warning and contributes nothing", r.warnings.some((w) => w.code === "report_rejected") && !r.gaps.some((g) => ["failing_skill", "regressed_skill", "unmeasured_skill"].includes(g.kind)));
+  const badK = discover({ ...INPUT, knowledge: [...KNOWLEDGE, { id: "k-x", skills: ["docs"], admitted: "yes" }] }).result;
+  check("a malformed knowledge item is rejected with a warning", badK.warnings.some((w) => w.code === "knowledge_rejected" && w.ref === "knowledge[7]") && badK.gaps.length === 8);
+  const lonely = sealRegistry({ skills: REG.skills.filter((s) => s.skill !== "planning").map((s) => s) });
+  const u = discover({ ...INPUT, registry: lonely }).result;
+  check("a reported skill outside the registry → unregistered_skill warning, no gap", u.warnings.some((w) => w.code === "unregistered_skill" && w.ref === "planning") && !u.gaps.some((g) => g.skill === "planning"));
+  check("unusable registry or time → error", discover({ ...INPUT, registry: { ...REG, digest: "x" } }).ok === false && discover({ ...INPUT, now: "today" }).code === "malformed");
+  const older = run("g-v0", C1, { version: "v0", outcome: passing(V1), started_at: "2026-12-01T00:00:00Z" });
+  const stale = compare(older, base, { cohorts: COH }).report;
+  const both = discover({ ...INPUT, reports: [REPORT, stale] }).result;
+  check("only the latest report per subject is used", both.inputs.reports.join() === REPORT.digest && both.gaps.length === 8);
+}
+
+/* ---------- determinism ---------- */
+{
+  const a = discover(INPUT).result, b = discover({ ...INPUT, knowledge: [...KNOWLEDGE].reverse() }).result;
+  check("deterministic: knowledge order does not change the result digest", a.digest === b.digest);
+  check("deterministic: digest covers the content", a.digest === OUT.result.digest && /^[0-9a-f]{64}$/.test(a.digest));
+  const later = discover({ ...INPUT, now: "2027-06-01T00:00:00Z" }).result;
+  check("time is an input: later, more items are stale", later.gaps.filter((g) => g.kind === "stale_knowledge").length > 3);
+  check("every gap kind is documented", G.every((g) => Object.hasOwn(KINDS, g.kind)));
+}
+
+/* ---------- contract and CLI ---------- */
+{
+  const file = path.join(root, "tools/intel/contracts/research-gaps.v1.json");
+  check("contract: file matches describe() (regenerate with gaps-cli.mjs --write-contract)", fs.readFileSync(file, "utf8") === JSON.stringify(describe(), null, 2) + "\n");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gp-"));
+  const f = path.join(dir, "in.json");
+  fs.writeFileSync(f, JSON.stringify({ registry: REG, reports: [REPORT], knowledge: KNOWLEDGE, now: NOW }));
+  const r = spawnSync(process.execPath, [path.join(root, "tools/intel/eval/gaps-cli.mjs"), "discover", f], { encoding: "utf8" });
+  const out = r.status === 0 ? JSON.parse(r.stdout) : null;
+  check("cli: discover exits 0 and matches the library without a resolver", out && out.result.digest === discover({ ...INPUT, resolveSource: null }).result.digest, r.stderr || r.stdout.slice(0, 300));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+suiteResult(passed, failed);
