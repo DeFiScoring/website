@@ -194,6 +194,27 @@ const TOKENS = {
 for (const [k, v] of Object.entries(TOKENS)) check(`containsCredential detects a bare ${k}`, containsCredential(v), v);
 check("a secret-named JSON field holding 0x-hex or <redacted> is not a credential",
   !containsCredential(JSON.stringify({ privateKey: "0x" + "ab".repeat(32) })) && !containsCredential(JSON.stringify({ apiKey: "<redacted>" })));
+/* ---------- a path key inside other text (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
+  const A = "0x" + "1a".repeat(20);
+  const FORMS = {
+    "a bare URL": (u) => u,
+    "a URL followed by /": (u) => u + "/",
+    "a URL inside JSON": (u) => JSON.stringify({ url: u }),
+    "a URL inside JSON with escaped slashes": (u) => JSON.stringify({ url: u }).replaceAll("/", "\\/"),
+    "a URL followed by a query string": (u) => u + "?a=1",
+    "a URL inside a sentence": (u) => `The call to ${u} failed, then recovered.`,
+    "a URL ending a sentence": (u) => `The call failed at ${u}.`,
+    "a URL in brackets": (u) => `The call failed (${u}), then recovered.`,
+  };
+  for (const v of ["v2", "v3"]) for (const [what, f] of Object.entries(FORMS)) {
+    const key = f(`https://node.example.invalid/${v}/${K}`), addr = f(`https://node.example.invalid/${v}/${A}`);
+    check(`containsCredential detects a /${v}/ key in ${what}, and not an address there`, containsCredential(key) && !containsCredential(addr), [key, addr]);
+  }
+  check("containsCredential does not flag a short or already masked /v2/ or /v3/ segment in a text",
+    ["/v2/api", "/v3/simple/price", "/v2/<key>", "/v3/<redacted>"].every((p) => !containsCredential(JSON.stringify({ url: `https://node.example.invalid${p}?a=1` }))));
+}
 check("ordinary field names that contain 'key' or 'token' are not flagged",
   !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));
 
