@@ -39,8 +39,13 @@ export const ROUTE_REFUSALS = Object.freeze([
 export const RUN_OUTCOMES = Object.freeze(['completed', 'refused', 'overloaded', 'cancelled', 'timeout', 'runtime_error', 'halted', 'output_limit_exceeded']);
 
 const ID = /^[a-z0-9][a-z0-9._:/-]{0,127}$/;
-const isInt = (n, min = 0) => Number.isInteger(n) && n >= min;
+const isInt = (n, min = 0) => Number.isSafeInteger(n) && n >= min;
 const rank = (r) => RISKS.indexOf(r);
+function memoryHeadroom(hardware, policy) {
+  if (!isInt(hardware?.memory_mb_available)) return null;
+  const reserve = isInt(policy.memory_reserve_mb) ? policy.memory_reserve_mb : 1024;
+  return Math.max(0, hardware.memory_mb_available - reserve);
+}
 
 /** Validate a task; returns null or a field name. */
 export function validateTask(t) {
@@ -68,9 +73,8 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
   const bad = validateTask(task);
   if (bad) return { ok: false, code: 'invalid_task', detail: bad, considered: [] };
   if (!Array.isArray(registry)) return { ok: false, code: 'registry_unavailable', considered: [] };
-  if (!hardware || !isInt(hardware.memory_mb_available)) return { ok: false, code: 'hardware_unknown', considered: [] };
-  const reserve = isInt(policy.memory_reserve_mb) ? policy.memory_reserve_mb : 1024;
-  const usable = hardware.memory_mb_available - reserve;
+  const usable = memoryHeadroom(hardware, policy);
+  if (usable === null) return { ok: false, code: 'hardware_unknown', considered: [] };
   const allowedKinds = policy.allowed_kinds; // optional allow-list of task kinds the system serves at all
   if (Array.isArray(allowedKinds) && !allowedKinds.includes(task.kind)) return { ok: false, code: 'unsupported_task', detail: task.kind, considered: [] };
 
@@ -117,12 +121,13 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
   const L = { ...DEFAULT_LIMITS, ...limits };
   for (const k of ['max_concurrent', 'per_model_concurrency', 'default_timeout_ms', 'max_prompt_bytes', 'queue_timeout_ms']) if (!isInt(L[k], 1)) throw new Error(`invalid limit ${k}`);
   if (!isInt(L.max_queue)) throw new Error('invalid limit max_queue');
-  const memoryBudget = isInt(L.memory_budget_mb, 1) ? L.memory_budget_mb : Math.max(0, (hardware?.memory_mb_available ?? 0) - (isInt(policy.memory_reserve_mb) ? policy.memory_reserve_mb : 1024));
+  if (L.memory_budget_mb != null && !isInt(L.memory_budget_mb)) throw new Error('invalid limit memory_budget_mb');
+  const memoryBudget = () => Math.min(L.memory_budget_mb ?? Infinity, memoryHeadroom(hardware, policy) ?? 0);
   if (!runtime || typeof runtime.generate !== 'function') throw new Error('runtime adapter required');
 
   const queue = []; // { job }
   const running = new Map(); // task_id → job
-  const resident = new Map(); // model_id → { memory_mb, active }
+  const resident = new Map(); // model_id → { digest, memory_mb, active }
   let halted = false;
   const stats = { submitted: 0, completed: 0, refused: 0, overloaded: 0, cancelled: 0, timeout: 0, runtime_error: 0, halted: 0, output_limit_exceeded: 0, peak_running: 0, peak_queue: 0, peak_memory_mb: 0 };
 
@@ -136,17 +141,29 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     stats[result.outcome] = (stats[result.outcome] ?? 0) + 1;
     job.resolve({ task_id: job.task?.task_id ?? null, model_id: job.route?.model_id ?? null, queued_ms: (job.started ?? now()) - job.enqueued, run_ms: job.started != null ? now() - job.started : 0, ...result });
   };
+  const stop = (job, outcome) => {
+    if (job.done) return;
+    finish(job, { outcome, code: outcome });
+    job.ctl.abort(new Error(outcome));
+  };
 
   // A model may start if its per-model slots allow and its memory is resident or fits.
   const canStart = (job) => {
     if (running.size >= L.max_concurrent) return false;
-    const r = resident.get(job.route.model_id);
-    if (r) return r.active < L.per_model_concurrency;
+    const { model_id, model_digest, memory_mb } = job.route;
+    const r = resident.get(model_id);
+    const sameReservation = r && r.digest === model_digest && r.memory_mb === memory_mb;
+    if (r?.active && (!sameReservation || r.active >= L.per_model_concurrency)) return false;
+    if (r && !sameReservation) resident.delete(model_id);
+    const required = sameReservation ? 0 : memory_mb;
     // Evict idle resident models to make room (deterministic: by id).
-    let free = memoryBudget - memoryInUse();
-    if (job.route.memory_mb <= free) return true;
+    let free = memoryBudget() - memoryInUse();
+    if (required <= free) return true;
     for (const [id, rr] of [...resident.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      if (rr.active === 0) { resident.delete(id); free += rr.memory_mb; if (job.route.memory_mb <= free) return true; }
+      if (id !== model_id && rr.active === 0) {
+        resident.delete(id); free += rr.memory_mb;
+        if (required <= free) return true;
+      }
     }
     return false;
   };
@@ -158,7 +175,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       // Re-route at start: the registry may have changed while the job waited (a revoked
       // licence or capability, a lowered ceiling). A job whose route no longer holds is refused.
       const r = route(job.task, { registry, hardware, policy });
-      if (!r.ok || r.memory_mb > memoryBudget) { queue.splice(i, 1); job.route = null; finish(job, { outcome: 'refused', code: r.ok ? 'insufficient_memory' : r.code, detail: 'revalidated_at_start' }); continue; }
+      if (!r.ok || r.memory_mb > memoryBudget()) { queue.splice(i, 1); job.route = null; finish(job, { outcome: 'refused', code: r.ok ? 'insufficient_memory' : r.code, detail: 'revalidated_at_start' }); continue; }
       job.route = r;
       if (canStart(job)) { queue.splice(i, 1); start(job); } else i++;
     }
@@ -167,7 +184,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
   const start = (job) => {
     clearTimeout(job.queueTimer);
     job.started = now();
-    if (!resident.has(job.route.model_id)) resident.set(job.route.model_id, { memory_mb: job.route.memory_mb, active: 0 });
+    if (!resident.has(job.route.model_id)) resident.set(job.route.model_id, { digest: job.route.model_digest, memory_mb: job.route.memory_mb, active: 0 });
     resident.get(job.route.model_id).active++;
     running.set(job.task.task_id, job);
     stats.peak_running = Math.max(stats.peak_running, running.size);
@@ -187,21 +204,20 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       if (r) r.active = Math.max(0, r.active - 1);
       queueMicrotask(pump);
     };
-    job.timer = setTimeout(() => { finish(job, { outcome: 'timeout', code: 'timeout' }); ctl.abort(new Error('timeout')); }, timeoutMs);
+    job.timer = setTimeout(() => stop(job, 'timeout'), timeoutMs);
     let p;
     try {
       p = Promise.resolve(runtime.generate({ model_id: job.route.model_id, prompt: job.prompt, max_tokens: job.task.max_output_tokens, signal: ctl.signal }));
     } catch (e) { p = Promise.reject(e); }
     p.then((out) => {
       if (job.done) return release();
-      if (!out || typeof out.text !== 'string') { finish(job, { outcome: 'runtime_error', code: 'malformed_runtime_output' }); }
-      else if (isInt(out.tokens_out) && out.tokens_out > job.task.max_output_tokens) { finish(job, { outcome: 'output_limit_exceeded', code: 'output_limit_exceeded', tokens_out: out.tokens_out }); }
-      else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in ?? null, tokens_out: out.tokens_out ?? null, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
+      if (!out || typeof out.text !== 'string' || !isInt(out.tokens_in) || !isInt(out.tokens_out)) { finish(job, { outcome: 'runtime_error', code: 'malformed_runtime_output' }); }
+      else if (out.tokens_out > job.task.max_output_tokens) { finish(job, { outcome: 'output_limit_exceeded', code: 'output_limit_exceeded', tokens_out: out.tokens_out }); }
+      else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in, tokens_out: out.tokens_out, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
       release();
     }, (err) => {
       if (job.done) return release();
-      if (ctl.signal.aborted) finish(job, { outcome: halted ? 'halted' : 'cancelled', code: halted ? 'halted' : 'cancelled' });
-      else finish(job, { outcome: 'runtime_error', code: 'runtime_error', detail: String(err?.message ?? err).slice(0, 200) });
+      finish(job, { outcome: 'runtime_error', code: 'runtime_error', detail: String(err?.message ?? err).slice(0, 200) });
       release();
     });
   };
@@ -215,14 +231,14 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       if (signal?.aborted) return finish(job, { outcome: 'cancelled', code: 'cancelled_before_start' });
       const r = route(task, { registry, hardware, policy });
       if (!r.ok) return finish(job, { outcome: 'refused', code: r.code, detail: r.detail ?? null });
-      if (r.memory_mb > memoryBudget) return finish(job, { outcome: 'refused', code: 'insufficient_memory' });
+      if (r.memory_mb > memoryBudget()) return finish(job, { outcome: 'refused', code: 'insufficient_memory' });
       if (running.has(task.task_id) || queue.some((q) => q.task.task_id === task.task_id)) return finish(job, { outcome: 'refused', code: 'duplicate_task_id' });
       job.route = r;
       if (signal) {
         job.onAbort = () => {
           const qi = queue.indexOf(job);
           if (qi >= 0) { queue.splice(qi, 1); finish(job, { outcome: 'cancelled', code: 'cancelled_in_queue' }); return; }
-          if (job.ctl) job.ctl.abort(new Error('cancelled')); // running: runtime sees the signal; result arrives via the rejection
+          if (job.ctl) stop(job, 'cancelled');
         };
         signal.addEventListener('abort', job.onAbort, { once: true });
       }
@@ -236,7 +252,6 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
         const qi = queue.indexOf(job);
         if (qi >= 0) { queue.splice(qi, 1); finish(job, { outcome: 'overloaded', code: 'queue_timeout' }); }
       }, L.queue_timeout_ms);
-      job.queueTimer.unref?.();
       stats.peak_queue = Math.max(stats.peak_queue, queue.length);
       pump();
     });
@@ -246,13 +261,13 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
   function halt() {
     halted = true;
     for (const job of queue.splice(0)) finish(job, { outcome: 'halted', code: 'halted' });
-    for (const job of running.values()) job.ctl?.abort(new Error('halted'));
+    for (const job of running.values()) stop(job, 'halted');
   }
 
-  const snapshot = () => ({ running: running.size, stuck: [...running.values()].filter((j) => j.done).length, queued: queue.length, memory_in_use_mb: memoryInUse(), memory_budget_mb: memoryBudget, resident: [...resident.keys()].sort(), halted, stats: { ...stats } });
+  const snapshot = () => ({ running: running.size, stuck: [...running.values()].filter((j) => j.done).length, queued: queue.length, memory_in_use_mb: memoryInUse(), memory_budget_mb: memoryBudget(), resident: [...resident.keys()].sort(), halted, stats: { ...stats } });
   /** Resolves when nothing is running or queued. */
   const idle = () => new Promise((res) => { const t = () => (running.size || queue.length ? setTimeout(t, 1) : res()); t(); });
-  return { submit, halt, snapshot, idle, limits: { ...L, memory_budget_mb: memoryBudget } };
+  return { submit, halt, snapshot, idle, limits: { ...L, memory_budget_mb: memoryBudget() } };
 }
 
 /**
