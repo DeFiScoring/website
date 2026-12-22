@@ -1,0 +1,655 @@
+{
+  "$comment": "SYNTHETIC fixtures for test/intel-model-validation.mjs (INT-048, DeFiScoring/website#1116). No real model, dataset, market or wallet is described; nothing here is qualified. Candidate A passes the provisional gate on synthetic evidence only; candidate B is refused. expected.report_hash pins byte-for-byte reproducibility.",
+  "now": "2026-12-19T00:00:00Z",
+  "candidates": {
+    "A": {
+      "label": "SYNTHETIC candidate A: fully evidenced; passes the gate on synthetic data only",
+      "model": {
+        "version_id": "synthetic-lending-risk@1.0.0",
+        "state": "shadow",
+        "synthetic": true
+      },
+      "methodology": {
+        "methodology_id": "synthetic-lending-risk",
+        "semver": "1.0.0",
+        "parent": null,
+        "document_hash": "sha256:48dd61ad95f95396f2d1375d9fe168fdf885773d53bc2191995021dee3687f5a",
+        "parameters_hash": "sha256:075a23b7118d94c8fdbc5672637ee64a2989e421b5b7026077ecb1042f918ea7",
+        "datasets": [
+          {
+            "name": "syn-train",
+            "role": "train",
+            "content_hash": "sha256:c603fa7dfd65994c63cf00de93caabe9d37ddc7e414cd2900469793bfdefc753",
+            "as_of": {
+              "start": "2026-01-01T00:00:00Z",
+              "end": "2026-06-30T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator train",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-calibration",
+            "role": "calibration",
+            "content_hash": "sha256:acce18b455e705fae6623e4bb55d6e63b9cee5000ad4c4e54a1c2760a243b686",
+            "as_of": {
+              "start": "2026-07-01T00:00:00Z",
+              "end": "2026-07-31T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator cal",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-retrieval",
+            "role": "retrieval",
+            "content_hash": "sha256:8e7200a5efe1a9268f453a1a44cbc39b78f35cee80ac56bbdbcd73805365a655",
+            "as_of": {
+              "start": "2026-01-01T00:00:00Z",
+              "end": "2026-06-30T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator ret",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-holdout",
+            "role": "holdout",
+            "content_hash": "sha256:dbbcc6d1e280ba323693c2594d507b8b80595ec3edb39bee888ca1456a42befa",
+            "as_of": {
+              "start": "2026-09-01T00:00:00Z",
+              "end": "2026-10-31T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator hold",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          }
+        ],
+        "calibration": {
+          "status": "executed",
+          "method": "isotonic (synthetic)",
+          "dataset_hash": "sha256:acce18b455e705fae6623e4bb55d6e63b9cee5000ad4c4e54a1c2760a243b686",
+          "measured": {
+            "bins": 5,
+            "max_gap": 0.02
+          },
+          "executed_at": "2026-08-01T00:00:00Z"
+        },
+        "limitations": [
+          "Synthetic fixture: describes no real protocol, wallet or market.",
+          "Measured on synthetic data only; says nothing about live behaviour."
+        ],
+        "created_at": "2026-11-15T00:00:00Z",
+        "author_role": "model_author",
+        "validation_inputs": {
+          "embargo_seconds": 2592000,
+          "answer_keys": "sha256:139eaaa156c72f758f6a5ca108dfdedc5fb78af9ca797c6cab9924363e20cfb2",
+          "corpora": "sha256:3266a68c88e7343bfab16e6fd59cc1d40a39da0c8e2b385a5950c58657cf19fb",
+          "drift_indicators": [
+            "feature:utilisation",
+            "score"
+          ],
+          "drift_min_samples": 5
+        }
+      },
+      "records": {
+        "syn-train": [
+          {
+            "key": "tr-0",
+            "content_hash": "sha256:bd07953d9e2f8c958da6dde8aae98bfed0a96b95147c99c6a30e2665a025a77e",
+            "observed_at": "2026-03-01T00:00:00Z"
+          },
+          {
+            "key": "tr-1",
+            "content_hash": "sha256:e64bddb68394db658ee6343f7765ba9d86b43ecaec7a5a38b35ceb41bcb8f787",
+            "observed_at": "2026-03-02T00:00:00Z"
+          },
+          {
+            "key": "tr-2",
+            "content_hash": "sha256:fce18d3738f91d20301e02ffd8bcf5f25fc420b0bc9a88926b414f64124b5e4c",
+            "observed_at": "2026-03-03T00:00:00Z"
+          },
+          {
+            "key": "tr-3",
+            "content_hash": "sha256:6b57626106f612809abacc5d6dd055f35cecd0c6cd0354d3103cba05750726d8",
+            "observed_at": "2026-03-04T00:00:00Z"
+          },
+          {
+            "key": "tr-4",
+            "content_hash": "sha256:aa58146384eb808dc9d5ed5d2089de968ee68eb0e13201cf4121e1973759303e",
+            "observed_at": "2026-03-05T00:00:00Z"
+          }
+        ],
+        "syn-calibration": [
+          {
+            "key": "ca-0",
+            "content_hash": "sha256:e299d0360ce1b93aab4a5b32548fe5843514eae08654439792f4f31cb1987733",
+            "observed_at": "2026-07-01T00:00:00Z"
+          },
+          {
+            "key": "ca-1",
+            "content_hash": "sha256:7fbe7b64882e33f60f36003c0ca96a26241495f49d0f448d09904f014c65adf2",
+            "observed_at": "2026-07-02T00:00:00Z"
+          },
+          {
+            "key": "ca-2",
+            "content_hash": "sha256:1bb50342477e1e7e9d346f109fdb421bfef22be735dbeb58aab7c991436cf3a6",
+            "observed_at": "2026-07-03T00:00:00Z"
+          }
+        ],
+        "syn-retrieval": [
+          {
+            "key": "re-0",
+            "content_hash": "sha256:51cb4cbe8bb28fac07f4b89e6c7bd26909d0e868f22c5077acc5080096e58c8d",
+            "observed_at": "2026-05-01T00:00:00Z"
+          },
+          {
+            "key": "re-1",
+            "content_hash": "sha256:50c5f0c8709fa2bf749cf7134a8f64e2cbf776bcd44e6c382eb87104388fc33e",
+            "observed_at": "2026-05-02T00:00:00Z"
+          },
+          {
+            "key": "re-2",
+            "content_hash": "sha256:5a83b5ff151d663e7ad990cc2b74dc8a7e2ca45547d70bf3acca5baa2dded88a",
+            "observed_at": "2026-05-03T00:00:00Z"
+          }
+        ],
+        "syn-holdout": [
+          {
+            "key": "ho-0",
+            "content_hash": "sha256:9d04f41ac215c40c117809390909f0c7da316a7f4c62c31ca0b31f0d323bf565",
+            "observed_at": "2026-09-01T00:00:00Z"
+          },
+          {
+            "key": "ho-1",
+            "content_hash": "sha256:fc3ebbe4a238bbeb56cb65fdcc04275a3e27f0239a39403eb1df40e9d945eff8",
+            "observed_at": "2026-09-02T00:00:00Z"
+          },
+          {
+            "key": "ho-2",
+            "content_hash": "sha256:7deaaf9bc4a7ff3e12536b55c2963abcbcada9e517b990f2f3cbdc1d2af81070",
+            "observed_at": "2026-09-03T00:00:00Z"
+          },
+          {
+            "key": "ho-3",
+            "content_hash": "sha256:9366e160bb510d4ab159f536ceb8da8eddccb9ae813f19da25a257b59f2f50e7",
+            "observed_at": "2026-09-04T00:00:00Z"
+          }
+        ]
+      },
+      "embargo_seconds": 2592000,
+      "answer_keys": [
+        {
+          "id": "ak-1",
+          "text": "The synthetic pool's health factor fell below one on day nine of the holdout window."
+        }
+      ],
+      "corpora": [
+        {
+          "id": "corpus-ret",
+          "role": "retrieval",
+          "text": "Synthetic retrieval note. Pool parameters are documented here. Interest accrues per block."
+        }
+      ],
+      "drift": {
+        "reference": {
+          "window": {
+            "start": "2026-07-01T00:00:00Z",
+            "end": "2026-07-31T00:00:00Z"
+          },
+          "score": [
+            10,
+            20,
+            30,
+            40,
+            50,
+            60,
+            70,
+            80,
+            90,
+            100
+          ],
+          "features": {
+            "utilisation": [
+              0.1,
+              0.2,
+              0.3,
+              0.4,
+              0.5,
+              0.6,
+              0.7,
+              0.8
+            ]
+          }
+        },
+        "current": {
+          "window": {
+            "start": "2026-09-01T00:00:00Z",
+            "end": "2026-09-30T00:00:00Z"
+          },
+          "score": [
+            12,
+            22,
+            31,
+            41,
+            52,
+            61,
+            69,
+            81,
+            92,
+            99
+          ],
+          "features": {
+            "utilisation": [
+              0.15,
+              0.2,
+              0.32,
+              0.41,
+              0.5,
+              0.58,
+              0.7,
+              0.79
+            ]
+          }
+        },
+        "bins": 4,
+        "min_samples": 5,
+        "thresholds": {
+          "psi": {
+            "max": 0.25,
+            "source": "synthetic fixture limit, not a measured baseline"
+          },
+          "ks": {
+            "max": 0.5,
+            "source": "synthetic fixture limit, not a measured baseline"
+          }
+        }
+      },
+      "evidence": [
+        {
+          "kind": "invariant_suite",
+          "ref": "inv-syn-1",
+          "status": "executed",
+          "artifact_hash": "sha256:e52d7e5657ce493302f82372cf8ee68878e0f5c865f730eda4dfbfc1f05cb501",
+          "measured": {
+            "total": 40,
+            "passed": 40,
+            "failed": 0,
+            "metrics": {
+              "max_abs_error": 0
+            }
+          },
+          "executed_at": "2026-11-20T00:00:00Z",
+          "executor_role": "validation_runner",
+          "review": {
+            "reviewer_role": "model_validator",
+            "independence": "separate_person",
+            "outcome": "passed",
+            "at": "2026-11-21T00:00:00Z",
+            "ref": "review-inv-syn-1"
+          },
+          "statement": "Synthetic invariant_suite run: 40 of 40 synthetic checks passed."
+        },
+        {
+          "kind": "stress_benchmark",
+          "ref": "stress-syn-1",
+          "status": "executed",
+          "artifact_hash": "sha256:2df2c62464c75e50ee3d62d92f945245754362306b2e8c5eb8315fce18d56ffe",
+          "measured": {
+            "total": 40,
+            "passed": 40,
+            "failed": 0,
+            "metrics": {
+              "max_abs_error": 0
+            }
+          },
+          "executed_at": "2026-11-20T00:00:00Z",
+          "executor_role": "validation_runner",
+          "review": {
+            "reviewer_role": "model_validator",
+            "independence": "separate_person",
+            "outcome": "passed",
+            "at": "2026-11-21T00:00:00Z",
+            "ref": "review-stress-syn-1"
+          },
+          "statement": "Synthetic stress_benchmark run: 40 of 40 synthetic checks passed."
+        },
+        {
+          "kind": "reference_comparison",
+          "ref": "ref-syn-1",
+          "status": "executed",
+          "artifact_hash": "sha256:992d0e2fbdcb7ebd529ab4d930154e732108f53884cdbbfaf5e18612e4d0c37d",
+          "measured": {
+            "total": 40,
+            "passed": 40,
+            "failed": 0,
+            "metrics": {
+              "max_abs_error": 0
+            }
+          },
+          "executed_at": "2026-11-20T00:00:00Z",
+          "executor_role": "validation_runner",
+          "review": {
+            "reviewer_role": "model_validator",
+            "independence": "separate_person",
+            "outcome": "passed",
+            "at": "2026-11-21T00:00:00Z",
+            "ref": "review-ref-syn-1"
+          },
+          "statement": "Synthetic reference_comparison run: 40 of 40 synthetic checks passed."
+        }
+      ],
+      "admission": {
+        "decision": "admitted",
+        "reviewer_role": "knowledge_admission",
+        "independence": "separate_person",
+        "at": "2026-11-18T00:00:00Z",
+        "ref": "admission-syn-1",
+        "covers": [
+          "sha256:c603fa7dfd65994c63cf00de93caabe9d37ddc7e414cd2900469793bfdefc753",
+          "sha256:acce18b455e705fae6623e4bb55d6e63b9cee5000ad4c4e54a1c2760a243b686",
+          "sha256:8e7200a5efe1a9268f453a1a44cbc39b78f35cee80ac56bbdbcd73805365a655"
+        ]
+      },
+      "claims": [
+        {
+          "text": "Synthetic invariant suite: 40 of 40 checks passed.",
+          "evidence_refs": [
+            "inv-syn-1"
+          ]
+        }
+      ],
+      "sign": true
+    },
+    "B": {
+      "label": "SYNTHETIC candidate B: unqualified; refused by the gate",
+      "model": {
+        "version_id": "synthetic-lending-risk@1.1.0",
+        "state": "shadow",
+        "synthetic": true
+      },
+      "methodology": {
+        "methodology_id": "synthetic-lending-risk",
+        "semver": "1.1.0",
+        "parent": null,
+        "document_hash": "sha256:aac24e56237206f05066c7fd585c182be42b511ed977ca424f9cf65721b56c0c",
+        "parameters_hash": "sha256:11c153ab1747c3af08da27a9890b33aaeef08ff432786275ec79c4665c36b3e3",
+        "datasets": [
+          {
+            "name": "syn-train",
+            "role": "train",
+            "content_hash": "sha256:c603fa7dfd65994c63cf00de93caabe9d37ddc7e414cd2900469793bfdefc753",
+            "as_of": {
+              "start": "2026-01-01T00:00:00Z",
+              "end": "2026-06-30T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator train",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-calibration",
+            "role": "calibration",
+            "content_hash": "sha256:acce18b455e705fae6623e4bb55d6e63b9cee5000ad4c4e54a1c2760a243b686",
+            "as_of": {
+              "start": "2026-07-01T00:00:00Z",
+              "end": "2026-07-31T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator cal",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-retrieval",
+            "role": "retrieval",
+            "content_hash": "sha256:8e7200a5efe1a9268f453a1a44cbc39b78f35cee80ac56bbdbcd73805365a655",
+            "as_of": {
+              "start": "2026-01-01T00:00:00Z",
+              "end": "2026-06-30T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator ret",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          },
+          {
+            "name": "syn-holdout",
+            "role": "holdout",
+            "content_hash": "sha256:dbbcc6d1e280ba323693c2594d507b8b80595ec3edb39bee888ca1456a42befa",
+            "as_of": {
+              "start": "2026-07-15T00:00:00Z",
+              "end": "2026-10-31T00:00:00Z"
+            },
+            "provenance": {
+              "source": "synthetic generator hold",
+              "collected_by_role": "data_steward",
+              "collected_at": "2026-11-01T00:00:00Z"
+            },
+            "rights": {
+              "status": "cleared",
+              "ref": "synthetic-no-third-party-rights"
+            }
+          }
+        ],
+        "calibration": {
+          "status": "executed",
+          "method": "isotonic (synthetic)",
+          "dataset_hash": "sha256:acce18b455e705fae6623e4bb55d6e63b9cee5000ad4c4e54a1c2760a243b686",
+          "measured": {
+            "bins": 5,
+            "max_gap": 0.02
+          },
+          "executed_at": "2026-08-01T00:00:00Z"
+        },
+        "limitations": [
+          "Synthetic fixture. This version is qualified for lending decisions."
+        ],
+        "created_at": "2026-11-15T00:00:00Z",
+        "author_role": "model_author",
+        "validation_inputs": {
+          "embargo_seconds": 2592000,
+          "answer_keys": "sha256:139eaaa156c72f758f6a5ca108dfdedc5fb78af9ca797c6cab9924363e20cfb2",
+          "corpora": "sha256:286c2e10342c34dd1ad86536257a045d0b247d1eeac4b0493360bdad23bf20c3",
+          "drift_indicators": [
+            "feature:utilisation",
+            "score"
+          ],
+          "drift_min_samples": 5
+        }
+      },
+      "records": {
+        "syn-train": [
+          {
+            "key": "tr-0",
+            "content_hash": "sha256:bd07953d9e2f8c958da6dde8aae98bfed0a96b95147c99c6a30e2665a025a77e",
+            "observed_at": "2026-03-01T00:00:00Z"
+          },
+          {
+            "key": "tr-1",
+            "content_hash": "sha256:e64bddb68394db658ee6343f7765ba9d86b43ecaec7a5a38b35ceb41bcb8f787",
+            "observed_at": "2026-03-02T00:00:00Z"
+          },
+          {
+            "key": "tr-2",
+            "content_hash": "sha256:fce18d3738f91d20301e02ffd8bcf5f25fc420b0bc9a88926b414f64124b5e4c",
+            "observed_at": "2026-03-03T00:00:00Z"
+          },
+          {
+            "key": "tr-3",
+            "content_hash": "sha256:6b57626106f612809abacc5d6dd055f35cecd0c6cd0354d3103cba05750726d8",
+            "observed_at": "2026-03-04T00:00:00Z"
+          },
+          {
+            "key": "tr-4",
+            "content_hash": "sha256:aa58146384eb808dc9d5ed5d2089de968ee68eb0e13201cf4121e1973759303e",
+            "observed_at": "2026-03-05T00:00:00Z"
+          }
+        ],
+        "syn-calibration": [
+          {
+            "key": "ca-0",
+            "content_hash": "sha256:e299d0360ce1b93aab4a5b32548fe5843514eae08654439792f4f31cb1987733",
+            "observed_at": "2026-07-01T00:00:00Z"
+          },
+          {
+            "key": "ca-1",
+            "content_hash": "sha256:7fbe7b64882e33f60f36003c0ca96a26241495f49d0f448d09904f014c65adf2",
+            "observed_at": "2026-07-02T00:00:00Z"
+          },
+          {
+            "key": "ca-2",
+            "content_hash": "sha256:1bb50342477e1e7e9d346f109fdb421bfef22be735dbeb58aab7c991436cf3a6",
+            "observed_at": "2026-07-03T00:00:00Z"
+          }
+        ],
+        "syn-retrieval": [
+          {
+            "key": "re-0",
+            "content_hash": "sha256:51cb4cbe8bb28fac07f4b89e6c7bd26909d0e868f22c5077acc5080096e58c8d",
+            "observed_at": "2026-05-01T00:00:00Z"
+          },
+          {
+            "key": "re-1",
+            "content_hash": "sha256:50c5f0c8709fa2bf749cf7134a8f64e2cbf776bcd44e6c382eb87104388fc33e",
+            "observed_at": "2026-05-02T00:00:00Z"
+          },
+          {
+            "key": "re-2",
+            "content_hash": "sha256:5a83b5ff151d663e7ad990cc2b74dc8a7e2ca45547d70bf3acca5baa2dded88a",
+            "observed_at": "2026-05-03T00:00:00Z"
+          }
+        ],
+        "syn-holdout": [
+          {
+            "key": "ho-0",
+            "content_hash": "sha256:9d04f41ac215c40c117809390909f0c7da316a7f4c62c31ca0b31f0d323bf565",
+            "observed_at": "2026-09-01T00:00:00Z"
+          },
+          {
+            "key": "ho-1",
+            "content_hash": "sha256:fc3ebbe4a238bbeb56cb65fdcc04275a3e27f0239a39403eb1df40e9d945eff8",
+            "observed_at": "2026-09-02T00:00:00Z"
+          },
+          {
+            "key": "ho-2",
+            "content_hash": "sha256:7deaaf9bc4a7ff3e12536b55c2963abcbcada9e517b990f2f3cbdc1d2af81070",
+            "observed_at": "2026-09-03T00:00:00Z"
+          },
+          {
+            "key": "ho-3",
+            "content_hash": "sha256:9366e160bb510d4ab159f536ceb8da8eddccb9ae813f19da25a257b59f2f50e7",
+            "observed_at": "2026-09-04T00:00:00Z"
+          },
+          {
+            "key": "tr-0",
+            "content_hash": "sha256:bd07953d9e2f8c958da6dde8aae98bfed0a96b95147c99c6a30e2665a025a77e",
+            "observed_at": "2026-03-01T00:00:00Z"
+          }
+        ]
+      },
+      "embargo_seconds": 2592000,
+      "answer_keys": [
+        {
+          "id": "ak-1",
+          "text": "The synthetic pool's health factor fell below one on day nine of the holdout window."
+        }
+      ],
+      "corpora": [
+        {
+          "id": "corpus-ret",
+          "role": "retrieval",
+          "text": "Synthetic retrieval note. Pool parameters are documented here. Interest accrues per block."
+        },
+        {
+          "id": "corpus-leak",
+          "role": "retrieval",
+          "text": "Notes. The synthetic pool's health factor fell below one on day nine of the holdout window."
+        }
+      ],
+      "drift": null,
+      "evidence": [
+        {
+          "kind": "invariant_suite",
+          "ref": "inv-syn-2",
+          "status": "executed",
+          "artifact_hash": "sha256:e28437bb413b92f75611a3b63adb1ab7acaaebdc6ab607499eea737bbf49e193",
+          "measured": {
+            "total": 40,
+            "passed": 40,
+            "failed": 0,
+            "metrics": {
+              "max_abs_error": 0
+            }
+          },
+          "executed_at": "2026-11-20T00:00:00Z",
+          "executor_role": "validation_runner",
+          "review": {
+            "reviewer_role": "model_validator",
+            "independence": "separate_person",
+            "outcome": "passed",
+            "at": "2026-11-21T00:00:00Z",
+            "ref": "review-inv-syn-2"
+          },
+          "statement": "Synthetic invariant_suite run: 40 of 40 synthetic checks passed."
+        },
+        {
+          "kind": "stress_benchmark",
+          "ref": "stress-syn-2",
+          "status": "proposed",
+          "statement": "Proposed: run the synthetic stress grid once #1115 lands."
+        }
+      ],
+      "admission": null,
+      "claims": [
+        {
+          "text": "Stress behaviour is within bounds.",
+          "evidence_refs": [
+            "stress-syn-2"
+          ]
+        }
+      ],
+      "sign": false
+    }
+  }
+}
