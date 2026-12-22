@@ -98,8 +98,8 @@ Host qualification (#868) lives in `worker/lib/mcp-hosts.js`:
 - **Records.** Each one gives the platform, plan, workspace policy, client and protocol revision, OAuth profile, model location and test date.
 - **Mock-verified.** ChatGPT web, Claude web and Claude desktop (recorded as a remote host behind a desktop interface) passed the fixture protocol path only.
 - **Unverified.** Mobile setup and every real account. Mobile gets a hand-off to desktop or web.
-- **Setup cards.** Each card previews the exact fields and books that leave, shows zero hosted inference and possible host fees, and claims no endorsement. A strict tenant gets no enable path. Withdrawing one host's grant leaves the others working.
-- **Tests:** `test/mcp-hosts.mjs` (31).
+- Each host has its own setup card, consent, grant, data usage and disclosure receipts. The loopback Connections route runs protected-resource discovery, a simulated OAuth authorization-code exchange with PKCE, and the actual read-only MCP transport. A strict tenant gets no approval path. The fixture records a zero-field receipt for denied reads and a separate grant for reconnect. [#833 fixture evidence](../../design/issue-713/connections/README.md)
+- Protocol checks run in `test/mcp-hosts.mjs`. Browser, keyboard and reflow checks run in `scripts/validation/connections-browser.mjs`.
 
 Desktop agent (#869):
 - **Reference client.** `scripts/mcp-test-client.mjs` uses outbound HTTPS only, opens no port, runs no model, has no fallback, and gets its token from a provider callback.
@@ -116,7 +116,7 @@ Offline packet (#870):
 - real host accounts and plans;
 - OAuth authorization server and deployment config;
 - issuer signing keys;
-- phone and desktop frames and #833 evidence (Claude Design).
+- live candidate browser, device and reviewer evidence for #833.
 
 ## Owner steps before any deployment
 
