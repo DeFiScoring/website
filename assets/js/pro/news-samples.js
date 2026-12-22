@@ -6,6 +6,8 @@
 // synthetic, not historical data, and no outlet is named.
 // ----------------------------------------------------------------------------
 
+import { fieldDecision } from "./source-licence.js";
+
 export const NEWS_AT = "2026-12-10T12:00:00Z";
 export const NEWS_NOTICE = "Synthetic documents only — no news feed, no remote browsing and no real publisher.";
 
@@ -15,13 +17,15 @@ const base = { reviewed, retention_days: 90, revision_at: "2026-12-01T09:00:00Z"
 /** #853 register. Rights are per use; anything not listed is denied. */
 export const SOURCES = [
   { ...base, source_id: "src_chain", kind: "onchain_event", retrieval_policy: "onchain_index", evidence_ref: "ev_chain_index",
-    rights: { internal_display: { audiences: ["owner", "team"], territories: ["*"] }, derived_summary: { audiences: ["owner", "team"], territories: ["*"] }, model_ingestion: { audiences: ["owner"], territories: ["*"] }, redistribution: { audiences: ["owner"], territories: ["*"] } } },
+    rights: { internal_display: { audiences: ["owner", "team"], territories: ["*"] }, derived_summary: { audiences: ["owner", "team"], territories: ["*"] }, model_ingestion: { audiences: ["owner"], territories: ["*"] }, redistribution: { audiences: ["owner", "recipient"], territories: ["*"] } } },
   { ...base, source_id: "src_issuer", kind: "issuer_notice", retrieval_policy: "reviewed_snapshot", evidence_ref: "ev_issuer_notice",
     rights: { internal_display: { audiences: ["owner", "team"], territories: ["*"] }, derived_summary: { audiences: ["owner"], territories: ["*"] } } },
   { ...base, source_id: "src_wire", kind: "licensed_reporting", retrieval_policy: "manual_upload", evidence_ref: "ev_wire_doc", licence_id: "lic_wire_synthetic",
     rights: { internal_display: { audiences: ["owner"], territories: ["EU", "US"], until: "2026-12-31T00:00:00Z" }, derived_summary: { audiences: ["owner"], territories: ["EU", "US"], until: "2026-12-31T00:00:00Z" } } },
   { ...base, source_id: "src_reg", kind: "regulator_release", retrieval_policy: "reviewed_snapshot", evidence_ref: "ev_reg_release",
     rights: { internal_display: { audiences: ["owner"], territories: ["*"], until: "2026-11-30T00:00:00Z" } } },
+  { ...base, source_id: "src_observation", kind: "internal_evidence", retrieval_policy: "reviewed_snapshot", evidence_ref: "ev_market_observation",
+    rights: { internal_display: { audiences: ["owner"], territories: ["*"] } } },
 ];
 
 /** A licence register in the shape of docs/data-contracts/source-licences.json, for the synthetic wire. */
@@ -29,13 +33,15 @@ export const LICENCES = {
   schema: "source-licences/1",
   licences: [{ licence_id: "lic_wire_synthetic", source: "synthetic_wire", upstreams: ["synthetic_wire"], state: "active", redistribution: "display_only", attribution: "Synthetic Wire", decision_ref: "fixture-only", effective: "2026-01-01", expires: "2027-01-01" }],
 };
+export const fixtureLicenceCheck = (id, channel, at) => fieldDecision(LICENCES, id, channel, Date.parse(at));
 
 /** Items with their six times; unknown stays unknown. */
 export const ITEMS = [
-  { item_id: "it_peg_chain", source_id: "src_chain", title: "On-chain redemptions paused for 6 hours", occurrence_at: "2026-03-11T02:00:00Z", published_at: null, first_observed_at: "2026-03-11T02:05:00Z", effective_at: "2026-03-11T02:00:00Z", corrected_at: null, knowledge_cutoff: "2026-12-10T12:00:00Z" },
-  { item_id: "it_issuer", source_id: "src_issuer", title: "Issuer: reserves exposure at a failed bank", occurrence_at: "2026-03-10T00:00:00Z", published_at: "2026-03-11T03:00:00Z", first_observed_at: "2026-03-11T03:20:00Z", effective_at: null, corrected_at: "2026-03-13T09:00:00Z", knowledge_cutoff: "2026-12-10T12:00:00Z" },
-  { item_id: "it_wire", source_id: "src_wire", title: "Wire: stablecoin trades below peg", occurrence_at: "2026-03-11T01:00:00Z", published_at: "2026-03-11T04:00:00Z", first_observed_at: "2026-03-11T04:10:00Z", effective_at: null, corrected_at: null, knowledge_cutoff: "2026-12-10T12:00:00Z" },
+  { item_id: "it_peg_chain", source_id: "src_chain", title: "On-chain redemptions paused for 6 hours", derived_summary: "Redemptions resumed six hours after the pause began.", occurrence_at: "2026-03-11T02:00:00Z", published_at: null, first_observed_at: "2026-03-11T02:05:00Z", effective_at: "2026-03-11T02:00:00Z", corrected_at: null, knowledge_cutoff: "2026-12-10T12:00:00Z" },
+  { item_id: "it_issuer", source_id: "src_issuer", title: "Issuer: reserves exposure at a failed bank", derived_summary: "The issuer reported reserve exposure to one bank.", occurrence_at: "2026-03-10T00:00:00Z", published_at: "2026-03-11T03:00:00Z", first_observed_at: "2026-03-11T03:20:00Z", effective_at: null, corrected_at: "2026-03-13T09:00:00Z", knowledge_cutoff: "2026-12-10T12:00:00Z" },
+  { item_id: "it_wire", source_id: "src_wire", title: "Wire: stablecoin trades below peg", derived_summary: "The report describes trades below the redemption target.", occurrence_at: "2026-03-11T01:00:00Z", published_at: "2026-03-11T04:00:00Z", first_observed_at: "2026-03-11T04:10:00Z", effective_at: null, corrected_at: null, knowledge_cutoff: "2026-12-10T12:00:00Z" },
   { item_id: "it_reg", source_id: "src_reg", title: "Regulator statement on bank failure", occurrence_at: null, published_at: "2026-03-12T18:00:00Z", first_observed_at: "2026-03-12T18:30:00Z", effective_at: null, corrected_at: null, knowledge_cutoff: "2026-12-10T12:00:00Z" },
+  { item_id: "it_market_observation", source_id: "src_observation", title: "Independent market observation", occurrence_at: "2026-03-11T02:55:00Z", published_at: null, first_observed_at: "2026-03-11T03:00:00Z", effective_at: null, corrected_at: null, knowledge_cutoff: NEWS_AT },
 ];
 
 /** #854 replay: five copies of one disclosure, two voices repeating one data origin, measurements that must not be merged. */

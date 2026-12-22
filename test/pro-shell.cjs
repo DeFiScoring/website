@@ -360,14 +360,19 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.waitForSelector("#pd-news-cmp", { timeout: 5000 }).catch(() => null);
       const t = await P.locator("#panel-news").innerText();
       ok("#855 news: synthetic, no feed; comparison available and the expired source hidden", /no news feed, no remote browsing/.test(t) && /available from \d admitted external item/.test(t) && /1 item\(s\) hidden/.test(t));
-      ok("#853 news: unknown times stay unknown in the evidence table", /unknown/.test(await P.locator("#panel-news table").first().innerText()));
+      const evidence = await P.locator("#panel-news table").first().innerText();
+      ok("#853 news: independent times and licensed attribution remain visible", /Effective.*Corrected.*Knowledge cutoff/s.test(evidence) && /unknown/.test(evidence) && /Synthetic Wire/.test(evidence));
       ok("#855 news: the issuer change is applied (HF 1.4000 → 1.3300); the rumour is shown and not applied", /1\.4000 → 1\.3300/.test(t) && /A rumor never changes a valuation or a health factor/.test(t) && /Proposed impact — shown, not applied/.test(t));
       ok("#855 news: exposure counted once (1500.00, not 2000.00)", /Exposure through all paths: 1500\.00 USD, each holding counted once/.test(t) && !/2000\.00/.test(t));
       ok("#855 news: issuer statement beside the observation, unconfirmed figure and different windows labelled", /Unconfirmed figure/.test(t) && /Different time windows/.test(t));
       ok("#855 news: correction flags the draft, links the approved version, revokes restricted replay", /Flagged for review/.test(t) && /version itself is unchanged/.test(t) && /Replay revoked/.test(t));
       await P.selectOption("#pd-news-fixture", "onchain");
       await P.waitForTimeout(100);
-      ok("#853 news: without an admitted external source the comparison is unavailable and on-chain evidence stays", /News comparison unavailable/.test(await P.locator("#pd-news-cmp").innerText()) && /On-chain redemptions paused/.test(await P.locator("#panel-news").innerText()) && (await P.evaluate(() => document.activeElement.id)) === "pd-news-fixture");
+      const chainOnly = await P.locator("#panel-news").innerText();
+      ok("#853 news: on-chain evidence stays while external titles, claims and effects are withheld", /News comparison unavailable/.test(chainOnly) && /On-chain redemptions paused/.test(chainOnly) && !/1\.3300|A rumor never changes|Unconfirmed figure|Issuer: reserves/.test(chainOnly) && (await P.evaluate(() => document.activeElement.id)) === "pd-news-fixture");
+      await P.selectOption("#pd-news-fixture", "removed");
+      const removed = await P.locator("#panel-news").innerText();
+      ok("#853 news: removal withdraws the issuer and its effect while the admitted wire remains", /Synthetic Wire/.test(removed) && !/1\.3300|Issuer: reserves|Unconfirmed figure|Flagged for review/.test(removed));
       await P.selectOption("#pd-news-fixture", "none");
       await P.waitForTimeout(100);
       ok("#855 news: no-news state keeps monitoring and deterministic reports usable", /Monitoring and deterministic reports are unaffected/.test(await P.locator("#pd-news-state").innerText()));
@@ -376,10 +381,16 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     {
       const r = await open("/dashboard/dossiers/#news", 1440, 900);
       const P = r.page;
+      await P.clock.setFixedTime(new Date("2026-12-22T12:00:00Z"));
       await P.waitForSelector("#pd-news-report", { timeout: 5000 }).catch(() => null);
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-news-report").click()]);
       const doc = await previewDoc(P);
-      ok("#855 news → report: a dated section with effective and proposed impacts kept apart", /News and corrections affecting this book/.test(doc) && /Effective: SYNUSD in wallet/.test(doc) && /Proposed — not applied/.test(doc), doc.slice(0, 300));
+      ok("#853 news → report: independently permitted evidence stays while restricted claims and impacts are withheld", /News and corrections affecting this book/.test(doc) && /On-chain redemptions paused/.test(doc) && !/cl_issuer_change|cl_rumor|Effective: SYNUSD|Proposed — not applied: SYNUSD|Unconfirmed figure|0\.87/.test(doc), doc.slice(0, 300));
+      for (const fmt of ["csv", "json"]) {
+        const [download] = await Promise.all([P.waitForEvent("download", { timeout: 5000 }), P.locator(`[data-export="${fmt}"]`).click()]);
+        const contents = fs.readFileSync(await download.path(), "utf8");
+        ok(`#853 ${fmt} download keeps permitted evidence and omits restricted claims`, /On-chain redemptions paused/.test(contents) && !/cl_issuer_change|cl_rumor|Unconfirmed figure|Synthetic Wire/.test(contents));
+      }
       await r.ctx.close();
     }
     for (const w of [320, 768]) {

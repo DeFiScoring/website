@@ -118,8 +118,27 @@ export function onArticleChanged(view, article_id) {
   return { marked_for_review: marked, inference_calls: 0 };
 }
 
+const NEWS_REPORT_ROUTE = "/dashboard/dossiers/#news";
+const evidenceRow = (item) => ({ label: item.title, state: "admitted evidence", at: item.first_observed_at, evidence_id: item.item_id, reason: item.attribution ?? null, value: null });
+
+/** Recheck stored dossier rows against current export rights without modifying the frozen draft. */
+export function reviewNewsReportSection(section, admittedEvidence) {
+  if (section.kind !== "news_incident" || section.source_route !== NEWS_REPORT_ROUTE) return section;
+  const byId = new Map(admittedEvidence.map((item) => [item.item_id, item]));
+  const rows = section.rows.flatMap((row) => {
+    const item = byId.get(row.evidence_id);
+    return item && row.state === "admitted evidence" && row.label === item.title && row.at === item.first_observed_at ? [evidenceRow(item)] : [];
+  });
+  const withheld = rows.length < section.rows.length;
+  return {
+    ...section,
+    rows: rows.length ? rows : [{ label: "No news evidence cleared for redistribution", state: "withheld", at: section.as_of }],
+    notes: withheld ? ["Some rows lack current redistribution permission or individual evidence references. Open News impact to build a new section."] : [],
+  };
+}
+
 /** A dated Pro report section for the incident view (report attachment kind `news_incident`). */
-export function newsIncidentAttachment(view, { book_id, at, comparison = null }) {
+export function newsIncidentAttachment(view, { book_id, at, comparison = null, evidence = [] }) {
   const rows = [];
   for (const i of view.incidents || []) {
     rows.push({ label: `Claim ${i.claim_id} on ${i.subject}`, value: null, state: `${i.kind}, ${i.status}`, at: i.observed_at, reason: `${i.independent_evidence} independent observation(s)${i.dissent.length ? `; dissent: ${i.dissent.join("; ")}` : ""}` });
@@ -129,11 +148,12 @@ export function newsIncidentAttachment(view, { book_id, at, comparison = null })
     rows.push({ label: "Exposure through all paths (each holding once)", value: i.impact.exposure_value, state: "exposure", at: i.observed_at });
   }
   for (const s of comparison?.rows || []) rows.push({ label: s.who, value: s.value, state: s.label, at: s.at || null, reason: s.window ? `window ${s.window}` : null });
+  for (const item of evidence) rows.push(evidenceRow(item));
   if (!rows.length) rows.push({ label: "No admitted news", value: null, state: "no_news", at, reason: view.message || null });
   const clean = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])));
   return {
     id: `att_news_incident_${sha256Hex(JSON.stringify([book_id, at, clean.map((r) => r.label)])).slice(0, 16)}`,
-    kind: "news_incident", book_id, as_of: at, title: "News and corrections affecting this book", source_route: "/dashboard/dossiers/#news", rows: clean,
-    notes: ["Only admitted, deterministic facts in effect change a valuation or a health factor. Proposed impacts are shown, not applied.", ...(comparison?.notes || [])],
+    kind: "news_incident", book_id, as_of: at, title: "News and corrections affecting this book", source_route: NEWS_REPORT_ROUTE, rows: clean,
+    notes: ["Only admitted, deterministic facts in effect change a valuation or a health factor. Proposed impacts are shown, not applied.", ...(view.message ? [view.message] : []), ...(comparison?.notes || [])],
   };
 }
