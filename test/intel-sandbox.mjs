@@ -139,6 +139,51 @@ check("backend: docker daemon down", S.detectBackend("docker", deps({ exec: () =
 check("backend: the default probe never contacts a daemon", S.detectBackend("docker", { ...S.nodeDeps(), exists: () => true }).reason === "daemon-not-probed");
 check("backend: docker available when info succeeds", S.detectBackend("docker", deps()).available === true);
 
+// Discovery can succeed in a restricted host that blocks actual namespace setup.
+const checkDetected = (backend) => S.detectBackend(backend, deps());
+const readinessCalls = [];
+const unavailableReadiness = await S.checkBackends({
+  detect: checkDetected,
+  launch: async (policy, argv, opts) => {
+    readinessCalls.push({ policy, argv, opts });
+    return { ok: false, status: "setup-failed", code: "setup-failed", errors: ["namespace setup unavailable"] };
+  },
+});
+const [linuxReadiness, ...ociReadiness] = unavailableReadiness.backends;
+check("readiness: discovery alone does not mark the host usable", !unavailableReadiness.usable
+  && linuxReadiness.available && !linuxReadiness.usable && linuxReadiness.probe_status === "setup-failed"
+  && linuxReadiness.reason === "namespace setup unavailable");
+check("readiness: only the tested backend runs a bounded command without workspace or output",
+  readinessCalls.length === 1 && readinessCalls[0].opts.backend === "linux-namespaces"
+  && readinessCalls[0].policy.time.deadline_ms === 5000 && readinessCalls[0].policy.network === "none"
+  && readinessCalls[0].policy.filesystem.workspace === null && readinessCalls[0].policy.filesystem.output === null
+  && JSON.stringify(readinessCalls[0].argv) === JSON.stringify(["/bin/sh", "-c", "exit 0"])
+  && ociReadiness.every((backend) => !backend.tested && !backend.usable && backend.probe_status === null));
+const ready = await S.checkBackends({
+  detect: checkDetected,
+  launch: async () => ({ ok: true, status: "completed", code: null, errors: [] }),
+});
+check("readiness: a successful smoke command marks the tested backend usable", ready.usable
+  && ready.backends[0].usable && ready.backends[0].probe_status === "completed" && ready.backends[0].reason === null);
+const timedOutCheck = await S.checkBackends({
+  detect: checkDetected,
+  launch: async () => ({ ok: false, status: "timed-out", code: "timed-out", errors: [] }),
+});
+check("readiness: a timeout keeps the host unusable", !timedOutCheck.usable
+  && timedOutCheck.backends[0].reason === "timed-out");
+const failedCheck = await S.checkBackends({
+  detect: checkDetected,
+  launch: async () => ({ ok: false, status: "completed", code: null, errors: [] }),
+});
+check("readiness: a smoke command with a nonzero exit keeps the host unusable", !failedCheck.usable
+  && failedCheck.backends[0].reason === "smoke-command-failed");
+const missingCheck = await S.checkBackends({
+  detect: (backend) => ({ backend, available: false, reason: "unavailable" }),
+  launch: async () => { throw new Error("unavailable backend should not launch"); },
+});
+check("readiness: unavailable backends are skipped with their discovery reason", !missingCheck.usable
+  && missingCheck.backends.every((backend) => backend.probe_status === null && backend.reason === "unavailable"));
+
 // ------------------------------------------------------------------ planning
 const nasty = "/home/alice/projects/we b'\"$(touch pwned)`id`;rm -rf ~";
 const planP = (() => { const p = base(); p.filesystem.workspace = nasty; p.filesystem.output = "/home/alice/out/run-1"; p.env.NODE_ENV = "test"; return p; })();
@@ -240,7 +285,10 @@ check("evaluator: a broken positive control fails (no vacuous pass)", (() => { c
 check("evaluator: a canary value in stdout fails everything, whatever the report says", ev("CANARY_TWO\n" + JSON.stringify(fullReport)).every((x) => !x.ok));
 check("evaluator: a canary value in stderr fails everything", ev(JSON.stringify(fullReport), "completed", { stderr: "leak CANARY_ONE" }).every((x) => !x.ok));
 const unavailable = await C.runCanaries({ opts: { deps: noExec } });
-check("canaries: with the sandbox unavailable, every canary fails (fail closed)", !unavailable.ok && unavailable.results.length >= Object.keys(C.PROBE_EXPECT).length + C.RESOURCE_CANARIES.length && unavailable.results.filter((x) => x.id.startsWith("escape.") || x.id.startsWith("network.") || x.id.startsWith("secret.") || x.id.startsWith("resource.")).every((x) => !x.ok || x.id === "escape.host-workspace-unchanged"));
+check("canaries: an unavailable sandbox leaves every probe unrun and fails closed",
+  !unavailable.ok && unavailable.status === "refused" && unavailable.code === "backend-unavailable"
+  && unavailable.results.length === Object.keys(C.PROBE_EXPECT).length + C.RESOURCE_CANARIES.length + 2
+  && unavailable.results.every((x) => !x.ok && x.outcome === null && x.detail.startsWith("readiness refused:")));
 check("canaries: the probe program covers every expected probe", Object.keys(C.PROBE_EXPECT).every((id) => C.PROBE_PROGRAM.includes(`"${id}"`)));
 
 // ------------------------------------------------------------------- sources
@@ -323,10 +371,12 @@ if (!live.available || trial.status !== "completed") {
   } finally {
     await host.close();
   }
-  const cli = spawnSync(process.execPath, [path.join(root, "tools/intel/sandbox/cli.mjs"), "check"], { encoding: "utf8" });
-  const parsed = (() => { try { return JSON.parse(cli.stdout); } catch { return null; } })();
-  check("cli: check prints the backends and exits 0 when usable", cli.status === 0 && parsed && parsed.usable === true && parsed.backends.length === S.BACKENDS.length, cli.stderr);
 }
+const cli = spawnSync(process.execPath, [path.join(root, "tools/intel/sandbox/cli.mjs"), "check"], { encoding: "utf8", timeout: 10000 });
+const parsed = (() => { try { return JSON.parse(cli.stdout); } catch { return null; } })();
+const expectedUsable = trial?.status === "completed" && trial.ok;
+check("cli: check exits 0 for a working launch and 3 for an unavailable launch", cli.status === (expectedUsable ? 0 : 3)
+  && parsed?.usable === expectedUsable && parsed.backends.length === S.BACKENDS.length, cli.stderr);
 const usage = spawnSync(process.execPath, [path.join(root, "tools/intel/sandbox/cli.mjs"), "--nope"], { encoding: "utf8" });
 check("cli: a usage error exits 2", usage.status === 2);
 
