@@ -1,5 +1,6 @@
-import { emptyRunStore, runPlan } from './agent-orchestrator.js';
+import { emptyRunStore, parseOutput, runPlan } from './agent-orchestrator.js';
 import { planFieldsStillAllowed, planStillValid } from './agent-plan.js';
+import { RISK_LEDGER_SCHEMA } from './claim-verify.js';
 import { payerLedgerClient } from './payer-ledger-client.js';
 import { hashOf } from './pi-hash.js';
 import { createBookRegistry } from './usage-pricebook.js';
@@ -7,7 +8,6 @@ import { createBookRegistry } from './usage-pricebook.js';
 const validRef = (ref) => typeof ref === 'string' && /^[a-f0-9]{64}$/.test(ref);
 const instanceId = (ref) => `analysis-${ref}`;
 const RECOVERY_DELAYS = ['15 seconds', '60 seconds'];
-const MAX_PROVIDER_OUTPUT = 16_384;
 const refused = (reason) => ({ status: 'halted', reason, calls: 0 });
 const uncertain = () => ({ ok: false, code: 'outcome_unknown', invoked: false });
 
@@ -18,11 +18,11 @@ export function analysisQuoteRef(acceptance) {
   return hashOf({ quote: acceptance.ref, payer: acceptance.payer_id, member: acceptance.member_id }).slice(7);
 }
 
-function resultForStep(attempt) {
+function resultForStep(attempt, selection) {
   if (!attempt || typeof attempt !== 'object') return null;
   const { ok, code, status, receipt, output } = attempt;
-  return { ok, code, status, receipt, output: typeof output === 'string' && output.length <= MAX_PROVIDER_OUTPUT ? output : null,
-    result_digest: typeof output === 'string' ? hashOf(output) : null };
+  const parsed = parseOutput(output, selection);
+  return { ok, code, status, receipt, parsed, result_digest: !parsed.ok && typeof output === 'string' ? hashOf(output) : null };
 }
 
 function encode(value) {
@@ -69,6 +69,7 @@ export async function runAgentWorkflow(step, event, env, clock = Date.now) {
     || analysisQuoteRef(data.scope.acceptance) !== ref || data.scope.acceptance.payer_id !== data.payer_id) {
     return { ...refused('price_not_accepted'), deterministic: data?.deterministic };
   }
+  if (data.ledgerFacts?.schema !== RISK_LEDGER_SCHEMA) return { ...refused('typed_ledger_required'), deterministic: data.deterministic };
 
   const workflow_id = event.instanceId;
   const ledger = payerLedgerClient(env.PAYER_LEDGER, data.payer_id);
@@ -101,7 +102,13 @@ export async function runAgentWorkflow(step, event, env, clock = Date.now) {
     if (state.epoch !== data.epoch) return 'superseded_epoch';
     if (!planStillValid(data.plan, state.view).ok || !planFieldsStillAllowed(data.plan, state.fieldDecisions)) return 'permission lost';
     ctx.reviewedNews = state.reviewedNews;
+    ctx.allowedCitations = new Set(Array.isArray(state.allowed_citations) ? state.allowed_citations : []);
     return null;
+  };
+  ctx.saveReview = async (packet) => {
+    try {
+      return await step.do(`record review ${packet.digest.slice(7, 27)}`, async () => (await context.saveReview(ref, packet))?.ok === true);
+    } catch { return false; }
   };
   ctx.invokeTask = async (task, request_id, messages, stillEligible, call) => {
     const input = hashOf(messages);
@@ -115,7 +122,7 @@ export async function runAgentWorkflow(step, event, env, clock = Date.now) {
           const unclear = claim.ok || ['attempt_already_claimed', 'authority_unavailable'].includes(claim.code);
           return { input, attempt: unclear ? uncertain() : { ok: false, code: claim.code, invoked: false } };
         }
-        return { input, attempt: resultForStep(await call()) };
+        return { input, attempt: resultForStep(await call(), task === 'editor') };
       });
       return checkpointed.input === input ? checkpointed.attempt : uncertain();
     } catch {
@@ -130,7 +137,7 @@ export async function runAgentWorkflow(step, event, env, clock = Date.now) {
     round++;
     await step.sleep(`recovery wait ${round}`, delay);
     ctx.recoverReceipt = (requestId) => step.do(`receipt ${round} ${requestId}`, async () => {
-      try { return resultForStep(await context.receipt(ref, requestId)); } catch { return null; }
+      try { return resultForStep(await context.receipt(ref, requestId), requestId.endsWith(':editor')); } catch { return null; }
     });
     result = await runPlan(store, ctx);
   }

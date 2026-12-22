@@ -41,6 +41,19 @@ for (const st of Object.keys(V.STATES)) {
 }
 const draft = {};
 check("a supported claim with its evidence can be pinned", V.pinToDraft(draft, verification, "p1").ok && draft.pinned[0].value === "0.8", draft);
+const sameId = { ...verification, results: verification.results.map((v) => ({ ...v, claim_id: v.claim_id === "f1" ? "p1" : v.claim_id })) };
+const loanBasis = { unit: "ratio", denominator: "debt_value_usd", method: "loan-health/1" };
+const withEvidence = { ...result, verification: { ...result.verification, disagreements: result.verification.disagreements.map((d) => ({
+  ...d, positions: d.positions.map((p) => ({ ...p, proof: { evidence_refs: ["loan-B-rev7"], basis: loanBasis } })),
+})) } };
+const proofMarkup = V.renderStudio({ role: "member", scope, quote, plan, result: withEvidence });
+check("disagreements expose the frozen ledger evidence and method", proofMarkup.includes("loan-B-rev7") && proofMarkup.includes("loan-health/1"), null);
+const typedDraft = {};
+sameId.results[0].proof = { evidence_refs: ["loan-B-rev7"], basis: loanBasis };
+check("a draft pin requires task identity for repeated claim IDs and carries the backing ledger evidence",
+  V.pinToDraft(typedDraft, sameId, "p1").code === "ambiguous_claim"
+  && V.pinToDraft(typedDraft, sameId, { claim_id: "p1", task: "portfolio" }).ok
+  && typedDraft.pinned[0].evidence.includes("loan-B-rev7"), typedDraft);
 check("a contested or withheld claim cannot be pinned", V.pinToDraft(draft, verification, "f1").code === "not_supported" && V.pinToDraft(draft, verification, "f2").code === "not_supported", null);
 check("a rejected narrative cannot be inserted into the summary", V.insertNarrative(draft, { status: "fallback", narrative: "Pooled HF 1.16" }).code === "narrative_not_accepted" && !draft.narrative, null);
 
@@ -49,7 +62,7 @@ let chromium = null, browser = null;
 try { ({ chromium } = await import("playwright")); browser = await chromium.launch(chromiumLaunchOptions()); } catch (e) { console.log("  - UNRUN: " + String(e.message).split("\n")[0]); }
 if (browser) {
   try {
-    const html = V.renderStudio({ role: "member", scope, quote, plan, result, receipt, pinned: draft.pinned, state: "expired_quote" });
+    const html = V.renderStudio({ role: "member", scope, quote, plan, result: withEvidence, receipt, pinned: draft.pinned, state: "expired_quote" });
     for (const [label, vp] of [["390×844", { width: 390, height: 844 }], ["320×568 with keyboard open (568 − 260)", { width: 320, height: 308 }], ["1440×900", { width: 1440, height: 900 }]]) {
       const page = await browser.newPage({ viewport: vp });
       await page.setContent(`<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"></head><body style="margin:0"><main>${html}</main></body></html>`);

@@ -46,6 +46,15 @@ function taskRow(t, receipt) {
 <td>${cost ? `${esc(cost.usd)} USD` : waived ? 'waived' : '—'}</td></tr>`;
 }
 
+function disagreementRow(d) {
+  const positions = d.positions.map((p) => `${esc(p.task)}: ${esc(p.value)} (${esc(p.class)}, rule ${esc(p.rule)}${p.sources.length ? `, sources ${esc(p.sources.join(', '))}` : ''})`).join(' vs ');
+  const evidence = d.positions.filter((p) => p.proof?.evidence_refs?.length).map((p) => {
+    const { basis, evidence_refs: refs } = p.proof;
+    return `<li>${esc(p.task)} · ${esc(refs.join(', '))}${basis?.method ? ` · ${esc(basis.method)} · ${esc(basis.unit)} / ${esc(basis.denominator)}` : ''}</li>`;
+  }).join('');
+  return `<li>${positions}. Shown side by side, not averaged.${evidence ? `<ul>${evidence}</ul>` : ''}</li>`;
+}
+
 /**
  * ctx: { role: 'member'|'viewer', scope: { book, revision, cutoff, disclosed }, quote, result, receipt, plan, state, pinned }
  */
@@ -57,7 +66,7 @@ export function renderStudio(ctx) {
   const fields = Object.fromEntries((ctx.plan?.tasks || []).map((t) => [t.task, t.fields]));
   const tasks = r ? r.tasks.map((t) => taskRow({ ...t, fields: fields[t.task] }, ctx.receipt)).join('') : '';
   const disagreements = r?.verification?.disagreements?.length
-    ? `<section aria-labelledby="as-dis"><h3 id="as-dis">Disagreement</h3><ul>${r.verification.disagreements.map((d) => `<li>${d.positions.map((p) => `${esc(p.task)}: ${esc(p.value)} (${esc(p.class)}, rule ${esc(p.rule)}${p.sources.length ? `, sources ${esc(p.sources.join(', '))}` : ''})`).join(' vs ')}. Shown side by side, not averaged.</li>`).join('')}</ul></section>` : '';
+    ? `<section aria-labelledby="as-dis"><h3 id="as-dis">Disagreement</h3><ul>${r.verification.disagreements.map(disagreementRow).join('')}</ul></section>` : '';
   const critical = r?.verification?.critical?.length
     ? `<section aria-labelledby="as-crit"><h3 id="as-crit">Withheld statements</h3><ul>${r.verification.critical.map((c) => `<li>${esc(c.claim_id)}: ${esc(c.critical)}</li>`).join('')}</ul></section>` : '';
   const unresolved = (r?.verification?.inserted || []).map((x) => `<li>${esc(x)}</li>`).join('');
@@ -91,12 +100,17 @@ ${ctx.role === 'member' && r ? '<button type="button" data-action="cancel">Cance
 }
 
 /** Pin a claim to the report draft. Only supported claims with their evidence; rejected narrative never. */
-export function pinToDraft(draft, verification, claim_id) {
-  const v = verification.results.find((x) => x.claim_id === claim_id);
-  if (!v) return { ok: false, code: 'unknown_claim' };
+export function pinToDraft(draft, verification, reference) {
+  const { claim_id, task } = typeof reference === 'string' ? { claim_id: reference } : reference ?? {};
+  const matches = verification.results.filter((x) => x.claim_id === claim_id && (task === undefined || x.task === task));
+  if (!matches.length) return { ok: false, code: 'unknown_claim' };
+  if (matches.length > 1) return { ok: false, code: 'ambiguous_claim' };
+  const [v] = matches;
   if (v.class !== 'supported') return { ok: false, code: 'not_supported', class: v.class };
   draft.pinned = draft.pinned || [];
-  if (!draft.pinned.some((p) => p.claim_id === claim_id)) draft.pinned.push({ claim_id, value: v.value, evidence: v.sources, rule: v.rule });
+  if (!draft.pinned.some((p) => p.claim_id === claim_id && p.task === v.task)) {
+    draft.pinned.push({ claim_id, task: v.task, value: v.value, evidence: [...new Set([...v.sources, ...(v.proof?.evidence_refs ?? [])])], rule: v.rule });
+  }
   return { ok: true };
 }
 

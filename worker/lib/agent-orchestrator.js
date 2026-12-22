@@ -22,11 +22,12 @@ import { inputEnvelope, runAttempt, supersede } from './ai-adapter.js';
 import { priceRun, PRICE_BOOK } from './usage-pricebook.js';
 import { admitNews } from './agent-news.js';
 import { authorizeCall, checkTaskPin, PLAN_SCHEMA, planFieldsStillAllowed, planPromptStillCurrent, planStillValid, planUsesBook, verifyPlan } from './agent-plan.js';
-import { CLAIM_FIELDS as CLAIM_FIELD_NAMES, SYSTEM_PROMPT } from './agent-prompt.js';
-import { verifyClaims, checkEditor, fallback, stripReasoning } from './claim-verify.js';
+import { CLAIM_FIELDS as CLAIM_FIELD_NAMES, EDITOR_SELECTION_PROMPT, SYSTEM_PROMPT } from './agent-prompt.js';
+import { verifyClaims, checkEditor, fallback, stripReasoning, RISK_LEDGER_SCHEMA, ledgerMatchesPlan } from './claim-verify.js';
+import { claimReviewPacket } from './claim-review.js';
 import { hashOf } from './pi-hash.js';
 
-export const OUTPUT_SCHEMA = 'specialist-output/1';
+export const OUTPUT_SCHEMA = 'specialist-output/2';
 const FORBIDDEN_KEYS = ['tool_calls', 'actions', 'approve', 'transfer', 'allocate_budget', 'client', 'spawn'];
 // S08 security pass: the output schema is closed. A claim may carry only these
 // fields; anything else (a nested tool call, a URL field, a note) rejects the output.
@@ -61,6 +62,8 @@ function claimShapeError(c) {
     if (v && typeof v === 'object' && k !== 'sources' && k !== 'account_scope') return 'claim_nested_value';
   }
   if (c.sources !== undefined && (!Array.isArray(c.sources) || c.sources.length > MAX_SOURCES || c.sources.some((x) => typeof x !== 'string'))) return 'claim_sources';
+  if (c.account_scope != null && typeof c.account_scope !== 'string'
+    && (!Array.isArray(c.account_scope) || c.account_scope.length > MAX_SOURCES || c.account_scope.some((x) => typeof x !== 'string' || x.length > MAX_STRING))) return 'claim_account_scope';
   return null;
 }
 
@@ -71,7 +74,7 @@ function scopedInput(task, inputs, newsClaims) {
   return null;
 }
 
-function parseOutput(text) {
+export function parseOutput(text, selection = false) {
   if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_OUTPUT_BYTES) return { ok: false, code: 'output_size' };
   let o;
   try { o = JSON.parse(text); } catch { return { ok: false, code: 'not_json' }; }
@@ -79,6 +82,13 @@ function parseOutput(text) {
   const forbidden = findForbidden(o);
   if (forbidden) return { ok: false, code: 'forbidden_field_' + forbidden };
   o = stripReasoning(o);
+  if (selection) {
+    if (Object.keys(o).some((key) => !['highlights', 'summary'].includes(key)) || !Array.isArray(o.highlights) || !o.highlights.length
+      || o.highlights.length > 12 || (o.summary !== undefined && (typeof o.summary !== 'string' || o.summary.trim()))
+      || o.highlights.some((ref) => !ref || Object.keys(ref).length !== 2 || typeof ref.task !== 'string' || ref.task.length > 20
+        || typeof ref.claim_id !== 'string' || ref.claim_id.length > 64)) return { ok: false, code: 'editor_requires_highlights' };
+    return { ok: true, output: { claims: [], highlights: o.highlights } };
+  }
   if (!Array.isArray(o.claims)) return { ok: false, code: 'schema' };
   for (const k of Object.keys(o)) if (!OUTPUT_FIELDS.has(k)) return { ok: false, code: 'output_field_not_allowed' };
   if (o.summary !== undefined && typeof o.summary !== 'string') return { ok: false, code: 'schema' };
@@ -117,6 +127,7 @@ export async function runPlan(store, ctx) {
     return latest.digest === plan.news.digest ? latest.claims : null;
   };
   if (plan.max_calls === 0) return { status: 'deterministic_only', calls: 0, deterministic };
+  if (!ledgerMatchesPlan(ctx.ledgerFacts, plan)) return { status: 'halted', reason: 'ledger_revision_mismatch', deterministic, calls: 0 };
   const book = ctx.registry ? ctx.registry.get(plan.rate_revision) : PRICE_BOOK;
   if (!planUsesBook(plan, book) || !planPromptStillCurrent(plan)) return { status: 'halted', reason: 'new_plan_required', deterministic, calls: 0 };
   if (!planFieldsStillAllowed(plan, ctx.fieldDecisions)) return { status: 'halted', reason: 'field_permissions_changed', deterministic, calls: 0 };
@@ -195,20 +206,21 @@ function matchesReceipt(receipt, request_id, model, revision) {
     && ['complete', 'truncated', 'missing_usage'].includes(receipt.status);
 }
 
-function recordAttempt(run, task, request_id, attempt) {
+function recordAttempt(run, task, request_id, attempt, selection = false) {
   const { receipt, output } = attempt;
   if (receipt) run.receipts.push(receipt);
   const rec = { task: task.task, request_id, receipt, state: 'failed', reason: attempt.code ?? null };
   if (attempt.code === 'timed_out' || attempt.code === 'outcome_unknown') rec.state = 'uncertain';
   if (attempt.ok) {
-    const parsed = parseOutput(output);
+    const parsed = attempt.parsed ?? parseOutput(output, selection);
     const overLimit = receipt?.usage && (!Number.isSafeInteger(receipt.usage.prompt_tokens) || receipt.usage.prompt_tokens < 0
       || receipt.usage.prompt_tokens > task.limits.input_tokens || !Number.isSafeInteger(receipt.usage.completion_tokens)
       || receipt.usage.completion_tokens < 0 || receipt.usage.completion_tokens > task.limits.output_tokens);
     rec.state = parsed.ok && !overLimit ? 'received' : 'rejected';
     rec.reason = overLimit ? 'token_envelope_exceeded' : parsed.code ?? null;
     if (parsed.ok) rec.output = parsed.output;
-    if (typeof output === 'string' || attempt.result_digest) rec.digest = attempt.result_digest ?? hashOf(output);
+    if (parsed.ok) rec.digest = hashOf(parsed.output);
+    else if (typeof output === 'string' || attempt.result_digest) rec.digest = attempt.result_digest ?? hashOf(output);
   }
   run.tasks.set(task.task, rec);
   return rec;
@@ -219,7 +231,7 @@ function outputRecord(run, task) {
   if (!record?.receipt || !record.digest) return [];
   return [{ run: run.job_id, task: task.task, model: task.model, model_revision: task.model_revision ?? null, prompt_hash: task.prompt_hash,
     schema: OUTPUT_SCHEMA, receipt: record.receipt.request_id, attempt: record.receipt.attempt,
-    source_refs: [...new Set(record.output?.claims.flatMap((c) => c.sources || []) ?? [])], result_digest: record.digest }];
+    source_refs: record.source_refs ?? [...new Set(record.output?.claims.flatMap((c) => c.sources || []) ?? [])], result_digest: record.digest }];
 }
 
 async function uncertainRun(run, ctx, calls) {
@@ -229,6 +241,7 @@ async function uncertainRun(run, ctx, calls) {
 
 async function executeRun(run, ctx, readNews, book) {
   const { plan, ledger, deterministic } = ctx;
+  const strict = ctx.ledgerFacts?.schema === RISK_LEDGER_SCHEMA;
   if (run.pendingSettlement) return finishSettlement(run, ctx, readNews);
   let calls = 0;
   let approved = [];
@@ -250,7 +263,7 @@ async function executeRun(run, ctx, readNews, book) {
     }
     if (!matchesReceipt(recovered?.receipt, prior.request_id, t.model, book.revision)) return await uncertainRun(run, ctx, calls);
     run.receipts = run.receipts.filter((r) => r.request_id !== prior.request_id);
-    recordAttempt(run, t, prior.request_id, { ...recovered, ok: true });
+    recordAttempt(run, t, prior.request_id, { ...recovered, ok: true }, strict && t.task === 'editor');
   }
   for (const t of plan.tasks) {
     run.halted ??= await haltReason(run, ctx);
@@ -289,9 +302,9 @@ async function executeRun(run, ctx, readNews, book) {
   // Model output must never crash the coordinator after dispatch (the hold would stay open):
   // a verifier exception rejects every output and falls back (S08).
   let verification;
-  try { verification = verifyClaims(approved.map((x) => ({ task: x.task, claims: x.output.claims })), ctx.ledgerFacts); }
+  try { verification = verifyClaims(approved.map((x) => ({ task: x.task, claims: x.output.claims })), ctx.ledgerFacts, { allowed_citations: ctx.allowedCitations }); }
   catch (e) {
-    verification = { results: approved.flatMap((x) => x.output.claims.map((c) => ({ task: x.task, claim_id: c.id, kind: c.kind, value: null, sources: [], class: 'withheld', rule: 'verification_error', critical: 'verification_error' }))),
+    verification = { ledger_schema: ctx.ledgerFacts?.schema ?? null, results: approved.flatMap((x) => x.output.claims.map((c) => ({ task: x.task, claim_id: c.id, kind: c.kind, value: null, sources: [], class: 'withheld', rule: 'verification_error', critical: 'verification_error' }))),
       disagreements: [], inserted: [ctx.ledgerFacts?.coverage_statement].filter(Boolean), blocked: true };
     verification.critical = verification.results;
   }
@@ -299,7 +312,7 @@ async function executeRun(run, ctx, readNews, book) {
     const mine = verification.results.filter((v) => v.task === x.task);
     // An output is useful only if at least one claim is supported or contested;
     // one made only of unsupported claims is rejected and not billed (S08).
-    const useful = mine.some((v) => v.class === 'supported' || v.class === 'contested');
+    const useful = mine.some((v) => v.class === 'supported' || !strict && v.class === 'contested');
     x.state = mine.some((v) => v.critical) ? 'rejected' : (x.output.claims.length && useful ? 'accepted' : 'rejected');
     if (!x.output.claims.length) x.reason = 'empty_result';
     else if (!useful) x.reason = 'no_supported_claim';
@@ -310,30 +323,39 @@ async function executeRun(run, ctx, readNews, book) {
   let narrative = null;
   const editorTask = plan.tasks.find((t) => t.task === 'editor');
   const accepted = approved.filter((x) => x.state === 'accepted' && (x.task !== 'source' || readNews()));
-  if (editorTask && !run.halted && accepted.length) {
+  const maySynthesize = editorTask && accepted.length && (!strict || !verification.blocked);
+  if (maySynthesize && !run.halted) {
     run.halted = await haltReason(run, ctx);
     if (!run.halted && !run.tasks.has('editor') && timeLeft() <= 0) run.halted = 'deadline';
   }
-  if (editorTask && !run.halted && accepted.length) {
+  if (maySynthesize && !run.halted) {
     // Claim ids are model-chosen and may collide across tasks: look up by task and id.
     const visible = accepted.map((x) => ({ task: x.task, claims: x.output.claims.filter((c) => verification.results.find((v) => v.task === x.task && v.claim_id === c.id)?.class === 'supported') }));
     const request_id = `${run.job_id}:editor`;
     let ed = run.tasks.get('editor');
     if (!ed) {
-      const messages = () => [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ approved: visible }) }];
+      const messages = () => [{ role: 'system', content: strict ? EDITOR_SELECTION_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ approved: visible }) }];
       const a = await callTask(ctx, book, editorTask, request_id, messages, callTimeout(), () => !accepted.some((x) => x.task === 'source') || !!readNews());
       if (a.invoked !== false) calls++;
-      ed = recordAttempt(run, editorTask, request_id, a);
+      ed = recordAttempt(run, editorTask, request_id, a, strict);
       if (ed.state === 'uncertain') return await uncertainRun(run, ctx, calls);
       if (a.code === 'canceled') { ed.state = 'rejected'; run.halted = 'canceled'; }
     }
     if (ed.state === 'received') {
       let checked;
-      try { checked = checkEditor(ed.output.summary || '', verification, { selected: accepted.map((x) => x.task) }); }
+      try { checked = checkEditor(ed.output.summary || '', verification, { selected: accepted.map((x) => x.task), highlights: ed.output.highlights }); }
       catch { checked = { accepted: false, reason: 'editor_check_error' }; }
       ed.state = checked.accepted ? 'accepted' : 'rejected';
       ed.reason = checked.reason ?? null;
-      if (checked.accepted) narrative = checked;
+      if (checked.accepted) {
+        ed.digest = checked.text_digest;
+        if (strict) {
+          const chosen = new Set(ed.output.highlights.map((ref) => `${ref.task}:${ref.claim_id}`));
+          ed.source_refs = [...new Set(verification.results.filter((claim) => chosen.has(`${claim.task}:${claim.claim_id}`))
+            .flatMap((claim) => [...claim.sources, ...(claim.proof?.evidence_refs ?? [])]))];
+        }
+        narrative = checked;
+      }
     }
   }
 
@@ -343,32 +365,52 @@ async function executeRun(run, ctx, readNews, book) {
   const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id));
   const priced = priceRun(billable, book, { qualified_override: ctx.qualified_override === true });
   const anyAccepted = acceptedIds.size > 0;
+  const validationFailed = strict && (verification.blocked || !anyAccepted || (editorTask && !narrative)) || !strict && verification.blocked && !anyAccepted;
   const records = plan.tasks.flatMap((t) => outputRecord(run, t));
   const out = {
-    status: run.halted ? 'halted' : verification.blocked && !anyAccepted ? 'fallback' : 'complete',
+    status: run.halted ? 'halted' : validationFailed ? 'fallback' : 'complete',
     reason: run.halted ?? null,
     job_id: run.job_id, calls, deterministic,
-    narrative: narrative && !run.halted ? narrative.text : null,
-    verification: { supported: verification.results.filter((v) => v.class === 'supported').map((v) => ({ claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value })),
+    narrative: narrative && !run.halted && !validationFailed ? narrative.text : null,
+    narrative_digest: narrative && !run.halted && !validationFailed ? narrative.text_digest : null,
+    verification: { ledger_schema: verification.ledger_schema, supported: verification.results.filter((v) => v.class === 'supported')
+      .map((v) => ({ task: v.task, claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value, proof: v.proof ?? null })),
       disagreements: verification.disagreements, critical: verification.critical.map((c) => ({ claim_id: c.claim_id, critical: c.critical, rule: c.rule })), inserted: verification.inserted },
-    fallback: verification.blocked ? fallback(deterministic, verification, { run_id: run.job_id }) : null,
+    fallback: (validationFailed || verification.blocked) ? fallback(deterministic, verification, {
+      run_id: run.job_id, scope: plan, reason: run.tasks.get('editor')?.reason ?? 'no_validated_claims',
+    }) : null,
     records,
     tasks: summarize(run),
   };
   const outputs = records.filter((r) => acceptedIds.has(r.receipt)).map((r) => [r.task, r.receipt, r.result_digest]);
-  const delivered = !run.halted;
+  const delivered = !run.halted && !validationFailed;
   const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: delivered && outputs.length ? hashOf(outputs) : null,
     delivered, partial: acceptedIds.size > 0 && acceptedIds.size < plan.tasks.length, attempts: supersede(run.receipts),
     uncompleted_tasks: [...run.tasks.values()].filter((task) => task.reason === 'uncertain_not_completed').map((task) => task.task),
     rate_revision: ctx.scope.rate_revision, callback_id: `${run.job_id}:settle` };
-  run.pendingSettlement = { settlement, out };
+  run.pendingSettlement = { settlement, out, verification };
   return finishSettlement(run, ctx, readNews);
 }
 
+async function deliveryBlock(run, ctx, verification, readNews) {
+  return await haltReason(run, ctx) ?? (run.tasks.get('source')?.state === 'accepted' && !readNews()
+    || verification.ledger_schema === RISK_LEDGER_SCHEMA && ctx.allowedCitations && verification.results.some((claim) =>
+      claim.class === 'supported' && claim.sources.some((id) => !ctx.allowedCitations.has(id))) ? 'rights_denied' : null);
+}
+
 async function finishSettlement(run, ctx, readNews) {
-  const { out } = run.pendingSettlement;
-  let { settlement } = run.pendingSettlement;
-  const halted = await haltReason(run, ctx) ?? (run.tasks.get('source')?.state === 'accepted' && !readNews() ? 'rights_denied' : null);
+  let { out, settlement } = run.pendingSettlement;
+  const { verification } = run.pendingSettlement;
+  let halted = await deliveryBlock(run, ctx, verification, readNews);
+  if (!halted && verification.ledger_schema === RISK_LEDGER_SCHEMA && ctx.saveReview) {
+    const saved = await ctx.saveReview(claimReviewPacket(run.job_id, ctx.plan, verification, out));
+    if (!saved) {
+      settlement = { ...settlement, delivered: false, accepted_digest: null };
+      out = { ...out, status: 'fallback', narrative: null, narrative_digest: null,
+        fallback: fallback(ctx.deterministic, verification, { run_id: run.job_id, scope: ctx.plan, reason: 'review_unavailable' }) };
+    }
+    halted = await deliveryBlock(run, ctx, verification, readNews);
+  }
   if (halted) settlement = { ...settlement, delivered: false, accepted_digest: null };
   const result = await ctx.ledger.settle(ctx.quote_key, settlement, ctx.clock?.() ?? ctx.now);
   if (result.code === 'reconciliation_required') {
