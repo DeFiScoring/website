@@ -1,0 +1,71 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:8d58f0eb1f2b825c675997314b75b5e626afcdaf0abe55883ef3a4036722282a",
+ "slug": "erc1271-unsupported-chain-mainnet-fallback",
+ "title": "EIP-1271 proof for an unsupported chain is checked against Ethereum mainnet",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "verifyErc1271Signature() used CHAINS_BY_CHAINID[chainId] || CHAINS_BY_CHAINID[1], so a contract-account proof naming an unknown chain was judged by mainnet state at the same address.",
+  "issues": [
+   "#846"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "Found by an acceptance suite; no CI failure record. INT-010 (#1161) not merged."
+ },
+ "revisions": {
+  "failing": "580e24bb67db4b3c81f538fd647a4075067ecbb7",
+  "fixing": "51ea91339c0ad598d58851d1683112411c86bed3",
+  "failing_basis": "first parent of the fixing commit"
+ },
+ "reproducibility": {
+  "declared": "reproducible"
+ },
+ "subject": {
+  "paths": [
+   "worker/lib/auth.js"
+  ],
+  "tree_paths": [
+   "worker/lib"
+  ],
+  "probe": "tools/intel/regression/probes/erc1271-unsupported-chain.mjs",
+  "probe_sha256": "1873a37b9b0d8a96b3777ebaea85c164d37db69c92a7dd5fe75bd41fb49ddfa4"
+ },
+ "input": {
+  "env": {
+   "ETH_RPC_URL": "https://mainnet-rpc.example/"
+  },
+  "proof": {
+   "address": "0x0000000000000000000000000000000000000001",
+   "message": "synthetic sign-in message",
+   "signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "chainId": 999999
+  }
+ },
+ "expected": {
+  "output": {
+   "verified": false,
+   "threw": null,
+   "outbound_calls": 0
+  },
+  "derived_from": "issue_text",
+  "source_refs": [
+   "#846 AC2: an unsupported chain results in unverified control with a reason; never silently default to mainnet or an external provider"
+  ],
+  "rationale": "An unsupported chain cannot be verified, and consulting any RPC for it is the defect. The env names a synthetic mainnet RPC (fetch is stubbed; nothing leaves the process) so a revision that falls back to mainnet is observed doing so.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "PR #948"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}
