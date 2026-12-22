@@ -18,6 +18,8 @@
 // ----------------------------------------------------------------------------
 
 import { TIERS } from './tiers.js';
+import { planKindForTier, subscriptionTierForKind } from '../../assets/js/pro/plan-kinds.js';
+import { personalReportOffer } from '../../assets/js/pro/personal-report-rights.js';
 
 export const ACCOUNT_KINDS = Object.freeze(['free', 'pro', 'plus', 'organization', 'expired', 'restricted']);
 export const CONSUMPTION = Object.freeze(['none', 'legacy_allowance', 'metered_usage']);
@@ -26,7 +28,7 @@ export const CONSUMPTION = Object.freeze(['none', 'legacy_allowance', 'metered_u
 export const NON_INFERENCE = Object.freeze(['cache_hit', 'deterministic_scenario', 'alert_evaluation', 'mcp_read',
   'local_file_export', 'anonymous_export', 'report_save', 'report_export_pdf', 'report_export_csv', 'report_export_json', 'view_history']);
 
-const tierOf = (kind) => ({ free: 'free', pro: 'pro', plus: 'plus', organization: 'enterprise', expired: 'free', restricted: 'free' }[kind]);
+const tierOf = (kind) => kind === 'expired' || kind === 'restricted' ? 'free' : subscriptionTierForKind(planKindForTier(kind) ?? kind);
 
 const REPORT_ACTIONS = ['report_save', 'report_export_pdf', 'report_export_csv', 'report_export_json'];
 
@@ -37,11 +39,7 @@ function reportRight(kind, action, flag, ctx) {
     if (action === 'report_save') return { allowed: false, reason: 'subscription_expired' };
     return ctx.existing_report ? { allowed: true, reason: 'existing_report_portability' } : { allowed: false, reason: 'subscription_expired' };
   }
-  const rank = { free: 0, pro: 1, plus: 2, organization: 3 }[kind];
-  if (flag) return rank >= 1 ? { allowed: true, reason: 'plan_includes_personal_reports' } : { allowed: false, reason: 'upgrade_required' };
-  // Legacy (flag off): only the public "PDF report export" row exists, Plus and above.
-  if (action === 'report_export_pdf') return rank >= 2 ? { allowed: true, reason: 'legacy_plus_pdf' } : { allowed: false, reason: 'upgrade_required' };
-  return { allowed: false, reason: 'not_offered_before_flag' };
+  return personalReportOffer(kind, { enabled: flag, pdf: action === 'report_export_pdf' });
 }
 
 /**
@@ -49,7 +47,8 @@ function reportRight(kind, action, flag, ctx) {
  * ctx: { flag, ai_balance_nano, hosted_opt_in, reservation_ok, legacy_used_today,
  *        reviewer_seat, existing_report }
  */
-export function decide(kind, action, ctx = {}) {
+export function decide(accountKind, action, ctx = {}) {
+  const kind = planKindForTier(accountKind) ?? accountKind;
   if (!ACCOUNT_KINDS.includes(kind)) return { allowed: false, consumes: 'none', inference_tokens: 0, reason: 'unknown_account' };
   const flag = ctx.flag === true;
   const base = (allowed, consumes, reason, extra = {}) => ({ allowed, consumes, inference_tokens: consumes === 'none' ? 0 : null, reason, ...extra });

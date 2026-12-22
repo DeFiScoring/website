@@ -159,8 +159,10 @@ section("§3 entitlement: plan rights (#856) ↔ capabilities (#774) ↔ publish
   const capPro = CAP.can({ account: { id: "u1", plan: "pro", plan_status: "active" } }, "export_pdf").ok;
   gap("3.3", "#1019", "the published pricing table (pro_reports: false) shows Pro without PDF export, while the server capability answer grants it",
     publishedOff && legacyRow && capPro === true, { publishedOff, legacyRow, capPro });
-  gap("3.4", "#1019", "plan rights name the top plan `organization`; capabilities and the subscriptions row use `enterprise` (no shared mapping)",
-    PR.decide("enterprise", "report_save", { flag: true }).reason === "unknown_account" && CAP.PLAN_CATALOG.enterprise !== undefined, null);
+  pass("3.4", "both deciders recognize an enterprise subscription and plan rights still accept organization",
+    CAP.planStateOf({ id: "u1", plan: "enterprise", plan_status: "active" }) === "active"
+    && PR.decide("enterprise", "report_save", { flag: true }).allowed
+    && PR.decide("organization", "report_save", { flag: true }).allowed, null);
   // Paid AI: plan rights need a reservation before they allow; the reservation needs a permission. Neither calls the other.
   const before = PR.decide("pro", "hosted_specialist_run", { flag: true, hosted_opt_in: true, reservation_ok: false });
   gap("3.5", "#1020", "hosted runs: plan rights refuse until a reservation exists, and PayerLedger.reserve takes `permission` as a caller boolean (no binding between them)",

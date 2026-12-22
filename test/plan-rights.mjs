@@ -2,6 +2,7 @@
 import * as P from "../worker/lib/plan-rights.js";
 import { TIERS } from "../worker/lib/tiers.js";
 import { readFileSync } from "node:fs";
+import { Liquid } from "liquidjs";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
@@ -19,6 +20,10 @@ check("flag off: no new CSV/JSON report export appears", !P.decide("plus", "repo
 check("existing local and anonymous exports stay available on every plan, flag on or off", ["free", "pro", "plus", "organization", "expired"].every((k) => P.decide(k, "local_file_export", {}).allowed && P.decide(k, "anonymous_export", on).allowed), null);
 check("expired: saved reports stay exportable, no new report", P.decide("expired", "report_export_json", { ...on, existing_report: true }).allowed && !P.decide("expired", "report_save", on).allowed, null);
 check("restricted: no report export", !P.decide("restricted", "report_export_pdf", on).allowed, null);
+check("enterprise subscription and organization account kind have identical report rights and tier metadata",
+  JSON.stringify(P.decide("enterprise", "report_export_pdf", on)) === JSON.stringify(P.decide("organization", "report_export_pdf", on))
+  && JSON.stringify(P.invoiceBoundary("enterprise")) === JSON.stringify(P.invoiceBoundary("organization")), null);
+check("unknown subscription tier is not an account kind", P.decide("constructor", "report_save", on).reason === "unknown_account", null);
 
 console.log("hosted run is a separate opt-in; nothing deterministic consumes tokens");
 check("hosted run without opt-in is refused", P.decide("plus", "hosted_specialist_run", { ...on, reservation_ok: true }).reason === "separate_opt_in_required", null);
@@ -41,8 +46,23 @@ const m = P.compatibilityMatrix();
 check("matrix covers 6 account kinds × every action × flag off/on", m.length === (P.NON_INFERENCE.length + 2) * 2 && m.every((r) => Object.keys(r.cells).length === 6), m.length);
 check("no matrix cell for a non-inference action consumes anything", m.filter((r) => P.NON_INFERENCE.includes(r.action)).every((r) => Object.values(r.cells).every((c) => c.consumes === "none")), null);
 const pricing = readFileSync(new URL("../pricing/index.html", import.meta.url), "utf8");
-const publicPdfPlusOnly = /PDF report export<\/th><td[^>]*>—<\/td><td data-tier-label="Pro">—<\/td><td data-tier-label="Plus">✓/.test(pricing);
-check("public claim vs intended feature: the pricing table shows PDF export on Plus only, so Pro reports stay behind the flag", publicPdfPlusOnly && !P.decide("pro", "report_export_pdf", {}).allowed, publicPdfPlusOnly);
+const pricingTable = pricing.match(/<tbody>[\s\S]*?<\/tbody>/)[0];
+const liquid = new Liquid();
+for (const preview of [false, true]) {
+  const html = await liquid.parseAndRender(pricingTable, { site: { pro_reports: preview } });
+  const row = html.match(/<tr><th>(?:Personal reports: create, save, PDF, CSV and JSON export|PDF report export)[\s\S]*?<\/tr>/g) ?? [];
+  const offered = new Map([...((row[0] || "").matchAll(/<td data-tier-label="([^"]+)">([✓—])<\/td>/g))]
+    .map(([, tier, value]) => [tier.toLowerCase(), value === "✓"]));
+  const mismatches = [];
+  for (const tier of ["free", "pro", "plus", "enterprise"]) {
+    for (const action of ["report_save", "report_export_pdf", "report_export_csv", "report_export_json"]) {
+      const published = preview || action === "report_export_pdf" ? offered.get(tier) : false;
+      if (P.decide(tier, action, { flag: preview }).allowed !== published) mismatches.push(`${tier}.${action}`);
+    }
+  }
+  check(`rendered pricing ${preview ? "preview" : "legacy"} row agrees with plan rights for all four tiers and formats`,
+    row.length === 1 && offered.size === 4 && mismatches.length === 0, mismatches);
+}
 
 console.log("capacity: linked vs watched, renewal, cancellation, ten-to-three downgrade");
 const linked = Array.from({ length: 10 }, (_, i) => `w${i}`);

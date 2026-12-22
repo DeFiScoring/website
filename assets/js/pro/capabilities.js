@@ -17,6 +17,9 @@
 //   PERSONAL_ACTIONS, RESTRICTED_ACTIONS, DENIAL_REASONS, PLAN_CATALOG
 // ----------------------------------------------------------------------------
 
+import { planKindForTier } from "./plan-kinds.js";
+import { personalReportOffer } from "./personal-report-rights.js";
+
 export const CAPABILITIES_VERSION = "pro-capabilities/1";
 
 /** Owner-only actions on the member's own book. Unmetered, no seat, no AI. */
@@ -110,8 +113,7 @@ export function can(ctx, action) {
 
 export function planStateOf(account) {
   if (!account || !account.id) return "anonymous";
-  const plan = account.plan;
-  if (!plan || !Object.prototype.hasOwnProperty.call(PLAN_CATALOG, plan)) return "unknown";
+  if (!planKindForTier(account.plan)) return "unknown";
   const st = account.plan_status ?? "active";
   if (st === "active" || st === "trialing") return "active";
   if (st === "past_due") return "active"; // grace: billing retries do not revoke access
@@ -152,7 +154,8 @@ function decide(action, ctx, planState, flags) {
   if (PERSONAL_ACTIONS.includes(action)) {
     if (book && book.kind === "client") return { ok: false, reason: "not_book_owner" };
     if (planState === "active") {
-      return PLAN_CATALOG[acct.plan].personal_reports ? { ok: true } : { ok: false, reason: "plan_required" };
+      const offer = personalReportOffer(planKindForTier(acct.plan), { enabled: true, pdf: action === "export_pdf" });
+      return offer.allowed ? { ok: true } : { ok: false, reason: "plan_required" };
     }
     // Lapse or unknown plan between preview and download: work already
     // authorized locally stays usable; nothing new starts.

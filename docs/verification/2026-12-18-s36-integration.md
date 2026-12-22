@@ -163,7 +163,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 | Issue | Seam | Checks |
 |---|---|---|
 | #1018 | membership snapshot ↔ sealed view ↔ report / plan | 1.4, 1.5, 1.7 |
-| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2–3.4 |
+| #1019 | capabilities ↔ plan rights ↔ pricing | 3.4 passes with the shared subscription tier mapping. 3.2 and 3.3 remain open pending the owner’s entitlement flag choice. |
 | #1020 | plan rights ↔ payer reservation | 3.5 |
 | #1021 | analysis plan ↔ quote ↔ price book | 4.2, 4.4 |
 | #1023 | news permission ↔ paid analysis | 5.2 |
