@@ -102,10 +102,8 @@ Host qualification (#868) lives in `worker/lib/mcp-hosts.js`:
 - Protocol checks run in `test/mcp-hosts.mjs`. Browser, keyboard and reflow checks run in `scripts/validation/connections-browser.mjs`.
 
 Desktop agent (#869):
-- **Reference client.** `scripts/mcp-test-client.mjs` uses outbound HTTPS only, opens no port, runs no model, has no fallback, and gets its token from a provider callback.
-- **Typed outcomes.** `network_unavailable`, `renewal_failed`, `unsupported_protocol_version`, `capability_missing`, `denied` and `revoked`.
-- **LM Studio:** unverified, with no run recorded.
-- **Tests:** `test/mcp-desktop-client.mjs` (17).
+- The desktop reference uses protected-resource discovery and a scoped native OAuth callback. It sends requests to the approved HTTPS Worker, runs no model and opens no local listener. The fixture checks authorized aliases, one snapshot and flow page, and two frozen scenarios. [Desktop adapter](../../../scripts/mcp-desktop-integration.mjs)
+- Network loss, failed renewal, missing capability, protocol mismatch, stale evidence, access denial and revocation have explicit outcomes. Offline use follows the separate file export policy. The LM Studio template accompanies the reference integration and remains unverified. [Setup, compatibility and #833 evidence](../../design/issue-713/connections/own-agent/README.md)
 
 Offline packet (#870):
 - **Builder.** `worker/lib/offline-packet.js`. Client name, notes, addresses and authentication material are excluded by default. A tenant export denial overrides user preference. A warning says the file cannot be recalled, and no signature is needed for personal export.

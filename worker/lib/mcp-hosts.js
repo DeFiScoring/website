@@ -23,20 +23,21 @@ export const NOT_TESTED = 'not tested';
 // Tested date is the date the fixture path was run. Real accounts: none.
 export const HOST_PROFILES = Object.freeze([
   { host: 'chatgpt', name: 'ChatGPT', host_verified: false, client_version: NOT_TESTED, platform: 'web', plan: 'not tested with a real plan', workspace_policy: 'admin may disable custom connectors (not tested)',
-    client_revision: 'reference-client/1', protocol: '2025-06-18', oauth: 'authorization code + PKCE, protected-resource metadata', model_location: 'remote (host)',
+    client_revision: 'reference-client/2', protocol: '2025-06-18', oauth: 'authorization code + PKCE, protected-resource metadata', model_location: 'remote (host)',
     state: 'mock_verified', tested_at: '2026-12-22', evidence: 'test/mcp-hosts.mjs' },
   { host: 'chatgpt', name: 'ChatGPT', host_verified: false, client_version: NOT_TESTED, platform: 'mobile', state: 'unverified', reason: 'setup on mobile not tested', handoff: 'desktop_or_web' },
   { host: 'claude', name: 'Claude', host_verified: false, client_version: NOT_TESTED, platform: 'web', plan: 'not tested with a real plan', workspace_policy: 'owner may restrict connectors (not tested)',
-    client_revision: 'reference-client/1', protocol: '2025-06-18', oauth: 'authorization code + PKCE, protected-resource metadata', model_location: 'remote (host)',
+    client_revision: 'reference-client/2', protocol: '2025-06-18', oauth: 'authorization code + PKCE, protected-resource metadata', model_location: 'remote (host)',
     state: 'mock_verified', tested_at: '2026-12-22', evidence: 'test/mcp-hosts.mjs' },
-  { host: 'claude', name: 'Claude', host_verified: false, client_version: NOT_TESTED, platform: 'desktop', plan: 'not tested with a real plan', client_revision: 'reference-client/1', protocol: '2025-06-18',
+  { host: 'claude', name: 'Claude', host_verified: false, client_version: NOT_TESTED, platform: 'desktop', plan: 'not tested with a real plan', client_revision: 'reference-client/2', protocol: '2025-06-18',
     workspace_policy: 'owner may restrict connectors (not tested)', oauth: 'authorization code + PKCE, protected-resource metadata',
     model_location: 'remote (host) — a desktop interface, not local inference', state: 'mock_verified', tested_at: '2026-12-22', evidence: 'test/mcp-hosts.mjs' },
   { host: 'claude', name: 'Claude', host_verified: false, client_version: NOT_TESTED, platform: 'mobile', state: 'unverified', reason: 'setup on mobile not tested', handoff: 'desktop_or_web' },
   // #869: a user-operated desktop agent with a local model.
-  { host: 'reference_client', name: 'Protocol test client (scripts/mcp-test-client.mjs)', host_verified: false, client_version: 'repository script, revision 1 (not a third-party host)', platform: 'desktop', client_revision: '1', protocol: '2025-06-18',
-    oauth: 'token provider callback; no manual bearer value', transport: 'outbound HTTPS to the Worker; no inbound port', model_location: 'none (protocol only)',
-    state: 'mock_verified', tested_at: '2026-12-16', evidence: 'test/mcp-desktop-client.mjs' },
+  { host: 'reference_client', name: 'DeFi Scoring desktop reference client', host_verified: false, client_version: 'repository script, revision 2', platform: 'desktop', client_revision: '2', protocol: '2025-06-18',
+    oauth: 'protected-resource discovery, scoped native OAuth callback, authorization code + PKCE in fixture; no manual bearer value',
+    transport: 'outbound HTTPS to the Worker; no inbound port', model_location: 'none (protocol only)',
+    state: 'mock_verified', tested_at: '2026-12-22', evidence: 'test/mcp-desktop-client.mjs' },
   { host: 'lm_studio', name: 'LM Studio', host_verified: false, client_version: NOT_TESTED, platform: 'desktop', model_location: 'local (user device)', state: 'unverified',
     reason: 'OAuth support and MCP revision not confirmed against a real install; no run recorded' },
 ]);

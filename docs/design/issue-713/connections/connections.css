@@ -55,12 +55,14 @@ details { border-top: 1px solid var(--line); margin-top: .9rem; }
 summary { display: list-item; cursor: pointer; padding: .65rem 0; min-height: 2.75rem; color: var(--accent); }
 dl { margin-block: .55rem; }
 dl.info { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); gap: .45rem .7rem; }
+dl.info.active-grant { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: .85rem .25rem; }
 ul, ol { padding-inline-start: 1.3rem; }
 .receipt + .receipt { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .8rem; }
 .receipt p { margin-bottom: .25rem; }
 .receipt .meta { font-size: .875rem; color: var(--muted); }
 aside > .muted { margin-top: .7rem; }
+.workspace section + section { margin-top: 1.35rem; }
 footer { margin-top: 1.75rem; padding-top: .85rem; border-top: 1px solid var(--line); font-size: .875rem; }
 @media (max-width: 64rem) { .workspace { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 38rem) { .host-list { grid-template-columns: minmax(0, 1fr); } }

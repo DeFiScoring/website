@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "defi-scoring-read-only": {
+      "url": "https://mcp.invalid/mcp"
+    }
+  }
+}

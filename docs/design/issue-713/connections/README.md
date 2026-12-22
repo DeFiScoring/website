@@ -25,7 +25,7 @@ The −15% ETHX fixture moved W1 from 1.2500 to 1.0625 and W2 from 0.8000 to 0.6
 
 The browser run covered 320, 360, 375, 390, 430, 768 and 1440 CSS pixels with reduced motion. The 320px frame also reflowed with 200% text size. Axe reported zero WCAG A/AA violations on the 390px handoff and 1440px connected screens. The results file records routes, observed checks and exclusions. [Machine-readable results](evidence/results.json)
 
-The fixture demonstrates protocol and UI behavior. Real iOS Safari, Android Chrome, assistive technology, real host plans and workspace policies, reviewer sign-off and the live Connections account route remain unverified. The #833 release gate remains pending. U089 and #869 cover the generic client. [#833](https://github.com/DeFiScoring/website/issues/833)
+The fixture demonstrates protocol and UI behavior. Real iOS Safari, Android Chrome, assistive technology, real host plans and workspace policies, reviewer sign-off and the live Connections account route remain unverified. The #833 release gate remains pending. [#833](https://github.com/DeFiScoring/website/issues/833) · [U089 desktop reference](own-agent/README.md)
 
 ## Reproduction
 
