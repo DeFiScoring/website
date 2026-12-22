@@ -51,8 +51,7 @@
   ],
   "r2_buckets": [
     { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine" },
-    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" },
-    { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel" }
+    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" }
   ],
   "queues": {
     "producers": [
@@ -90,8 +89,7 @@
       ],
       "r2_buckets": [
         { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine-staging" },
-        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" },
-        { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel-staging" }
+        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" }
       ],
       "queues": {
         "producers": [

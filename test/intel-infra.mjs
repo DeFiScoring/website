@@ -59,7 +59,10 @@ const prules = (c) => checkProvisioned(c).problems.map((p) => p.rule);
 // The deployable shape: the shipped config without the unprovisioned release
 // bucket. Synthetic; it is never written to the repository.
 const DEPLOYABLE = clone(CONFIG);
-DEPLOYABLE.r2_buckets = DEPLOYABLE.r2_buckets.filter((b) => INTEL_PROVISIONED.r2.includes(b.bucket_name));
+// The release bucket was dropped from INT-002 (owner decision 2026-12-22); this
+// config binds it again.
+const REBOUND = clone(CONFIG);
+REBOUND.r2_buckets.push({ binding: "INTEL_RELEASES", bucket_name: "intel-release-channel" });
 
 // ---------------------------------------------------------------- JSONC
 check("jsonc: comments dropped, `//` inside a string kept, trailing commas accepted",
@@ -94,8 +97,10 @@ check("contract: the deployment hold is true", DEPLOY.deployment_hold === true);
 
 // ---------------------------------------------------------------- provisioned allowlist
 const shippedP = checkProvisioned(CONFIG);
-check("allowlist: the shipped config is refused only for the unprovisioned release bucket",
-  !shippedP.ok && JSON.stringify(shippedP.unprovisioned) === JSON.stringify(["intel-release-channel"]) && shippedP.problems.length === 1 && shippedP.ingestionStopped, shippedP);
+check("allowlist: the shipped config binds exactly the provisioned resources, with ingestion stopped", shippedP.ok && shippedP.problems.length === 0 && shippedP.ingestionStopped, shippedP);
+const reboundP = checkProvisioned(REBOUND);
+check("allowlist: binding the dropped release bucket again is refused, for that bucket only",
+  !reboundP.ok && JSON.stringify(reboundP.unprovisioned) === JSON.stringify(["intel-release-channel"]) && reboundP.problems.length === 1, reboundP);
 check("allowlist: the five provisioned resources, and only they, pass", checkProvisioned(DEPLOYABLE).ok, checkProvisioned(DEPLOYABLE).problems);
 check("allowlist: exactly intel-metadata-db, intel-quarantine, intel-artifact-store, intel-work-queue, intel-work-queue-dlq",
   JSON.stringify([...INTEL_PROVISIONED.d1.map((d) => d.name), ...INTEL_PROVISIONED.r2, ...INTEL_PROVISIONED.queues, ...INTEL_PROVISIONED.dead_letter_queues])
@@ -390,7 +395,7 @@ const DENY = [
   ["an unknown account mode recorded in both", { contract: { ...DEPLOY, deployment_hold: false, account_mode: "any" }, inventoryAccountMode: "any" }, "account-mode-mismatch"],
   ["an invalid config", { configCheck: { ok: false, placeholders: [] } }, "config-invalid"],
   ["invalid migrations", { migrationsCheck: { ok: false } }, "migrations-invalid"],
-  ["the shipped config's unprovisioned release bucket", { provisionedCheck: shippedP }, "resources-not-provisioned"],
+  ["a config that binds the dropped release bucket", { provisionedCheck: reboundP }, "resources-not-provisioned"],
   ["no allowlist check", { provisionedCheck: undefined }, "resources-not-provisioned"],
   ["ingestion switched on", { provisionedCheck: checkProvisioned({ ...clone(DEPLOYABLE), vars: { ...DEPLOYABLE.vars, INTEL_INGEST_STATE: "enabled" } }) }, "ingestion-not-stopped"],
   ["a deploy command line INT-003 refuses", { deployArgsOk: false }, "deploy-args-invalid"],
@@ -443,8 +448,8 @@ check("deploy argv: the workflow's deploy command passes INT-003's allowlist; wi
 // ---------------------------------------------------------------- scripts
 const node = (args, env = {}, pre = []) => spawnSync(process.execPath, [...pre, ...args], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
 const chk = node(["scripts/intel-infra-check.mjs"]);
-check("intel-infra-check: exits 0 and reports the unprovisioned release bucket (no account placeholder in shared mode)",
-  chk.status === 0 && /0 error\(s\)/.test(chk.stdout) && !/account_id/.test(chk.stdout) && /intel-release-channel/.test(chk.stdout), chk.stdout + chk.stderr);
+check("intel-infra-check: exits 0 with nothing outside the provisioned allowlist (no release bucket, no account placeholder in shared mode)",
+  chk.status === 0 && /0 error\(s\)/.test(chk.stdout) && !/account_id|intel-release-channel|outside the provisioned allowlist/.test(chk.stdout), chk.stdout + chk.stderr);
 const phrase = node(["scripts/intel-infra-check.mjs", "--confirm-phrase", "--commit", SHA]).stdout.trim();
 check("intel-infra-check --confirm-phrase --commit prints the phrase for the current config bytes at that commit", phrase === confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), phrase);
 const head = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
@@ -516,11 +521,11 @@ const TOKEN = ["synthetic", "deploy", "token", randomUUID()].join("-");
 const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: PROD_ACCT };
 const gateRun = (env) => node(["scripts/intel-deploy-gate.mjs"], env, ["--import", NET_GUARD]);
 const gate = gateRun(gateEnv);
-check("intel-deploy-gate: the shipped tree is DENIED for the shared (production) account with every other condition met: the unprovisioned release bucket and the hold",
-  gate.status === 1 && /DENIED \(resources-not-provisioned, deployment-held\)/.test(gate.stdout), gate.stdout + gate.stderr);
+check("intel-deploy-gate: the shipped tree is DENIED for the shared (production) account with every other condition met, by the deployment hold alone",
+  gate.status === 1 && /DENIED \(deployment-held\)/.test(gate.stdout), gate.stdout + gate.stderr);
 const gateShared = gateRun({ ...gateEnv, CLOUDFLARE_ACCOUNT_ID: otherAccount });
 check("intel-deploy-gate: in shared mode any other account is also denied by the account check",
-  gateShared.status === 1 && /DENIED \(resources-not-provisioned, deployment-held, account-isolation-unverified\)/.test(gateShared.stdout), gateShared.stdout);
+  gateShared.status === 1 && /DENIED \(deployment-held, account-isolation-unverified\)/.test(gateShared.stdout), gateShared.stdout);
 check("intel-deploy-gate: neither the credential nor either account id is ever printed",
   [gate, gateShared].every((g) => ![TOKEN, otherAccount, PROD_CFG.account_id].some((v) => (g.stdout + g.stderr).includes(v))));
 {
@@ -538,7 +543,7 @@ check("intel-deploy-gate: neither the credential nor either account id is ever p
     fs.mkdirSync(path.join(tmp, "migrations"), { recursive: true });
     const run = (acct) => spawnSync(process.execPath, ["--import", NET_GUARD, path.join(tmp, "scripts/intel-deploy-gate.mjs")], { cwd: tmp, encoding: "utf8", env: { PATH: process.env.PATH, ...gateEnv, CLOUDFLARE_ACCOUNT_ID: acct } });
     const base = run(PROD_ACCT);
-    check("intel-deploy-gate (tree copy): the copy is denied like the tree (resources-not-provisioned, deployment-held)", /DENIED \(resources-not-provisioned, deployment-held\)/.test(base.stdout), base.stdout + base.stderr);
+    check("intel-deploy-gate (tree copy): the copy is denied like the tree (deployment-held)", /DENIED \(deployment-held\)/.test(base.stdout), base.stdout + base.stderr);
     const dep = JSON.parse(read("tools/intel/infra/deploy.v1.json"));
     fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify({ ...dep, account_mode: "separate" }));
     const sepProd = run(PROD_ACCT), sepOther = run(otherAccount);
@@ -551,6 +556,10 @@ check("intel-deploy-gate: neither the credential nor either account id is ever p
     const withAcct = run(PROD_ACCT);
     check("intel-deploy-gate (tree copy): in shared mode a config that names an account_id, even the production one, is DENIED (account-isolation-unverified)",
       /account-isolation-unverified/.test(withAcct.stdout), withAcct.stdout);
+    fs.writeFileSync(path.join(tmp, DEPLOY.config), JSON.stringify(REBOUND));
+    const rebound = run(PROD_ACCT);
+    check("intel-deploy-gate (tree copy): a config that binds the release bucket again is DENIED (resources-not-provisioned), besides the hold",
+      rebound.status === 1 && /resources-not-provisioned/.test(rebound.stdout) && /deployment-held/.test(rebound.stdout), rebound.stdout);
     fs.writeFileSync(path.join(tmp, DEPLOY.config), CONFIG_TEXT);
     check("intel-deploy-gate (tree copy): never prints either account id", [base, sepProd, sepOther, withAcct].every((g) => ![PROD_ACCT, otherAccount].some((v) => (g.stdout + g.stderr).toLowerCase().includes(v.toLowerCase()))));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -583,8 +592,8 @@ check("gate and check sources load no network module",
     check("dry-run: `wrangler deploy --dry-run` of the one intel config succeeds with an empty token",
       r.status === 0 && /--dry-run: exiting now/.test(text), { status: r.status, error: r.error?.message, tail: text.slice(-600) });
     check("dry-run: the bundle has the INT-002 bindings and both ingestion switches off, nothing production",
-      ["INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_RELEASES", "INTEL_PROCESSING", 'INTEL_INGEST_ENABLED ("0")', 'INTEL_INGEST_STATE ("stopped")'].every((b) => text.includes(b))
-      && !/HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|ASSETS|defi_health/.test(text), text.slice(-1200));
+      ["INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_PROCESSING", 'INTEL_INGEST_ENABLED ("0")', 'INTEL_INGEST_STATE ("stopped")'].every((b) => text.includes(b))
+      && !/INTEL_RELEASES|HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|ASSETS|defi_health/.test(text), text.slice(-1200));
     check("dry-run: wrote a bundle", fs.readdirSync(out).some((f) => f.endsWith(".js")));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 }

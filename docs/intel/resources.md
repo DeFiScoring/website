@@ -21,9 +21,10 @@ Names follow INT-004 (`tools/intel/contracts/identities.v1.json`): every resourc
 | `INTEL_DB` | D1 | metadata-db | `intel-metadata-db` | `intel-metadata-db-staging` | Metadata, admission state and the evidence manifest (INT-019). | ci-public, knowledge-candidate, admitted-knowledge |
 | `INTEL_QUARANTINE` | R2, private | quarantine | `intel-quarantine` | `intel-quarantine-staging` | Create-only landing zone for authenticated, unvalidated uploads (INT-016). | ci-public, ci-internal, restricted |
 | `INTEL_EVIDENCE` | R2, private | artifact-store | `intel-artifact-store` | `intel-artifact-store-staging` | Validated, redacted, content-addressed evidence (INT-020). | ci-public, ci-internal |
-| `INTEL_RELEASES` | R2, private | release-channel | `intel-release-channel` | `intel-release-channel-staging` | Signed manifests and released objects (INT-027). | admitted-knowledge |
 | `INTEL_PROCESSING` | Queue producer | work-queue | `intel-work-queue` | `intel-work-queue-staging` | Messages from ingest to the processor (INT-017). | none (pointers only) |
 | (consumer) | Queue consumer | work-queue | `intel-work-queue` → DLQ `intel-work-queue-dlq` | `intel-work-queue-staging` → DLQ `intel-work-queue-staging-dlq` | `max_retries` 3, `max_batch_size` 10. | none |
+
+The release bucket (`INTEL_RELEASES` → `intel-release-channel`) is not bound. The owner dropped it on 2026-12-22 because nothing publishes releases yet. INT-027 needs it back, which takes provisioning, an INT-005 allowlist change and an independent review.
 
 ## Environments
 
@@ -41,7 +42,7 @@ The Worker also has:
 - no KV, Workers AI, service bindings, Durable Objects or static assets;
 - no routes, custom domain, `workers.dev` URL, preview URLs or crons.
 
-Every account and resource id is an `UNPROVISIONED-` placeholder, except the production D1 id. The owner provisioned `intel-metadata-db`, `intel-quarantine`, `intel-artifact-store`, `intel-work-queue` and `intel-work-queue-dlq` on 2026-12-20, and that id is recorded ([receipt](provisioning-2026-12-20.md)). The account, `intel-release-channel` and every staging resource are still unprovisioned, and INT-005's deploy gate refuses them.
+Every account and resource id is an `UNPROVISIONED-` placeholder, except the production D1 id. The owner provisioned `intel-metadata-db`, `intel-quarantine`, `intel-artifact-store`, `intel-work-queue` and `intel-work-queue-dlq` on 2026-12-20, and that id is recorded ([receipt](provisioning-2026-12-20.md)). No account id is recorded (shared account). Every staging resource is still unprovisioned, and INT-005's deploy gate refuses them.
 
 ## Local emulation (no account, no network)
 
@@ -72,9 +73,9 @@ None of these steps has been taken. Each needs the designated owner's approval a
 1. Decide the account (option A, a separate account, is recommended).
 2. In that account, create one environment's resources, staging first, with exactly the names above:
    - the D1 database;
-   - the three R2 buckets, with public access off and no custom domain;
+   - the two R2 buckets, with public access off and no custom domain;
    - the queue and its DLQ.
-3. Record the real account id and that environment's D1 id in **both** `tools/intel/contracts/bindings.v1.json` (`account.account_id`, and `environment_resources.intel-staging.ids` or the top-level binding `id`) and `tools/intel/infra/wrangler.jsonc`, replacing the placeholders. They must match exactly. The INT-003 preflight must pass: it refuses production ids, the production account, extra bindings, a mismatch between the two files and any leftover placeholder.
+3. Record that environment's D1 id in **both** `tools/intel/contracts/bindings.v1.json` (`environment_resources.intel-staging.ids` or the top-level binding `id`) and `tools/intel/infra/wrangler.jsonc`, replacing the placeholder. They must match exactly. Never record the account id: the account is shared, the repository is public, and the deploy environment supplies it. The INT-003 preflight must pass: it refuses production ids, an account id in the config, extra bindings, a mismatch between the two files and any leftover placeholder.
    Staging can pass its preflight (`--env intel-staging`) while production is still unprovisioned: the preflight checks only what that deploy uses.
 4. Deploy only through INT-005's gated workflow.
 

@@ -25,7 +25,6 @@
         "intel-metadata-db": "intel-metadata-db-staging",
         "intel-quarantine": "intel-quarantine-staging",
         "intel-artifact-store": "intel-artifact-store-staging",
-        "intel-release-channel": "intel-release-channel-staging",
         "intel-work-queue": "intel-work-queue-staging",
         "intel-work-queue-dlq": "intel-work-queue-staging-dlq"
       },
@@ -63,15 +62,6 @@
       "resource_class": "artifact-store",
       "purpose": "Validated, redacted, content-addressed evidence (INT-020).",
       "data_classes": ["ci-public", "ci-internal"],
-      "public": false
-    },
-    {
-      "binding": "INTEL_RELEASES",
-      "type": "r2",
-      "resource": "intel-release-channel",
-      "resource_class": "release-channel",
-      "purpose": "Signed release manifests and released objects (INT-027), read by the sync identity only.",
-      "data_classes": ["admitted-knowledge"],
       "public": false
     },
     {

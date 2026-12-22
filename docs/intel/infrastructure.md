@@ -22,7 +22,7 @@ or a second `.sql` directory under `tools/intel/`.
 
 | File | What it is |
 |---|---|
-| `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, `INTEL_RELEASES` → `intel-release-channel` (**not provisioned**), queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. No `account_id`: the account is shared (owner decision 2026-12-22) and the deploy environment supplies it. An `intel-staging` block names staging resources, all unprovisioned. |
+| `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. No `account_id`: the account is shared (owner decision 2026-12-22) and the deploy environment supplies it. An `intel-staging` block names staging resources, all unprovisioned. |
 | `tools/intel/contracts/bindings.v1.json` | The INT-002 binding inventory the config must match exactly (INT-003). |
 | `tools/intel/infra/migrations/` | The one D1 schema: the `ei_` tables, indexes and abort-only triggers of INT-019/INT-021 (`tools/intel/contracts/d1-schema.v1.json`). |
 | `tools/intel/worker/index.js` | The inert INT-002 Worker: `/ingest` answers 503, other work messages are retried into the dead-letter queue. |
@@ -76,7 +76,7 @@ imports from `worker/`.
 The check does not fail on what is still unprovisioned. It reports it, and
 the deploy gate refuses it:
 - the INT-003 preflight's placeholders (today: none at the deployed top level; the staging block's ids);
-- any binding outside the provisioned allowlist (today: `intel-release-channel`).
+- any binding outside the provisioned allowlist (today: none; the release bucket was dropped on 2026-12-22).
 
 ## The provisioned allowlist
 
@@ -92,15 +92,16 @@ The owner provisioned exactly five resources (`INTEL_PROVISIONED` in
 | Queue (DLQ) | `intel-work-queue-dlq` | — |
 
 Not provisioned, and not to be created under this contract:
-- `intel-release-channel`;
+- `intel-release-channel`, which the owner dropped from INT-002 on 2026-12-22 until releases are built (INT-027);
 - every `-staging` resource.
 
 The gate refuses a deploy unless the deployed top level binds exactly these
 five, with the D1 id above (`resources-not-provisioned`). An alias, an extra
 resource, a staging or production resource, a preview database or bucket, a
 KV, service, Durable Object or asset binding, a route, cron or public URL all
-fail it. Because the INT-002 config binds the unprovisioned release bucket,
-the shipped tree fails this condition by itself.
+fail it. The shipped config meets this condition since the release bucket was
+dropped. Binding that bucket again needs provisioning, a reviewed allowlist
+change and an owner decision.
 
 ## The deploy path and why every deploy is denied today
 
@@ -128,7 +129,7 @@ reason in brackets:
 
 6. The config and the migrations pass the check (`config-invalid`, `migrations-invalid`).
 7. No placeholder is left (`placeholders-present`). In shared-account mode the config names no account, so today none is left at the deployed top level.
-8. Exactly the five provisioned resources are bound (`resources-not-provisioned`). Today the release bucket is still bound.
+8. Exactly the five provisioned resources are bound (`resources-not-provisioned`). The shipped config meets this.
 9. Both ingestion switches are off (`ingestion-not-stopped`). Enabling ingestion is a separate change.
 10. The workflow's deploy command line passes INT-003's allowlist (`deploy-args-invalid`).
 11. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the `INTEL_CLOUDFLARE_ACCOUNT_ID` variable are set (`credential-missing`, `account-missing`). The gate reads only whether they are set.
