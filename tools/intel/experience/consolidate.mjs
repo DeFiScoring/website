@@ -25,8 +25,8 @@
  *   - Revoked lessons cannot enter a new generation: a lesson is excluded when
  *     it, any lesson it depends on, or any of its sources is revoked
  *     (transitively). build() refuses a notice whose sequence is lower than the
- *     parent generation's, and verifyGeneration() rejects any generation that
- *     contains a revoked lesson.
+ *     parent generation's. The parent retains every observed revocation.
+ *     verifyGeneration() rejects any generation that contains a revoked lesson.
  *   - Every exclusion is listed with a reason; nothing is dropped silently.
  */
 import { createHash } from "node:crypto";
@@ -46,6 +46,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const REL = /^(?!\/)(?!.*\.\.)[A-Za-z0-9_./*-]{1,200}$/;
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 const str = (v, max = 1000) => typeof v === "string" && v.length > 0 && v.length <= max && !CTRL.test(v);
+const lessonIdOk = (v) => typeof v === "string" && /^ls1:[0-9a-f]{32}$/.test(v);
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
 const sameIdentity = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -79,7 +80,7 @@ export function validateLesson(l) {
   if (!plain(s) || !Array.isArray(s.paths) || !s.paths.length || !s.paths.every((x) => typeof x === "string" && REL.test(x)) ||
     typeof s.valid_from !== "string" || !ISO.test(s.valid_from) || (s.valid_until != null && !(typeof s.valid_until === "string" && ISO.test(s.valid_until) && s.valid_until > s.valid_from)) ||
     Object.keys(s).some((k) => !["paths", "valid_from", "valid_until"].includes(k))) p.push("scope: { paths[], valid_from, valid_until? }");
-  if (!Array.isArray(l.depends_on) || !l.depends_on.every((x) => typeof x === "string" && /^ls1:[0-9a-f]{32}$/.test(x))) p.push("depends_on: lesson ids");
+  if (!Array.isArray(l.depends_on) || !l.depends_on.every(lessonIdOk)) p.push("depends_on: lesson ids");
   const pv = l.provenance;
   if (!plain(pv) || !Array.isArray(pv.sources) || !pv.sources.length || !pv.sources.every((x) => str(x, 200)) || !str(pv.recorded_by, 80) ||
     typeof pv.recorded_at !== "string" || !ISO.test(pv.recorded_at) || Object.keys(pv).some((k) => !["sources", "recorded_by", "recorded_at"].includes(k))) p.push("provenance: { sources[], recorded_by, recorded_at }");
@@ -94,7 +95,7 @@ export function validateNotice(n) {
   const p = [];
   if (!plain(n) || n.schema !== "intel.revocation-notice.v1") p.push("notice: schema intel.revocation-notice.v1");
   else {
-    if (!Number.isInteger(n.sequence) || n.sequence < 0) p.push("notice.sequence: non-negative integer");
+    if (!Number.isSafeInteger(n.sequence) || n.sequence < 0) p.push("notice.sequence: non-negative safe integer");
     if (!Array.isArray(n.revoked) || !n.revoked.every((x) => str(x, 200))) p.push("notice.revoked: ids");
     if (typeof n.issued_at !== "string" || !ISO.test(n.issued_at)) p.push("notice.issued_at: ISO");
   }
@@ -114,8 +115,27 @@ function admissionOk(l, adm) {
   if (!plain(adm) || !plain(adm.subject) || adm.subject.id !== l.id) return "not_admitted";
   if (adm.state !== "approved") return "not_admitted";
   if (adm.subject.digest !== l.digest) return "admission_digest_mismatch";
-  if (!str(adm.reviewer, 80) || !str(adm.submitter, 80) || sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, l.provenance.recorded_by)) return "reviewer_not_independent";
+  if (!str(adm.reviewer, 80) || !str(adm.submitter, 80) || !adm.reviewer.trim() || !adm.submitter.trim()
+    || sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, l.provenance.recorded_by)) return "reviewer_not_independent";
   return null;
+}
+
+function findConflicts(included) {
+  const conflicts = [];
+  const contested = new Set();
+  for (let i = 0; i < included.length; i++) for (let j = i + 1; j < included.length; j++) {
+    const a = included[i], b = included[j];
+    if (a.claim.subject !== b.claim.subject || !pathsOverlap(a.scope.paths, b.scope.paths) || !timeOverlap(a.scope, b.scope)) continue;
+    const kind = a.claim.polarity !== b.claim.polarity ? "contradiction" : "overlap";
+    conflicts.push({ kind, subject: a.claim.subject, lessons: [a.id, b.id] });
+    if (kind === "contradiction") { contested.add(a.id); contested.add(b.id); }
+  }
+  return { conflicts, contested };
+}
+
+function entryFrom(l, status) {
+  return { id: l.id, digest: l.digest, kind: l.kind, subject: l.claim.subject, polarity: l.claim.polarity,
+    status, scope: l.scope, depends_on: l.depends_on, sources: l.provenance.sources, lesson: l };
 }
 
 /**
@@ -133,7 +153,12 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
     if (notice && notice.sequence < parent.revocation_sequence) return { ok: false, refusal: "notice_sequence_regressed" };
     if (!notice && parent.revocation_sequence > 0) return { ok: false, refusal: "notice_sequence_regressed" };
   }
-  const revoked = new Set(notice ? notice.revoked : []);
+  const revoked = new Set([...(parent?.revoked ?? []), ...(notice?.revoked ?? [])]);
+  for (const admission of admissions) {
+    if (plain(admission) && admission.state === "revoked" && plain(admission.subject) && lessonIdOk(admission.subject.id)) {
+      revoked.add(admission.subject.id);
+    }
+  }
   const excluded = [];
   const exclude = (id, reason) => excluded.push({ id, reason });
   // 1. validate, admit, rights, time
@@ -146,8 +171,6 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
     if (revoked.has(l.id)) { exclude(l.id, "revoked"); continue; }
     if (l.provenance.sources.some((s) => revoked.has(s))) { exclude(l.id, "revoked_source"); continue; }
     const mine = admissions.filter((a) => plain(a) && plain(a.subject) && a.subject.id === l.id);
-    // INT-025 moves approved -> revoked; any revoked admission wins over an approved one.
-    if (mine.some((a) => a.state === "revoked")) { exclude(l.id, "revoked"); continue; }
     const results = mine.map((a) => admissionOk(l, a));
     if (!results.includes(null)) { exclude(l.id, results.find((r) => r !== "not_admitted") || "not_admitted"); continue; }
     if (rights(l.id, "rag", built_at) !== "granted") { exclude(l.id, "rights_not_granted"); continue; }
@@ -166,17 +189,8 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
   }
   // 3. conflicts: same subject, overlapping scope in paths and time
   const included = [...pool.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const conflicts = [];
-  const contested = new Set();
-  for (let i = 0; i < included.length; i++) for (let j = i + 1; j < included.length; j++) {
-    const a = included[i], b = included[j];
-    if (a.claim.subject !== b.claim.subject || !pathsOverlap(a.scope.paths, b.scope.paths) || !timeOverlap(a.scope, b.scope)) continue;
-    const kind = a.claim.polarity !== b.claim.polarity ? "contradiction" : "overlap";
-    conflicts.push({ kind, subject: a.claim.subject, lessons: [a.id, b.id] });
-    if (kind === "contradiction") { contested.add(a.id); contested.add(b.id); }
-  }
-  const entries = included.map((l) => ({ id: l.id, digest: l.digest, kind: l.kind, subject: l.claim.subject, polarity: l.claim.polarity,
-    status: contested.has(l.id) ? "contested" : "consolidated", scope: l.scope, depends_on: l.depends_on, sources: l.provenance.sources, lesson: l }));
+  const { conflicts, contested } = findConflicts(included);
+  const entries = included.map((l) => entryFrom(l, contested.has(l.id) ? "contested" : "consolidated"));
   excluded.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.reason < b.reason ? -1 : 1));
   const gen = {
     schema: GENERATION_SCHEMA, generation: parent ? parent.generation + 1 : 1, parent: parent ? parent.digest : null,
@@ -192,21 +206,55 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
 export function verifyGeneration(gen, notice = null) {
   const p = [];
   if (!plain(gen) || gen.schema !== GENERATION_SCHEMA) return ["generation: unknown schema"];
-  if (gen.digest !== digestOf(gen)) p.push("digest: does not match the content");
-  const ids = new Set(gen.lessons.map((e) => e.id));
-  for (const e of gen.lessons) {
-    if (validateLesson(e.lesson).length || e.lesson.id !== e.id || e.lesson.digest !== e.digest) p.push(`lesson ${e.id.slice(0, 12)}: entry does not match its lesson`);
-    for (const d of e.depends_on) if (!ids.has(d)) p.push(`lesson ${e.id.slice(0, 12)}: dependency not in the generation`);
+  const noticeProblems = validateNotice(notice);
+  if (noticeProblems.length) return noticeProblems;
+  if (!Array.isArray(gen.lessons) || !Array.isArray(gen.conflicts) || !Array.isArray(gen.revoked)
+      || !gen.revoked.every((id) => str(id, 200)) || !Number.isSafeInteger(gen.revocation_sequence) || gen.revocation_sequence < 0) {
+    return ["generation: invalid lessons, conflicts or revocation history"];
   }
-  const contradictions = gen.conflicts.filter((c) => c.kind === "contradiction");
-  for (const c of contradictions) for (const id of c.lessons) if (gen.lessons.find((e) => e.id === id)?.status !== "contested") p.push("conflicts: a contradicted lesson is not marked contested");
-  for (const e of gen.lessons) if (e.status === "contested" && !contradictions.some((c) => c.lessons.includes(e.id))) p.push("conflicts: contested without a listed contradiction");
-  const revoked = new Set([...(gen.revoked || []), ...(notice ? notice.revoked : [])]);
-  for (const e of gen.lessons) if (revoked.has(e.id) || e.sources.some((s) => revoked.has(s))) p.push(`lesson ${e.id.slice(0, 12)}: revoked`);
+  try {
+    if (gen.digest !== digestOf(gen)) p.push("digest: does not match the content");
+  } catch {
+    return ["generation: content cannot be digested"];
+  }
+  const lessons = new Map();
+  for (const entry of gen.lessons) {
+    if (!plain(entry) || validateLesson(entry.lesson).length) { p.push("lesson: invalid entry"); continue; }
+    const l = entry.lesson;
+    if (lessons.has(l.id)) p.push("lesson: duplicate entry");
+    lessons.set(l.id, l);
+    if (canonicalJson(entry) !== canonicalJson(entryFrom(l, entry.status))) {
+      p.push(`lesson ${l.id.slice(0, 12)}: entry does not match its lesson`);
+    }
+  }
+  const included = [...lessons.values()].sort((a, b) => a.id < b.id ? -1 : 1);
+  for (const l of included) {
+    for (const d of l.depends_on) if (!lessons.has(d)) p.push(`lesson ${l.id.slice(0, 12)}: dependency not in the generation`);
+  }
+  const expected = findConflicts(included);
+  if (canonicalJson(expected.conflicts) !== canonicalJson(gen.conflicts)) {
+    p.push("conflicts: missing, extra or inconsistent conflict records");
+  }
+  const listed = new Set(gen.conflicts.filter((c) => c?.kind === "contradiction" && Array.isArray(c.lessons))
+    .flatMap((c) => c.lessons));
+  for (const entry of gen.lessons) {
+    if (!plain(entry)) continue;
+    if (expected.contested.has(entry.lesson?.id)) {
+      if (entry.status !== "contested") p.push("conflicts: a contradicted lesson is not marked contested");
+      else if (!listed.has(entry.lesson.id)) p.push("conflicts: contested without a listed contradiction");
+    } else if (entry.status !== "consolidated") p.push("conflicts: invalid status for an uncontested lesson");
+  }
+  const revoked = new Set([...gen.revoked, ...(notice?.revoked ?? [])]);
+  const bad = new Set();
+  for (const l of included) {
+    if (revoked.has(l.id) || l.provenance.sources.some((s) => revoked.has(s))) {
+      bad.add(l.id);
+      p.push(`lesson ${l.id.slice(0, 12)}: revoked`);
+    }
+  }
   // transitive: a lesson depending on a revoked one is itself unusable
-  const bad = new Set(gen.lessons.filter((e) => revoked.has(e.id) || e.sources.some((s) => revoked.has(s))).map((e) => e.id));
   let grew = true;
-  while (grew) { grew = false; for (const e of gen.lessons) if (!bad.has(e.id) && e.depends_on.some((d) => bad.has(d))) { bad.add(e.id); grew = true; p.push(`lesson ${e.id.slice(0, 12)}: depends on a revoked lesson`); } }
+  while (grew) { grew = false; for (const l of included) if (!bad.has(l.id) && l.depends_on.some((d) => revoked.has(d) || bad.has(d))) { bad.add(l.id); grew = true; p.push(`lesson ${l.id.slice(0, 12)}: depends on a revoked lesson`); } }
   return p;
 }
 
