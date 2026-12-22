@@ -154,8 +154,6 @@
     },
   };
 
-  let chartMetrics = null;
-  let chartHistory = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -280,71 +278,23 @@
       </div>`;
   }
 
-  function renderMetricsChart(metrics) {
-    const canvas = document.getElementById("custody-metrics-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartMetrics) { try { chartMetrics.destroy(); } catch (_) {} chartMetrics = null; }
-    const labels = Object.keys(metrics);
-    const data = Object.values(metrics);
-    const palette = ["#22d3ee", "#5b8cff", "#2bd4a4", "#8a5cff", "#f5b042"];
-    chartMetrics = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "Strength %",
-          data,
-          backgroundColor: labels.map((_, i) => palette[i % palette.length]),
-          borderRadius: 6,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8", font: { size: 10 }, maxRotation: 35, minRotation: 0 }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, max: 100, beginAtZero: true },
-        },
-      },
+  function renderMetricsChart(metrics, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("custody-metrics-chart"), {
+      entry: "ranking", form: "bar", title: "Reliability metrics breakdown", unit: "score, 0–100",
+      period: "one review", pointLabel: "Metric",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: Object.keys(metrics), series: [{ label: "Strength", data: Object.values(metrics) }], max: 100,
     });
   }
 
-  function renderHistoryChart(history) {
-    const canvas = document.getElementById("custody-history-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartHistory) { try { chartHistory.destroy(); } catch (_) {} chartHistory = null; }
-    // Generate week-spaced labels going back from "now".
-    const labels = [];
-    const now = new Date();
-    for (let i = history.length - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 7 * 24 * 60 * 60 * 1000);
-      labels.push(d.toLocaleDateString("default", { month: "short", day: "numeric" }));
-    }
-    chartHistory = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label: "PoR score",
-          data: history,
-          borderColor: "#22d3ee",
-          backgroundColor: "rgba(34,211,238,.15)",
-          tension: 0.35,
-          borderWidth: 2,
-          pointRadius: 3,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, suggestedMin: 300, suggestedMax: 850 },
-        },
-      },
+  function renderHistoryChart(history, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("custody-history-chart"), {
+      entry: "trend", form: "line", title: "PoR attestation score history", unit: "score, 300–850",
+      period: "last 7 recorded values; interval not recorded", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(history.length), series: [{ label: "PoR score", data: history }], suggestedMin: 300, suggestedMax: 850, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -370,8 +320,8 @@
         lastResult = R().publish("custodyPor", R().result(g, result.score));
         const btn = document.getElementById("custody-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderMetricsChart(result.metrics);
-        renderHistoryChart(result.attestationHistory);
+        renderMetricsChart(result.metrics, g);
+        renderHistoryChart(result.attestationHistory, g);
       } catch (err) {
         console.warn("[custody-por] render failed:", err);
         container.innerHTML = `

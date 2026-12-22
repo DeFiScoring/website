@@ -133,8 +133,6 @@
     },
   };
 
-  let chartStress = null;
-  let chartYieldRisk = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -229,10 +227,14 @@
 
       </div>
 
-      <div class="defi-grid" style="display:grid;grid-template-columns:1fr;gap:18px;margin-bottom:18px">
-        <div class="defi-card">
-          <div class="defi-card__title">Yield vs. crypto correlation (5-month history)</div>
-          <div style="height:280px;margin-top:10px"><canvas id="yield-risk-chart"></canvas></div>
+      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;margin-bottom:18px">
+        <div class="defi-card" style="min-width:0">
+          <div class="defi-card__title">Yield history (5 months)</div>
+          <div style="height:240px;margin-top:10px"><canvas id="yield-history-chart"></canvas></div>
+        </div>
+        <div class="defi-card" style="min-width:0">
+          <div class="defi-card__title">BTC correlation history (5 months)</div>
+          <div style="height:240px;margin-top:10px"><canvas id="yield-correlation-chart"></canvas></div>
         </div>
       </div>
 
@@ -253,85 +255,29 @@
     return "Illustrative curated drawdowns: " + STRESS_LABELS.map((l, i) => l + " " + values[i] + "%").join(", ");
   }
 
-  function renderStressChart(values) {
-    const canvas = document.getElementById("yield-stress-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartStress) { try { chartStress.destroy(); } catch (_) {} chartStress = null; }
-    const labels = STRESS_LABELS;
-    chartStress = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "Curated drawdown % (illustrative)",
-          data: values,
-          backgroundColor: values.map((v) => v < 2 ? "#2bd4a4" : v < 5 ? "#5b8cff" : v < 10 ? "#f5b042" : "#fc6464"),
-          borderRadius: 6,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8", callback: (v) => v + "%" }, grid: { color: "rgba(148,163,184,.08)" }, beginAtZero: true },
-        },
-      },
+  function renderStressChart(values, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("yield-stress-chart"), {
+      entry: "ranking", form: "bar", title: "Illustrative curated drawdowns", unit: "drawdown, %",
+      period: "one review", pointLabel: "Case",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: STRESS_LABELS, series: [{ label: "Curated drawdown (illustrative)", data: values }], note: "Research judgements, not modelled results.",
     });
   }
 
-  function renderYieldRiskChart(yields, correlations) {
-    const canvas = document.getElementById("yield-risk-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartYieldRisk) { try { chartYieldRisk.destroy(); } catch (_) {} chartYieldRisk = null; }
-    const labels = [];
-    const now = new Date();
-    for (let i = yields.length - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      labels.push(d.toLocaleString("default", { month: "short" }));
-    }
-    chartYieldRisk = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [
-          {
-            label: "Yield (%)",
-            data: yields,
-            borderColor: "#2bd4a4",
-            backgroundColor: "rgba(43,212,164,.15)",
-            tension: 0.35,
-            borderWidth: 2,
-            pointRadius: 3,
-            yAxisID: "y",
-            fill: false,
-          },
-          {
-            label: "BTC correlation",
-            data: correlations,
-            borderColor: "#fc6464",
-            backgroundColor: "rgba(252,100,100,.15)",
-            tension: 0.35,
-            borderWidth: 2,
-            pointRadius: 3,
-            yAxisID: "y1",
-            fill: false,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: true, labels: { color: "#cbd5e1", boxWidth: 12 } },
-        },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y:  { type: "linear", position: "left",  ticks: { color: "#2bd4a4", callback: (v) => v + "%" }, grid: { color: "rgba(148,163,184,.08)" }, beginAtZero: true },
-          y1: { type: "linear", position: "right", ticks: { color: "#fc6464" }, grid: { drawOnChartArea: false }, min: 0, max: 1 },
-        },
-      },
+  function renderYieldRiskChart(yields, correlations, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("yield-history-chart"), {
+      entry: "trend", form: "line", title: "Yield history", unit: "net APY, %",
+      period: "5 monthly values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(yields.length, "mo"), series: [{ label: "Yield", data: yields }], min: 0, note: "The record gives the order of the values, not a date for each.",
+    });
+    window.DefiCharts.series(document.getElementById("yield-correlation-chart"), {
+      entry: "trend", form: "line", title: "BTC correlation history", unit: "correlation coefficient",
+      period: "5 monthly values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(correlations.length, "mo"), series: [{ label: "BTC correlation", data: correlations }], min: -1, max: 1, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -357,8 +303,8 @@
         lastResult = R().publish("yieldRiskAdjusted", R().result(g, result.score));
         const btn = document.getElementById("yield-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderStressChart(result.stressTestResults);
-        renderYieldRiskChart(result.yieldHistory, result.correlationHistory);
+        renderStressChart(result.stressTestResults, g);
+        renderYieldRiskChart(result.yieldHistory, result.correlationHistory, g);
       } catch (err) {
         console.warn("[yield-risk-adjusted] render failed:", err);
         container.innerHTML = `

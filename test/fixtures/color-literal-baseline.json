@@ -137,10 +137,10 @@
     "numeric": 1
   },
   "assets/js/custody-por.js": {
-    "colour": 32
+    "colour": 19
   },
   "assets/js/dashboard-home.js": {
-    "colour": 14,
+    "colour": 6,
     "numeric": 3
   },
   "assets/js/dashboard-portfolio.js": {
@@ -150,7 +150,7 @@
     "colour": 1
   },
   "assets/js/dashboard-score.js": {
-    "colour": 4
+    "colour": 3
   },
   "assets/js/dashboard.js": {
     "colour": 2
@@ -173,22 +173,22 @@
     "numeric": 1
   },
   "assets/js/issuer-due-diligence.js": {
-    "colour": 21
+    "colour": 18
   },
   "assets/js/legal-compliance.js": {
-    "colour": 32
+    "colour": 19
   },
   "assets/js/liquidity-redemption.js": {
-    "colour": 30
+    "colour": 18
   },
   "assets/js/onboarding.js": {
     "colour": 5
   },
   "assets/js/oracle-integrity.js": {
-    "colour": 34
+    "colour": 22
   },
   "assets/js/portfolio-rwa-exposure.js": {
-    "colour": 57
+    "colour": 40
   },
   "assets/js/quota-widget.js": {
     "colour": 3
@@ -209,7 +209,7 @@
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {
-    "colour": 19
+    "colour": 15
   },
   "assets/js/rwa-audit-toolkit.js": {
     "colour": 5
@@ -240,7 +240,7 @@
     "colour": 26
   },
   "assets/js/yield-risk-adjusted.js": {
-    "colour": 30
+    "colour": 14
   },
   "_includes/dashboard/pro-shell.html": {
     "colour": 6

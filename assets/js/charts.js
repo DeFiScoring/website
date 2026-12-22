@@ -4,9 +4,19 @@
  * the Portfolio and Risk Profiler pages. All functions are pure: they
  * take data + a target element and return the created instance.
  *
- * Requires: Chart.js v4 (loaded globally as `Chart` from CDN).
+ * Requires: Chart.js v4 (loaded globally as `Chart` from CDN) to draw, and
+ * chart-table.js for the text and table equivalent (#137).
+ *
+ * This file holds the only `new Chart` call on the site (#534). Every chart
+ * names an entry of docs/chart-catalogue.md; test/canvas-inventory.mjs fails
+ * on a chart constructed elsewhere or one that names no entry.
  *
  * Public API:
+ *   DefiCharts.construct(canvas, entry, config)  Chart.js instance (throws if it cannot draw)
+ *   DefiCharts.draw(canvas, { entry, spec, config, canDraw })  table first, then the chart
+ *   DefiCharts.series(canvas, opts)   labelled bar or line chart, chart and table from one dataset
+ *   DefiCharts.periods(n, unit)       position labels for a series whose points carry no date
+ *   DefiCharts.theme()                chart colours and font from the design tokens
  *   DefiCharts.scoreTrend(canvas, history)
  *   DefiCharts.allocationDoughnut(canvas, weights, opts)
  *   DefiCharts.targetVsActualBars(canvas, target, actual)
@@ -47,6 +57,122 @@
     }
   }
 
+  function construct(canvas, entry, config) {
+    if (!entry) throw new Error("chart has no catalogue entry (docs/chart-catalogue.md)");
+    destroyExisting(canvas);
+    canvas._defiChart = new window.Chart(canvas, config);
+    if (canvas.dataset) canvas.dataset.chartEntry = entry;
+    return canvas._defiChart;
+  }
+
+  // The table is attached before Chart.js is tried, so a blocked library, a
+  // failed init or nothing to plot leaves the data, not an empty box.
+  function draw(canvas, opts) {
+    if (!canvas) return null;
+    const tables = window.DefiChartTable;
+    const wrap = canvas.parentElement;
+    const sized = wrap && (!wrap.children || wrap.children.length === 1);
+    destroyExisting(canvas);
+    if (canvas.style) canvas.style.display = "";
+    if (sized) wrap.style.display = "";
+    if (tables) tables.attach(canvas, Object.assign({ entry: opts.entry }, opts.spec));
+    if (opts.canDraw !== false && typeof window.Chart !== "undefined") {
+      try { return construct(canvas, opts.entry, opts.config); }
+      catch (err) { console.warn("[charts] " + canvas.id + " could not be drawn:", err); }
+    }
+    if (tables) tables.fallback(canvas);
+    if (sized) wrap.style.display = "none";
+    return null;
+  }
+
+  // Curated series store values in order and no date per value. Counting back
+  // from today would invent observation dates, so points are named by position.
+  function periods(n, unit) {
+    const out = [];
+    for (let i = n - 1; i >= 0; i--) out.push(i === 0 ? "latest" : i + (unit ? " " + unit : "") + " earlier");
+    return out;
+  }
+
+  const plotted = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+
+  /**
+   * One labelled bar or line chart whose table is built from the same arrays.
+   * opts: { entry, form: "bar"|"line", title, unit, period, source, asOf, universe,
+   *         pointLabel, labels, series: [{ label, data }], min, max, suggestedMin,
+   *         suggestedMax, format, staleFrom, note, empty }
+   * A missing value is null: a gap in the chart and a status in the table.
+   * Points from index `staleFrom` on are drawn dashed, in a separate dataset,
+   * never joined to the observed ones, and marked "Stale" in the table.
+   */
+  function series(canvas, opts) {
+    const T = theme();
+    const labels = opts.labels;
+    const list = opts.series.map((s) => ({ label: s.label, data: labels.map((_, i) => plotted(s.data[i])) }));
+    const from = Number.isInteger(opts.staleFrom) && opts.staleFrom < labels.length ? opts.staleFrom : null;
+    const fmt = opts.format || ((v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+    const line = opts.form === "line";
+    const colour = (i) => (list.length === 1 && line ? T.line : T.series[i % (T.series.length || 1)]);
+    const dataset = (s, i, stale) => ({
+      label: s.label + (stale ? " (stale)" : ""),
+      data: s.data.map((v, k) => (from == null || (k >= from) === stale ? v : null)),
+      borderColor: colour(i), backgroundColor: line ? "transparent" : colour(i),
+      borderWidth: 2, borderDash: stale ? [5, 4] : [],
+      ...(line ? { tension: 0, pointRadius: 3, spanGaps: false, fill: false, pointStyle: stale ? "crossRot" : "circle" } : { borderRadius: 6, grouped: from == null }),
+    });
+    const datasets = [];
+    list.forEach((s, i) => {
+      if (from !== 0) datasets.push(dataset(s, i, false));
+      if (from != null) datasets.push(dataset(s, i, true));
+    });
+
+    const sentences = list.map((s) => {
+      const at = s.data.map((v, i) => [v, labels[i]]).filter((x) => x[0] != null);
+      const name = list.length > 1 ? s.label + ": " : "";
+      if (!at.length) return name + "no values.";
+      const lo = at.reduce((a, b) => (b[0] < a[0] ? b : a)), hi = at.reduce((a, b) => (b[0] > a[0] ? b : a));
+      const missing = s.data.length - at.length;
+      return name + at.length + " value" + (at.length === 1 ? "" : "s") + "; lowest " + fmt(lo[0]) + " (" + lo[1] + "), highest " + fmt(hi[0]) + " (" + hi[1] + ")." +
+        (missing ? " " + missing + (missing === 1 ? " point has" : " points have") + " no value, shown as a gap." : "");
+    });
+    if (from != null) sentences.push((labels.length - from) + " of " + labels.length + " points are stale.");
+    if (opts.note) sentences.push(opts.note);
+
+    const columns = [{ key: "point", label: opts.pointLabel || "Point", rowHeader: true }]
+      .concat(list.map((s, i) => ({ key: "s" + i, label: s.label, numeric: true, format: opts.format })));
+    if (from != null) columns.push({ key: "status", label: "Status" });
+    const axis = { ticks: { color: T.dim, font: { family: T.font } } };
+    return draw(canvas, {
+      entry: opts.entry,
+      canDraw: list.some((s) => s.data.some((v) => v != null)),
+      spec: {
+        title: opts.title, unit: opts.unit, period: opts.period, source: opts.source,
+        asOf: opts.asOf, universe: opts.universe, summary: sentences.join(" "),
+        empty: opts.empty, columns,
+        rows: labels.map((point, i) => {
+          const row = { point };
+          list.forEach((s, k) => { row["s" + k] = s.data[i]; });
+          if (from != null) row.status = i >= from ? "Stale" : "Observed";
+          return row;
+        }),
+      },
+      config: {
+        type: line ? "line" : "bar",
+        data: { labels, datasets },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: datasets.length > 1, labels: { color: T.text, font: { family: T.font }, boxWidth: 12 } } },
+          scales: {
+            // Every bar keeps its name; on a narrow screen Chart.js would drop some.
+            x: { ...axis, ticks: { ...axis.ticks, autoSkip: line }, grid: { display: false } },
+            y: { ...axis, title: { display: true, text: opts.unit, color: T.dim }, grid: { color: T.grid },
+              ticks: { ...axis.ticks, ...(opts.format ? { callback: opts.format } : {}) },
+              beginAtZero: opts.form === "bar", min: opts.min, max: opts.max, suggestedMin: opts.suggestedMin, suggestedMax: opts.suggestedMax },
+          },
+        },
+      },
+    });
+  }
+
   function scoreTrend(canvas, history) {
     if (!ensureChart() || !canvas) return null;
     destroyExisting(canvas);
@@ -60,7 +186,7 @@
       grad.addColorStop(0, T.areaTop);
       grad.addColorStop(1, T.areaBottom);
     }
-    const chart = new Chart(ctx, {
+    const chart = construct(canvas, "trend", {
       type: "line",
       data: { labels, datasets: [{
         label: "Score", data,
@@ -76,7 +202,6 @@
         },
       },
     });
-    canvas._defiChart = chart;
     return chart;
   }
 
@@ -88,7 +213,7 @@
     const data = labels.map((k) => Math.round(weights[k] * 100));
     const T = theme();
     const palette = opts.palette || T.series;
-    const chart = new Chart(canvas, {
+    const chart = construct(canvas, "composition", {
       type: "doughnut",
       data: { labels, datasets: [{ data, backgroundColor: palette.length ? labels.map((_, i) => palette[i % palette.length]) : undefined, borderColor: T.separator, borderWidth: 2 }] },
       options: {
@@ -99,7 +224,6 @@
         },
       },
     });
-    canvas._defiChart = chart;
     return chart;
   }
 
@@ -112,7 +236,7 @@
     // series, not a bar at 0% (#137): "could not measure" is never zero.
     const a = labels.map((k) => (actual[k] == null || !isFinite(actual[k]) ? null : Math.round(actual[k] * 100)));
     const T = theme();
-    const chart = new Chart(canvas, {
+    const chart = construct(canvas, "limit", {
       type: "bar",
       data: { labels, datasets: [
         { label: "Target", data: t, backgroundColor: T.target, borderRadius: 4 },
@@ -127,7 +251,6 @@
         },
       },
     });
-    canvas._defiChart = chart;
     return chart;
   }
 
@@ -177,6 +300,11 @@
   }
 
   window.DefiCharts = {
+    construct,
+    draw,
+    series,
+    periods,
+    theme,
     scoreTrend,
     allocationDoughnut,
     targetVsActualBars,
