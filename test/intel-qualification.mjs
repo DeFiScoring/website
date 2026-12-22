@@ -138,10 +138,13 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { report }) });
   const verdict = (report) => g(withReport(report), "negative_tests");
   const first = mandatoryTests[0];
+  const second = mandatoryTests[1];
   const last = mandatoryTests.at(-1);
-  const a1 = withReport(reportFor([{ ...first, status: "failed" }]));
-  check("negative tests: a known failure blocks L4 even when other checks are missing", g(a1, "negative_tests").reason === "negative_test_failed"
-    && eq(g(a1, "negative_tests").measured.failed, [first.id]) && lvl(a1, "L4").status === "blocked");
+  const a1 = withReport(reportFor([{ ...first, status: "failed" }, { ...second, status: "not_run" }, ...mandatoryTests.slice(2, -1)]));
+  const mixed = g(a1, "negative_tests");
+  check("negative tests: a mixed report retains failures, unrun checks, and missing checks", mixed.reason === "negative_test_failed"
+    && eq(mixed.measured.failed, [first.id]) && eq(mixed.measured.not_run, [second.id, last.id])
+    && mixed.measured.numerator === 18 && mixed.measured.denominator === 21 && lvl(a1, "L4").status === "blocked", mixed);
   const skipped = verdict(reportFor([...mandatoryTests.slice(0, -1), { ...last, status: "not_run" }]));
   check("negative tests: a mandatory test that did not run blocks L4", skipped.reason === "negative_test_not_run"
     && eq(skipped.measured.not_run, [last.id]));

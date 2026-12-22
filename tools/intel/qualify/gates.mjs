@@ -133,8 +133,8 @@ export function evaluateGate(gate, e, ctx) {
       const ids = [...new Set([...required, ...rep.tests.filter((t) => t.mandatory).map((t) => t.id)])];
       const m = { ...measured(ids.filter((id) => results.get(id)?.status === "passed").length, ids.length), threshold: 1 };
       const failed = ids.filter((id) => results.get(id)?.status === "failed");
-      if (failed.length) return out("fail", "negative_test_failed", { ...m, failed });
       const not_run = ids.filter((id) => !results.has(id) || results.get(id).status === "not_run");
+      if (failed.length) return out("fail", "negative_test_failed", { ...m, failed, not_run });
       if (not_run.length) return out("fail", "negative_test_not_run", { ...m, not_run });
       return out("pass", "passed", m);
     }

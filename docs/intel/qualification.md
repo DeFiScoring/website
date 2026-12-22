@@ -65,7 +65,7 @@ Each piece of evidence is an object sealed with `digest`: the SHA-256 of its can
 | `report_schema` | A negative-test report with an invalid schema, digest or production time, a malformed or repeated result, or a required result labelled optional |
 | `negative_suite_unconfigured` | The qualification policy has no valid, nonempty and unique inventory of required test IDs |
 
-The L4 negative gate uses the 21 required IDs pinned in the qualification contract from the provisional INT-066 suite. The sealed report itself must name the assessed subject and have a production timestamp within the evidence age limit. Every absent required ID counts as `not_run` and contributes to the denominator. An explicit failed required or supplemental mandatory result takes precedence over missing results. The suite and its runner remain in review. [INT-066 suite PR](https://github.com/DeFiScoring/website/pull/1194)
+The L4 negative gate uses the 21 required IDs pinned in the qualification contract from the provisional INT-066 suite. The sealed report itself must name the assessed subject and have a production timestamp within the evidence age limit. Every absent required ID counts as `not_run` and contributes to the denominator. A failed required or supplemental mandatory test determines the gate reason, and the diagnostics retain all failed and unrun test IDs. The suite and its runner remain in review. [INT-066 suite PR](https://github.com/DeFiScoring/website/pull/1194)
 
 ## Gate and level outcomes
 
