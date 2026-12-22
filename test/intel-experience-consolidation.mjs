@@ -32,7 +32,9 @@ const L = {
 L.dependent = makeLesson({ kind: "guidance", claim: { subject: "freshness fixtures", polarity: "do", statement: "Fixture budgets follow the inclusive boundary." }, scope: S(["test/fixtures/freshness.json"]), depends_on: [L.inclusive.id], provenance: P(["#759"]) });
 L.dependent2 = makeLesson({ kind: "guidance", claim: { subject: "freshness docs", polarity: "do", statement: "Docs describe the inclusive budget." }, scope: S(["docs/data-contracts/freshness.md"]), depends_on: [L.dependent.id], provenance: P(["#759"]) });
 const ALL = Object.values(L);
-const admit = (l, o = {}) => ({ subject: { kind: "lesson", id: l.id, digest: l.digest }, state: "approved", reviewer: "synthetic-reviewer", submitter: "synthetic-submitter", ...o });
+const admit = (l, o = {}) => ({
+  contract: "intel.admission-state.v1", item_id: "adm_" + "0".repeat(32), id: l.id, kind: "lesson", digest: l.digest, data_class: "knowledge-candidate", state: "admitted",
+  submitter: "synthetic-submitter", reviewer: "synthetic-reviewer", decided_at: "2026-12-19T13:00:00Z", evidence: [{ kind: "review", digest: "sha256:" + "e".repeat(64) }], audit_seq: 4, audit_hash: "a".repeat(64), ...o });
 const ADM = ALL.map((l) => admit(l));
 const granted = () => "granted";
 const base = (o = {}) => build({ lessons: ALL, admissions: ADM, rights: granted, built_at: AT, built_by: "synthetic-builder", ...o });
@@ -111,13 +113,25 @@ const g1 = base().generation;
 /* ---------- admission, rights, exclusion reasons ---------- */
 {
   const reason = (g, l) => g.excluded.find((e) => e.id === l.id)?.reason;
-  const g = base({ admissions: ADM.filter((a) => a.subject.id !== L.versioned.id) }).generation;
+  const g = base({ admissions: ADM.filter((a) => a.id !== L.versioned.id) }).generation;
   check("no admission: excluded as not_admitted", reason(g, L.versioned) === "not_admitted");
-  check("an admission for another digest: admission_digest_mismatch", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id ? admit(L.versioned, { subject: { kind: "lesson", id: L.versioned.id, digest: "sha256:" + "0".repeat(64) } }) : a) }).generation, L.versioned) === "admission_digest_mismatch");
-  check("reviewer equal to the recorder (case-insensitive): reviewer_not_independent", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id ? admit(L.versioned, { reviewer: " Synthetic-Recorder" }) : a) }).generation, L.versioned) === "reviewer_not_independent");
-  check("a pending admission: not_admitted", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id ? admit(L.versioned, { state: "review" }) : a) }).generation, L.versioned) === "not_admitted");
+  check("an admission for another digest: admission_digest_mismatch", reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id ? admit(L.versioned, { digest: "sha256:" + "0".repeat(64) }) : a) }).generation, L.versioned) === "admission_digest_mismatch");
+  check("reviewer equal to the recorder (case-insensitive): reviewer_not_independent", reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id ? admit(L.versioned, { reviewer: " Synthetic-Recorder" }) : a) }).generation, L.versioned) === "reviewer_not_independent");
+  check("a pending admission: not_admitted", reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id ? admit(L.versioned, { state: "review" }) : a) }).generation, L.versioned) === "not_admitted");
   check("a revoked admission beside an approved one: revoked", reason(base({ admissions: [...ADM, admit(L.versioned, { state: "revoked" })] }).generation, L.versioned) === "revoked");
-  check("blank reviewer identity is not independent", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id
+  const only = (o) => reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id ? admit(L.versioned, o) : a) }).generation, L.versioned);
+  check("only the exact word admitted admits: approved, ADMITTED, APPROVED, superseded and every other INT-025 state do not",
+    ["approved", "ADMITTED", "APPROVED", "superseded", "quarantine", "candidate", "review", "rejected", " admitted", null].every((state) => only({ state }) === "not_admitted"));
+  check("a record of another kind, or without the INT-025 contract, does not admit a lesson", only({ kind: "repair-pattern" }) === "not_admitted" && only({ contract: undefined }) === "not_admitted" && only({ contract: "intel.admission-state.v2" }) === "not_admitted");
+  check("an INT-025 submission (nested subject) is not an admission", (() => {
+    const nested = { contract: "intel.admission-state.v1", subject: { kind: "lesson", id: L.versioned.id, digest: L.versioned.digest }, state: "admitted", reviewer: "synthetic-reviewer", submitter: "synthetic-submitter" };
+    return reason(base({ admissions: ADM.map((a) => (a.id === L.versioned.id ? nested : a)) }).generation, L.versioned) === "not_admitted"; })());
+  check("a revocation is honoured whatever its case, spacing, kind or digest", ["revoked", "REVOKED", " Revoked "].every((state) =>
+    reason(base({ admissions: [...ADM, admit(L.versioned, { state, kind: "other", digest: "sha256:" + "0".repeat(64) })] }).generation, L.versioned) === "revoked"));
+  check("malformed admission entries are ignored, never fatal", base({ admissions: [null, 7, "x", [], {}, { state: 3 }, ...ADM] }).generation.lessons.length === g1.lessons.length);
+  check("a signed-notice payload in INT-029's own shape is refused until it is adapted (fails closed)", build({ lessons: ALL, admissions: ADM, rights: granted, built_at: AT,
+    notice: { schema: "intel.revocation-notice", version: 1, sequence: 1, issued_at: AT, revoked_generations: [], revoked_records: [{ record_id: L.versioned.id, digest: null, reason_code: "superseded" }] } }).refusal === "notice_invalid");
+  check("blank reviewer identity is not independent", reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id
     ? admit(L.versioned, { reviewer: "  " }) : a) }).generation, L.versioned) === "reviewer_not_independent");
   check("rights unresolved (default): nothing is included, each excluded as rights_not_granted or for a dependency", (() => { const gg = build({ lessons: ALL, admissions: ADM, built_at: AT }).generation; return gg.lessons.length === 0 && gg.excluded.length === ALL.length && gg.excluded.every((e) => e.reason === "rights_not_granted" || /dependency/.test(e.reason)); })());
   check("rights denied for one lesson: only it (and its dependents) excluded", (() => { const gg = base({ rights: (id) => (id === L.versioned2.id ? "denied" : "granted") }).generation; return reason(gg, L.versioned2) === "rights_not_granted" && gg.lessons.length === ALL.length - 1; })());

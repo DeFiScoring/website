@@ -24,7 +24,7 @@ const P = (s) => ({ sources: s, recorded_by: "synthetic-recorder", recorded_at: 
 const S = (paths) => ({ paths, valid_from: "2026-12-01T00:00:00Z" });
 const lesson = (n) => makeLesson({ kind: "guidance", claim: { subject: "subject-" + n, polarity: "do", statement: "Synthetic lesson " + n + "." }, scope: S(["worker/lib/x" + n + ".js"]), provenance: P(["src-" + n]) });
 const LS = [1, 2, 3, 4].map(lesson);
-const admit = (l) => ({ subject: { kind: "lesson", id: l.id, digest: l.digest }, state: "approved", reviewer: "synthetic-reviewer", submitter: "synthetic-submitter" });
+const admit = (l) => ({ contract: "intel.admission-state.v1", kind: "lesson", id: l.id, digest: l.digest, state: "admitted", reviewer: "synthetic-reviewer", submitter: "synthetic-submitter" });
 const gens = [];
 { // g1: L1; g2: L1,L2; g3: L1,L2,L3  (each built on its parent)
   let parent = null;

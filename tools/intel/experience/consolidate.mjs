@@ -9,9 +9,10 @@
  *   lessons     intel.lesson/1 records (below): repair patterns (INT-039),
  *               rejected solutions (INT-041) or reviewed guidance, each with
  *               scope, provenance and a claim with polarity
- *   admissions  intel.admission-state.v1 (INT-025): a lesson enters only when
- *               an admission for its id and digest is `approved` and the
- *               reviewer is neither its submitter nor its recorder
+ *   admissions  intel.admission-state.v1 (INT-025) records, as admissionRecord()
+ *               returns them: a lesson enters only when a record of kind
+ *               `lesson` for its id and digest is `admitted` and the reviewer
+ *               is neither its submitter nor its recorder
  *   rights      intel-rights/1 decisions (INT-023): use `rag` must be granted;
  *               unresolved is denied
  *   notice      intel.revocation-notice.v1 (INT-029): revoked lesson ids and
@@ -49,6 +50,9 @@ const str = (v, max = 1000) => typeof v === "string" && v.length > 0 && v.length
 const lessonIdOk = (v) => typeof v === "string" && /^ls1:[0-9a-f]{32}$/.test(v);
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
+/* Revocation is read leniently (any case, spacing or kind), because missing one
+ * would admit a revoked lesson; admission is read strictly. */
+const isRevocation = (a) => plain(a) && typeof a.state === "string" && a.state.trim().toLowerCase() === "revoked" && lessonIdOk(a.id);
 const sameIdentity = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function canonicalJson(v) {
@@ -109,12 +113,14 @@ export function pathsOverlap(a, b) {
 }
 const timeOverlap = (a, b) => (a.valid_until == null || a.valid_until > b.valid_from) && (b.valid_until == null || b.valid_until > a.valid_from);
 
-/* Provisional intel.admission-state.v1 record, in the shape INT-039 (PR #1183)
- * submits: { subject: { kind, id, digest }, state, reviewer, submitter }. */
+/* The flat record INT-025's admissionRecord() returns (PR #1307): { contract, id,
+ * kind, digest, state, submitter, reviewer, ... }. Its state machine says
+ * `approved`; the record says `admitted`. Only that exact word admits. */
+export const ADMISSION_CONTRACT = "intel.admission-state.v1";
+export const LESSON_KIND = "lesson";
 function admissionOk(l, adm) {
-  if (!plain(adm) || !plain(adm.subject) || adm.subject.id !== l.id) return "not_admitted";
-  if (adm.state !== "approved") return "not_admitted";
-  if (adm.subject.digest !== l.digest) return "admission_digest_mismatch";
+  if (adm.contract !== ADMISSION_CONTRACT || adm.kind !== LESSON_KIND || adm.state !== "admitted") return "not_admitted";
+  if (adm.digest !== l.digest) return "admission_digest_mismatch";
   if (!str(adm.reviewer, 80) || !str(adm.submitter, 80) || !adm.reviewer.trim() || !adm.submitter.trim()
     || sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, l.provenance.recorded_by)) return "reviewer_not_independent";
   return null;
@@ -154,11 +160,7 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
     if (!notice && parent.revocation_sequence > 0) return { ok: false, refusal: "notice_sequence_regressed" };
   }
   const revoked = new Set([...(parent?.revoked ?? []), ...(notice?.revoked ?? [])]);
-  for (const admission of admissions) {
-    if (plain(admission) && admission.state === "revoked" && plain(admission.subject) && lessonIdOk(admission.subject.id)) {
-      revoked.add(admission.subject.id);
-    }
-  }
+  for (const admission of admissions) if (isRevocation(admission)) revoked.add(admission.id);
   const excluded = [];
   const exclude = (id, reason) => excluded.push({ id, reason });
   // 1. validate, admit, rights, time
@@ -170,7 +172,7 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
     if (pool.has(l.id)) { exclude(l.id, "duplicate"); continue; }
     if (revoked.has(l.id)) { exclude(l.id, "revoked"); continue; }
     if (l.provenance.sources.some((s) => revoked.has(s))) { exclude(l.id, "revoked_source"); continue; }
-    const mine = admissions.filter((a) => plain(a) && plain(a.subject) && a.subject.id === l.id);
+    const mine = admissions.filter((a) => plain(a) && a.id === l.id);
     const results = mine.map((a) => admissionOk(l, a));
     if (!results.includes(null)) { exclude(l.id, results.find((r) => r !== "not_admitted") || "not_admitted"); continue; }
     if (rights(l.id, "rag", built_at) !== "granted") { exclude(l.id, "rights_not_granted"); continue; }

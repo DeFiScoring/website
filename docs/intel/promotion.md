@@ -143,8 +143,8 @@ later notice omits them.
 | INT-067 (#1135) | PR #1189 open | comparison verdicts and `source_kinds` |
 | INT-064 (#1132) | landed via #1185; its contract remains provisional | gates, installed policy status, 90-day evidence age |
 | INT-066 (#1134) | PR #1194 open | negative-test details |
-| INT-040 (#1108) | PR #1177 open | regression-fixture verdicts |
-| INT-029 (#1097) | claimed by S10, no PR | minimal notice: `{schema, sequence, issued_at, revoked[]}` |
+| INT-040 (#1108) | landed via #1177 | regression-fixture verdicts |
+| INT-029 (#1097) | PR #1311 open | minimal notice: `{schema, sequence, issued_at, revoked[]}`; the PR publishes another shape, which is refused as `notice_invalid` until an adapter exists |
 
 ## Tests
 
@@ -172,5 +172,8 @@ evidence and approvals.
 - **Trusted notices and clocks.** Callers supply the newest verified notice and a trusted clock.
   Legacy logs can carry a notice sequence without its targets. Before using one, reconcile it with
   a complete authoritative notice.
-- **The linked architecture and register documents were not reachable from this session.**
+- **Outside documents.** The linked documents were read from extracts the owner supplied on
+  2026-12-22. They name no requirement for INT-072, so the GitHub issue is the specification. The
+  architecture document is an older proposal with its own INT numbers: an INT number here always
+  means the GitHub issue.
 - **Independent review is still required.** A same-session review agent does not count.

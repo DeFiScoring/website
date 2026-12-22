@@ -24,9 +24,12 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 
 ## Rules
 
-1. **Admission (INT-025, provisional).** A lesson enters only with an `approved` admission bound to
-   its id and digest. The reviewer must be neither the submitter nor the recorder; this comparison
-   ignores case and surrounding spaces. A `revoked` admission always wins.
+1. **Admission (INT-025, provisional).** A lesson enters only with an INT-025 admission record
+   (`admissionRecord()` in PR #1307) of kind `lesson`, in state `admitted`, bound to its id and
+   digest. INT-025's state machine calls that state `approved`, but its records say `admitted`;
+   only that exact word admits. The reviewer must be neither the submitter nor the recorder; this
+   comparison ignores case and surrounding spaces. A `revoked` record for the same id always wins,
+   whatever its case, kind or digest.
 2. **Rights (INT-023).** Use `rag` must be granted at build time. The adapter grants only when
    `evaluate()` returns `permitted: true`.
 3. **Validity.** A lesson that is expired or not yet valid at build time is excluded.
@@ -63,7 +66,7 @@ this check when rolling back.
 | Reason | Meaning |
 |---|---|
 | `invalid_lesson` | Fails `validateLesson` (schema, fields, id or digest) |
-| `not_admitted` | No approved admission for this id |
+| `not_admitted` | No `admitted` record of kind `lesson` for this id |
 | `admission_digest_mismatch` | Admission is for another version of the lesson |
 | `reviewer_not_independent` | Reviewer is the submitter or the recorder |
 | `rights_not_granted` | Use `rag` is denied or unresolved |
@@ -89,11 +92,11 @@ this check when rolling back.
 
 | Issue | Status at audit | Used as |
 |---|---|---|
-| INT-025 (#1093) | claimed by S09, no PR | admission shape taken from INT-039 PR #1183's submission |
-| INT-029 (#1097) | claimed by S10, no PR | minimal notice: `{schema, sequence, issued_at, revoked[]}` |
+| INT-025 (#1093) | PR #1307 open | the flat record its `admissionRecord()` returns |
+| INT-029 (#1097) | PR #1311 open | minimal notice: `{schema, sequence, issued_at, revoked[]}` (see Limitations) |
 | INT-023 (#1091) | PR #1156 landed through #1150 | a `rights(id, use, at)` decision function |
 | INT-039 (#1107) | PR #1183 merged into its implementation stack | lesson kind `repair_pattern` |
-| INT-041 (#1109) | PR #1184 open | lesson kind `rejected_solution`, always `avoid` |
+| INT-041 (#1109) | landed via #1184 | lesson kind `rejected_solution`, always `avoid` |
 | INT-067 (#1135) | PR #1189 open | used by INT-072, not here |
 
 ## Limitations
@@ -105,5 +108,14 @@ this check when rolling back.
 - **Conflicts are found by exact subject string.** Two subjects that mean the same thing but are
   spelled differently are not detected.
 - **The notice signature is not checked here.** Signature verification belongs to INT-029.
-- **The linked architecture and register documents were not reachable from this session.**
+- **INT-029's published notice needs an adapter.** PR #1311 publishes `revoked_records` (id,
+  digest, reason) and `revoked_generations`. This module refuses that shape as `notice_invalid`,
+  so nothing is built under it. The adapter must decide how a revocation of one digest and a
+  revoked release generation map to lesson ids.
+- **A superseded lesson has no state of its own.** INT-025 has no such state; PR #1311 revokes the
+  old record with reason `superseded`. Here it is excluded as `revoked`.
+- **Outside documents.** The linked documents were read from extracts the owner supplied on
+  2026-12-22. They name no requirement for INT-070, so the GitHub issue is the specification. The
+  architecture document is an older proposal with its own INT numbers: an INT number here always
+  means the GitHub issue.
 - **Independent review is still required.**
