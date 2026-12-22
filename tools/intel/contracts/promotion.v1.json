@@ -1,5 +1,5 @@
 {
-  "$comment": "Comparative evaluation, promotion and rollback contract (INT-072, DeFiScoring/website#1140). Internal engineering-intelligence tooling only; pure module, no model, no deployment. tools/intel/experience/promotion.mjs implements it; test/intel-promotion.mjs fails when the two disagree. Status provisional: every consumed interface is an open PR or an unbuilt issue at the audited commit, and INT-064 keeps its own contract provisional, so no decision made today is effective.",
+  "$comment": "Comparative evaluation, promotion and rollback (INT-072, DeFiScoring/website#1140). Internal engineering-intelligence tooling only. tools/intel/experience/promotion.mjs implements the contract and test/intel-promotion.mjs checks it. Effective promotion requires the installed INT-064 policy to be qualified.",
   "contract": "intel.promotion",
   "contract_version": "1",
   "status": "provisional",
@@ -33,11 +33,11 @@
       "use": "comparison evidence: verdict must be improved and both source_kinds measured (PR #1189)"
     },
     {
-      "interface": "intel.qualification-gates.v1",
+      "interface": "intel.qualification.v1",
       "from": "INT-064",
       "issue": 1132,
-      "status": "provisional",
-      "use": "mandatory gates passed; contract_status qualified, else rehearsal only; evidence max_age_days 90 (PR #1185)"
+      "status": "landed",
+      "use": "at least one mandatory gate and every mandatory gate passed; effective promotion requires qualification.v1.json and the evidence to declare qualified; evidence max_age_days 90 (PR #1185)"
     },
     {
       "interface": "intel.negative-tests.v1",
@@ -94,14 +94,17 @@
     "open",
     "pending"
   ],
-  "decision_digest": "sha256 over canonical { schema, candidate_digest, candidate_label, baseline_digest, evidence_digests, notice_sequence }",
+  "decision_digest": "sha256 over canonical { schema, candidate_digest, candidate_label, baseline_digest, evidence_digests, notice_sequence, notice_digest }; notice_digest covers the sequence and sorted unique revoked IDs",
   "approval": "{ decision_digest, approver, role: owner, approved_at, expires_at }; the approver differs (case and surrounding space ignored) from the builder, the evaluator and the requester",
   "log_rule": "append-only; each entry carries seq, prev (the previous hash), the log mode, effective and hash over its JSON-normalised canonical form; promote() runs decide() itself; an effective log accepts only effective decisions; a promotion's baseline_digest must equal the entry in force; truncation of trailing entries or a whole-chain rewrite is detected only against a head (length, hash) recorded outside the log",
-  "rollback_rule": "follow the entries actually in force (each promotion's baseline_digest) back from the current one to the first whose candidate still verifies with nothing revoked and whose evidence is not revoked; else the baseline (baseline:unchanged)",
+  "revocation_rule": "the log retains seen revocation targets and the highest notice sequence; reconcile records a newer notice or new targets even when the active entry stays eligible",
+  "rollback_rule": "follow the exact promotion entries previously in force to the first eligible entry under cumulative revocations; record the target sequence (to_seq) so a repeated candidate digest cannot select newer evidence; use baseline:unchanged if none qualifies",
   "log_refusals": [
     "log_invalid",
     "at_invalid",
     "notice_invalid",
+    "notice_sequence_regressed",
+    "notice_required",
     "decision_blocked",
     "decision_not_effective",
     "baseline_not_current",

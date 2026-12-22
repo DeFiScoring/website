@@ -29,6 +29,14 @@
 import { createHash } from "node:crypto";
 import { verifyGeneration, validateNotice } from "./consolidate.mjs";
 
+// The INT-064 contract is absent on older standalone stacks. Missing policy permits rehearsals only.
+const qualificationContract = await import("../contracts/qualification.v1.json", { with: { type: "json" } }).catch((error) => {
+  if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+  return null;
+});
+const qualificationActive = qualificationContract?.default?.schema === "intel.qualification.v1"
+  && qualificationContract.default.status === "qualified";
+
 export const DECISION_SCHEMA = "intel.promotion-decision/1";
 export const LOG_SCHEMA = "intel.promotion-log/1";
 export const CANDIDATE_KINDS = Object.freeze(["experience_generation", "model_adapter"]);
@@ -80,7 +88,7 @@ export function eligibility(candidate, notice = null) {
   const out = [];
   if (candidate.kind === "experience_generation") {
     const p = verifyGeneration(candidate.generation, notice);
-    if (p.some((x) => /revoked/.test(x))) out.push("candidate_contains_revoked");
+    if (notice?.revoked.includes(info.digest) || p.some((x) => /revoked/.test(x))) out.push("candidate_contains_revoked");
     if (p.some((x) => !/revoked/.test(x))) out.push("candidate_invalid");
   } else if (notice && info.revocable.some((id) => notice.revoked.includes(id))) out.push("candidate_contains_revoked");
   return out;
@@ -100,9 +108,11 @@ const evDigestOk = (e) => plain(e) && DIG.test(e.digest || "") && e.digest === d
  */
 export function decide(input) {
   const x = snapshot(input) || {};
-  const { candidate, baseline, evidence = {}, approval = null, notice = null, now, requester = null } = x;
+  const { candidate, baseline, evidence: suppliedEvidence = {}, approval = null, notice = null, now, requester = null } = x;
+  const evidence = plain(suppliedEvidence) ? suppliedEvidence : {};
   const blockers = [];
   const block = (code, detail) => blockers.push(detail === undefined ? { code } : { code, detail });
+  if (!plain(suppliedEvidence)) block("evidence_invalid");
   const nowMs = typeof now === "string" && ISO.test(now) ? Date.parse(now) : NaN;
   const noticeOk = validateNotice(notice).length === 0;
   for (const p of eligibility(candidate, notice)) block(p);
@@ -129,27 +139,31 @@ export function decide(input) {
   }
   const q = evidence.qualification;
   if (evDigestOk(q) && arrOfPlain(q.gates)) {
-    if (!q.gates.length) block("gate_not_run", "no gates");
-    for (const g of q.gates.filter((g) => g.mandatory !== false)) {
+    const mandatory = q.gates.filter((g) => g.mandatory !== false);
+    if (!mandatory.length) block("gate_not_run", "no mandatory gates");
+    for (const g of mandatory) {
       if (g.status === "failed") block("gate_failed", g.id);
       else if (g.status !== "passed") block("gate_not_run", g.id);
     }
   }
   const n = evidence.negative_tests;
   if (evDigestOk(n) && arrOfPlain(n.details)) {
-    for (const t of n.details.filter((t) => t.mandatory !== false)) {
+    const mandatory = n.details.filter((t) => t.mandatory !== false);
+    for (const t of mandatory) {
       if (t.status === "failed") block("negative_test_failed", t.id);
       else if (t.status !== "passed") block("negative_test_not_run", t.id);
     }
-    if (!(n.details || []).length) block("negative_test_not_run", "empty suite");
+    if (!mandatory.length) block("negative_test_not_run", "no mandatory tests");
   }
   const f = evidence.regression_fixtures;
   if (evDigestOk(f) && arrOfPlain(f.results)) {
     for (const r of f.results) if (!OK_FIXTURE.has(r.verdict)) block("fixture_not_passing", r.slug);
     if (!(f.results || []).length) block("fixture_not_passing", "no fixtures");
   }
+  const noticeSequence = noticeOk ? notice?.sequence ?? 0 : 0;
+  const noticeDigest = noticeOk && notice ? digestOf({ sequence: noticeSequence, revoked: [...revoked].sort() }) : null;
   const body = { schema: DECISION_SCHEMA, candidate_digest: info.ok ? info.digest : null, candidate_label: info.ok ? info.label : null, baseline_digest: baseline?.digest ?? null,
-    evidence_digests: Object.fromEntries(parts.map((k) => [k, evidence[k]?.digest ?? null])), notice_sequence: notice?.sequence ?? 0 };
+    evidence_digests: Object.fromEntries(parts.map((k) => [k, evidence[k]?.digest ?? null])), notice_sequence: noticeSequence, notice_digest: noticeDigest };
   const decision_digest = "sha256:" + sha(canonicalJson(body));
   // approval: bound to this exact decision body, independent of builder, evaluator and requester
   const a = approval;
@@ -162,7 +176,7 @@ export function decide(input) {
     if (!(typeof a.approver === "string" && a.approver.trim()) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
     if (!(Number.isFinite(nowMs) && ISO.test(a.approved_at || "") && ISO.test(a.expires_at || "") && Date.parse(a.approved_at) <= nowMs && nowMs < Date.parse(a.expires_at))) block("approval_expired");
   }
-  const provisional = !evDigestOk(q) || q.contract_status !== "qualified";
+  const provisional = !qualificationActive || !evDigestOk(q) || q.contract_status !== "qualified";
   if (provisional) block("contract_provisional");
   const hard = blockers.filter((b) => b.code !== "contract_provisional");
   return {
@@ -197,6 +211,7 @@ export const head = (log) => ({ length: log.entries.length, hash: log.entries.le
 export function verifyLog(log, anchor = null) {
   const p = [];
   if (!plain(log) || log.schema !== LOG_SCHEMA || !["effective", "rehearsal"].includes(log.mode) || !Array.isArray(log.entries)) return ["log: malformed"];
+  let lastNotice = 0;
   log.entries.forEach((e, i) => {
     if (!plain(e)) { p.push(`entry ${i + 1}: malformed`); return; }
     if (e.seq !== i + 1) p.push(`entry ${i + 1}: sequence`);
@@ -204,12 +219,49 @@ export function verifyLog(log, anchor = null) {
     if (e.hash !== entryHash(e)) p.push(`entry ${i + 1}: hash`);
     if (e.mode !== log.mode) p.push(`entry ${i + 1}: mode`);
     if (e.action === "promote" && log.mode === "effective" && e.effective !== true) p.push(`entry ${i + 1}: not effective`);
+    if (e.notice_sequence !== undefined) {
+      if (!Number.isSafeInteger(e.notice_sequence) || e.notice_sequence < lastNotice) p.push(`entry ${i + 1}: notice sequence`);
+      else lastNotice = e.notice_sequence;
+    }
+    if (e.revoked !== undefined && (!Array.isArray(e.revoked) || !e.revoked.every((id) => typeof id === "string" && id.length > 0))) {
+      p.push(`entry ${i + 1}: malformed revocation history`);
+    }
+    if (e.action === "rollback" && e.to_seq !== undefined) {
+      const target = Number.isSafeInteger(e.to_seq) && e.to_seq > 0 && e.to_seq <= i ? log.entries[e.to_seq - 1] : null;
+      if (e.to === BASELINE.digest ? e.to_seq !== null : target?.action !== "promote" || target.candidate_digest !== e.to) {
+        p.push(`entry ${i + 1}: invalid rollback target`);
+      }
+    }
   });
   if (anchor) {
     const at = log.entries[anchor.length - 1];
-    if (!(Number.isInteger(anchor.length) && anchor.length <= log.entries.length && (anchor.length === 0 ? anchor.hash === null : at?.hash === anchor.hash))) p.push("log: does not extend the recorded head");
+    if (!(Number.isSafeInteger(anchor.length) && anchor.length >= 0 && anchor.length <= log.entries.length
+      && (anchor.length === 0 ? anchor.hash === null : at?.hash === anchor.hash))) p.push("log: does not extend the recorded head");
   }
   return p;
+}
+
+function noticeFor(log, notice, at) {
+  if (validateNotice(notice).length) return { refusal: "notice_invalid" };
+  let priorSequence = 0;
+  let requiresCompleteNotice = false;
+  const revoked = new Set();
+  for (const entry of log.entries) {
+    priorSequence = Math.max(priorSequence, entry.notice_sequence ?? 0);
+    if (entry.revoked !== undefined) requiresCompleteNotice = false;
+    else if (entry.notice_sequence > 0) requiresCompleteNotice = true;
+    for (const id of entry.revoked ?? []) revoked.add(id);
+  }
+  if (requiresCompleteNotice && !notice) return { refusal: "notice_required" };
+  if (notice && notice.sequence < priorSequence) return { refusal: "notice_sequence_regressed" };
+  const priorCount = revoked.size;
+  for (const id of notice?.revoked ?? []) revoked.add(id);
+  const sequence = notice?.sequence ?? priorSequence;
+  const fields = { notice_sequence: sequence, revoked: [...revoked].sort() };
+  const merged = notice || sequence > 0 || revoked.size
+    ? { schema: "intel.revocation-notice.v1", sequence, issued_at: notice?.issued_at ?? at, revoked: fields.revoked }
+    : null;
+  return { notice: merged, fields, advanced: requiresCompleteNotice || sequence > priorSequence || revoked.size > priorCount };
 }
 
 /**
@@ -221,32 +273,45 @@ export function promote(log, input, at, { anchor = null } = {}) {
   if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
   if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
   const x = snapshot(input) || {};
-  const decision = decide(x);
+  const revocations = noticeFor(log, x.notice ?? null, at);
+  if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
+  const decision = decide({ ...x, notice: revocations.notice });
   if (decision.decision !== "promote") return { ok: false, refusal: "decision_blocked", decision };
   if (log.mode === "effective" && !decision.effective) return { ok: false, refusal: "decision_not_effective", decision };
   const cur = current(log);
   if ((cur ? cur.candidate_digest : BASELINE.digest) !== decision.baseline_digest) return { ok: false, refusal: "baseline_not_current", decision };
   return { ok: true, decision, log: append(log, { action: "promote", at, candidate_digest: decision.candidate_digest, label: decision.candidate_label,
     baseline_digest: decision.baseline_digest, decision_digest: decision.decision_digest, effective: decision.effective,
-    evidence_digests: decision.evidence_digests, candidate: x.candidate }) };
+    evidence_digests: decision.evidence_digests, candidate: x.candidate, ...revocations.fields }) };
 }
 
 export const BASELINE = Object.freeze({ digest: "baseline:unchanged", label: "baseline (no experience, unchanged base model)" });
 
-/** The entry currently in force, or null for the baseline. */
-export function current(log) {
+function replayPromotions(log) {
   let cur = null;
   const promoted = new Map();
+  const predecessors = new Map();
   for (const e of log.entries) {
-    if (e.action === "promote") { cur = e; promoted.set(e.candidate_digest, e); }
-    else if (e.action === "rollback") cur = e.to === BASELINE.digest ? null : promoted.get(e.to) || null;
+    if (e.action === "promote") {
+      predecessors.set(e, cur);
+      cur = e;
+      promoted.set(e.candidate_digest, e);
+    } else if (e.action === "rollback") {
+      if (e.to === BASELINE.digest) cur = null;
+      else cur = (e.to_seq === undefined ? promoted.get(e.to) : log.entries[e.to_seq - 1]) ?? null;
+    }
   }
-  return cur;
+  return { cur, predecessors };
+}
+
+/** The entry currently in force, or null for the baseline. */
+export function current(log) {
+  return replayPromotions(log).cur;
 }
 
 /** Is a previously promoted entry still eligible under a notice? */
 export function entryEligible(e, notice) {
-  if (eligibility(e.candidate, notice).length) return false;
+  if (!plain(e?.evidence_digests) || eligibility(e.candidate, notice).length) return false;
   const rev = new Set(notice?.revoked || []);
   return !Object.values(e.evidence_digests).some((d) => rev.has(d));
 }
@@ -258,30 +323,32 @@ export function entryEligible(e, notice) {
 export function rollback(log, { notice = null, reason, at, anchor = null } = {}) {
   if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
   if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
-  if (validateNotice(notice).length) return { ok: false, refusal: "notice_invalid" };
-  const cur = current(log);
+  const revocations = noticeFor(log, notice, at);
+  if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
+  const { cur, predecessors } = replayPromotions(log);
   if (!cur) return { ok: false, refusal: "already_at_baseline" };
-  // the latest promotion of a digest before a given position
-  const promotionOf = (digest, before) => log.entries.filter((e) => e.action === "promote" && e.candidate_digest === digest && e.seq < before).at(-1) || null;
-  let target = BASELINE.digest;
-  const skipped = [], visited = new Set([cur.candidate_digest]);
-  let e = cur;
-  while (e.baseline_digest !== BASELINE.digest) {
-    const prev = promotionOf(e.baseline_digest, e.seq);
-    if (!prev || visited.has(prev.candidate_digest)) break;
-    visited.add(prev.candidate_digest);
-    if (entryEligible(prev, notice)) { target = prev.candidate_digest; break; }
+  let target = null;
+  const skipped = [];
+  for (let prev = predecessors.get(cur); prev; prev = predecessors.get(prev)) {
+    if (prev.candidate_digest !== cur.candidate_digest && entryEligible(prev, revocations.notice)) { target = prev; break; }
     skipped.push(prev.candidate_digest);
-    e = prev;
   }
-  return { ok: true, to: target, skipped, log: append(log, { action: "rollback", at, from: cur.candidate_digest, to: target, reason: String(reason || "unspecified"), notice_sequence: notice?.sequence ?? 0, skipped }) };
+  const to = target?.candidate_digest ?? BASELINE.digest;
+  return { ok: true, to, skipped, log: append(log, { action: "rollback", at, from: cur.candidate_digest, to,
+    to_seq: target?.seq ?? null, reason: String(reason || "unspecified"), ...revocations.fields, skipped }) };
 }
 
 /** Apply a newer notice: if the entry in force is no longer eligible, roll back. */
 export function reconcile(log, notice, at, { anchor = null } = {}) {
-  if (validateNotice(notice).length) return { ok: false, refusal: "notice_invalid" };
+  if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
+  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  const revocations = noticeFor(log, notice, at);
+  if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
   const cur = current(log);
-  if (!cur || entryEligible(cur, notice)) return { ok: true, changed: false, log };
-  const r = rollback(log, { notice, reason: "current entry no longer eligible under revocation notice", at, anchor });
+  if (!cur || entryEligible(cur, revocations.notice)) {
+    const next = revocations.advanced ? append(log, { action: "notice", at, ...revocations.fields }) : log;
+    return { ok: true, changed: false, log: next };
+  }
+  const r = rollback(log, { notice: revocations.notice, reason: "current entry no longer eligible under revocation notice", at, anchor });
   return r.ok ? { ...r, changed: true } : r;
 }
