@@ -241,7 +241,7 @@ export async function runPlan(store, ctx) {
 
   // Price only accepted work; everything else is waived. Settle once.
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
-  const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id));
+  const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id)).map((r) => ({ ...r, output_accepted: true }));
   const priced = priceRun(billable, PRICE_BOOK, { qualified_override: ctx.qualified_override === true });
   const anyAccepted = acceptedIds.size > 0;
   const uncertain = [...run.tasks.values()].some((x) => x.state === 'uncertain');
