@@ -15,7 +15,7 @@
 import { buildRevision } from "./revision.js";
 import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
 import { defaultLayout, moveSection, setNotes, setSettings, previewModel, normalizeLayout, SECTION_LABELS } from "./composer.js";
-import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, esc } from "./export.js";
+import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, browserDownload, esc } from "./export.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
 
@@ -204,20 +204,6 @@ function renderPreview() {
 }
 
 /* ---------------- export ---------------- */
-
-function browserDownload(name, mime, text) {
-  return new Promise((resolve) => {
-    try {
-      const url = URL.createObjectURL(new Blob([text], { type: mime }));
-      const a = Object.assign(document.createElement("a"), { href: url, download: name, rel: "noopener" });
-      if (!("download" in a)) { URL.revokeObjectURL(url); resolve("blocked"); return; }
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      // A browser click requests a download; it cannot confirm a saved file.
-      resolve("requested");
-    } catch { resolve("blocked"); }
-  });
-}
 
 async function doExport(fmt) {
   const m = state.model;

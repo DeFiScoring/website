@@ -28,7 +28,7 @@ Entry is the **Connect my own agent** link in `/connections/`. The working fixtu
 
 The browser checks used Chromium at widths 320, 360, 375, 390, 430, 768 and 1440 with reduced motion. The 320px view reflowed at 200% text size. Automated axe WCAG A/AA scans found zero violations in the tested phone and desktop states. Real phones, assistive-technology sessions, production OAuth, installed LM Studio, local inference and reviewer sign-off remain unrun. This fixture does not clear the #833 release gate. [Machine-readable results](evidence/results.json) · [#833](https://github.com/DeFiScoring/website/issues/833)
 
-The offline button produces the #870 packet only after separate export confirmation. It excludes identities, wallet addresses and authentication material. The file is historical, has a checksum, and cannot be recalled. Use the existing command-line reader for disconnected analysis. [Offline reader](../../../../../scripts/offline-reader.mjs)
+The offline button produces the #870 packet only after separate export confirmation. The detailed review and verification page shows the approved scope, excluded fields, checksum result, and recall warning. [Offline packet workflow](offline-export/README.md)
 
 ## Run the fixture
 

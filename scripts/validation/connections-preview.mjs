@@ -9,10 +9,11 @@ const dir = new URL("../../docs/design/issue-713/connections/", import.meta.url)
 
 export async function startConnectionsPreview({ port = 0 } = {}) {
   const bundle = (path) => build({ entryPoints: [fileURLToPath(new URL(path, dir))], bundle: true, write: false, platform: "browser", format: "esm" });
-  const [html, css, hosted, desktopHtml, desktop] = await Promise.all([
+  const [html, css, hosted, desktopHtml, desktop, offlineHtml, offline] = await Promise.all([
     readFile(new URL("index.html", dir)),
     readFile(new URL("connections.css", dir)),
     bundle("connections.js"), readFile(new URL("own-agent/index.html", dir)), bundle("own-agent/agent.js"),
+    readFile(new URL("own-agent/offline-export/index.html", dir)), bundle("own-agent/offline-export/offline.js"),
   ]);
   const home = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + '<title>DeFi Scoring · Prototype home</title><h1>Research prototype · simulated data</h1><p><a href="/connections/">Connections</a></p></html>';
@@ -23,6 +24,8 @@ export async function startConnectionsPreview({ port = 0 } = {}) {
     ["/connections/connections.js", ["text/javascript; charset=utf-8", hosted.outputFiles[0].contents]],
     ["/connections/own-agent/", ["text/html; charset=utf-8", desktopHtml]],
     ["/connections/own-agent/agent.js", ["text/javascript; charset=utf-8", desktop.outputFiles[0].contents]],
+    ["/connections/own-agent/offline-export/", ["text/html; charset=utf-8", offlineHtml]],
+    ["/connections/own-agent/offline-export/offline.js", ["text/javascript; charset=utf-8", offline.outputFiles[0].contents]],
   ]);
   const server = createServer((req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;

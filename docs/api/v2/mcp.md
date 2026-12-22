@@ -106,9 +106,8 @@ Desktop agent (#869):
 - Network loss, failed renewal, missing capability, protocol mismatch, stale evidence, access denial and revocation have explicit outcomes. Offline use follows the separate file export policy. The LM Studio template accompanies the reference integration and remains unverified. [Setup, compatibility and #833 evidence](../../design/issue-713/connections/own-agent/README.md)
 
 Offline packet (#870):
-- **Builder.** `worker/lib/offline-packet.js`. Client name, notes, addresses and authentication material are excluded by default. A tenant export denial overrides user preference. A warning says the file cannot be recalled, and no signature is needed for personal export.
-- **Reader.** `scripts/offline-reader.mjs` imports only `node:crypto` and `node:fs`. It checks the digest before showing anything, then recomputes the subtotal, the breached loan, the P&L and the unsupported holding. It reports `invalid_digest`, `unknown_version`, an `unverified` issuer and `historical` or `expired` distinctly.
-- **Tests:** `test/offline-packet.mjs` (21).
+- The optional personal JSON format uses the same book and source entitlement as Pro JSON export. Tenant denial prevents a new download. The packet contains an approved snapshot and excludes internal notes, wallet addresses and credentials. [Field dictionary and permissions](../../data-contracts/offline-packet.md)
+- The CLI and browser readers verify the checksum locally and reconstruct the published values. They distinguish an unverified issuer, a changed file, a different schema and historical or expired evidence. [Local verification and #833 evidence](../../design/issue-713/connections/own-agent/offline-export/README.md)
 
 **Not done (owner or design):**
 - real host accounts and plans;
