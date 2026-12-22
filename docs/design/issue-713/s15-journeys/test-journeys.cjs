@@ -19,6 +19,8 @@ const path = require('node:path');
       await page.route(/^https?:\/\//, r=>{requests++;return r.abort()});
       await page.goto(pathToFileURL(path.join(__dirname,'journeys.html')).href);
       const visible=async sel=>(await page.locator(sel).isVisible());
+      // A nav click changes location.hash; the view switches on the asynchronous hashchange event.
+      const go=async (hash,title)=>{await page.click(`nav a[href="${hash}"]`);await page.waitForFunction(id=>{const el=document.getElementById(id);return !!el&&el.checkVisibility()},title,{timeout:2000}).catch(()=>{});};
       const noOverflow=async()=>await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
       const txt=async sel=>await page.locator(sel).textContent();
       check(await visible('#subscription-title'),'subscription is visible '+width);
@@ -38,7 +40,7 @@ const path = require('node:path');
       await page.click('#suspend');check((await txt('#report-access')).includes('new client issuance'),'suspend separates issuance');
       await page.click('#restore');check((await txt('#access-status')).includes('Active'),'restore');
       await page.click('#cancel');check((await txt('#access-status')).includes('Ended'),'cancel');
-      await page.click('nav a[href="#assistant"]');
+      await go('#assistant','assistant-title');
       check(await visible('#assistant-title'),'AI visible');
       for(const entry of ['Risk Profiler (U007)','AI Risk Advisor (U008)']){
         await page.selectOption('#entry',{label:entry});await page.selectOption('#scope','missing');await page.click('#explain');
@@ -59,7 +61,7 @@ const path = require('node:path');
       check((await txt('#ai-message')).includes('Nothing disclosed'),'host disabled');
       await page.selectOption('#host','internal');await page.selectOption('#scope','unsupported');await page.click('#explain');
       check((await txt('#ai-message')).includes('Unsupported scope'),'unsupported');
-      await page.click('nav a[href="#trust"]');check(await visible('#trust-title'),'trust visible');
+      await go('#trust','trust-title');check(await visible('#trust-title'),'trust visible');
       for(const s of ['stopped','unknown','healthy','403','404','offline','stale','quota','unsupported','unavailable','superseded']){
         await page.selectOption('#trust-state',s);
         check(await noOverflow(),'trust reflow '+width+' '+s);
