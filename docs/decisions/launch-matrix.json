@@ -17,7 +17,7 @@
     "conditions": {
       "authoritative_receipts": {
         "met": false,
-        "evidence": "receipts tested on synthetic price book only (test/ai-adapter.mjs); no vendor reconciliation"
+        "evidence": "Synthetic quote and usage receipts tested, including the #872 content-free trace. Vendor reconciliation unrun."
       },
       "rights": {
         "met": false,
@@ -25,7 +25,7 @@
       },
       "verified_journal_recovery": {
         "met": false,
-        "evidence": "restore with projection replay tested on fixtures (test/usage-settlement.mjs); no production backup drill"
+        "evidence": "Usage settlement restores and replays fixture journals. Production recovery drill unrun."
       },
       "authorized_commercial_settlement": {
         "met": false,
@@ -33,17 +33,37 @@
       },
       "explicit_price_acceptance": {
         "met": false,
-        "evidence": "quote flow exists (buildQuote); no accepted live price book"
+        "evidence": "Mock quote acceptance is bound to the member and plan. No approved live price book or commercial consent."
       },
       "documented_quality_benefit": {
         "met": false,
-        "evidence": "held-out evaluation pre-registered; live arms unrun (docs/models/heldout-eval-preregistration.md)"
+        "evidence": "#866 ran stub arms only and retained the simpler template. No qualified panel benefit or measured human review-time reduction."
       }
     },
     "panel_criteria": {
       "task_improvement_pp": 5,
       "review_time_reduction_pct": 15,
-      "measured": false
+      "measured": false,
+      "observed": {
+        "task_improvement_pp": null,
+        "review_time_reduction_pct": null
+      },
+      "fixture_rehearsal": {
+        "evidence": "https://github.com/DeFiScoring/website/blob/1ca89e96ac96a3a3164b7484bde0c85595b68d64/docs/models/heldout-evaluation-fixture-report.json",
+        "task_improvement_pp": 6.67,
+        "interval_95_pp": [
+          -3.33,
+          16.67
+        ],
+        "live_arms_run": 0,
+        "scripted_review_ms": {
+          "larger_single": 2444600,
+          "panel": 2433800
+        },
+        "scripted_review_time_reduction_pct": 0.44,
+        "human_review_time_observed": false,
+        "approach_retained": "template"
+      }
     },
     "state": "disabled"
   },
@@ -52,25 +72,48 @@
       "id": "find_vulnerable_loan",
       "target": "10 of 12 non-engineers find the vulnerable loan within 45 s",
       "state": "unrun",
-      "recruitment": "not approved"
+      "recruitment": "not approved",
+      "threshold": {
+        "numerator": 10,
+        "denominator": 12,
+        "max_seconds": 45
+      },
+      "observed": null
     },
     {
       "id": "advisor_export",
       "target": "5 of 6 advisors export the right book within 3 min",
       "state": "unrun",
-      "recruitment": "not approved"
+      "recruitment": "not approved",
+      "threshold": {
+        "numerator": 5,
+        "denominator": 6,
+        "max_seconds": 180
+      },
+      "observed": null
     },
     {
       "id": "integrator_reproduce",
       "target": "3 of 4 integrators reproduce an authorized result",
       "state": "unrun",
-      "recruitment": "not approved"
+      "recruitment": "not approved",
+      "threshold": {
+        "numerator": 3,
+        "denominator": 4,
+        "max_seconds": null
+      },
+      "observed": null
     },
     {
       "id": "panel_review_time",
       "target": "panel cuts review time by 15% with a 5 pp task improvement",
       "state": "unrun",
-      "recruitment": "not approved"
+      "recruitment": "not approved",
+      "threshold": {
+        "task_improvement_pp": 5,
+        "review_time_reduction_pct": 15
+      },
+      "observed": null
     }
   ],
   "rows": [
@@ -84,41 +127,57 @@
         "test/loan-health.mjs",
         "test/flow-reconcile.mjs",
         "test/model-compare.mjs",
-        "test/launch-matrix.mjs (synthetic core demo)"
+        "test/launch-matrix.mjs (synthetic core demo)",
+        "test/proof-binding.mjs",
+        "test/membership-store-d1.mjs",
+        "test/shared-observation-store-d1.mjs",
+        "docs/design/issue-713/launch-review/evidence/browser-results.json"
       ],
       "accountable_role": "owner (product)",
       "blockers": [
-        "private routes #255, #745",
-        "event-log migration slot",
-        "#833 phone/desktop evidence",
-        "real phone/browser compatibility not run"
+        "#845 live chooser and mobile return integration",
+        "#846 exact-chain proof route integration",
+        "#848 live observation scheduling",
+        "S18-F05 loan and report rounding at a four-decimal tie",
+        "#833 physical-device and human review",
+        "Vulnerable-loan study unrun"
       ],
       "review_by": "2027-01-15",
       "rollback": "flag off; book data kept; no recompute",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/b4a01e544c32a24c39d0e77e6c89247bfd2d4fe6/docs/design/issue-713/flow-explorer/README.md"
+      ]
     },
     {
       "id": "pro_report",
       "purpose": "Personal Pro report save and export at zero AI cost",
-      "flag": "plan_rights_v2 (proposed)",
+      "flag": "pro_reports=false (preview/navigation); Reports v2 private rights",
       "evidence": [
-        "test/plan-rights.mjs"
+        "test/plan-rights.mjs",
+        "test/pro-acceptance.mjs",
+        "docs/design/issue-713/launch-review/evidence/browser-results.json"
       ],
       "accountable_role": "owner (product, pricing)",
       "blockers": [
-        "#871 report builder and exports",
-        "public pricing table still lists PDF export on Plus only",
-        "#805 study unrun"
+        "#871 draft review and integration",
+        "Owner confirmation of public plan wording",
+        "#833 physical device and reviewer sign-off",
+        "#805 advisor export study unrun"
       ],
       "review_by": "2027-01-15",
-      "rollback": "flag off restores the public table rights",
+      "rollback": "Turn off preview discovery; use the owner-approved route/capability rollback for new report creation. Existing local copies stay on the device.",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/5fc70faeff55621b1b01547dc070e50e301455a0/docs/design/issue-713/multi-wallet-reports/evidence/results.json",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     },
     {
       "id": "news_metadata",
@@ -140,7 +199,10 @@
       "news_permission": "internal_display",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/3eea9e75662f7553b47c90b7c3ebfd5012447a2b/docs/design/issue-713/portfolio-events/README.md"
+      ]
     },
     {
       "id": "news_summary",
@@ -162,7 +224,10 @@
       "news_permission": "derived_summary",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/3eea9e75662f7553b47c90b7c3ebfd5012447a2b/docs/design/issue-713/portfolio-events/README.md"
+      ]
     },
     {
       "id": "news_fulltext_in_analysis",
@@ -184,7 +249,10 @@
       "news_permission": "model_ingestion",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/3eea9e75662f7553b47c90b7c3ebfd5012447a2b/docs/design/issue-713/portfolio-events/README.md"
+      ]
     },
     {
       "id": "news_quote",
@@ -206,7 +274,10 @@
       "rollback": "Suppress quoted text; retain only separately permitted metadata",
       "decision": "pending_owner",
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/3eea9e75662f7553b47c90b7c3ebfd5012447a2b/docs/design/issue-713/portfolio-events/README.md"
+      ]
     },
     {
       "id": "news_redistribution",
@@ -228,7 +299,10 @@
       "rollback": "Disable external distribution; preserve private records and separately permitted output",
       "decision": "pending_owner",
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/3eea9e75662f7553b47c90b7c3ebfd5012447a2b/docs/design/issue-713/portfolio-events/README.md"
+      ]
     },
     {
       "id": "model_route_gpt_oss_20b",
@@ -242,16 +316,20 @@
       ],
       "accountable_role": "owner (pilot approval, licence read)",
       "blockers": [
-        "model licence/terms read",
-        "owner-approved pilot and invoice reconciliation",
-        "live evaluation arm"
+        "Model and source rights for the selected route",
+        "Owner-approved live arm and invoice reconciliation",
+        "Paired panel quality and review-time benefit unmeasured"
       ],
       "review_by": "2027-02-01",
       "rollback": "route qualified=false; deterministic output only",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/1ca89e96ac96a3a3164b7484bde0c85595b68d64/docs/models/heldout-evaluation-fixture-report.json",
+        "https://github.com/DeFiScoring/website/blob/17db4dedc7b2c53f9fd07f6d4ed7f5cdf5889450/docs/design/analysis-studio/ui-gate.json"
+      ]
     },
     {
       "id": "model_route_gpt_oss_120b",
@@ -263,15 +341,21 @@
       ],
       "accountable_role": "owner (pilot approval, licence read)",
       "blockers": [
-        "as 20b",
-        "cost per accepted review unmeasured"
+        "Model and source rights for the selected route",
+        "Owner-approved live arm and invoice reconciliation",
+        "Paired panel quality and review-time benefit unmeasured",
+        "Cost per accepted review unmeasured"
       ],
       "review_by": "2027-02-01",
       "rollback": "route qualified=false",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/1ca89e96ac96a3a3164b7484bde0c85595b68d64/docs/models/heldout-evaluation-fixture-report.json",
+        "https://github.com/DeFiScoring/website/blob/17db4dedc7b2c53f9fd07f6d4ed7f5cdf5889450/docs/design/analysis-studio/ui-gate.json"
+      ]
     },
     {
       "id": "billing_settlement",
@@ -285,16 +369,20 @@
       ],
       "accountable_role": "owner (finance, legal)",
       "blockers": [
-        "settlement route and terms",
-        "DO binding in wrangler (S03)",
-        "production backup drill"
+        "Commercial settlement terms and authorized collection route",
+        "Durable payer binding and production restore drill",
+        "Vendor reconciliation and approved price book"
       ],
       "review_by": "2027-03-01",
       "rollback": "collection_disabled",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/42002eef3b1c554c1b97c7935158b5865a2a0f13/docs/design/usage-856-861/README.md",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     },
     {
       "id": "scheduled_review",
@@ -305,15 +393,19 @@
       ],
       "accountable_role": "owner (product, finance)",
       "blockers": [
-        "paid_analysis_gate",
-        "scheduler binding"
+        "Paid-analysis gate",
+        "Scheduler binding and operational recovery",
+        "Separate recurring approval, ceiling and renewal policy"
       ],
       "review_by": "2027-03-01",
       "rollback": "pause all schedules; nothing deleted",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/8d341f2edfb1b5afd0f82fe757543281c618e55f/docs/design/usage-856-861/recurring.md"
+      ]
     },
     {
       "id": "chatgpt",
@@ -326,17 +418,20 @@
       ],
       "accountable_role": "owner (connectors)",
       "blockers": [
-        "OAuth authorization server",
-        "MCP Worker config and deploy",
-        "real account test by plan/workspace",
-        "mobile unverified"
+        "Live OAuth and MCP deployment decision",
+        "Real host account, plan, workspace and mobile checks",
+        "Reviewer sign-off and integrator study"
       ],
       "review_by": "2027-02-15",
-      "rollback": "revoke all host grants; disable discovery",
+      "rollback": "Revoke ChatGPT grants and remove that host's entry; keep other grants independent.",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/fd7e43c79463f8944b0722f769c41402122db046/docs/design/issue-713/connections/README.md",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     },
     {
       "id": "claude",
@@ -349,14 +444,20 @@
       ],
       "accountable_role": "owner (connectors)",
       "blockers": [
-        "as ChatGPT"
+        "Live OAuth and MCP deployment decision",
+        "Real host account, plan, workspace and mobile checks",
+        "Reviewer sign-off and integrator study"
       ],
       "review_by": "2027-02-15",
-      "rollback": "revoke all host grants",
+      "rollback": "Revoke Claude grants and remove that host's entry; keep other grants independent.",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/fd7e43c79463f8944b0722f769c41402122db046/docs/design/issue-713/connections/README.md",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     },
     {
       "id": "local_mcp",
@@ -367,15 +468,20 @@
       ],
       "accountable_role": "owner (connectors)",
       "blockers": [
-        "no real client verified (LM Studio unverified)",
-        "OAuth server"
+        "Real desktop client and OAuth support, including LM Studio",
+        "Production MCP authority",
+        "Reviewer sign-off and integrator study"
       ],
       "review_by": "2027-02-15",
       "rollback": "revoke grants",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/857859f9da54554390d1d5c9577774ee8a9e122a/docs/design/issue-713/connections/own-agent/README.md",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     },
     {
       "id": "offline_file",
@@ -387,20 +493,26 @@
       ],
       "accountable_role": "owner (product, privacy)",
       "blockers": [
-        "#833 frames",
-        "issuer signing decision (none issued)"
+        "#870 authorized export candidate review",
+        "Real device import and replay",
+        "Issuer policy if signing is offered",
+        "Integrator study"
       ],
       "review_by": "2027-02-01",
       "rollback": "remove the export option; exported files cannot be recalled",
       "decision": "pending_owner",
       "approved_purpose": null,
       "released": false,
-      "evidence_status": "fixture_or_unverified"
+      "evidence_status": "fixture_or_unverified",
+      "draft_evidence": [
+        "https://github.com/DeFiScoring/website/blob/5c63c0a79d7d71003eee248d19c5f60e08efca11/docs/design/issue-713/connections/own-agent/offline-export/evidence/results.json",
+        "https://github.com/DeFiScoring/website/blob/5e3423b054027de8b3ae7b6583d9944855a9166b/docs/rehearsals/2026-12-22-shared-cross-channel.json"
+      ]
     }
   ],
   "reconciled": {
-    "date": "2026-12-21",
-    "revision": "dc7257293ea9cd570835c2ac6ff70656f5da62e8",
-    "notes": "Separate news permission rows reflect the USES enum in assets/js/pro/news-sources.js. Metadata is a separate product surface, not an implicit grant. Existing S18 verification remains historical; no owner approval."
+    "date": "2026-12-22",
+    "revision": "1baa42c4d8f99f5e6e9dd24428405e3b369dd827",
+    "notes": "Core rehearsal uses the shared frozen #871/#872 fixture. Main and draft evidence have separate references. Draft routes, mock traces and scripted evaluation timings do not record an owner decision."
   }
 }
