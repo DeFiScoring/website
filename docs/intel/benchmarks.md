@@ -59,8 +59,9 @@ limits. A task that the router would reject cannot be benchmarked.
 
 ## Dataset and held-out isolation
 
-INT-062 (#1130) will own held-out isolation and is not built yet. Until then,
-the harness enforces an interim rule, written in the contract under `isolation`.
+INT-062 pins separate task and answer artifacts and gates access to each.
+The harness enforces the content rules below, recorded under `isolation`
+in its contract. [Held-out dataset isolation](./heldout-datasets.md)
 
 - **Separate files.** Task inputs and expected answers are in different files.
   `loadDataset()` refuses a task file that has any answer-like key (`answer`,
@@ -70,8 +71,8 @@ the harness enforces an interim rule, written in the contract under `isolation`.
   read so that later edits cannot change the answers used for scoring.
 - **Required flags.** Both files' metadata must say `split: "heldout"`,
   `may_train: false`, `may_index: false` and `may_retrieve: false`, or the
-  dataset is refused. The metadata must also say `synthetic: true`. Non-synthetic
-  data is refused until INT-062 can admit it. Both files also carry a `$comment`
+  dataset is refused. The metadata must also say `synthetic: true`. Both files
+  also carry a `$comment`
   that tells any future indexer or trainer not to use them.
 - **Leak check at load.** The dataset is refused (`heldout_leak`) if any of
   these appears in any task's prompt, context or choice descriptions:
@@ -98,8 +99,8 @@ the harness enforces an interim rule, written in the contract under `isolation`.
   - an id may not contain any other answer literal (a free-text exact answer, a
     citation, a list or a regex example) from any task.
 
-  These are literal checks. They cannot show that a model has not seen
-  semantically equivalent data; that is INT-062.
+  These are literal checks. Semantically equivalent data requires separate
+  contamination review.
 - **Self-consistent answer key.** The answer key must score its own canonical
   answer as correct, or the dataset is refused (`invalid_answer`). For example, a
   regex answer's `example` must match its own pattern. A regex answer must have

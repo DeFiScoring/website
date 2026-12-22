@@ -31,5 +31,5 @@
     "write": "temporary file in the same directory, then rename"
   },
   "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision"],
-  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/"]
+  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/"]
 }

@@ -1,3 +1,5 @@
+import { isHeldoutRecord } from './heldout-policy.js';
+
 /*
  * Local retrieval context assembly for the isolated internal engineering-
  * intelligence system (INT-052, #1120). Pure ESM: no network, no imports from
@@ -192,7 +194,7 @@ export function assembleContext({
     if (typeof r.text !== 'string' || !DIGEST.test(r.digest || '') || digestOf(r.text) !== r.digest) { exclude(r.record_id, 'digest_mismatch'); continue; }
     if (r.state === 'quarantined') { exclude(r.record_id, 'quarantined'); continue; }
     if (r.state !== 'admitted') { exclude(r.record_id, 'not_admitted', { state: r.state ?? null }); continue; }
-    if (r.eval_holdout === true || heldout.has(r.record_id) || heldout.has(r.digest)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
+    if (isHeldoutRecord(r, heldout)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
     const trust = typeof r.class === 'string' && Object.hasOwn(CLASS_TRUST, r.class) ? CLASS_TRUST[r.class] : null;
     if (!trust) { exclude(r.record_id, 'class_not_releasable', { class: r.class ?? null }); continue; }
     let permitted = false;
