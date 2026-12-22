@@ -82,6 +82,8 @@ Authorization: Bearer dfs_live_1111111111111111111111111111111111111111
 
 ### A. Protocol Safety Score
 
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
+
 <span class="method-get">GET</span><span class="endpoint">/api/score/{slug}</span>
 
 Returns a 0–100 Protocol Safety Score for one protocol (higher means safer), with the three pillars it is
@@ -239,6 +241,8 @@ not read as a value: the cache is skipped and the score is recomputed, and
 the last observed copy is not served.
 
 ### B. Wallet credit score
+
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
 
 <span class="method-get">GET</span><span class="endpoint">/api/wallet-score</span>
 
