@@ -108,4 +108,7 @@ least 100 pairs, with no mandatory gate failing.
 - **Budgets are declared amounts.** Metering cumulative runs, compute and spend is out of scope.
 - **The pilot is a proposal.** Its sample size and effect expectations are unvalidated, and it
   needs independent review of the protocol itself, as #1139's acceptance requires.
-- **The linked architecture and register documents were not reachable from this session.**
+- **Outside documents.** The linked documents were read from extracts the owner supplied on
+  2026-12-22. They name no requirement for INT-071, so the GitHub issue is the specification. The
+  architecture document is an older proposal with its own INT numbers: an INT number here always
+  means the GitHub issue.
