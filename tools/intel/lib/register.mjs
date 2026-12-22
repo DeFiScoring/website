@@ -368,7 +368,7 @@ if (typeof process !== "undefined" && process.argv?.[1] && import.meta.url === (
   const path = await import("node:path");
   const [cmd, dir] = process.argv.slice(2);
   if (cmd !== "check" || !dir) { console.error("usage: node tools/intel/lib/register.mjs check <export-dir>"); process.exit(2); }
-  const contract = JSON.parse(fs.readFileSync(new URL("../contracts/master-register.v1.json", import.meta.url), "utf8"));
+  const contract = JSON.parse(fs.readFileSync(new URL("../contracts/master-register.v2.json", import.meta.url), "utf8"));
   const files = new Map();
   for (const f of fs.readdirSync(dir)) if (f !== "manifest.json" && fs.statSync(path.join(dir, f)).isFile()) files.set(f, new Uint8Array(fs.readFileSync(path.join(dir, f))));
   try {

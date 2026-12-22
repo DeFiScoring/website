@@ -1,10 +1,10 @@
-id,TITLE,Status,Issue,Revision,Evidence,Notes,Updated
-EL-001,Synthetic evidence log item 1,open,#1001,synthetic revision 1,synthetic evidence 1,synthetic limitation 1,2026-12-11
-EL-002,Synthetic evidence log item 2,verified,#1002,synthetic revision 2,synthetic evidence 2,synthetic limitation 2,2026-12-12
-EL-003,Synthetic evidence log item 3,closed,#1003,synthetic revision 3,synthetic evidence 3,synthetic limitation 3,2026-12-13
-EL-001,dup of 1,open,#1,r,e,n,2026-12-01
-,blank id,open,#2,r,e,n,2026-12-01
-EL-009,ragged,open
-EL-010,"=HYPERLINK(""http://x"")",open,not-an-issue,r,e,n,2026-13-40
-EL-011,,open,,,,,
-,,,,,,,
+entry id,Agent ID,UTC date,CLAIM / FIELD,Official URL,Quote / locator,Revision,Result,Rights / restrictions,Notes
+EL-001,synthetic agent id 1,2026-12-11,synthetic claim / field 1,synthetic official url 1,synthetic quote / locator 1,synthetic revision 1,synthetic result 1,synthetic rights / restrictions 1,synthetic next action 1
+EL-002,synthetic agent id 2,2026-12-12,synthetic claim / field 2,synthetic official url 2,synthetic quote / locator 2,synthetic revision 2,synthetic result 2,synthetic rights / restrictions 2,synthetic next action 2
+EL-003,synthetic agent id 3,2026-12-13,synthetic claim / field 3,synthetic official url 3,synthetic quote / locator 3,synthetic revision 3,synthetic result 3,synthetic rights / restrictions 3,synthetic next action 3
+EL-001,a,2026-12-01,dup of 1,u,q,r,open,n,x
+,a,2026-12-01,blank id,u,q,r,open,n,x
+EL-009,ragged,2026-12-01
+EL-010,a,2026-13-40,"=HYPERLINK(""http://x"")",u,q,r,open,n,x
+EL-011,,,,,,,open,,
+,,,,,,,,,

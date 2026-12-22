@@ -2,8 +2,8 @@
  * tools/intel/lib/register.mjs over the intel D1 (migration 0003) and the
  * content-addressed store (#1088).
  *
- * Synthetic fixtures (test/fixtures/intel-register/): v1 (clean, eight
- * sheets), v2 (one row added, one changed, one removed) and deviant (every
+ * Synthetic fixtures (test/fixtures/intel-register/): v1 (clean, six
+ * sheets, with the live register's headers), v2 (one row added, one changed, one removed) and deviant (every
  * recoverable schema deviation). Checks: the RFC 4180 parser; bundle
  * verification (digests, file names, credential-like manifest fields);
  * import reconciles counts and ids against an independent count of the
@@ -30,7 +30,7 @@ import { parseCsv, loadExport, planImport, importSnapshot, canonicalJson, isForm
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "test/fixtures/intel-register");
 const MIG = path.join(root, "tools/intel/infra/migrations");
-const CONTRACT = JSON.parse(readFileSync(path.join(root, "tools/intel/contracts/master-register.v1.json"), "utf8"));
+const CONTRACT = JSON.parse(readFileSync(path.join(root, "tools/intel/contracts/master-register.v2.json"), "utf8"));
 const SRC = readFileSync(path.join(root, "tools/intel/lib/register.mjs"), "utf8");
 
 const results = [];
@@ -69,6 +69,18 @@ const count = async (db, t, where = "") => db.prepare(`SELECT COUNT(*) n FROM ${
 const TABLES = ["ei_register_snapshots", "ei_register_snapshot_sheets", "ei_register_rows", "ei_register_snapshot_rows", "ei_register_deviations", "ei_artifacts"];
 const counts = async (db) => Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await count(db, t)])));
 
+// Header rows of the live register, read by the owner's browser session on
+// 2026-12-22 and typed here independently of the contract file.
+const REAL_HEADERS = {
+  "Evidence Log": ["Entry ID", "Agent ID", "UTC date", "Claim / field", "Official URL", "Quote / locator", "Revision", "Result", "Rights / restrictions", "Next action"],
+  "Test Inventory": ["Test ID", "Source path", "Commit", "Suite", "Module", "Assertion", "Expected", "Verification", "Next action"],
+  "Regression Library": ["Fixture ID", "Source", "Inputs", "Expected", "Oracle", "Failing commit", "Fixing commit", "Status"],
+  "Verification Oracles": ["Oracle ID", "Algorithm", "Source revision", "Arithmetic profile", "Independent implementation", "Status"],
+  "Research Gaps": ["Gap ID", "Capability", "Level", "Missing evidence", "Priority", "Owner role", "Status", "Next action"],
+  "Agent Evaluations": ["Evaluation ID", "Model revision", "Task", "Configuration", "Result", "Evidence", "Status"],
+};
+const COVERAGE_HEADER = ["Run reference", "Commit", "File", "Lines hit", "Lines total", "Branches hit", "Branches total", "Status"];
+
 // Independent oracle: ids per sheet from the fixture CSVs, read with a naive
 // split. Valid for v1, which has no quoted fields.
 function naiveIds(dir) {
@@ -76,7 +88,7 @@ function naiveIds(dir) {
   const out = {};
   for (const s of m.sheets) {
     const lines = readFileSync(path.join(FIX, dir, s.file), "utf8").split(/\r?\n/).filter(Boolean);
-    const idx = lines[0].split(",").indexOf("ID");
+    const idx = lines[0].split(",").indexOf(REAL_HEADERS[s.name][0]);
     out[s.name] = lines.slice(1).map((l) => l.split(",")[idx]).sort();
   }
   return out;
@@ -108,8 +120,8 @@ function naiveIds(dir) {
 // ── 2. bundle verification ────────────────────────────────────────────────
 {
   const v1 = await load("v1");
-  check("v1 loads: 8 sheets, digests verified, manifest digest computed",
-    v1.sheets.length === 8 && v1.manifestDigest === sha(readFileSync(path.join(FIX, "v1/manifest.json"))) && snapshotId(v1.manifestDigest).length === 28);
+  check("v1 loads: 6 sheets, digests verified, manifest digest computed",
+    v1.sheets.length === 6 && v1.manifestDigest === sha(readFileSync(path.join(FIX, "v1/manifest.json"))) && snapshotId(v1.manifestDigest).length === 28);
   const raw = readDir(path.join(FIX, "v1"));
   await rejects("a file whose bytes differ from the manifest sha256 is refused", () => {
     const files = new Map(raw.files); const b = files.get("evidence-log.csv").slice(); b[b.length - 3] ^= 1; files.set("evidence-log.csv", b);
@@ -123,7 +135,7 @@ function naiveIds(dir) {
   await rejects("credential-like manifest field refused (access_token)", () => loadExport(rebundle(raw, (m) => { m.access_token = "x"; }), CONTRACT), "manifest-credential");
   await rejects("nested credential-like field refused (sheets[].client_secret)", () => loadExport(rebundle(raw, (m) => { m.sheets[0].client_secret = "x"; }), CONTRACT), "manifest-credential");
   await rejects("wrong register_id refused", () => loadExport(rebundle(raw, (m) => { m.register_id = "other"; }), CONTRACT), "manifest-invalid");
-  await rejects("export against another contract version refused", () => loadExport(rebundle(raw, (m) => { m.contract_version = 2; }), CONTRACT), "manifest-invalid");
+  await rejects("export against another contract version refused", () => loadExport(rebundle(raw, (m) => { m.contract_version = 1; }), CONTRACT), "manifest-invalid");
   await rejects("unknown method refused", () => loadExport(rebundle(raw, (m) => { m.method = "drive-api"; }), CONTRACT), "manifest-invalid");
   await rejects("non-ISO exported_at refused", () => loadExport(rebundle(raw, (m) => { m.exported_at = "19/12/2026"; }), CONTRACT), "manifest-invalid");
   await rejects("unknown manifest field refused", () => loadExport(rebundle(raw, (m) => { m.note = "x"; }), CONTRACT), "manifest-invalid");
@@ -145,16 +157,16 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   const oracle = naiveIds("v1");
   check("v1: ids per sheet equal an independent read of the fixture files",
     rep.sheets.every((s) => JSON.stringify(s.ids) === JSON.stringify(oracle[s.sheet])), { oracle, got: rep.sheets.map((s) => [s.sheet, s.ids]) });
-  check("v1: 24 rows parsed = accepted = added; 0 changed or removed",
-    rep.totals.rows_parsed === 24 && rep.totals.rows_accepted === 24 && rep.totals.added === 24 && rep.totals.changed === 0 && rep.totals.removed === 0);
+  check("v1: 18 rows parsed = accepted = added; 0 changed or removed",
+    rep.totals.rows_parsed === 18 && rep.totals.rows_accepted === 18 && rep.totals.added === 18 && rep.totals.changed === 0 && rep.totals.removed === 0);
   const c = await counts(db);
-  check("v1: D1 holds 1 snapshot, 8 sheets, 24 row versions, 24 memberships, 9 raw artifacts (manifest + 8 CSVs)",
-    c.ei_register_snapshots === 1 && c.ei_register_snapshot_sheets === 8 && c.ei_register_rows === 24 && c.ei_register_snapshot_rows === 24 && c.ei_artifacts === 9, c);
+  check("v1: D1 holds 1 snapshot, 6 sheets, 18 row versions, 18 memberships, 7 raw artifacts (manifest + 6 CSVs)",
+    c.ei_register_snapshots === 1 && c.ei_register_snapshot_sheets === 6 && c.ei_register_rows === 18 && c.ei_register_snapshot_rows === 18 && c.ei_artifacts === 7, c);
   check("v1: raw snapshot bytes are in the evidence bucket, byte-identical, addressed by digest",
-    r2.objects.size === 9 && v1.sheets.every((s) => r2.objects.has(`sha256/${s.digest}`)) && r2.objects.has(`sha256/${v1.manifestDigest}`));
+    r2.objects.size === 7 && v1.sheets.every((s) => r2.objects.has(`sha256/${s.digest}`)) && r2.objects.has(`sha256/${v1.manifestDigest}`));
   const row = await db.prepare("SELECT data_json, content_digest FROM ei_register_rows WHERE sheet='Evidence Log' AND row_id='EL-001'").first();
   check("row data keeps every exported column and its digest is over canonical JSON",
-    JSON.parse(row.data_json).Limitation === "synthetic limitation 1" && row.content_digest === sha(row.data_json));
+    JSON.parse(row.data_json)["Rights / restrictions"] === "synthetic rights / restrictions 1" && row.content_digest === sha(row.data_json));
   const sheetRow = await db.prepare("SELECT csv_digest, rows_declared, rows_parsed, rows_accepted FROM ei_register_snapshot_sheets WHERE sheet='Research Gaps'").first();
   check("snapshot sheet row records the CSV digest and the three counts", sheetRow.csv_digest === v1.sheets.find((s) => s.name === "Research Gaps").digest && sheetRow.rows_declared === 3 && sheetRow.rows_accepted === 3);
 }
@@ -175,14 +187,14 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   check("v2: Evidence Log added EL-004, changed EL-002, removed EL-003, EL-001 unchanged",
     JSON.stringify(ev.added) === '["EL-004"]' && JSON.stringify(ev.changed) === '["EL-002"]' && JSON.stringify(ev.removed) === '["EL-003"]' && ev.unchanged === 1, ev);
   check("v2: every other sheet is unchanged", r.report.sheets.filter((s) => s.sheet !== "Evidence Log").every((s) => s.unchanged === 3 && !s.added.length && !s.changed.length && !s.removed.length));
-  check("v2: only two new row versions (EL-002 v2, EL-004 v1)", (await count(db, "ei_register_rows")) === 26 &&
+  check("v2: only two new row versions (EL-002 v2, EL-004 v1)", (await count(db, "ei_register_rows")) === 20 &&
     (await db.prepare("SELECT version FROM ei_register_rows WHERE sheet='Evidence Log' AND row_id='EL-002' ORDER BY version DESC").first("version")) === 2);
   check("v2: EL-002's first version is kept (history, not overwrite)",
-    JSON.parse((await db.prepare("SELECT data_json FROM ei_register_rows WHERE row_id='EL-002' AND version=1").first("data_json"))).Title === "Synthetic evidence log item 2");
-  check("v2: the quoted, multi-line title round-trips", JSON.parse((await db.prepare("SELECT data_json FROM ei_register_rows WHERE row_id='EL-002' AND version=2").first("data_json"))).Title.includes('"quoted", multi\nline'));
-  check("v2: R2 received only the changed CSV and the new manifest (7 CSVs deduplicated)", r2.puts - puts === 2 && r.writes.r2 === 2, r.writes);
-  check("v2: membership of snapshot 2 is 24 rows; EL-003 is not in it",
-    (await count(db, "ei_register_snapshot_rows", `WHERE snapshot_id='${r.snapshot_id}'`)) === 24 &&
+    JSON.parse((await db.prepare("SELECT data_json FROM ei_register_rows WHERE row_id='EL-002' AND version=1").first("data_json")))["Claim / field"] === "synthetic claim / field 2");
+  check("v2: the quoted, multi-line claim round-trips", JSON.parse((await db.prepare("SELECT data_json FROM ei_register_rows WHERE row_id='EL-002' AND version=2").first("data_json")))["Claim / field"].includes('"quoted", multi\nline'));
+  check("v2: R2 received only the changed CSV and the new manifest (5 CSVs deduplicated)", r2.puts - puts === 2 && r.writes.r2 === 2, r.writes);
+  check("v2: membership of snapshot 2 is 18 rows; EL-003 is not in it",
+    (await count(db, "ei_register_snapshot_rows", `WHERE snapshot_id='${r.snapshot_id}'`)) === 18 &&
     (await count(db, "ei_register_snapshot_rows", `WHERE snapshot_id='${r.snapshot_id}' AND row_id='EL-003'`)) === 0);
 }
 
@@ -227,12 +239,40 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   check("deviant: row-count mismatch makes that sheet not reconcile, and the report says so",
     rep.sheets.find((s) => s.sheet === "Regression Library").counts_reconcile === false && rep.counts_reconcile === false);
   check("deviant: formula cells are stored as text, unevaluated",
-    JSON.parse(await db.prepare("SELECT data_json FROM ei_register_rows WHERE sheet='Evidence Log' AND row_id='EL-010'").first("data_json")).TITLE === '=HYPERLINK("http://x")');
+    JSON.parse(await db.prepare("SELECT data_json FROM ei_register_rows WHERE sheet='Evidence Log' AND row_id='EL-010'").first("data_json"))["CLAIM / FIELD"] === '=HYPERLINK("http://x")');
   check("deviant: the next Verification Oracles import compares against the last *imported* snapshot",
     (await db.prepare("SELECT status FROM ei_register_snapshot_sheets WHERE snapshot_id=? AND sheet='Verification Oracles'").bind(r.snapshot_id).first("status")) === "blocked");
   check("deviant: new versions only for accepted, changed rows", (await count(db, "ei_register_rows")) > before);
   const det = JSON.stringify(planImport(await load("deviant"), CONTRACT));
   check("planImport is deterministic", det === JSON.stringify(planImport(await load("deviant"), CONTRACT)));
+}
+
+// ── 7b. the live register's shape: header-only sheets, unkeyed and extra sheets ──
+{
+  const raw = readDir(path.join(FIX, "v1"));
+  const only = (name) => new TextDecoder().decode(raw.files.get(name)).split("\n")[0] + "\n";
+  const zero = ["test-inventory.csv", "regression-library.csv", "verification-oracles.csv"];
+  const cov = enc(COVERAGE_HEADER.join(",") + "\nrun-1,abc,worker/index.js,1,2,1,2,ok\n");
+  const b = await loadExport(rebundle(raw, (m) => {
+    for (const s of m.sheets) if (zero.includes(s.file)) s.rows = 0;
+    m.sheets.push({ name: "Coverage Intelligence", file: "coverage-intelligence.csv", sha256: sha(cov), rows: 1, bytes: cov.byteLength });
+  }, (f) => { for (const z of zero) f.set(z, enc(only(z))); f.set("coverage-intelligence.csv", cov); }), CONTRACT);
+  const p = planImport(b, CONTRACT);
+  check("a sheet with a header and no rows (three live sheets are like this) imports as empty without a deviation",
+    p.sheets.filter((s) => zero.includes(s.file)).every((s) => s.status === "imported" && s.parsed === 0) && !p.deviations.some((d) => zero.some((z) => z === `${(d.sheet ?? "").toLowerCase().replace(/ /g, "-")}.csv`)), p.deviations);
+  check("Coverage Intelligence has no id column: raw kept, rows not imported, reported once as unknown-sheet",
+    JSON.stringify(p.deviations.map((d) => [d.sheet, d.code])) === '[["Coverage Intelligence","unknown-sheet"]]' && p.sheets.at(-1).accepted.length === 0, p.deviations);
+  // The contract now uses only text and date, so the other types are checked here.
+  const typed = structuredClone(CONTRACT);
+  const set = (sheet, col, t) => Object.assign(typed.sheets[sheet].columns.find((c) => c.name === col), t);
+  set("Research Gaps", "Priority", { type: "integer" });
+  set("Research Gaps", "Status", { type: "enum", values: ["open", "verified"] });
+  set("Research Gaps", "Next action", { type: "issue-ref" });
+  const csv = [REAL_HEADERS["Research Gaps"].join(","), "RG-1,c,L2,m,1,o,open,#12", "RG-2,c,L2,m,high,o,closed,later"].join("\n");
+  const tb = await loadExport(rebundle(raw, (m) => { m.sheets.find((s) => s.file === "research-gaps.csv").rows = 2; }, (f) => f.set("research-gaps.csv", enc(csv))), typed);
+  check("integer, enum and issue-ref types accept good values and flag bad ones",
+    JSON.stringify(planImport(tb, typed).deviations.map((d) => [d.row_id, d.column_name, d.code]).sort()) ===
+    JSON.stringify([["RG-2", "Next action", "type-mismatch"], ["RG-2", "Priority", "type-mismatch"], ["RG-2", "Status", "type-mismatch"]]), planImport(tb, typed).deviations);
 }
 
 // ── 8. secret-like value: whole snapshot refused, nothing written ─────────
@@ -241,8 +281,8 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   const raw = readDir(path.join(FIX, "v1"));
   const token = "ghp_" + "Z9".repeat(18);
   const bundle = await loadExport(rebundle(raw, () => {}, (f) => {
-    const t = new TextDecoder().decode(f.get("domain-intelligence.csv")).replace("synthetic finding 2", `pasted ${token} by mistake`);
-    f.set("domain-intelligence.csv", enc(t));
+    const t = new TextDecoder().decode(f.get("research-gaps.csv")).replace("synthetic missing evidence 2", `pasted ${token} by mistake`);
+    f.set("research-gaps.csv", enc(t));
   }), CONTRACT);
   const r = await importSnapshot({ db: e.db, cas: e.cas, bundle, contract: CONTRACT, now: () => T });
   check("a secret-like cell refuses the snapshot", r.status === "refused" && r.report.deviations.some((d) => d.code === "secret-like-value" && d.severity === "blocking"));
@@ -264,12 +304,12 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   check("its raw files are already in R2 and recorded (object first, row second), so nothing is orphaned", rep.ok, rep.findings);
   e.db.batch = realBatch;
   const retry = await importSnapshot({ db: e.db, cas: e.cas, bundle, contract: CONTRACT, now: () => T });
-  check("retrying after the failure imports cleanly, R2 writes deduplicated", retry.status === "imported" && retry.writes.r2 === 0 && (await count(e.db, "ei_register_rows")) === 24);
+  check("retrying after the failure imports cleanly, R2 writes deduplicated", retry.status === "imported" && retry.writes.r2 === 0 && (await count(e.db, "ei_register_rows")) === 18);
 
   const f = await env();
   const [a, b] = await Promise.all([importSnapshot({ db: f.db, cas: f.cas, bundle, contract: CONTRACT, now: () => T }), importSnapshot({ db: f.db, cas: f.cas, bundle, contract: CONTRACT, now: () => T })]);
   check("two concurrent imports of the same export: one imports, the other is already-imported; rows written once",
-    [a.status, b.status].sort().join() === "already-imported,imported" && (await count(f.db, "ei_register_rows")) === 24 && (await count(f.db, "ei_register_snapshots")) === 1, [a.status, b.status]);
+    [a.status, b.status].sort().join() === "already-imported,imported" && (await count(f.db, "ei_register_rows")) === 18 && (await count(f.db, "ei_register_snapshots")) === 1, [a.status, b.status]);
 }
 
 // ── 10. D1 guards and the 0002 → 0003 upgrade ─────────────────────────────
@@ -330,12 +370,12 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   const cli = (dir) => spawnSync(process.execPath, [path.join(root, "tools/intel/lib/register.mjs"), "check", dir], { encoding: "utf8" });
   const ok = cli(path.join(FIX, "v1"));
   const okJson = JSON.parse(ok.stdout);
-  check("CLI: clean export exits 0 with a dry-run report that reconciles", ok.status === 0 && okJson.status === "dry-run" && okJson.counts_reconcile && okJson.totals.rows_accepted === 24, ok.stderr);
+  check("CLI: clean export exits 0 with a dry-run report that reconciles", ok.status === 0 && okJson.status === "dry-run" && okJson.counts_reconcile && okJson.totals.rows_accepted === 18, ok.stderr);
   const bad = cli(path.join(FIX, "deviant"));
   check("CLI: an export with a blocking deviation exits 1", bad.status === 1 && JSON.parse(bad.stdout).totals.blocking >= 1);
   const tmp = mkdtempSync(path.join(os.tmpdir(), "intel-register-"));
   for (const f of readdirSync(path.join(FIX, "v1"))) copyFileSync(path.join(FIX, "v1", f), path.join(tmp, f));
-  writeFileSync(path.join(tmp, "evidence-log.csv"), readFileSync(path.join(tmp, "evidence-log.csv"), "utf8").replace("open", "OPEN"));
+  writeFileSync(path.join(tmp, "evidence-log.csv"), readFileSync(path.join(tmp, "evidence-log.csv"), "utf8").replace("synthetic", "SYNTHETIC"));
   const tam = cli(tmp);
   check("CLI: a tampered file exits 1 with the rejection code", tam.status === 1 && JSON.parse(tam.stdout).error === "file-digest-mismatch");
   rmSync(tmp, { recursive: true, force: true });
@@ -344,7 +384,7 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
 // ── 13. contract consistency ──────────────────────────────────────────────
 {
   check("contract is versioned and provisional, interface intel.register-export",
-    CONTRACT.schema === "intel.register-export" && CONTRACT.version === 1 && CONTRACT.status === "provisional");
+    CONTRACT.schema === "intel.register-export" && CONTRACT.version === 2 && CONTRACT.status === "provisional");
   const emitted = new Set([...SRC.matchAll(/code: "([a-z-]+)"/g)].map((m) => m[1]));
   check("every deviation code the importer emits has a severity in the contract",
     [...emitted].every((c) => c in CONTRACT.deviation_codes), [...emitted].filter((c) => !(c in CONTRACT.deviation_codes)));
@@ -354,7 +394,11 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
     Object.values(CONTRACT.sheets).every((s) => s.columns.some((c) => c.name === s.id_column && c.required)));
   check("every column type is known", Object.values(CONTRACT.sheets).every((s) => s.columns.every((c) => ["text", "integer", "date", "issue-ref", "enum"].includes(c.type) && (c.type !== "enum" || c.values?.length))));
   check("severities are info | warning | blocking and match the D1 CHECK", Object.values(CONTRACT.deviation_codes).every((v) => ["info", "warning", "blocking"].includes(v)));
-  check("the contract says the column names are assumed (owner must confirm)", /assumed/i.test(CONTRACT.columns_source) && /ASSUMED/.test(CONTRACT.$comment));
+  check("the contract's sheets and columns are exactly the live register's header rows",
+    JSON.stringify(Object.fromEntries(Object.entries(CONTRACT.sheets).map(([n, s]) => [n, s.columns.map((c) => c.name)]))) === JSON.stringify(REAL_HEADERS));
+  check("sheets left out are named with a reason and are not contracted",
+    ["Coverage Intelligence", "Domain Intelligence"].every((n) => CONTRACT.sheets_not_imported[n]?.length > 40 && !(n in CONTRACT.sheets)));
+  check("the contract says types and required flags are still assumed", /assumed/i.test(CONTRACT.columns_source) && /ASSUMED/.test(CONTRACT.$comment));
 }
 
 const nfail = results.filter((x) => !x.ok).length;
