@@ -116,7 +116,7 @@ I ran the suite against 22 hand-made mutants of the module; every one was caught
 import { discover, checkCitations } from "tools/intel/eval/gaps.mjs";
 discover({ registry, reports, knowledge, now, resolveSource?, target?, min_n?, max_age_days? })
 // → { ok: true, result: { gaps, warnings, inputs, options, digest } } | { ok: false, code }
-checkCitations(result, { reports, knowledge })   // → { ok, problems }
+checkCitations(result, { reports, knowledge, resolveSource? })   // → { ok, problems }
 ```
 
 CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command line has no source resolver, so source staleness is not claimed there. `--write-contract` regenerates the contract.
@@ -135,7 +135,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 **No fabricated evidence.**
 - A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
-- `checkCitations` re-resolves every reference against the inputs. It reports `report_not_in_inputs`, `value_differs:<field>`, `knowledge_not_in_inputs` and `absence_false`.
+- `checkCitations` verifies one citation per gap against the input objects and the criteria recorded in the discovery result. For report evidence it checks the skill, subject and copied values. For absences it checks both the counts and the declared minimum. For knowledge evidence it rechecks the staleness reasons, using the same resolver when discovery used source resolution.
 - A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
 
 **Inputs that contribute nothing** are listed under `warnings` instead:
@@ -146,8 +146,8 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 ### Failure modes and limitations
 
 - **Per-skill signals are exploratory.** No multiple-comparison correction is applied; they are inputs for a person to prioritise, not findings.
-- **Latest report only.** Only the latest report per subject is used, so a regression that recovered within the window is not shown.
-- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. Without a resolver, only age is checked.
+- **Latest report only.** Candidate timestamps are compared by UTC instant, then by report digest for matching instants. An earlier regression can disappear when a later report shows a recovery.
+- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. The INT-022 crosswalk returns `resolved`, `pending` or `unknown`. To also check for a superseded revision, an adapter must supply the current revision for a resolved source. Without a resolver, only verification time is checked.
 - **Priority weights** are provisional and need the owner's calibration.
 - **Absence is relative.** "Missing evidence" means missing from the knowledge set given; it does not mean the knowledge does not exist anywhere.
 
@@ -157,7 +157,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-research-gaps.mjs
 ```
 
-The suite makes 48 checks.
+The suite makes 58 checks, including independent cases for mixed timestamp precision, dotted skill IDs, deterministic priority ties, and citations that misstate the input threshold, absence count or source revision.
 
 **Fixtures:** five skills with prerequisites, an INT-067 report over 120 held-out tasks, and seven knowledge items.
 
