@@ -1,6 +1,6 @@
 # Intel reviewer authorization and separation of duties (INT-026, DeFiScoring/website#1094)
 
-Status: **proposed**. Contract `intel.reviewer-authz.v1`, version `1`.
+Status: **proposed**, pending independent review. Contract `intel.reviewer-authz.v1`, version `1`. The owner confirmed the four roles and their scopes on 2026-12-22.
 
 This is part of the internal engineering-intelligence system only. It is not customer-facing and holds no customer data. `tools/` is not published by the site build.
 
@@ -89,8 +89,28 @@ The real registry is owner-held configuration outside the repository. Granting r
 - `verifyAuthzAudit()` finds an edited, removed or reordered entry.
 - Together with INT-025's own log, each approval has two independent records: the state change, and the authorization that allowed it.
 
+## Known gap: one approver (2026-12-22)
+
+A read-only settings audit, supplied by the owner on 2026-12-22, found:
+
+- `intel-collector`, `intel-review`, `intel-release` and `intel-production` all have the same single required reviewer, the owner.
+- "Prevent self-review" is off on all four, so whoever starts a run can also approve it.
+- All four deploy from `main` only, and administrators cannot bypass their protection rules.
+- `intel-review` and `intel-release` hold no secrets yet.
+
+GitHub therefore does not separate the duties today. The owner chose to document this and keep the checks strict; it is **not** an exception to them:
+
+- One person cannot be the grantor and a reviewer (`validateRegistry` refuses it), nor a reviewer and the release signer (`conflicting-duties`).
+- So, with the reviewer gate in place, nothing can be admitted or released until a second, independent person exists. Do not work around this with a second account or id for the same person: the code compares ids and cannot detect that.
+
+To close the gap, the owner:
+
+1. adds an independent person as the required reviewer on `intel-review`, and grants them a reviewer role; the owner stays grantor and release signer;
+2. turns on "Prevent self-review" on `intel-review`;
+3. turns it on for `intel-release` too, once someone other than the person who starts a release run can approve it. With a sole approver who also starts the run, it would block every release.
+
 ## Limitations
 
-- **Synthetic catalogue and scopes.** The knowledge-kind catalogue and role scopes are a proposal for the owner to confirm. The kinds come from producers already on `main` (INT-037 to INT-045 and INT-056/057); a new kind needs a contract change.
+- **Fixed catalogue.** The kinds come from producers already on `main` (INT-037 to INT-045 and INT-056/057); a new kind needs a contract change.
 - **The registry is not provisioned.** Nothing here creates or reads a real grant, token or GitHub environment.
 - **Person identity is supplied by the caller.** The deployment must bind `actor.id` to the authenticated GitHub approver, the protected-environment reviewer. That binding is INT-005 and INT-013 wiring and is not in this PR.
