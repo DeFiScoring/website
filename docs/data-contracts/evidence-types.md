@@ -42,7 +42,7 @@ Validator results (`validateEnvelope`):
 
 ## Classification of today's outbound call sites
 
-Every `fetch()` call site in `worker/`, as `file#function`; a caller of the `scoringFetch` or `tierFetch` transport wrappers counts as a call site of its own. The test fails when a new site has no entry, and when a row names a site that no longer exists (a stale row is removed, or re-keyed to where the call moved). `non_evidence` marks deliveries, billing and ops calls.
+Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a call to a fetch injected as `fetchImpl` (in production the global fetch, so the call leaves the Worker), and a caller of the `scoringFetch` or `tierFetch` transport wrappers, which counts as a call site of its own. The scanner is `scripts/outbound-call-sites.mjs`, shared with the trust register. The test fails when a new site has no entry, and when a row names a site that no longer exists (a stale row is removed, or re-keyed to where the call moved). `non_evidence` marks deliveries, billing and ops calls.
 
 | Call site | Type | Sub-kind / rule | Note |
 |---|---|---|---|
@@ -62,6 +62,8 @@ Every `fetch()` call site in `worker/`, as `file#function`; a caller of the `sco
 | `worker/lib/nft.js#tierFetch` | chain_index | `nft_ownership` |  |
 | `worker/lib/fx.js#getUsdFxRate` | market_feed | `fx_rate` |  |
 | `worker/lib/ingest-adapters.js#fetchObservations` | market_feed | `spot_price` |  |
+| `worker/lib/ingest-market-sink.js#fetchTransport` | market_feed | per #162 dataset: price → `spot_price`; supply:* → `supply` | injected `fetchImpl`; no market source is registered by default (#195) |
+| `worker/lib/chain/egress.js#rpcCall` | chain_state | read-only JSON-RPC method (#210): eth_getBalance → `account_balance`; eth_call, eth_getCode, eth_getStorageAt → `contract_call`; eth_getTransactionCount → `tx_count`; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → `block_tip`; eth_getLogs → `event_log` | injected `fetchImpl`; chain RPC to a registry endpoint |
 | `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
@@ -69,7 +71,7 @@ Every `fetch()` call site in `worker/`, as `file#function`; a caller of the `sco
 | `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
 | `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
 | `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
-| `worker/index.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
+| `worker/handlers/gas.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
 | `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
 | `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
 | `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |

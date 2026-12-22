@@ -1,3 +1,4 @@
+import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // Security suite for the agent orchestrator, claim verifier and Workers AI
 // adapter (#863, #864). Session DFS-20261218-S08. Synthetic data only: every model call goes to an
 // in-memory mock binding, and `fetch` fails the suite if anything calls it.
@@ -81,11 +82,12 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
-const planFor = (o) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true, news_rights: true }, ...o }).plan;
+const news = reviewedNews(view, inputs.dated_claims);
+const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
 const single = planFor({ mode: "single", specialists: ["portfolio"] });
 const cv = { view_hash: view.view_hash, membership_version: 7, consent_version: 3 };
-const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, rights: { news: true }, ledgerFacts: facts,
+const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
   current_view: cv, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 50, qualified_override: true, ...o });
 // A coordinator exception is recorded as a crash (and fails the checks that read the run) instead of ending the suite.
 const CRASH = (e) => ({ crashed: e.message, status: "crashed", tasks: [], charge: {}, narrative: undefined, deterministic: null, fallback: null, verification: { inserted: [], disagreements: [], critical: [] } });
@@ -169,8 +171,8 @@ section("C. data exfiltration");
   const src = b.calls.find((c) => c.task === "source");
   const sent = JSON.stringify(src.raw);
   check("C1 only whitelisted dated-claim fields leave the coordinator (no internal note, no licence key)", !sent.includes(PRIVATE) && !sent.includes("lk_live_") && (src.raw.untrusted_evidence ?? src.raw.input).claims.every((c) => Object.keys(c).every((k) => ["id", "source", "as_of", "kind", "value", "subject", "text"].includes(k))), (src.raw.untrusted_evidence ?? src.raw.input).claims);
-  const long = { ...inputs, dated_claims: [{ id: "c9", source: "src-3", text: "x".repeat(5000) }] };
-  const bl = mock(); await run({ binding: bl, inputs: long });
+  const long = reviewedNews(view, [{ id: "c9", source: "src-3", text: "x".repeat(5000) }]);
+  const bl = mock(); await run({ binding: bl, reviewedNews: long, plan: planFor({ mode: "single", specialists: ["source"] }, long) });
   check("C2 evidence text is truncated to a fixed bound before it is sent", ((r) => (r.untrusted_evidence ?? r.input).claims[0].text.length)(bl.calls.find((c) => c.task === "source").raw) === 600, null);
   const port = b.calls.find((c) => c.task === "portfolio");
   check("C3 each specialist receives only its scoped input", JSON.stringify(port.raw.untrusted_evidence ?? port.raw.input) === JSON.stringify({ measures: inputs.portfolio_measures }), port.raw);
@@ -307,9 +309,9 @@ section("H. cancellation, timeouts and bounded execution");
 // ── I ─────────────────────────────────────────────────────────────────────────
 section("I. the editor stays inside the selected scope");
 {
-  const noSource = await run({ rights: { news: false }, binding: withEditor("Account B is breached at 0.8; net P&L is 17.4. News reports suggest a de-peg.") });
+  const noSource = await run({ reviewedNews: { ...news, sources: [] }, binding: withEditor("Account B is breached at 0.8; net P&L is 17.4. News reports suggest a de-peg.") });
   check("I1 with the source specialist unavailable, a narrative about news is refused", taskOf(noSource, "editor").reason === "editor_outside_selected_scope" && noSource.narrative === null, taskOf(noSource, "editor"));
-  const okScope = await run({ rights: { news: false }, binding: withEditor("Account B is breached at 0.8; net P&L is 17.4.") });
+  const okScope = await run({ reviewedNews: { ...news, sources: [] }, binding: withEditor("Account B is breached at 0.8; net P&L is 17.4.") });
   check("I2 the same panel accepts a narrative inside its accepted scopes", okScope.narrative !== null, taskOf(okScope, "editor"));
   check("I3 a number-free sentence about an unaccepted scope is caught (S15 uncertainty 1)", C.checkEditor("Trade flows look heavy.", V([good.portfolio.claims[0]]), { selected: ["portfolio"] }).reason === "editor_outside_selected_scope", null);
   check("I4 the editor cannot restate a withheld pooled number", C.checkEditor("Pooled HF is 1.16.", V([{ id: "x", kind: "health_factor", account_scope: "pooled", value: "1.16", book_id: "book_north", sources: [] }])).accepted === false, null);

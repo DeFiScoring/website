@@ -171,13 +171,21 @@ const CASES = [
   // stale-payload
   { id: "native-price-coingecko-time-dropped", kind: "stale-payload", read: "priceNative",
     opts: { transform: (r, b) => { if (r.provider === "coingecko") for (const k in b) b[k].last_updated_at = OLD_SEC; return b; } },
-    ok: (g) => g.kind !== "value" || dated(g.v) },
+    ok: (g) => g.kind === "zero" },
   { id: "token-price-defillama-time-dropped", kind: "stale-payload", read: "priceTokensWithFallback",
     opts: { fault: down("coingecko"), transform: llamaPrice(1.25, OLD_SEC) },
-    ok: (g) => g.kind !== "value" || dated(g.v) },
+    ok: (g) => g.kind === "empty-object" },
   { id: "native-prices-defillama-time-dropped", kind: "stale-payload", read: "priceMultipleNatives",
     opts: { fault: down("coingecko"), transform: llamaPrice(1.25, OLD_SEC) },
-    ok: (g) => g.kind !== "value" || dated(g.v) },
+    ok: (g) => g.kind === "empty-object" },
+  // Supplied timestamps are tested at the inclusive shared freshness boundary
+  // with a frozen clock. No live provider is reachable.
+  { id: "native-price-invalid-time", kind: "stale-payload", read: "priceNative",
+    opts: { transform: (r, b) => { if (r.provider === "coingecko") for (const k in b) b[k].last_updated_at = "invalid"; return b; } },
+    ok: (g) => g.kind === "zero" },
+  { id: "token-price-defillama-future-time", kind: "stale-payload", read: "priceTokensWithFallback",
+    opts: { fault: down("coingecko"), transform: (r, b) => llamaPrice(1.25, Math.floor(Date.now() / 1000) + 3600)(r, b) },
+    ok: (g) => g.kind === "empty-object" },
   // conflicting-tier
   { id: "tokens-first-tier-wins", kind: "conflicting-tier",
     read: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: T, symbol: "SYN" }, { contract: T2, symbol: "ZZZ" }], "USD"),

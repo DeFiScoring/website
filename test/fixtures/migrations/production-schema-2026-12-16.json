@@ -1,0 +1,1246 @@
+{
+ "source": "production D1 defi_health (ceeb038c), read-only SELECTs via the Cloudflare D1 API, 2026-12-16; schema only, no row data",
+ "migrations": [
+  "0001_init.sql",
+  "0002_watchlists.sql",
+  "0003_community_votes.sql",
+  "0004_market_intel.sql",
+  "0005_risk_chatbot.sql",
+  "0006_auth_subscriptions.sql",
+  "0007_alerts.sql",
+  "0008_address_book.sql",
+  "0009_admin.sql",
+  "0010_alert_webhooks.sql",
+  "0011_alert_deliveries_audit.sql",
+  "0012_watched_wallets.sql",
+  "0013_api_keys.sql",
+  "0015_account_identities.sql"
+ ],
+ "columns": [
+  {
+   "tbl": "account_identities",
+   "col": "provider",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "account_identities",
+   "col": "subject",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "account_identities",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "actor_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "actor_wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "action",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "target_type",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "target_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "before_json",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "after_json",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "ip_hash",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_audit_log",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "author_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "body",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "admin_notes",
+   "col": "updated_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "kind",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "destination",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "label",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "is_verified",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "verification_token",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "verified_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_channels",
+   "col": "secret",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "rule_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "channel_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "fired_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "status",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "payload_json",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "error_message",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_deliveries",
+   "col": "delivered_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "wallet_address",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "kind",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "params_json",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "channels_json",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "is_active",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "cooldown_secs",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "last_fired_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "last_value",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "alert_rules",
+   "col": "updated_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_key_usage",
+   "col": "key_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "api_key_usage",
+   "col": "day",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "api_key_usage",
+   "col": "requests",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "api_keys",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "name",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "prefix",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "key_hash",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "last_used_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "api_keys",
+   "col": "revoked_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "email",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "code_mac",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "link_session_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "attempts",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_challenges",
+   "col": "expires_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_throttles",
+   "col": "bucket",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "auth_email_throttles",
+   "col": "count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_email_throttles",
+   "col": "expires_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_google_states",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "auth_google_states",
+   "col": "verifier",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_google_states",
+   "col": "nonce",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_google_states",
+   "col": "link_session_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "auth_google_states",
+   "col": "expires_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "email",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "source",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "consented_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "last_seen_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "sessions_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "last_risk_profile",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "chatbot_leads",
+   "col": "marketing_opt_out",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "community_votes",
+   "col": "wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "community_votes",
+   "col": "protocol_slug",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "community_votes",
+   "col": "vote",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "community_votes",
+   "col": "comment",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "community_votes",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "community_votes",
+   "col": "updated_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "id",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "health_scores",
+   "col": "wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "score",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "loan_reliability",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "liquidity_provision",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "governance",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "account_age",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "raw_h_s",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "source_json",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "health_scores",
+   "col": "computed_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "date",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "chain",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "total_events",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "unique_wallets",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "score_sum",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "score_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "aggressive_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "conservative_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "moderate_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_daily_aggregates",
+   "col": "unlimited_approvals_count",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "intel_events",
+   "col": "hashed_wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "event_type",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "defi_score",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "risk_profile",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "chain",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "metadata",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "intel_events",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "sessions",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "wallet_address",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "expires_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "last_seen_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "sessions",
+   "col": "user_agent_hash",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "siwe_nonces",
+   "col": "nonce",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "siwe_nonces",
+   "col": "issued_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "siwe_nonces",
+   "col": "expires_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "siwe_nonces",
+   "col": "link_session_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "stripe_events",
+   "col": "event_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "stripe_events",
+   "col": "state",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "stripe_events",
+   "col": "claim_token",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "stripe_events",
+   "col": "claimed_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "stripe_events",
+   "col": "completed_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "tier",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "stripe_customer_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "stripe_subscription_id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "status",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "current_period_end",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "cancel_at_period_end",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "metadata",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "subscriptions",
+   "col": "updated_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "tier_quotas",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "tier_quotas",
+   "col": "quota_key",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "tier_quotas",
+   "col": "used",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "tier_quotas",
+   "col": "window_start",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "tier_quotas",
+   "col": "window_end",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "users",
+   "col": "primary_wallet",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "email",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "display_name",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "is_admin",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "last_login_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "users",
+   "col": "suspended_at",
+   "type": "INTEGER",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "wallet_address",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "label",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "signature",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "message_hash",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "is_primary",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "connected_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "last_seen_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "wallet_connections",
+   "col": "tags",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "watched_wallets",
+   "col": "id",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 1
+  },
+  {
+   "tbl": "watched_wallets",
+   "col": "user_id",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "watched_wallets",
+   "col": "wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "watched_wallets",
+   "col": "label",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "watched_wallets",
+   "col": "created_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "watchlists",
+   "col": "wallet",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 1
+  },
+  {
+   "tbl": "watchlists",
+   "col": "item",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 2
+  },
+  {
+   "tbl": "watchlists",
+   "col": "kind",
+   "type": "TEXT",
+   "not_null": 1,
+   "pk": 0
+  },
+  {
+   "tbl": "watchlists",
+   "col": "label",
+   "type": "TEXT",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "watchlists",
+   "col": "alert_threshold",
+   "type": "REAL",
+   "not_null": 0,
+   "pk": 0
+  },
+  {
+   "tbl": "watchlists",
+   "col": "added_at",
+   "type": "INTEGER",
+   "not_null": 1,
+   "pk": 0
+  }
+ ]
+}

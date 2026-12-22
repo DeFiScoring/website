@@ -110,6 +110,23 @@ check("below the minimum event count: counts only, no rates, no lead-time statis
 const unset = warningMetrics({ ...base, min_events: null });
 check("an unset minimum (pending baseline) also yields counts only", unset.status === "insufficient_events");
 
+// S28-F01–F04: a missing reading is not a zero, and pre-coverage events are censored.
+const missingPrices = hourly([1, null, NaN, Infinity, undefined, 1]);
+check("peg: missing and non-finite prices cannot start a breach", labelPegLoss(missingPrices, { ...peg, min_duration_seconds: 0 }).length === 0);
+check("peg: missing value splits a breach and never fills the gap",
+  labelPegLoss(hourly([0.9, 0.9, null, 0.9, 0.9]), { ...peg, min_duration_seconds: 2 * H }).length === 0);
+check("drawdown: a missing reading is neither peak nor trough",
+  labelDrawdown(hourly([100, null, NaN, Infinity, 101]), dd).length === 0);
+check("drawdown: a real decline across a missing reading remains observable",
+  labelDrawdown(hourly([100, null, 60]), dd)[0]?.max_decline === 0.4);
+check("liquidity: non-finite/unavailable depth does not hide a real shock",
+  labelLiquidityShock([{ t: t(0), depth: 100 }, { t: t(1), depth: NaN }, { t: t(2), depth: 1, status: "unavailable" }, { t: t(3), depth: 20 }], ls).length === 1);
+const pre = warningMetrics({ warnings: [], events: [{ subject: "A", start: t(1) }, { subject: "B", start: t(12) }], horizon_seconds: 10 * H,
+  data_range: { start: t(10), end: t(50) }, min_events: 2 });
+check("pre-coverage event is censored and does not satisfy the minimum", pre.counts.events === 1 && pre.counts.censored_events === 1 && pre.counts.missed === 1 && pre.rates === null);
+const noEvents = warningMetrics({ warnings: [], events: [], horizon_seconds: H, data_range: { start: t(0), end: t(50) }, min_events: 0 });
+check("no covered events cannot yield a rate even at a fixture minimum of zero", noEvents.status === "insufficient_events" && noEvents.rates === null);
+
 // ── calibration rule ────────────────────────────────────────────────────────
 check("calibration: below the minimum, no probability is shown", calibrationCell({ events: 4, subjects_at_risk: 200, horizon: "P30D", min_events: 30 }).probability === null);
 const cal = calibrationCell({ events: 40, subjects_at_risk: 400, horizon: "P30D", min_events: 30 });

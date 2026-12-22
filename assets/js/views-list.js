@@ -29,17 +29,28 @@
   function openHref(v) {
     if (!VS.SCHEMAS[v.kind]) return null;
     var o = VS.open(v.kind, v);
+    if (!o.href) return null;
     return o.href + (o.href.indexOf("?") >= 0 ? "&" : "?") + "view=" + encodeURIComponent(v.id);
   }
   function mode(v) {
     if (v.pin_mode !== "pinned") return "Live";
+    var schema = VS.SCHEMAS[v.kind];
+    var opened = schema && VS.open(v.kind, v);
+    if (v.retained === false && schema?.pin) {
+      var live = VS.open(v.kind, Object.assign({}, v, { pin_mode: "live" })).href;
+      return S.badge("unavailable", { text: "Pinned run no longer kept" }) +
+        (live ? ' <a data-latest href="' + esc(live) + '">Open current portfolio analysis</a>' : "");
+    }
     if (v.retained === false) {
       var near = v.nearest_retained_as_of && VS.SCHEMAS[v.kind] ? VS.href(v.kind, Object.assign({}, VS.open(v.kind, v).params, { as_of: v.nearest_retained_as_of })) + "&view=" + encodeURIComponent(v.id) : null;
       var latest = !near && VS.SCHEMAS[v.kind] ? (function () { var p = Object.assign({}, VS.open(v.kind, v).params); delete p.as_of; return VS.href(v.kind, p) + (VS.href(v.kind, p).indexOf("?") >= 0 ? "&" : "?") + "view=" + encodeURIComponent(v.id); })() : null;
       return S.badge("unavailable", { text: "Snapshot " + v.pinned_as_of + " no longer kept" }) + (near ? ' <a href="' + esc(near) + '" data-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>"
         : latest ? ' <a href="' + esc(latest) + '" data-latest>Open the same filters on the latest snapshot</a>' : "");
     }
-    return "Pinned to " + esc(v.pinned_as_of);
+    if (opened && !opened.href) {
+      return S.badge("unavailable", { text: opened.notes[opened.notes.length - 1] || "Pinned data unavailable" });
+    }
+    return "Pinned to " + esc(schema?.pin ? opened?.params[schema.pin.key] : v.pinned_as_of);
   }
   function row(v) {
     var href = v.pin_mode === "pinned" && v.retained === false ? null : openHref(v);

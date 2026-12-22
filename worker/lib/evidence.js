@@ -189,8 +189,9 @@ export function independent(a, b) {
 
 // ---------------------------------------------------------------------------
 // Classification of every outbound call site in worker/ (file#function).
-// test/evidence-types.mjs fails when a fetch() call site appears that is not
-// here. `non_evidence` marks deliveries, billing and ops calls.
+// test/evidence-types.mjs fails when an outbound call site appears that is not
+// here: fetch(), an injected fetchImpl(), or a caller of a transport wrapper
+// (scripts/outbound-call-sites.mjs). `non_evidence` marks deliveries, billing and ops calls.
 // A site whose type depends on the request names the rule in `by`.
 // ---------------------------------------------------------------------------
 export const CALL_SITES = Object.freeze({
@@ -210,6 +211,8 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above; each tier is a call site of its own" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
+  "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", by: "per #162 dataset: price → spot_price; supply:* → supply" },
+  "worker/lib/chain/egress.js#rpcCall": { type: "chain_state", by: "read-only JSON-RPC to a registry endpoint (#210): eth_getBalance → account_balance; eth_call, eth_getCode, eth_getStorageAt → contract_call; eth_getTransactionCount → tx_count; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → block_tip; eth_getLogs → event_log; eth_getTransactionByHash, eth_getTransactionReceipt → chain_state with no sub-kind of their own" },
   "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },
@@ -217,7 +220,7 @@ export const CALL_SITES = Object.freeze({
   "worker/index.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
   "worker/index.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
   "worker/index.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
-  "worker/index.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
+  "worker/handlers/gas.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
   "worker/index.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
   "worker/handlers/auth-google.js#googleSubject": { type: "non_evidence", note: "Google OAuth signing keys" },
   "worker/handlers/auth-google.js#handleGoogleCallback": { type: "non_evidence", note: "Google OAuth token exchange" },

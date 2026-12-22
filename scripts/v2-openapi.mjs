@@ -35,20 +35,20 @@ const spec = {
   security: [{ bearer: [] }],
   paths: {
     "/v2/ratings/{kind}/{subject}": { get: {
-      operationId: "getRating", summary: "Rating for one subject, current or at as_of",
+      operationId: "getRating", "x-mcp-tool": "get_rating", summary: "Rating for one subject, current or at as_of",
       parameters: [{ $ref: "#/components/parameters/kind" }, { $ref: "#/components/parameters/subject" }, { $ref: "#/components/parameters/as_of" }],
       responses: { 200: { description: "rating", content: { "application/json": { schema: { $ref: "#/components/schemas/Rating" }, examples: {
         approved: { value: ex.asset }, unavailable: { value: ex.protocol }, historical_superseded: { value: ex.historical } } } } },
-        ...errorsFor([...common, "denied_book", "cross_book_evidence", "no_revision_at_as_of", "unsupported_kind", "invalid_as_of"]) },
+        ...errorsFor([...common, "denied_book", "cross_book_evidence", "not_final", "no_revision_at_as_of", "unsupported_kind", "invalid_as_of"]) },
     } },
     "/v2/evidence/{id}": { get: {
-      operationId: "getEvidence", summary: "Evidence record behind a rating revision",
-      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", pattern: "^ev_[0-9a-f]{16}$" } }],
+      operationId: "getEvidence", "x-mcp-tool": "get_evidence", summary: "Evidence record behind a rating revision",
+      parameters: [{ name: "id", in: "path", required: true, schema: V.INPUT_SCHEMA.evidence }],
       responses: { 200: { description: "evidence", content: { "application/json": { schema: { type: "object" }, example: ex.evidence } } },
         ...errorsFor([...common, "denied_book", "cross_book_evidence", "not_final"]) },
     } },
     "/v2/stress": { post: {
-      operationId: "postStress", summary: "One bounded collateral shock on one position",
+      operationId: "postStress", "x-mcp-tool": "stress_position", summary: "One bounded collateral shock on one position",
       requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/StressRequest" }, example: { position: S.position, shock_pct: "-15" } } } },
       responses: { 200: { description: "stressed health factor", content: { "application/json": { schema: { type: "object" }, example: ex.stress } } },
         ...errorsFor([...common, "denied_book", "cross_book_evidence", "not_final", "no_revision_at_as_of", "unsupported_kind", "invalid_body", "shock_out_of_bounds", "invalid_as_of", "parity_failed"]) },
@@ -57,9 +57,9 @@ const spec = {
   components: {
     securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Tenant-bound scoped key (#798). Never put a key in a URL or a chat." } },
     parameters: {
-      kind: { name: "kind", in: "path", required: true, schema: { type: "string", enum: [...V.RATING_KINDS] } },
-      subject: { name: "subject", in: "path", required: true, schema: { type: "string", pattern: "^subj_[0-9a-f]{16}$" }, description: "Opaque subject id; never an address." },
-      as_of: { name: "as_of", in: "query", required: false, schema: { type: "string", format: "date-time", pattern: "Z$" }, description: "UTC; omitted means now. Future times are refused." },
+      kind: { name: "kind", in: "path", required: true, schema: V.INPUT_SCHEMA.kind },
+      subject: { name: "subject", in: "path", required: true, schema: V.INPUT_SCHEMA.subject, description: "Opaque subject id; never an address." },
+      as_of: { name: "as_of", in: "query", required: false, schema: V.INPUT_SCHEMA.asOf, description: "UTC; omitted means now. Future times are refused." },
     },
     headers: {
       "Retry-After": { schema: { type: "integer" } },
@@ -72,9 +72,9 @@ const spec = {
         rating: { type: "object", properties: { value: dec, value_reason: { type: ["string", "null"] }, scale: { type: "string" }, direction: { enum: ["higher_is_safer", "higher_is_riskier"] } } },
       } },
       StressRequest: { type: "object", additionalProperties: false, required: ["position", "shock_pct"], properties: {
-        position: { type: "string", pattern: "^subj_[0-9a-f]{16}$" },
-        shock_pct: { ...dec, type: "string", description: `Between ${V.STRESS_LIMITS.min_pct} and ${V.STRESS_LIMITS.max_pct}, at most ${V.STRESS_LIMITS.max_dp} decimals.` },
-        as_of: { type: "string", format: "date-time" },
+        position: V.INPUT_SCHEMA.subject,
+        shock_pct: { ...V.INPUT_SCHEMA.shock, description: `Between ${V.STRESS_LIMITS.min_pct} and ${V.STRESS_LIMITS.max_pct}, at most ${V.STRESS_LIMITS.max_dp} decimals.` },
+        as_of: V.INPUT_SCHEMA.asOf,
       } },
       Error: { type: "object", required: ["api_version", "error"], properties: { api_version: { type: "string" }, error: { type: "object", properties: {
         code: { enum: Object.keys(V.ERRORS) }, message: { type: "string" } } } } },

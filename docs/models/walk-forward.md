@@ -9,7 +9,7 @@ Input is archive entries in the `pit-archive/1` format from #245 (session 10). O
 | Guard | How |
 | :--- | :--- |
 | Look-ahead | Models, fits and regime classifiers receive only a view at the decision time. Reading an entry ingested after that time, or observed after it, throws `LookAheadError` naming the record, its ingestion and observation times, and the decision time. Restatements ingested later are invisible to earlier decisions. |
-| Fitting | A fold's parameters are fitted on a view that ends at its training end. The test window must start after an embargo, and the embargo must be at least the outcome horizon. Folds move forward in time. |
+| Fitting | A fold's parameters are fitted on a view that ends at its training end. The test window must start after an embargo, and the embargo must be at least the outcome horizon. Folds move forward in time; inclusive test windows cannot overlap, even at a shared endpoint. |
 | Survivorship | The universe at each decision date is the archived membership known at that date, including subjects that later ended. Each fold reports how many such subjects it contains. A `survivors_only` mode exists only to show the bias and is labelled in the report. |
 | Thin cells | A class × regime cell below the minimum subjects or events (pending baseline measurement) is `insufficient` and carries no metric. |
 | Regimes | Definitions must be versioned and `frozen` before a run. Their hash (version, labels, classifier source) is part of the report version. |
@@ -22,7 +22,7 @@ Input is archive entries in the `pit-archive/1` format from #245 (session 10). O
 
 ## Tail-risk block (optional, #511)
 
-When the spec carries `tail_risk: { subjects, method, level, dataset?, params? }`, each fold gets a `tail_risk` block in the `walk-forward-tail/1` format, and the report gets a top-level `tail_risk` entry with the settings and their limitations. Without the option, neither key is present. The report keeps the format `walk-forward-report/1`, because the change is additive and optional, and its bytes are unchanged. The test pins the content hash and report version of the fixture run from before the block existed. With the option, the settings enter `report_version`.
+When the spec carries `tail_risk: { subjects, method, level, dataset?, params? }`, each fold gets a `tail_risk` block in the `walk-forward-tail/1` format, and the report gets a top-level `tail_risk` entry with the settings and their limitations. Without the option, neither key is present. The report keeps the format `walk-forward-report/1`, because the change is additive and optional, and its bytes are unchanged. The test pins both hashes for the corrected v0.1.1 fixture run without a tail block; previous immutable report hashes remain historical. With the option, the settings enter `report_version`.
 
 Per subject and fold, the block carries:
 - `horizon_days`, `level`, `method`, `sample_size` (scored one-step decisions), `decisions`, `abstained_decisions`, `exceedances` and `expected_exceedances`;
@@ -35,7 +35,7 @@ Minimums, horizons and levels are the tail-risk reference values, pending baseli
 
 ## Attribution of events to cells
 
-An event counts in every class × regime cell in which the subject had a decision within the horizon before the event's start. Abstentions are counted per cell and never as correct silence. Warnings follow the model version's stated rule (here: severity at or above a threshold, deduplicated per subject).
+An event counts in every class × regime cell in which the subject had a decision within the horizon before the event's start. Attribution is independent of score availability, even when every preceding decision abstains. Distinct events are keyed by subject, type and start. Abstentions are counted per cell and never as correct silence; a missing/non-finite severity (even without the explicit abstention flag) is withheld. Warnings follow the model version's stated rule (here: severity at or above a threshold, deduplicated per subject).
 
 ## Open items
 

@@ -66,7 +66,7 @@ The oracle compares addresses exactly, which is the policy when no chain is stat
 
 | Function | Definition | Unit | Abstains when |
 |---|---|---|---|
-| `reserveEvidence` | Latest attestation dated at or before as-of. Age = as-of − date. `stale` if age > abstention limit; confidence lowered if age > confidence limit. | days | Limits unset (`parameters_unset`); no dated attestation |
+| `reserveEvidence` | Latest sourced attestation dated at or before as-of. Unsourced attestations do not establish reserve evidence. Age = as-of − date. `stale` if age > abstention limit; confidence lowered if age > confidence limit. | days | Limits unset (`parameters_unset`); no dated, sourced attestation |
 | `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window |
 
 #### `pegFeatures`
@@ -123,14 +123,14 @@ The library differs from this definition of `outageHours` on main. That divergen
 | `cohortSupply` | Each representation's supply is a claim on its **immediate** underlying only (one hop). Canonical = supplies of subjects with no out-edge. Divergent if claims on a subject exceed its own supply. | exact rational | Claims on a subject with no supply are listed as missing |
 | `loopLeverage` | Σₖ₌₀ᴸ ltvᵏ | × | ltv ∉ [0, 1); loops not a non-negative integer |
 | `operatorConcentration` | Largest stake ÷ total stake | fraction | No stake; total 0 |
-| `depegFeature` | Over time-sorted points: maximum discount, and the longest run of consecutive points strictly above the threshold, from the first to the last point of the run | fraction; days | Fewer than 2 points |
+| `depegFeature` | Over time-sorted distinct (parsed time, discount) points: maximum discount, and the longest run of consecutive points strictly above the threshold, from the first to the last point of the run | fraction; days | Fewer than 2 distinct points |
 
 ### NFT collections (#192): `worker/lib/class-nft.js`
 
 | Function | Definition | Unit |
 |---|---|---|
 | `bidDepth` | Collection-scope bids only (item, trait and token bids never count). An `order_id` counts once. Value of selling q items into the best bids, and the average price. If q > fillable items, `insufficient_depth`. | price units; items |
-| `holderConcentration` | Escrow, staking and bridge holders are excluded. Largest holder's count ÷ counted items. | fraction |
+| `holderConcentration` | Escrow, staking and bridge holders are excluded. Identical whole holder records are counted once irrespective of field order; distinct holder identifiers with equal counts remain distinct. Largest holder's count ÷ counted items. | fraction |
 | `washFilter` | Flags: self trade (buyer = seller); reward venue; zero fee at or above the minimum price; circular flow (the same token A → B and later B → A, both legs flagged). Kept = unflagged trades; kept volume = sum of their prices. | count; price units |
 
 ### Synthetic margin and PT leverage (#771): `worker/lib/risk/synthetic-leverage.js`
@@ -143,13 +143,14 @@ The library differs from this definition of `outageHours` on main. That divergen
 
 ## Registered divergences
 
+S07 removed the stale outage overlap register entry after reproducing #704 on main; fixed duplicate and overlap cases remain in the oracle. The table below is historical; the machine-readable register is authoritative for active expected divergences.
+
 `test/fixtures/class-oracle/known-divergences.json` lists each condition under which the library and the oracle differ. Each entry is a defect with its issue and a named fix. The test fails on two things:
 - any difference not covered by an entry;
 - any entry that no longer differs. Remove an entry once its fix merges.
 
 | Function | Condition | Library on main `a0141620` | Fixed by |
 |---|---|---|---|
-| `outageHours` | Two reports of one kind overlap | Sums them: a 4 h halt reported twice gives 8 h | #704 (S08), per-kind interval union |
 | `transferCeiling` | One balance id with two amounts | Keeps the first row, so the result depends on input order | `claude/s13-r12-boundaries` |
 | `stressMatched` | Funding exceeds margin | Margin after funding goes negative | `claude/s13-r12-boundaries` |
 | `stressMatched` | Favourable funding | The credit is added to margin; unavailable margin is negative | `claude/s13-r12-boundaries` |

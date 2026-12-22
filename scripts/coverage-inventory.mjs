@@ -68,7 +68,7 @@ export function render(inv, chains) {
   L.push("Pure helpers with no outbound read: "
     + inv.operations.filter((o) => !o.outbound).map((o) => `\`${o.fn}\``).join(", ") + ".");
   L.push("");
-  L.push("### Legacy reads in `worker/index.js`");
+  L.push("### Legacy RPC reads");
   L.push("");
   L.push("| Where | Variables | Fallback |");
   L.push("|---|---|---|");

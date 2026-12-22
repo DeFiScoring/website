@@ -5,7 +5,12 @@
  */
 import { lintReportText } from './walk-forward.mjs';
 
-export const PILOT_VERSION = '0.1.0';
+export const PILOT_VERSION = '0.2.0';
+const present = (v) => typeof v === 'string' && v.trim().length > 0;
+const date = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+const priced = (v) => typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) && /[1-9]/.test(v);
+const unique = (rows, key) => rows.every((r) => present(r[key])) && new Set(rows.map((r) => r[key])).size === rows.length;
+const finiteNonnegative = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 /* ---------------------------- #830 pilot ---------------------------- */
 
@@ -15,43 +20,67 @@ export function preOnboarding({ promises, rights, boundary, reporting_gate, priv
   const independent = boundary.reviewed_by && boundary.reviewed_by !== boundary.author;
   let mode = 'live';
   const reasons = [];
+  if (!promises.length || !unique(promises.map((promise) => ({ promise })), 'promise')) { mode = 'synthetic_only'; reasons.push('scope_not_defined'); }
   if (unverified.length) { mode = 'synthetic_only'; reasons.push('unverified_promises'); }
   if (!independent) { mode = 'synthetic_only'; reasons.push('boundary_not_independently_reviewed'); }
   if (reporting_gate !== 'passed' || privacy_gate !== 'passed') { mode = 'synthetic_only'; reasons.push('reporting_or_privacy_gate_failed'); }
-  if (!live_authorization) { mode = mode === 'live' ? 'deferred' : mode; reasons.push('no_live_study_authorization'); }
+  if (live_authorization !== true) { mode = mode === 'live' ? 'deferred' : mode; reasons.push('no_live_study_authorization'); }
   return { mode, reasons, unverified };
 }
 
 const OFFER_FIELDS = ['unit', 'currency', 'duration', 'permitted_use', 'support', 'price', 'dated'];
 /** Start gate: >= 2 independent buyers accepting dated, priced scopes. */
 export function startGate(offers) {
-  const malformed = offers.filter((o) => OFFER_FIELDS.some((f) => o[f] === undefined || o[f] === null));
-  const qualified = new Set(offers.filter((o) => o.qualified).map((o) => o.org));
-  const accepted = offers.filter((o) => o.response === 'accepted' && !malformed.includes(o) && o.qualified);
-  const buyers = new Set(accepted.map((o) => o.independence_group ?? o.org));
+  const malformed = offers.filter((o) => OFFER_FIELDS.some((f) => !present(o[f])) || !present(o.org) || !present(o.id) || !date(o.dated) || !priced(o.price) || !/^[A-Z]{3}$/.test(o.currency) ||
+    (o.response === 'accepted' && (!date(o.accepted_at) || o.accepted_at < o.dated || !present(o.acceptance_ref))));
+  const qualified = new Set(offers.filter((o) => o.qualified === true && present(o.org)).map((o) => o.org));
+  const accepted = offers.filter((o) => o.response === 'accepted' && !malformed.includes(o) && o.qualified === true);
+  // At most one acceptance per organization; inconsistent group attribution is inconclusive.
+  const groups = new Map();
+  for (const o of accepted) {
+    const group = o.independence_group ?? o.org;
+    if (!groups.has(o.org)) groups.set(o.org, new Set());
+    groups.get(o.org).add(group);
+  }
+  const invalid = !unique(offers, 'id') || [...groups.values()].some((g) => g.size !== 1 || [...g].some((id) => !present(id)));
+  const buyers = new Set([...groups.values()].flatMap((g) => [...g]));
   return {
     offers: offers.length, malformed: malformed.map((o) => o.id),
     acceptance_rate: qualified.size ? new Set(accepted.map((o) => o.org)).size / qualified.size : null,
     not_counted: offers.filter((o) => ['trial', 'positive_reaction'].includes(o.response)).length,
-    independent_buyers: buyers.size, result: buyers.size >= 2 ? 'pass' : 'not_met',
+    independent_buyers: invalid ? null : buyers.size, result: invalid ? 'incomplete' : buyers.size >= 2 ? 'pass' : 'not_met',
   };
 }
 
 /** Repeat-use gate: >= 2 teams with qualified reviews in >= 3 of 4 eligible weeks, incl. one self-initiated review. */
 export function repeatUseGate(teams, { required_weeks = 4, pass_weeks = 3, pass_teams = 2 } = {}) {
   const rows = teams.map((t) => {
-    const eligible = t.weeks.filter((w) => w.eligible && w.eligibility_defined_before);
-    const qualified = eligible.filter((w) => w.review && (w.review.disposition && w.review.evidence) && (w.review.change || w.review.reason));
-    const self = qualified.some((w) => w.review.self_initiated);
-    const status = eligible.length < required_weeks ? 'incomplete' : qualified.length >= pass_weeks && self ? 'pass' : 'fail';
+    const wellFormedWeeks = unique(t.weeks, 'week') && t.weeks.every((w) => /^\d{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])$/.test(w.week));
+    const eligible = t.weeks.filter((w) => w.eligible === true && w.eligibility_defined_before === true && ['material_event', 'scheduled_review'].includes(w.eligibility_basis))
+      .sort((a, b) => a.week.localeCompare(b.week));
+    // Freeze the first four eligible weeks. Later opportunities cannot rescue a failure.
+    const window = eligible.slice(0, required_weeks);
+    const decisions = new Set();
+    const qualified = window.filter((w) => {
+      const r = w.review;
+      if (!r || !present(r.decision) || !present(r.evidence) || r.manifest_permitted !== true || r.retrieval_verified !== true ||
+          !['no_change', 'action_taken', 'escalated', 'deferred'].includes(r.disposition) || (r.disposition === 'no_change' ? !present(r.reason) : !r.change && !present(r.reason)) ||
+          decisions.has(r.decision)) return false;
+      decisions.add(r.decision);
+      return true;
+    });
+    const self = qualified.some((w) => w.review.self_initiated === true);
+    const status = !wellFormedWeeks || window.length < required_weeks ? 'incomplete' : qualified.length >= pass_weeks && self ? 'pass' : 'fail';
     return {
-      team: t.team, total_weeks: t.weeks.length, eligible_weeks: eligible.length, qualified_weeks: qualified.length, self_initiated: self,
+      team: t.team, total_weeks: t.weeks.length, eligible_weeks: eligible.length, window_weeks: window.map((w) => w.week), qualified_weeks: qualified.length, self_initiated: self,
       reminders: t.weeks.reduce((s, w) => s + (w.reminders ?? 0), 0), retrievals: t.weeks.reduce((s, w) => s + (w.retrievals ?? 0), 0),
       unsuccessful: t.weeks.reduce((s, w) => s + (w.unsuccessful ?? 0), 0), status,
     };
   });
   const passing = rows.filter((r) => r.status === 'pass').length;
-  const result = passing >= pass_teams ? 'pass' : rows.some((r) => r.status === 'incomplete') && passing + rows.filter((r) => r.status === 'incomplete').length >= pass_teams ? 'incomplete' : 'fail';
+  const groups = teams.map((t) => ({ group: t.independence_group ?? t.team }));
+  const completeCohort = teams.length === 3 && unique(teams, 'team') && unique(groups, 'group') && rows.every((r) => r.status !== 'incomplete');
+  const result = !completeCohort ? 'incomplete' : passing >= pass_teams ? 'pass' : 'fail';
   return { rows, passing, result };
 }
 
@@ -60,6 +89,7 @@ export function pilotOutcome({ start, repeat, issues }) {
   const open = issues.filter((i) => !i.reconciled);
   if (open.length) return { outcome: 'pending_reconciliation', open: open.map((i) => i.id) };
   const text = ['Pilot outcome based on observed reviews only.'];
+  if (start.result === 'incomplete') return { outcome: 'incomplete', reason: 'offer_records_incomplete' };
   if (start.result !== 'pass') return { outcome: 'stop', reason: 'start_gate_not_met', lint: lintReportText(text) };
   if (repeat.result === 'pass') return { outcome: 'continue', lint: lintReportText(text), claims_excluded: ['avoided_losses', 'market_leadership'] };
   if (repeat.result === 'incomplete') return { outcome: 'incomplete', reason: 'fewer_than_four_eligible_weeks' };
@@ -93,16 +123,20 @@ export function allocate(costs, workspaces, rules) {
 export function economics({ scenarios, workspaces, rules, revenue }) {
   const out = {};
   for (const [name, costs] of Object.entries(scenarios)) {
-    const missing = RECURRING.filter((c) => costs[c] === null || costs[c] === undefined);
-    const recurring = RECURRING.reduce((s, c) => s + (costs[c] ?? 0), 0);
+    const missing = RECURRING.filter((c) => !finiteNonnegative(costs[c]));
+    const recurring = missing.length ? null : RECURRING.reduce((s, c) => s + costs[c], 0);
+    const validWorkspaces = unique(workspaces, 'id') && workspaces.length > 0 && workspaces.every((w) => Number.isSafeInteger(w.completed_reviews) && w.completed_reviews >= 0);
+    const missingRevenue = workspaces.filter((w) => !finiteNonnegative(revenue[w.id])).map((w) => w.id);
     const completed = workspaces.reduce((s, w) => s + w.completed_reviews, 0);
-    const alloc = allocate(costs, workspaces, rules);
+    const alloc = recurring !== null && validWorkspaces ? allocate(costs, workspaces, rules) : null;
+    const allocationReconciled = alloc !== null && Object.values(alloc).every(finiteNonnegative) && Math.abs(Object.values(alloc).reduce((a, b) => a + b, 0) - recurring) <= Math.max(1e-9, recurring * 1e-12);
+    const complete = allocationReconciled && missingRevenue.length === 0;
     out[name] = {
       one_off: ONE_OFF.reduce((s, c) => s + (costs[c] ?? 0), 0),
-      recurring, missing_costs: missing,
-      cost_per_completed_review: completed > 0 ? recurring / completed : null,
-      contribution: missing.length ? null : Object.fromEntries(workspaces.map((w) => [w.id, (revenue[w.id] ?? 0) - alloc[w.id]])),
-      margin_claim_allowed: missing.length === 0 && completed > 0,
+      recurring, missing_costs: missing, missing_revenue: missingRevenue, allocation_reconciled: allocationReconciled,
+      cost_per_completed_review: recurring !== null && validWorkspaces && completed > 0 ? recurring / completed : null,
+      contribution: complete ? Object.fromEntries(workspaces.map((w) => [w.id, revenue[w.id] - alloc[w.id]])) : null,
+      margin_claim_allowed: complete && completed > 0,
     };
   }
   return out;
@@ -112,8 +146,12 @@ export const CONTINUATION = Object.freeze(['paid_continuation', 'pending_procure
 export function continuationGate(pilots) {
   const eligible = pilots.filter((p) => p.eligible && p.completed);
   const counts = Object.fromEntries(CONTINUATION.map((c) => [c, eligible.filter((p) => p.status === c).length]));
-  const sustainable = eligible.filter((p) => p.status === 'paid_continuation' && p.scope?.defined && p.scope?.sustainable);
-  const result = sustainable.length >= 2 ? 'pass' : 'not_met';
+  const evidenced = eligible.filter((p) => p.status === 'paid_continuation' && date(p.paid_at) && present(p.payment_ref));
+  counts.paid_continuation = evidenced.length;
+  counts.unknown += eligible.filter((p) => p.status === 'paid_continuation').length - evidenced.length;
+  const sustainable = evidenced.filter((p) => p.scope?.defined === true && p.scope?.sustainable === true);
+  const groups = new Set(sustainable.map((p) => p.independence_group ?? p.org));
+  const result = unique(eligible, 'org') && unique(evidenced, 'payment_ref') && [...groups].every(present) && groups.size >= 2 ? 'pass' : 'not_met';
   return { eligible: eligible.length, counts, result, next: result === 'pass' ? 'continue' : counts.paid_continuation + counts.pending_procurement > 0 ? 'narrower_offer' : 'stop' };
 }
 
@@ -122,7 +160,7 @@ export function apiGate(interviews) {
   const jobs = {};
   for (const i of qualified.filter((x) => x.agrees_to_test)) (jobs[i.recurring_job] ??= new Set()).add(i.independence_group ?? i.team);
   const shared = Object.entries(jobs).find(([, s]) => s.size >= 2);
-  const captured = qualified.every((i) => i.required_fields && i.cadence && i.permitted_distribution && i.support_burden);
+  const captured = unique(qualified, 'interview') && qualified.every((i) => present(i.team) && present(i.recurring_job) && Array.isArray(i.required_fields) && i.required_fields.length > 0 && i.required_fields.every(present) && present(i.cadence) && present(i.permitted_distribution) && present(i.support_burden));
   return { qualified: qualified.length, job: shared?.[0] ?? null, result: qualified.length >= 4 && shared && captured ? 'pass' : 'not_met', captured };
 }
 
@@ -135,8 +173,8 @@ export function expansionGate({ teams_with_repeated_need, readiness, chain_suppo
 
 /** Comparative claims: four frozen questions across this product and two permitted alternatives. */
 export function comparisonGate({ questions, products }) {
-  if (questions.length !== 4 || !questions.every((q) => q.frozen)) return { result: 'invalid_protocol' };
-  if (products.length !== 3 || products.some((p) => !p.permitted)) return { result: 'invalid_protocol' };
+  if (questions.length !== 4 || !unique(questions, 'id') || !questions.every((q) => q.frozen)) return { result: 'invalid_protocol' };
+  if (products.length !== 3 || !unique(products, 'id') || products.some((p) => !p.permitted)) return { result: 'invalid_protocol' };
   const grid = products.map((p) => ({ product: p.id, answers: questions.map((q) => p.answers?.[q.id] ?? 'unknown') }));
   return { result: 'recorded', grid, publishable_claims: [], note: 'No superiority or market-share claim from pilot results alone.' };
 }

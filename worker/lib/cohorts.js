@@ -1,7 +1,7 @@
 // Cohorts and last-complete-cohort selection (#198). Pure: no I/O, no
 // bindings, no clock. Storage (D1 `cohorts` rows and a `current_cohort`
-// pointer per dataset) is a later, #200-allocated migration; this module
-// fixes the rules that storage must follow.
+// pointer per dataset, migration 0061) is ./cohorts-d1.js; this module
+// fixes the rules that storage follows.
 //
 // A crawl writes items into a *staging* cohort. The cohort becomes
 // *complete* when every expected subject has an item, observed or carrying

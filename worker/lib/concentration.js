@@ -198,14 +198,15 @@ export function measureConcentration(holdings, {
   const groups = new Map(); // unit -> { weight, members, attributions }
   const unattributed = [];
   let conflicted = false;
-  const addTo = (unit, k, att) => {
+  const addTo = (unit, k, atts = []) => {
     const g = groups.get(unit) || { unit, weight: 0, members: [], attributions: [] };
-    g.weight += weights.get(k); g.members.push(k); if (att) g.attributions.push(att);
+    // One participant contributes its holding once, regardless of how many sources agree.
+    g.weight += weights.get(k); g.members.push(k); g.attributions.push(...atts);
     groups.set(unit, g);
   };
 
   if (level === 'address') {
-    for (const k of participants) addTo(k, k, null);
+    for (const k of participants) addTo(k, k);
   } else {
     if (Number.isNaN(ms(as_of))) return insufficient(level, 'as_of_not_stated');
     if (!CONFIDENCE_CLASSES.includes(min_confidence)) return insufficient(level, 'confidence_floor_not_stated');
@@ -232,10 +233,10 @@ export function measureConcentration(holdings, {
       step((a) => CONFIDENCE_CLASSES.indexOf(a.confidence) >= floor, 'below_confidence_floor');
       const entities = [...new Set(c.map((a) => a.entity_id))].sort(cmp);
       if (entities.length === 1) {
-        for (const a of c) addTo(entities[0], k, {
+        addTo(entities[0], k, c.map((a) => ({
           attribution_id: a.attribution_id, participant: k, method: a.method, confidence: a.confidence, label: attributionLabel(a),
           source: a.source, valid_from: a.valid_from, valid_to: a.valid_to ?? null,
-        });
+        })));
         continue;
       }
       if (entities.length > 1) { conflicted = true; reason = 'conflicting_attribution'; }

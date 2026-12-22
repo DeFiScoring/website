@@ -1,0 +1,5 @@
+## Unreleased — Financial mathematics and risk specialist (#1124)
+
+- Run qualified exact ECL and historical VaR and ES methods on cited inputs from verified releases. Unsupported methods and missing evidence refuse.
+- Check model-validation reports against a trusted adapter and both pinned hashes before returning review eligibility.
+- Cover numerical boundaries, evidence filtering and validation refusals with synthetic offline fixtures.

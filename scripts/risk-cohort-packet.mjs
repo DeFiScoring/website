@@ -69,7 +69,7 @@ export const OPEN_GATES = Object.freeze([
   { gate: "history_days_evidence", issue: "#182", owner: "S08", reason: "history_days is supplied, not derived from stored evidence; null never passes the onboarding threshold" },
 ]);
 
-function assign() {
+export function assign() {
   const text = read(MANIFEST_PATH);
   const s04 = JSON.parse(text);
   const ranked = s04.ranked.slice().sort((a, b) => a.rank - b.rank);
@@ -94,7 +94,7 @@ function featureSourceMatrix(M) {
   return { features: rows, inputs_without_feature_contract: uncontracted };
 }
 
-async function runOnce(M, members, mode) {
+export async function runOnce(M, members, mode) {
   const db = new D1(path.join(root, "migrations"));
   const { versionClass, cards } = await setupRegistry(db, root);
   const opts = mode === "synthetic_fixture"
@@ -138,7 +138,7 @@ async function runOnce(M, members, mode) {
     outcome_counts: out.counts, members: out.members, distinct_members: out.distinct_members, cross_class_ratings: out.cross_class_ratings.length,
     collection: Object.fromEntries(Object.entries(collection.runs).map(([k, r]) => [k, { subrequests: r.subrequests, page_status: r.page_status, written: r.written, replayed: r.replayed, unavailable: r.unavailable, rejected: r.rejected.length }])),
     items, exports, archive: { format: archive.format, hash: archive.hash, entries: archive.entries.length, first_archive_date: archive.first_archive_date, storage_classes: storage },
-    _snap: snap,
+    _snap: snap, _db: db, _deliveries: deliveries, _archive: archive,
   };
 }
 
@@ -195,7 +195,8 @@ export async function buildPacket() {
   const ratedPt = pick(syn, (i) => i.state === "rated" && i.class_label === "protocol_token");
   const withheldMissing = pick(syn, (i) => i.class_label === "protocol_token" && i.reasons[0] === "required_dimension_insufficient");
   const withheldStale = pick(syn, (i) => i.class_label === "protocol_token" && i.reasons[0] === "input_stale");
-  const strip = (run) => { const { _snap, exports, ...rest } = run; return rest; };
+  // Keys starting with "_" are in-memory internals for tests (test/risk-cohort-packet.mjs), never part of the body.
+  const strip = (run) => Object.fromEntries(Object.entries(run).filter(([k]) => k !== "exports" && !k.startsWith("_")));
   return {
     schema: PACKET_SCHEMA,
     label: "SYNTHETIC. Every value is invented and describes no real asset. Not a published rating; no validation history; makes no statement about future outcomes.",
