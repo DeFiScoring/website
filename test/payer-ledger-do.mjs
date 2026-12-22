@@ -19,7 +19,7 @@ const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
-const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-live"].map((payer) => [payer, authority]));
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live"].map((payer) => [payer, authority]));
 authorities["payer-nested"] = { ...authority, invoice_capacity_nano: 40e6, caps: { ...authority.caps, members: { m1: 12e6, m2: 40e6 }, books: { b1: 36e6, b2: 40e6 } },
   memberships: { ...authority.memberships, b2: { version: 1, members: ["m1", "m2"] } } };
 const start = (config = authorities) => new Miniflare({ ...convertV4MiniflareOptions({ modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
@@ -91,17 +91,19 @@ try {
   await client.allocate("client", [{ task: "mock", max_nano: 10n * M }]);
   const expired = await client.dispatch("client", NOW + 600_000);
   check("a reserved quote remains bounded by expiry at dispatch", expired.code === "quote_expired", expired);
-  const trusted = ["payer-permission", "payer-roll"];
+  const trusted = ["payer-permission", "payer-roll", "payer-revoked"];
   for (const payer of trusted) {
     await call("reserve", argumentsFor("dec"), payer);
     await call("allocate", { key: "dec", tasks: [{ task: "mock", max_nano: 10n * M }] }, payer);
   }
   await call("dispatch", { key: "dec", now: NOW }, "payer-roll");
+  await call("dispatch", { key: "dec", now: NOW }, "payer-revoked");
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");
   await mf.dispose();
-  const afterRollover = { ...authorities, "payer-roll": { ...authority, period: "2027-01" }, "payer-permission": { ...authority, memberships: { b1: { version: 2, members: ["m2"] } } } };
+  const revokedMember = { ...authority, memberships: { b1: { version: 2, members: ["m2"] } } };
+  const afterRollover = { ...authorities, "payer-roll": { ...authority, period: "2027-01" }, "payer-permission": revokedMember, "payer-revoked": revokedMember };
   delete afterRollover["payer-live"];
   mf = start(afterRollover);
   const after = await call("state", {});
@@ -127,6 +129,13 @@ try {
   check("ten concurrent redeliveries capture only once", repeated.filter((r) => r.ok && !r.duplicate).length === 1 && repeated.filter((r) => r.duplicate).length === 9 && BigInt(old.captured.$n) === 2n * M, repeated);
   const crossPeriod = await call("settle", { key: "jan", priced, now: JAN }, "payer-roll");
   check("one callback cannot be reused on a different job across the month boundary", crossPeriod.code === "callback_conflict", crossPeriod);
+  const lost = await call("settle", { key: "dec", priced, now: JAN }, "payer-revoked");
+  check("permission withdrawn after dispatch prevents a capture and releases the hold", lost.ok && lost.reason === "permission lost" && lost.charged_nano.$n === "0" && lost.released_nano.$n === "10000000", lost);
+  const adj = { key: "dec", adjustment_id: "adj-dec", nano: 500_000n, reason: "fixture correction", now: JAN + 1 };
+  const applied = await call("adjust", adj, "payer-roll");
+  const redundant = await call("adjust", adj, "payer-roll");
+  const amended = await call("state", { period: "2026-12" }, "payer-roll");
+  check("an adjustment is durable and replay-safe in the original billing period", applied.ok && redundant.duplicate && amended.captured.$n === "1500000" && amended.reconcile.ok, amended);
 
   console.log("control: a racy object (await between read and write)");
   const racy = await Promise.all(Array.from({ length: 40 }, () => mf.dispatchFetch("http://ledger.invalid/racy?payer=racy", { method: "POST", body: JSON.stringify({ max: 10, cap: 100 }) }).then((r) => r.json())));

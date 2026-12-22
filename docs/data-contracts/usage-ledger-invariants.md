@@ -66,9 +66,9 @@ Amounts are integer nano-USD (10⁻⁹ USD). Rounding happens only on the statem
 | I10 | Cancel before dispatch releases the whole hold with no charge. After dispatch, cancel is refused and settlement decides | `I10` |
 | I11 | Partial failure: only completed, accepted work is charged. Failed tasks are nonbillable lines with their reason | `I11`; `usage-settlement` |
 | I12 | A request is charged once across attempts. An unknown outcome blocks re-execution under the same key | `I12`; `ai-adapter` |
-| I13 | A refund id is one reversal of one job for one amount. Refunds never exceed the capture | `I13` |
-| I14 | Restore from a backup that is behind reality replays the projection, so callbacks, refunds and personal ceilings survive. A projection that disagrees freezes the scope | `I14`; `usage-settlement` |
-| S2 | Any journal difference freezes paid dispatch for the payer | `usage-ledger`; `I15` |
+| I13 | A refund or approved downward adjustment is one compensating entry for one capture. Combined credits stay within the original capture | `I13`; `usage-settlement`, `payer-ledger-do` |
+| I14 | Backup recovery compares overlapping entries and validates the contiguous replay before applying the result. Broken sequence, scope, digest or balance evidence freezes the payer | `I14`; `usage-settlement` |
+| S2 | A reconciliation difference freezes paid dispatch for the payer across billing periods. The check ties the accepted digest, holds, credits, limits and statement balance to the journal | `usage-ledger`; `I15`; `usage-settlement` |
 
 ### Reconciliation
 
@@ -130,3 +130,21 @@ The fixture worker binds one SQLite Durable Object per payer and injects trusted
 The orchestrator fixture checks that inference starts only after the ledger grants dispatch and that a lost settlement reply retries the same callback without repeating inference.
 
 The workerd evidence covers one runtime and a SQLite restart. Cross-colo routing, migration of deployed objects and a live authority binding require separate verification. The production Worker configuration has no payer binding. The provider export format remains a fixture assumption. [Workers AI usage review](workers-ai-usage.md)
+
+## #859 settlement verification (2026-12-22)
+
+A usage entry stores unique provider attempts and their observed counters and neurons. It also records the rated amount before the tariff. The capture and usage entry both carry the digest of the accepted output. The journal binds each entry to its original run, payer, period, member, book, policy, tariff and rate revision. A completed or delivered partial run can settle accepted work. When work produces no accepted output, permission is lost, or the result is withheld, release records return the hold while the usage entry retains the available provider evidence.
+
+Exact callback replays return the original amounts. An agreed refund posts a `reversal`. An approved downward correction posts an `adjustment` with its own ID and reason. Both reduce the original period’s billed usage and together cannot exceed the original capture. Statements show the two kinds separately and round only their final total. Subscription entitlements, invoice state and collected cash remain separate from these synthetic amounts.
+
+Never-dispatched holds expire and release. An uncertain or dispatched run whose reconciliation deadline passes keeps its hold and enters review. The fixture deadline is 24 hours from reservation. An unresolved attempt cannot dispatch again. A missing or wrong price revision follows the December 18 owner decision in #898. It leaves the hold open and the callback available for correctly priced evidence.
+
+| Redacted fixture | Expected | Observed |
+|---|---|---|
+| Three 20b attempts at 2,000 input / 350 output and one 120b attempt at 3,000 / 450 on `synthetic-2026-12-15`, with a fivefold tariff | Reserve 22,950,000 nano-USD, capture 14,512,500, release 8,437,500, retain 265 fixture neurons | Exact amounts and four unique provider receipts. The statement displays $0.01 after rounding |
+| Withheld partial result, revoked permission, over-cap calculation or unavailable counters | Zero capture and complete release with the available vendor evidence | All four cases released the hold. An estimate supplied no vendor count. A delivered partial fixture charged its one accepted 20b attempt at 2,525,000 nano-USD |
+| Dispatched run with a delayed or replayed callback | Keep the hold until reconciled. Capture once after valid delivery | The repeated callback produced zero additional captures. Missing and mismatched rate revisions left the original hold and callback open |
+| Late 512,500 nano-USD adjustment plus a 1,000,000 nano-USD refund against the four-call capture | Two compensating entries with a 13,000,000 nano-USD exact net after replay | Both IDs survived restore and the statement matched at 13,000,000 nano-USD |
+| Replay missing a terminal row, replay with a sequence gap or another payer identity, or a changed accepted digest | Freeze without accepting an incomplete posting | The replay cases left the backup journal and callback map intact. A digest mismatch froze reservation and dispatch |
+
+Backup verification uses the typed journal projection supplied by the fixture. Live D1 restore fencing and the guarantee that a projection covers the full recovery window remain with #755. No live usage, cash collection or deployed recovery job is exercised here. [Settlement fixtures](../../test/usage-settlement.mjs) · [Workerd checks](../../test/payer-ledger-do.mjs)
