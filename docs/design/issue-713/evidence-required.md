@@ -28,7 +28,7 @@ used for the tests below.
 | Per task: device, viewport, keyboard state, taps, time, decision, confidence, misunderstanding | #713 | not run |
 | Triage, report, integration, consent and layout gates and their vetoes | #713 | not run |
 | 8 users from at least 4 organizations; at least 6 correct unaided completions and 0 critical errors | #805 | not run |
-| Stale-as-current, zero vs missing debt, a method change, 9 of 10 priced with unknown coverage | #805 | not run; the 9-of-10 book is **not in the fixture** (closest: `P15Desk` "4 of 5 priced") |
+| Stale-as-current, zero vs missing debt, a method change, 9 of 10 priced with unknown coverage | #805 | not run; the prototype and both 9-of-10 books are ready (`S805Study`, [moderator sheet](study-805-moderator.md)) |
 | 4 analyst and reviewer pairs reconstruct a saved report | #805 | not run |
 | 6 participants from at least 3 organizations explain sample vs private data and redaction | #805 | not run |
 | Decision record with option, segments, sessions per segment and who does outreach | #542 | undecided ([decision card](../../decisions/customer-discovery.md)) |
