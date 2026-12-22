@@ -42,6 +42,8 @@ export const ALL_SCOPES = Object.freeze({ ...MCP_SCOPES, ...PORTFOLIO_SCOPES });
 export const PURPOSES = Object.freeze(['ratings_lookup', 'portfolio_review']);
 export const MAX_GRANT_MS = 90 * 24 * 3600_000;
 export const PROPOSAL_TTL_MS = 10 * 60_000;
+// Activity history is kept for 90 days, then deleted (owner decision S06-4, matching the longest grant).
+export const ACTIVITY_RETENTION_MS = 90 * 24 * 3600_000;
 
 // Exactly the fields each tool can return. test/mcp-server.mjs checks that
 // real responses never carry a key outside this list.
@@ -175,6 +177,34 @@ export function grantFor(gs, token, { now, tenants }) {
   if (!t) return fail('invalid_token');
   if (t.strict && g.host.external !== false) return fail('strict_tenant_blocks_external_host');
   return { ok: true, grant: g };
+}
+
+/**
+ * Delete activity entries that are 90 days old or older, in place. Returns how
+ * many were removed. recordActivity and listActivity call it, so an expired
+ * entry can't be read even if nothing new has been logged. A durable store
+ * needs the same rule as a scheduled delete.
+ */
+export function pruneActivity(gs, now) {
+  const cutoff = now - ACTIVITY_RETENTION_MS;
+  const before = gs.log.length;
+  let w = 0;
+  for (const e of gs.log) if (Date.parse(e.at) > cutoff) gs.log[w++] = e;
+  gs.log.length = w;
+  return before - w;
+}
+
+/** Append one activity entry (time, grant, host, tool, outcome, field count, opaque ref) after pruning expired ones. */
+export function recordActivity(gs, entry, now) {
+  pruneActivity(gs, now);
+  gs.log.push({ at: new Date(now).toISOString(), fields: 0, ...entry });
+}
+
+/** Activity for one user's grants, newest first, within the retention window. */
+export function listActivity(gs, user, now) {
+  pruneActivity(gs, now);
+  const mine = new Set([...gs.grants.values()].filter((g) => g.user === user).map((g) => g.grant_id));
+  return gs.log.filter((e) => mine.has(e.grant_id)).map((e) => ({ ...e })).reverse();
 }
 
 /** Grants shown on the Connections page: no token, no hash. */
