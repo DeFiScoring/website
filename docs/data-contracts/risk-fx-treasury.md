@@ -1,6 +1,6 @@
 # Dated FX, payment calendars and unreliable settlement (Assurance X9, #829)
 
-Module `worker/lib/risk/fx-treasury.js` (`fx-treasury/1`); test `test/risk-fx-treasury.mjs`; prototype `prototype/risk-pro/fx-calendar.html`. The single-currency allocator (`cash-allocator.js`) is unchanged and kept as the baseline regression fixture.
+Module `worker/lib/risk/fx-treasury.js` (`fx-treasury/2`); test `test/risk-fx-treasury.mjs`; prototype `prototype/risk-pro/fx-calendar.html`. The single-currency allocator (`cash-allocator.js`) is unchanged and kept as the baseline regression fixture.
 
 - Calendars: `isBusinessDay` and `nextBusinessDay` use weekends plus per-calendar holidays. `settlementWindow(instruction_at, route)` gives the earliest and latest credit instants for a route `{tz, cutoff, credit_time, min_bd, max_bd, calendar, guaranteed}`. An instruction after the local cutoff or on a non-business day starts on the next business day, and the window is DST-safe through `localInstant`.
 - FX: versioned dated rates `{pair, bid, ask, as_of, version, executable}`.
@@ -11,4 +11,4 @@ Module `worker/lib/risk/fx-treasury.js` (`fx-treasury/1`); test `test/risk-fx-tr
   - Usable cash follows the **credit** time; spendable = settled + guaranteed only.
   - An unvalued leg makes the shortfall `null`.
   - `rate_view: "restated"` applies later rates while the original view is kept.
-- `shareBalance` consumes one balance once, earliest deadline first. `annexRows` and `reconcile` reconcile the calendar and the exported annex by currency, due date and obligation.
+- `shareBalance` consumes one balance once, earliest deadline first. `annexRows` and `reconcile` reconcile the calendar and the exported annex bijectively by currency, due date and obligation. Duplicate keys on either side, missing or extra keys, mismatched buckets, shortfall (including null versus zero) or original/restated rate-view label fail reconciliation.

@@ -1,0 +1,105 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:d972c2e1b1708543dffcd22766d6d742af2ea54e3956fe3cfcf52af2e91e5681",
+ "slug": "scenario-sole-zero-exposure-throws",
+ "title": "Scenario engine throws division by zero on a sole zero-valued holding",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "A peg_loss run whose only leg has value 0 raised RangeError: division by zero from the concentration share.",
+  "issues": [
+   "#567"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "Reported by the 13 Dec CI audit as a probe, not a CI run. INT-010 (#1161) not merged."
+ },
+ "revisions": {
+  "failing": "8a7fa0bbd599a3c345b438ef2f03602ac8b90f3b",
+  "fixing": "22ff9ef6534218ffca85a551c3696ada2f7d26c4",
+  "failing_basis": "first parent of the fixing commit"
+ },
+ "reproducibility": {
+  "declared": "reproducible"
+ },
+ "subject": {
+  "paths": [
+   "worker/lib/scenarios.js",
+   "worker/lib/decimal.js"
+  ],
+  "tree_paths": [
+   "worker/lib"
+  ],
+  "probe": "tools/intel/regression/probes/scenario-sole-zero-exposure.mjs",
+  "probe_sha256": "e8487ff53f02734ab4f3347442a0366c95f67b814c330e40d86ae938f4ea20a2"
+ },
+ "input": {
+  "request": {
+   "template_id": "peg_loss",
+   "template_version": 1,
+   "subject": {
+    "type": "portfolio",
+    "id": "pf_fixture"
+   },
+   "as_of": "2026-01-01T00:00:00Z",
+   "parameters": {
+    "asset_id": "ast_000000000000000000000000s1"
+   }
+  },
+  "inputs": {
+   "snapshot_ids": [
+    "snap_prices_a"
+   ],
+   "registry_version": "reg-fixture-1",
+   "legs": [
+    {
+     "position_id": "pos_zero",
+     "path": [
+      "ast_000000000000000000000000s1"
+     ],
+     "underlying_id": "ast_000000000000000000000000s1",
+     "direct": true,
+     "value": "0",
+     "status": "observed_zero"
+    }
+   ],
+   "evidence": {
+    "depth": {
+     "ast_000000000000000000000000s1": {
+      "value": "1000",
+      "as_of": "2026-01-01T00:00:00Z",
+      "source": "fixture"
+     }
+    }
+   }
+  }
+ },
+ "expected": {
+  "output": {
+   "threw": null,
+   "ok": true,
+   "affected_exposure": "0",
+   "share_before_value": null,
+   "share_before_reason_given": true
+  },
+  "derived_from": "issue_text",
+  "source_refs": [
+   "#567: a structured zero-exposure result; null shares carrying a reason"
+  ],
+  "rationale": "A share over a zero total is undefined: null with a reason, never an exception. The status string the fix chose (not_defined) is not asserted, because #567 does not name it.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#567",
+   "22ff9ef6"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}

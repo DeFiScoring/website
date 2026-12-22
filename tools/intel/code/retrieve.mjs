@@ -18,6 +18,7 @@
 // verifyCitation() re-reads the lines from a snapshot of that commit.
 
 import { chunks as allChunks, sha256 } from "./index.mjs";
+import { isHeldoutRecord } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.retrieval.v1";
 export const RRF_K = 60;
@@ -82,15 +83,17 @@ export function revocationList({ paths = [], blobs = [], digests = [] } = {}) {
 // ---------- retriever ----------
 
 /**
- * createRetriever({ index, embedder, rights, revoked, at })
+ * createRetriever({ index, embedder, rights, revoked, heldout, at })
  *   rights   (ref, use, at) -> { permitted, reason }; default deny
  *   revoked  (chunk) -> boolean; checked at build and on every hit
+ *   heldout  Set of restricted record identifiers and digests
  * Returns { commit, excluded, search(query, { commit, k, modes }) }.
  */
-export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, at = new Date().toISOString() }) {
-  const excluded = { rights: 0, revoked: 0 };
+export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = new Date().toISOString() }) {
+  const excluded = { rights: 0, revoked: 0, heldout: 0 };
   const admitted = [];
   for (const c of allChunks(index)) {
+    if (isHeldoutRecord(c, heldout)) { excluded.heldout++; continue; }
     const r = rights("code:" + c.path, "rag", at);
     if (!r || r.permitted !== true) { excluded.rights++; continue; }
     if (revoked(c)) { excluded.revoked++; continue; }
@@ -140,7 +143,7 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
       for (const [i, e] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0])) {
         const c = admitted[i];
         // Defence in depth: a revocation recorded after the retriever was built still applies.
-        if (revoked(c)) continue;
+        if (isHeldoutRecord(c, heldout) || revoked(c)) continue;
         const r = rights("code:" + c.path, "rag", at);
         if (!r || r.permitted !== true) continue;
         hits.push({ chunk_id: c.id, path: c.path, start_line: c.start_line, end_line: c.end_line, commit: c.commit, blob: c.blob, digest: c.digest, symbol: c.symbol, score: Number(e.score.toFixed(6)), ranks: e.ranks, text: c.text });

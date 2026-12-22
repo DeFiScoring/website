@@ -16,7 +16,7 @@ The ranked fungible cohort grows in stated steps. A step is allowed only when th
 `evaluateStep` applies these decisions. It refuses for any of these reasons:
 - `step-not-recorded`: the size is not a recorded step;
 - `no-further-step`: the size is 100;
-- `periods-not-consecutive`: a day is missing in the window;
+- `periods-not-consecutive`: a day is missing or duplicated in the window (including at its first UTC day);
 - any reason from `evaluateGates`.
 
 Code: `worker/lib/cohort-expansion.js` (`EXPANSION_VERSION = '1.0.0'`). Fixture: `test/cohort-expansion.mjs`.
@@ -31,7 +31,7 @@ Code: `worker/lib/cohort-expansion.js` (`EXPANSION_VERSION = '1.0.0'`). Fixture:
 | `d1_rows_read`, `d1_rows_written`, `subrequests` | the per-snapshot cost ceiling (#114) |
 | `period` | (minimum number of measured periods) |
 
-**Every threshold is unset.** It will be filled in from the measured baseline and recorded here with its date. While any gate is unset, every step is refused with `gate-not-set`, and no default number is supplied. A metric that was not measured refuses the step (`not-measured`). It never passes.
+**Every threshold is unset.** It will be filled in from the measured baseline and recorded here with its date. While any gate is unset, every step is refused with `gate-not-set`, and no default number is supplied. A metric that was not measured or cannot be represented faithfully (negative value, unsafe integer number, or withheld ratio outside [0, 1]) refuses the step (`not-measured`). It never passes. Thresholds must also be valid; invalid thresholds raise an error, rather than permitting expansion. Use decimal strings for exact values beyond JavaScript's safe integer range.
 
 ## At each step
 

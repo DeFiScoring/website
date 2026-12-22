@@ -291,6 +291,30 @@ export function nodeDeps() {
   };
 }
 
+/** Exercise the default isolation with a bounded command and no workspace or output. */
+export function probeReadiness(opts, launch = run) {
+  const policy = defaultPolicy();
+  policy.time.deadline_ms = 5000;
+  return launch(policy, ["/bin/sh", "-c", "exit 0"], opts);
+}
+
+/** Report whether a tested backend can complete a bounded launch on this host. */
+export async function checkBackends({ detect = detectBackend, launch = run } = {}) {
+  const backends = [];
+  for (const backend of BACKENDS) {
+    const detected = detect(backend);
+    const tested = TESTED_BACKENDS.includes(backend);
+    const probe = tested && detected.available ? await probeReadiness({ backend }, launch) : null;
+    const usable = probe?.status === "completed" && probe.ok === true;
+    const reason = probe && !usable ? probe.errors[0] ?? probe.code ?? "smoke-command-failed" : detected.reason ?? null;
+    backends.push({
+      backend, available: detected.available, tested, mode: detected.mode ?? null,
+      usable, probe_status: probe?.status ?? null, reason,
+    });
+  }
+  return { schema: "intel.sandbox-check.v1", usable: backends.some((backend) => backend.usable), backends };
+}
+
 // --------------------------------------------------------- linux-namespaces
 // The setup script runs as root inside the new mount namespace, builds the new
 // root, then hands over to the exec chain. Every value reaches it as a

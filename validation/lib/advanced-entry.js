@@ -49,7 +49,35 @@ export function checkTable(t) {
     if (f.state === 'declined') continue;
     const gs = byFam.get(f.id) || [];
     for (const k of Object.keys(kinds)) if (!gs.some((g) => g.kind === k)) p.push(`${f.id}:missing_gate_${k}`);
-    const allMet = gs.length > 0 && gs.every((g) => g.state === 'met');
+    const additional = f.additional_entry_conditions ?? [];
+    let additionalMet = true;
+    if (!Array.isArray(additional)) {
+      p.push(`${f.id}:invalid_additional_conditions`);
+      additionalMet = false;
+    } else {
+      const ids = new Set();
+      for (const c of additional) {
+        if (!c || typeof c !== 'object') {
+          p.push(`${f.id}:invalid_additional_condition`);
+          additionalMet = false;
+          continue;
+        }
+        const id = `${f.id}/${c.id}`;
+        if (!c.id || !c.check || !Number.isInteger(c.owner_issue)) {
+          p.push(`${id}:invalid_condition`);
+          additionalMet = false;
+        }
+        if (ids.has(c.id)) {
+          p.push(`${id}:duplicate_condition`);
+          additionalMet = false;
+        }
+        ids.add(c.id);
+        if (!['met', 'not_met'].includes(c.state)) p.push(`${id}:unknown_condition_state`);
+        if (c.state === 'met' && !(typeof c.evidence === 'string' && c.evidence.trim())) p.push(`${id}:met_without_evidence`);
+        if (c.state !== 'met' || !(typeof c.evidence === 'string' && c.evidence.trim())) additionalMet = false;
+      }
+    }
+    const allMet = gs.length > 0 && gs.every((g) => g.state === 'met') && additionalMet;
     if (f.state === 'gate_met' && !allMet) p.push(`${f.id}:gate_met_with_unmet_gate`);
     if (f.state === 'gate_unmet' && allMet) p.push(`${f.id}:all_gates_met_but_state_unmet`);
   }

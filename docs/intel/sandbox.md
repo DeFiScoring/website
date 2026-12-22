@@ -106,7 +106,9 @@ node tools/intel/sandbox/cli.mjs check
 node tools/intel/sandbox/cli.mjs canaries
 ```
 
-`check` exits 0 when a tested backend is usable here and 3 when it is not. `canaries` exits 0 when every canary passes, 1 when one fails, and 3 when the sandbox could not run. Neither degrades to running without isolation.
+`check` probes each detected, tested backend with an empty-workspace smoke command and a five-second deadline. It exits 0 after a successful sandboxed launch and 3 if none succeed. The JSON `available` field describes backend discovery. The `usable` and `probe_status` fields distinguish success, a failed launch and a skipped probe.
+
+`canaries` runs the smoke command before preparing its synthetic fixtures. It exits 0 when every canary passes, 3 when setup or launch is unavailable, and 1 for other failures. An unavailable launch reports all probes as unrun.
 
 ## Canaries (fail closed)
 

@@ -53,7 +53,7 @@ The owner's primary-source evidence on #528 (retrieved 2026-12-14) records Cloud
 
 | Candidate | Terms link | Date read | Open questions |
 | :--- | :--- | :--- | :--- |
-| Cloudflare Containers | On #528 (owner evidence table) | 2026-12-14 (as reported) | No accelerator; whether a batch job fits its instance size |
+| Cloudflare Containers | [Developer Platform service-specific terms](https://www.cloudflare.com/service-specific-terms-developer-platform/) and [master agreement index](https://www.cloudflare.com/legal/terms/) | 2026-12-21 | Whether the governing account agreement permits the proposed workload and whether measured batch jobs fit |
 
 ## Data-processor checklist (before non-public data leaves Cloudflare)
 

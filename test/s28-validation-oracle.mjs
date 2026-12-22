@@ -216,7 +216,7 @@ const observed = {};
   const args = { warnings: [{ subject: "a", t: isoh(30) }], events: [{ subject: "a", type: "peg_loss", start: isoh(5) }, { subject: "a", type: "peg_loss", start: isoh(40) }],
     horizon_seconds: 24 * 3600, data_range: { start: isoh(10), end: isoh(200) }, min_events: 0 };
   const p = warningMetrics(args), o = warningMetricsOracle(args);
-  observed["S28-F01"] = { production: { events: p.counts.events, missed: p.counts.missed }, oracle: { events: o.counts.events, missed: o.counts.missed, censored_events: o.counts.censored_events } };
+  observed["S28-F01"] = { production: { events: p.counts.events, missed: p.counts.missed, censored_events: p.counts.censored_events }, oracle: { events: o.counts.events, missed: o.counts.missed, censored_events: o.counts.censored_events } };
 }
 
 // S28-F02: a peg-loss series with an unavailable (null) price labels a breach.
@@ -272,7 +272,7 @@ const observed = {};
   const rows = scorePanel(entries, spec, peggedModel);
   const end = Date.parse(spec.data_range.end), Hms = spec.horizon_seconds * 1000;
   const unresolved = rows.filter((r) => Date.parse(r.t) + Hms > end);
-  observed["S28-F07"] = { production: { rows: rows.length, unresolved_rows: unresolved.length, unresolved_scored_as_non_event: unresolved.filter((r) => !r.abstained && r.event === false).length },
+  observed["S28-F07"] = { production: { rows: rows.length, unresolved_rows: unresolved.length, unresolved_scored_as_non_event: unresolved.filter((r) => !r.abstained && r.event === false).length, unresolved_censored: unresolved.filter((r) => r.event === null).length },
     oracle: { unresolved_scored_as_non_event: 0 } };
 }
 
@@ -289,11 +289,11 @@ const observed = {};
   // In the fixture each delisted subject has exactly one peg-loss event, so
   // distinct event-bearing subjects = distinct events.
   const perCell = {};
-  for (const c of cmp.cells.filter((x) => x.status === "complete")) {
+  for (const c of cmp.cells.filter((x) => x.class === "stablecoin")) {
     const inCell = m.filter((r) => r.class === c.class && r.regime === c.regime);
     const paired = inCell.filter((r) => !r.abstained && bKey.has(`${r.subject}|${r.t}|${r.class}|${r.regime}`));
     perCell[`${c.class}|${c.regime}`] = {
-      counted_as_events: c.counts.events,
+      status: c.status, counted_as_events: c.counts.events, paired_reported_events: c.counts.paired?.[thin.id]?.events ?? null,
       distinct_events: new Set(inCell.filter((r) => r.event).map((r) => r.subject)).size,
       paired_distinct_events: new Set(paired.filter((r) => r.event).map((r) => r.subject)).size,
     };
@@ -302,8 +302,8 @@ const observed = {};
   const at10 = compareToBaselines(entries, spec, peggedModel, [thin], { resamples: 20, seed: 7, min_events: 10, min_subjects: 6 });
   observed["S28-F08"] = { production: { min_events: 2,
     with_min_events_10_complete_cells: at10.cells.filter((c) => c.status === "complete").map((c) => `${c.class}|${c.regime}`),
-    complete_cells_with_fewer_distinct_events_than_min: v.filter((x) => x.distinct_events < 2).length,
-    complete_cells_with_fewer_paired_distinct_events_than_min: v.filter((x) => x.paired_distinct_events < 2).length, cells: perCell } };
+    complete_cells_with_fewer_distinct_events_than_min: v.filter((x) => x.status === "complete" && x.distinct_events < 2).length,
+    complete_cells_with_fewer_paired_distinct_events_than_min: v.filter((x) => x.status === "complete" && x.paired_distinct_events < 2).length, cells: perCell } };
 }
 
 // S28-F09: overlapping test windows across folds are accepted.
@@ -323,7 +323,7 @@ const observed = {};
   const raw = { kind: "observation", subject_id: "ast_0123456789abcdefghjkmnpqrs", source: "s", dataset: "price_usd", observed_at: "2026-01-01T00:00:00Z",
     ingested_at: "2026-01-01T01:00:00Z", effective_date: "2026-01-01", status: "observed", unit: "USD" };
   const tryAdmit = (extra) => { try { const e = admit({ ...raw, ...extra }, { licences: { s: "full" } }); return `admitted:${e.status}:${e.value}`; } catch (err) { return `refused:${err.code || "error"}`; } };
-  observed["S28-F10"] = { production: { observed_null: tryAdmit({ value: null }), observed_missing: tryAdmit({}), observed_nan: tryAdmit({ value: NaN }), unavailable_null: tryAdmit({ value: null, status: "unavailable", reason: "outage" }) },
+  observed["S28-F10"] = { production: { observed_null: tryAdmit({ value: null }), observed_missing: tryAdmit({}), observed_nan: tryAdmit({ value: NaN }), observed_zero_null: tryAdmit({ value: null, status: "observed_zero" }), observed_zero_value: tryAdmit({ value: 0, status: "observed_zero" }), unavailable_null: tryAdmit({ value: null, status: "unavailable", reason: "outage" }) },
     oracle: { observed_null: "refused" } };
 }
 
@@ -341,6 +341,25 @@ const observed = {};
   const args = { deviation: 0.05, min_duration_seconds: 7 * 86400 };
   observed["S28-A02"] = { production: labelPegLoss(series, args).length, oracle_with_1d_gap_limit: pegLossOracle(series, { ...args, max_gap_seconds: 86400 }).length };
 }
+
+// Resolved findings are now regression checks against the expected behaviour,
+// in addition to preserving the original measured divergence and its new observation.
+const fixed = {
+  "S28-F01": () => JSON.stringify(observed["S28-F01"].production) === JSON.stringify(observed["S28-F01"].oracle),
+  "S28-F02": () => observed["S28-F02"].production === observed["S28-F02"].oracle,
+  "S28-F03": () => observed["S28-F03"].production.events === observed["S28-F03"].oracle.events,
+  "S28-F04": () => observed["S28-F04"].production === observed["S28-F04"].oracle,
+  "S28-F05": () => observed["S28-F05"].production.events_selective_abstainer === observed["S28-F05"].oracle.events_selective_abstainer,
+  "S28-F06": () => { const p = observed["S28-F06"].production; return p.decisions === p.abstentions && p.warnings === 0; },
+  "S28-F07": () => { const p = observed["S28-F07"].production; return p.unresolved_rows > 0 && p.unresolved_censored === p.unresolved_rows && p.unresolved_scored_as_non_event === 0; },
+  "S28-F08": () => { const p = observed["S28-F08"].production; const cells = Object.values(p.cells);
+    return cells.length === 2 && cells.every((c) => c.status === "insufficient" && c.counted_as_events === c.distinct_events && c.paired_reported_events === c.paired_distinct_events && c.paired_distinct_events === 1) &&
+      p.with_min_events_10_complete_cells.length === 0; },
+  "S28-F09": () => observed["S28-F09"].production.refused,
+  "S28-F10": () => { const p = observed["S28-F10"].production; return p.observed_null === "refused:missing_value" && p.observed_missing === "refused:missing_value" &&
+    p.observed_nan.startsWith("refused:") && p.observed_zero_null === "refused:missing_value" && p.observed_zero_value === "admitted:observed_zero:0" && p.unavailable_null === "admitted:unavailable:null"; },
+};
+for (const [id, assertion] of Object.entries(fixed)) check(`${id} regression satisfies the corrected contract`, assertion(), observed[id]);
 
 // ── compare with the committed record ─────────────────────────────────────
 let revision = "unknown";
@@ -360,7 +379,7 @@ for (const [id, obs] of Object.entries(observed)) {
   check(`${id} ${rec?.title ?? "(no record)"}: observed behaviour matches the committed record`, rec && JSON.stringify(rec.observed) === JSON.stringify(obs), { recorded: rec?.observed, observed: obs });
 }
 check("every committed record has a probe in this suite", committed.records.every((r) => r.id in observed), committed.records.map((r) => r.id).filter((id) => !(id in observed)));
-check("every record states the spec reference, expected and status", committed.records.every((r) => r.spec && r.expected && ["divergence", "ambiguity"].includes(r.status)));
+check("every record states the spec reference, expected and status", committed.records.every((r) => r.spec && r.expected && ["divergence", "ambiguity", "resolved"].includes(r.status) && (r.status !== "resolved" || (r.prior_observed && fixed[r.id]?.()))));
 
 const passed = results.filter((r) => r.ok).length;
 console.log(`\n${passed}/${results.length} passed`);

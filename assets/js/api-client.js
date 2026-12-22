@@ -156,15 +156,24 @@
     // One request. tpl must be a served or pending route template.
     async function get(tpl, params, q, callOpts) {
       callOpts = callOpts || {};
-      if (PENDING[tpl]) return fail("unserved", { message: "Not served yet: " + PENDING[tpl] + "." });
+      if (PENDING[tpl]) {
+        var unserved = fail("unserved", { message: "Not served yet: " + PENDING[tpl] + "." });
+        unserved.demo = mode === "fixture";
+        return unserved;
+      }
       if (ROUTES.indexOf(tpl) < 0) throw new Error("api-client: unknown route " + tpl);
       var path = fill(tpl, params) + query(q);
 
       if (mode === "fixture") {
         var fx = fixtures[path];
-        if (typeof fx === "function") fx = await fx(path);
-        if (fx == null) { var nf = fail("no_fixture", { message: "No fixture for " + path + "." }); nf.demo = true; return nf; }
-        var fr = interpret(fx.status || 200, fx.body !== undefined ? fx.body : fx, null, callOpts.check);
+        var fr;
+        try {
+          if (typeof fx === "function") fx = await fx(path);
+          fr = fx == null ? fail("no_fixture", { message: "No fixture for " + path + "." })
+            : interpret(fx.status || 200, fx.body !== undefined ? fx.body : fx, null, callOpts.check);
+        } catch (e) {
+          fr = fail("no_fixture", { message: "Could not load fixture for " + path + "." });
+        }
         // A caller that gave up while the fixture resolved gets "aborted", never the late answer.
         if (callOpts.signal && callOpts.signal.aborted) fr = fail("aborted", { message: "Replaced by a newer request." });
         fr.demo = true;
@@ -172,24 +181,42 @@
       }
 
       if (!fetchFn) return fail("network", { message: "fetch is not available" });
-      var ctl = new AbortController();
-      var timedOut = false;
-      var timer = setTimeout(function () { timedOut = true; ctl.abort(); }, callOpts.timeoutMs || timeoutMs);
       var outer = callOpts.signal;
-      var onOuter = function () { ctl.abort(); };
-      if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener("abort", onOuter); }
+      if (outer && outer.aborted) return fail("aborted", { message: "Replaced by a newer request." });
+      var ctl = new AbortController();
+      var deadline = callOpts.timeoutMs || timeoutMs;
+      var stop;
+      var cancelled = new Promise(function (resolve) { stop = resolve; });
+      // AbortController is best-effort: a mock, fetch implementation or
+      // response body may ignore its signal. Race the typed result against
+      // the entire fetch + body read, and settle before signaling abort.
+      function cancel(kind, message) {
+        stop(fail(kind, { message: message }));
+        ctl.abort();
+      }
+      var timer = setTimeout(function () {
+        cancel("timeout", "No answer within " + Math.round(deadline / 1000) + " s.");
+      }, deadline);
+      var onOuter = function () { cancel("aborted", "Replaced by a newer request."); };
+      if (outer) outer.addEventListener("abort", onOuter);
+      async function request() {
+        try {
+          var res = await fetchFn(base + path, { headers: { Accept: "application/json" }, signal: ctl.signal, credentials: "omit" });
+          // Do not read a body returned by a transport that ignored an abort.
+          if (ctl.signal.aborted) return cancelled;
+          var text = await res.text();
+          // Do not interpret a late body either.
+          if (ctl.signal.aborted) return cancelled;
+          var body;
+          try { body = text ? JSON.parse(text) : null; } catch (e) { body = undefined; }
+          return interpret(res.status, body, res.headers, callOpts.check);
+        } catch (e) {
+          if (ctl.signal.aborted) return cancelled;
+          return fail("network", { message: String(e && e.message || e) });
+        }
+      }
       try {
-        var res = await fetchFn(base + path, { headers: { Accept: "application/json" }, signal: ctl.signal, credentials: "omit" });
-        var text = await res.text();
-        // The body read can finish after an abort when the stream ignores the signal: still not an answer.
-        if (outer && outer.aborted) return fail("aborted", { message: "Replaced by a newer request." });
-        var body;
-        try { body = text ? JSON.parse(text) : null; } catch (e) { body = undefined; }
-        return interpret(res.status, body, res.headers, callOpts.check);
-      } catch (e) {
-        if (timedOut) return fail("timeout", { message: "No answer within " + Math.round((callOpts.timeoutMs || timeoutMs) / 1000) + " s." });
-        if (outer && outer.aborted) return fail("aborted", { message: "Replaced by a newer request." });
-        return fail("network", { message: String(e && e.message || e) });
+        return await Promise.race([request(), cancelled]);
       } finally {
         clearTimeout(timer);
         if (outer) outer.removeEventListener("abort", onOuter);
@@ -202,12 +229,20 @@
       if (inflight[key]) inflight[key].abort();
       var ctl = new AbortController();
       inflight[key] = ctl;
-      return Promise.resolve(fn(ctl.signal)).then(function (r) {
-        if (inflight[key] === ctl) delete inflight[key];
-        // A replaced request never surfaces its answer, even one that completed after the abort.
-        if (ctl.signal.aborted && r && r.ok) return fail("aborted", { message: "Replaced by a newer request." });
-        return r;
-      });
+      return (async function () {
+        try {
+          var r = await fn(ctl.signal);
+          // A replaced request never surfaces its answer, even one that completed after the abort.
+          if (ctl.signal.aborted) {
+            var aborted = fail("aborted", { message: "Replaced by a newer request." });
+            aborted.demo = mode === "fixture";
+            return aborted;
+          }
+          return r;
+        } finally {
+          if (inflight[key] === ctl) delete inflight[key];
+        }
+      })();
     }
 
     function accessor(tpl, keys, check) {
