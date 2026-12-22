@@ -20,6 +20,28 @@ let mode = "empty";
 const HEALTHY_USD = 3000;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+// Alchemy for the LP cases: a healthy wallet holding lp.held position NFTs on
+// Ethereum, of which the first is active. lp.fail makes slots unreadable.
+const FAIL = Symbol("fail");
+const NPM = "0xc36442b4a4522e871399cd717abdd847ab11fe88";
+const word = (n) => BigInt(n).toString(16).padStart(64, "0");
+let lp = { held: 0, fail: () => false, countFails: false };
+function alchemy(r, eth) {
+  if (r.method === "eth_getBalance") return "0x" + (eth ? BigInt(HEALTHY_USD) * WEI_PER_USD : 0n).toString(16);
+  if (r.method === "alchemy_getTokenBalances") return { tokenBalances: [] };
+  if (r.method === "alchemy_getAssetTransfers") return { transfers: [] };
+  const { to = "", data = "" } = r.params?.[0] ?? {};
+  if (eth && to.toLowerCase() === NPM) {
+    if (data.startsWith("0x70a08231")) return lp.countFails ? FAIL : "0x" + word(lp.held);
+    if (data.startsWith("0x2f745c59")) return "0x" + word(1000 + parseInt(data.slice(-64), 16));
+    if (data.startsWith("0x99fbab88")) {
+      const i = parseInt(data.slice(-64), 16) - 1000;
+      return lp.fail(i) ? FAIL : "0x" + Array.from({ length: 12 }, (_, k) => word(k === 7 && i === 0 ? 10n ** 18n : 0)).join("");
+    }
+  }
+  return "0x" + "0".repeat(64 * 6);
+}
+
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   let host = "";
@@ -59,6 +81,11 @@ globalThis.fetch = async (input, init) => {
   }
   if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
     const body = JSON.parse(init.body);
+    if (on("g.alchemy.com")) {
+      const eth = host.startsWith("eth-mainnet");
+      const ans = (r) => { const v = alchemy(r, eth); return { jsonrpc: "2.0", id: r.id, ...(v === FAIL ? { error: { code: -32000, message: "unavailable" } } : { result: v }) }; };
+      return J(Array.isArray(body) ? body.map(ans) : ans(body));
+    }
     const one = (r) => ({ jsonrpc: "2.0", id: r.id, result: "0x" + "0".repeat(64 * 6) });
     return J(Array.isArray(body) ? body.map(one) : one(body));
   }
@@ -113,6 +140,25 @@ const afterDown = await state(w);
 check("interrupted scan: history, watermark and badge unchanged", afterDown.rows === before.rows && afterDown.watermark === before.watermark && afterDown.badge === before.badge);
 check("interrupted scan output is marked not persisted", down.json.scan_scope && down.json.scan_scope.persisted === false, down.json.scan_scope);
 
+// Unread LP positions, end to end (#760): a failed read is not saved, the
+// reader's own 20-position limit is.
+mode = "healthy";
+env.ALCHEMY_KEY = "stub";
+async function lpScan(next) {
+  lp = { held: 0, fail: () => false, countFails: false, ...next };
+  const a = addr(), r = await scan(a);
+  return { scope: r.json.scan_scope, status: r.json.status, inputs: r.json.inputs_failed, rows: (await state(a)).rows };
+}
+{
+  const ok = await lpScan({ held: 3 });
+  check("LP wallet read in full: saved, 1 active and 2 closed", ok.rows === 1 && ok.scope.complete && ok.scope.positions.complete && ok.scope.positions.active === 1 && ok.scope.positions.closed === 2, ok);
+  const part = await lpScan({ held: 20, fail: (i) => i > 0 });
+  check("19 of 20 positions fail to read: not saved, labelled partial, 19 unknown", part.rows === 0 && part.status === "partial" && part.scope.excluded_from_history.includes("positions_unread") && part.scope.positions.active === 1 && part.scope.positions.unknown === 19, part);
+  const all = await lpScan({ held: 3, fail: () => true });
+  check("every position read fails: not saved, nothing counted as active or closed", all.rows === 0 && all.scope.positions.active === 0 && all.scope.positions.closed === 0 && all.scope.positions.read_failed === 3, all);
+  const over = await lpScan({ held: 25 });
+  check("25 positions, 20 read: saved, with 5 reported as not attempted", over.rows === 1 && over.scope.complete && !over.scope.positions.complete && over.scope.positions.not_attempted === 5, over);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

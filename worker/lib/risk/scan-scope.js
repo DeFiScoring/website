@@ -15,9 +15,10 @@ export const SCAN_SCOPE_VERSION = "scan-scope/1";
 /**
  * filter: the ?chains= value or null; chains: the chain ids actually scanned;
  * defaultChains: the default scan set; failed: whether any input failed.
- * positions (optional): countPositions() for the scanned wallet. A wallet
- * with unread position slots (unknown or unassessed > 0) is incomplete
- * coverage, so the scan is excluded from the complete history (#760).
+ * positions (optional): countPositions() over the slots the scan tried to
+ * read. An unread slot is incomplete coverage, so the scan is excluded from
+ * the complete history (#760). `unassessed` is not a reason: it also counts
+ * active positions that were read.
  * `complete` is true exactly when no reason excludes the scan.
  */
 export function scanScope({ filter = null, chains = [], defaultChains = [], failed = false, scored = true, positions = null, at = Date.now() } = {}) {
@@ -28,7 +29,7 @@ export function scanScope({ filter = null, chains = [], defaultChains = [], fail
   if (!coversDefault) reasons.push("default_chains_not_covered");
   if (failed) reasons.push("input_failed");
   if (!scored) reasons.push("not_scored");
-  if (positions && (positions.complete === false || (positions.unknown ?? 0) > 0 || (positions.unassessed ?? 0) > 0)) reasons.push("positions_unread");
+  if (positions && (positions.complete === false || (positions.unknown ?? 0) > 0)) reasons.push("positions_unread");
   return {
     version: SCAN_SCOPE_VERSION,
     complete: reasons.length === 0,

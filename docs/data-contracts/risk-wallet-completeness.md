@@ -23,4 +23,17 @@ Not a creditworthiness statement. These are completeness and identity rules for 
 
 ## Residual additions (S15, 2026-12-16)
 
-`scanScope` takes an optional `positions` (the `countPositions` result). Unread slots (`unknown` or `unassessed` above zero) add `positions_unread`, and `complete` is true exactly when `excluded_from_history` is empty, so an unscored scan is not complete either. The handler in `worker/handlers/wallet-score.js` does not pass `positions` yet.
+`scanScope` takes an optional `positions` (the `countPositions` result). An unread slot (`unknown` above zero) adds `positions_unread`. `unassessed` does not, because it also counts active positions that were read. `complete` is true exactly when `excluded_from_history` is empty, so an unscored scan is not complete either.
+
+## Live scan (S04, 2026-12-22)
+
+`lpCoverage(defiByChain)` turns the Uniswap V3 reads of a scan into slots. `/api/wallet-score` passes the attempted slots to `scanScope` and returns `scan_scope.positions = { held, active, closed, unknown, read_failed, not_attempted, count_unread, complete }`.
+
+| Case | Stored? | Shown as |
+|---|---|---|
+| A slot was tried and failed, or the count itself could not be read | No. `positions_unread` and `input_failed`, and the result is `partial` | `read_failed`, or the chain in `count_unread` |
+| More positions than the reader enumerates (20 per chain), or no batch provider for the chain | Yes, as before | `not_attempted`, `positions.complete: false` |
+
+The second case is stored because no retry can read those slots: excluding it would stop the badge, history and scheduled rescore of such a wallet for good. So `scan_scope.complete` says the scan may enter history, and `scan_scope.positions.complete` says every position was read.
+
+Not covered: with no batch provider the pillar still scores NFTs held, and a failed price lookup still falls back to position count. Changing either is a model change.
