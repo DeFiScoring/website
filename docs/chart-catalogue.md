@@ -2,7 +2,7 @@
 
 Issue #534 · parent #108 · text and table equivalents: [chart-tables.md](chart-tables.md) (#137) · colours: design tokens (#533)
 
-Every chart answers one question, uses the form listed for that question, and states what it shows. All Chart.js charts are drawn through `assets/js/charts.js`. `test/canvas-inventory.mjs` (in `npm test`) reads the two tables below. It fails when a chart names no entry, or is constructed anywhere else.
+Every chart answers one question, uses the form listed for that question, and states what it shows. All Chart.js charts are drawn through `assets/js/charts.js` (constructor, colours, table first); ready-made forms are in `assets/js/charts-forms.js`, loaded only by pages that use them. `test/canvas-inventory.mjs` (in `npm test`) reads the two tables below. It fails when a chart names no entry, or is constructed anywhere else.
 
 ## Required labels
 

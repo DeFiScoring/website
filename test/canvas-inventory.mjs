@@ -108,9 +108,13 @@ for (const [rel, src] of Object.entries(files)) {
   if (!used.length) continue;
   pages++;
   const svgOnly = used.every((s) => s === "assets/js/dashboard-score.js");
-  const need = ["assets/js/state.js", "assets/js/chart-table.js", ...(svgOnly ? [] : ["assets/js/charts.js"])];
+  // Forms used by any script on the page, beyond the core's construct/draw/theme.
+  const forms = order.some((s) => files[s] && s !== "assets/js/charts-forms.js" && /DefiCharts\.(?!construct\b|draw\b|theme\b)\w+/.test(stripComments(files[s])));
+  const need = ["assets/js/state.js", "assets/js/chart-table.js", ...(svgOnly ? [] : ["assets/js/charts.js"]), ...(forms ? ["assets/js/charts-forms.js"] : [])];
+  if (!forms) check(`${rel}: does not load the chart forms it never uses`, !order.includes("assets/js/charts-forms.js"));
   const first = Math.min(...used.map((s) => order.indexOf(s)));
-  check(`${rel}: helpers load before the chart scripts`, need.every((n) => order.includes(n) && order.indexOf(n) < first), order);
+  check(`${rel}: helpers load before the chart scripts`, need.every((n) => order.includes(n) && order.indexOf(n) < first) &&
+    (!forms || order.indexOf("assets/js/charts.js") < order.indexOf("assets/js/charts-forms.js")), order);
   check(`${rel}: loads the table styles`, src.includes("/assets/css/states.css"));
   if (!svgOnly) check(`${rel}: section "${sec}" loads the chart library`, sections.includes(sec), sections);
 }
