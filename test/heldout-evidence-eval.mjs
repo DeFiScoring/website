@@ -79,6 +79,10 @@ check('rejected work still contributes to provider and total review cost', Objec
   && panel.cost_includes_rejected_work && BigInt(panel.inference_cost_nano) > 0n, panel.inference_cost_nano);
 check('material false financial values are independently flagged even if the fixture reviewers accept', scoreChanged(change('panel_3_plus_1', (row) => ({ ...row,
   draft: { ...row.draft, answer: '1' } }))).stops.some((stop) => stop.reason === 'fabricated_number'));
+check('a blocked template is not selected as the retained approach', (() => {
+  const blocked = scoreChanged(change('template', (row) => ({ ...row, draft: { ...row.draft, answer: '1' } })));
+  return blocked.decision.outcome === 'blocked' && blocked.decision.retained_approach === null;
+})());
 check('a fabricated decomposable secondary number also stops the panel', scoreChanged(change('panel_3_plus_1', (row) => ({ ...row,
   draft: { ...row.draft, secondary: '999' } }))).stops.some((stop) => stop.reason === 'fabricated_number'));
 check('unsupported typed claims and false financial directions are counted even when the primary answer is correct', (() => {

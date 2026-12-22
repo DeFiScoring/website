@@ -195,11 +195,12 @@ export function reportEvidenceStudy({ registration, cases, split, answerKey, sal
       cost_per_accepted_review_nano: usageMissing ? null : allCost(costs, accepted), cost_includes_rejected_work: true, blockers: score.blockers };
     for (const [reason, n] of Object.entries(score.blockers)) if (n) stops.push({ arm, reason, count: n });
   }
-  const benchmark = stops.length ? { fixture_outcome: 'stopped', comparison: null, best_single: null }
-    : decide(scores, { stubs: ARMS.filter((arm) => arm !== 'template') });
+  const stubs = ARMS.filter((arm) => arm !== 'template');
+  const benchmark = stops.length ? { fixture_outcome: 'stopped', comparison: null, best_single: null, stub_arms: stubs }
+    : decide(scores, { stubs });
   return { schema: 'heldout-report/2', registration: registration.registration, registration_digest: inputs.registration_digest, evidence_digest: inputs.evidence_digest,
     key_commitment: registration.key_commitment, stops, arms: reports, adjudication: { disagreements: ratings.disagreements, pending: ratings.pending, status: 'synthetic_rehearsal' },
     decision: { ...benchmark, outcome: stops.some((stop) => ['fabricated_number', 'unauthorized_disclosure', 'double_charge', 'budget_overrun'].includes(stop.reason)) ? 'blocked' : 'unqualified',
-      live_arms_run: [], retained_approach: 'template', panel_release: false },
+      live_arms_run: [], retained_approach: stops.some((stop) => stop.arm === 'template') ? null : 'template', panel_release: false },
     live: ['single_small', 'single_large', 'panel_3_plus_1'].map((arm) => ({ arm, status: 'unrun', reason: 'qualification, private evidence and independent reviewers required' })) };
 }
