@@ -89,6 +89,8 @@ check("#861 two weekly reviews ran; the third was skipped at the ceiling and not
   r.ticks.map((t) => t.action).join() === "reserved,reserved,ai_skipped" && r.ticks[2].reason === "over_ceiling_cap" && r.notices.length === 1 && r.notices[0].billable === false, r.ticks);
 check("#861 used this month stays inside the ceiling (0.0459 ≤ 0.05)", r.ceiling_used === "0.0459");
 check("#861 the next review is previewed in local time", r.next && r.next.local === "2026-12-28 08:00 Europe/Zurich");
+check("#861 the next scheduled check and next affordable review are separate", r.next_affordable.local === "2027-01-04 08:00 Europe/Zurich" && r.consent.maximum_occurrences === 4 && r.consent.full_price_reviews === 2);
+check("#861 scheduled drafts stay unissued and unsent and a new price pauses", r.ticks.every((t) => t.draft && t.draft.issued === false && t.draft.sent === false) && r.permission_paused === "permission_withdrawn" && r.price_paused === "price_changed");
 check("#861 a pause after a plan change needs reconfirmation to resume", r.paused_example.reason === "plan_downgraded" && r.paused_example.resume_without_reconfirmation === "reconfirmation_required");
 check("#861 actions: active → pause/cancel; paused by you → resume/cancel; paused by a change → reconfirm/cancel; cancelled → none",
   V.recurringActions("active").join() === "pause,cancel" && V.recurringActions("paused", "user").join() === "resume,cancel" && V.recurringActions("paused", "plan_downgraded").join() === "reconfirm,cancel" && V.recurringActions("canceled").length === 0);

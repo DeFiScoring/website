@@ -24,6 +24,9 @@ const SCENARIOS = {
   viewer: "Signed in as a report viewer, not the payer",
   revoked: "Billing grant withdrawn",
   paused: "Weekly review paused by a plan change",
+  "review-price": "Weekly review paused after a price change",
+  "review-denied": "Weekly review permission withdrawn",
+  "review-evidence": "Weekly review missing billing evidence",
   loading: "Statement loading",
   unavailable: "Usage data unavailable",
 };
@@ -78,6 +81,7 @@ if (access === "revoked" || access === "viewer") {
 }
 $("#pu-quote-link").hidden = !billingExampleAvailable;
 $("#pu-history-link").hidden = !billingExampleAvailable && access !== "empty";
+$("#pu-rec-link").hidden = !billingExampleAvailable;
 
 /* ---------------- plan rights ---------------- */
 const accounts = { free: "Free", pro: "Pro", plus: "Plus", organization: "Organization (Enterprise)", expired: "Expired", restricted: "Restricted" };
@@ -371,24 +375,44 @@ $("#pu-ceil-form").addEventListener("submit", (e) => {
 });
 
 /* ---------------- recurring review ---------------- */
-const rec = { status: scenario === "paused" ? "paused" : "active", paused_reason: scenario === "paused" ? S.recurring.paused_example.reason : null };
+const reviewPause = {
+  paused: S.recurring.paused_example.reason,
+  "review-price": S.recurring.price_paused,
+  "review-denied": S.recurring.permission_paused,
+  "review-evidence": S.recurring.evidence_paused,
+}[scenario] ?? null;
+const rec = { status: reviewPause ? "paused" : "active", paused_reason: reviewPause, terms: S.recurring.consent };
 function renderRecurring() {
-  const c = S.recurring.consent;
+  const c = rec.terms;
+  const active = rec.status === "active";
+  const next = S.recurring.next;
+  const eligible = S.recurring.next_affordable;
   $("#pu-rec-sum").innerHTML = [
-    ["Schedule", `Every ${c.weekday} at ${c.local_time}, ${c.timezone}, until ${c.end_date}`],
-    ["Models", c.models.map((m) => m.replace("@cf/openai/", "")).join(", ")],
+    ["Book and payer", `${c.book} · ${c.payer}`],
     ["Maximum per review", `USD ${c.max_per_run}`],
     ["Separate monthly AI ceiling", `USD ${c.monthly_ceiling}`],
-    ["Used this month", `USD ${S.recurring.ceiling_used}`],
-    ["Next review", rec.status === "active" && S.recurring.next ? S.recurring.next.local : "None while not active"],
+    ["Held or billed this month", `USD ${S.recurring.ceiling_used}`],
+    ["Next scheduled check", active && next ? next.local : "None while not active"],
+    ["Next eligible review", active && eligible ? `${eligible.local} · subject to budget and access` : "None while not active"],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("#pu-rec-preview").innerHTML = [
+    ["Recurrence", `Every ${c.weekday} at ${c.local_time} ${c.timezone}`],
+    ["End date (local)", c.end_date],
+    ["Scheduled occurrences in December", c.maximum_occurrences],
+    ["Reviews at the full maximum that fit the ceiling", c.full_price_reviews],
+    ["Models", c.models.map((m) => m.replace("@cf/openai/", "")).join(", ")],
+    ["Allowed data", c.data_categories.join(", ")],
+    ["Price book", c.rate_revision],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("#pu-rec-hist tbody").innerHTML = S.recurring.ticks.map((t) => {
-    const ai = t.action === "reserved" ? "Ran within its maximum" : t.action === "ai_skipped" ? `Skipped: ${reasonText(t.reason)} Alerts and the draft continued.` : reasonText(t.reason);
-    return `<tr><th scope="row" data-label="Week">${esc(t.period || t.at.slice(0, 10))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Charged">${t.action === "reserved" ? "Up to USD " + esc(c.max_per_run) : "USD 0 (not billable)"}</td></tr>`;
+    const ai = t.action === "reserved" ? "Hold reserved" : t.action === "ai_skipped" ? `Skipped: ${reasonText(t.reason)}${t.alerts === "continued" ? " Included alerts continued." : ""}` : reasonText(t.reason);
+    const draft = t.draft && !t.draft.issued && !t.draft.sent ? "Unissued · unsent" : "Unavailable";
+    return `<tr><th scope="row" data-label="Week">${esc(t.period || t.at.slice(0, 10))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Amount">${t.action === "reserved" ? "USD " + esc(S.recurring.consent.max_per_run) + " held" : "USD 0 (not billable)"}</td><td data-label="Draft">${esc(draft)}</td></tr>`;
   }).join("");
   const status = $("#pu-rec-status");
   status.className = "pr-state pr-state--" + (rec.status === "active" ? "good" : rec.status === "paused" ? "warn" : "unknown");
-  status.textContent = rec.status === "active" ? "Active" : rec.status === "paused" ? `Paused. ${reasonText(rec.paused_reason === "user" ? null : rec.paused_reason)}`.trim() : "Cancelled. No further reviews will run or be charged.";
+  status.textContent = rec.status === "active" ? "Active" : rec.status === "paused"
+    ? (rec.paused_reason === "user" ? "Paused by you." : reasonText(rec.paused_reason)) : "Cancelled. No further reviews will run or be charged.";
   const label = { pause: "Pause", resume: "Resume", reconfirm: "Review and confirm again", cancel: "Cancel the weekly review" };
   $("#pu-rec-actions").innerHTML = recurringActions(rec.status, rec.paused_reason).map((a) => `<button type="button" class="pr-btn${a === "reconfirm" ? " pr-btn--primary" : ""}" data-act="${a}">${esc(label[a])}</button>`).join("");
 }
@@ -397,11 +421,16 @@ $("#pu-rec-actions").addEventListener("click", (e) => {
   if (!a) return;
   if (a === "pause") { rec.status = "paused"; rec.paused_reason = "user"; done("Weekly review paused. Nothing runs or is charged while paused."); }
   else if (a === "resume") { rec.status = "active"; rec.paused_reason = null; done("Weekly review resumed."); }
-  else if (a === "reconfirm") confirmDialog({
-    title: "Confirm the weekly review again",
-    body: `It was ${reasonText(rec.paused_reason).toLowerCase().replace(/\.$/, "")}. It will run every ${S.recurring.consent.weekday} at ${S.recurring.consent.local_time} for up to USD ${S.recurring.consent.max_per_run} a review, within a separate monthly AI ceiling of USD ${S.recurring.consent.monthly_ceiling}.`,
-    ok: "Confirm and resume", then: () => { rec.status = "active"; rec.paused_reason = null; done("Confirmed again. Weekly review resumed."); },
-  });
+  else if (a === "reconfirm") {
+    const changed = rec.paused_reason === "price_changed";
+    const terms = changed ? { ...rec.terms, ...S.recurring.proposed } : rec.terms;
+    confirmDialog({
+      title: changed ? "Review the new weekly price" : "Confirm the weekly review again",
+      body: `The ${terms.book} review will run every ${terms.weekday} at ${terms.local_time} ${terms.timezone} for up to USD ${terms.max_per_run} a review, within a separate monthly AI ceiling of USD ${terms.monthly_ceiling}. Payer: ${terms.payer}. It ends ${terms.end_date}. Models: ${terms.models.map((model) => model.replace("@cf/openai/", "")).join(", ")}. Data: ${terms.data_categories.join(", ")}. Price book ${terms.rate_revision}.`,
+      ok: changed ? "Accept new limits and resume" : "Confirm and resume",
+      then: () => { rec.terms = terms; rec.status = "active"; rec.paused_reason = null; done("Confirmed again. Weekly review resumed."); },
+    });
+  }
   else if (a === "cancel") confirmDialog({
     title: "Cancel the weekly review?",
     body: "No further reviews will run or be charged. Past reviews, drafts and their receipts stay available.",

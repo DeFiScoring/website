@@ -38,6 +38,7 @@ export const REASON_TEXT = Object.freeze({
   over_member_cap: "Your member limit would be exceeded. Nothing was reserved.",
   plan_downgraded: "Paused because the plan changed.",
   permission_withdrawn: "Paused because permission was withdrawn.",
+  price_changed: "Paused because the price changed.",
   data_denied: "Paused because data access was denied.",
   book_changed: "Paused because the book changed.",
   billing_evidence_missing: "Paused because billing evidence is missing.",
@@ -155,6 +156,7 @@ export function parseCeiling(text, usedNano) {
 /** Which recurring-review actions are offered in each state (recurring-review.js rules). */
 export function recurringActions(status, pausedReason) {
   if (status === "active") return ["pause", "cancel"];
+  if (status === "paused" && ["permission_withdrawn", "billing_evidence_missing"].includes(pausedReason)) return ["cancel"];
   if (status === "paused") return pausedReason === "user" ? ["resume", "cancel"] : ["reconfirm", "cancel"];
   return [];
 }

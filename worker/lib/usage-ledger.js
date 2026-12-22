@@ -166,7 +166,7 @@ export class PayerLedger {
     let max;
     try { max = BigInt(scope.max_nano); } catch { return { ok: false, code: 'invalid_max' }; }
     if (max <= 0n) return { ok: false, code: 'invalid_max' };
-    const unaccepted = acceptanceProblem(scope.acceptance, scope, now);
+    const unaccepted = acceptanceProblem(scope.acceptance, { ...scope, payer_id: this.payer_id }, now);
     if (unaccepted) return { ok: false, code: unaccepted };
     // Named ceilings: the scope's own (recurring) and the member's personal ceiling, when set.
     const ceiling_ids = [...new Set([scope.ceiling_id, `member:${scope.member_id}`].filter((c) => c && (c === scope.ceiling_id || this.caps.ceilings[c] !== undefined)))];
@@ -181,10 +181,13 @@ export class PayerLedger {
       if (cap === undefined) { if (name === 'member' || name === 'book' || name === 'ceiling') return { ok: false, code: `no_${name}_cap` }; continue; }
       if (used + max > BigInt(cap)) return { ok: false, code: `over_${name}_cap` };
     }
+    if (scope.acceptance.kind === 'recurring_consent' && scope.acceptance.ceiling_nano != null
+      && this.ceilingUsed(scope.ceiling_id) + max > BigInt(scope.acceptance.ceiling_nano)) return { ok: false, code: 'over_ceiling_cap' };
     // Hold, run state and pending dispatch are written together (one DO transaction).
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
       tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version,
       membership_version: scope.membership_version, quote_expires_at: scope.quote_expires_at, max_nano: max,
+      recurring_consent_id: scope.recurring_consent_id, recurring_period: scope.recurring_period,
       tariff_multiplier: this.tariff_multiplier, // fixed at quote time (#856)
       ceiling_ids, acceptance_ref: scope.acceptance?.ref ?? null, acceptance_kind: scope.acceptance?.kind ?? null,
       allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, adjusted_nano: 0n, attempts: [], reserved_at: now };
