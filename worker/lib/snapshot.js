@@ -603,34 +603,54 @@ export async function getItem(db, snapshot_id, subject_type, subject_id) {
   return { status: ['withheld', 'partially_assessed', 'pending_review'].includes(r.state) ? 'item_withheld' : 'ok', superseded: sb.length > 0, superseded_by: sb, item: publicItem(snap, r, await withdrawnVersions(db)) };
 }
 
-/** Recompute a published item from its stored inputs and compare. */
-export async function reconstruct(db, snapshot_id, subject_type, subject_id, evaluators) {
+/**
+ * Recompute a published item from its stored inputs and compare (#179).
+ *
+ * `equal` compares the values (state, overall, dimensions, reasons). The
+ * response also ties the recomputation to the published hashes: it echoes the
+ * stored `item_hash` and the snapshot's `content_hash` (both verified by
+ * getItem before anything is recomputed, `integrity: 'verified'`), rebuilds
+ * the stored item with the recomputed values in place of the published ones,
+ * hashes it as publication did (`recomputed_item_hash`) and reports
+ * `hash_equal`. A family with no evaluator in `evaluators` answers
+ * `evaluator_unavailable`, never a thrown TypeError.
+ */
+export async function reconstruct(db, snapshot_id, subject_type, subject_id, evaluators = {}) {
   const got = await getItem(db, snapshot_id, subject_type, subject_id);
   if (got.status === 'unknown_id' || got.status === 'subject_not_in_cohort') return { status: got.status };
   if (got.status === 'integrity_error') return got;
   const row = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
+  const snap = await db.prepare('SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   const stored = JSON.parse(row.item_json);
+  const hashes = (rec) => {
+    const recomputed_item_hash = rec ? hashOf({ s: subjKey(row), version_id: row.version_id, evaluation_id: row.evaluation_id, item: { ...stored, ...rec } }) : null;
+    return { item_hash: row.item_hash, content_hash: snap.content_hash, integrity: 'verified', recomputed_item_hash, hash_equal: recomputed_item_hash === row.item_hash };
+  };
   if (!row.evaluation_id) {
     // Nothing was evaluated, so no value is recomputed. What is recomputed is the withholding
     // itself, from the registry as of the as-of; equal says whether its reason matches the published one.
     const rederived = await rederiveWithholding(db, row, stored);
     const pub = { state: stored.state, reasons: stored.reasons };
     const rec = rederived.reason ? { state: 'withheld', reasons: [rederived.reason] } : null;
+    const recItem = rec ? { ...rec, overall: null, dimensions: [], label: ABSENT_LABEL } : null;
     return { status: 'ok', equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
-      published: pub, recomputed: rec, rederived, chain: null };
+      published: pub, recomputed: rec, rederived, chain: null, ...hashes(recItem) };
   }
   const chain = await lineageChain(db, row.evaluation_id, { published_only: true });
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
-  if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
+  if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain, ...hashes(null) };
+  const evaluator = evaluators?.[v.family_id];
+  if (typeof evaluator !== 'function') return { status: 'evaluator_unavailable', family_id: v.family_id, model_version: row.version_id };
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_type, subject_id }));
   // Overrides in force at publication are recorded on the item; re-apply them from the markers.
-  const dims = applyOverrides(evaluators[v.family_id](params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
+  const dims = applyOverrides(evaluator(params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
+  // #178: an undated dimension stays undated; decide() reads it as stale, never as fresh at publication time.
   const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
   const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };
-  return { status: 'ok', equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain };
+  return { status: 'ok', equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain, ...hashes({ ...rec, label: recomputed.label }) };
 }
 
 /**
@@ -642,6 +662,18 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
  * whether it equals the published primary reason.
  */
 async function rederiveWithholding(db, row, stored) {
+  const basis = await withholdingBasis(db, row, stored);
+  const reason = withholdingReason(basis);
+  return { as_of: basis.as_of, class_label: basis.class_label, active_version_id: basis.active_version_id, gate_state: basis.gate_state, reason,
+    consistent: reason !== null && reason === (stored.reasons?.[0] ?? null) };
+}
+
+/**
+ * The registry facts a withheld-before-evaluation item was decided on, as of
+ * its as-of (#183). Carried in the reviewer export so the withholding reason
+ * is re-derived from facts, not copied from the published item.
+ */
+export async function withholdingBasis(db, row, stored) {
   const as_of = row.as_of;
   const v = await db.prepare('SELECT family_id, class_label, subject_types FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const class_label = stored.class_label ?? v?.class_label ?? null;
@@ -652,7 +684,12 @@ async function rederiveWithholding(db, row, stored) {
     if (t?.to_state === 'active') active_version_id = x.version_id;
   }
   const gate = await db.prepare('SELECT state, version_id FROM class_gate_events WHERE class_label = ? AND at <= ? ORDER BY at DESC, event_id DESC LIMIT 1').bind(class_label, as_of).first();
-  const subjectOk = v ? JSON.parse(v.subject_types).includes(row.subject_type) : false;
-  const reason = !subjectOk ? 'subject_model_mismatch' : !active_version_id ? 'class_model_not_ready' : null;
-  return { as_of, class_label, active_version_id, gate_state: gate?.state ?? 'not_started', reason, consistent: reason !== null && reason === (stored.reasons?.[0] ?? null) };
+  return { as_of, class_label, subject_type: row.subject_type, version_id: row.version_id, version_subject_types: v ? JSON.parse(v.subject_types) : [],
+    active_version_id, gate_state: gate?.state ?? 'not_started' };
+}
+
+/** Withholding reason from a basis: subject type outside the version, else no active version for the class, else none. */
+export function withholdingReason(basis) {
+  if (!basis.version_subject_types.includes(basis.subject_type)) return 'subject_model_mismatch';
+  return basis.active_version_id ? null : 'class_model_not_ready';
 }

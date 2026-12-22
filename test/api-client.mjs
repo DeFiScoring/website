@@ -42,8 +42,20 @@ const dir = path.join(root, "test/fixtures/v1-payloads");
 const pinned = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => ({ f, ...JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) }));
 check("pinned payloads present", pinned.length >= 20, pinned.length);
 const hdrs = (h) => ({ get: (n) => (h || {})[n.toLowerCase()] ?? null });
+// Snapshot reads (#179) are routed but keep their own body shape until S03
+// rules on the envelope: the client must not read them as envelope payloads.
+// Their errors are plain HTTP errors (no typed code), and a 2xx snapshot body
+// is a schema error, never silently accepted.
+const ownShape = pinned.filter((p) => p.handler === "handleSnapshots");
+check(`snapshot payloads (${ownShape.length}) fail closed in the client: HTTP error, no typed code`,
+  ownShape.length === 5 && ownShape.every((p) => { const a = Api.interpret(p.status, p.body, hdrs(p.headers)); return !a.ok && a.error.kind === "http" && a.error.code === null && a.error.httpStatus === p.status; }),
+  ownShape.map((p) => [p.f, Api.interpret(p.status, p.body, hdrs(p.headers)).error]));
+{
+  const a = Api.interpret(200, { snapshot: { snapshot_id: "0".repeat(64), as_of: "2026-12-01T00:00:00Z" }, items: [] }, hdrs({}));
+  check("a 2xx snapshot body (own shape) is a schema error in the client, not accepted", !a.ok && a.error.kind === "schema", a);
+}
 for (const p of pinned) {
-  if (p.request.method !== "GET") continue;
+  if (p.request.method !== "GET" || p.handler === "handleSnapshots") continue;
   const a = Api.interpret(p.status, p.body, hdrs(p.headers));
   if (p.status >= 200 && p.status < 300) {
     check(`${p.f}: 2xx envelope accepted`, a.ok && a.status === p.body.status && a.etag === (p.headers.etag ?? null), a.error || a);
@@ -119,6 +131,44 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   check("caller abort → aborted", r.error.kind === "aborted", r.error);
 }
 
+// A signal-deaf transport or body reader must not delay the client result
+// until it eventually returns; nor may it surface a 200 after the deadline.
+{
+  const watchdog = async (p) => {
+    let timer;
+    try { return await Promise.race([p, new Promise((r) => { timer = setTimeout(() => r(null), 400); })]); }
+    finally { clearTimeout(timer); }
+  };
+  const response = { status: 200, headers: hdrs({}), text: async () => JSON.stringify(rk.body) };
+  for (const stage of ["fetch", "body"]) {
+    for (const kind of ["timeout", "aborted"]) {
+      let reached, release;
+      const entered = new Promise((r) => { reached = r; });
+      const blocked = new Promise((r) => { release = r; });
+      const ctl = new AbortController();
+      const fetch = async () => {
+        if (stage === "fetch") { reached(); return blocked; }
+        return { ...response, text: async () => { reached(); return blocked; } };
+      };
+      const api = Api.create({ mode: "live", fetch });
+      const answer = api.rankings("fungible", {}, { signal: ctl.signal, timeoutMs: kind === "timeout" ? 20 : 5000 });
+      await entered;
+      if (kind === "aborted") ctl.abort();
+      const first = await watchdog(answer);
+      release(stage === "fetch" ? response : JSON.stringify(rk.body));
+      const final = await answer;
+      check(`signal-deaf ${stage}: ${kind} settles before release and stays typed`,
+        first && !first.ok && first.error.kind === kind && final === first, { first, final });
+    }
+  }
+  const ctl = new AbortController();
+  ctl.abort();
+  let calls = 0;
+  const api = Api.create({ mode: "live", fetch: async () => { calls++; return response; } });
+  const pre = await api.rankings("fungible", {}, { signal: ctl.signal });
+  check("pre-aborted request returns aborted without transport", !pre.ok && pre.error.kind === "aborted" && calls === 0);
+}
+
 // ---- Cancel-previous ------------------------------------------------------------
 {
   let n = 0;
@@ -179,6 +229,20 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   check("missing fixture → no_fixture, demo, no fallback", !m.ok && m.error.kind === "no_fixture" && m.demo === true);
   const bad = Api.create({ mode: "fixture", fixtures: { "/api/v1/rankings/fungible": { status: 200, body: { rows: [] } } } });
   check("fixtures are schema-checked too", (await bad.rankings("fungible")).error.kind === "schema");
+  const rejected = Api.create({ mode: "fixture", fixtures: {
+    "/api/v1/rankings/fungible": async () => { throw new Error("fixture load failed"); },
+  } });
+  const failure = await rejected.rankings("fungible");
+  check("fixture resolver rejection is typed and demo, never thrown", !failure.ok && failure.error.kind === "no_fixture" && failure.demo === true);
+  const pending = await api.timeline("ast_x");
+  check("pending fixture route remains unserved and labelled demo", !pending.ok && pending.error.kind === "unserved" && pending.demo === true);
+  const older = api.latest("fixture", async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    return api.rankings("fungible");
+  });
+  const newer = api.latest("fixture", () => api.rankings("fungible"));
+  const [a, b] = await Promise.all([older, newer]);
+  check("replaced fixture result is aborted and stays demo", !a.ok && a.error.kind === "aborted" && a.demo && b.ok && b.demo);
 }
 
 // ---- dataStatus vocabulary --------------------------------------------------------------

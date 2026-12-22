@@ -171,7 +171,13 @@ Every value is read locally. A value that is not a plain version string is `null
 
 ## Workflow
 
-`tests.yml` does **not** set `CI_INTEL_COVERAGE`. Coverage slows every suite, and suites have time limits (`timeout_s`), so turning it on in the gating job could change that job's result. Turning it on is an owner decision. The options are a separate, non-required job, or the gating job after the overhead below has been accepted.
+Coverage runs in its own workflow, `.github/workflows/intel-coverage.yml` ("CI intelligence coverage / Coverage records (not required)"), on every pull request and every push to `main`. It runs `npm test` with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` and uploads the records as `ci-intel-coverage-<attempt>`, kept 14 days.
+
+The owner chose this over turning coverage on in the gating job:
+- **`tests.yml` is unchanged.** The "Worker integration suite" keeps its timings and its `timeout_s` margins.
+- **It cannot be part of `tests.yml`.** `test/workflow-guards.mjs` requires "Tests result" to need every job of that workflow, so a non-required job must live elsewhere.
+- **It gates nothing.** `.github/ci-verdict.json` lists the workflow under `uncovered`, with its reason, so the CI verdict does not read it. A red run, for example a suite timing out under coverage, blocks no merge.
+- **No secrets, read-only.** On fork pull requests the records are untrusted input for the collector (INT-011).
 
 ## Measured on this repository
 

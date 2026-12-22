@@ -1,0 +1,165 @@
+{
+  "schema": "intel.backfill-checkpoint",
+  "version": "1.1.0",
+  "status": "provisional",
+  "issue": 1080,
+  "doc": "docs/intel/backfill.md",
+  "note": "Consumes intel.collector-upload (INT-011, #1079). Since 1.1.0, ci.backfill-run and ci.backfill-attempt carry ci_run and ci_attempt, the ids of the matching INT-007 (#1075) run and attempt records (tools/intel/lib/ci-join.mjs).",
+  "checkpoint": {
+    "fields": [
+      "schema_version",
+      "repo",
+      "workflow_path",
+      "expected_artifacts",
+      "range",
+      "window_hours",
+      "min_window_hours",
+      "cursor",
+      "state",
+      "resume_after",
+      "last_error",
+      "stats",
+      "updated_at"
+    ],
+    "cursor_fields": [
+      "window_start",
+      "window_hours",
+      "page",
+      "index"
+    ],
+    "states": [
+      "running",
+      "paused",
+      "failed",
+      "done"
+    ],
+    "resumable_states": [
+      "running",
+      "paused",
+      "failed"
+    ],
+    "stats_fields": [
+      "requests",
+      "runs",
+      "attempts",
+      "receipts",
+      "gaps",
+      "added",
+      "duplicates",
+      "conflicts",
+      "rate_limit_waits",
+      "window_splits"
+    ]
+  },
+  "limits": {
+    "per_page": 100,
+    "list_cap": 1000,
+    "window_hours": 24,
+    "min_window_hours": 1,
+    "settle_hours": 24,
+    "max_wait_s": 60,
+    "max_rate_limit_retries": 3,
+    "transient_retries": 2,
+    "transient_backoff_s": [
+      1,
+      2
+    ],
+    "default_rate_limit_wait_s": 60,
+    "max_jobs_pages": 10,
+    "max_artifact_pages": 10,
+    "max_artifact_age_days": 90
+  },
+  "record_kinds": {
+    "ci.backfill-run": [
+      "kind",
+      "schema_version",
+      "id",
+      "ci_run",
+      "repo",
+      "run_id",
+      "run_attempt",
+      "workflow_path",
+      "event",
+      "status",
+      "conclusion",
+      "head_sha",
+      "head_branch",
+      "head_repo",
+      "created_at",
+      "run_started_at",
+      "provenance"
+    ],
+    "ci.backfill-attempt": [
+      "kind",
+      "schema_version",
+      "id",
+      "ci_attempt",
+      "repo",
+      "run_id",
+      "attempt",
+      "status",
+      "conclusion",
+      "run_started_at",
+      "jobs",
+      "jobs_complete",
+      "provenance"
+    ],
+    "ci.artifact-receipt": [
+      "kind",
+      "schema_version",
+      "id",
+      "repo",
+      "run_id",
+      "attempt",
+      "artifact_id",
+      "name",
+      "trust",
+      "envelope"
+    ],
+    "ci.evidence-gap": [
+      "kind",
+      "schema_version",
+      "id",
+      "repo",
+      "scope",
+      "reason",
+      "cause",
+      "detail",
+      "observed_at"
+    ]
+  },
+  "ids": {
+    "ci.backfill-run": "run:<repo>:<run_id>:<run_attempt>",
+    "ci.backfill-attempt": "attempt:<repo>:<run_id>:<attempt>",
+    "ci.artifact-receipt": "artifact:<repo>:<artifact_id>",
+    "ci.evidence-gap": "gap:<repo>:<scope>:<reason>"
+  },
+  "volatile_fields": [
+    "observed_at",
+    "provenance.fetched_at",
+    "envelope.collected_at",
+    "detail"
+  ],
+  "gap_reasons": {
+    "run-wrong-workflow": "the listing returned a run of another workflow; it is not read",
+    "run-not-completed": "the run was still running when listed",
+    "attempt-unreadable": "GET attempts/{n} failed; cause is the HTTP class",
+    "jobs-unreadable": "GET attempts/{n}/jobs failed; cause is the HTTP class",
+    "jobs-truncated": "more job pages than max_jobs_pages",
+    "artifacts-unreadable": "GET runs/{id}/artifacts failed; cause is the HTTP class",
+    "artifacts-truncated": "more artifact pages than max_artifact_pages",
+    "absent": "no artifact with an expected name",
+    "expired": "the artifact expired (listing or 410)",
+    "not-found": "404",
+    "permission-denied": "401 or 403 without a rate limit",
+    "fetch-failed": "network error or 5xx after retries",
+    "window-truncated": "a window at min_window_hours still lists more than list_cap runs",
+    "rejected:<code>": "the collector refused the artifact; <code> is an intel.collector-upload refusal"
+  },
+  "store_results": [
+    "added",
+    "duplicate",
+    "conflict"
+  ],
+  "limits_note": "max_artifact_age_days replaces the collector's 30-day freshness limit for historical artifacts (GitHub's default retention is 90 days); expiry is still caught by the expired flag and 410."
+}

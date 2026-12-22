@@ -94,6 +94,38 @@ check('core Pro report is usable without the module', D.buildReport({ id: 'rep1'
   check('S18-F13 untouched renderings are still at parity', D.exportParity(pdf, D.renderPackage(a2)).equal);
 }
 
+// Read back the permitted data without using the renderer's projection.
+{
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const a = D.buildAnnex({ subjects, facts, inventory, as_of: '2026-12-15', revision: 1 });
+  const print = D.renderPdfModel(a), saved = D.renderPackage(a);
+  const source = print.pages[0].lines[0][4];
+  check('PDF model includes the permitted fact provenance and dates',
+    source?.source === 'src:attestation-1' && source.observed_at === '2026-11-20' && source.effective_at === '2026-11-01'
+    && source.reviewer === 'rev:R1' && source.recheck_at === '2027-02-01');
+  const conflict = print.pages[2].lines.find((r) => r[0] === 'transfer_restrictions');
+  check('PDF conflict provenance matches the permitted sources', conflict[4]?.sources?.join() === 'src:attestation-1,src:site');
+  check('PDF model carries the classification limitation beside the subject',
+    print.pages.every((p) => p.classification_note === 'Classification remains with the reviewer.'));
+  const badSource = clone(print);
+  badSource.pages[0].lines[0][4] = { ...source, source: 'src:different' };
+  check('parity detects a changed source even when the figure is unchanged', !D.exportParity(badSource, saved).equal);
+  const badHeader = clone(print); badHeader.pages[0].heading = 'Another asset (native_asset)';
+  check('parity detects mismatched subject and asset kind', !D.exportParity(badHeader, saved).equal);
+  const extraRow = clone(print); extraRow.pages[0].lines.push(['extra', 'verified', 'different', '']);
+  check('parity detects an extra PDF row', !D.exportParity(extraRow, saved).equal);
+  const wrongLimitation = clone(print); wrongLimitation.pages[0].classification_note = 'Classification unknown';
+  check('parity detects a changed classification limitation', !D.exportParity(wrongLimitation, saved).equal);
+  const value = { type: 'schedule', items: ['test-1', 'test-2'] };
+  const structured = D.buildAnnex({ subjects: [{ id: 'NAT', kind: 'native_asset' }],
+    facts: [{ ...base, subject: 'NAT', attribute: 'issuance_policy', value }], inventory: [], as_of: '2026-12-15', revision: 1 });
+  const sp = D.renderPdfModel(structured), sm = D.renderPackage(structured);
+  check('a permitted structured value compares by contents after JSON round trip', D.exportParity(clone(sp), sm).equal);
+  sp.pages[0].lines.find((r) => r[0] === 'issuance_policy')[2].items[0] = 'test-changed';
+  check('editing a print model neither changes the annex nor validates a changed cell',
+    D.renderPackage(structured) === sm && !D.exportParity(sp, sm).equal);
+  check('an incomplete or invalid package cannot be reported as equal', !D.exportParity(print, '{}').equal && !D.exportParity(print, 'not json').equal && !D.exportParity(print, '{"value":1e999}').equal);
+}
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,11 @@
+## Unreleased — Internal intelligence: regression fixtures from historical failures (#1108)
+
+- `tools/intel/regression/`: a versioned regression-fixture record (`intel.regression-fixture/1`,
+  contract `tools/intel/contracts/regression-fixture.v1.json`) and an offline replay runner. The
+  runner checks each fixture against its failing commit, its fixing commit and HEAD, using
+  `git archive` trees, one Node process per revision, net-guard and a PATH-only environment.
+- Six fixtures from this repository's history: four reproduced (alert threshold shadowing,
+  EIP-1271 mainnet fallback, inclusive freshness boundary, scenario sole zero exposure), one
+  open (concurrent quota over-admission, still on main) and one pending (Workers Builds second
+  publisher, needs a hosted service).
+- Internal tooling only; nothing is deployed or published.

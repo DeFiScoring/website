@@ -383,7 +383,19 @@
       <div style="font-size:64px;font-weight:800;line-height:1;color:${color};margin-top:18px" data-status="observed">${scored.score}</div>
       <div style="font-size:28px;font-weight:700;margin-top:4px">${scored.grade}</div>
       <div style="display:inline-block;margin-top:14px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;background:${color}22;color:${color}">${scored.tier}</div>
-      ${who}`;
+      ${who}
+      ${citeHtml(scored)}`;
+  }
+
+  // #220: the headline number states its as-of date (the oldest evidence it
+  // rests on) and links to the methodology. A date the score does not carry
+  // reads "date unavailable", never the time of the page load.
+  const METHODOLOGY_URL = "/methodology/";
+  function citeHtml(scored) {
+    const ok = typeof scored.as_of === "string" && /^\d{4}-\d{2}-\d{2}/.test(scored.as_of) && !isNaN(Date.parse(scored.as_of));
+    return `<div style="margin-top:8px;font-size:11px;color:var(--defi-text-dim)" data-citation data-as-of="${ok ? esc(scored.as_of) : ""}">` +
+      (ok ? `As of <time datetime="${esc(scored.as_of)}">${esc(scored.as_of.slice(0, 10))}</time>` : "As of: date unavailable") +
+      ` · model ${esc(scored.model_version || MODEL_VERSION)} · <a href="${METHODOLOGY_URL}" data-methodology>Methodology</a></div>`;
   }
 
   function factorsHtml(scored) {

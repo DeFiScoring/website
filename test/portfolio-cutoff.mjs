@@ -92,5 +92,51 @@ console.log("membership version bound to the snapshot (#1018)");
   check("an unversioned snapshot is refused", unversioned.ok === false && unversioned.code === "snapshot_unversioned", unversioned);
 }
 
+console.log("malformed, ambiguous and mutable observation inputs");
+{
+  for (const key of ["ast_eth", "ast_usdc", "EUR"]) {
+    const empty = seal(okReads({ [key]: { rows: [] } }));
+    check(`empty required valuation partition ${key} is unread, not a known zero`,
+      empty.status === "partial" && empty.missing.some((m) => m.key === key && m.reason === "empty_required_input"), empty.missing);
+  }
+  for (const rows of [undefined, null, {}, [null], [{ quantity: Infinity }]]) {
+    let result;
+    try { result = seal(okReads({ [`eip155:1:${A}`]: { rows } })); } catch {}
+    check("invalid wallet rows cannot establish complete coverage",
+      result?.status === "partial" && result.missing.some((m) => m.reason === "invalid_rows"), result?.missing);
+  }
+  const noHash = seal(okReads({ EUR: { input_hash: null } }));
+  check("a receipt without an input hash cannot establish coverage", noHash.status === "partial" && noHash.missing.some((m) => m.reason === "missing_input_hash"), noHash.missing);
+  const wrongChain = seal(okReads({ [`eip155:1:${A}`]: { chain: "eip155:59144" } }));
+  check("a wallet receipt from the wrong chain is withheld", wrongChain.status === "partial" && wrongChain.missing.some((m) => m.reason === "chain_mismatch"), wrongChain.missing);
+  const badBranch = seal(okReads({ ast_eth: { branch: { height: -1, hash: "" } } }));
+  check("malformed supplied branch metadata is withheld", badBranch.status === "partial" && badBranch.missing.some((m) => m.reason === "invalid_branch"), badBranch.missing);
+  const duplicate = [...okReads(), { ...okReads()[2], rows: [{ price: "9999" }] }];
+  const first = seal(duplicate), second = seal([...duplicate].reverse());
+  check("conflicting duplicate receipts are unread irrespective of delivery order",
+    first.status === "partial" && first.missing.some((m) => m.reason === "duplicate_read") && first.view_hash === second.view_hash, first.missing);
+  const repeatedPolicy = seal(okReads(), { policy: { ...policy, market: ["ast_eth", "ast_eth"] } });
+  check("duplicate policy keys do not duplicate a required partition or change the view hash", repeatedPolicy.required === v1.required && repeatedPolicy.view_hash === v1.view_hash, repeatedPolicy.required);
+  for (const cutoff of [NaN, Infinity, undefined, "2026-12-15", 9e15]) {
+    let result;
+    try { result = seal(okReads(), { cutoff }); } catch {}
+    check("invalid cutoff is refused before sealing", result?.ok === false && result.code === "invalid_cutoff", result);
+  }
+  const source = okReads({ ast_eth: { rows: [{ price: "3000.00", evidence: { ids: ["synthetic_1"] } }] } });
+  const frozen = seal(source);
+  const market = frozen.partitions.find((p) => p.key === "ast_eth");
+  const digest = frozen.view_hash;
+  source[2].rows[0].evidence.ids[0] = "mutated";
+  source[2].branch.hash = "mutated";
+  check("view snapshots evidence independently of caller-owned rows and branches",
+    market.rows[0].evidence.ids[0] === "synthetic_1" && market.branch.hash === "0xh101" && frozen.view_hash === digest, market);
+  check("view coverage, partitions, rows and nested evidence are frozen",
+    Object.isFrozen(frozen.coverage) && Object.isFrozen(frozen.partitions) && Object.isFrozen(market) &&
+    Object.isFrozen(market.rows) && Object.isFrozen(market.rows[0].evidence.ids), null);
+  let changed = false;
+  const projection = V.clientProjection(frozen, "browser");
+  try { projection.partitions.find((p) => p.key === "ast_eth").rows[0].price = "0"; changed = true; } catch {}
+  check("projection cannot mutate hashed evidence", !changed && market.rows[0].price === "3000.00", market.rows);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

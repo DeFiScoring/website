@@ -1,0 +1,4 @@
+ID,Title,Status,Issue,Suite,Lane,Updated
+TI-001,Synthetic test inventory item 1,open,#1001,synthetic suite 1,runner,2026-12-11
+TI-002,Synthetic test inventory item 2,verified,#1002,synthetic suite 2,runner,2026-12-12
+TI-003,Synthetic test inventory item 3,closed,#1003,synthetic suite 3,runner,2026-12-13

@@ -14,7 +14,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { readiness, dumpSqlite, parseDump, summaryMarkdown, DUMP_SQL } from "../scripts/schema-readiness.mjs";
+import { readiness, dumpSqlite, dumpFrom, parseDump, summaryMarkdown, evidenceManifest, DUMP_SQL } from "../scripts/schema-readiness.mjs";
+import { healthDbId } from "../scripts/release-schema-gate.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -255,15 +256,169 @@ try {
     return [sum() === before];
   });
 
-  // wrangler `d1 execute --json` output for the two DUMP_SQL queries.
-  await attempt("dump: wrangler --json output of the two DUMP_SQL queries is accepted", async () => {
+  // wrangler `d1 execute --json` output for the DUMP_SQL queries.
+  await attempt("dump: wrangler --json output of the two older DUMP_SQL queries is accepted, and says indexes and triggers were not compared", async () => {
     const local = await dumpSqlite(makeDb());
     const wr = JSON.stringify([{ results: local.migrations.map((name) => ({ name })), success: true }, { results: local.columns, success: true }]);
     const r = await readiness(root, parseDump(wr));
-    return [r.state === "ready", r];
+    return [r.state === "ready" && r.unchecked.length === 1 && /indexes and triggers/.test(r.unchecked[0]) && /Not compared/.test(summaryMarkdown(r)), r];
+  });
+  await attempt("dump: wrangler --json output of all three DUMP_SQL queries is accepted and compares indexes and triggers", async () => {
+    const local = await dumpSqlite(makeDb());
+    const wr = JSON.stringify([{ results: local.migrations.map((name) => ({ name })) }, { results: local.columns }, { results: local.objects }]);
+    const r = await readiness(root, parseDump(wr));
+    return [r.state === "ready" && r.unchecked.length === 0 && local.objects.some((o) => o.kind === "index") && local.objects.some((o) => o.kind === "trigger"), r];
+  });
+
+  // ---- item 17: indexes and triggers, not only tables and columns ----
+  await attempt("drift: a unique index a recorded migration creates is missing (idx_admin_audit_chain_seq), though every table and column is present", async () => {
+    const r = await run({ after: "DROP INDEX idx_admin_audit_chain_seq" });
+    return [r.state === "drift" && r.drift.length === 1 && has(r, "missing-index", "admin_audit_log.idx_admin_audit_chain_seq"), r.drift];
+  });
+  await attempt("drift: the same index recreated without UNIQUE → index-differs, naming expected and found", async () => {
+    const r = await run({ after: "DROP INDEX idx_admin_audit_chain_seq; CREATE INDEX idx_admin_audit_chain_seq ON admin_audit_log (chain_seq)" });
+    return [r.state === "drift" && has(r, "index-differs", "unique=1") && has(r, "index-differs", "found unique=0"), r.drift];
+  });
+  await attempt("drift: an index on other columns under the expected name → index-differs", async () => {
+    const r = await run({ after: "DROP INDEX idx_admin_audit_chain_seq; CREATE UNIQUE INDEX idx_admin_audit_chain_seq ON admin_audit_log (id, chain_seq)" });
+    return [r.state === "drift" && has(r, "index-differs", "(id,chain_seq)"), r.drift];
+  });
+  await attempt("drift: an index created by hand → unexpected-index", async () => {
+    const r = await run({ after: "CREATE INDEX hand_idx ON watched_wallets (label)" });
+    return [r.state === "drift" && r.drift.length === 1 && has(r, "unexpected-index", "watched_wallets.hand_idx"), r.drift];
+  });
+  await attempt("drift: a guard trigger a recorded migration creates is missing (trg_admin_audit_no_delete)", async () => {
+    const r = await run({ after: "DROP TRIGGER trg_admin_audit_no_delete" });
+    return [r.state === "drift" && r.drift.length === 1 && has(r, "missing-trigger", "admin_audit_log.trg_admin_audit_no_delete"), r.drift];
+  });
+  await attempt("drift: a trigger created by hand → unexpected-trigger", async () => {
+    const r = await run({ after: "CREATE TRIGGER hand_trg AFTER INSERT ON watched_wallets BEGIN SELECT 1; END" });
+    return [r.state === "drift" && has(r, "unexpected-trigger", "watched_wallets.hand_trg"), r.drift];
+  });
+  await attempt("drift: a table rebuilt without its composite PRIMARY KEY → its automatic index is missing, named", async () => {
+    // api_key_usage's PRIMARY KEY (key_id, day) is enforced by an automatic index.
+    const r = await run({ after: "PRAGMA foreign_keys = OFF; CREATE TABLE t_copy AS SELECT * FROM api_key_usage; DROP TABLE api_key_usage; " +
+      "CREATE TABLE api_key_usage (key_id TEXT NOT NULL, day TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0); DROP TABLE t_copy;" });
+    return [r.state === "drift" && has(r, "missing-index", "api_key_usage.sqlite_autoindex_api_key_usage_1"), r.drift];
+  });
+
+  // ---- item 35 / 18: success is never inferred from table presence alone ----
+  await attempt("ledger + schema together: every table, column, index and trigger present but nothing recorded → drift, not ready", async () => {
+    const r = await run({ record: [] });
+    return [r.state === "drift" && r.drift.every((d) => d.kind === "unexpected-table") && r.pending.length === files.length, { state: r.state, kinds: [...new Set(kinds(r))] }];
+  });
+  await attempt("ledger + schema together: every file recorded but one migration's objects absent → drift naming them (recorded success is not believed)", async () => {
+    const r = await run({ apply: files.filter((f) => !f.startsWith("0028_")), record: files });
+    return [r.state === "drift" && has(r, "missing-column", "admin_audit_log.") && r.pending.length === 0, r.drift.slice(0, 4)];
+  });
+
+  // ---- item 19: diagnostics name objects, never row data or secrets ----
+  await attempt("diagnostics: a populated drifted database's dump, report and summary contain no row value (secrets seeded in rows are absent)", async () => {
+    const SECRET = "sk_live_SECRET_ROW_VALUE_9f1c";
+    const f = makeDb({ after:
+      `INSERT INTO users (id, primary_wallet, email, created_at, last_login_at) VALUES ('u1', '0x${"1".repeat(40)}', '${SECRET}@example.test', 1, 1);
+       INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at) VALUES ('k1', 'u1', '${SECRET}', 'dsk_x', '${SECRET}', 1);
+       INSERT INTO alert_channels (id, user_id, kind, destination, secret, created_at) VALUES ('c1', 'u1', 'webhook', 'https://hook.example/${SECRET}', '${SECRET}', 1);
+       ALTER TABLE users ADD COLUMN ${"hand_col"} TEXT DEFAULT '${SECRET}';` });
+    const dump = await dumpSqlite(f);
+    const r = await readiness(root, dump);
+    const text = JSON.stringify(dump) + JSON.stringify(r) + summaryMarkdown(r);
+    return [r.state === "drift" && has(r, "unexpected-column", "users.hand_col") && !text.includes(SECRET) && !text.includes("u1") && !text.includes("dsk_x"), { leaked: text.includes(SECRET), drift: r.drift.slice(0, 3) }];
+  });
+
+  // ---- item 20: readiness never writes or repairs ----
+  await attempt("read-only: the dump runs through a handle that throws on any statement other than SELECT, and on exec()", async () => {
+    const f = makeDb({ apply: upTo("0014"), record: upTo("0009") });
+    const raw = new DatabaseSync(f, { readOnly: true });
+    const seen = [];
+    const guard = {
+      prepare(q) { seen.push(q); if (!/^\s*SELECT\b/i.test(q)) throw new Error(`write attempted: ${q}`); return raw.prepare(q); },
+      exec(q) { throw new Error(`exec attempted: ${q}`); },
+    };
+    try {
+      const r = await readiness(root, dumpFrom(guard));
+      return [r.state === "drift" && seen.length === 4 && seen.every((q) => /^SELECT /.test(q)), { seen: seen.length, state: r.state }];
+    } finally { raw.close(); }
+  });
+  await attempt("read-only: a drifted database is byte-identical after the CLI checks it (exit 1, nothing repaired)", async () => {
+    const f = makeDb({ apply: upTo("0014"), record: upTo("0009"), after: "DROP INDEX IF EXISTS idx_health_wallet_time" });
+    const sum = () => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+    const before = sum();
+    const c = cli(["--sqlite", f, "--json"]);
+    return [c.status === 1 && sum() === before && JSON.parse(c.stdout).state === "drift", c.stderr];
+  });
+  await attempt("read-only: the deploy gate (--manifest) leaves the candidate tree and the evidence byte-identical, and refuses drift with exit 1", async () => {
+    const cand = fs.mkdtempSync(path.join(tmp, "cand-"));
+    fs.cpSync(path.join(root, "migrations"), path.join(cand, "migrations"), { recursive: true });
+    fs.copyFileSync(path.join(root, "wrangler.jsonc"), path.join(cand, "wrangler.jsonc"));
+    const dump = await dumpSqlite(makeDb({ after: "DROP INDEX idx_admin_audit_chain_seq" }));
+    const m = await evidenceManifest(root, dump, { databaseId: healthDbId(path.join(root, "wrangler.jsonc")), takenAt: "2026-12-14T09:00:00Z", state: "drift" });
+    fs.writeFileSync(path.join(cand, "evidence.json"), JSON.stringify(m));
+    const treeSum = () => { const h = crypto.createHash("sha256"); for (const e of fs.readdirSync(cand, { recursive: true }).sort()) { const p = path.join(cand, e); if (fs.statSync(p).isFile()) h.update(e).update(fs.readFileSync(p)); } return h.digest("hex"); };
+    const before = treeSum();
+    const c = spawnSync(process.execPath, ["--no-warnings", path.join(root, "scripts/release-schema-gate.mjs"), "--manifest", path.join(cand, "evidence.json"), "--candidate-root", cand,
+      "--max-age-hours", "24", "--now", "2026-12-14T10:00:00Z"], { encoding: "utf8", env: { PATH: process.env.PATH } });
+    return [c.status === 1 && /\(drift\)/.test(c.stdout) && /missing-index: admin_audit_log\.idx_admin_audit_chain_seq/.test(c.stdout) && treeSum() === before, c.stdout.slice(0, 600)];
+  });
+
+  // ---- item 22: nothing that ships with a deploy repairs the schema ----
+  await attempt("no repair at runtime: no Worker module executes DDL or writes d1_migrations (DDL text only in a listed, unexecuted constant)", async () => {
+    // file → why its DDL text is not executed at runtime.
+    const LISTED = {
+      "worker/lib/control-events-d1.js": "CONTROL_EVENTS_SCHEMA: exported for tests; the store is not constructed by the Worker until its migration slot lands (#200)",
+      // Durable Object storage, not the D1 database. wrangler.jsonc does not bind it, so a deploy does not run it (#858).
+      "worker/do/payer-ledger-do.js": "ctx.storage.sql creates the object's own ledger table; it never writes d1_migrations",
+      "worker/lib/cohorts-d1.js": "COHORTS_SCHEMA: exported for tests and kept in step with migrations/0061_cohorts.sql; the Worker does not execute it",
+      "worker/lib/source-probe-results-d1.js": "PROBE_RESULTS_SCHEMA: exported for tests and kept in step with migrations/0062_source_probe_results.sql; the Worker does not execute it",
+    };
+    const DDL = /\b(CREATE\s+(UNIQUE\s+)?(TABLE|INDEX|TRIGGER|VIEW)|DROP\s+(TABLE|INDEX|TRIGGER|VIEW)|ALTER\s+TABLE)\b|\b(INSERT|UPDATE|DELETE|REPLACE)\b[^;`'"]*\bd1_migrations\b/i;
+    const bad = [];
+    const walk = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
+      const rel = path.join(d, e.name);
+      if (e.isDirectory()) walk(rel);
+      else if (/\.(js|mjs)$/.test(e.name)) {
+        const code = fs.readFileSync(path.join(root, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+        if (DDL.test(code) && !LISTED[rel]) bad.push(rel);
+      } } };
+    walk("worker");
+    // A listed constant is never passed to exec/prepare/batch inside worker/.
+    // Comments are stripped first: a migration note that names the constant is not a runtime use.
+    const strip = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const listedConstants = [
+      ["worker/lib/control-events-d1.js", "CONTROL_EVENTS_SCHEMA"],
+      ["worker/lib/cohorts-d1.js", "COHORTS_SCHEMA"],
+      ["worker/lib/source-probe-results-d1.js", "PROBE_RESULTS_SCHEMA"],
+    ];
+    const users = [];
+    const executed = [];
+    const walk2 = (d) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
+      const rel = path.join(d, e.name);
+      if (e.isDirectory()) walk2(rel);
+      else if (/\.(js|mjs)$/.test(e.name)) {
+        const code = strip(fs.readFileSync(path.join(root, rel), "utf8"));
+        for (const [owner, name] of listedConstants) {
+          if (rel !== owner && new RegExp(`\\b${name}\\b`).test(code)) users.push(`${rel}:${name}`);
+          if (new RegExp(`(exec|prepare|batch)\\s*\\(\\s*${name}`).test(code)) executed.push(`${rel}:${name}`);
+        }
+      }
+    } };
+    walk2("worker");
+    return [bad.length === 0 && users.length === 0 && executed.length === 0, { bad, users, executed }];
   });
   await attempt("dump: the queries are read-only (SELECT only, no PRAGMA statement)", async () =>
     [Object.values(DUMP_SQL).every((q) => /^SELECT /.test(q) && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i.test(q))]);
+
+  // D1 refuses pragma_index_list() on its internal _cf_KV table with
+  // SQLITE_AUTH (production, 2026-12-16), which fails the whole objects
+  // query: the query must never call it for a _cf_* table.
+  await attempt("dump: the objects query skips D1's internal _cf_* tables (D1 refuses pragma_index_list on them)", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB); CREATE TABLE t (id TEXT PRIMARY KEY); CREATE TRIGGER _cf_trg AFTER INSERT ON _cf_KV BEGIN SELECT 1; END;");
+    const rows = db.prepare(DUMP_SQL.objects).all();
+    db.close();
+    const guarded = /pragma_index_list\(m\.name\)[^]*substr\(m\.name, 1, 4\) <> '_cf_'/.test(DUMP_SQL.objects);
+    return [guarded && rows.length === 1 && rows[0].tbl === "t", { guarded, rows }];
+  });
 
   await attempt("summary: drift says nothing was changed and names each difference", async () => {
     const md = summaryMarkdown(await run({ apply: upTo("0014"), record: upTo("0009") }));

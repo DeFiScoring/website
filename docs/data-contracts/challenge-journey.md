@@ -1,6 +1,6 @@
 # Challenge journey (#752, evidence G9)
 
-Contract version `1.0.0`. Module: `worker/lib/challenge-journey.js`. Suite: `test/challenge-journey.mjs` (55 checks, fixture `test/fixtures/challenge-journey/fixture.json`). Prototype: `prototype/challenge/journey.html?preview=challenge_journey`, built by `scripts/build-challenge-prototype.mjs`. Browser check: `scripts/validation/challenge-browser.mjs`.
+Contract version `1.0.0`. Module: `worker/lib/challenge-journey.js`. Suite: `test/challenge-journey.mjs` (66 checks, fixture `test/fixtures/challenge-journey/fixture.json`). Prototype: `prototype/challenge/journey.html?preview=challenge_journey`, built by `scripts/build-challenge-prototype.mjs`. Browser check: `scripts/validation/challenge-browser.mjs`.
 
 The module adds the recipient, reviewer and approver handoff on top of #750's `worker/lib/correction-cases.js` (`CaseFile`, `ReviewPanel`, `buildNotice`, `classify`). It does not change that file. It is pure: no D1, KV, fetch or clock, and every time is passed in.
 
@@ -22,6 +22,7 @@ The module adds the recipient, reviewer and approver handoff on top of #750's `w
 
 - A value-changing judgment (for example `evidence_correction`) needs a replacement version. The original gets `replaced_by` and the replacement gets `replaces`. Statements whose value differs are listed as changed; the rest are listed as still valid. Worked example: debt 80,000 → 88,000 moves HF from 1.2500 to 1.1364, while collateral and threshold stay valid.
 - `new_observation` publishes nothing over the original, which stays `current`.
+- Publication requires a new, nonempty replacement version ID and unique statement IDs. A stored version is never reused, and a superseded original cannot fork into another replacement. The synthetic in-memory journey copies replacement data, prepares the notice before applying the new version, and refuses a repeat with `already_published`. A failed notice preparation leaves the case awaiting publication. Published cases are terminal for assignment, review or edit; further corrections must use a separate case. These checks are model-level only, not proof of an atomic persistent store.
 
 ## Revocation and restore (pending #751)
 

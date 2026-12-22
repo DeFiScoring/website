@@ -31,7 +31,7 @@ At `as_of`, a record applies to a participant only if all of these hold:
 4. Its method is in the consumer's `allowed_methods`. A consumer may exclude `inferred`.
 5. Its confidence is at or above the consumer's `min_confidence`. There is no default floor: above address level, a missing floor makes the measurement `insufficient`.
 
-If the applying records name one entity, the participant joins it. If they name two or more, the participant is unattributed with `conflicting_attribution`, its candidate entities are listed, and the measurement state is `conflicting`.
+If the applying records name one entity, the participant joins it exactly once: agreeing sources and repeated evidence do not create additional weight or members. Applied evidence references are retained separately from the once-counted holding. If they name two or more, the participant is unattributed with `conflicting_attribution`, its candidate entities are listed, and the measurement state is `conflicting`.
 
 ## Unattributed weight
 Weight from a participant whose attribution is missing, not valid at `as_of`, not `current`, of an excluded method, below the confidence floor or conflicting is **unattributed**. Each such participant is listed with its weight and one reason: `no_attribution`, `not_valid_at_as_of`, `status_not_current`, `method_excluded`, `below_confidence_floor` or `conflicting_attribution`. If several filters apply, the reason is the last filter that removed the final candidate, taken in that order.
@@ -116,3 +116,5 @@ Index: (`network_id`, `participant`, `level`, `valid_from`).
 
 ## Change history
 - 0.1.0 (2026-12-15): first version (#513).
+
+- 0.1.1 (2026-12-21): correct corroborated-attribution weight conservation (synthetic regression; no admission or severity change).

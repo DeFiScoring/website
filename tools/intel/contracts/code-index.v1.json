@@ -1,0 +1,35 @@
+{
+  "$comment": "Code index contract (INT-035, #1103). Provisional: the snapshot interface belongs to INT-031 (#1099) and the extractor to INT-032 (#1100), both unclaimed at main 681edb54; this contract states what the index consumes from them. Checked by test/intel-code-index.mjs.",
+  "schema": "intel.code-index.v1",
+  "status": "provisional",
+  "issue": 1103,
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "consumes": {
+    "snapshot": {
+      "owner": "INT-031 (#1099)",
+      "interface": ["commit", "paths()", "blob(path) -> git blob id", "read(path) -> text"],
+      "provided_here": ["gitSnapshot (local clone, git plumbing only)", "memorySnapshot (synthetic fixtures)"]
+    },
+    "extractor": {
+      "owner": "INT-032 (#1100)",
+      "interface": ["name", "version", "extract(path, text) -> { language, symbols[{name, kind, line, end_line, exported}], imports[{specifier, line, kind}] }"],
+      "pure": "extract must depend only on (path, text)"
+    }
+  },
+  "extractor": { "reference": "ref-js-regex", "version": "1", "status": "stand-in until INT-032" },
+  "document": {
+    "fields": ["schema", "commit", "extractor", "files", "edges"],
+    "file": ["blob", "language", "symbols", "imports", "chunks"],
+    "import": ["specifier", "line", "kind", "resolved"],
+    "chunk": ["id", "start_line", "end_line", "digest", "symbol", "text"],
+    "digest": "sha256 of canonical JSON (sorted keys) without delta and parent"
+  },
+  "delta": ["added", "changed", "deleted", "reresolved", "affected", "full_rebuild"],
+  "store": {
+    "layout": ["objects/<sha256>.json", "revisions/<commit>", "CURRENT"],
+    "publish_order": ["object", "revision pointer", "CURRENT"],
+    "write": "temporary file in the same directory, then rename"
+  },
+  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision"],
+  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/"]
+}

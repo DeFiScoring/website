@@ -66,9 +66,15 @@ export function decideUse(source, { use, audience, territory, at } = {}, { licen
   if (!r) return { allowed: false, reason: "permission_missing" };
   if (!Array.isArray(r.audiences) || !r.audiences.includes(audience)) return { allowed: false, reason: "audience_not_granted" };
   if (Array.isArray(r.territories) && !r.territories.includes("*") && !r.territories.includes(territory)) return { allowed: false, reason: "territory_not_granted" };
-  if (!ISO.test(at || "")) return { allowed: false, reason: "time_unknown" };
-  if (r.from && at < r.from) return { allowed: false, reason: "right_not_yet_valid" };
-  if (r.until && at > r.until) return { allowed: false, reason: "right_expired" };
+  const useTime = Date.parse(at);
+  if (!ISO.test(at || "") || !Number.isFinite(useTime)) return { allowed: false, reason: "time_unknown" };
+  for (const bound of [r.from, r.until]) {
+    if (bound != null && (!ISO.test(bound) || !Number.isFinite(Date.parse(bound)))) {
+      return { allowed: false, reason: "right_time_invalid" };
+    }
+  }
+  if (r.from != null && useTime < Date.parse(r.from)) return { allowed: false, reason: "right_not_yet_valid" };
+  if (r.until != null && useTime > Date.parse(r.until)) return { allowed: false, reason: "right_expired" };
   if (source.kind === "licensed_reporting") {
     const channel = LICENCE_CHANNEL[use];
     if (!channel || typeof licenceCheck !== "function") return { allowed: false, reason: "licence_not_checked" };

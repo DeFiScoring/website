@@ -2,7 +2,7 @@
 
 Scope: #248, #249 and #251, plus #245 for one finding. Base revision: `main` @ `2e6340fa9b8c190610c297b01d6e43c9c2a98054`.
 
-**Suite:** `node test/s28-validation-oracle.mjs` passes 24/24. It is registered in `test/run.mjs` and `test/manifest.json`.
+**Original S28 suite:** `node test/s28-validation-oracle.mjs` passed 24/24. See the [S07 follow-up](2026-12-21-s07-validation-repair.md) for the corrected probes and unchanged definition-owner questions. It is registered in `test/run.mjs` and `test/manifest.json`.
 
 **Evidence record:** [`s28/evidence-records.json`](s28/evidence-records.json). Regenerate it with `node test/s28-validation-oracle.mjs --write`.
 

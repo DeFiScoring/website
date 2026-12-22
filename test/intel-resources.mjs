@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, readConfig, readBindings, configBindings, miniflareOptions, CONFIG_PATH } from "../tools/intel/lib/config.mjs";
+import { inventoryFor, inventoryProblems } from "../tools/intel/isolation.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -39,7 +40,7 @@ check("the consumer reads the producer's queue and has a distinct DLQ, bounded r
   consumer.queue === cfg.queues.producers[0].queue && consumer.dead_letter_queue && consumer.dead_letter_queue !== consumer.queue
   && consumer.dead_letter_queue === invConsumer.dead_letter_queue && consumer.max_retries === invConsumer.max_retries && consumer.max_retries > 0 && consumer.max_retries <= 10 && consumer.max_batch_size === invConsumer.max_batch_size);
 const buckets = cfg.r2_buckets.map((b) => b.bucket_name);
-check("R2: quarantine, evidence and releases are three distinct buckets", new Set(buckets).size === 3 && ["quarantine", "evidence", "releases"].every((s) => buckets.some((b) => b.endsWith(`-${s}`))));
+check("R2: quarantine, artifact store and release channel are three distinct buckets", new Set(buckets).size === 3 && ["intel-quarantine", "intel-artifact-store", "intel-release-channel"].every((s) => buckets.includes(s)), buckets);
 check("R2: every bucket is private in the inventory (public: false)", inv.bindings.filter((b) => b.type === "r2").every((b) => b.public === false));
 check("no forbidden binding type in the config", configBindings(cfg).every((b) => !inv.forbidden_binding_types.includes(b.type)));
 check("vars are exactly the inventory's (no secret-looking value)", JSON.stringify(cfg.vars) === JSON.stringify(inv.vars));
@@ -53,14 +54,44 @@ check("worker name, main, workers_dev, preview_urls match the inventory",
   cfg.name === inv.worker.name && cfg.main === inv.worker.main && cfg.workers_dev === false && cfg.preview_urls === false);
 check("no routes, no custom domain, no cron", Array.isArray(cfg.routes) && cfg.routes.length === 0 && !cfg.route && (cfg.triggers?.crons || []).length === 0);
 const placeholder = inv.placeholder_prefix;
-const ids = [cfg.account_id, ...cfg.d1_databases.map((d) => d.database_id)];
-check(`every account and resource id is an ${placeholder} placeholder (nothing provisioned)`, ids.every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
+const ids = [cfg.account_id, ...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
+// The owner provisioned the production D1 database on 2026-12-20 (#1073); its
+// id is the one pinned in INT-005's allowlist. The account and every staging
+// id stay placeholders.
+const PROVISIONED_D1 = JSON.parse(read("tools/intel/infra/deploy.v1.json")).provisioned_resources.d1[0];
+check(`the account and every staging id are ${placeholder} placeholders; the production D1 id is the owner-provisioned one`,
+  ids[0].startsWith(placeholder) && ids[1] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.slice(2).every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
 const prodTokens = [prod.name, prod.account_id, ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.binding]), ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.binding]), ...(prod.routes || []).map((r) => r.pattern.split("/")[0])].filter(Boolean);
 const intelText = read("tools/intel/infra/wrangler.jsonc") + read("tools/intel/contracts/bindings.v1.json");
 const prodHits = prodTokens.filter((t) => new RegExp(`(^|[^A-Za-z0-9_-])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`).test(intelText));
 check(`no production name, account, KV, D1 or route token appears in the intelligence config or inventory (${prodTokens.length} tokens)`, prodHits.length === 0, prodHits);
+const intelNames = [inv.worker.name, ...inv.environments.flatMap((e) => inventoryFor(inv, e).bindings.flatMap((b) => [b.resource, b.dead_letter_queue]))].filter(Boolean);
+const prodText = read("wrangler.jsonc");
 check("production wrangler.jsonc declares no intelligence binding or resource",
-  !/INTEL_|defiscoring-intel/.test(read("wrangler.jsonc")));
+  !/INTEL_/.test(prodText) && intelNames.every((n) => !prodText.includes(`"${n}"`)), intelNames.filter((n) => prodText.includes(`"${n}"`)));
+
+// ---------------------------------------------------------------- environments
+console.log("environments (INT-004 names)");
+const ids4 = JSON.parse(read("tools/intel/contracts/identities.v1.json"));
+check("the inventory is consistent: each environment renames every resource and has its own D1 id", inventoryProblems(inv).length === 0, inventoryProblems(inv));
+check(`environments are INT-004's: top level ${inv.environments[0]}, env blocks ${inv.environments.slice(1).join(", ")}, emulation ${inv.local_environment}`,
+  inv.environments[0] === "intel-production" && [...inv.environments, inv.local_environment].every((e) => ids4.environments.includes(e))
+  && new Set([...inv.environments, inv.local_environment]).size === ids4.environments.length);
+check(`the Worker and every resource of every environment carry INT-004's prefix ${ids4.resource_prefix}`,
+  intelNames.every((n) => n.startsWith(ids4.resource_prefix)), intelNames.filter((n) => !n.startsWith(ids4.resource_prefix)));
+check("every binding names an INT-004 resource class", inv.bindings.every((b) => b.resource_class in ids4.resources), inv.bindings.map((b) => b.resource_class));
+const forbidden = [...ids4.forbidden_resources.workers, ...ids4.forbidden_resources.d1_databases, ...ids4.forbidden_resources.environments];
+check("no INT-004 forbidden resource or environment is used", [...intelNames, ...inv.environments].every((n) => !forbidden.includes(n)));
+check("the config's env blocks are exactly the non-top-level environments", JSON.stringify(Object.keys(cfg.env || {}).sort()) === JSON.stringify(inv.environments.slice(1).sort()));
+for (const e of inv.environments.slice(1)) {
+  const block = cfg.env[e];
+  const wantE = inventoryFor(inv, e);
+  check(`env.${e} repeats every binding, on its own resources (Wrangler inherits none)`,
+    JSON.stringify(configBindings(block).map(key).sort()) === JSON.stringify(wantE.bindings.map(key).sort()), configBindings(block).map(key));
+  check(`env.${e} shares no resource with the top level`, configBindings(block).every((b) => !configBindings(cfg).some((t) => t.resource === b.resource)));
+  check(`env.${e} vars: INTEL_ENVIRONMENT=${e}, ingest off`, JSON.stringify(block.vars) === JSON.stringify(wantE.vars) && block.vars.INTEL_ENVIRONMENT === e && block.vars.INTEL_INGEST_ENABLED === "0");
+  check(`env.${e}: no workers.dev, preview URL or route`, block.workers_dev === false && block.preview_urls === false && Array.isArray(block.routes) && block.routes.length === 0);
+}
 check("no secret is declared by the intelligence config", !("secrets" in cfg) && !/secret/i.test(JSON.stringify(cfg.vars)));
 
 // ---------------------------------------------------------------- the Worker source
@@ -97,8 +128,8 @@ try {
   await mf.ready;
   const res = await mf.dispatchFetch("http://intel.local/healthz");
   const body = await res.json();
-  check("GET /healthz: 200 with all five bindings present and environment intel",
-    res.status === 200 && body.ok === true && body.environment === "intel" && Object.keys(body.bindings).length === 5 && Object.values(body.bindings).every(Boolean), body);
+  check(`GET /healthz: 200 with all five bindings present and environment ${inv.local_environment} (emulation)`,
+    res.status === 200 && body.ok === true && body.environment === inv.local_environment && Object.keys(body.bindings).length === 5 && Object.values(body.bindings).every(Boolean), body);
   const r404 = await mf.dispatchFetch("http://intel.local/api/score");
   check("an unknown path is 404 (no production route is served)", r404.status === 404);
   const ing = await mf.dispatchFetch("http://intel.local/ingest", { method: "POST", body: "{}" });
