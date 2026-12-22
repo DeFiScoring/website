@@ -23,6 +23,10 @@ function check(name, cond, detail) {
 const WRAPPED = {
   "dashboard/index.html": { ids: ["score-trend"], script: "assets/js/dashboard-home.js" },
   "dashboard/risk-profiler.html": { ids: ["risk-target-chart", "risk-bars-chart"], script: "assets/js/dashboard-risk.js" },
+  "assets/js/portfolio-rwa-exposure.js": {
+    ids: ["portfolio-diversification-chart", "portfolio-correlation-chart"],
+    script: "assets/js/portfolio-rwa-exposure.js", page: "dashboard/portfolio-rwa-exposure.html"
+  },
 };
 
 // Not data: nothing to tabulate.
@@ -38,7 +42,6 @@ const PENDING = {
   "assets/js/legal-compliance.js": 2,
   "assets/js/liquidity-redemption.js": 2,
   "assets/js/oracle-integrity.js": 2,
-  "assets/js/portfolio-rwa-exposure.js": 2,
   "assets/js/rwa-asset-score.js": 1,
   "assets/js/yield-risk-adjusted.js": 2,
 };
@@ -64,12 +67,12 @@ for (const [rel, v] of Object.entries(NON_DATA)) {
   check(`non-data ${rel} (${v.why}) has ${v.count} canvas`, found[rel] === v.count, { found: found[rel] || 0 });
 }
 for (const [rel, v] of Object.entries(WRAPPED)) {
-  const page = fs.readFileSync(path.join(root, rel), "utf8");
+  const page = fs.readFileSync(path.join(root, v.page || rel), "utf8");
   const script = fs.readFileSync(path.join(root, v.script), "utf8");
   check(`${rel} loads chart-table.js and state.js`, page.includes("/assets/js/chart-table.js") && page.includes("/assets/js/state.js"));
   check(`${rel} has exactly the wrapped canvases`, found[rel] === v.ids.length, { found: found[rel], ids: v.ids });
   for (const id of v.ids) {
-    check(`#${id} is in ${rel}`, page.includes(`<canvas id="${id}"`));
+    check(`#${id} is in ${rel}`, (v.page ? script : page).includes(`<canvas id="${id}"`));
     check(`${v.script} builds the table for #${id}`,
       script.includes("DefiChartTable") && script.includes(`"${id}"`), id);
   }
