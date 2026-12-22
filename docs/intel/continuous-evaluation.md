@@ -116,7 +116,7 @@ I ran the suite against 22 hand-made mutants of the module; every one was caught
 import { discover, checkCitations } from "tools/intel/eval/gaps.mjs";
 discover({ registry, reports, knowledge, now, resolveSource?, target?, min_n?, max_age_days? })
 // → { ok: true, result: { gaps, warnings, inputs, options, digest } } | { ok: false, code }
-checkCitations(result, { reports, knowledge })   // → { ok, problems }
+checkCitations(result, { reports, knowledge, resolveSource? })   // → { ok, problems }
 ```
 
 CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command line has no source resolver, so source staleness is not claimed there. `--write-contract` regenerates the contract.
@@ -135,7 +135,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 **No fabricated evidence.**
 - A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
-- `checkCitations` re-resolves every reference against the inputs. It reports `report_not_in_inputs`, `value_differs:<field>`, `knowledge_not_in_inputs` and `absence_false`.
+- `checkCitations` verifies one citation per gap against the input objects and the criteria recorded in the discovery result. For report evidence it checks the skill, subject and copied values. For absences it checks both the counts and the declared minimum. For knowledge evidence it rechecks the staleness reasons, using the same resolver when discovery used source resolution.
 - A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
 
 **Inputs that contribute nothing** are listed under `warnings` instead:
@@ -146,8 +146,8 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 ### Failure modes and limitations
 
 - **Per-skill signals are exploratory.** No multiple-comparison correction is applied; they are inputs for a person to prioritise, not findings.
-- **Latest report only.** Only the latest report per subject is used, so a regression that recovered within the window is not shown.
-- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. Without a resolver, only age is checked.
+- **Latest report only.** Candidate timestamps are compared by UTC instant, then by report digest for matching instants. An earlier regression can disappear when a later report shows a recovery.
+- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. The INT-022 crosswalk returns `resolved`, `pending` or `unknown`. To also check for a superseded revision, an adapter must supply the current revision for a resolved source. Without a resolver, only verification time is checked.
 - **Priority weights** are provisional and need the owner's calibration.
 - **Absence is relative.** "Missing evidence" means missing from the knowledge set given; it does not mean the knowledge does not exist anywhere.
 
@@ -157,7 +157,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-research-gaps.mjs
 ```
 
-The suite makes 48 checks.
+The suite makes 58 checks, including independent cases for mixed timestamp precision, dotted skill IDs, deterministic priority ties, and citations that misstate the input threshold, absence count or source revision.
 
 **Fixtures:** five skills with prerequisites, an INT-067 report over 120 held-out tasks, and seven knowledge items.
 
@@ -184,8 +184,8 @@ I ran the suite against 20 hand-made mutants of `gaps.mjs` and `skills.mjs`; eve
 
 ```js
 import { masteryFrom, plan } from "tools/intel/eval/curriculum.mjs";
-masteryFrom(int067Report, learner)   // → { ok, mastery: { skill: { status, k, n, ci, report } } } | { ok: false, code }
-plan({ registry, training, heldout, mastery, learner, history?, gaps?, seed?, k?, per_skill?, ... })
+masteryFrom(int067Report, learner, { mastery?, min_n? })   // → { ok, mastery: { skill: { status, k, n, ci, report } } } | { ok: false, code }
+plan({ registry, training, heldout, mastery, learner, history?, gaps?, seed?, mastery_target?, min_n?, k?, per_skill?, ... })
 // → { ok: true, plan: { skills: [{ skill, state, mastery, level, blocked_by, tasks }], selection, inputs, digest } } | { ok: false, code }
 ```
 
@@ -202,18 +202,19 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 **No evaluator leakage.**
 - A held-out entry that carries any other field, such as an answer or a prompt, is refused (`heldout_answer_exposed`).
 - A training task whose digest is on the held-out list is refused (`heldout_overlap`). The selection is re-checked against the list before it is returned.
+- Each held-out digest belongs to a single skill. The planner rejects mastery counts that exceed the number of distinct held-out task digests for that skill.
 - History may only reference training tasks (`history_unknown_task`).
 - **The planner never sees held-out task ids, results or answers.** `masteryFrom` passes on only counts, intervals and the report digest.
 - **A report counts toward mastery only when all of these hold:**
   - its digest checks (`report_rejected` otherwise);
   - it is about this learner (`subject_mismatch`);
   - it is `qualifying`, from measured runs (`report_not_qualifying`);
-  - its evaluator is neither the learner nor the learner's operator (`evaluator_not_independent`).
+  - both evaluators are independent of the learner and its operator (`evaluator_not_independent`).
 - **Training results never count.** INT-067's per-skill comparison covers held-out tasks only, so a skill measured only on training tasks stays unmastered.
 
 ### Progression
 
-- **Mastery.** A skill is `mastered` when its held-out Wilson **lower** bound is at least 0.8 on at least 20 tasks. With 20 or more tasks below that, it is `failed`. With fewer than 20, or no measurement at all, it is `unmeasured`.
+- **Mastery.** The planner recomputes mastery from the counts using its configured `mastery_target` and `min_n`. A skill is `mastered` when its held-out Wilson **lower** bound is at least the target (default 0.8) and it has the minimum number of tasks (default 20). With enough tasks and a lower bound below the target, it is `failed`. Otherwise it is `unmeasured`.
 - **Gate.** A skill opens only when every prerequisite, transitively, is mastered. Otherwise it is `blocked`, with `prerequisite_failed` or `prerequisite_unmeasured` for each unmastered prerequisite, and it gets **no tasks**. A skill already mastered on held-out stays `mastered` even if a prerequisite later fails, because its mastery is measured.
 - **Difficulty.**
   - It is replayed from training history per skill, starting at level 1.
@@ -222,14 +223,14 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
   - Beyond the pool's top level, nothing is invented: the skill gets no tasks and `available` is 0.
 - **Selection.**
   - Open skills are ordered by INT-068 gap priority when gaps are given, then by prerequisite order.
-  - Within a level, tasks not yet passed come first, then by a seeded hash.
+  - Within a level, tasks not yet passed come first, then by a seeded hash. Identical digests are ordered by task ID.
   - The plan is capped at `per_skill` (4) tasks per skill and `k` (10) in total.
   - Plans are deterministic and digest-bound. Inputs are recorded by digest, and the seed is hashed.
 
 ### Failure modes and limitations
 
 - **Overlap check.** Only exact digest overlap is detected. Near-duplicate tasks (paraphrases) need a similarity check, which is not built.
-- **Declared metadata.** Difficulty is declared by the pool, and the held-out list is declared by the caller until INT-062 (#1130) provides a registry.
+- **Declared metadata.** Difficulty is declared by the training pool. The trusted caller can project a verified INT-062 manifest's task digests into the planner's digest-only list using its skill assignments. The planner checks inventory size and overlap. The caller is responsible for using the inventory corresponding to the evaluator's report and for supplying genuine projections from `masteryFrom`. The CLI derives the projection from the supplied report.
 - **Mastery is a snapshot** of one report. Re-evaluating and decaying mastery over time is left open.
 - **Provisional defaults.** The thresholds, window and caps are provisional and need the owner's calibration.
 - **Plans only.** The planner produces plans; it does not run training. Nothing is trained, and no model is acquired.
@@ -240,7 +241,7 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-curriculum.mjs
 ```
 
-The suite makes 61 checks on synthetic data: five skills, a 120-task held-out report, and a 60-task training pool over three levels. It covers:
+The suite makes 75 checks on synthetic data: five skills, a 120-task held-out report, and a 60-task training pool over three levels. It covers:
 - **Blocking.** Planning is blocked by failed queries. Once queries is mastered, planning opens. An unmeasured prerequisite blocks, and a failed root blocks transitively.
 - **Mastery thresholds.** 26/30 is failed, and 10/10 on 10 tasks is unmeasured.
 - **Difficulty.** It moves up and down, does not move on mixed or short runs, and ignores replays at easier levels.
