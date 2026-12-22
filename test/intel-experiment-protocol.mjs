@@ -21,6 +21,7 @@ const PDIR = path.join(root, "tools/intel/experience/protocols");
 const P = JSON.parse(fs.readFileSync(path.join(PDIR, "xp-adapter-pilot-1.json"), "utf8"));
 const NOW = "2026-12-20T12:00:00Z";
 const redigest = (p) => { p.digest = protocolDigest(p); return p; };
+const digest = (digit) => "sha256:" + digit.repeat(64);
 
 /* ---------- contract and docs ---------- */
 {
@@ -62,7 +63,7 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
   A.subject.method = "lora_adapter";
   A.datasets.training = { ...A.datasets.training, items_digest: "sha256:" + "1".repeat(64), item_count: 120, rights_status: "cleared", rights_evidence: ["sha256:" + "2".repeat(64)] };
   A.datasets.evaluation.set_digest = "sha256:" + "3".repeat(64);
-  const dj = checkDisjoint(["a", "b"], ["c"]);
+  const dj = checkDisjoint([digest("a"), digest("b")], [digest("c")]);
   A.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: dj.evidence, overlap: dj.overlap };
   A.compute = { ...A.compute, gpu_hours: 4, budget_usd: 10, max_runs: 2 };
   redigest(A);
@@ -78,10 +79,22 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
   refusal("no design approval", authorize(A, "train", { approvals: [ap("train")], now: NOW }), "protocol_not_approved");
   refusal("a design approval for another digest", run("train", { design_approval: { ...DA, protocol_digest: P.digest } }), "protocol_not_approved");
   refusal("a design approval by the author", run("train", { design_approval: { ...DA, approver: " dfs-20261219-int-s24 " } }), "approver_is_author");
+  refusal("a design approval from the future", run("run_evaluation", { design_approval: { ...DA, approved_at: "2026-12-21T00:00:00Z" } }), "approval_expired");
+  refusal("a date that does not exist", run("run_evaluation", { design_approval: { ...DA, approved_at: "2026-02-30T00:00:00Z" } }), "approval_expired");
+  refusal("a design approval without a named approver", run("run_evaluation", { design_approval: { ...DA, approver: "  " } }), "approval_invalid");
+  const noPin = clone(A);
+  noPin.datasets.evaluation.set_digest = null;
+  noPin.datasets.disjointness = { method: "item digest intersection", checked: false };
+  redigest(noPin);
+  refusal("evaluation without a pinned manifest", run("run_evaluation", { design_approval: { ...DA, protocol_digest: noPin.digest } }, noPin), "evaluation_not_isolated");
   refusal("no approval for the action", run("train", { approvals: [ap("spend")] }), "approval_missing");
   refusal("an approval for another protocol digest", run("train", { approvals: [ap("train", { protocol_digest: P.digest })] }), "approval_for_other_digest");
   refusal("an approval by a non-owner role", run("train", { approvals: [ap("train", { role: "reviewer" })] }), "approval_not_owner");
   refusal("an approval by the author", run("train", { approvals: [ap("train", { approver: "DFS-20261219-INT-S24" })] }), "approver_is_author");
+  refusal("an action approval without a named approver", run("train", { approvals: [ap("train", { approver: "  " })] }), "approval_invalid");
+  let bogusApprovals;
+  try { bogusApprovals = run("train", { approvals: {} }); } catch { bogusApprovals = {}; }
+  refusal("a malformed approval list fails closed", bogusApprovals, "approval_invalid");
   refusal("an expired approval", run("train", { now: "2027-02-01T00:00:00Z" }), "approval_expired");
   refusal("an approval dated after now", run("train", { approvals: [ap("train", { approved_at: "2026-12-21T00:00:00Z" })] }), "approval_expired");
   refusal("an unparseable clock", run("train", { now: "soon" }), "approval_expired");
@@ -94,6 +107,16 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
   refusal("a zero budget", authorize(zero, "spend", { design_approval: { ...DA, protocol_digest: zero.digest }, approvals: [ap("spend", { protocol_digest: zero.digest })], now: NOW }), "budget_zero");
   refusal("a request above the approved budget", run("spend", { request: { budget_usd: 11 } }), "budget_exceeds_approval");
   refusal("an approval smaller than the protocol budget", run("provision_compute", { approvals: [ap("provision_compute", { gpu_hours: 1 })] }), "budget_exceeds_approval");
+  refusal("a negative budget request", run("spend", { request: { budget_usd: -1 } }), "budget_invalid");
+  refusal("a string budget request", run("spend", { request: { budget_usd: "4" } }), "budget_invalid");
+  refusal("a string budget cap in an approval", run("spend", { approvals: [ap("spend", { budget_usd: "10" })] }), "approval_invalid");
+  refusal("a zero-sized resource request", run("train", { request: { budget_usd: 0, gpu_hours: 0 } }), "budget_zero");
+  check("one eligible approval can cover the entire request regardless of list order",
+    run("train", { approvals: [ap("train", { budget_usd: 5 }), ap("train")] }).allowed === true
+    && run("train", { approvals: [ap("train"), ap("train", { budget_usd: 5 })] }).allowed === true);
+  const noRuns = redigest({ ...clone(A), compute: { ...A.compute, max_runs: 0 } });
+  refusal("training when the design allows zero runs", run("train", { design_approval: { ...DA, protocol_digest: noRuns.digest },
+    approvals: [ap("train", { protocol_digest: noRuns.digest })] }, noRuns), "budget_zero");
   const rag = redigest({ ...clone(A), subject: { ...clone(A.subject), method: "rag_generation" } });
   refusal("training with a non-trainable method", authorize(rag, "train", { design_approval: { ...DA, protocol_digest: rag.digest }, approvals: [ap("train", { protocol_digest: rag.digest })], now: NOW }), "method_not_trainable");
   refusal("an invalid protocol", run("train", {}, { ...clone(A), digest: "sha256:" + "0".repeat(64) }), "protocol_invalid");
@@ -109,9 +132,11 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
 {
   const rej = (name, fn, re) => { const p = clone(P); fn(p); redigest(p); const e = validateProtocol(p); check("rejects " + name, e.some((x) => re.test(x)), e); };
   rej("a budget on a proposed design", (p) => { p.compute.gpu_hours = 1; }, /zero budget/);
+  rej("a nonzero run allowance on a proposed design", (p) => { p.compute.max_runs = 1; }, /zero runs/);
   rej("results on a proposed design (nothing was executed)", (p) => { p.results = { source_kind: "measured", evidence: ["sha256:" + "4".repeat(64)] }; }, /results: not allowed/);
   rej("non-measured results on an approved design", (p) => { p.status = "approved_design"; p.results = { source_kind: "estimated", evidence: [] }; }, /only measured/);
   rej("evaluation answers inside the protocol", (p) => { p.datasets.evaluation.answers_in_protocol = true; }, /answers_in_protocol/);
+  rej("unexpected content in the held-out manifest reference", (p) => { p.datasets.evaluation.answers = ["fixture-only"]; }, /datasets.evaluation/);
   rej("evaluation access other than evaluator_only", (p) => { p.datasets.evaluation.access = "shared"; }, /datasets.evaluation/);
   rej("no base_unchanged baseline", (p) => { p.baselines = [p.baselines[1]]; }, /baselines/);
   rej("fewer than 30 pairs", (p) => { p.evaluation.min_pairs = 10; }, /evaluation/);
@@ -125,6 +150,12 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
   rej("cleared rights without evidence", (p) => { p.datasets.training.rights_status = "cleared"; }, /rights_evidence/);
   rej("rights for a use other than training", (p) => { p.datasets.training.rights_use = "rag"; }, /rights_use/);
   rej("checked disjointness with overlap", (p) => { p.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: "sha256:" + "5".repeat(64), overlap: 2 }; }, /disjointness/);
+  rej("checked disjointness without pins", (p) => { p.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: digest("5"), overlap: 0 }; }, /disjointness/);
+  rej("the same manifest for training and evaluation", (p) => {
+    p.datasets.training.items_digest = p.datasets.evaluation.set_digest = digest("5");
+    p.datasets.training.item_count = 1;
+    p.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: digest("6"), overlap: 0 };
+  }, /disjointness/);
   rej("an unknown field", (p) => { p.executed = true; }, /unknown field executed/);
   rej("an unknown status such as executed", (p) => { p.status = "executed"; }, /status/);
   { const p = clone(P); p.hypothesis = "changed"; check("rejects a design edit without a new digest", validateProtocol(p).some((x) => /digest/.test(x))); }
@@ -133,9 +164,15 @@ const redigest = (p) => { p.digest = protocolDigest(p); return p; };
 
 /* ---------- disjointness helper ---------- */
 {
-  const a = checkDisjoint(["x", "y"], ["y", "z"]), b = checkDisjoint(["y", "x"], ["z", "y", "y"]);
+  const a = checkDisjoint([digest("a"), digest("b")], [digest("b"), digest("c")]);
+  const b = checkDisjoint([digest("b"), digest("a")], [digest("c"), digest("b"), digest("b")]);
   check("checkDisjoint counts overlap and is order-independent", a.overlap === 1 && a.evidence === b.evidence);
-  check("checkDisjoint: disjoint sets have overlap 0", checkDisjoint(["a"], ["b"]).overlap === 0);
+  check("checkDisjoint: disjoint sets have overlap 0", checkDisjoint([digest("a")], [digest("b")]).overlap === 0);
+  check("checkDisjoint treats bare INT-062 pins and prefixed digests as the same item",
+    checkDisjoint([digest("b")], ["b".repeat(64)]).overlap === 1);
+  let invalid = false;
+  try { checkDisjoint([["b".repeat(64)]], [digest("b")]); } catch (err) { invalid = err instanceof TypeError; }
+  check("checkDisjoint refuses malformed item fingerprints", invalid);
 }
 
 /* ---------- static: design only ---------- */
