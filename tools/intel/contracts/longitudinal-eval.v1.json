@@ -48,6 +48,8 @@
     "interval": "Wilson score, z = 1.959964 (same as INT-064)",
     "test": "exact two-sided sign test on fixed vs broken tasks",
     "verdict_split": "heldout",
+    "naive_comparability": "equivalent cohorts and identical scored task membership",
+    "series_order": "UTC instant, then run ID and digest",
     "kinds": {
       "improvement": "subject versions differ",
       "drift": "same subject version re-run"

@@ -146,6 +146,22 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   check("mock baseline → not qualifying", mock?.qualifying === false && mock.not_qualifying_reasons.includes("baseline_mock"));
 }
 
+/* ---------- independent check: observed task membership ---------- */
+{
+  const observed = cohort("observed", 1, tasks("obs", 4));
+  const cohorts = new Map([[observed.digest, observed]]);
+  const baseline = run("obs-baseline", observed, { source_kind: "synthetic", outcome: (_, i) => ["pass", "fail", "fail", "skipped"][i] });
+  const candidate = run("obs-candidate", observed, { version: "v2", source_kind: "synthetic", outcome: (_, i) => ["pass", "fail", "error", "pass"][i] });
+  const report = compare(baseline, candidate, { cohorts, min_pairs: 1 }).report;
+  check("same cohort and equal denominators can still have different scored tasks", report.cohort_change.same
+    && report.naive.baseline.n === 3 && report.naive.candidate.n === 3 && report.naive.comparable === false
+    && report.verdict === "no_significant_change" && report.splits.heldout.pairs === 2, report.naive);
+  check("naive delta rounds the exact difference once", report.naive.delta === 0.3333, report.naive);
+  check("the report of changed scored membership reproduces", reproduce(report, baseline, candidate, { cohorts }).ok);
+  const sameScored = run("obs-same", observed, { version: "v2", source_kind: "synthetic", outcome: (_, i) => ["pass", "pass", "fail", "error"][i] });
+  check("matching scored tasks stay comparable with a shared exclusion", compare(baseline, sameScored, { cohorts }).report.naive.comparable);
+}
+
 /* ---------- rejected inputs ---------- */
 {
   const rej = (b, c, cohorts = COHORTS) => { const r = compare(b, c, { cohorts }); return r.ok ? "ok" : `${r.code}:${r.which}`; };
@@ -204,6 +220,16 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   check("series: step 2 flags the cohort change and finds no further change on common tasks",
     s.steps[1].vs_previous.cohort_same === false && s.steps[1].vs_previous.verdict === "no_significant_change", s.steps[1]);
   check("series: vs the first run, the gain on common tasks is still `improved`", s.steps[1].vs_first.verdict === "improved", s.steps[1].vs_first);
+}
+
+{
+  const later = run("obs-later", C1, { started_at: "2026-12-19T12:00:00.100Z", source_kind: "synthetic" });
+  const sameTime = run("obs-b", C1, { started_at: "2026-12-19T12:00:00.000Z", source_kind: "synthetic" });
+  const earlier = run("obs-a", C1, { started_at: "2026-12-19T12:00:00Z", source_kind: "synthetic" });
+  const ordered = series([later, sameTime, earlier], { cohorts: COHORTS });
+  check("series: mixed timestamp precision sorts by instant, with run IDs breaking ties", ordered.runs.join() === "obs-a,obs-b,obs-later", ordered.runs);
+  const invalid = run("obs-invalid", C1, { started_at: "2026-02-30T12:00:00Z", source_kind: "synthetic" });
+  check("run: impossible calendar timestamps are refused", checkRun(invalid, C1).code === "run_malformed");
 }
 
 /* ---------- contract and CLI ---------- */

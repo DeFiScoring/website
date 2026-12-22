@@ -58,7 +58,7 @@ CLI: `node tools/intel/eval/longitudinal-cli.mjs compare <baseline> <candidate> 
 2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning is raised when more than 10% are excluded. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
 3. **Held-out only.** The verdict comes from the held-out split. A gain on training tasks is reported but never shown as improvement, since those tasks may have been seen.
 4. **Kind.** If the subject version differs, the comparison is `improvement` (`improved`, `regressed` or `no_significant_change`). If the version is the same, it is `drift` (`drift_detected` or `stable`): a change then means non-determinism or an environment change, not progress.
-5. **Naive rates.** The plain before and after pass rates over each run's own cohort are shown with `comparable: false` and a note whenever the cohort changed.
+5. **Naive rates.** Each run's pass rate uses its scored tasks. The comparison is marked comparable only when the cohorts are equivalent and both runs scored the same task IDs. A skipped or errored task can change the scored group even when the nominal cohort and the number scored are identical. The displayed difference is rounded once from the underlying pass counts.
 6. **Per skill.** Held-out results are broken down by skill and marked `exploratory`, because the p-values are not corrected for multiple comparisons.
 
 **Reproducible.** A report is deterministic and carries a digest. `reproduce` re-derives it and reports `report_edited`, `report_mismatch` or `report_method_changed`.
@@ -80,8 +80,8 @@ A cohort is rejected when it has an edited digest, a duplicate task or an unknow
 - **Statistics.** The sign test ignores ties, so tasks that pass both times or fail both times add no power. With few discordant tasks, real changes read as `no_significant_change`. That is conservative by design.
 - **Task identity.** It rests on the task digest the cohort declares. This module cannot detect two different digests for the same content.
 - **Authenticity.** Evaluator, operator and source kind are declared by the run. Their authenticity belongs to INT-004 service identities and INT-012 provenance.
-- **Series.** Each step is a separate test, with no correction for repeated looks.
-- **Held-out data.** There is no held-out registry yet (INT-062). A task's `split` is declared by the cohort.
+- **Series.** Runs are ordered by their UTC start instants, with ties ordered by run ID and digest. Each step is a separate test, with no correction for repeated looks.
+- **Held-out data.** The evaluation still consumes cohort-declared split labels. Integration with the landed INT-062 dataset registry is pending.
 
 ### Tests
 
@@ -89,16 +89,16 @@ A cohort is rejected when it has an edited digest, a duplicate task or an unknow
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-longitudinal-eval.mjs
 ```
 
-The suite makes 70 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks). It covers:
+The suite makes 76 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks in the core cohort). It covers:
 - reference values for the Wilson interval and the exact sign test;
 - improvement, regression, no change and drift;
 - a changed cohort with a large naive gain and no real gain, and the same change with a real gain;
 - changed task content;
 - training-only gains;
-- small samples, exclusions and non-qualifying sources;
+- small samples, exclusions, changes in scored task membership and non-qualifying sources;
 - every rejection;
 - reproducibility and tampering;
-- the series, the contract drift check and the CLI.
+- series ordering across different timestamp precisions, the contract drift check and the CLI.
 
 I ran the suite against 22 hand-made mutants of the module; every one was caught.
 
