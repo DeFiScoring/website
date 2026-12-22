@@ -122,4 +122,13 @@ The results measured for these commands are in the pull request.
 - **Static imports only.** A suite that spawns a Worker with Wrangler, reads files at run time or builds imports dynamically has no file links for those targets. Per-suite coverage would add them, but CI does not record it yet.
 - **Names written with `${…}` are not mapped.** INT-009 already records them as `not_found` for their line; their symbol tokens are taken from the emitted name, which is the runtime text.
 - **The catalogue is not fetched.** No issue list is read from GitHub. Pass `ids` from a reviewed export, or links stay `verified: false`.
+- **No authoritative requirement register exists yet.** On 2026-12-22 an outside browser assistant read all 95 tabs of the Local AI Intelligence Master Register for us, read-only; this session could not open the sheet itself. That report says the sheet was last edited 2026-12-17T23:37:55Z, and that:
+  - `Requirements Intelligence` holds only its header row: Requirement ID, Requirement, Source, Acceptance criteria, Implementation reference, Test IDs, Revision, Status, Next action.
+  - No `INT-nnn` identifier appears anywhere in the workbook.
+  - No tab maps requirements to GitHub issues.
+  - The 12 `Research Gaps` ids are gaps, not requirements, and are not used as requirements here.
+
+  Every requirement link therefore stays `verified: false`. This is the intended result, not a defect. Once the register has rows, export them in this order:
+  1. Requirement ID and Implementation reference, as `ids` and `aliases`.
+  2. Test IDs, which can then be checked against this map.
 - **A map is derived data, not knowledge.** Admitting a mapping as knowledge goes through INT-025 independent admission.
