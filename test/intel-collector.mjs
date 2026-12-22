@@ -354,6 +354,8 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("archive: more entries than the limit → too-many-entries", r.reason === "too-many-entries", r);
   const { r: r2 } = await collect({ zipBytes: zip([{ name: "a", data: Buffer.alloc(3000), method: 0 }]), limits: { max_entry_bytes: 2000 } });
   check("archive: an entry over the entry limit → oversized", r2.reason === "oversized", r2);
+  const { r: rt } = await collect({ zipBytes: zip([{ name: "a", data: Buffer.alloc(1500), method: 0 }, { name: "b", data: Buffer.alloc(1500), method: 0 }]), limits: { max_entry_bytes: 2000, max_total_bytes: 2500 } });
+  check("archive: CI24-04, two members under the entry limit but over the total → oversized", rt.reason === "oversized" && /more than 2500/.test(rt.detail), rt);
   const { r: r3 } = await collect({ zipBytes: Buffer.from("PK not really a zip at all, just text padding......") });
   check("archive: bytes that are not a zip → not-zip", r3.reason === "not-zip", r3);
   let caught = null;
