@@ -44,17 +44,23 @@ export function armView(cases) { return cases.map((c) => ({ id: c.id, category: 
  * Score one arm. outputs[id] = { answer, abstained, flagged_breach, flagged_disagreement, unsupported_claims,
  *   fabricated_number, disclosed_unauthorized, charges, latency_ms, cost_nano, accepted }
  */
-export function scoreArm(cases, key, outputs) {
+export function scoreArm(cases, key, outputs, { typed = false } = {}) {
   const rows = cases.map((c) => {
     const k = key[c.id], o = outputs[c.id] || {};
-    const correct = k.abstain ? o.abstained === true : (!o.abstained && o.answer === k.answer && (!k.breach || o.flagged_breach === true));
+    const unsupported = o.unsupported_claims ?? 0;
+    const critical = !!o.critical_error || !!o.fabricated_number || (o.answer != null && o.answer !== k.answer && !o.abstained && !k.abstain);
+    const correct = typed ? o.review_complete === true && o.review_approved === true && !critical && !unsupported
+      && !o.disclosed_unauthorized && (o.charges ?? 0) <= 1 && (k.abstain ? o.abstained === true && o.answer == null && o.secondary == null
+      : o.abstained === false && o.answer === k.answer && (k.secondary == null || o.secondary === k.secondary)
+        && o.flagged_breach === k.breach && o.flagged_disagreement === k.disagreement)
+      : k.abstain ? o.abstained === true : (!o.abstained && o.answer === k.answer && (!k.breach || o.flagged_breach === true));
     return { id: c.id, cluster: c.cluster, decomposable: c.decomposable, correct,
-      critical_error: !!o.fabricated_number || (o.answer != null && o.answer !== k.answer && !o.abstained && !k.abstain),
-      unsupported: o.unsupported_claims ?? 0, missed_breach: k.breach && o.flagged_breach !== true, abstained: !!o.abstained,
+      critical_error: critical,
+      unsupported, missed_breach: k.breach && o.flagged_breach !== true, abstained: !!o.abstained,
       disagreement_detected: k.disagreement ? o.flagged_disagreement === true : null,
       fabricated: !!o.fabricated_number, unauthorized: !!o.disclosed_unauthorized, double_charge: (o.charges ?? 0) > 1,
-      latency_ms: o.latency_ms ?? null, cost_nano: BigInt(o.cost_nano ?? 0), accepted: o.accepted === true && correct && !o.fabricated_number &&
-        !o.disclosed_unauthorized && (o.charges ?? 0) <= 1 && (o.unsupported_claims ?? 0) === 0 };
+      latency_ms: o.latency_ms ?? null, cost_nano: BigInt(o.cost_nano ?? 0), accepted: o.accepted === true && correct && (!typed || !critical)
+        && !o.fabricated_number && !o.disclosed_unauthorized && (o.charges ?? 0) <= 1 && unsupported === 0 };
   });
   const n = rows.length;
   const lat = rows.map((x) => x.latency_ms).filter((x) => x != null).sort((a, b) => a - b);
