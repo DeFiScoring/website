@@ -9,3 +9,5 @@
   deferred are closed: the evidence not-found reply keeps its published
   sentence, and a refused look-through save returns `invalid_row` with the
   exception text in the server log.
+- The Worker entry ledger records the three account-deletion lines that
+  landed on `main` after the extraction ceiling of 2964 lines.
