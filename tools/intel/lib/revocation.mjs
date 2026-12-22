@@ -69,6 +69,7 @@ export const REASONS = Object.freeze({
   NOTICE_MIN_LOWERED: "notice-min-generation-lowered",
   NOTICE_CHAIN: "notice-chain-mismatch",
   NOTICE_MISSING: "notice-missing",
+  NOTICE_OLDER_THAN_RELEASE: "notice-older-than-release",
   REVOKED: "revoked",
   STALE: "stale",
   TAMPERED: "local-tampered",
@@ -321,6 +322,10 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     async admitManifest(m, sha, s, nowS) {
       const a = await loadApplied(s, nowS);
       if (!a.ok) return { ok: false, reason: a.reason };
+      // Current revocations override old snapshots: a release is activated only under a notice issued
+      // no earlier than the release itself, so a channel that withholds a newer notice cannot also
+      // deliver newer releases. The publisher issues (or re-issues) a notice with every release.
+      if (isoS(m.created_at) > isoS(a.notice.issued_at) + pol.clock_skew_s) return { ok: false, reason: REASONS.NOTICE_OLDER_THAN_RELEASE };
       const view = noticeView(a.notice, a.sha);
       if (generationRevoked(view, m.generation)) return { ok: false, reason: REASONS.REVOKED };
       if (m.objects.some((o) => view.digests.has(o.digest) || view.ids.has(o.record_id))) return { ok: false, reason: REASONS.REVOKED };

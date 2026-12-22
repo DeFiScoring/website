@@ -77,9 +77,17 @@ The defaults, with hard caps in the contract:
 DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/intel-revocation.mjs
 ```
 
+## Architecture reference
+
+The architecture proposal (v1.0, 17 December 2026) numbers this work differently from the GitHub issues. Its section 09 (knowledge admission and local synchronization) and its backlog item INT-016 (local sync: verified generation, offline retrieval and revocation-aware rollback) are covered here by GitHub issues INT-028 (#1096) and INT-029 (#1097). It defines no manifest signing algorithm, release schema or notice schema; those are proposed in `tools/intel/contracts/sync-client.v1.json` and `revocation-notice.v1.json`.
+
+## Release binding
+
+A release is activated only under a notice issued no earlier than the release itself (`created_at` ≤ the applied notice's `issued_at` + `clock_skew_s`); otherwise the sync is refused with `notice-older-than-release` and the previous release stays active. The publisher therefore issues, or re-issues, a notice with every release. This implements the architecture's rule that current revocations override old snapshots (architecture proposal, section 09): a channel that withholds a newer notice cannot also deliver newer releases.
+
 ## Limitations
 
-- **Suppression window.** A channel that keeps serving the last applied notice delays a newer revocation by at most that notice's validity. Proposal to INT-027 (#1095): each manifest carries `min_revocation_sequence`, so a release cannot be activated under an older notice. Until then, keep the notice validity short.
+- **Suppression window.** A channel that keeps serving the last applied notice can keep the client on releases created before that notice, so a newer revocation is delayed by at most that notice's validity (default 2 days); after that the client fails closed. Release binding (above) stops newer releases being activated meanwhile. No client can learn of a revocation it never receives; the bound is the notice validity. Proposal to INT-027 (#1095): each manifest also carries `min_revocation_sequence`.
 - **Chain across gaps.** `previous_notice_sha256` is checked for sequence `n + 1` only. When a client skips notices, it checks that the new one keeps every earlier entry and does not lower `min_generation`, but not the digests in between. A fork across a gap needs the release key.
 
 - INT-025 (#1093) has not landed. `admissionPlan()` returns the candidates to move to `revoked`, but nothing writes them to `ei_admission_decisions` yet.

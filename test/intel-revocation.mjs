@@ -46,12 +46,14 @@ const sha2 = await manifestSha(rel2.manifest);
 const rel3 = await buildRelease([recB, recC], { generation: 3, previous: { generation: 2, manifest_sha256: sha2 }, created: T0 + 7200e3 });
 const digestOf = (rel, id) => rel.manifest.objects.find((o) => o.record_id === id).digest;
 
+const NOTICE_OFFSET = 7200e3; // after rel3 is created
 /** Publisher state: a chain of notices. */
 function publisher() {
   let prev = null, prevSha = null;
   return {
     async next(opts = {}) {
-      const n = buildNotice({ previous: prev, previousSha: prevSha, channel: CHANNEL, issuedAt: iso(opts.issuedAt ?? T0), ttlS: opts.ttlS ?? 86400, records: opts.records || [], ...opts });
+      // Notices are issued after the releases they cover (a release newer than the applied notice is refused).
+      const n = buildNotice({ previous: prev, previousSha: prevSha, channel: CHANNEL, ttlS: opts.ttlS ?? 86400, records: opts.records || [], ...opts, issuedAt: iso((opts.issuedAt ?? T0) + NOTICE_OFFSET) });
       prev = n; prevSha = await noticeSha(n);
       return { notice: n, sha: prevSha, bytes: await signNotice(n, { privateKey: relKey.privateKey, keyId: relKey.keyId }) };
     },
@@ -283,7 +285,7 @@ const ids = (s) => (s.ok ? s.hits.map((h) => h.record_id).sort() : s);
   const r = await c.sync();
   check("blocked notice path: with the revocation channel unreachable, a newer release is NOT activated (offline)", !r.ok && r.outcome === OUTCOMES.OFFLINE && (await c.status()).generation === 1, r);
   check("offline with a fresh notice: retrieval continues", (await c.search("retry")).ok);
-  clock = T0 + 86400e3 + 1000;
+  clock = T0 + NOTICE_OFFSET + 86400e3 + 1000;
   const s = await c.search("retry");
   check("stale: once the applied notice expires, retrieval fails closed (stale)", !s.ok && s.reason === REASONS.STALE && (await c.status()).reason === REASONS.STALE, s);
   ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 86400e3, ttlS: 86400 })).bytes);
@@ -294,6 +296,24 @@ const ids = (s) => (s.ok ? s.hits.map((h) => h.record_id).sort() : s);
   ch.map.set(NOTICE_PATH, expiredNotice.bytes);
   const r3 = await client(ch).sync();
   check("stale: an expired notice is refused (notice-expired)", !r3.ok && r3.reason === REASONS.NOTICE_EXPIRED, r3);
+}
+
+/* ---------- a release newer than the applied notice (architecture section 09: current revocations override old snapshots) ---------- */
+{
+  // The channel withholds newer notices but serves a newer release: it is not activated.
+  const ch = channelStore();
+  const pub = publisher();
+  ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 - NOTICE_OFFSET })).bytes); // issued at T0, before rel2 (T0 + 1 h)
+  await ch.publish(relKey, rel1);
+  const c = client(ch);
+  const r1 = await c.sync();
+  await ch.publish(relKey, rel2);
+  const r2 = await c.sync();
+  check("binding: a release created after the applied notice is refused (notice-older-than-release); the previous release stays active",
+    r1.ok && !r2.ok && r2.reason === REASONS.NOTICE_OLDER_THAN_RELEASE && (await c.status()).generation === 1, { r1, r2 });
+  ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 3600e3 - NOTICE_OFFSET })).bytes); // re-issued with the release
+  const r3 = await c.sync();
+  check("binding: once the publisher issues a notice with the release, it activates", r3.ok && (await c.status()).generation === 2, r3);
 }
 
 /* ---------- local tampering cannot un-revoke ---------- */
