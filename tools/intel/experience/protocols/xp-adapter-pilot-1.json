@@ -1,0 +1,98 @@
+{
+ "schema": "intel.experiment-protocol/1",
+ "id": "xp-adapter-pilot-1",
+ "digest": "sha256:50af664c20d76b3ec910bcf0167bd936dd1af19ca3db5286035cdfa5e3e6450b",
+ "status": "proposed",
+ "title": "Pilot: does a LoRA adapter on admitted repair lessons beat retrieval alone?",
+ "hypothesis": "On held-out repository repair tasks, a small LoRA adapter trained on an admitted experience generation improves patch-verification pass rate over the same base model with retrieval of that generation (RAG-only), without regressing any mandatory gate.",
+ "subject": {
+  "method": "lora_adapter",
+  "base_model": {
+   "registry_ref": "INT-051 registry entry (to be selected; none qualified at audit)",
+   "licence_status": "unqualified",
+   "acquired": false
+  }
+ },
+ "datasets": {
+  "training": {
+   "source": "intel.experience-generation/1 (INT-070), consolidated entries only; contested and avoid entries excluded from training targets",
+   "items_digest": null,
+   "item_count": 0,
+   "rights_use": "training",
+   "rights_status": "pending"
+  },
+  "evaluation": {
+   "source": "INT-062 restricted held-out set (not built at audit)",
+   "set_digest": null,
+   "access": "evaluator_only",
+   "answers_in_protocol": false
+  },
+  "disjointness": {
+   "method": "item digest intersection",
+   "checked": false
+  }
+ },
+ "baselines": [
+  {
+   "id": "base_unchanged",
+   "description": "The same base model, no adapter, no retrieval."
+  },
+  {
+   "id": "rag_only",
+   "description": "The same base model with retrieval from the same experience generation (INT-042 retriever)."
+  }
+ ],
+ "evaluation": {
+  "primary_metric": "patch verification pass rate on held-out tasks (INT-064 gate patch_verification)",
+  "comparison": "intel.longitudinal-eval.v1 paired",
+  "min_pairs": 100,
+  "alpha": 0.05,
+  "success_criterion": "adapter beats rag_only with a two-sided sign test p < 0.05 over at least 100 paired held-out tasks, and no mandatory gate fails",
+  "pre_registered": true
+ },
+ "gates": [
+  {
+   "gate": "INT-064 qualification",
+   "mandatory": true
+  },
+  {
+   "gate": "INT-066 negative tests",
+   "mandatory": true
+  },
+  {
+   "gate": "INT-040 regression fixtures",
+   "mandatory": true
+  }
+ ],
+ "compute": {
+  "gpu_hours": 0,
+  "budget_usd": 0,
+  "hardware": "none provisioned; INT-050 qualified local hardware would be named at approval",
+  "max_runs": 0
+ },
+ "rollback": {
+  "plan": "Adapters never replace the base model in place. A failed or revoked adapter is removed from the registry and serving reverts to base_unchanged; INT-072 promotion is required before any use.",
+  "revert_to": "base_unchanged",
+  "artifacts_quarantined": true
+ },
+ "risks": [
+  "Training on lessons that are later revoked: the adapter must be retrained from a generation without them, or withdrawn (INT-070 revocation sequence is recorded).",
+  "Contamination: evaluation items leaking into training; blocked by the digest-disjointness check before approval.",
+  "Small effect sizes: fewer than 100 pairs gives insufficient_data, which is not a pass.",
+  "Licence: no base model is qualified (INT-051); nothing may be acquired until it is."
+ ],
+ "provenance": {
+  "author": "DFS-20261219-INT-S24",
+  "recorded_at": "2026-12-19T19:00:00Z",
+  "references": [
+   "#1139",
+   "#1138",
+   "#1130",
+   "#1135",
+   "#1132",
+   "#1134",
+   "#1119",
+   "#1091"
+  ]
+ }
+}
