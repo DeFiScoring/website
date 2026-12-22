@@ -29,6 +29,8 @@ export function buildQuote(tasks, ctx) {
   for (const t of tasks) {
     const rate = rateFor(book, t.model);
     if (!rate) return fail('model_not_in_price_book', { model: t.model });
+    if (![t.est_in, t.est_out, t.max_in, t.max_out].every((n) => Number.isSafeInteger(n) && n >= 0)
+      || t.est_in > t.max_in || t.est_out > t.max_out) return fail('invalid_token_bounds', { task: t.task });
     const e = taskNano(rate, t.est_in, t.est_out, mult);
     const m = taskNano(rate, t.max_in, t.max_out, mult);
     est += e; max += m;
@@ -66,8 +68,8 @@ export function buildReceipt(quote, { lines, taskOf, settle, price_version }) {
     const task = taskOf(l.request_id);
     if (!l.billable) { waived.push({ task, request_id: l.request_id, attempt: l.attempt ?? 1, reason: l.reason }); continue; }
     const t = byTask.get(task) || { task, input_tokens: 0, output_tokens: 0, nano: 0n };
-    t.input_tokens += l.usage?.prompt_tokens ?? 0;
-    t.output_tokens += l.usage?.completion_tokens ?? 0;
+    t.input_tokens = addReportedTokens(t.input_tokens, l.usage?.prompt_tokens);
+    t.output_tokens = addReportedTokens(t.output_tokens, l.usage?.completion_tokens);
     t.nano += l.nano * mult;
     byTask.set(task, t);
   }
@@ -84,6 +86,10 @@ export function buildReceipt(quote, { lines, taskOf, settle, price_version }) {
   };
 }
 
+function addReportedTokens(total, count) {
+  return total !== null && Number.isSafeInteger(count) && count >= 0 && Number.isSafeInteger(total + count) ? total + count : null;
+}
+
 /**
  * Monthly statement for one payer. The viewer must be the payer (or its
  * finance role); anyone else gets no financial detail.
@@ -96,7 +102,7 @@ export function buildStatement(ledger, { viewer, subscription, api_quota, credit
   const lines = [];
   for (const e of ledger.journal) {
     if (!['capture', 'reversal', 'adjustment'].includes(e.kind)) continue;
-    const d = disputes.find((x) => x.job_id === e.job_id);
+    const d = e.kind === 'capture' ? disputes.find((x) => x.job_id === e.job_id) : undefined;
     lines.push({ seq: e.seq, kind: e.kind === 'capture' ? 'billed_usage' : e.kind, job_id: e.job_id, amount: money(e.nano),
       rate_revision: e.rate_revision, disputed: d ? { reference: d.reference, state: d.state } : null });
   }
