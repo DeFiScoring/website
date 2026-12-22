@@ -1,3 +1,5 @@
+import { SOURCES as NEWS_SOURCES } from '../assets/js/pro/news-samples.js';
+import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
 import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
@@ -52,10 +54,11 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
-const planFor = (o) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true, news_rights: true }, ...o }).plan;
+const news = reviewedNews(view, inputs.dated_claims);
+const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
 const single = planFor({ mode: "single", specialists: ["portfolio"] });
-const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, rights: { news: true }, ledgerFacts: facts,
+const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
   current_view: view, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 30, qualified_override: true, ...o });
 
 console.log("#862 one book and one revision for every task");
@@ -113,10 +116,35 @@ const callsBefore = bs.calls.length;
 const u2 = await O.runPlan(slowStore, base({ plan: single, binding: bs, ledger: Ls, current_view: cv }));
 check("on resume the completion is reconciled from the receipt log, not repeated", bs.calls.length === callsBefore && u2.status === "complete" && u2.charge.charged_nano === 5n * 505_000n, { calls: bs.calls.length, u2: u2.charge });
 
+const wire = { ...NEWS_SOURCES.find((source) => source.source_id === "src_wire") };
+wire.rights = { ...wire.rights, model_ingestion: { audiences: ["owner"], territories: ["GB"] } };
+const mixed = {
+  ...news, sources: [...news.sources, wire],
+  claims: [...news.claims,
+    { id: "wire", source: wire.source_id, first_observed_at: "2026-12-02T00:00:00Z", text: "restricted-wire", allowed_use: true },
+    { id: "unknown", source: "unknown", first_observed_at: "2026-12-02T00:00:00Z", text: "unknown-source" },
+    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+  ],
+};
+const mixedPlan = planFor({ mode: "single", specialists: ["source"] }, mixed);
+const mixedBinding = mock();
+await O.runPlan(O.emptyRunStore(), base({
+  plan: mixedPlan, reviewedNews: mixed, current_view: cv, binding: mixedBinding,
+  inputs: { ...inputs, dated_claims: [{ id: "c1", source: "src-1", text: "caller-substitution", allowed_use: true }] },
+}));
+check("only reviewed claims known at the cutoff reach the model, even with caller overrides",
+  mixedBinding.calls[0]?.body.input.claims.map((c) => c.id).join() === "c1,c2", mixedBinding.calls);
+check("licensed reporting without a checked ingestion licence has a prequote exclusion",
+  mixedPlan.news.decisions.some((d) => d.source_id === wire.source_id && d.reason === "licence_not_checked"), mixedPlan.news);
+const removed = { ...mixed, sources: mixed.sources.map((source) => ({ ...source, removed_at: "2026-12-16T00:00:00Z" })) };
+const afterRemoval = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: mixedPlan, reviewedNews: removed, current_view: cv, binding: afterRemoval }));
+check("withdrawal after planning prevents the model call", afterRemoval.calls.length === 0, afterRemoval.calls);
+
 console.log("#863 failure simulations keep the deterministic report");
 const sims = [
-  ["source loss", base({ current_view: cv, inputs: { ...inputs, dated_claims: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "source_lost"],
-  ["denied rights", base({ current_view: cv, rights: { news: false } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
+  ["source loss", base({ current_view: cv, reviewedNews: { ...news, claims: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
+  ["denied rights", base({ current_view: cv, reviewedNews: { ...news, sources: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
   ["unavailable model", base({ current_view: cv, plan: single, binding: mock({ behaviour: { portfolio: () => { throw new Error("model unavailable"); } } }) }), (r) => r.tasks[0].reason === "rejected" && r.charge.charged_nano === 0n],
   ["cancellation", base({ current_view: cv, signal: AbortSignal.abort() }), (r) => r.reason === "canceled" && r.charge.charged_nano === 0n],
   ["empty result", base({ current_view: cv, plan: single, binding: mock({ outputs: { ...good, portfolio: { claims: [], summary: "" } } }) }), (r) => r.tasks[0].reason === "empty_result" && r.charge.charged_nano === 0n],
