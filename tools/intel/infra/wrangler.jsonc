@@ -1,18 +1,20 @@
 // Wrangler configuration of the internal intelligence Worker (INT-002, #1070).
-// This is THE intel config: the deploy workflow (INT-005, #1073,
-// .github/workflows/intel-infrastructure.yml) deploys exactly this file, and
-// both checkers read it: scripts/intel-infra-check.mjs (INT-005) and
-// scripts/intel-isolation-check.mjs (INT-003).
 //
 // SEPARATE from the production ./wrangler.jsonc: no shared name, account,
 // route, binding or resource. The binding set is fixed by
 // tools/intel/contracts/bindings.v1.json and checked by INT-003
 // (scripts/intel-isolation-check.mjs).
 //
-// Every id below is an UNPROVISIONED- placeholder. It runs under local
-// emulation (Miniflare / `wrangler dev --local`) and can never be deployed:
-// the preflight refuses placeholders. Real ids are filled in only after the
-// designated owner approves provisioning (docs/intel/resources.md).
+// This is the ONLY intelligence Wrangler config and the only deploy path
+// (INT-005, scripts/intel-deploy-gate.mjs; the earlier wrangler.intel.jsonc
+// is retired). The owner provisioned intel-metadata-db, intel-quarantine,
+// intel-artifact-store, intel-work-queue and intel-work-queue-dlq on
+// 2026-12-20 (docs/intel/provisioning-2026-12-20.md); only the D1 id is
+// recorded here. The account, the release bucket and every staging resource
+// are still UNPROVISIONED-: the preflight refuses placeholders and the deploy
+// gate refuses any resource outside those five, so this file cannot be
+// deployed as it stands. Provisioning is not deploy authorization: the
+// deploy contract's deployment_hold stays true (tools/intel/infra/deploy.v1.json).
 //
 // Environments (INT-004 names): the top level is intel-production and is
 // deployed WITHOUT --env; env.intel-staging is the only env block and repeats
@@ -22,7 +24,7 @@
 // No routes, no custom domain, no workers.dev URL, no cron, no secret.
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
-  "name": "intel-ingest-endpoint",
+  "name": "intel-engine",
   "main": "../worker/index.js",
   "compatibility_date": "2025-04-01",
   "account_id": "UNPROVISIONED-intel-account",
@@ -32,16 +34,16 @@
   "triggers": { "crons": [] },
   "vars": {
     "INTEL_ENVIRONMENT": "intel-production",
-    // Kill switch (INT-006, limits.v1.json): shipped stopped; an operator changes it.
-    "INTEL_INGEST_STATE": "stopped",
     // Inert until INT-013 implements authenticated ingest.
-    "INTEL_INGEST_ENABLED": "0"
+    "INTEL_INGEST_ENABLED": "0",
+    // INT-006 kill switch (limits.v1.json): ships stopped.
+    "INTEL_INGEST_STATE": "stopped"
   },
   "d1_databases": [
     {
       "binding": "INTEL_DB",
       "database_name": "intel-metadata-db",
-      "database_id": "UNPROVISIONED-d1-intel-metadata-db",
+      "database_id": "5f8fa64e-5d86-4162-8680-f03bcae79160",
       "migrations_dir": "migrations"
     }
   ],
@@ -71,10 +73,10 @@
       "routes": [],
       "vars": {
         "INTEL_ENVIRONMENT": "intel-staging",
-        // Kill switch (INT-006, limits.v1.json): shipped stopped; an operator changes it.
-        "INTEL_INGEST_STATE": "stopped",
         // Inert until INT-013 implements authenticated ingest.
-        "INTEL_INGEST_ENABLED": "0"
+        "INTEL_INGEST_ENABLED": "0",
+        // INT-006 kill switch (limits.v1.json): ships stopped.
+        "INTEL_INGEST_STATE": "stopped"
       },
       "d1_databases": [
         {

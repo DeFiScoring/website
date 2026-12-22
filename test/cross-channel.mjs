@@ -14,7 +14,7 @@ check("no mismatch in value, sign or text on any fact", r.cases.every((c) => c.r
 check("every omission is explained by a recorded policy", r.cases.every((c) => c.result !== "unexplained_omission"), r.cases.filter((c) => c.result === "unexplained_omission"));
 for (const ch of ["host_chatgpt", "host_claude", "local_mcp", "offline_packet"]) {
   const mine = r.cases.filter((c) => c.channel === ch && c.result === "equal");
-  check(`${ch}: exact equality on revision, cutoff, subtotal, denominator, breached loan, P&L, unsupported and evidence`, ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "unsupported", "evidence"].every((f) => mine.some((c) => c.fact === f)), r.cases.filter((c) => c.channel === ch && c.result !== "equal"));
+  check(`${ch}: exact equality on revision, cutoff, subtotal, denominator, breached loan, P&L, linked return, unsupported and evidence`, ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "linked_return_pct", "unsupported", "evidence"].every((f) => mine.some((c) => c.fact === f)), r.cases.filter((c) => c.channel === ch && c.result !== "equal"));
 }
 check("REST, MCP and first party agree on the −15% stress of scope A (1.0625)", ["rest", "host_chatgpt", "host_claude", "local_mcp"].every((ch) => r.facts[ch]["stress_scope_a_-15"] === "1.0625") && r.facts.first_party["stress_scope_a_-15"] === "1.0625", null);
 const fmt = r.cases.filter((c) => c.result === "equal_value_different_format");

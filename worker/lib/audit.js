@@ -75,6 +75,12 @@ export const ACTIONS = Object.freeze({
   "backfill.pause":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
   "backfill.resume":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
   "backfill.cancel":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  // Universe configuration (#241, worker/handlers/admin/universe-change.js):
+  // the rows lib/universe-change.js AUDIT_ACTIONS names; test/universe-change.mjs
+  // fails if these differ from it.
+  "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
+  "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
 });
 
 export const REASON_MAX = 500;

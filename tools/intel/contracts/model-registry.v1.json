@@ -136,6 +136,9 @@
     "test"
   ],
   "selection": "default deny: qualified, not suspended or revoked, evidence not synthetic in operational mode, use granted, every mapped INT-023 right permitted (operational mode requires the rights evaluator), features and context enough, weights + kv_bytes_per_token x context fit an INT-050 budget on a supported backend",
+  "selection_version": "an optional version pins selection to that version and requires model_id",
+  "rights_evaluator": "rights(modelId, use, at, { version, source_revision }) checks the exact revision resource",
+  "runtime_binding": "resolveBinding(providerId, modelId) supplies { version, source_revision } from trusted loaded-model metadata; the gate requires an exact eligible entry on every request",
   "rejections": [
     "invalid-event",
     "invalid-entry",

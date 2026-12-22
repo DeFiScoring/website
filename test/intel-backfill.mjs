@@ -238,6 +238,15 @@ const gapSet = new Set(gaps.map((g) => `${g.scope}|${g.reason}`));
   check("reference: the token is in no record or checkpoint", !JSON.stringify(ref.store.toJSON()).includes(TOKEN) && !JSON.stringify(ref.checkpoint).includes(TOKEN));
   const schemaOk = recs.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify([...CONTRACT.record_kinds[r.kind]].sort()) && r.schema_version === SCHEMA_VERSION);
   check("reference: every record has exactly its contract fields", schemaOk, recs.find((r) => JSON.stringify(Object.keys(r).sort()) !== JSON.stringify([...CONTRACT.record_kinds[r.kind]].sort())));
+
+{
+  const { record } = await import("../tools/intel/ci/schema.mjs");
+  const runs = recs.filter((r) => r.kind === "ci.backfill-run"), atts = recs.filter((r) => r.kind === "ci.backfill-attempt");
+  const run7 = (r) => record("run", { repository: r.repo, run_id: String(r.run_id), workflow: null, commit: "0".repeat(40), event: "push" }).id;
+  check("INT-007 join: each backfill run carries the id INT-007 gives that run", runs.length > 0 && runs.every((r) => r.ci_run === run7(r)));
+  check("INT-007 join: each backfill attempt carries the id INT-007 gives that attempt", atts.length > 0 && atts.every((a) =>
+    a.ci_attempt === record("attempt", { run: run7(a), attempt: a.attempt, started_at: "2026-12-01T00:00:00Z", finished_at: null, conclusion: "success" }).id));
+}
   check("reference: a checkpoint left done does nothing", (await runBackfill({ checkpoint: ref.checkpoint, store: ref.store, fetchImpl: async () => { throw new Error("no request expected"); }, clock: () => NOW })).state === "done");
   const again = await runToEnd({ store: ref.store });
   check("replay: running the whole backfill again adds nothing", again.r.state === "done" && again.checkpoint.stats.added === 0 && again.checkpoint.stats.duplicates > 0 && JSON.stringify(ref.store.hashes()) === JSON.stringify(refHashes), again.checkpoint.stats);
@@ -390,7 +399,7 @@ for (const crashAt of [1, 9, 23, 40]) {
   check("…beyond 90 days they are recorded as rejected:stale gaps", r2.state === "done" && store2.records().some((x) => x.reason === "rejected:stale") && !store2.records().some((x) => x.kind === "ci.artifact-receipt"));
 }
 
-check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.0.0");
+check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.1.0");
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

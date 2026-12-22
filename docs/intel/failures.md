@@ -1,6 +1,6 @@
 # Failure records (INT-010, #1078)
 
-Status: **provisional**. Contract `intel.failure-records/1.0.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Test `test/intel-failures.mjs`.
+Status: **provisional**. Contract `intel.failure-records/1.1.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Test `test/intel-failures.mjs`.
 
 This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself. INT-011 (collector) and INT-012 (backfill) supply the inputs.
 
@@ -159,7 +159,9 @@ The suite is listed as `deferred` in `test/manifest.json`. Session 03 adds the r
 
 ## Limits
 
-- **Provisional:** these record kinds will be aligned with `intel.ci-records.v1` (INT-007, #1075) when it lands, and the version will change if fields move.
+- **Joins to INT-007 (since 1.1.0).** `ci.run-outcome` carries `ci_run` and `ci.attempt`, `ci.job` and `ci.failure` carry `ci_attempt`. They are the ids INT-007's own `deriveId()` gives the matching `run` and `attempt` records (`tools/intel/lib/ci-join.mjs`). The test builds those records with INT-007's `record()` and compares.
+- **Jobs are not joined.** INT-007 names a job by its workflow key (`GITHUB_JOB`, for example `worker`). The API gives only the display name. Neither can be derived from the other.
+- **Two fingerprints, two granularities.** `fp1` here fingerprints a failing job and step from the API view. `ffp/1` (INT-037, `failure-fingerprint.v1.json`) fingerprints a test or assertion failure from INT-007 records. They are not interchangeable, and one does not replace the other.
 - **Log format:** the log reader understands only this repository's run-summary format and `##[error]` annotations. Other tools' output becomes `error-annotation` or `conclusion-only`.
 - **Matrix jobs:** job names are taken as GitHub reports them. A matrix job's name includes its matrix values, so each matrix cell gets its own fingerprint.
 - **Redaction is pattern-based:** it can miss a secret in an unusual format, so INT-015 must still scan everything before admission.

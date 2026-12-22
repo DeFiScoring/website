@@ -83,6 +83,21 @@ const events = (r) => r.folds[0].cells.reduce((n, c) => n + c.counts.events, 0);
 check("a survivors-only run gives a visibly different result", surv.content_hash !== r1.content_hash && events(surv) < events(r1), { archived: events(r1), survivors: events(surv) });
 check("the survivors-only run is labelled as such", surv.survivorship === "survivors_only" && r1.survivorship === "archived_membership");
 
+// S28-F05, F06, F09: abstention does not erase outcomes; folds do not overlap.
+const allAbstain = { ...peggedModel, id: "all-abstain", score() { return { severity: null, abstained: true }; } };
+const withheld = runWalkForward(entries, baseSpec({ model: allAbstain }));
+check("abstention leaves event attribution unchanged and all complete cells miss every event",
+  withheld.folds.every((f, i) => f.cells.every((c, j) => c.counts.events === r1.folds[i].cells[j].counts.events &&
+    c.counts.abstentions === c.counts.decisions && (c.status !== "complete" || c.metrics.missed === c.counts.events))));
+const invalidScore = { ...peggedModel, id: "invalid-score", score() { return { severity: NaN, abstained: false }; } };
+check("non-finite severity without abstention flag is still withheld",
+  runWalkForward(entries, baseSpec({ model: invalidScore })).folds.every((f) => f.counts.abstained === f.counts.decisions));
+const overlap = baseSpec({ folds: [baseSpec().folds[0], { ...baseSpec().folds[1], test: { start: day(74), end: day(104) } }] });
+for (const fn of [() => runWalkForward(entries, overlap), () => reportVersion(overlap)]) {
+  let err; try { fn(); } catch (e) { err = e; }
+  check("inclusive shared endpoint is refused as an overlap", err?.code === "invalid_spec" && /overlapping/.test(err.message));
+}
+
 // ── report language ─────────────────────────────────────────────────────────
 check("the report's limitations pass the banned-phrase lint", lintReportText(LIMITATIONS).length === 0);
 check("the lint catches forward-looking and accuracy claims",
@@ -92,9 +107,9 @@ check("the harness makes no network calls", !/\bfetch\(|https?:\/\//.test(src));
 
 // ── tail-risk / exceedance block (#511), all data SYNTHETIC ─────────────────
 // Pinned before the tail block existed: with the option off the report bytes are unchanged.
-check("option off: the baseline report is byte-identical to the pre-tail-block report (pinned hashes)",
-  r1.content_hash === "sha256:eae7d6dbdc25bb8fe0d6368faa64a381f2cdd20078837b1182bb2ba283deae03" &&
-  r1.report_version === "sha256:01ab9190c61a4bf010e42209faa3ead64c9508389a15cb7e816a4d1eca957620" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
+check("option off: corrected harness v0.1.1 has pinned hashes and no tail block",
+  r1.content_hash === "sha256:387e5dc67e3735d723a9fe52dd0f73c8210b0658174cd2b8b3d4ef3d050303bd" &&
+  r1.report_version === "sha256:f40aea314e2c6e4f609a02ea1ec803a85fdf7dd83bab3d5d5f495b635e3c46a0" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
   { content_hash: r1.content_hash, report_version: r1.report_version });
 // Synthetic GARCH series (seeded) ending on the last fixture day, long enough for the historical method's 250-return minimum.
 // Observed at 12:00 so each decision (00:00) has a distinct realized next-day loss to score.

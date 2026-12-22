@@ -65,9 +65,9 @@
       "note": "per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)" }
   ],
   "legacy_reads": [
-    { "where": "worker/index.js ethCall (Ethereum-only token reads)", "env": ["ETH_RPC_URL"],
-      "fallback": "https://ethereum-rpc.publicnode.com", "convention": "legacy <NAME>_RPC_URL", "on_total_failure": "throws" },
-    { "where": "worker/index.js GAS_CHAINS (/api/gas)", "env": ["ETH_RPC_URL", "ARB_RPC_URL", "POLY_RPC_URL"],
+    { "where": "worker/lib/providers.js publicRpcFor (Ethereum-only legacy fallback)", "env": ["ETH_RPC_URL"],
+      "fallback": "configured ETH_RPC_URL only when RPC_URL_1 is unset; otherwise no override", "convention": "legacy <NAME>_RPC_URL", "on_total_failure": "null" },
+    { "where": "worker/handlers/gas.js GAS_CHAINS (/api/gas)", "env": ["ETH_RPC_URL", "ARB_RPC_URL", "POLY_RPC_URL"],
       "fallback": "public endpoints (publicnode)", "convention": "legacy <NAME>_RPC_URL" }
   ],
   "override_convention": {
@@ -83,6 +83,7 @@
   "$other_comment": "Files outside providers/prices/nft that call fetch() directly. Listed so a new outbound caller is noticed; their read paths are out of scope for this table (#115 capability registry).",
   "other_outbound_modules": [
     "worker/handlers/auth-google.js",
+    "worker/handlers/gas.js",
     "worker/index.js",
     "worker/lib/email.js",
     "worker/lib/fx.js",

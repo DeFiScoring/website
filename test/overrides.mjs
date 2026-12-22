@@ -207,6 +207,39 @@ for (let sev = 0; sev <= 100; sev += 5) for (let floor = 0; floor <= 100; floor 
   if (out.dims[0].severity < sev) improved++;
 }
 check("over a grid of severities and caps, no override lowers a severity", improved === 0);
+{
+  // The stored marker order is part of historical snapshot hashes, so compare
+  // marker sets, not serialized order. Distinct expiries select the longest
+  // withholding independently of input order.
+  const dims = [{ key: "peg", state: "assessed", severity: 10 },
+    { key: "concentration", state: "unassessed", severity: null }];
+  const rules = [
+    { override_id: "ovr_low", kind: "cap_dimension", dimension_key: "peg", min_severity: 30, reason_code: "low", expires_at: T(1) },
+    { override_id: "ovr_high", kind: "cap_dimension", dimension_key: "peg", min_severity: 90, reason_code: "high", expires_at: T(1) },
+    { override_id: "ovr_missing", kind: "cap_dimension", dimension_key: "concentration", min_severity: 100, reason_code: "missing", expires_at: T(1) },
+    { override_id: "ovr_short", kind: "withhold", reason_code: "short", expires_at: T(1) },
+    { override_id: "ovr_long", kind: "withhold", reason_code: "long", expires_at: T(2) },
+  ];
+  function* permutations(items) {
+    if (!items.length) { yield []; return; }
+    for (let i = 0; i < items.length; i++) {
+      for (const tail of permutations(items.filter((_, j) => i !== j))) yield [items[i], ...tail];
+    }
+  }
+  const original = JSON.stringify(dims);
+  let checked = 0, valid = true;
+  for (const order of permutations(rules)) {
+    const result = applyOverrides(dims, order);
+    checked++;
+    valid &&= result.dims[0].severity === 90 && result.dims[0].capped_by_override === true &&
+      result.dims[1].state === "unassessed" && result.dims[1].severity === null &&
+      result.decisionOverride?.withhold === true && result.decisionOverride.reason === "long" &&
+      result.decisionOverride.expires_at === T(2) &&
+      result.markers.map((m) => m.override_id).sort().join(",") === rules.map((m) => m.override_id).sort().join(",") &&
+      JSON.stringify(dims) === original;
+  }
+  check("#525: all 120 permutations compose caps and withholding without inventing missing severity or mutating input", checked === 120 && valid);
+}
 const all = [s0, s1, s2].flatMap((s) => s.items.filter((i) => i.overrides.length));
 check("100% of affected items carry the marker in API output", all.length === 3 + 3 + 2 && all.every((i) => i.overrides.every((m) => m.reason_code && m.expires_at)), all.length);
 const apiBody = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${s0.snapshot.snapshot_id}`), { HEALTH_DB: db })).json();

@@ -16,13 +16,16 @@
 //   --inventory <file>   another binding inventory
 //   --production <file>  another production config to derive the deny-list from
 //   --no-imports         skip the import, module-graph and symlink checks (fixtures)
+//   --account-from-env   (with --preflight) the deploy's account is the
+//                        CLOUDFLARE_ACCOUNT_ID environment variable: it must be
+//                        a real id, not production's, and equal the config's
+//                        account_id unless that is a placeholder. The id stays
+//                        out of the repository (#1073) and is never printed.
 //   -- deploy [flags]    also check the deploy command line a gate will run:
 //                        only --config <this config>, --env intel-staging,
-//                        --dry-run, --outdir and --message are allowed
-//                        (deployArgsProblems); and no environment variable
-//                        that overrides the config may be set
-//                        (deployEnvProblems: WRANGLER_CI_OVERRIDE_NAME,
-//                        CLOUDFLARE_ENV, WRANGLER_BUILD_CONDITIONS/PLATFORM)
+//                        --dry-run and --outdir are allowed (deployArgsProblems);
+//                        the Wrangler variables that override the config
+//                        without a flag must be unset (deployEnvProblems)
 //
 // Import isolation is checked on the resolved module graph: esbuild bundles
 // the intelligence Worker's main (and the production worker/index.js) the way
@@ -41,7 +44,7 @@ const argv = process.argv.slice(2);
 const dash = argv.indexOf("--");
 const args = dash === -1 ? argv : argv.slice(0, dash);
 const deployArgs = dash === -1 ? null : argv.slice(dash + 1);
-const opt = { config: "tools/intel/infra/wrangler.jsonc", inventory: "tools/intel/contracts/bindings.v1.json", production: "wrangler.jsonc", preflight: false, env: null, json: false, imports: true };
+const opt = { config: "tools/intel/infra/wrangler.jsonc", inventory: "tools/intel/contracts/bindings.v1.json", production: "wrangler.jsonc", preflight: false, env: null, json: false, imports: true, accountFromEnv: false };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   const val = () => { const v = args[++i]; if (v == null || v.startsWith("--")) usage(`${a} needs a value`); return v; };
@@ -52,8 +55,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--preflight") opt.preflight = true;
   else if (a === "--json") opt.json = true;
   else if (a === "--no-imports") opt.imports = false;
+  else if (a === "--account-from-env") opt.accountFromEnv = true;
   else usage(`unknown argument ${a}`);
 }
+if (opt.accountFromEnv && !opt.preflight) usage("--account-from-env needs --preflight");
 function usage(msg) { console.error(`intel-isolation-check: ${msg}`); process.exit(2); }
 
 const abs = (p) => path.resolve(root, p);
@@ -65,7 +70,7 @@ const inventory = readJsonc(opt.inventory);
 const production = readJsonc(opt.production);
 const configDir = path.relative(root, path.dirname(abs(opt.config))).split(path.sep).join("/");
 
-const problems = validate(cfg, { inventory, production, mode: opt.preflight ? "preflight" : "config", env: opt.env, configDir });
+const problems = validate(cfg, { inventory, production, mode: opt.preflight ? "preflight" : "config", env: opt.env, configDir, ...(opt.accountFromEnv ? { deployAccount: process.env.CLOUDFLARE_ACCOUNT_ID ?? "" } : {}) });
 
 if (deployArgs) problems.push(...deployArgsProblems(deployArgs, { inventory, configPath: opt.config }), ...deployEnvProblems(process.env));
 

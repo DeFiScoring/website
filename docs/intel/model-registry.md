@@ -17,7 +17,7 @@ The registry **does not download, install or run a model**. It has no network, p
 | Synthetic entries | `test/fixtures/intel-models/entries.json` |
 | Tests | `test/intel-model-registry.mjs` |
 
-It uses INT-049 (`intel.runtime.v1`, #1117) for features and the runtime gate, INT-050 (`intel.hardware.v1`, #1118) for budgets, and INT-023 (`intel-rights/1`, #1091) for usage rights. The rights evaluator is injected, because INT-023 is not on `main` yet.
+It uses INT-049 (`intel.runtime.v1`, #1117) for features and the runtime gate, INT-050 (`intel.hardware.v1`, #1118) for budgets, and INT-023 (`intel-rights/1`, #1091) for usage rights. The caller injects the evaluator and its ledger.
 
 ## Entry
 
@@ -67,7 +67,7 @@ The registry is an append-only log, `{ version, log }`. State is a pure function
 ## Selection
 
 ```js
-selectModel(registry, { use, model_id?, features?, context_tokens }, { budget, rights, mode: "operational", at })
+selectModel(registry, { use, model_id?, version?, features?, context_tokens }, { budget, rights, mode: "operational", at })
 // → { ok: true, model: { model_id, version, source_revision, files, licence, placement, bytes }, eligible, rejected }
 //   | { ok: false, reasons, rejected: [{ model_id, version, reasons }] }
 ```
@@ -81,28 +81,24 @@ A model is selectable only when **all** of these hold:
 6. The context fits the model. Otherwise: `context-too-large`.
 7. Weights plus `kv_bytes_per_token × context_tokens` fit an INT-050 budget on one of the entry's backends. Otherwise: `no-budget` or `over-budget`.
 
-Among the eligible models, the highest version of the first model id wins.
+For discovery, the highest eligible version of the first model id wins. Supply both `model_id` and `version` to check one registry entry.
 
-`runtimeAuthorizer(registry, options)` is the INT-049 `authorizeModel` gate. It reads the registry live, so a suspension or revocation applies to the very next `generate()`.
+`runtimeAuthorizer(registry, options)` is the INT-049 `authorizeModel` gate. The caller supplies `resolveBinding(providerId, modelId)`, a synchronous lookup of the provider's loaded `{ version, source_revision }` from trusted local metadata. The gate requires an exact match on each request. Missing bindings, mismatched revisions, and entries that have been suspended or revoked are refused. The provider adapter remains responsible for verifying the loaded files against the registry.
 
 ### INT-023 adapter
 
-The models are crosswalk `resource` items:
+Each registry revision is a separate crosswalk `resource`. Include the registry version and exact source revision in the resource URI so grants can apply to a single revision.
 
 ```js
-const rights = (modelId, use, at) =>
-  evaluate(ledger, xw, { kind: "resource", system: "model-registry", uri: modelId }, use, at);
+const rights = (modelId, use, at, { version, source_revision }) =>
+  evaluate(ledger, xw, {
+    kind: "resource",
+    system: "model-registry",
+    uri: `${modelId}@${version}/${source_revision}`,
+  }, use, at);
 ```
 
-The crosswalk observation's `content_digest` is `"sha256:" + files[0].sha256`.
-
-I checked this against `tools/intel/lib/rights.js` and `crosswalk.js` at #1150 head `fe22fd34`, locally and outside the repository, because that code is not on `main`. All 8 checks passed:
-- with no right recorded, the model is refused;
-- with storage granted, it is selectable;
-- with commercial unresolved, commercial use is refused;
-- after a storage revocation, it is refused from the revocation time and still selectable before it.
-
-Once #1150 lands, this check becomes a test in `test/intel-model-registry.mjs`.
+The test suite uses the merged INT-022 crosswalk and INT-023 ledger with two synthetic revisions. It verifies that a grant selects only its revision, that commercial use needs its mapped grant, and that storage revocation blocks the next runtime request.
 
 ## File verification (no downloads)
 
@@ -131,9 +127,8 @@ node test/intel-model-registry.mjs
 ```
 
 The results, all local and offline:
-- **Suite:** 121/121, with `fetch` trapped and 0 calls.
-- **Mutation check:** 9 key rules were removed one at a time, and each removal failed the suite (synthetic-evidence, both separation-of-duties rules, rights-unavailable, use-not-granted, revoked, owner-decision, strict rights boolean, over-budget).
-- **Runtime and hardware mutations:** 8 runtime and 6 hardware mutations were also caught by their suites.
+- **Registry and ledger:** Synthetic fixtures cover qualification, revision-specific rights, provider bindings, and live revocation. The suite traps `fetch`.
+- **Original mutation checks:** Nine registry, eight runtime and six hardware checks each caught the removal of an individual rule.
 
 The suite is registered as `deferred` in `test/manifest.json`, and the runner line is requested on #200.
 
@@ -142,4 +137,4 @@ The suite is registered as `deferred` in `test/manifest.json`, and the runner li
 - No real model is registered, so nothing here says any model is capable or qualified.
 - The registry is in-memory, with the log as the persistence format. Storing it in `INTEL_DB` (INT-019, #1087) and releasing it as signed manifests (INT-027, #1095) are follow-ups.
 - The licence list is a starting policy for the owner to confirm.
-- The model id used by the runtime must equal the registry `model_id`.
+- Runtime model IDs must equal their registry `model_id` values. The binding is supplied by the adapter and does not attest to the bytes it loaded.

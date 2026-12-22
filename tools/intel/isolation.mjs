@@ -31,6 +31,7 @@ const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "ac
 const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
 
 const norm = (s) => String(s).toLowerCase().replace(/-/g, "");
+const ACCOUNT_ID = /^[0-9a-f]{32}$/i;
 
 // Every identifier in the production config that the intelligence config must
 // never contain, with where it came from.
@@ -155,6 +156,16 @@ function checkOne(cfg, ctx, at, problems) {
     if (inventory.account.mode !== "separate") add("account-mode-undecided", "account_id", `account mode ${inventory.account.mode} needs a recorded owner decision; only "separate" is accepted`);
     if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
     else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
+    // The account a deploy will use, from the deploy environment, when the
+    // owner keeps the account id out of this public repository (#1073): the
+    // config and inventory then both hold the placeholder. Never echo it.
+    if (ctx.deployAccount !== undefined) {
+      const d = ctx.deployAccount;
+      const isPlaceholder = (v) => typeof v === "string" && v.startsWith(inventory.placeholder_prefix);
+      if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
+      else if (deny.some((x) => norm(d) === norm(x.value))) add("deploy-account", "account_id", "the deploy environment's account is the production account");
+      else if (!isPlaceholder(acct) && norm(acct) !== norm(d)) add("deploy-account", "account_id", "the deploy environment's account differs from the config's account_id");
+    }
     if (!isEnv && !insideIntel(configDir, cfg.main || "")) add("main-outside-intel", "main", `main ${cfg.main} resolves outside tools/intel`);
   }
   if ("workers_dev" in cfg ? cfg.workers_dev !== false : !isEnv) add("workers-dev", "workers_dev", "workers_dev must be false");
@@ -230,22 +241,29 @@ function checkOne(cfg, ctx, at, problems) {
 // block for another environment. Staging can then be provisioned and
 // deployed before production.
 const ENV_SCOPED = ["vars", "d1_databases", "r2_buckets", "queues"];
-function placeholderProblems(cfg, inventory, env) {
+function placeholderProblems(cfg, inventory, env, { accountFromDeploy = false } = {}) {
   const out = [];
   const scan = (obj, at) => { for (const [p, s] of strings(obj)) if (s.startsWith(inventory.placeholder_prefix)) out.push({ code: "placeholder", path: at ? `${at}.${p}` : p, detail: "unprovisioned placeholder; provisioning needs owner approval" }); };
   const block = env != null && env !== inventory.environments[0];
   const shared = Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== "env" && !(block && ENV_SCOPED.includes(k))));
+  // A placeholder account_id is resolved from the deploy environment, which
+  // checkOne has verified, when the preflight is given one.
+  if (accountFromDeploy) delete shared.account_id;
   scan(shared, "");
   if (block && cfg.env?.[env]) scan(cfg.env[env], `env.${env}`);
   return out;
 }
 
 // validate(cfg, { inventory, production, mode: "config" | "preflight", env, configDir })
-export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra" } = {}) {
+// deployAccount (preflight only): the account id the deploy will use, read
+// from the deploy environment; it must be a real id, not production's, and
+// equal the config's account_id unless that is still a placeholder.
+export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra", deployAccount } = {}) {
   if (!inventory || !production) throw new Error("validate needs inventory and production");
   const problems = [];
   const deny = productionDenyList(production);
-  const ctx = { inventory, deny, mode, configDir };
+  if (deployAccount !== undefined && mode !== "preflight") throw new Error("deployAccount is for the preflight only");
+  const ctx = { inventory, deny, mode, configDir, deployAccount };
 
   // The inventory itself must not name production.
   for (const [p, s] of strings(inventory)) {
@@ -260,9 +278,9 @@ export function validate(cfg, { inventory, production, mode = "config", env = nu
   for (const [name, block] of Object.entries(cfg.env || {})) {
     if (name === top) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `${top} is the top level of the config, never an env block` });
     else if (!blocks.includes(name)) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `environment ${name} is not allowlisted (${blocks.join(", ")})` });
-    checkOne(block || {}, { ...ctx, inventory: inventoryFor(inventory, name) || inventory }, `env.${name}`, problems);
+    checkOne(block || {}, { ...ctx, deployAccount: undefined, inventory: inventoryFor(inventory, name) || inventory }, `env.${name}`, problems);
   }
-  if (mode === "preflight") problems.push(...placeholderProblems(cfg, inventory, env));
+  if (mode === "preflight") problems.push(...placeholderProblems(cfg, inventory, env, { accountFromDeploy: deployAccount !== undefined }));
   if (env === top) problems.push({ code: "unknown-environment", path: "--env", detail: `${top} is the top level; check and deploy it without --env` });
   else if (env != null && !blocks.includes(env)) problems.push({ code: "unknown-environment", path: "--env", detail: `environment ${env} is not allowlisted` });
   else if (env != null && !(cfg.env && env in cfg.env)) problems.push({ code: "unknown-environment", path: "--env", detail: `the config has no env.${env}` });
@@ -301,21 +319,10 @@ export function importViolations(files) {
 // The command line a deploy gate (INT-005) is about to run. A file-only
 // preflight cannot see flags that override the file, so the command itself
 // is allowlisted: `deploy`, optionally --config/-c <file>, --env/-e <name>
-// (an allowlisted env block; the top-level environment takes no --env), --dry-run, --outdir <dir> and --message <text>. Anything else
+// (an allowlisted env block; the top-level environment takes no --env), --dry-run and --outdir <dir>. Anything else
 // (--name, --route(s), --domain(s), --triggers/--schedule(s), --var,
 // --keep-vars, --compatibility-*, …) is refused. Independent review, #1071
 // finding 2.
-// Environment variables that change what Wrangler deploys without appearing
-// on the command line or in the file (independent re-verification, #1071):
-// the Worker name, the environment, the build conditions and platform. A
-// deploy gate runs with none of them set.
-export const DEPLOY_ENV_OVERRIDES = Object.freeze([
-  "WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WRANGLER_BUILD_CONDITIONS", "WRANGLER_BUILD_PLATFORM",
-]);
-export function deployEnvProblems(env = {}) {
-  return DEPLOY_ENV_OVERRIDES.filter((k) => env[k] !== undefined && env[k] !== "").map((k) => ({ code: "deploy-env", path: k, detail: `${k} is set: it overrides the checked config; unset it for the deploy` }));
-}
-
 export function deployArgsProblems(args, { inventory, configPath = "tools/intel/infra/wrangler.jsonc" } = {}) {
   const out = [];
   const a = [...args];
@@ -328,9 +335,6 @@ export function deployArgsProblems(args, { inventory, configPath = "tools/intel/
     else if (flag === "--env" || flag === "-e") { const v = take(); if (!inventory?.environments?.slice(1).includes(v)) out.push({ code: "deploy-flag", path: flag, detail: v === inventory?.environments?.[0] ? `${v} is the top level; deploy it without --env` : `environment ${v} is not allowlisted` }); }
     else if (flag === "--dry-run") { if (inline != null) out.push({ code: "deploy-flag", path: flag, detail: "--dry-run takes no value" }); }
     else if (flag === "--outdir") take();
-    // Free-text version annotation (INT-005's workflow names its run); it
-    // changes nothing Wrangler deploys.
-    else if (flag === "--message") { const v = take(); if (typeof v !== "string") out.push({ code: "deploy-flag", path: flag, detail: "--message needs a value" }); }
     else {
       out.push({ code: "deploy-flag", path: flag, detail: `${flag} is not allowed: it can override the checked config` });
       if (inline == null && a[i + 1] != null && !a[i + 1].startsWith("-")) i++;
@@ -338,4 +342,14 @@ export function deployArgsProblems(args, { inventory, configPath = "tools/intel/
   }
   if (!a.some((x) => x === "--config" || x === "-c" || x.startsWith("--config="))) out.push({ code: "deploy-flag", path: "--config", detail: `--config ${configPath} is required` });
   return out;
+}
+
+// Environment variables that change what Wrangler deploys without a flag:
+// the Worker name, the env block, and the bundle's build conditions and
+// platform. The preflight of a deploy refuses them when set (independent
+// review of INT-005, low finding).
+export const DEPLOY_ENV_OVERRIDES = Object.freeze(["WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WRANGLER_BUILD_CONDITIONS", "WRANGLER_BUILD_PLATFORM"]);
+export function deployEnvProblems(env = {}) {
+  return DEPLOY_ENV_OVERRIDES.filter((k) => env[k] !== undefined && env[k] !== "")
+    .map((k) => ({ code: "deploy-env", path: k, detail: `${k} is set: it overrides the checked config; unset it for the deploy` }));
 }

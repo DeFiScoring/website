@@ -4,7 +4,7 @@
   "status": "provisional",
   "placeholder_prefix": "UNPROVISIONED-",
   "worker": {
-    "name": "intel-ingest-endpoint",
+    "name": "intel-engine",
     "main": "../worker/index.js",
     "workers_dev": false,
     "preview_urls": false,
@@ -14,14 +14,14 @@
   "account": {
     "mode": "separate",
     "account_id": "UNPROVISIONED-intel-account",
-    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account"
+    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account. On 2026-12-20 the owner instead provisioned five intel resources in the existing Default account (#1073); INT-005 refuses every deploy to that account (deployment_hold and the account-boundary denial) until a separately reviewed decision. account_id stays a placeholder."
   },
   "environments": ["intel-production", "intel-staging"],
   "local_environment": "intel-local",
   "environment_resources": {
     "$comment": "intel-production is the top level of the Wrangler config and is deployed without --env. Every other environment is an env block whose bindings use these renamed resources and ids (Wrangler inherits neither bindings nor vars). Names follow INT-004: resource_prefix intel-.",
     "intel-staging": {
-      "vars": { "INTEL_ENVIRONMENT": "intel-staging", "INTEL_INGEST_STATE": "stopped" },
+      "vars": { "INTEL_ENVIRONMENT": "intel-staging" },
       "resources": {
         "intel-metadata-db": "intel-metadata-db-staging",
         "intel-quarantine": "intel-quarantine-staging",
@@ -35,8 +35,8 @@
   },
   "vars": {
     "INTEL_ENVIRONMENT": "intel-production",
-    "INTEL_INGEST_STATE": "stopped",
-    "INTEL_INGEST_ENABLED": "0"
+    "INTEL_INGEST_ENABLED": "0",
+    "INTEL_INGEST_STATE": "stopped"
   },
   "bindings": [
     {
@@ -44,7 +44,7 @@
       "type": "d1",
       "resource": "intel-metadata-db",
       "resource_class": "metadata-db",
-      "id": "UNPROVISIONED-d1-intel-metadata-db",
+      "id": "5f8fa64e-5d86-4162-8680-f03bcae79160",
       "purpose": "Metadata, admission state and evidence manifest (schema: INT-019). Own migrations directory; never the root migrations/.",
       "data_classes": ["ci-public", "knowledge-candidate", "admitted-knowledge"]
     },

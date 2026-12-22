@@ -210,7 +210,7 @@ No frame shows a model executing an order or making a credit decision.
 | Cancel | Issues nothing | ✓ |
 | Revoke | Effective on next request; `access_withdrawn`; no recall | ✓ (typed result name from portfolio tools) |
 | Strict tenant | No enable path; existing external grants blocked at once | ✓ |
-| Activity log | Time, grant, host, tool, outcome, field count, opaque ref S15 logs no field count. **S06-2 decided: add it.** Contract change proposed on #800; not yet in `worker/mcp/server.js`. |
+| Activity log | Time, grant, host, tool, outcome, field count, opaque ref | ✓ Field count added for S06-2 under #800: `fields` on every entry in `worker/mcp/server.js`, 0 on refusals. |
 | Typed refusals | `denied_book`, `stale_evidence`, `data_quota_exhausted`, `access_withdrawn` | ✓ |
 
 **Exclusions:**
@@ -360,6 +360,6 @@ The sandbox/production toggle is on every state, and so is the band naming the e
 |---|---|---|---|
 | D1 | Viewer sees only the granted book (pass 4), or the pass 2 viewer list | **Only the granted book.** `pass2/AdvisorDesk` changed to match. | `A07*`, `pass2/AdvisorDesk` |
 | S06-1 | Monthly MCP data quota, hosted AI token budget and reset date | **Keep `[NOT SET]` and `[RESET DATE]`** until pricing is set. | `M11*`, `G22Life`, `D10Phone` |
-| S06-2 | Add a field count to the MCP activity log | **Add it.** Contract change proposed on #800 (S15 owns `worker/mcp/`). | `M11*` |
+| S06-2 | Add a field count to the MCP activity log | **Add it.** Implemented under #800 in `worker/mcp/server.js` and `docs/api/v2/mcp.md`. | `M11*` |
 | S06-3 | Do stored import rows that can be undone satisfy "no irreversible write" | **Yes.** No redesign. | `F18Import`, `F18Csv` |
 | S06-4 | Retention of grant activity history | **90 days**, matching the longest grant. Shown in the M11 activity section. | `M11*` |

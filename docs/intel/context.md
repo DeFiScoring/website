@@ -15,20 +15,20 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 
 ## Rules, in the order they are applied
 
-1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. The local sync client sets `verified` after checking the release signature and digests (INT-028). This module trusts that flag and does not re-verify signatures. Otherwise the whole call is refused: `generation_unverified`, `generation_revoked` or `invalid_generation`.
+1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. Duplicate or missing record IDs and invalid revocation fields refuse the whole generation. The local sync client sets `verified` after checking the release signature and digests (INT-028). This module relies on that flag. Refusals are `generation_unverified`, `generation_revoked` and `invalid_generation`.
 2. **Each hit**, highest score first (ties by record id), is included or excluded with a reason:
 
    | Check | Exclusion |
    |---|---|
    | The record is in this generation | `not_in_generation` |
-   | `sha256(text)` equals the recorded digest | `digest_mismatch` |
    | It is not in the generation's revocations (by id or digest) and its state is not `revoked`. **Checked first.** | `revoked` |
+   | `sha256(text)` equals the recorded digest | `digest_mismatch` |
    | Its state is not `quarantined` | `quarantined` |
    | Its state is `admitted` | `not_admitted` |
-   | It is not held-out evaluation data (`eval_holdout`, or in the INT-062 set) | `heldout_evaluation` |
+   | It passes the INT-062 exclusions for holdout markers, reserved paths, record IDs and digests | `heldout_evaluation` |
    | Its data class may be shown (see below) | `class_not_releasable` |
    | `rights(record, 'rag') === true`. The default denies, and a throw denies. | `rights_denied` |
-   | Provenance: a 40-hex commit, a relative path without `..`, and the text is exactly lines `line_start..line_end` | `provenance_invalid` |
+   | Provenance: a 40-hex commit, a relative forward-slash repository path without empty or dot segments, and the excerpt's normalized line count matches `line_start..line_end` | `provenance_invalid` |
    | Its content has not been included already | `duplicate_content` |
    | It is not instruction-like, when `on_injection: 'exclude'` | `injection_excluded` |
    | It does not contain this assembly's nonce | `delimiter_collision` |
@@ -57,17 +57,17 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 
 `tokens_used ≤ budget_tokens` always holds for the whole text, frame and fences included. The module checks this before returning, and the tests fuzz 300 random budgets and hit sets against it.
 
-- **Default tokenizer.** It counts `ceil(UTF-8 bytes / 3)`, which over-counts for typical code and English, so it errs on the safe side. Pass the model's tokenizer as `count_tokens` for accurate packing.
+- **Default tokenizer.** It estimates tokens as `ceil(UTF-8 bytes / 3)`. Pass the model's tokenizer as `count_tokens` to enforce its actual token budget.
 - **Truncation.** An item that does not fit is cut to its longest whole-line prefix. The citation range is reduced to match, and the item is labelled `truncated`. A truncated item under `min_item_tokens` (default 24) is dropped as `over_budget`.
-- **Refusal.** A budget smaller than the frame alone is refused (`budget_too_small`).
+- **Refusal.** A budget smaller than the frame alone returns `budget_too_small`. The tokenizer must return a nonnegative safe integer. Assembly returns `invalid_tokenizer` if the tokenizer throws, returns an invalid count, or reports a final count above the budget after packing.
 
-## Dependencies (not yet built; injected here)
+## Dependencies and adapters
 
 | Interface | Owner | What this module expects |
 |---|---|---|
 | Ranked hits | INT-036 (#1104) | `[{record_id, score}]` |
 | Release generation | INT-027 (#1095), INT-028 (#1096), INT-029 (#1097) | `{generation_id, manifest_sha256, verified, revoked, revocations, records}` |
-| Usage rights | INT-023 (#1091, in PR #1150) | `rights(record, 'rag')`. With #1150: `(r) => evaluate(ledger, crosswalk, r.record_id, 'rag', now).permitted`. |
+| Usage rights | INT-023 (#1091, merged via #1150) | `rights(record, 'rag')`. For canonical record IDs, use `(r, use) => evaluate(ledger, crosswalk, r.record_id, use, now).permitted`. |
 | Held-out set | INT-062 (#1130) | ids or digests |
 | Runtime abstraction (INT-049, #1117), registry (INT-051, #1119) | — | Not used directly. INT-053 routes the assembled prompt, with `context_tokens = tokens_used`. |
 
@@ -76,7 +76,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 - This module does not verify signatures. It relies on the sync client's `verified` flag. A caller that sets `verified: true` without verifying defeats the gate. INT-028 must be the only producer of generation objects.
 - Ranking is the retriever's. Assembly only orders by score, then packs greedily. It does not re-rank or diversify.
 - Injection detection is a pattern list, and an attacker can phrase around it. Isolation comes from fencing, escaping and admission (T06 controls). The patterns only add a label.
-- The default tokenizer is an estimate. Until INT-049 provides the model's tokenizer, budgets are conservative, so fewer items fit than could.
+- The token count is for the context frame. Callers budget separately for the rest of the prompt and use model-specific tokenization when available.
 - There is no cross-record deduplication beyond identical digests. Near-duplicates are kept.
 
 ## Test
@@ -85,4 +85,4 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 node test/intel-context.mjs
 ```
 
-The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.
+The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.

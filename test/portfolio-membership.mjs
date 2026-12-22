@@ -149,5 +149,37 @@ console.log("residual check 16: watching or importing never implies proof of own
       .map((m) => M.authorityOf(m)).map((a) => `${a.identity}${a.sign}${a.other_books}`).join() === "falsefalsefalse,falsefalsefalse,falsefalsefalse,truefalsefalse");
 }
 
+console.log("deterministic imported balances and historical snapshot evidence");
+check("invalid or unsafe chain identifiers are refused rather than rounded or treated as aliases",
+  ["eip155:9007199254740993", "0", "constructor"].every((chain) => M.canonicalAccount(chain, A) === null), null);
+{
+  const row = (quantity, source, row_ref) => ({ chain: "ethereum", address: A, asset_id: "test-asset", quantity, source, row_ref });
+  const inputs = [row("100", "linked", "test-1"), row("105", "linked", "test-2"), row("99", "imported", "test-3")];
+  const first = M.resolveBalances(inputs), second = M.resolveBalances([...inputs].reverse());
+  check("conflicting highest-precedence rows are retained without selecting any quantity",
+    first.balances[0].quantity === null && first.balances[0].review && first.balances[0].conflicts.length === 3, first);
+  check("same-precedence disagreement is independent of delivery order",
+    JSON.stringify(first) === JSON.stringify(second), null);
+  const equal = M.resolveBalances([row("100.00", "linked", "test-1"), row("100", "linked", "test-2")]);
+  check("numerically equal decimal representations are not falsely disputed",
+    equal.balances[0].review === false && equal.balances[0].conflicts.length === 0, equal);
+  const canonical = M.resolveBalances([row("100", "linked", "test-1"),
+    { account_id: `eip155:01:${A.toUpperCase()}`, asset_id: "test-asset", quantity: "100", source: "imported", row_ref: "test-2" }]);
+  check("canonical account aliases in explicit account IDs cannot create duplicate balances",
+    canonical.balances.length === 1 && canonical.balances[0].rows === 2, canonical);
+  const invalid = M.resolveBalances([row("not-a-number", "linked", "test-1"),
+    { ...row("100", "linked", "test-2"), account_id: M.canonicalAccount(10, A) },
+    { ...row("100", "linked", "test-3"), asset_id: null }]);
+  check("malformed quantity, conflicting account identity and missing asset are rejected",
+    invalid.balances.length === 0 && invalid.rejected.length === 3, invalid);
+  const source = M.applyChange(M.emptyBook("test-book", "test-tenant"), { op: "join", chain: 1, address: A,
+    source: "watched", effective_at: T(1), known_at: T(1) }, { tenant_id: "test-tenant", expected_version: 0 }).book;
+  const snapshot = M.snapshotAt(source, T(2));
+  source.events[0].flags.monitor = false;
+  check("membership snapshots own independent copies of the membership flags",
+    snapshot.members[0].flags.monitor === true, snapshot.members);
+  check("snapshot membership and flags are deeply frozen",
+    Object.isFrozen(snapshot.members) && Object.isFrozen(snapshot.members[0]) && Object.isFrozen(snapshot.members[0].flags), null);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

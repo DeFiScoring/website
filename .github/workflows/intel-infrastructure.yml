@@ -8,8 +8,8 @@ name: Intel infrastructure
 # validate: on pull requests that touch the intel files, and before every
 #   deploy. Checks the intel config and migrations against the identity
 #   contract, scans the intel files for secrets, runs the intel tests, and
-#   runs `wrangler deploy --dry-run` with an empty token. No secret, no network
-#   call to Cloudflare.
+#   runs INT-003's isolation check and `wrangler deploy --dry-run` with an
+#   empty token. No secret, no network call to Cloudflare.
 #
 # deploy: only on a manual dispatch from main, in the `intel-production`
 #   environment, whose required reviewers approve each run on GitHub's side.
@@ -19,14 +19,13 @@ name: Intel infrastructure
 #   for the exact config bytes and commit (`node scripts/intel-infra-check.mjs
 #   --confirm-phrase --commit <main SHA>`), no placeholder id is left, the
 #   config path wrangler is given (INTEL_DEPLOY_CONFIG) is the one the deploy
-#   contract pins, and the intel credential and account are set. Next, the
-#   INT-003 isolation preflight checks the exact deploy command
-#   (scripts/intel-isolation-check.mjs --preflight -- deploy ...): the
-#   account, bindings and resources are the inventory's, and no flag or
-#   variable overrides the file. The phrase guards against a mistaken
-#   dispatch; it is not an approval. Until the owner
-#   provisions the resources (docs/intel/infrastructure.md) every deploy is
-#   refused before Cloudflare is called. Remote D1 migrations are not applied
+#   contract pins, the config binds exactly the five provisioned resources with
+#   ingestion stopped, and the intel credential and account are set. The phrase
+#   guards against a mistaken dispatch; it is not an approval. While the
+#   contract's deployment_hold is true, and while the target account is the
+#   production account, every deploy is refused before Cloudflare is called.
+#   INT-003's isolation preflight then checks the exact deploy command line
+#   and the Wrangler override variables. Remote D1 migrations are not applied
 #   here: as for production (test/toolchain.mjs), the owner applies them.
 
 on:
@@ -115,10 +114,6 @@ jobs:
       # The one path both the gate and wrangler read; the gate refuses unless
       # it is the path the deploy contract pins.
       INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.jsonc
-      # The deploy command is built from these two variables only, in the
-      # isolation preflight and in the deploy step alike, so the command the
-      # preflight checks is the command wrangler runs (test/intel-infra.mjs).
-      INTEL_DEPLOY_MESSAGE: intel-infrastructure.yml ${{ github.sha }} run ${{ github.run_id }}/${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,15 +137,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/intel-deploy-gate.mjs
 
-      # INT-003 preflight on the exact deploy command: the config's account,
-      # bindings and resources are the inventory's, no placeholder is left, no
-      # flag overrides the file, and no override variable is set. No
-      # credential: it reads files only.
+      # INT-003's preflight on the exact arguments the next step gives
+      # wrangler: no flag or Wrangler variable may override the checked
+      # config, and the deploy account (the environment variable, never a
+      # secret; the id stays out of the repository) must be a real id that is
+      # not production's. Still before any Cloudflare call.
       - name: Isolation preflight
-        run: node scripts/intel-isolation-check.mjs --preflight -- deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"
 
       - name: Deploy intel Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INTEL_CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
+        # Exactly INTEL_DEPLOY_ARGV (tools/intel/lib/infra.mjs), which INT-003's
+        # deployArgsProblems allows: no flag that could override the checked config.
+        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG"

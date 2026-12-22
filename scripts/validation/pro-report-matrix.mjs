@@ -49,7 +49,7 @@ export function buildCase({ template, state, audience, presentation }, ex = load
   if (!r.ok) return { ok: false, error: r };
   const pres = PRESENTATIONS[presentation];
   const layout = setSettings(defaultLayout(t.sections), { unit: pres.unit, title: `${t.label} (synthetic)`, period: "2026-11" });
-  const model = previewModel(r.revision, layout, { ...AUDIENCES[audience], ...(pres.currency ? { currency: pres.currency } : {}) });
+  const model = previewModel(r.revision, layout, { ...AUDIENCES[audience], output_mode: t.output_mode, ...(pres.currency ? { currency: pres.currency } : {}) });
   if (model.status !== "ready" && model.status !== "withheld") return { ok: false, error: model };
   return {
     ok: true, key: `${template}.${state}.${audience}.${presentation}`, template: t, revision: r.revision, layout, model,

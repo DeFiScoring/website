@@ -38,7 +38,7 @@ It exits 0 when the budget is ok, 3 when it is refused and 2 on a usage error.
 
 `collectProbe()` reads:
 - from `node:os`: `platform()`, `arch()`, `release()`, the model names and count from `cpus()`, `totalmem()` and `freemem()`;
-- on Linux, also the cgroup v2 limit in `/sys/fs/cgroup/memory.max`.
+- on Linux, the process memory limit reported by `process.constrainedMemory()` and the available memory reported by `process.availableMemory()`. The collector uses the lower of free host memory and available process memory.
 
 It runs no command. For an NVIDIA GPU, the operator runs this command and passes its output file:
 
@@ -46,7 +46,7 @@ It runs no command. For an NVIDIA GPU, the operator runs this command and passes
 nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits
 ```
 
-A report of any other shape is rejected, and the machine is treated as CPU only. That includes an extra UUID column, units in the values or free memory above total.
+An extra UUID column, units, or an invalid memory value rejects the entire report. This includes free VRAM above total and total VRAM above the policy sanity cap. Without a valid report, a Linux machine is treated as CPU only. Valid rows keep their report order, including devices with too little free VRAM to offer a budget.
 
 ### What is never collected
 
@@ -62,7 +62,7 @@ The profile is built from an allowlist (`PROBE_FIELDS` in, `PROFILE_FIELDS` out)
 - Only a short character set is kept.
 - Serial-like tokens are dropped, meaning long tokens that mix many digits and letters.
 - The name is kept only if it starts with a known vendor (Apple, Intel, AMD, NVIDIA, Ampere, Qualcomm, Neoverse, Cortex, ARM, Tesla, Quadro).
-- A name containing `@` (other than the clock suffix) or a path separator is withheld entirely, and `cpu-model-withheld` is recorded.
+- Names with address or path patterns are withheld entirely. This covers IPv4, colon-delimited addresses, hyphen-delimited MAC addresses, path separators, and `@` outside the clock suffix. For CPU names this records `cpu-model-withheld`.
 - The OS release is reduced to its major number.
 
 The collector source is checked to contain none of `hostname`, `userInfo`, `networkInterfaces`, `child_process`, `exec`, `spawn`, `homedir`, `process.env` or `fetch(`.
@@ -105,7 +105,7 @@ Unknown hardware fails conservatively: status `refused`, every budget 0, threads
 | Failure | Behaviour |
 |---|---|
 | macOS `freemem()` counts only free pages | The budget is low, never high. Run it again when the machine is idle. |
-| A container hides the host's memory | The cgroup v2 limit is used. A cgroup v1 limit is not read, so on cgroup v1 the host figure is used: a known gap. |
+| A container limits usable memory | The budget uses the process limit when Node reports it. Available process memory also caps free host memory. If Node cannot see a container limit, discovery cannot account for it. |
 | GPU report missing or malformed | CPU only, with the cause in `unknowns`. |
 | A busy GPU | Its free VRAM decides the budget; below 1 GiB it is not offered. |
 | Memory changes after discovery | The budget is a snapshot. Callers rediscover before loading a model. |
@@ -116,17 +116,18 @@ Unknown hardware fails conservatively: status `refused`, every budget 0, threads
 node test/intel-hardware.mjs
 ```
 
-This gives 86/86 locally, offline. It covers:
+The offline suite covers:
 - the 12 synthetic profiles;
-- adversarial cases: identifiers injected into the probe and into model strings, getters and malformed GPU reports;
+- synthetic process-memory counters, including a full cgroup with free host RAM;
+- identifiers injected into probes and model strings, getters, and malformed multi-GPU reports;
 - invariants over every fixture;
-- a live run on this machine, which must contain neither its host name nor its user name. The live run on the CI container gave linux/x64, 4 cores, status ok and a cpu budget of 10.0 GiB.
+- a live local collector smoke check that verifies host and user names are absent from its output.
 
 The suite is registered as `deferred` in `test/manifest.json`, and the runner line is requested on #200.
 
 ## Limitations
 
-- Not yet covered: Windows, AMD/ROCm, Intel GPUs and cgroup v1 limits. Each is refused or CPU only.
+- Windows is refused. AMD/ROCm and Intel GPUs use CPU-only profiles. Linux container detection depends on the limits visible to Node's runtime.
 - The Metal share (60%) is a conservative assumption. It has not been measured on these machines.
 - The budgets do not account for other processes starting later.
 - No model has been loaded against these budgets. INT-054 (#1122) is where measured fits belong.

@@ -10,6 +10,7 @@
 // No task can create another task: there is no free-form recursion.
 // Only Cloudflare Workers AI is an allowed inference destination (#843).
 
+import { admitNews } from './agent-news.js';
 import { hashOf } from './pi-hash.js';
 import { PRICE_BOOK, rateFor } from './usage-pricebook.js';
 
@@ -29,7 +30,7 @@ export const ALLOWED_DESTINATIONS = Object.freeze(['cloudflare-workers-ai']);
 export const MODELS = Object.freeze(['@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b']);
 const LIMITS = Object.freeze({ input_tokens: 6000, output_tokens: 800 });
 
-export function compilePlan(req) {
+export function compilePlan(req, reviewedNews) {
   const denied = [];
   const unavailable = [];
   const view = req.view;
@@ -45,6 +46,7 @@ export function compilePlan(req) {
   };
   const deterministic = (req.questions || []).filter((q) => DETERMINISTIC[q]).map((q) => ({ task: q, kind: 'deterministic', model: DETERMINISTIC[q], calls: 0 }));
   const tasks = [];
+  let news;
   if (req.mode === 'deterministic') {
     if ((req.specialists || []).length || req.editor) denied.push('deterministic mode takes no specialist or editor');
   } else if (req.mode === 'single' || req.mode === 'panel') {
@@ -57,7 +59,11 @@ export function compilePlan(req) {
     for (const s of want) {
       const spec = SPECIALISTS[s];
       if (!spec) { denied.push(`unknown specialist ${s}`); continue; }
-      const missing = spec.needs.filter((n) => (n === 'trace' ? !req.available?.trace : n === 'news_rights' ? !req.available?.news_rights : true));
+      if (s === 'source') {
+        const { decisions, digest } = admitNews(view, reviewedNews);
+        news = { decisions, digest };
+      }
+      const missing = spec.needs.filter((n) => n === 'trace' ? !req.available?.trace : !news?.digest);
       if (missing.length) { unavailable.push({ task: s, reason: `missing ${missing.join(', ')}` }); continue; }
       tasks.push(task(s, spec, req, view));
     }
@@ -67,7 +73,7 @@ export function compilePlan(req) {
   const calls = tasks.length;
   const rate = calls ? rateFor(PRICE_BOOK, req.model) : null;
   const max_nano = rate ? BigInt(calls) * (BigInt(LIMITS.input_tokens) * rate.input + BigInt(LIMITS.output_tokens) * rate.output) : 0n;
-  const body = { ...base, deterministic, tasks, unavailable, max_calls: calls, rate_revision: rate?.revision ?? null, max_list_nano: max_nano.toString() };
+  const body = { ...base, deterministic, tasks, unavailable, ...(news && { news }), max_calls: calls, rate_revision: rate?.revision ?? null, max_list_nano: max_nano.toString() };
   return { ok: true, plan: deepFreeze({ ...body, plan_hash: hashOf(body) }) };
 }
 

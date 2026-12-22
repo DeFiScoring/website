@@ -55,29 +55,25 @@ The output names where the matching production value came from (for example `the
 
 ### In INT-005's deploy workflow
 
-There is one intel config, `tools/intel/infra/wrangler.jsonc`. INT-005's infrastructure check (`scripts/intel-infra-check.mjs`) and this check both read it, and `.github/workflows/intel-infrastructure.yml` deploys it.
-
-The workflow's `validate` job runs this check and its tests. In the `deploy` job, after the deploy gate and before any `wrangler` command that talks to Cloudflare, it runs the preflight on the exact arguments the deploy step then gives wrangler:
+`.github/workflows/intel-infrastructure.yml` runs this check and its tests in `validate`. In `deploy`, after INT-005's gate and before any `wrangler` command that talks to Cloudflare, it runs the preflight on the exact arguments the deploy step then gives wrangler (`INTEL_DEPLOY_ARGV`):
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight -- deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
+node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"
 ```
 
-```bash
-npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "$INTEL_DEPLOY_MESSAGE"
-```
+A non-zero exit stops the job. `test/intel-infra.mjs` keeps the preflight's arguments equal to the deploy step's. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
 
-A non-zero exit stops the job. `test/intel-infra.mjs` keeps the two argument lists equal. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2). `--message <text>` is the one flag allowed besides `--config` and `--env`.
+In `-- deploy` mode the preflight also refuses the Wrangler variables that change what is deployed without a flag: `WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM` (`deploy-env`).
 
-In `-- deploy` mode the preflight also refuses the Wrangler environment overrides that change what is deployed without a flag: `WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM` (`deploy-env`).
+`--account-from-env` takes the deploy account from `CLOUDFLARE_ACCOUNT_ID`, which the workflow sets from the `intel-production` environment variable `INTEL_CLOUDFLARE_ACCOUNT_ID` (never a secret). The account id then stays out of this public repository (#1073): a placeholder `account_id` in the config and the inventory is resolved from it instead of being refused. The deploy account must be a 32-character hex id, must not be the production account in any letter case, and must equal the config's `account_id` once a real one is recorded (`deploy-account`). The id is never printed. The account mode in the inventory must still be `separate`.
 
-The workflow deploys production only (top level, no `--env`). A staging deploy would be `-- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging` with `--preflight --env intel-staging`; no workflow runs it yet.
+The workflow deploys the top level (`intel-production`) only. A staging deploy would be `--preflight --env intel-staging -- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging`; no workflow runs it.
 
 Wrangler is pinned by the lockfile and run with `npx --no-install`. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version, so a Wrangler upgrade should re-check it. The API token should be scoped to the intelligence account only.
 
 ## Provisioning changes the allowlist, not the rules
 
-When the designated owner approves provisioning, the real account id and D1 id are recorded in **both** `bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`. The preflight then passes only if the two agree exactly, and if neither one matches anything in the production config.
+When the designated owner approves provisioning, resource ids are recorded in **both** `bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`. The preflight then passes only if the two agree exactly, and if neither one matches anything in the production config. The account id may instead stay in the deploy environment (`--account-from-env`, above).
 
 ## Limitations
 

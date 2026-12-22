@@ -2,11 +2,12 @@
   "schema": "intel.deploy",
   "version": 1,
   "issue": 1073,
-  "status": "proposed-deployment-held",
-  "_comment": "How the isolated intel infrastructure may be deployed. Names only: no credential value, account id or resource id belongs in this file. scripts/intel-deploy-gate.mjs refuses a deploy unless every condition here holds; the GitHub environment named below, with its required reviewers and main-only branch rule, is the authorization; the gate and its confirmation phrase only guard against a mistaken or altered dispatch. config, migrations_dir, workflow and deploy_job are pinned by INTEL_DEPLOY_PATHS in tools/intel/lib/infra.mjs. The config is INT-002's tools/intel/infra/wrangler.jsonc, also checked by INT-003 (scripts/intel-isolation-check.mjs --preflight, which the deploy job runs on the exact deploy command); this workflow deploys its top level (intel-production) only. Nothing is provisioned by this repository: every resource id in the config is a placeholder until the owner creates the resources (docs/intel/infrastructure.md).",
-  "worker": "intel-ingest-endpoint",
+  "status": "provisioned-deployment-blocked",
+  "_comment": "Names, and the owner-verified D1 id, only: no credential value or account id belongs in this file. Every deploy is refused while deployment_hold is true, and independently while the target account is the production account (scripts/intel-deploy-gate.mjs). The protected GitHub environment and the commit-bound confirmation are further requirements. Provisioning is recorded in docs/intel/provisioning-2026-12-20.md; it is not deploy authorization.",
+  "worker": "intel-engine",
   "config": "tools/intel/infra/wrangler.jsonc",
   "migrations_dir": "tools/intel/infra/migrations",
+  "inventory": "tools/intel/contracts/bindings.v1.json",
   "workflow": ".github/workflows/intel-infrastructure.yml",
   "deploy_job": "deploy",
   "environment": "intel-production",
@@ -15,7 +16,7 @@
   "confirm_format": "deploy <worker> <sha256 of the config file bytes> <full commit SHA being deployed>",
   "credential": {
     "name": "INTEL_CLOUDFLARE_DEPLOY_TOKEN",
-    "purpose": "Reserved. Cloudflare API token for the separate intel account only (Workers Scripts edit, D1 edit, Queues edit, Workers R2 Storage edit). Never create or store it while the intel resources share an account with production: an account-wide Workers Scripts permission reaches the production Worker. Not a runtime identity: no intel identity holds it, and it never reaches the Worker.",
+    "purpose": "The owner created an account-level Cloudflare API token on 2026-12-20 (Workers Scripts, D1, Queues and Workers R2 Storage edit on the Default account, which is also the production account) and stored it as this intel-production secret. It is NOT authorized for deployment: an account-level token can reach production resources and is no evidence of resource isolation. Current Cloudflare documentation (retrieved 2026-12-20) offers per-Worker scoping for account-owned tokens and bucket-scoped R2 object tokens, but no per-database D1 or per-queue scope, so no token on the shared account can be limited to the five intel resources. Revocation or replacement is an owner decision; no session reads, uses, rotates or revokes it.",
     "store": "github-environment-secret",
     "holder": "intel-production",
     "rotation_days": 90
@@ -28,14 +29,45 @@
       "secret": false
     }
   ],
+  "provisioned_resources": {
+    "_comment": "Owner-provisioned on 2026-12-20 in the Default Cloudflare account (#1073). The deploy gate refuses a config that binds anything else at the deployed top level. Pinned in tools/intel/lib/infra.mjs as well; both must agree.",
+    "d1": [
+      {
+        "name": "intel-metadata-db",
+        "id": "5f8fa64e-5d86-4162-8680-f03bcae79160"
+      }
+    ],
+    "r2": [
+      "intel-quarantine",
+      "intel-artifact-store"
+    ],
+    "queues": [
+      "intel-work-queue"
+    ],
+    "dead_letter_queues": [
+      "intel-work-queue-dlq"
+    ]
+  },
+  "not_provisioned": {
+    "_comment": "Declared by INT-002 but not created. Do not create them under this contract; each needs a separate owner decision.",
+    "resources": [
+      "intel-release-channel",
+      "intel-metadata-db-staging",
+      "intel-quarantine-staging",
+      "intel-artifact-store-staging",
+      "intel-release-channel-staging",
+      "intel-work-queue-staging",
+      "intel-work-queue-staging-dlq"
+    ],
+    "account": "UNPROVISIONED-intel-account"
+  },
   "owner_actions": [
-    "Decide the account (#1073): the 2026-12-19 separate-account decision was superseded on 2026-12-20 by a shared-account choice, and a separate intel account has since been created. Record one final decision; until then deployment_hold stays true.",
-    "Decide where the account id lives: this repository is public, so recording it in tools/intel/contracts/bindings.v1.json or the config publishes it. The deploy environment's INTEL_CLOUDFLARE_ACCOUNT_ID variable is enough for the gate.",
-    "Confirm the intel-production environment keeps required reviewers and a main-only deployment branch rule.",
-    "Create the token named in credential only on the separate intel account, with only the listed permissions; never on an account that holds production resources.",
-    "Provision intel-metadata-db, intel-quarantine, intel-artifact-store, intel-release-channel, intel-work-queue and intel-work-queue-dlq on the approved account, and record the D1 id in tools/intel/infra/wrangler.jsonc by a reviewed pull request.",
-    "Authorise any spend separately (tools/intel/contracts/limits.v1.json, #1074): deploying is not a spending authorisation.",
-    "Clear deployment_hold (set it to false) only in a reviewed pull request after every action above is done."
+    "Owner chose the existing Default account with resource-level isolation on 2026-12-20 (#1073). The account-boundary denial refuses that account; it is not lifted by this contract.",
+    "Decide between a separate Cloudflare account (recommended) and an explicitly accepted shared-account alternative; see docs/intel/infrastructure.md, Credential scope.",
+    "Decide whether to revoke or keep the existing account-level token; it is not authorized for deployment either way.",
+    "Decide whether to provision intel-release-channel and the staging resources, or drop them from the INT-002 inventory.",
+    "Authorize spend, queue retention and quotas separately (#1074).",
+    "Independently review any change to deployment_hold or the account-boundary denial; apply the reviewed intel schema (tools/intel/infra/migrations) manually, never from CI."
   ],
   "deployment_hold": true
 }

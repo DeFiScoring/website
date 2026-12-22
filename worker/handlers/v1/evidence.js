@@ -118,7 +118,7 @@ export async function handleV1Evidence(request, env, opts = {}) {
 
   try {
     const pick = await selectSnapshot(db, id, { snapParam, asOf, now });
-    if (pick.error) return fail('not_found', pick.error.message, pick.error.extra);
+    if (pick.error) return fail('not_found', pick.error.text, pick.error.extra);
     const got = await getItem(db, pick.snapshot_id, SUBJECT_TYPE, id);
     if (got.status === 'integrity_error') return fail('registry_unavailable', 'the snapshot failed its integrity check; no item is served', { reason: 'integrity_error' });
     if (got.status !== 'ok' && got.status !== 'item_withheld') return fail('not_found', `asset ${id} is not in snapshot ${pick.snapshot_id}`, { reason: got.status });
@@ -171,21 +171,21 @@ async function selectSnapshot(db, id, { snapParam, asOf, now }) {
     const { results: near } = await db.prepare(
       `SELECT DISTINCT subject_id FROM risk_snapshot_items WHERE subject_type = ? AND lower(subject_id) LIKE ? ORDER BY subject_id LIMIT 5`,
     ).bind(SUBJECT_TYPE, id.slice(0, 3).toLowerCase().replace(/[%_]/g, '') + '%').all();
-    return { error: { message: `no published snapshot holds asset ${id}`, extra: { reason: 'unknown_subject',
+    return { error: { text: `no published snapshot holds asset ${id}`, extra: { reason: 'unknown_subject',
       // A canonical identifier is looked up in the directory; anything else may be a ticker.
       hint: { resolver: /^(ast|col)_/.test(id) ? `/api/v1/assets/${encodeURIComponent(id)}` : `/api/v1/resolve?ticker=${encodeURIComponent(id)}`,
         candidates: near.map((r) => r.subject_id) } } } };
   }
   if (snapParam) {
     const hit = all.find((r) => r.snapshot_id === snapParam);
-    return hit ? { snapshot_id: hit.snapshot_id } : { error: { message: `asset ${id} is not in published snapshot ${snapParam}`, extra: { reason: 'no_snapshot', snapshots: list(all) } } };
+    return hit ? { snapshot_id: hit.snapshot_id } : { error: { text: `asset ${id} is not in published snapshot ${snapParam}`, extra: { reason: 'no_snapshot', snapshots: list(all) } } };
   }
   if (asOf.explicit) {
     const t = new Date(asOf.ms).toISOString();
     // What was current then: as-of and publication both at or before the requested time.
     const hit = all.find((r) => ms(r.as_of) <= asOf.ms && ms(r.published_at) <= asOf.ms);
     return hit ? { snapshot_id: hit.snapshot_id }
-      : { error: { message: `no snapshot of asset ${id} was published at or before ${t}`, extra: { reason: 'no_snapshot', snapshots: list(all) } } };
+      : { error: { text: `no snapshot of asset ${id} was published at or before ${t}`, extra: { reason: 'no_snapshot', snapshots: list(all) } } };
   }
   // Current: each cohort's pointer (a rollback moves it back); the newest pointed snapshot that holds the subject.
   const cohorts = [...new Set(all.map((r) => r.cohort_id))];
@@ -197,7 +197,7 @@ async function selectSnapshot(db, id, { snapParam, asOf, now }) {
   }
   current.sort((a, b) => ms(b.as_of) - ms(a.as_of) || ms(b.published_at) - ms(a.published_at));
   return current[0] ? { snapshot_id: current[0].snapshot_id }
-    : { error: { message: `asset ${id} is not in any cohort's current snapshot; ask for a past one with ?as_of= or ?snapshot=`, extra: { reason: 'no_current_snapshot', snapshots: list(all) } } };
+    : { error: { text: `asset ${id} is not in any cohort's current snapshot; ask for a past one with ?as_of= or ?snapshot=`, extra: { reason: 'no_current_snapshot', snapshots: list(all) } } };
 }
 
 /** Licence marker in the shape the browser export reads. */

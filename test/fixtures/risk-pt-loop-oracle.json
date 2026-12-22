@@ -1,0 +1,1379 @@
+[
+  {
+    "id": "terminal-False-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "5/2"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "37/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "229/10"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "5/2",
+      "underlying_at_face": "15/4",
+      "maturity_discount": "0",
+      "pt_value": "15/4",
+      "value_state": "discounted_to_maturity",
+      "debt": "229/10",
+      "net": "-383/20",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-False-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "35"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "483"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "34/5"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "35",
+      "underlying_at_face": "105/2",
+      "maturity_discount": "1/20",
+      "pt_value": "399/8",
+      "value_state": "discounted_to_maturity",
+      "debt": "34/5",
+      "net": "1723/40",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-False-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "28"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "68/5"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "337/10"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "28",
+      "underlying_at_face": "42",
+      "maturity_discount": "1",
+      "pt_value": "0",
+      "value_state": "discounted_to_maturity",
+      "debt": "337/10",
+      "net": "-337/10",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-True-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "268"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "316"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "77/10"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "268",
+      "underlying_at_face": "402",
+      "maturity_discount": "0",
+      "pt_value": "402",
+      "value_state": "redeemable_at_face",
+      "debt": "77/10",
+      "net": "3943/10",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-True-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "223"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "321/2"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "261/2"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "223",
+      "underlying_at_face": "669/2",
+      "maturity_discount": "0",
+      "pt_value": "669/2",
+      "value_state": "redeemable_at_face",
+      "debt": "261/2",
+      "net": "204",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-True-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "48/5"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "434"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "91/2"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "48/5",
+      "underlying_at_face": "72/5",
+      "maturity_discount": "0",
+      "pt_value": "72/5",
+      "value_state": "redeemable_at_face",
+      "debt": "91/2",
+      "net": "-311/10",
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "48/5"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "149"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "491/10"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "48/5",
+      "underlying_at_face": "72/5",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "491/10",
+      "net": null,
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "343"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "271/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "117/10"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "343",
+      "underlying_at_face": "1029/2",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "117/10",
+      "net": null,
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "terminal-True-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "85/2"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "120"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "291"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "85/2",
+      "underlying_at_face": "255/4",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "291",
+      "net": null,
+      "unresolved": null,
+      "complete": true
+    }
+  },
+  {
+    "id": "cycle-False-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "159/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "368"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "37/10"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "487/30",
+      "underlying_at_face": "487/20",
+      "maturity_discount": "0",
+      "pt_value": "487/20",
+      "value_state": "discounted_to_maturity",
+      "debt": "37/10",
+      "net": "413/20",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "159/10"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-False-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "57"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "409/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "323"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "172/3",
+      "underlying_at_face": "86",
+      "maturity_discount": "1/20",
+      "pt_value": "817/10",
+      "value_state": "discounted_to_maturity",
+      "debt": "323",
+      "net": "-2413/10",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "57"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-False-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "307/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "413/2"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "74"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "931/30",
+      "underlying_at_face": "931/20",
+      "maturity_discount": "1",
+      "pt_value": "0",
+      "value_state": "discounted_to_maturity",
+      "debt": "74",
+      "net": "-74",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "307/10"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-True-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "21"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "229"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "431/10"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "64/3",
+      "underlying_at_face": "32",
+      "maturity_discount": "0",
+      "pt_value": "32",
+      "value_state": "redeemable_at_face",
+      "debt": "431/10",
+      "net": "-111/10",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "21"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-True-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "135/2"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "71/5"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "419/2"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "407/6",
+      "underlying_at_face": "407/4",
+      "maturity_discount": "0",
+      "pt_value": "407/4",
+      "value_state": "redeemable_at_face",
+      "debt": "419/2",
+      "net": "-431/4",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "135/2"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-True-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "91/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "419/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "379/2"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "283/30",
+      "underlying_at_face": "283/20",
+      "maturity_discount": "0",
+      "pt_value": "283/20",
+      "value_state": "redeemable_at_face",
+      "debt": "379/2",
+      "net": "-3507/20",
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "91/10"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "223/5"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "99"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "139/5"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "674/15",
+      "underlying_at_face": "337/5",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "139/5",
+      "net": null,
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "223/5"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "247/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "416"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "349"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "751/30",
+      "underlying_at_face": "751/20",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "349",
+      "net": null,
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "247/10"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "cycle-True-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "109"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "142/5"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "287"
+        },
+        {
+          "from": "wallet2",
+          "to": "wallet",
+          "kind": "buy",
+          "amount": "1/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "328/3",
+      "underlying_at_face": "164",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "287",
+      "net": null,
+      "unresolved": {
+        "at_edge": "wallet->pt#buy",
+        "reason": "repeated_edge",
+        "amount": "109"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-False-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "26"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "341/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "106"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "26",
+      "underlying_at_face": "39",
+      "maturity_discount": "0",
+      "pt_value": "39",
+      "value_state": "discounted_to_maturity",
+      "debt": "106",
+      "net": "-67",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-False-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "33/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "138/5"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "33/10"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "33/10",
+      "underlying_at_face": "99/20",
+      "maturity_discount": "1/20",
+      "pt_value": "1881/400",
+      "value_state": "discounted_to_maturity",
+      "debt": "33/10",
+      "net": "561/400",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-False-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "289/2"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "375"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "369/2"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": false,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "289/2",
+      "underlying_at_face": "867/4",
+      "maturity_discount": "1",
+      "pt_value": "0",
+      "value_state": "discounted_to_maturity",
+      "debt": "369/2",
+      "net": "-369/2",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-True-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "71"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "369"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "132"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "71",
+      "underlying_at_face": "213/2",
+      "maturity_discount": "0",
+      "pt_value": "213/2",
+      "value_state": "redeemable_at_face",
+      "debt": "132",
+      "net": "-51/2",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-True-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "177/5"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "458"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "437"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "177/5",
+      "underlying_at_face": "531/10",
+      "maturity_discount": "0",
+      "pt_value": "531/10",
+      "value_state": "redeemable_at_face",
+      "debt": "437",
+      "net": "-3839/10",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-True-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "377/2"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "123/2"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "343/2"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": true
+    },
+    "expected": {
+      "pt_units": "377/2",
+      "underlying_at_face": "1131/4",
+      "maturity_discount": "0",
+      "pt_value": "1131/4",
+      "value_state": "redeemable_at_face",
+      "debt": "343/2",
+      "net": "445/4",
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-False-0",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "139"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "259/10"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "404"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "139",
+      "underlying_at_face": "417/2",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "404",
+      "net": null,
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-False-0.05",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "3/10"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "219/5"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "361/10"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "0.05",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "3/10",
+      "underlying_at_face": "9/20",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "361/10",
+      "net": null,
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  },
+  {
+    "id": "branch-True-False-1",
+    "input": {
+      "edges": [
+        {
+          "from": "wallet",
+          "to": "pt",
+          "kind": "buy",
+          "amount": "444"
+        },
+        {
+          "from": "pt",
+          "to": "lend",
+          "kind": "collateral",
+          "amount": "63/2"
+        },
+        {
+          "from": "lend",
+          "to": "wallet2",
+          "kind": "borrow",
+          "amount": "499/10"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt2",
+          "kind": "buy",
+          "amount": "1/3"
+        },
+        {
+          "from": "wallet2",
+          "to": "pt3",
+          "kind": "buy",
+          "amount": "2/3"
+        }
+      ],
+      "start": "wallet",
+      "face_per_pt": "3/2",
+      "discount": "1",
+      "expired": true,
+      "conversion_evidence": false
+    },
+    "expected": {
+      "pt_units": "444",
+      "underlying_at_face": "666",
+      "maturity_discount": "0",
+      "pt_value": null,
+      "value_state": "unresolved_missing_conversion_evidence",
+      "debt": "499/10",
+      "net": null,
+      "unresolved": {
+        "at_node": "wallet2",
+        "reason": "branch_not_traced",
+        "edges": [
+          "wallet2->pt2#buy",
+          "wallet2->pt3#buy"
+        ],
+        "amount": "1"
+      },
+      "complete": false
+    }
+  }
+]

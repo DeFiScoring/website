@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
-import { validate, importViolations, productionDenyList, deployArgsProblems } from "../tools/intel/isolation.mjs";
+import { validate, importViolations, productionDenyList, deployArgsProblems, deployEnvProblems, DEPLOY_ENV_OVERRIDES } from "../tools/intel/isolation.mjs";
 import { intelGraphProblems, productionGraphProblems, symlinkProblems, realPathProblems } from "../tools/intel/lib/module-graph.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -144,8 +144,13 @@ check("preflight refuses the committed config, and only for its placeholders (no
   const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
   const pr = validate(cfg, { inventory: inv, production, mode: "preflight" });
-  check("…and the intel-production preflight of that same config still refuses production's placeholder D1 id",
-    pr.length === 1 && pr[0].code === "placeholder" && pr[0].path === "d1_databases[0].database_id", pr);
+  check("…and the intel-production preflight of that same config refuses nothing more than the top level's placeholders",
+    pr.every((p) => p.code === "placeholder" && !p.path.startsWith("env.")), pr);
+  const unprovisionedProd = clone(cfg), unprovisionedInv = clone(inv);
+  unprovisionedProd.d1_databases[0].database_id = unprovisionedInv.bindings.find((b) => b.type === "d1").id = "UNPROVISIONED-d1-intel-metadata-db";
+  const pr2 = validate(unprovisionedProd, { inventory: unprovisionedInv, production, mode: "preflight" });
+  check("…and a placeholder production D1 id is still refused by the intel-production preflight",
+    pr2.length === 1 && pr2[0].code === "placeholder" && pr2[0].path === "d1_databases[0].database_id", pr2);
   const placeholderStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging refuses the staging block's own placeholder", placeholderStaging.some((p) => p.path === "env.intel-staging.d1_databases[0].database_id"), placeholderStaging);
 }
@@ -246,6 +251,47 @@ check("a deploy of another config, an unallowlisted --env, or no --config is ref
 check("deploying intel-production with --env is refused (the top level is deployed without --env)",
   dap(`deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[0]}`).includes("deploy-flag"));
 check("only `wrangler deploy` is allowed (versions upload and every other subcommand are refused)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
+
+// ---------------------------------------------------------------- deploy environment
+// Wrangler variables that change the deploy without a flag (INT-005 review,
+// low finding), and the deploy account taken from the deploy environment so
+// the id stays out of this public repository (#1073).
+console.log("deploy environment");
+check("no Wrangler override variable set → no deploy-env problem (empty counts as unset)",
+  deployEnvProblems({}).length === 0 && deployEnvProblems({ CLOUDFLARE_ENV: "", PATH: "/usr/bin" }).length === 0);
+for (const k of DEPLOY_ENV_OVERRIDES) check(`a deploy with ${k} set is refused (deploy-env)`, deployEnvProblems({ [k]: "x" }).some((p) => p.code === "deploy-env" && p.path === k));
+const OTHER_ACCOUNT = "ab".repeat(16);
+const acctPre = (cfg, deployAccount, inv = baseInv) => validate(cfg, { inventory: inv, production, mode: "preflight", deployAccount });
+const acctCodes = (r) => r.filter((p) => p.path === "account_id").map((p) => p.code);
+check("preflight with a separate deploy account: the placeholder account_id is resolved from it, not refused",
+  acctCodes(acctPre(baseCfg, OTHER_ACCOUNT)).length === 0 && acctCodes(acctPre(baseCfg)).includes("placeholder"), acctPre(baseCfg, OTHER_ACCOUNT));
+check("preflight refuses the production account as the deploy account (deploy-account), any letter case",
+  acctCodes(acctPre(baseCfg, P.account)).includes("deploy-account") && acctCodes(acctPre(baseCfg, P.account.toUpperCase())).includes("deploy-account"));
+check("preflight refuses a missing or malformed deploy account",
+  ["", "xyz", "ab".repeat(15), `${OTHER_ACCOUNT}0`, `UNPROVISIONED-intel-account`].every((a) => acctCodes(acctPre(baseCfg, a)).includes("deploy-account")));
+{
+  const recorded = clone(baseCfg), inv = clone(baseInv);
+  recorded.account_id = inv.account.account_id = "cd".repeat(16);
+  check("with a recorded account_id, the deploy account must equal it",
+    acctCodes(acctPre(recorded, "cd".repeat(16), inv)).length === 0 && acctCodes(acctPre(recorded, OTHER_ACCOUNT, inv)).includes("deploy-account"));
+}
+check("a deploy account is for the preflight only",
+  (() => { try { validate(baseCfg, { inventory: baseInv, production, deployAccount: OTHER_ACCOUNT }); return false; } catch { return true; } })());
+{
+  const env = { ...process.env, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT };
+  delete env.CLOUDFLARE_ENV;
+  const run = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8", env });
+  const r = run("--preflight", "--account-from-env", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc");
+  const j = JSON.parse(r.stdout || "{}");
+  check("CLI --preflight --account-from-env: the account is not refused as a placeholder, and the id is never printed",
+    !(j.problems || []).some((p) => p.path === "account_id") && !r.stdout.includes(OTHER_ACCOUNT) && !r.stderr.includes(OTHER_ACCOUNT), r.stdout);
+  const prod = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--account-from-env", "--json"], { cwd: root, encoding: "utf8", env: { ...env, CLOUDFLARE_ACCOUNT_ID: P.account } });
+  check("CLI --account-from-env with the production account → exit 1, deploy-account, value not printed",
+    prod.status === 1 && JSON.parse(prod.stdout || "{}").problems?.some((p) => p.code === "deploy-account") && !prod.stdout.includes(P.account));
+  const ov = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--no-imports", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc"], { cwd: root, encoding: "utf8", env: { ...env, WRANGLER_CI_OVERRIDE_NAME: "defiscoring" } });
+  check("CLI -- deploy with WRANGLER_CI_OVERRIDE_NAME set → exit 1, deploy-env", ov.status === 1 && JSON.parse(ov.stdout || "{}").problems?.some((p) => p.code === "deploy-env"), ov.stdout);
+  check("CLI --account-from-env without --preflight is a usage error (exit 2)", run("--account-from-env").status === 2);
+}
 
 // ---------------------------------------------------------------- INT-001 matrix
 console.log("threat matrix");

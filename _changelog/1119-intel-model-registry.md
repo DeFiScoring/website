@@ -7,6 +7,6 @@
   - per-use permissions.
 - Qualification runs `proposed → rights-qualified → qualified` under separated reviewer roles. Non-permissive licences need an owner decision, and qualification needs measured evidence (synthetic evidence counts in test mode only). Models can be suspended and revoked.
 - Selection is default deny. It needs a qualified status, the use granted, the INT-023 rights evaluator's agreement, the right features and context, and a fit within the INT-050 hardware budget.
-- `runtimeAuthorizer` is the INT-049 runtime gate: a suspension or revocation applies to the next request.
+- The INT-049 runtime gate requires an exact provider-to-revision binding. The INT-023 rights adapter can evaluate rights per revision, and a suspension or revocation blocks the next request.
 - No downloads: the module has no network, process or file-system code. `verifyFiles` checks files already present through an injected reader.
-- Contract `tools/intel/contracts/model-registry.v1.json` and doc `docs/intel/model-registry.md`. Synthetic entries are in `test/fixtures/intel-models/`, and the tests are in `test/intel-model-registry.mjs` (121 checks, offline).
+- Contract `tools/intel/contracts/model-registry.v1.json` and doc `docs/intel/model-registry.md`. The offline suite in `test/intel-model-registry.mjs` exercises the rights ledger with synthetic entries.

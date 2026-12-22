@@ -65,11 +65,14 @@ export function draftKey(store, req, { now, random }) {
   const v = validateRequest(req, now);
   if (!v.ok) return v;
   const draft_id = 'kdr_' + random(8);
-  store.drafts.set(draft_id, { ...req, tenantBooks: undefined, draft_id, created_at: now, draft_expires_at: now + DRAFT_TTL_MS });
+  store.drafts.set(draft_id, { ...req, scopes: [...req.scopes], books: [...req.books], tenantBooks: undefined,
+    draft_id, created_at: now, draft_expires_at: now + DRAFT_TTL_MS });
   return { ok: true, draft_id, preview: { env: req.env, scopes: [...req.scopes], books: [...req.books], expires_at: req.expires_at } };
 }
 
-export function cancelDraft(store, draft_id) {
+export function cancelDraft(store, draft_id, { actor } = {}) {
+  const draft = store.drafts.get(draft_id);
+  if (!draft || draft.created_by !== actor) return { ok: true, cancelled: false };
   return { ok: true, cancelled: store.drafts.delete(draft_id) };
 }
 
@@ -77,9 +80,9 @@ export function cancelDraft(store, draft_id) {
 export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
   const d = store.drafts.get(draft_id);
   if (!d) return fail('no_draft');
-  store.drafts.delete(draft_id);
-  if (now > d.draft_expires_at) return fail('draft_expired');
   if (actor !== d.created_by) return fail('not_draft_owner');
+  store.drafts.delete(draft_id);
+  if (now >= Math.min(d.draft_expires_at, d.expires_at)) return fail('draft_expired');
   const raw = PREFIX[d.env] + random(SECRET_HEX / 2);
   if (!KEY_RE.test(raw)) throw new Error('random() must return hex');
   const key_id = 'key_' + random(8);

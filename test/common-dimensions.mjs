@@ -254,6 +254,25 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
     concentrationOutputProblems(noLevel).includes("level_missing") && concentrationOutputProblems(noUnattr).includes("unattributed_share_missing"));
   check("#513 a measurement without a stated level is refused", measureConcentration(K.THREE_KEYS, { n: 1, ...E }).reason === "level_not_stated");
 
+  // Corroborating sources do not create additional holdings. Keep both evidence records.
+  const corroboration = { ...K.THREE_KEYS_ATTRIBUTIONS[0], attribution_id: "corroboration-fixture", source: "fixture:second-source" };
+  const corroborated = ent(K.THREE_KEYS, [...K.THREE_KEYS_ATTRIBUTIONS, corroboration]);
+  check("#513 corroboration preserves both concentration scenarios and the once-counted denominator",
+    JSON.stringify(corroborated.metrics) === JSON.stringify(e.metrics) &&
+    JSON.stringify(corroborated.denominator) === JSON.stringify(e.denominator) &&
+    corroborated.groups.reduce((sum, g) => sum + g.weight, 0) === e.denominator.total_weight, corroborated.metrics);
+  const group = corroborated.groups.find((g) => g.unit === corroboration.entity_id);
+  check("#513 corroboration retains both source references but one member and its weight",
+    group.members.length === new Set(group.members).size &&
+    group.attributions.some((r) => r.attribution_id === corroboration.attribution_id && r.source === corroboration.source) &&
+    group.attributions.some((r) => r.attribution_id === K.THREE_KEYS_ATTRIBUTIONS[0].attribution_id), group);
+  const replay = ent(K.THREE_KEYS, [...K.THREE_KEYS_ATTRIBUTIONS, K.THREE_KEYS_ATTRIBUTIONS[0]]);
+  check("#513 repeated evidence also conserves weight",
+    JSON.stringify(replay.metrics) === JSON.stringify(e.metrics) &&
+    replay.groups.reduce((sum, g) => sum + g.weight, 0) === e.denominator.total_weight, replay.metrics);
+  check("#513 corroboration is order-independent",
+    JSON.stringify(corroborated) === JSON.stringify(ent(K.permute(K.THREE_KEYS), K.permute([...K.THREE_KEYS_ATTRIBUTIONS, corroboration]))));
+
   // large unattributed share → both bounds
   const big = ent(K.LARGE_UNATTRIBUTED, K.LARGE_UNATTRIBUTED_ATTRIBUTIONS);
   check("#513 large unattributed share: kept as its own bucket (0.6), not merged into the largest holder, not dropped",
