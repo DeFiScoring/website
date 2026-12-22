@@ -53,6 +53,21 @@ const shrunk = { ...AUTH_A, books: [] };
 const res2 = B.readResults(bs, j.job.job_id, { auth: shrunk, store, now });
 check("after losing the book grant, previously served book rows come back denied", res2.rows.filter((r) => r.kind === "wallet" || r.kind === "position").every((r) => r.outcome === "denied" && !r.result), res2.rows);
 check("another tenant cannot read the job", B.readResults(bs, j.job.job_id, { auth: { tenant: "ten_fixture_b" }, store, now }).code === "not_found", null);
+check("batch reads require a current ratings scope",
+  B.readResults(bs, j.job.job_id, { auth: { ...AUTH_A, scopes: [] }, store, now }).code === "missing_scope", null);
+check("batch reads stay in the key's environment",
+  B.readResults(bs, j.job.job_id, { auth: { ...AUTH_A, env: "production" }, store, now }).code === "wrong_environment", null);
+const prodStore = { ...store, environment: "production" };
+const prodAuth = { ...AUTH_A, env: "production" };
+const prodJob = B.createBatch(bs, { tenant: prodAuth.tenant, key_id: prodAuth.key_id, env: "production", idempotency_key: "idem-1", rows, now });
+check("job creation and replay are scoped to one environment", prodJob.job.job_id !== j.job.job_id && !prodJob.replayed
+  && B.runBatch(bs, prodJob.job.job_id, { ctx, store }).code === "wrong_environment"
+  && B.readResults(bs, j.job.job_id, { auth: prodAuth, store: prodStore, now }).code === "wrong_environment", null);
+const missingSubject = buildStore().store;
+missingSubject.subjects.delete(S.wallet);
+const removed = B.readResults(bs, j.job.job_id, { auth: AUTH_A, store: missingSubject, now }).rows[0];
+check("a removed subject has no cached result", removed.outcome === "denied" && !("result" in removed), null);
+check("a negative page cursor is refused", B.readResults(bs, j.job.job_id, { auth: AUTH_A, store, now, cursor: -1 }).code === "invalid_page", null);
 check("after expiry results are gone", B.readResults(bs, j.job.job_id, { auth: AUTH_A, store, now: now + 25 * H }).code === "expired", null);
 
 console.log("batch: cancellation and retryable pauses");
@@ -101,7 +116,18 @@ check("a delivered event is not sent again", calls === 2, calls);
 const dead = E.emptyOutbox();
 let t = now;
 for (let i = 0; i < 6; i++) { await E.deliver(dead, { tenant, event: ev2, secret: SECRET, transport: async () => ({ status: 500 }), now: t }); t += 4 * H; }
-check("after the retry schedule the event is dead-lettered", dead.records.get(ev2.id).disposition === "dead_letter" && dead.records.get(ev2.id).attempts === E.RETRY_SCHEDULE_MS.length, dead.records.get(ev2.id));
+const deadReceipt = E.deliveryReceipt(dead, tenant.id, ev2.id);
+check("after the retry schedule the event is dead-lettered", deadReceipt.disposition === "dead_letter" && deadReceipt.attempts === E.RETRY_SCHEDULE_MS.length, deadReceipt);
+const concurrent = E.emptyOutbox();
+let attempts = 0;
+const sendArgs = { tenant, event: ev1, secret: SECRET, now, transport: async () => { attempts++; return { status: 204 }; } };
+const concurrentReceipts = await Promise.all([E.deliver(concurrent, sendArgs), E.deliver(concurrent, sendArgs)]);
+check("concurrent delivery for the same tenant and event shares one receipt",
+  attempts === 1 && concurrentReceipts[0] === concurrentReceipts[1] && concurrentReceipts[0].history.length === 1, null);
+const strictTenant = { ...tenant, id: "test-strict", strict: true };
+const strictReceipt = await E.deliver(concurrent, { ...sendArgs, tenant: strictTenant });
+check("tenant receipts are independent and a strict tenant makes zero outbound calls",
+  strictReceipt.disposition === "suppressed_strict" && attempts === 1 && concurrentReceipts[0].disposition === "delivered", null);
 const strictOb = E.emptyOutbox();
 let strictCalls = 0;
 const strict = { id: "ten_strict", strict: true, endpoint: "https://receiver.invalid/hook" };

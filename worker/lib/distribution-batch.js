@@ -4,7 +4,7 @@
 // (the creation time). Each row is resolved by the same getRating as the
 // single-subject API, so the response policy is identical.
 //
-//   createBatch   idempotent by (tenant, idempotency_key); same key with a
+//   createBatch   idempotent by (tenant, environment, idempotency_key); same key with a
 //                 different body is a conflict
 //   runBatch      resumes from the cursor; a row's outcome and its billing
 //                 are committed together, so an interruption or a repeat
@@ -16,7 +16,7 @@
 //   expiry        after expires_at results are gone, not stale-served
 // ----------------------------------------------------------------------------
 
-import { getRating } from './ratings-v2.js';
+import { authorizeSubject, getRating } from './ratings-v2.js';
 import { hashOf } from './pi-hash.js';
 
 export const MAX_ROWS = 100;
@@ -31,12 +31,12 @@ export function emptyBatchStore() {
   return { jobs: new Map(), byKey: new Map(), billing: new Map() };
 }
 
-export function createBatch(bs, { tenant, key_id, idempotency_key, rows, now, ttl_ms = DEFAULT_TTL_MS }) {
-  if (!tenant || !idempotency_key) return fail('invalid_batch');
+export function createBatch(bs, { tenant, key_id, idempotency_key, rows, now, env = 'sandbox', ttl_ms = DEFAULT_TTL_MS }) {
+  if (!tenant || !idempotency_key || !['sandbox', 'production'].includes(env)) return fail('invalid_batch');
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_ROWS) return fail('batch_size', { max: MAX_ROWS });
   for (const r of rows) if (!r || typeof r.kind !== 'string' || typeof r.subject !== 'string' || Object.keys(r).length !== 2) return fail('invalid_row');
   const request_hash = hashOf(rows);
-  const k = `${tenant}:${idempotency_key}`;
+  const k = JSON.stringify([tenant, env, idempotency_key]);
   const existing = bs.byKey.get(k);
   if (existing) {
     const job = bs.jobs.get(existing);
@@ -45,7 +45,7 @@ export function createBatch(bs, { tenant, key_id, idempotency_key, rows, now, tt
   }
   const job_id = 'bat_' + hashOf({ k, now }).slice(7, 23);
   const job = {
-    job_id, tenant, key_id, request_hash, state: 'queued', as_of: now, created_at: now,
+    job_id, tenant, key_id, env, request_hash, state: 'queued', as_of: now, created_at: now,
     expires_at: now + Math.min(ttl_ms, DEFAULT_TTL_MS), cursor: 0,
     rows: rows.map((r, i) => ({ i, kind: r.kind, subject: r.subject, outcome: null })),
   };
@@ -79,6 +79,7 @@ function classify(res) {
 export function runBatch(bs, job_id, { ctx, store, maxRows = MAX_ROWS, interrupt = () => {} }) {
   const job = bs.jobs.get(job_id);
   if (!job || job.tenant !== ctx.auth?.tenant) return fail('not_found');
+  if (!batchEnvMatches(job, ctx.auth, store)) return fail('wrong_environment');
   if (ctx.now >= job.expires_at) { expire(job); return fail('expired'); }
   if (job.state === 'cancelled' || job.state === 'complete') return { ok: true, job: summary(job) };
   job.state = 'running';
@@ -137,18 +138,26 @@ function expire(job) {
   for (const r of job.rows) { r.result = null; }
 }
 
+function batchEnvMatches(job, auth, store) {
+  const env = job.env || 'sandbox';
+  return env === (auth.env || 'sandbox') && env === (store.environment || 'sandbox');
+}
+
 /** Page of results. Rows the reader may not see now are returned as denied, without content. */
 export function readResults(bs, job_id, { auth, store, now, cursor = 0, limit = 25 }) {
   const job = bs.jobs.get(job_id);
   if (!job || job.tenant !== auth?.tenant) return fail('not_found');
+  if (!batchEnvMatches(job, auth, store)) return fail('wrong_environment');
+  if (!auth.scopes?.includes('ratings:read')) return fail('missing_scope');
   if (now >= job.expires_at) { expire(job); return fail('expired'); }
-  const lim = Math.min(Math.max(1, limit), 100);
+  if (!Number.isInteger(cursor) || cursor < 0 || !Number.isInteger(limit) || limit < 1) return fail('invalid_page');
+  const lim = Math.min(limit, MAX_ROWS);
   const page = job.rows.slice(cursor, cursor + lim).map((r) => {
     const base = { i: r.i, kind: r.kind, subject: r.subject, outcome: r.outcome };
     if (r.outcome === null) return { ...base, outcome: 'pending' };
     if (r.outcome === 'good' || r.outcome === 'partial') {
-      const subj = store.subjects.get(r.subject);
-      if (subj?.book && !(auth.books || []).includes(subj.book)) return { ...base, outcome: 'denied', code: 'denied_book' };
+      const access = authorizeSubject({ auth }, store, { scope: 'ratings:read', subjectId: r.subject, kind: r.kind });
+      if (!access.ok) return { ...base, outcome: 'denied', code: access.code };
       return { ...base, revision: r.revision, evidence: r.evidence, result: r.result };
     }
     return { ...base, code: r.code ?? null };
