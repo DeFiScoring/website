@@ -1,0 +1,29 @@
+{
+  "schema": "intel.api-surface-policy.v1",
+  "id": "api-surface-policy",
+  "version": "1",
+  "status": "provisional",
+  "issue": 1101,
+  "note": "Where INT-033 looks for routes, guards, schemas and migrations, and how strong each guard is. A guard missing from this list is not reported, so adding a guard function means adding it here.",
+  "routes": {
+    "under": "worker/",
+    "registry_name": "ROUTES$",
+    "dispatchers": ["worker/index.js", "worker/lib/ratings-v2.js", "worker/mcp/server.js"]
+  },
+  "guards": {
+    "depth": 3,
+    "levels": { "none-found": 0, "conditional": 1, "optional": 1, "session": 2, "api-key": 2, "signature": 2, "staff": 3, "admin": 4, "operator-token": 4 },
+    "calls": {
+      "optionalSession": "optional",
+      "requireSession": "session",
+      "requirePrincipal": "session",
+      "authenticateApiKey": "api-key",
+      "verifyWebhook": "signature",
+      "requirePermission": "staff",
+      "requireAdmin": "admin"
+    },
+    "env": { "ADMIN_TOKEN": "operator-token" }
+  },
+  "openapi": ["docs/api/v2/openapi.json"],
+  "migrations": ["migrations/", "tools/intel/infra/migrations/"]
+}
