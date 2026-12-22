@@ -73,10 +73,11 @@ const timeCases = [
   { ...ITEMS[0], item_id: "it_future", first_observed_at: "2026-12-10T13:00:00Z" },
   { ...ITEMS[0], item_id: "it_untimed", first_observed_at: null },
   { ...ITEMS[0], item_id: "it_corrected_later", corrected_at: "2026-12-10T13:00:00Z" },
+  { ...ITEMS[0], item_id: "it_corrected_unknown", corrected_at: "unknown" },
   { ...ITEMS[0], item_id: "it_effective_later", effective_at: "2026-12-15T00:00:00Z" },
 ];
 const timed = outputItems(st, timeCases, "display", ctx);
-check("first observation and correction enforce the cutoff while a future effective date stays independent", timed.items.map((i) => i.item_id).join() === "it_effective_later" && timed.denied.length === 3 && timed.denied.every((d) => d.reason === "item_not_known_at_cutoff"));
+check("first observation and correction enforce the cutoff while a future effective date stays independent", timed.items.map((i) => i.item_id).join() === "it_effective_later" && timed.denied.length === 4 && timed.denied.every((d) => d.reason === "item_not_known_at_cutoff"));
 check("a historical cutoff does not assume a later review", outputItems(st, ITEMS.slice(0, 1), "display", { ...ctx, cutoff: "2026-11-15T00:00:00Z" }).denied[0]?.reason === "source_not_known_at_cutoff");
 check("duplicate source records are ambiguous for both display and other outputs", outputItems(registerState([src("src_chain"), src("src_chain")]), ITEMS.slice(0, 1), "export", ctx).denied[0]?.reason === "source_ambiguous" && newsComparison([src("src_chain"), src("src_chain")], ITEMS, ctx).evidence.length === 0);
 check("only the expressly permitted evidence reaches the report recipient", outputItems(st, ITEMS, "export", { ...ctx, audience: "recipient" }).items.map((i) => i.item_id).join() === "it_peg_chain");

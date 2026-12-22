@@ -165,7 +165,9 @@ export function outputItems(state, items, output, { audience, territory, at, cut
       : { allowed: false, reason: byId.has(it.source_id) ? "source_ambiguous" : "source_unknown" };
     let reason = d.reason;
     if (d.allowed && (timestamp(s.reviewed.at) > asOf || timestamp(s.revision_at) > asOf)) reason = "source_not_known_at_cutoff";
-    if (d.allowed && (!(timestamp(it.first_observed_at) <= asOf) || timestamp(it.corrected_at) > asOf)) reason ||= "item_not_known_at_cutoff";
+    if (d.allowed && (!(timestamp(it.first_observed_at) <= asOf) || (it.corrected_at != null && !(timestamp(it.corrected_at) <= asOf)))) {
+      reason ||= "item_not_known_at_cutoff";
+    }
     if (!reason && output === "recap" && !named(it.derived_summary)) reason = "summary_unavailable";
     if (reason) denied.push({ item_id: it.item_id, reason });
     else {
