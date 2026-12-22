@@ -2,7 +2,7 @@
 
 Status: **self-assessment, not qualification.** This document maps the twelve
 CI24 acceptance items to the code and tests of INT-010 (#1078), INT-011 (#1079)
-and INT-012 (#1080) as of contract 1.1.0. It is written by the session that
+and INT-012 (#1080), compared on 2026-12-22 with the Wave 14 specification. It is written by the session that
 wrote the code. It is input for an independent reviewer. It does not qualify
 anything.
 
@@ -18,12 +18,13 @@ implementer's own.
   acceptance tests pass".
 - **Master Register**, tab Testing and Verification, rows W14-CI24-01 to 12.
   They hold a purpose and a status per item (all NOT EXECUTED, NOT STARTED).
-- This session could not open either document. The wording below comes from a
-  read-only export the owner made on 2026-12-20. The full acceptance
-  specifications (Wave 14 `03_Independent_Collector_Qualification.tsv`, the
-  Muse W01R `02-ci24-control-mapping.md`) were not available. The architecture
-  document says: "Retrieve actual acceptance specifications before claiming
-  qualification."
+- **Wave 14 acceptance specification**
+  (`03_Independent_Collector_Qualification.tsv`): the required behaviour,
+  fail-closed behaviour, acceptance test and evidence for each item. All rows
+  are NOT_EXECUTED.
+- This session could not open these documents. It worked from read-only exports
+  the owner made on 2026-12-20 and 2026-12-22. The Muse W01R
+  `02-ci24-control-mapping.md` has not been seen.
 
 **Numbering.** The architecture document numbers its backlog differently from
 the GitHub issues. Its "INT-009 trusted collector" is issue #1079 (INT-011)
@@ -34,20 +35,20 @@ document uses the GitHub issue numbers.
 
 | Item | Requirement (architecture §08) | Here | Where |
 |---|---|---|---|
-| CI24-01 | Redirect credential isolation | Implemented, own tests | collector |
-| CI24-02 | Digest admission | Implemented, own tests (stricter than the register row) | collector |
-| CI24-03 | Bounded streaming download | Implemented, own tests | collector |
-| CI24-04 | Bounded decompression, safe paths | Implemented, own tests | collector |
-| CI24-05 | Secret redaction before persistence | Partly here; **open conflict** in ingest | failures; ingest (INT-013/015) |
-| CI24-06 | Transactional checkpoint semantics | Partly: see the gap | backfill |
-| CI24-07 | Strict UTF-8, bounded JSONL, closed schemas | Implemented, own tests | collector (via INT-007), failures, backfill |
+| CI24-01 | Redirect credential isolation | Meets the acceptance test | collector |
+| CI24-02 | Digest admission | Meets the acceptance test; other status names | collector |
+| CI24-03 | Bounded streaming download | Partly: caps met, no advance on overrun is not | collector |
+| CI24-04 | Bounded decompression, safe paths | Partly: limits met, no isolation or CPU limit | collector |
+| CI24-05 | Secret redaction before persistence | Failure records meet it; **open conflict** in ingest | failures; ingest (INT-013/015) |
+| CI24-06 | Transactional checkpoint semantics | Partly: cursor blocked since 1.2.0; no atomic store | backfill |
+| CI24-07 | Strict UTF-8, bounded JSONL, closed schemas | Meets the acceptance test at the batch step | collector (via INT-007), failures, backfill |
 | CI24-08 | Run, attempt, job, artifact attribution | Partly: jobs not bound, attempt approximate | collector |
 | CI24-09 | Sidecar failure isolation | Not in these modules | INT-008/009 emitter (#1076, #1077) |
 | CI24-10 | Stable assertion ids, duplicate rejection | Not in these modules; the collector enforces INT-007's check | INT-007 (#1075) |
 | CI24-11 | Fixture schema and semantic validation | Not in these modules | regression fixtures |
 | CI24-12 | Exact patch revision binding | Not in these modules | repair linkage |
 
-"Own tests" means tests in `test/intel-collector.mjs`, `test/intel-backfill.mjs`
+"Meets" is the implementer's own reading, checked with own tests, which are in `test/intel-collector.mjs`, `test/intel-backfill.mjs`
 and `test/intel-failures.mjs`. They run offline, with synthetic fixtures and
 fake HTTP. None of them ran against GitHub.
 
@@ -93,10 +94,10 @@ Tests:
 - "a digest that is not sha256 is refused";
 - "NT-T02-b: bytes that differ from the listed digest are refused as tampered".
 
-**Difference from the register.** Row W14-CI24-02 says a missing or unsupported
-digest "stays unverified". This collector refuses it outright. That is
-stricter, but a reviewer should confirm it is what was meant: some older
-artifacts have no digest, and the collector cannot collect them.
+**Settled by the specification.** It asks for a missing or unsupported digest
+to be "UNVERIFIED and admission denied", and a mismatch to be
+INTEGRITY_FAILURE. This collector denies both. It says `digest-missing` for
+missing and unsupported alike, and `tampered` for a mismatch.
 
 ### CI24-03 Bounded streaming download
 
@@ -107,8 +108,18 @@ artifacts have no digest, and the collector cannot collect them.
 A listing over the limit is refused without a request. A refusal returns no
 bytes.
 
+The backfill also stops a call at `max_bytes_per_call` (500 MiB of artifacts).
+
 Tests: the three "oversized: …" cases (listing, `content-length`, streamed body
-without a length).
+without a length) and the two "CI24-03" cases in `test/intel-backfill.mjs`.
+
+**Differences from the specification:**
+
+- The cap is 50 MiB per artifact; the specification's provisional cap is 100.
+- It asks for no whole-body buffer. The body is held in memory, up to the cap.
+- It asks for no checkpoint advance on an overrun. The backfill records an
+  oversized artifact as a `rejected:oversized` gap and moves on, because the
+  artifact will never fit.
 
 ### CI24-04 Bounded decompression
 
@@ -128,7 +139,12 @@ without a length).
 size and CRC. Nothing is written to disk and nothing is executed.
 
 Tests: the "archive:" group (bombs, ratio, size lies, CRC, headers, every name
-rule) and "artifact code is never executed".
+rule), "CI24-04, two members under the entry limit but over the total", and
+"artifact code is never executed".
+
+**Differences from the specification:** limits are lower (1,000 entries, 200 MiB
+in total) and the reason is `oversized`, not DECOMPRESSION_LIMIT. Inflation runs
+in the collector's process, with no separate sandbox, CPU or wall-time limit.
 
 ### CI24-05 Secret redaction
 
@@ -136,7 +152,10 @@ rule) and "artifact code is never executed".
 
 - **Failure records (#1078):** messages are redacted before they go into a
   record. Each record states how many redactions were made (`redactions`).
-  This is tested in `test/intel-failures.mjs`.
+  This is tested in `test/intel-failures.mjs`. Until 2026-12-22 the
+  specification's own fixture token passed through unredacted, because the
+  pattern did not allow underscores. That is fixed and tested, and Stripe,
+  Google and npm keys were added.
 - **Collector (#1079):** the collector does not redact. It forwards the
   artifact's records to the ingest Worker, which classifies each record with
   INT-015 (`classifyRecord`).
@@ -146,7 +165,10 @@ rule) and "artifact code is never executed".
   writing evidence." The architecture document's §07 says: "Store only
   sanitized evidence. Quarantine means unqualified, not permission to persist
   secrets." Register row W14-CI24-05 also asks to review "quarantine
-  persistence before qualification". The two documents disagree. The owner
+  persistence before qualification". The specification says a suspected secret
+  "causes raw-content quarantine and write block" and "No raw content leaves
+  quarantine", which reads as allowing raw content inside quarantine. The
+  documents disagree. The owner
   should decide, and the decision belongs to INT-013 (#1081) and INT-015
   (#1083).
 
@@ -167,19 +189,25 @@ What `tools/intel/lib/backfill.mjs` does:
   receipts and gaps are written to the store. Records are keyed by content, so
   replaying a run adds nothing twice.
 
-**Gaps against the strict reading:**
+- **Failed items (since 1.2.0).** A read or download that fails with a network
+  error, 5xx, 401 or 403 stops the backfill as `failed`. The cursor stays on
+  that run, and the next call retries it. Before 1.2.0 it became a gap and the
+  cursor moved on, which failed the specification's test. Tests: the "CI24-06"
+  cases, including a 503 on the final artifact.
 
-1. **A failed download moves on.** It is retried twice (`transient_retries`),
-   then recorded as an explicit `ci.evidence-gap` (`fetch-failed`), and the
-   cursor moves on. The gap is durable and the artifact's receipt is not, so
-   running the same range again retries it. Nothing retries it on its own. If
-   CI24-06 means the cursor must not pass a failed retrieval at all, this is a
-   gap.
-2. **"Durable admission" is not reached.** The backfill writes to the store it
-   is given, and does not submit to the ingest Worker. Wiring it to
-   `buildIngestBatch` and `signIngestRequest`, and advancing only on a 200 or
-   202 from the Worker, is still to do. It also waits for the record-kind gap
-   under CI24-07.
+**Gaps:**
+
+1. **The checkpoint is not byte-identical after a failure.** The cursor is, but
+   `state`, `last_error`, `stats` and `updated_at` are saved.
+2. **No atomic compare-and-swap or fsync.** The caller persists the checkpoint,
+   and no durable store exists yet.
+3. **Permanent failures still advance.** Expired, missing (404) and refused
+   artifacts (tampered, oversized, no digest) become gaps. The architecture
+   allows "explicit terminal quarantine"; a reviewer should confirm that a gap
+   record counts.
+4. **"Durable admission" is not reached.** The backfill does not submit to the
+   ingest Worker. Advancing only on its 200 or 202 is still to do, and waits
+   for the record-kind gap under CI24-07.
 
 ### CI24-07 Strict parsing and closed schemas
 
@@ -241,18 +269,12 @@ These are not in INT-010, INT-011 or INT-012:
 
 ## What a reviewer should do
 
-1. Get the Wave 14 acceptance specifications and compare them with the items
-   above.
+1. Check the comparison above against the Wave 14 specification itself.
 2. Write independent tests: not by this session and not reusing these
    fixtures. Use at least the negative cases the architecture lists: a
    cross-origin redirect, a missing or mismatched digest, an oversized
    download, zip traversal and bombs, secret leakage, a restart, malformed
    JSONL, an identity mismatch, a sidecar failure, a duplicate assertion, an
    invalid fixture and a stale patch.
-3. Get the owner's decisions on the open points:
-   - storing credentials in quarantine (CI24-05);
-   - whether a failed retrieval may become a gap so the cursor can move on
-     (CI24-06);
-   - whether an artifact without a digest is refused or kept as unverified
-     (CI24-02).
+3. Get the owner's decision on storing credentials in quarantine (CI24-05).
 4. Only then update the register rows, with the reviewer's evidence.
