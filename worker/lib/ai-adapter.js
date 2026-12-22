@@ -49,11 +49,11 @@ function vendorNeurons(model, usage) {
  * receipt. `timeout_ms` aborts and records timed_out; `signal` lets the
  * caller cancel (canceled).
  */
-export async function runAttempt(binding, { model, messages, max_tokens, request_id, attempt = 1, timeout_ms = 30_000, signal = null, cache = null, now = Date.now() }) {
+export async function runAttempt(binding, { model, messages, max_tokens, request_id, attempt = 1, timeout_ms = 30_000, signal = null, cache = null, now = Date.now(), rate_revision = PRICE_BOOK.revision }) {
   if (!binding || typeof binding.run !== 'function') return fail('no_binding');
   if (typeof model !== 'string' || /^https?:/i.test(model) || !PRICE_BOOK.models[model]) return fail('destination_not_allowed');
   if (!request_id) return fail('request_id_required');
-  const base = { request_id, attempt, model, api_variant: API_VARIANT, rate_revision: PRICE_BOOK.revision, agreement_status: AGREEMENT_STATUS,
+  const base = { request_id, attempt, model, api_variant: API_VARIANT, rate_revision, agreement_status: AGREEMENT_STATUS,
     reasoning_included: 'unknown', reconciliation: null, started_at: new Date(now).toISOString() };
   const key = cache ? JSON.stringify([model, messages, max_tokens]) : null;
   if (cache && cache.has(key)) {

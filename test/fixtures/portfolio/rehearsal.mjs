@@ -108,7 +108,7 @@ export async function rehearse() {
   // Explicit price acceptance (worker/lib/price-acceptance.js, #856-#861): the confirmed run reserves only what the
   // member accepted, so the fixture accepts exactly this quote. Without it the ledger refuses with price_not_accepted.
   scope.acceptance = { kind: "quote", ref: "fixture-quote-hosted", member_id: scope.member_id, book_id: scope.book_id, max_nano: String(scope.max_nano),
-    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, accepted_at: T0, expires_at: T0 + 600_000 };
+    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, plan_hash: plan.plan_hash, accepted_at: T0, expires_at: T0 + 600_000 };
   const ledgerFacts = { book_id: "book_north", cutoff: T0, loans: { "lend_fixture|W2|account": { hf: "0.8" } }, pnl: {}, prices: {}, exposure: {}, governance: {}, sources: {},
     coverage_statement: "Coverage: 3 of 4 holdings assessed; H-04 not supported.", abstentions: ["H-04 (chain not supported)"] };
   const runStore = O.emptyRunStore();
