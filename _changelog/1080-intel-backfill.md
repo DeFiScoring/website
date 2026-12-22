@@ -8,3 +8,4 @@
 - `tools/intel/contracts/backfill-checkpoint.v1.json` is the versioned contract (`intel.backfill-checkpoint/1.0.0`, provisional until INT-007). `docs/intel/backfill.md` documents it.
 - `test/intel-backfill.mjs` runs 83 offline checks. Internal only: no workflow, schedule, secret or production file changes.
 - Contract 1.1.0: `ci.backfill-run` and `ci.backfill-attempt` carry `ci_run` and `ci_attempt`, the ids of the matching INT-007 (#1075) records. `test/intel-backfill.mjs` now runs 85 checks.
+- Contract 1.2.0. CI24-06: a read or download that fails with a network error, 5xx, 401 or 403 stops the backfill as `failed` with its cursor unmoved, instead of becoming a gap. CI24-03: at most 500 MiB of artifacts per call. `test/intel-backfill.mjs` now runs 102 checks.
