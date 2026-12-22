@@ -1,0 +1,22 @@
+## Unreleased — Internal intelligence: systemic risk and stress-testing benchmark fixtures (#1115)
+
+- `tools/intel/finance/stress-scenarios.js` defines a scenario format for three synthetic stress families:
+  - contagion (Eisenberg–Noe clearing on a liabilities matrix);
+  - liquidity (a fire sale on a step price ladder);
+  - solvency (capital depletion under shocks with a threshold).
+- Each scenario carries a seed, explicit assumptions, provenance, `status: synthetic`, and an expected outcome pinned by a hash. Bounds are enforced: 3–8 nodes, exact values up to 1e12 with at most 18 places or fractions with parts of at most 24 digits, the least common multiple of all denominators at most 30 digits (this keeps the worst measured dense 8-node case near 0.2 s instead of about 10 s), no self-loops. Params are snapshotted once (`JSON.parse(JSON.stringify(...))`) and validated and computed from the snapshot, so throwing getters, Proxies, sparse arrays and unknown nested keys are refused with a reason instead of throwing. The seeded generator reuses the #1114 PRNG and property harness.
+- `tools/intel/finance/stress-oracles.js` adds exact BigInt rational oracles:
+  - the Eisenberg–Noe greatest clearing vector (fictitious-default algorithm, at most n rounds plus one confirming pass), default sets, default rounds and shortfall;
+  - the greatest fire-sale equilibrium price on a step ladder;
+  - solvency breach sets.
+- The oracles are for checking. They are independent of the existing engines and replace none of them.
+- `tools/intel/finance/stress-benchmarks.v1.json` holds:
+  - 21 hand-derived cases (chain, ring, star, complete graph, zero liabilities, nobody or everyone defaults, exactly at a threshold, non-unique clearing vectors, including zero-surplus cycles away from node 0), with the arithmetic written out in `docs/intel/stress-benchmarks.md`;
+  - 15 seeded cases pinned with SHA-256; `validateBenchmarkFile` checks unique ids, hand cases without a seed and that every seeded case replays to its hash.
+- `test/intel-stress-benchmarks.mjs` runs:
+  - sensitivity, threshold-step, permutation and conservation properties, and a uniqueness-flag property on networks with zero external assets;
+  - cross-checks against `validation/lib/liquidation-cascade.js` (seize, repay including the collateral cap, proceeds, two positions on one ladder, a position exactly at its threshold, and attribution with `direct` recomputed as the market run alone), `scripts/validation/stress-propagation.mjs` and `jointShock` where the models coincide (no disagreement found). The attribution sum `direct + indirect = joint` is an identity and is labelled a consistency check, not a conservation property;
+  - adversarial inputs, a worst-case timing check (< 2 s) at the bounds, and an unbounded parser for canonical outputs;
+  - 21 mutants of the oracles and the cascade engine (including six that survived an independent review of the first version), all detected, on a temporary copy only.
+- The numerical reference is provisional until #1112, and chain-state fixtures until #1113. These are synthetic benchmarks with no predictive claim: no value is a probability, forecast or expected loss.
+- The suite is a deferred entry in `test/manifest.json`. No workflow, runner, engine or required-check changes.
