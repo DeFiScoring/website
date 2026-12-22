@@ -2002,6 +2002,12 @@
    "doc": "docs/intel/model-registry.md"
   },
   {
+   "id": "intel-sandbox",
+   "owner_issue": 1129,
+   "status": "draft",
+   "doc": "docs/intel/sandbox.md"
+  },
+  {
    "id": "intel-collector-upload",
    "owner_issue": 1079,
    "status": "draft",
@@ -4722,6 +4728,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1181
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-sandbox",
+   "test": "test/intel-sandbox.mjs",
+   "status": "requested",
+   "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding; live section needs Linux namespaces, otherwise reported as not run)",
+   "pr": 1211
   },
   {
    "file": "test/run.mjs",

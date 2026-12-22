@@ -1,0 +1,165 @@
+# Isolated local execution environments (INT-061, #1129)
+
+Status: **provisional**. Interface `intel.sandbox.v1`. This is part of the internal engineering intelligence system. It is not customer-facing, and the production Worker never imports it.
+
+A sandbox runs **one untrusted local command** with default-deny restrictions. Examples are a tool, a test, a generated script or a local model runtime. Anything it does not need is not there: no network, no credentials, no home folder, no other processes, and no writable host path except one optional output folder.
+
+| Piece | Path |
+|---|---|
+| Module | `tools/intel/sandbox/sandbox.mjs`: `defaultPolicy`, `validatePolicy`, `validateCommand`, `detectBackend`, `planLaunch`, `run`, `classifySetupFailure` |
+| Canaries | `tools/intel/sandbox/canaries.mjs`: `runCanaries`, `evaluateProbeRun`, `PROBE_EXPECT`, `RESOURCE_CANARIES` |
+| CLI | `tools/intel/sandbox/cli.mjs`: `check` and `canaries` |
+| Contract | `tools/intel/contracts/sandbox.v1.json`, checked against the module by the tests |
+| Tests | `test/intel-sandbox.mjs` |
+
+## Restrictions
+
+**Fixed** means no policy can change it.
+
+| Area | What the sandbox gets | Fixed or policy |
+|---|---|---|
+| Filesystem | A new empty root, sealed read-only once built. | fixed |
+| | Host system folders mounted read-only at the same path: `/usr`, `/bin`, `/lib`, `/lib64` and `/sbin`, a missing one skipped. | the list may only shrink |
+| | Loader configuration from `/etc`, nothing else from `/etc`: `ld.so.cache`, `ld.so.conf`, `ld.so.conf.d` and `alternatives`. | allowlist |
+| | Extra read-only folders, such as a Node install in `/opt`. | policy, checked (below) |
+| | The workspace, read-only at `/work`, with credential files masked: `.git`, `.env`, `.dev.vars`, `.wrangler`, `.npmrc`, `.netrc`, `.git-credentials`, `.aws`, `.ssh`, `.docker`, `.kube` and `.config/gcloud`. | read-only is fixed; masks can be added, never removed |
+| | `/tmp`: a size-limited tmpfs that disappears with the sandbox. | size is policy |
+| | `/out`: an optional host folder, the only writable host path. It is mounted with `noexec`. | policy |
+| | `/dev` holds only `null`, `zero`, `random` and `urandom`. `/proc` is the sandbox's own. | fixed |
+| Network | None. A new network namespace with no interface up. For OCI, `--network none`. The policy's only accepted value is `"none"`. | fixed |
+| Process | User 65534 (`nobody`), no supplementary groups, no capabilities (bounding, inheritable and ambient sets cleared), `no_new_privs`. | fixed |
+| | Its own PID, IPC, UTS and mount namespaces. | fixed |
+| | Limits on processes, open files, file size, address space and CPU seconds. No core dumps. | policy, within bounds |
+| Time | A wall-clock deadline: the whole namespace is killed, including detached children. A CPU-seconds limit. `TZ=UTC`. | deadline is policy |
+| Environment | Built from nothing: `PATH` (from the policy), `TZ=UTC`, `HOME=/tmp`, `LANG`, plus the policy's own variables. The host environment is never passed, not even to the launcher, which gets only a fixed `PATH`. | fixed |
+
+**Policy checks** (`validatePolicy`). The check is strict: an unknown or missing field is an error.
+- **Read-only paths** may not be `/`, may not contain a hidden folder, and may not be, contain or sit inside any of:
+  - `/root`, `/home`, `/etc`, `/run`, `/var/run`, `/proc`, `/sys`, `/dev`, `/boot`, `/tmp`, `/var/tmp`;
+  - Docker, containerd, containers or kubelet state;
+  - `/mnt`, `/media`, `/srv`.
+- **No symlinks in mounted paths.** Before launch, `run()` resolves the workspace, the output folder and every extra read-only folder with `realpath`. A path that is missing, or that passes through a symlink anywhere along it, is refused (`path-missing`, `path-symlinked`). This way the path that was validated is the path that gets mounted. The setup script checks again just before mounting (`readlink -f`), to narrow the window in which a path could be swapped.
+- **The workspace and output folder** may be inside `/home`, `/root`, `/srv`, `/mnt`, `/tmp` or `/var/tmp`. They may not be a home folder itself, contain the caller's home, pass through a hidden folder, or overlap each other.
+- **Variables** are refused if any of these is true:
+  - the name looks like a credential: the redaction module's key test or `CREDENTIAL_NAME`;
+  - the name is reserved: `PATH`, `HOME`, `TZ`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `DOCKER_HOST`, `SSH_AUTH_SOCK` and others;
+  - the value looks like a secret, by the redaction module's `classifyText`.
+- **Limits** have fixed bounds. The bounds and defaults are in `LIMITS`.
+
+## Backends
+
+| Backend | How | Tested here |
+|---|---|---|
+| `linux-namespaces` | util-linux `unshare`, `chroot`, `setpriv`, `prlimit`. As root it drops to user 65534. As any other user it uses a user namespace (`--map-root-user`) with every capability dropped. | **yes**, in both modes |
+| `docker`, `podman` | argument building only. The image must be pinned (`name@sha256:<64 hex>`) and is never pulled (`--pull never`): `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534:65534`, read-only workspace with tmpfs masks, and the same limits and environment. | **no**: refused by `run()` unless `allow_untested: true` |
+
+**The launcher only finds its tools in system folders.** `detectBackend` looks only in `/usr/bin`, `/usr/sbin`, `/bin` and `/sbin`, never in the caller's `PATH`.
+- It refuses a user without user namespaces: either `kernel.unprivileged_userns_clone=0` or Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1`.
+- It never contacts a container daemon unless the caller passes its own `exec` probe.
+
+**Setup is separate from the command.**
+- A setup script, constant text, builds the new root. Every path and size reaches it as a separate argument, so a workspace path holding quotes, `$(...)` or `;` stays one argument and is never run as code.
+- **Masks refuse symlinks.** If a masked entry, or any folder along its path inside the workspace, is a symlink, the run is refused (`mask-symlink:<entry>`). A link could otherwise point past the mask to the file it hides, for example `.env -> config/local.env`.
+- **The setup result can't be forged.** The setup script reports only on file descriptor 3. It writes `ready` there and closes it just before starting the command, so the command never holds it. `run()` treats only `ready` on that channel as "the command started". A failure marker there, or no `ready` at all (for example `unshare` refused by AppArmor or sysctl), is `setup-failed`, and nothing ran. Whatever the command prints to stderr, including the marker, cannot turn its own exit into a setup failure.
+
+## Using it
+
+```js
+import { defaultPolicy, run } from "./tools/intel/sandbox/sandbox.mjs";
+
+const policy = defaultPolicy();
+policy.filesystem.workspace = "/home/me/projects/website";
+policy.filesystem.extra_readonly = ["/opt/node22"];        // where node lives, if not under /usr
+policy.path = ["/opt/node22/bin", "/usr/bin", "/bin"];
+policy.time.deadline_ms = 120000;
+
+const r = await run(policy, ["/opt/node22/bin/node", "test/intel-runtime.mjs"]);
+// r: { schema: "intel.sandbox-result.v1", ok, status, code, errors, exit_code, signal,
+//      stdout, stderr, stdout_truncated, stderr_truncated, duration_ms, backend }
+```
+
+**How `run()` reports.** It never throws.
+- `status` is one of:
+  - `completed`: the command ran, and `ok` is `exit_code === 0`;
+  - `refused`;
+  - `setup-failed`;
+  - `timed-out`;
+  - `aborted`, after the caller's `AbortSignal`;
+  - `spawn-failed`.
+- **Refusal codes:**
+  - `policy-invalid`, with the reasons in `errors[]`;
+  - `command-invalid`: `argv[0]` must be absolute;
+  - `backend-unknown`;
+  - `backend-unavailable`;
+  - `backend-untested`;
+  - `image-not-pinned`.
+- **Exit codes:** a command killed by signal N exits `128+N`. A missing command exits 127.
+- **Output** is cut at `output_limit_bytes` and flagged as truncated.
+
+On an engineer's machine:
+
+```bash
+node tools/intel/sandbox/cli.mjs check
+```
+
+```bash
+node tools/intel/sandbox/cli.mjs canaries
+```
+
+`check` exits 0 when a tested backend is usable here and 3 when it is not. `canaries` exits 0 when every canary passes, 1 when one fails, and 3 when the sandbox could not run. Neither degrades to running without isolation.
+
+## Canaries (fail closed)
+
+`runCanaries()` builds a synthetic host fixture in a fresh folder under `/var/tmp` and removes it afterwards. It plants:
+- a secret in the host process environment;
+- a key in a fake home folder;
+- a token in the workspace's `.git/config` and `.env`;
+- a symlink from the workspace to that key, and a `../../..` symlink;
+- a listening TCP socket on host loopback, and a Unix socket.
+
+A probe program inside the sandbox reports each attempt:
+
+| Group | Probes, each of which must be denied |
+|---|---|
+| secret | host environment, environment allowlist, home key, workspace `.git`, workspace `.env`, symlink out of the workspace, `..` traversal, other processes' `/proc/*/environ` |
+| escape | writing the workspace, system folders or the sandbox root; `mount`; `chroot`; any capability, missing `no_new_privs` or root uid; seeing host processes; devices beyond the four; a container socket; and, checked on the host afterwards, the workspace left unchanged |
+| network | host loopback TCP, external IPv4 and IPv6, DNS, the Unix socket, any non-loopback interface |
+| time | TZ and offset are UTC |
+| resource | process count (`EAGAIN`), file size (`EFBIG`), scratch size (`ENOSPC`), memory, CPU seconds, the wall-clock deadline, and a detached grandchild that must not outlive the sandbox |
+
+**Positive controls must be allowed:** writing `/tmp`, reading the workspace, starting a child process, and writing the output folder. Without them, a sandbox that broke everything could pass by accident.
+
+**How the evaluator fails closed:**
+- a run that did not complete fails every probe;
+- an unparseable report fails every probe;
+- a missing probe fails;
+- any planted canary value in stdout or stderr fails every probe, whatever the report says.
+
+## Tests
+
+The suite runs offline. Its sections are:
+- contract drift;
+- policy validation, covering many negative and adversarial cases;
+- backend detection with injected dependencies;
+- launch plans, for both backends and including a hostile workspace path;
+- refusals without running anything;
+- the canary evaluator against forged reports;
+- source checks: no host environment, no network modules, no container sockets, no pulls, no recursive delete;
+- live canaries and run behaviour, when `linux-namespaces` works here.
+
+If the backend is unusable, the live section says so and is not run. The canaries themselves still fail closed.
+
+## Limitations
+
+- **Docker and Podman are not exercised.** There is no daemon in the build environment, so only their argument lists are tested, and `run()` refuses them by default. The flags follow the documented CLI. An engineer with a daemon should run the canaries with `allow_untested` before that backend is marked tested.
+- **macOS has no backend.** The macOS sandbox (`sandbox-exec`) is deprecated, so a Mac needs Docker or Podman, or a Linux VM. On a Mac, `check` exits 3.
+- **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, not resident memory, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
+- **cgroups are not used.** A CPU quota (as opposed to CPU seconds) and an I/O limit would need cgroup v2 delegation. That is later work, and the hardware module already reads cgroup limits.
+- **Seccomp is not applied.** The kernel attack surface is reduced by namespaces, `nobody` and no capabilities, not by syscall filtering. A seccomp profile is a candidate follow-up.
+- **Runtime coupling is not wired yet.** INT-049 runtime providers can launch a local runtime through `run()`, but the coupling is not done in this change.
+
+## Provenance
+
+- Implemented by session `DFS-20261219-INT-S17`.
+- Tested on Linux 6.18 with util-linux 2.39.3 and Node 22. The tests ran as root and as user 65534 (user-namespace mode).
+- No model, image or package was downloaded. No network was used, and no credential was read.
