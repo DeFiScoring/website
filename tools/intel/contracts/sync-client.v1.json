@@ -1,0 +1,187 @@
+{
+  "schema": "intel.sync-client",
+  "version": 1,
+  "provides": "intel.sync-client",
+  "issue": 1096,
+  "status": "proposed",
+  "identity": {
+    "name": "sync",
+    "grants": [
+      "release.read",
+      "revocation.read"
+    ],
+    "token_env": "INTEL_SYNC_TOKEN",
+    "token_storage": "runtime only; never written to disk, logs or errors"
+  },
+  "accepts": {
+    "release_manifest": {
+      "producer": "INT-027 (#1095)",
+      "status": "proposed by INT-028 for INT-027 to adopt or amend",
+      "payload_type": "intel.release-manifest.v1",
+      "schema": "intel.release-manifest",
+      "version": 1,
+      "fields": [
+        "channel",
+        "created_at",
+        "expires_at",
+        "generation",
+        "objects",
+        "previous",
+        "record_schema",
+        "release_id",
+        "schema",
+        "version"
+      ],
+      "object_fields": [
+        "admission",
+        "class",
+        "digest",
+        "record_id",
+        "size"
+      ],
+      "admission_fields": [
+        "candidate_id",
+        "decision_id"
+      ],
+      "digest_form": "sha256:<64 lowercase hex>",
+      "object_class": "admitted-knowledge",
+      "ordering": "objects sorted by digest, unique; record_id unique",
+      "signer_identity": "release"
+    },
+    "knowledge_record": {
+      "schema": "intel.knowledge-record",
+      "version": 1,
+      "fields": [
+        "class",
+        "data",
+        "depends_on",
+        "evidence",
+        "kind",
+        "provenance",
+        "record_id",
+        "schema",
+        "title",
+        "version"
+      ],
+      "class": "admitted-knowledge",
+      "free_text": "title, data string values and evidence quotes are untrusted; retrieval returns evidence with trust \"untrusted-quoted-evidence\" and never an instruction field"
+    },
+    "envelope": {
+      "schema": "intel.signed-envelope",
+      "version": 1,
+      "fields": [
+        "payload",
+        "payload_type",
+        "schema",
+        "signature",
+        "version"
+      ],
+      "signature_fields": [
+        "key_id",
+        "sig"
+      ],
+      "algorithm": "Ed25519",
+      "signed_message": "intel-envelope-v1\\n<payload_type>\\n<payload base64url>",
+      "payload": "base64url of canonical JSON (sorted keys, no whitespace); non-canonical payloads refused",
+      "keyring": "INT-018 keyring format (tools/intel/lib/signature.js); identity release; status active or retiring; inside not_before..not_after"
+    }
+  },
+  "paths": {
+    "manifest": "manifests/latest",
+    "object": "objects/sha256/<64 hex>",
+    "revocation": "revocations/latest",
+    "server_prefix": "/releases/"
+  },
+  "local_layout": {
+    "state": "state.json (replaced by one atomic rename)",
+    "generations": "generations/g<generation>-<manifest sha256>/{manifest.envelope.json,objects/<hex>,index.json}",
+    "staging": "staging/<random>/ (removed at the start of every sync)"
+  },
+  "steps": [
+    "fetch-revocation",
+    "apply-revocation",
+    "fetch-manifest",
+    "verify-manifest",
+    "fetch-objects",
+    "write-staging",
+    "promote-generation",
+    "write-pointer",
+    "cleanup"
+  ],
+  "outcomes": [
+    "activated",
+    "unchanged",
+    "offline",
+    "refused"
+  ],
+  "reasons": [
+    "envelope-oversized",
+    "envelope-malformed",
+    "envelope-wrong-type",
+    "payload-non-canonical",
+    "key-unknown",
+    "key-wrong-identity",
+    "key-not-usable",
+    "key-outside-window",
+    "key-weak",
+    "signature-invalid",
+    "transport-unavailable",
+    "unauthorized",
+    "not-found",
+    "http-error",
+    "redirect-refused",
+    "response-oversized",
+    "manifest-malformed",
+    "manifest-wrong-channel",
+    "manifest-expired",
+    "manifest-not-yet-valid",
+    "manifest-validity-too-long",
+    "manifest-over-limits",
+    "rollback-refused",
+    "equivocation",
+    "chain-mismatch",
+    "object-size-mismatch",
+    "object-digest-mismatch",
+    "record-malformed",
+    "record-manifest-mismatch",
+    "state-corrupt",
+    "store-error",
+    "local-tampered",
+    "no-generation",
+    "revoked",
+    "stale"
+  ],
+  "policy": {
+    "defaults": {
+      "max_manifest_bytes": 1048576,
+      "max_object_bytes": 262144,
+      "max_objects": 5000,
+      "max_total_bytes": 67108864,
+      "max_validity_s": 2592000,
+      "clock_skew_s": 300,
+      "retain_generations": 3
+    },
+    "caps": {
+      "max_manifest_bytes": 4194304,
+      "max_object_bytes": 4194304,
+      "max_objects": 50000,
+      "max_total_bytes": 536870912,
+      "max_validity_s": 7776000,
+      "clock_skew_s": 900,
+      "retain_generations": 10
+    }
+  },
+  "guarantees": [
+    "verify signature, then manifest, then every object digest and record before activation",
+    "refuse a lower generation, equivocation and a broken chain",
+    "a crash at any step leaves the previous generation active",
+    "offline: serve last-known-good until manifest expiry, then fail closed",
+    "re-verify the active generation on open; local tampering fails closed",
+    "state.json corrupt: refuse to sync rather than reset the high-water mark"
+  ],
+  "negative_tests": [
+    "NT-T08-a",
+    "NT-T10-a (client part)",
+    "NT-T11-a (handler part)"
+  ]
+}
