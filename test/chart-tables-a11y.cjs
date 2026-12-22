@@ -43,11 +43,11 @@ function apiFor(history) { return function api(u, route) {
   if (p === "/api/wallet-score") return json({ success: true, wallet: WALLET, scored: true, score: 701, factors: {}, coverage: 0.9 });
   if (p === "/api/portfolio") {
     return json({
-      wallet: WALLET, total_value_usd: 3000,
+      wallet: WALLET, total_value_usd: 3000, pricingStatus: "complete", unpricedCount: 0,
       positions: [
-        { name: "Aave V3", chain: "ethereum", value_usd: 1500, risk: 20 },
-        { name: "Uniswap V3", chain: "base", value_usd: 900, risk: 40 },
-        { name: "Unknown Farm", chain: "base", value_usd: 600, risk: 80 },
+        { name: "Aave V3", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
+        { name: "Uniswap V3", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
+        { name: "Unknown Farm", chain: "base", value_usd: 600, price_status: "priced", risk: 80 },
       ],
       chains: [{ chainName: "Ethereum", tokens: [{}] }, { chainName: "Base", tokens: [{}] }],
     });
