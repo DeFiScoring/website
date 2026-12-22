@@ -9,6 +9,7 @@ description: "Plan rights, AI run prices, receipts, ceilings and monthly stateme
 sitemap: false
 noindex: true
 ---
+{% if site.pro_shell %}
 <!-- Usage and AI costs (#856, #860, #861). Behind the `pro_shell` flag:
      linked only from the Pro navigation. It renders the frozen output of the
      usage contracts on synthetic inputs (assets/js/pro/usage-sample.js,
@@ -25,6 +26,20 @@ noindex: true
   .pu-dialog{max-width:min(520px,calc(100vw - 24px));width:100%;box-sizing:border-box;background:#0b1624;color:#f5f9ff;border:1px solid rgba(0,245,255,.35);border-radius:12px;padding:16px}
   .pu-dialog::backdrop{background:rgba(0,0,0,.6)}
   .pu-note{font-size:13px;color:#cfe3f2}
+  .pu-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+  .pu-plan-scroll{scroll-margin:140px 0 16px}
+  .pu-summary{display:list-item;min-height:44px;padding-block:10px;cursor:pointer}
+  .pu-summary:focus-visible,.pu-link:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pu-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
+  #pu-plan .pr-actions{gap:4px 16px}
+  .pu-wallets{min-width:0;border:0;padding:0;margin:8px 0;width:100%}
+  .pu-link[hidden],.pu-wallets[hidden]{display:none}
+  #pu-wallet-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:4px 8px}
+  .pu-wallets legend{max-width:100%;padding:0}
+  .pu-wallets label{display:flex;gap:8px;align-items:center;min-height:44px;color:#e7f6ff}
+  .pu-wallets input{width:24px;height:24px;margin:0;flex:0 0 auto;accent-color:#00f5ff}
+  .pu-wallets input:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  @media(max-width:720px){.pu-plan-scroll{scroll-margin-top:12px}}
   /* Phone reflow: tables become labelled cards, no horizontal document scroll. */
   @media (max-width:640px){
     .pu-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -35,7 +50,7 @@ noindex: true
   }
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
-<div class="pw" id="pu-root">
+<div class="pw" id="pu-root" data-report-preview="{{ site.pro_reports }}">
   <section class="pr-card" aria-labelledby="pu-h">
     <h2 class="pr-h" id="pu-h">Usage and AI costs <span class="pr-sample">Sample</span></h2>
     <p class="pr-muted" id="pu-notice"></p>
@@ -44,18 +59,54 @@ noindex: true
     <select class="pr-input" id="pu-scenario"></select>
   </section>
 
-  <section class="pr-card" aria-labelledby="pu-plan-h">
-    <h3 class="pr-h3" id="pu-plan-h">What your plan includes</h3>
-    <p class="pr-ok" id="pu-plan-lead">Pro reports never need AI credit. Saving, reopening and exporting your own reports is included in the plan.</p>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rights"><caption class="sr-only">What each action uses</caption>
-      <thead><tr><th scope="col">Action</th><th scope="col">Uses</th><th scope="col">Detail</th></tr></thead><tbody></tbody></table></div>
+  <section class="pr-card pu-plan-scroll" aria-labelledby="pu-plan-h" id="pu-plan">
+    <h3 class="pr-h3" id="pu-plan-h">Plan and usage limits</h3>
+    <div class="pu-plan-grid">
+      <div>
+        <label class="pr-label" for="pu-account">Account rights sample</label>
+        <select class="pr-input" id="pu-account"></select>
+        <p class="pr-muted">This selection previews account rights. Billing examples below use the selected usage sample.</p>
+      </div>
+      <dl class="pr-kv" id="pu-plan-limits"></dl>
+    </div>
+    <p id="pu-plan-lead" role="status"></p>
+    <div class="pr-actions">
+      {% if site.pro_reports %}<a class="pu-link" id="pu-plan-reports" href="{{ '/dashboard/reports/' | relative_url }}" hidden>Open Reports</a>{% endif %}
+      <a class="pu-link" href="{{ '/pricing/#reports' | relative_url }}">Compare plans</a>
+    </div>
+    <details id="pu-rights-details">
+      <summary class="pu-summary">View plan rights and counters</summary>
+      <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rights"><caption class="sr-only">What each action uses</caption>
+        <thead><tr><th scope="col">Action</th><th scope="col">Uses</th><th scope="col">Detail</th></tr></thead><tbody></tbody></table></div>
+    </details>
     <h3 class="pr-h3" id="pu-ext-h">Assistants you bring</h3>
     <p class="pr-muted" id="pu-ext">An assistant you subscribe to or run yourself (for example ChatGPT, Claude or a local agent) can read your data through MCP. Those reads use no hosted AI here and never appear on this statement. Its subscription and any fees are billed by its provider, not by DeFi Scoring.</p>
+    <p class="pr-warn" id="pu-invoice-boundary">Checkout is unresolved. The monthly plan, legacy allowance, API request quota and metered hosted runs are listed separately. Provider payments are disabled in this rehearsal.</p>
   </section>
 
-  <section class="pr-card" aria-labelledby="pu-quote-h">
+  <section class="pr-card pu-plan-scroll" id="pu-capacity" aria-labelledby="pu-capacity-h">
+    <h3 class="pr-h3" id="pu-capacity-h">Wallet limit changes</h3>
+    <p class="pr-muted">Book North starts with 10 linked wallets and 60 watched wallets in this simulation.</p>
+    <label class="pr-label" for="pu-transition">Plan change sample</label>
+    <select class="pr-input" id="pu-transition">
+      <option value="plus">Plus renewal</option>
+      <option value="pro">Downgrade from Plus to Pro</option>
+      <option value="expired">Cancellation at the end of the term</option>
+    </select>
+    <form id="pu-capacity-form">
+      <fieldset id="pu-wallets" class="pu-wallets" hidden>
+        <legend id="pu-wallet-legend">Which linked wallets stay active?</legend>
+        <div id="pu-wallet-options" class="pu-wallets"></div>
+      </fieldset>
+      <output for="pu-transition" id="pu-selection-status" role="status" class="pr-muted"></output>
+      <div class="pr-actions"><button type="submit" class="pr-btn" id="pu-capacity-apply">Preview wallet changes</button></div>
+    </form>
+    <div id="pu-capacity-result" class="pu-plan-scroll" tabindex="-1" aria-label="Wallet change preview" hidden></div>
+  </section>
+
+  <section class="pr-card" id="pu-hosted" aria-labelledby="pu-quote-h">
     <h3 class="pr-h3" id="pu-quote-h">Price for a hosted AI review</h3>
-    <p class="pr-muted">Hosted AI is metered separately from your plan. A run starts only after you accept its maximum. You are charged for what it uses, up to that maximum, and the rest is released.</p>
+    <p class="pr-muted">This sample collects no payment. Hosted AI is metered separately from your plan. A run needs opt-in and acceptance of its maximum price.</p>
     <dl class="pr-kv" id="pu-quote-sum"></dl>
     <details>
       <summary class="pr-btn">Show models, rates and tokens</summary>
@@ -64,6 +115,7 @@ noindex: true
     </details>
     <p class="pr-warn" id="pu-quote-warn" hidden></p>
     <div id="pu-accept-box">
+      <div class="pu-tick"><input type="checkbox" id="pu-hosted-opt-in"><label for="pu-hosted-opt-in">Opt in to hosted AI for this sample</label></div>
       <div class="pu-tick"><input type="checkbox" id="pu-accept-tick" aria-describedby="pu-accept-why"><label for="pu-accept-tick" id="pu-accept-label"></label></div>
       <div class="pr-actions">
         <button type="button" class="pr-btn pr-btn--primary" id="pu-accept" aria-describedby="pu-accept-why">Accept maximum and run</button>
@@ -99,7 +151,7 @@ noindex: true
     </form>
   </section>
 
-  <section class="pr-card" aria-labelledby="pu-rec-h">
+  <section class="pr-card" id="pu-recurring" aria-labelledby="pu-rec-h">
     <h3 class="pr-h3" id="pu-rec-h">Weekly AI review</h3>
     <p class="pr-muted">A scheduled review has its own monthly AI ceiling, separate from runs you start yourself. When that ceiling is reached, the AI section is skipped and nothing is charged. Alerts and the draft report continue.</p>
     <dl class="pr-kv" id="pu-rec-sum"></dl>
@@ -125,3 +177,10 @@ noindex: true
 </dialog>
 <noscript><p>This page is built in your browser and needs JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/usage-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="pu-disabled">
+  <h2 id="pu-disabled">Usage preview unavailable</h2>
+  <p>The plan and usage rehearsal is disabled in this build.</p>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}
