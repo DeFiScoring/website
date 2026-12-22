@@ -35,6 +35,7 @@ import { MemoryRuleRepo, alertRulesService, availabilityFrom } from "../worker/l
 import { applyEvent, resolveTicker } from "../worker/lib/registry-lifecycle.js";
 import { quietState } from "../worker/lib/alert-delivery.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
+import { savedViewChecks } from "./lib/saved-views-checks.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -392,6 +393,9 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   check("account deletion preserves the second tenant's risk data and session",
     counts().every((n) => n === 1) && (await makeCall(db)("GET", "/api/v1/watchlists/assets", { sid: "ses_b" })).status === 200);
 }
+
+/* ---------- saved views (#233, migration 0064) ---------- */
+await savedViewChecks(check, ROOT);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

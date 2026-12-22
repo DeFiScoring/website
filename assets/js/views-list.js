@@ -77,6 +77,7 @@
       cell.innerHTML = b.changed_rows ? '<span class="vw-badge" data-changed="' + esc(b.changed_rows) + '">' + esc(b.changed_rows) + " row" + (b.changed_rows === 1 ? "" : "s") + " changed</span>" +
         '<span class="rs-sub">band or status, snapshot ' + esc(b.snapshot_from) + " → " + esc(b.snapshot_to) + "</span>"
         : '<span class="rs-sub" data-changed="0">No change since ' + esc(String(b.since || "").slice(0, 10)) + "</span>";
+      if ((b.filters_not_applied || []).indexOf("q") >= 0) cell.innerHTML += '<span class="rs-sub" data-unfiltered>Counted without this view’s text search</span>';
     }));
   }
 

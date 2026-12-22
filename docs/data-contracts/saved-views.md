@@ -34,7 +34,27 @@ For these kinds, `canonical()` validates parameters, so a server can check saved
 
 `review_queue` (`/research/review/queue/`) stores the parameters `parseItemQuery` accepts. It has no pin. `incident_queue` stays in `PROPOSED_SCHEMAS` until that screen exists; its filters are sets, so the same values in any order save as one view.
 
+## Server (migration 0064)
+
+Table `saved_views`, store `worker/lib/saved-views-d1.js`, handler `worker/handlers/saved-views.js`. The store imports `assets/js/view-state.js`, so the server and the screens check filters with the same code.
+
+**Off by default.** The routes answer the dispatcher's typed 404 until `SAVED_VIEWS_API_ENABLED` is exactly `"true"`. To switch them on, the owner applies `0064_saved_views.sql`, sets the `saved_views.count` limits in `worker/lib/tiers.js`, then sets the variable in `wrangler.jsonc`.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/api/v1/views?kind=` | `{ views[], quota }`. Each view has `retained` and `nearest_retained_as_of`. |
+| POST | `/api/v1/views` | `201` with the view, plus `notes` and `dropped`. Refusals: `400 invalid_params {fields}`, `400 not_pinnable`, `402 limit_reached`, `409 name_taken`, `410 snapshot_not_retained {nearest_retained_as_of}`, `503 quota_not_configured` |
+| PATCH | `/api/v1/views/{id}` | `{ name?, is_default?, opened? }`. All of it applies, or none. |
+| DELETE | `/api/v1/views/{id}` | `204` |
+| GET | `/api/v1/views/{id}/changes` | `{ since, changed_rows, snapshot_from, snapshot_to, filters_not_applied }`. Refusals: `409 not_live`, `409 changes_not_available`, `409 no_snapshot` |
+
+- **Session and owner.** Every route needs a session. Another account's view is 404, like a missing one.
+- **Filters.** Under the current schema version an unknown or invalid filter is refused. Under an older version it is migrated, and what no longer applies is dropped and listed.
+- **Pins.** A pin is the date of a published risk snapshot (`risk_snapshots`, #179) for the view's cohort. A date with none is refused with the nearest kept date. Nothing is substituted. If a snapshot is revised, the date opens the latest revision; `pinned_snapshot_id` keeps the one the date named when the view was saved.
+- **What changed.** Assets whose band or status differs between the snapshot current when the view was last opened (or saved) and the current one. An asset counts when it matches the view's filters in either. One that joined or left is not counted. Snapshots hold no names, so a text search is not applied and is listed in `filters_not_applied`. With no earlier snapshot the answer is a refusal, never zero.
+- **Stored data.** The name and the parameters, never result rows. A text search or a subject id in a filter is stored as typed. Account export has a `saved_views` section, and account deletion removes the rows.
+
 ## Not covered here
-- The server handler and the `saved_views` table (S03 route and migration).
-- The tier key for how many views a user may save (#223).
+- How many views each plan may save (#223). Until the owner sets `saved_views.count`, a save is refused.
+- Pinned portfolio runs. No look-through run is stored, so the `portfolio` kind can be saved live only.
 - The "what changed" badge for the portfolio and watchlist kinds. It needs snapshots that those screens do not have.
