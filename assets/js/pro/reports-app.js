@@ -169,7 +169,9 @@ function doPreview(announce = true) {
     if (!freeze()) return;
     if (!savedAuthorized()) { state.revision = null; return deny(); }
   } else if (!freeze()) return;
-  const m = previewModel(state.revision, state.layout, { audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
+  const template = TEMPLATES.find((t) => t.id === state.draft.template_id);
+  const output_mode = state.draft.output_mode === "exceptions_only" ? "exceptions_only" : template?.output_mode;
+  const m = previewModel(state.revision, state.layout, { output_mode, audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
     ...(state.resumed ? { freshnessAt: new Date().toISOString() } : {}) });
   state.model = m;
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
@@ -208,11 +210,11 @@ function browserDownload(name, mime, text) {
     try {
       const url = URL.createObjectURL(new Blob([text], { type: mime }));
       const a = Object.assign(document.createElement("a"), { href: url, download: name, rel: "noopener" });
+      if (!("download" in a)) { URL.revokeObjectURL(url); resolve("blocked"); return; }
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      // Browsers do not report whether the file was saved; treat the click as "saved"
-      // only where the download attribute is supported, else as blocked.
-      resolve("download" in a ? "saved" : "blocked");
+      // A browser click requests a download; it cannot confirm a saved file.
+      resolve("requested");
     } catch { resolve("blocked"); }
   });
 }
@@ -236,6 +238,8 @@ async function doExport(fmt) {
   if (r.delivered) {
     st.textContent = `Downloaded ${filenameFor(m, fmt)}.`;
     if (state.draft.id && state.lib) { state.draft = { ...state.draft, status: "exported", revision_digest: m.revision_digest }; state.lib.save(state.draft); }
+  } else if (r.outcome === "requested") {
+    st.textContent = `Download requested for ${filenameFor(m, fmt)}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.`;
   } else {
     st.textContent = "The download did not start. Your draft is unchanged. Retry, or read the on-screen preview.";
   }

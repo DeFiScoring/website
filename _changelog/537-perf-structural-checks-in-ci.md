@@ -18,3 +18,15 @@
 - Changed: the owner approved the budgets on 2026-12-18. A route over its
   budget now fails the CI browser job; a legitimate rise updates that route's
   budget in the same PR, with its reason.
+- Added: a throttled mobile profile (Lighthouse's mobile preset: Slow 4G,
+  4x CPU, 390px) with measured timing budgets, reported in CI and not yet
+  enforced. On an emulated phone, asset detail's largest paint is at 6.3 s and
+  dashboard home's at 4.5 s. Request counting no longer drops late requests.
+- Faster: on an emulated phone, the asset detail page shows its rating 2.5 s
+  sooner (largest paint 6.3 s → 3.9 s). The page no longer waits for the Peers
+  section, which fills in on its own, and Peers fetch their data in parallel
+  and once.
+- Faster: on an emulated phone, the asset detail page starts downloading the
+  asset's data at once instead of after all its scripts, and no longer waits
+  for the watchlist scripts before drawing. Largest paint 3.8 s → 3.25 s;
+  Peers finish 1.2 s sooner.

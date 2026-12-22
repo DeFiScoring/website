@@ -14,7 +14,7 @@ check("no mismatch in value, sign or text on any fact", r.cases.every((c) => c.r
 check("every omission is explained by a recorded policy", r.cases.every((c) => c.result !== "unexplained_omission"), r.cases.filter((c) => c.result === "unexplained_omission"));
 for (const ch of ["host_chatgpt", "host_claude", "local_mcp", "offline_packet"]) {
   const mine = r.cases.filter((c) => c.channel === ch && c.result === "equal");
-  check(`${ch}: exact equality on revision, cutoff, subtotal, denominator, breached loan, P&L, unsupported and evidence`, ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "unsupported", "evidence"].every((f) => mine.some((c) => c.fact === f)), r.cases.filter((c) => c.channel === ch && c.result !== "equal"));
+  check(`${ch}: exact equality on revision, cutoff, subtotal, denominator, breached loan, P&L, linked return, unsupported and evidence`, ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "linked_return_pct", "unsupported", "evidence"].every((f) => mine.some((c) => c.fact === f)), r.cases.filter((c) => c.channel === ch && c.result !== "equal"));
 }
 check("REST, MCP and first party agree on the −15% stress of scope A (1.0625)", ["rest", "host_chatgpt", "host_claude", "local_mcp"].every((ch) => r.facts[ch]["stress_scope_a_-15"] === "1.0625") && r.facts.first_party["stress_scope_a_-15"] === "1.0625", null);
 const fmt = r.cases.filter((c) => c.result === "equal_value_different_format");
@@ -35,6 +35,9 @@ check("withdrawn Claude grant: the next read fails", r.midSession.claude_after_w
 check("ChatGPT and local grants stay independent and show the corrected revision", r.midSession.chatgpt_revision === "pr-north-3" && r.midSession.local_revision === "pr-north-3", r.midSession);
 check("offline file keeps its revision and states it lacks current status", r.midSession.offline.revision === "pr-north-2" && r.midSession.offline.freshness === "historical" && /not known offline/.test(r.midSession.offline.notice), r.midSession.offline);
 check("restricted fields still absent after the change", r.midSession.restricted_after === false, null);
+check("restore from a pre-withdrawal backup keeps the Claude grant revoked", r.restore.backup_had_claude_active && r.restore.reapplied === 1 && r.restore.claude_after_restore === "revoked", r.restore);
+check("restore keeps the ChatGPT grant live", r.restore.chatgpt_after_restore === true, r.restore);
+check("restore without the revocation journal is refused", r.restore.without_journal === "revocations_unavailable", r.restore);
 
 console.log("sign-off");
 check("one reviewer sign-off slot per channel, all pending; mock host coverage labelled", CHANNELS.every((c) => r.signoff[c].status === "pending") && r.signoff.host_claude.note.includes("not live host compatibility"), r.signoff);

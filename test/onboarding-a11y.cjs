@@ -6,19 +6,19 @@
 // weaken them: do not remove, relax or skip a check here to make another
 // suite pass; fix the page instead.
 //
-// Not part of `npm test`: that suite runs on a CI job with no Ruby and no
-// browser, and this one needs both — a Jekyll build in _site/ and Playwright's
-// Chromium. CI runs it in the "Jekyll site build" job of
-// .github/workflows/tests.yml, right after the build. Locally:
+// Not part of `npm test`: that suite runs on a CI job with no browser, and
+// this one needs a built site and Playwright's Chromium. CI runs it in the
+// site build job of .github/workflows/tests.yml, right after the build.
+// Locally:
 //
-//   PATH=/opt/rbenv/versions/3.3.6/bin:$PATH bundle exec jekyll build
+//   npm run build
 //   node test/onboarding-a11y.cjs
 //
 // Browser binary: CHROMIUM_PATH if set (it must exist); otherwise
 // /opt/pw-browsers/chromium when present; otherwise Playwright's own download
 // (`npx playwright install chromium`), which is what CI uses.
 //
-// The page is served from _site/ by a tiny static server. Every /api/* call is
+// The page is served from the built site (test/lib/site-dir.cjs) by a tiny static server. Every /api/* call is
 // answered here (signed-out by default, signed-in for the step-walk case) and
 // every third-party host is aborted, so nothing leaves the machine.
 //
@@ -33,7 +33,9 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 
 // SITE_DIR: serve another build, such as the flag-on rehearsal copy (#597).
-const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
+// Unset: dist/ (npm run build), or _site/ when only that is built.
+const { siteDir, BUILD_HINT } = require("./lib/site-dir.cjs");
+const SITE = siteDir();
 function chromiumLaunchOptions() {
   const explicit = process.env.CHROMIUM_PATH;
   if (explicit) {
@@ -341,7 +343,7 @@ async function caseDrawer(browser, base, vp) {
 
 (async () => {
   if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
-    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — run the Jekyll build first (see the header of this file).`);
+    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — build the site first: ${BUILD_HINT}.`);
     process.exit(1);
   }
   const server = await serve();

@@ -16,7 +16,7 @@
 import { Q } from "./liquidation-journal.js";
 import { localInstant } from "./cash-allocator.js";
 
-export const FX_TREASURY_VERSION = "fx-treasury/1";
+export const FX_TREASURY_VERSION = "fx-treasury/2";
 const q = Q.of, ZERO = q(0);
 
 /* ---------- calendars ---------- */
@@ -152,7 +152,23 @@ export function annexRows(views) {
 }
 export function reconcile(calendarViews, annex) {
   const key = (x) => `${x.ccy}|${x.due_utc}|${x.obligation}`;
-  const a = new Map(annex.map((r) => [key(r), r]));
-  const mismatches = calendarViews.filter((v) => { const r = a.get(key(v)); return !r || BUCKETS.some((b) => r[b] !== v.buckets[b]); }).map(key);
-  return { ok: mismatches.length === 0 && calendarViews.length === annex.length, mismatches };
+  const mismatches = new Set();
+  const index = (rows) => {
+    const map = new Map();
+    for (const row of rows) {
+      const k = key(row);
+      if (map.has(k)) mismatches.add(k);
+      map.set(k, row);
+    }
+    return map;
+  };
+  const views = index(calendarViews);
+  const rows = index(annex);
+  for (const [k, v] of views) {
+    const r = rows.get(k);
+    if (!r || BUCKETS.some((b) => r[b] !== v.buckets[b]) ||
+        r.shortfall !== v.shortfall || r.rate_view !== v.rate_view) mismatches.add(k);
+  }
+  for (const k of rows.keys()) if (!views.has(k)) mismatches.add(k);
+  return { ok: mismatches.size === 0, mismatches: [...mismatches].sort() };
 }

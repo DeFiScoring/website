@@ -73,5 +73,41 @@ console.log("check 22: isolated breaches before aggregate summaries (#850)");
   check("no projection carries a pooled or portfolio-wide health factor", !/cross_scope_health_factor|portfolio_h/i.test(JSON.stringify([api, mob]) + csv.join()) && w.cross_scope_health_factor === "suppressed", null);
 }
 
+console.log("exact isolated thresholds, totals and invalid valuation domains");
+{
+  const tiny = L.portfolioLoans([
+    pos("a-c", "acct_A", "collateral", "100000000000000000001", { threshold: "1" }),
+    pos("a-d", "acct_A", "debt", "100000000000000000000"),
+  ]).scopes[0];
+  check("strictly above threshold is healthy even when fixed-point HF display is 1.0000",
+    tiny.state === "healthy" && tiny.health_factor === "1.0000", tiny);
+  const near = L.portfolioLoans([
+    pos("a-c", "acct_A", "collateral", "99.999", { threshold: "1" }), pos("a-d", "acct_A", "debt", "100"),
+    pos("z-c", "acct_Z", "collateral", "99.997", { threshold: "1" }), pos("z-d", "acct_Z", "debt", "100"),
+  ]);
+  check("two breaches with the same displayed HF order by exact unrounded risk",
+    near.scopes.every((s) => s.health_factor === "1.0000" && s.state === "breached") && near.scopes[0].account_id === "acct_Z", near.scopes);
+  const rounded = L.portfolioLoans([
+    pos("a-c", "acct_A", "collateral", "0.004"), pos("a-d", "acct_A", "debt", "0.004"),
+    pos("b-c", "acct_B", "collateral", "0.004"), pos("b-d", "acct_B", "debt", "0.004"),
+  ]);
+  check("aggregate known and breached debt sum exact values before rounding",
+    rounded.known_debt_usd === "0.01" && rounded.breached_debt_usd === "0.01", rounded);
+  check("gross exposure also sums before rounding", rounded.exposure.gross_usd.asset.ast_eth === "0.01", rounded.exposure);
+  const bad = [
+    { value_usd: "-1" }, { threshold: "1.01" }, { threshold: "-0.1" },
+  ];
+  for (const extra of bad) {
+    const r = L.portfolioLoans([pos("a-c", "acct_A", "collateral", "100", extra), pos("a-d", "acct_A", "debt", "50")]);
+    check("invalid collateral value or threshold leaves the scope unknown and known debt intact",
+      r.coverage === "incomplete" && r.scopes[0].state === "unknown" && r.known_debt_usd === "50.00", r.scopes);
+  }
+  for (const shock of ["invalid", "-1.01"]) {
+    let r;
+    try { r = L.portfolioLoans([pos("a-c", "acct_A", "collateral", "100"), pos("a-d", "acct_A", "debt", "50")], { shock: { ast_eth: shock } }); } catch {}
+    check("invalid shock produces incomplete coverage rather than throwing or implying safety",
+      r?.coverage === "incomplete" && r.scopes[0].state === "unknown" && r.known_debt_usd === "50.00", r);
+  }
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

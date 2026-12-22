@@ -84,6 +84,7 @@ import {
 } from "./handlers/watched-wallets.js";
 import { handleScoreExplanation } from "./handlers/explain.js";
 import { authenticateApiKey, chargeApiRequest } from "./lib/api-keys.js";
+import { accountRiskDeleteFailure, eraseAccountRiskData } from "./lib/account-delete.js";
 import { collectAccountExport } from "./lib/account-export.js";
 import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
@@ -105,7 +106,8 @@ import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
-import { pruneJobRuns } from "./lib/jobs.js";
+import { runRetentionPrune } from "./lib/retention-prune.js";
+import { handleGas } from "./handlers/gas.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -1438,59 +1440,6 @@ async function handleWatchlistDelete(wallet, env) {
   }
 }
 
-/* ---------------------------------- Gas ------------------------------------- */
-// GET /api/gas → live gwei prices for ethereum, arbitrum, polygon. KV-cached
-// for 15 s so a steady ticker poll (every 20 s) stays effectively free.
-//
-// Each chain RPC URL is taken from env in this order:
-//   ethereum: ETH_RPC_URL || public RPC
-//   arbitrum: ARB_RPC_URL || public RPC
-//   polygon : POLY_RPC_URL || public RPC
-// The Cloudflare Web3 Gateway (if configured) is the recommended override.
-
-const GAS_CHAINS = [
-  { id: "ethereum", env: "ETH_RPC_URL",  fallback: "https://ethereum-rpc.publicnode.com" },
-  { id: "arbitrum", env: "ARB_RPC_URL",  fallback: "https://arbitrum-one-rpc.publicnode.com" },
-  { id: "polygon",  env: "POLY_RPC_URL", fallback: "https://polygon-bor-rpc.publicnode.com" },
-];
-
-async function fetchGasPriceGwei(rpcUrl) {
-  const res = await fetch(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_gasPrice", params: [] }),
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const data = await res.json();
-  if (!data.result) throw new Error(data.error ? data.error.message : "no result");
-  // hex wei → number gwei (rounded to 2 dp). Safe for any plausible price.
-  const wei = BigInt(data.result);
-  const gwei = Number(wei) / 1e9;
-  return Math.round(gwei * 100) / 100;
-}
-
-async function handleGas(env) {
-  const CACHE_KEY = "gas:current";
-  if (env.CACHE) {
-    const cached = await env.CACHE.get(CACHE_KEY, "json");
-    if (cached) return json({ ...cached, cached: true });
-  }
-  const results = await Promise.all(GAS_CHAINS.map(async (c) => {
-    const url = (env[c.env] && String(env[c.env])) || c.fallback;
-    try {
-      return { chain: c.id, gwei: await fetchGasPriceGwei(url), real: true };
-    } catch (e) {
-      return { chain: c.id, gwei: null, real: false, error: e.message };
-    }
-  }));
-  const payload = { success: true, chains: results, timestamp: new Date().toISOString() };
-  if (env.CACHE) {
-    try { await env.CACHE.put(CACHE_KEY, JSON.stringify(payload), { expirationTtl: 15 }); }
-    catch (_) { /* non-fatal */ }
-  }
-  return json(payload);
-}
-
 /* ------------------------------ Community votes ----------------------------- */
 // Verified-by-DeFiScoring social-proof badge. Wallet-gated, one vote per
 // (wallet, protocol). See migrations/0003_community_votes.sql.
@@ -2252,6 +2201,9 @@ async function handleAccountDelete(request, env) {
   if (!env.HEALTH_DB) return json({ success: false, error: "HEALTH_DB binding unavailable" }, 503);
 
   const userId = auth.user.id;
+  const deleted = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
+  if (!deleted) return json(accountRiskDeleteFailure(), 207);
+
   const { results: walletRows } = await env.HEALTH_DB
     .prepare("SELECT wallet_address FROM wallet_connections WHERE user_id = ?")
     .bind(userId).all().catch(() => ({ results: [] }));
@@ -2260,7 +2212,6 @@ async function handleAccountDelete(request, env) {
     wallets.push(auth.user.primary_wallet);
   }
 
-  const deleted = {};
   const errors = {};
   const skipped = [];
   const run = async (label, sql, binds) => {
@@ -2339,98 +2290,6 @@ async function handleAccountDelete(request, env) {
       "set-cookie": buildLogoutCookie({ crossSite: isCrossSiteRequest(request) }),
     },
   });
-}
-
-async function runRetentionPrune(env) {
-  if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
-  const days = parseInt(env.DATA_RETENTION_DAYS || "180", 10);
-  const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
-  const summary = { ok: true, cutoffMs, deleted: {} };
-  // intel_events — raw telemetry. Aggregates are NOT touched.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM intel_events WHERE created_at < ?")
-      .bind(cutoffMs)
-      .run();
-    summary.deleted.intel_events = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.intel_events_error = "retention_query_failed";
-  }
-  // health_scores — raw per-computation snapshots. Keep aggregates path open
-  // for a future rollup table; for now, prune raw history past the window.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM health_scores WHERE computed_at < ?")
-      .bind(cutoffMs)
-      .run();
-    summary.deleted.health_scores = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.health_scores_error = "retention_query_failed";
-  }
-  // job_runs (#142): keeps each job's latest success whatever its age.
-  try {
-    const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
-    if (r.available) summary.deleted.job_runs = r.deleted || 0;
-  } catch {
-    summary.ok = false;
-    summary.job_runs_error = "retention_query_failed";
-  }
-  // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
-  // by one row per wallet-connect click that the user then abandons (the row
-  // is only deleted when a signature actually lands), and sessions keep rows
-  // for 30 days past expiry with no reaper at all. Both are pure garbage once
-  // `expires_at` has passed, and both are on the hot path of every signed-in
-  // request, so letting them grow unbounded is a slow leak into wallet
-  // sign-in latency.
-  const nowMs = Date.now();
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM siwe_nonces WHERE expires_at < ?")
-      .bind(nowMs)
-      .run();
-    summary.deleted.siwe_nonces = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.siwe_nonces_error = "retention_query_failed";
-  }
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM sessions WHERE expires_at < ?")
-      .bind(nowMs)
-      .run();
-    summary.deleted.sessions = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.sessions_error = "retention_query_failed";
-  }
-  // Authentication codes, OAuth challenges and their rate-limit buckets are ephemeral.
-  for (const table of ["auth_email_challenges", "auth_email_throttles", "auth_google_states"]) {
-    try {
-      const result = await env.HEALTH_DB.prepare("DELETE FROM " + table + " WHERE expires_at <= ?").bind(nowMs).run();
-      summary.deleted[table] = result.meta.changes;
-    } catch {
-      summary.ok = false;
-      summary[table + "_error"] = "auth_retention_failed";
-    }
-  }
-  // Stripe webhook ledger (migration 0014). A 'done' row only has to outlive
-  // Stripe's retry window (~3 days) to dedupe replays; 90 days matches the TTL
-  // the old siwe_nonces "stripe_evt:" markers had. 'processing' rows are never
-  // pruned here: an abandoned claim is recovered by the webhook's stale-claim
-  // takeover, and deleting a live one would let a duplicate run concurrently.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM stripe_events WHERE state = 'done' AND completed_at < ?")
-      .bind(nowMs - 90 * 24 * 60 * 60 * 1000)
-      .run();
-    summary.deleted.stripe_events = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.stripe_events_error = "retention_query_failed";
-  }
-  return summary;
 }
 
 // ---------------------------------------------------------------------------
@@ -2797,7 +2656,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (url.pathname === "/api/gas" && request.method === "GET") {
-      return handleGas(env);
+      return handleGas(env, json);
     }
 
     if (url.pathname.startsWith("/api/votes/")) {
@@ -3011,7 +2870,7 @@ async function dispatch(request, env, peekedAddr) {
       return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
-      // Pass runRetentionPrune as a fn since it lives in this same file.
+      // Both manual and scheduled paths use the same retention helper.
       return handleAdminRetentionRun(request, env, runRetentionPrune);
     }
 

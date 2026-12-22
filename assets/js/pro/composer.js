@@ -106,7 +106,7 @@ function money(v, unit, ccy, rate = "1") {
 
 /**
  * Build the preview. opts = { audience: "owner"|"recipient", now, mode: "current"|"historical",
- *   currency?, restricted_fields?: [field names], maxAgeHours? }
+ *   currency?, output_mode?: "exceptions_only", restricted_fields?: [field names], maxAgeHours? }
  * Returns { status, ... } where status is:
  *   ready                       may render and export
  *   choose_historical_or_refresh stale evidence in current mode
@@ -124,7 +124,14 @@ export function previewModel(revision, layout, opts = {}) {
   const cs = currencySwitch(revision, ccy);
   if (!cs.ok) return { schema: PREVIEW_SCHEMA, status: "fx_unknown", currency: ccy, revision_digest: revision.digest, message: cs.message };
 
-  const output_mode = revision.state === "complete" ? "standard" : revision.state; // exceptions_only | historical | withheld
+  // The selected output can narrow a complete book, never upgrade a partial
+  // or withheld revision. Historical and withheld evidence states take precedence.
+  const exceptionsSelected = opts.output_mode === "exceptions_only";
+  const output_mode = revision.state === "complete"
+    ? (exceptionsSelected ? "exceptions_only" : "standard") : revision.state;
+  const output_label = output_mode === "historical" && exceptionsSelected
+    ? "Historical exceptions-only report — dated, not current, not a complete book"
+    : { standard: "Complete report", exceptions_only: "Exceptions-only report — not a complete book", historical: "Historical report — dated, not current", withheld: "Withheld — figures not printable" }[output_mode];
   const restricted = new Set(opts.restricted_fields || []);
   const redactions = [];
   const unit = layout.settings?.unit || "1";
@@ -203,7 +210,7 @@ export function previewModel(revision, layout, opts = {}) {
     schema: PREVIEW_SCHEMA,
     status: revision.state === "withheld" ? "withheld" : "ready",
     output_mode,
-    output_label: { standard: "Complete report", exceptions_only: "Exceptions-only report — not a complete book", historical: "Historical report — dated, not current", withheld: "Withheld — figures not printable" }[output_mode],
+    output_label,
     revision_id: revision.revision_id, revision_digest: revision.digest, parent_revision: revision.parent_revision,
     audience, mode, currency: ccy, fx: cs.rate === "1" ? null : { rate: cs.rate, as_of: cs.as_of },
     cutoff: revision.cutoff, observed_at: revision.observed_at,

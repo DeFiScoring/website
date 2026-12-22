@@ -51,6 +51,13 @@
       "date": "2026-12-18",
       "reason": "merge of main: the #180 additive import and serve-time wrapper stay on /api/score/{slug}; one line over the 3118 ceiling, no new top-level function",
       "ref": "#1015"
+    },
+    {
+      "lines": 2964,
+      "functions": 61,
+      "date": "2026-12-21",
+      "reason": "extract gas handler and existing retention prune into their owning modules; routes, schedule, SQL and responses unchanged",
+      "ref": "#532"
     }
   ]
 }

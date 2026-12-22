@@ -69,8 +69,9 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   failback, so a revocation recorded elsewhere is enforced without a `revoke`
   call.
 - **Persistence:** route, epoch, preferred instance, routing state, drains and
-  the session sequence live in `store`. A restarted controller never reuses an
-  epoch and keeps a disabled routing state and in-force drains.
+  the session sequence live in `store`. On a cold restart a saved serving
+  pointer is cleared and its epoch fenced. Reads wait for a verified new
+  session. A disabled routing state and in-force drains survive the restart.
 - **No time or network of its own:** no wall clock, randomness, network or test
   imports (asserted).
 

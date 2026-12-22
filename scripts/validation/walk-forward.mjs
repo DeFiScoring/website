@@ -25,7 +25,7 @@ import { createView } from './as-of-view.mjs';
 import { warningMetrics, OUTCOMES_VERSION } from './outcomes.mjs';
 import { exceedanceBacktest, tailRiskAt, REFERENCE_PARAMS as TAIL_REFERENCE_PARAMS, TAIL_RISK_VERSION, METHODS as TAIL_METHODS } from './tail-risk.mjs';
 
-export const HARNESS_VERSION = '0.1.0';
+export const HARNESS_VERSION = '0.1.1';
 const ms = (t) => Date.parse(t);
 const iso = (t) => new Date(typeof t === 'number' ? t : ms(t)).toISOString();
 
@@ -84,8 +84,27 @@ export const TAIL_LIMITATIONS = Object.freeze([
   'Minimum counts, horizons and levels are reference values pending baseline measurement unless stated with a reviewed version.',
 ]);
 
+/** Test dates are inclusive; repeated/overlapping folds would double count decisions. */
+export function checkTestWindows(folds) {
+  const problems = [];
+  let priorEnd = -Infinity;
+  for (const f of folds) {
+    const start = ms(f.test.start), end = ms(f.test.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) problems.push(`fold ${f.id}: invalid test window`);
+    else if (start <= priorEnd) problems.push(`fold ${f.id}: overlapping or non-forward test window`);
+    priorEnd = Math.max(priorEnd, end);
+  }
+  if (problems.length) throw Object.assign(new Error('invalid walk-forward spec: ' + problems.join('; ')), { code: 'invalid_spec', problems });
+}
+
+/** Missing/non-finite severities cannot be interpreted as successful silence. */
+export function scoreAbstained(r) {
+  return r?.abstained !== false || !Number.isFinite(r.severity);
+}
+
 function checkSpec(spec) {
   checkWarningRule(spec);
+  checkTestWindows(spec.folds);
   const p = [];
   if (spec.tail_risk) p.push(...checkTailSpec(spec.tail_risk));
   if (!spec.regimes || spec.regimes.frozen !== true || !spec.regimes.version) p.push('regimes must be versioned and frozen before a run');
@@ -113,6 +132,7 @@ function tailIdentity(t) {
 /** Identity of a run: changing the model, params, regimes, folds, outcome or windows changes it. */
 export function reportVersion(spec) {
   checkWarningRule(spec);
+  checkTestWindows(spec.folds);
   return sha256({
     harness: HARNESS_VERSION, outcomes: OUTCOMES_VERSION, outcome: spec.outcome.definition_version,
     model: { id: spec.model.id, version: spec.model.version, params_hash: spec.model.params_hash },
@@ -208,13 +228,13 @@ export function runWalkForward(entries, spec) {
         const end = endedLater.get(s);
         if (end && ms(end.valid_to) > D) c.later_ended.add(s);
         const r = spec.model.score(view, s, params);
-        if (r.abstained) { c.abstentions.push({ subject: s, t: iso(D), reason: r.reason || null }); abstained++; continue; }
-        if (r.severity != null && spec.warning_rule.min_severity !== null && r.severity >= spec.warning_rule.min_severity) c.warnings.push({ subject: s, t: iso(D) });
-        // Events whose start falls after this decision and within the horizon belong to the cell the subject was in.
+        // Attribution is independent of score availability; abstention cannot erase an event.
         for (const ev of eventsFor(s)) {
           const st = ms(ev.start);
-          if (st > D && st - D <= spec.horizon_seconds * 1000 && st <= dataEnd) c.events.set(`${s}|${ev.start}`, { subject: s, type: ev.type, start: ev.start });
+          if (st > D && st - D <= spec.horizon_seconds * 1000 && st <= dataEnd) c.events.set(JSON.stringify([s, ev.type ?? null, st]), { subject: s, type: ev.type, start: ev.start });
         }
+        if (scoreAbstained(r)) { c.abstentions.push({ subject: s, t: iso(D), reason: r?.reason || 'invalid_or_missing_severity' }); abstained++; continue; }
+        if (spec.warning_rule.min_severity !== null && r.severity >= spec.warning_rule.min_severity) c.warnings.push({ subject: s, t: iso(D) });
       }
     }
     const cellReports = [...cells.values()].sort((a, b) => (a.class + a.regime < b.class + b.regime ? -1 : 1)).map((c) => {

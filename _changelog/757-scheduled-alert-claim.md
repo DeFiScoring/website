@@ -1,0 +1,34 @@
+## Unreleased — Scheduled alerts need a claim and run under a D1 budget; duplicate evidence is revalidated; disabled jobs; inclusive freshness budget; recovery fence (#757, #755, #753, #759)
+
+- The cron alert scanner sends nothing without a durable claim. Each
+  channel's delivery row is inserted in `sending` under a key derived from
+  (rule, channel, cooldown anchor), so overlapping ticks and retries cannot send
+  twice. If the claim fails or is held, the channel is deferred: no send, and
+  the cooldown does not start. A timeout after a claim is recorded as outcome
+  unknown and is never retried blindly. A receiver's error response is
+  recorded as `failed`. A deferred rule keeps its reference, so the event fires
+  on the next tick instead of being lost.
+- The alert scan can run under an explicit D1 call budget (`d1Budget`, or the
+  optional `ALERT_SCAN_D1_BUDGET` variable; unset means unbounded). Pages are
+  sized to the remaining allowance, the checkpoint write is reserved, and the
+  tick reports the oldest waiting age. A 1,099-rule burst is fully covered
+  across ticks, with no double send.
+- The evidence store no longer treats a manifest row as proof. A duplicate
+  write checks the R2 object, using R2's stored SHA-256 when it is available.
+  After a restore, a missing object is withheld as `manifest_object_missing` and
+  altered bytes as `manifest_object_mismatch`, with nothing written. An expired
+  object is still never recreated.
+- Job lag has a `disabled` state, set through the optional `DISABLED_JOBS`
+  variable (`job=reason;…`, unset by default). It is distinct from `stalled`, and
+  due work and its age are still reported. `slotLedger` lists the expected UTC
+  slots: a dropped run stays due, and a duplicate fills only its own slot.
+- Freshness budgets are inclusive (owner decision on #759): a value exactly at
+  `stale_after` is fresh. `FRESHNESS_REGISTRY_VERSION` is now 2, with a new pinned
+  boundary table. The withhold limit is unchanged.
+- A recovery fence for D1 restores (#755), fixture-only. Write authority lives
+  in a control record outside D1, and recovery runs quiesce → drain → rotate →
+  reconcile → reopen. Paused writers, stale leases, queued work, delayed
+  callbacks and cache entries are fenced by generation. A row a stale writer
+  slips in is stamped and quarantined. Reopening needs approval evidence that
+  names the reconciliation digest. The drill was run twice locally; the record
+  is in `docs/rehearsals/`.

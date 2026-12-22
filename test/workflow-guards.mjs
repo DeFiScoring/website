@@ -3,7 +3,8 @@
 // Static, on the parsed workflows:
 //   - every third-party `uses:` is pinned to a 40-hex commit SHA;
 //   - no pull_request_target / workflow_run trigger, no write permission;
-//   - exactly three jobs hold a secret, each in its own environment, and no
+//   - exactly four publisher jobs hold a secret (deploy.yml upload; pages.yml
+//     preview, rc and production), each in its environment, and no
 //     other job names an environment; production jobs are main-only (their
 //     `if:` conditions are evaluated, not pattern-matched);
 //   - in each credentialed job every guard step precedes every token step;
@@ -14,6 +15,8 @@
 //     pages.yml: same head, newer head (superseded, zero uploads), unreadable
 //     and `null` heads (fail closed, zero uploads);
 //   - late approval: the head moves while the job waits for its environment;
+//   - verify-then-promote (#81): the Pages release candidate uploads only to
+//     rc-<sha12>; production uploads only the verified candidate's digest;
 //   - the Pages preview consent re-check and the not-configured end state.
 //
 // KNOWN_GAPS lists what does not hold on main yet. Each entry is a strict
@@ -133,7 +136,11 @@ check("no workflow or job grants a write permission (write-all, read-all or any 
   perms.every(([, p]) => typeof p === "object" && Object.values(p).every((v) => v === "read" || v === "none")), perms);
 
 // ---------------------------------------------------------------- 3. secrets and environments
-const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:production": "pages-production" };
+// intel-infrastructure.yml:deploy is the isolated internal intelligence
+// system's deploy (#1073): its own environment and its own INTEL_ credential,
+// held to the same rules as the production publishers below.
+const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:rc": "pages-production", "pages.yml:production": "pages-production",
+  "intel-infrastructure.yml:deploy": "intel-production" };
 const secretJobs = files.flatMap((f) => jobsOf(f).filter(([, x]) => has(x, "secrets.")).map(([j]) => `${f}:${j}`)).sort();
 check("only publisher jobs and the external attestation heartbeat reference secrets", JSON.stringify(secretJobs) === JSON.stringify([...Object.keys(CRED), "attest.yml:attest"].sort()), secretJobs);
 const envName = (x) => (typeof x.environment === "string" ? x.environment : x.environment?.name);
@@ -150,6 +157,13 @@ check("pages.yml references only the Pages token; deploy.yml only the Worker dep
   [...TEXT["pages.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_PAGES_API_TOKEN") &&
     [...TEXT["deploy.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_API_TOKEN"));
 for (const f of ["tests.yml", "security-quality.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+check("intel-infrastructure.yml references only INTEL_ secrets and variables, and only in its main-only dispatch deploy job (#1073)", (() => {
+  const t = TEXT["intel-infrastructure.yml"], w = W["intel-infrastructure.yml"];
+  if (!t) return false;
+  const names = [...t.matchAll(/\b(?:secrets|vars)\.([A-Za-z_]+)/g)].map((m) => m[1]);
+  return names.length > 0 && names.every((n) => /^INTEL_[A-Z0-9_]+$/.test(n)) && !has(w.jobs.validate, "secrets.")
+    && String(w.jobs.deploy.if).replace(/\s+/g, " ").trim() === "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'";
+})());
 check("attest.yml uses only the external heartbeat secret in its completion step", (() => {
   const job = W["attest.yml"].jobs.attest;
   const secretSteps = (job.steps || []).filter((step) => has(step, "secrets."));
@@ -164,7 +178,7 @@ check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare tok
 
 // ---------------------------------------------------------------- 4. main-only production
 const ctx = (values, failed = false) => ({ failed, lookup: (p) => { if (p in values) return values[p]; if (/^(inputs|vars)\./.test(p)) return null; throw new Error(`no value for ${p}`); } });
-const NOT_SUP = { "needs.candidate.outputs.superseded": "", "needs.current.outputs.superseded": "" };
+const NOT_SUP = { "needs.candidate.outputs.superseded": "", "needs.current.outputs.superseded": "", "needs.verify-rc.result": "success" };
 const ev = (expr, v) => { try { return stepRuns(expr, ctx(v)); } catch (e) { return `error: ${e.message}`; } };
 const D = W["deploy.yml"].jobs, P = W["pages.yml"].jobs;
 for (const j of ["build", "candidate", "upload"]) {
@@ -192,6 +206,11 @@ check("deploy.yml concurrency: one `deploy-production` lane for main, a run-spec
   const main = ev(P.production.if, v({})), pr = ev(P.production.if, v({ "github.event_name": "pull_request", "github.ref": "refs/pull/1/merge" })), other = ev(P.production.if, v({ "github.ref": "refs/heads/release" }));
   check("pages.yml production: a push to main only", main === true && pr === false && other === false, { main, pr, other });
   check("pages.yml production: one non-cancelling `pages-production` lane", P.production.concurrency?.group === "pages-production" && P.production.concurrency["cancel-in-progress"] === false);
+  const rcMain = ev(P.rc.if, v({})), rcPr = ev(P.rc.if, v({ "github.event_name": "pull_request", "github.ref": "refs/pull/1/merge" })), rcOther = ev(P.rc.if, v({ "github.ref": "refs/heads/release" })),
+    rcSup = ev(P.rc.if, v({ "needs.current.outputs.superseded": "b".repeat(40) }));
+  check("pages.yml rc: a push to main that is still main's head only", rcMain === true && rcPr === false && rcOther === false && rcSup === false, { rcMain, rcPr, rcOther, rcSup });
+  const unverified = ["failure", "skipped", "cancelled"].map((x) => ev(P.production.if, v({ "needs.verify-rc.result": x })));
+  check("pages.yml production: never runs unless verify-rc succeeded (failed, skipped or cancelled candidate → no production job)", unverified.every((x) => x === false), unverified);
   const m = (mode) => ev(P.preview.if, { "needs.intent.outputs.mode": mode });
   check("pages.yml preview: only intent `requested` (never fork, disabled or withdrawn)", m("requested") === true && ["fork", "disabled", "withdrawn", ""].every((x) => m(x) === false));
 }
@@ -215,7 +234,11 @@ function guardsFirst(f, j, guards) {
   check("pages.yml production: artifact check and current-main check precede every token step", ok, d);
   const [ok2, d2] = guardsFirst("pages.yml", "preview", ["artifact"]);
   check("pages.yml preview: the artifact check precedes every token step", ok2, d2);
-  for (const j of ["preview", "production"])
+  const [ok3, d3] = guardsFirst("pages.yml", "rc", ["artifact", "branch"]);
+  check("pages.yml rc: artifact check and release-candidate branch precede every token step", ok3, d3);
+  const [ok4, d4] = guardsFirst("pages.yml", "production", ["artifact", "promote", "current"]);
+  check("pages.yml production: the verified-candidate check (#81) precedes every token step", ok4, d4);
+  for (const j of ["preview", "rc", "production"])
     check(`pages.yml ${j}: the token is in the credential and upload steps only`, order("pages.yml", j).filter(([, s]) => has(s.env, "secrets.")).map(([, s]) => s.id).join() === "credential,upload");
 }
 await knownGap("pages:consent", "pages.yml preview: the consent re-check (job token only, base branch's script) precedes every token step and every install", () => {
@@ -300,7 +323,8 @@ await knownGap("pages:current-job", "pages.yml current (before pages-production)
   const v = { "github.event_name": "push", "github.ref": "refs/heads/main" };
   return [!c.environment && !has(c, "secrets.") && !(c.steps || []).some((s) => /checkout@/.test(s.uses || "")) && ev(c.if, v) === true &&
     [].concat(P.production.needs).includes("current") && c.outputs?.superseded === "${{ steps.head.outputs.superseded }}" &&
-    ev(P.production.if, { ...v, "needs.current.outputs.superseded": B }) === false && ev(P.production.if, { ...v, "needs.current.outputs.superseded": "" }) === true &&
+    ev(P.production.if, { ...v, "needs.verify-rc.result": "success", "needs.current.outputs.superseded": B }) === false && ev(P.production.if, { ...v, "needs.verify-rc.result": "success", "needs.current.outputs.superseded": "" }) === true &&
+    [].concat(P.rc.needs).includes("current") && ev(P.rc.if, { ...v, "needs.current.outputs.superseded": B }) === false &&
     r.same.code === 0 && !r.same.outputs.superseded && r.newer.code === 0 && r.newer.outputs.superseded === B && /superseded/.test(r.newer.summary) &&
     r.unreadable.code !== 0 && r.null.code !== 0 && !r.null.outputs.superseded, { same: r.same.code, newer: r.newer.outputs, null: r.null.code }];
 });
@@ -335,7 +359,7 @@ const TOKEN = "fake-token-never-printed";
 }
 {
   const values = { "github.token": "x", "secrets.CLOUDFLARE_PAGES_API_TOKEN": TOKEN, "needs.build.outputs.revision": A, "needs.build.outputs.digest": "d",
-    "runner.temp": path.join(T.dir, "runner-temp"), "github.event_name": "push", "github.ref": "refs/heads/main" };
+    "runner.temp": path.join(T.dir, "runner-temp"), "github.event_name": "push", "github.ref": "refs/heads/main", "needs.verify-rc.outputs.evidence": `rc-${A.slice(0, 12)}/x` };
   const env = { GITHUB_REPOSITORY: "DeFiScoring/website", GITHUB_SHA: A };
   const prod = (o, v = values) => runJob(W["pages.yml"], "production", { values: v, standIns: T, env: { ...env, ...o }, only: ["current", "credential", "upload"] });
   T.reset();
@@ -362,6 +386,46 @@ const TOKEN = "fake-token-never-printed";
     const v = (res, sup) => ev(P["verify-production"].if, { "needs.production.result": res, "needs.production.outputs.superseded": sup });
     return [v("success", "") === true && v("success", B) === false && v("failure", "") === false, P["verify-production"].if ?? "(no if)"];
   });
+}
+
+// ---------------------------------------------------------------- 8b. verify-then-promote (#81), executed
+{
+  const DIG = "d".repeat(64), OTHER = "e".repeat(64), RC = `rc-${A.slice(0, 12)}`;
+  const values = { "github.token": "x", "secrets.CLOUDFLARE_PAGES_API_TOKEN": TOKEN, "needs.build.outputs.revision": A, "needs.build.outputs.digest": DIG,
+    "runner.temp": path.join(T.dir, "runner-temp"), "github.event_name": "push", "github.ref": "refs/heads/main",
+    "needs.verify-rc.outputs.revision": A, "needs.verify-rc.outputs.branch": RC, "needs.verify-rc.outputs.digest": DIG,
+    "needs.verify-rc.outputs.deployment_id": "0f1e2d3c-aaaa-4bbb-8ccc-123456789abc", "needs.verify-rc.outputs.evidence": `${RC}/0f1e2d3c-aaaa-4bbb-8ccc-123456789abc` };
+  const env = { GITHUB_REPOSITORY: "DeFiScoring/website", GITHUB_SHA: A };
+  const rcJob = (v = values) => runJob(W["pages.yml"], "rc", { values: v, standIns: T, cwd: process.cwd(), env, only: ["branch", "credential", "upload"] });
+  T.reset();
+  let r = await rcJob();
+  const call = T.wranglerCalls()[0] || {};
+  check("pages.yml rc: exactly one upload, to rc-<first 12 hex of the revision>, never to main, with the token; outputs the branch and digest",
+    r.result === "success" && T.wranglerCalls().length === 1 && call.args[call.args.indexOf("--branch") + 1] === RC && !call.args.includes("main") && call.token &&
+      r.outputs.branch === RC && r.outputs.digest === DIG, { r: r.result, at: r.failedAt, calls: T.wranglerCalls(), out: r.outputs });
+  T.reset();
+  r = await rcJob({ ...values, "secrets.CLOUDFLARE_PAGES_API_TOKEN": "" });
+  check("pages.yml rc: a missing token fails at the preflight (names pages-production), zero Wrangler calls, no digest output",
+    r.result === "failure" && r.failedAt === "credential" && T.wranglerCalls().length === 0 && /'pages-production' environment/.test(r.steps.credential.log) && !r.outputs.digest, { r: r.result, at: r.failedAt });
+  T.reset();
+  r = await rcJob({ ...values, "needs.build.outputs.revision": "a".repeat(12) });
+  check("pages.yml rc: an abbreviated revision gets no candidate branch: fails before the token, zero Wrangler calls",
+    r.result === "failure" && r.failedAt === "branch" && T.wranglerCalls().length === 0, { r: r.result, at: r.failedAt });
+  const prod = (v, o = {}) => runJob(W["pages.yml"], "production", { values: v, standIns: T, cwd: process.cwd(), env: { ...env, FAKE_GH_TIP: A, ...o }, only: ["promote", "current", "credential", "upload"] });
+  T.reset();
+  r = await prod(values);
+  const pc = T.wranglerCalls()[0] || {};
+  check("pages.yml production: the verified candidate is this artifact → exactly one upload, to main",
+    r.result === "success" && r.steps.promote.outcome === "success" && T.wranglerCalls().length === 1 && pc.args[pc.args.indexOf("--branch") + 1] === "main", { r: r.result, at: r.failedAt, calls: T.wranglerCalls() });
+  for (const [what, o] of [["a candidate verified with another digest", { "needs.verify-rc.outputs.digest": OTHER }],
+    ["a candidate of another revision", { "needs.verify-rc.outputs.revision": B, "needs.verify-rc.outputs.branch": `rc-${B.slice(0, 12)}` }],
+    ["no verified candidate (empty verify-rc outputs)", { "needs.verify-rc.outputs.revision": "", "needs.verify-rc.outputs.branch": "", "needs.verify-rc.outputs.digest": "", "needs.verify-rc.outputs.deployment_id": "" }]]) {
+    T.reset();
+    r = await prod({ ...values, ...o });
+    check(`pages.yml production: ${what} → fails at the promote check, before the head check and the token; zero Wrangler calls`,
+      r.result === "failure" && r.failedAt === "promote" && T.wranglerCalls().length === 0 && T.ghCalls().length === 0 && /::error title=pre-upload::/.test(r.steps.promote.log),
+      { r: r.result, at: r.failedAt, calls: T.wranglerCalls().length, gh: T.ghCalls().length });
+  }
 }
 
 await knownGap("pages:merged-onto", "pages.yml build: exports merged_onto, the first parent of the commit it built (read from the commit object, so a shallow checkout works), and on a PR checks the second parent is the PR head", () => {

@@ -1,6 +1,6 @@
 {
   "_doc": "Inventory of every path that can publish or change what defiscoring.com (or a project it is being migrated to) serves (#583, #548, #133, #126). One row per path. test/publishers.mjs validates the schema and fails when a workflow step, npm script or repository script that publishes is not listed here. Dates are UTC. No secret values, account identifiers or personal hostnames: credentials are named only. The narrative and owner action cards are in docs/release-evidence-record-2026-12-14.md.",
-  "as_of": "2026-12-14",
+  "as_of": "2026-12-20",
   "issues": [583, 548, 133, 126, 107],
   "roles": {
     "primary": "the one path that should change production; exactly one row",
@@ -9,7 +9,8 @@
     "legacy": "an older publishing path still running; retired against a recorded gate",
     "fallback": "used only by the owner to restore a recorded earlier state",
     "config": "changes the live Worker's configuration without new code; owner-run",
-    "disabled": "neutralised in the repository; kept as a row so the test can prove it stays off"
+    "disabled": "neutralised in the repository; kept as a row so the test can prove it stays off",
+    "isolated": "publishes a separate internal system that serves no production hostname, with its own environment and credential; never changes production"
   },
   "windows": {
     "settle_check_minutes": [0, 5, 30],
@@ -54,7 +55,7 @@
       "serves": ["defiscoring.com", "www.defiscoring.com"],
       "identity": "None: no RELEASE_SHA, so `/health` `release` is null, and no `release.json`, so `/release.json` answers the HTML fallback. Preview builds are versions of the production Worker with production bindings",
       "role": "second-publisher",
-      "role_decision": "remove its production deployment (#548); the preview-builds choice is open",
+      "role_decision": "remove its production deployment (#548); owner decision 2026-12-16: keep the Git connection for branch previews and set the production deploy command to `npx wrangler versions upload`",
       "state": {
         "status": "active",
         "as_of": "2026-12-14",
@@ -73,10 +74,10 @@
       "id": "pages-workflow",
       "kind": "workflow",
       "workflow": ".github/workflows/pages.yml",
-      "jobs": ["preview", "production"],
-      "trigger": "push to main (production branch of the Pages project); same-repository pull request with the `pages-preview` label while PAGES_PREVIEWS is true (preview)",
+      "jobs": ["preview", "rc", "production"],
+      "trigger": "push to main: release candidate on preview branch rc-<sha12> (job rc), then, once verify-rc passed, the same artifact to the production branch of the Pages project (job production, #81); same-repository pull request with the `pages-preview` label while PAGES_PREVIEWS is true (preview)",
       "publishes": "Node `dist/` plus the `_worker.js` router to the Cloudflare Pages project `defiscoring-web` (Direct Upload)",
-      "serves": ["defiscoring-web.pages.dev", "pr-<n>.defiscoring-web.pages.dev"],
+      "serves": ["defiscoring-web.pages.dev", "pr-<n>.defiscoring-web.pages.dev", "rc-<sha12>.defiscoring-web.pages.dev"],
       "identity": "Stamped: `dist/release.json` = the build revision, checked by scripts/verify-pages.mjs `release`; Pages deployment commit hash = the same revision",
       "role": "candidate",
       "role_decision": "becomes the static publisher for the apex at the cutover in docs/pages-migration.md; no custom domain until then",
@@ -102,7 +103,7 @@
       "serves": ["<owner>.github.io/<repository>"],
       "identity": "None. If it ever answered the apex, the `x-github-request-id` header would show it: scripts/smoke.mjs `home-page` fails and release evidence reports `legacy-pages-answering`",
       "role": "legacy",
-      "role_decision": "undecided: the owner has not recorded whether it is unused or a fallback (#583)",
+      "role_decision": "unused (#583, owner decision 2026-12-16): unpublish after the DNS and Pages-settings checks; rollback goes to the Worker, not to GitHub Pages",
       "state": {
         "status": "active",
         "as_of": "2026-12-14",
@@ -181,6 +182,38 @@
       "rollback_owner": "repository owner",
       "owner_action": "After any secret change, run deploy.yml verify_only and paste the result with the release on #126",
       "issues": [126]
+    },
+    {
+      "id": "intel-infrastructure",
+      "kind": "workflow",
+      "workflow": ".github/workflows/intel-infrastructure.yml",
+      "jobs": ["deploy"],
+      "trigger": "workflow_dispatch from main only, with a typed confirmation phrase bound to the config digest; the `intel-production` environment's reviewers approve each run",
+      "publishes": "Worker `intel-engine` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.jsonc` (no routes, workers_dev false, ingestion and kill switch shipped stopped)",
+      "serves": [],
+      "identity": "the confirmation phrase records the Worker, the sha256 of the deployed config and the commit; no deployment message (INT-003 allows no flag beyond --config)",
+      "role": "isolated",
+      "role_decision": "isolated by design in docs/intel/infrastructure.md (#1073); undecided whether it runs on a separate Cloudflare account, owner decision on #1073",
+      "state": {
+        "status": "disabled",
+        "as_of": "2026-12-20",
+        "evidence": [
+          {
+            "date": "2026-12-19",
+            "source": "scripts/intel-deploy-gate.mjs and scripts/intel-infra-check.mjs",
+            "statement": "Never run. The config holds a placeholder D1 id, so the gate refuses every deploy (placeholders-present) before Cloudflare is called; no intel resource is provisioned"
+          },
+          {
+            "date": "2026-12-20",
+            "source": "tools/intel/infra/deploy.v1.json and scripts/intel-deploy-gate.mjs",
+            "statement": "Still never run. Five intel resources were owner-provisioned in the shared Default account; the gate refuses every deploy (deployment-held, account-isolation-unverified, placeholders-present, resources-not-provisioned) before Cloudflare is called"
+          }
+        ]
+      },
+      "retirement_gate": "Not a production publisher; nothing to retire. Becomes `available` only after a separately reviewed, owner-approved change clears the deployment hold and the account-boundary denial (#1073)",
+      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
+      "owner_action": "Create the `intel-production` environment (required reviewers, main only), the INTEL_CLOUDFLARE_DEPLOY_TOKEN secret and INTEL_CLOUDFLARE_ACCOUNT_ID variable, and provision the intel resources (#1073)",
+      "issues": [1073, 1072]
     }
   ]
 }

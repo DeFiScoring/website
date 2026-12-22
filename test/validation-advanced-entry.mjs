@@ -22,7 +22,7 @@ const clone = () => JSON.parse(JSON.stringify(TABLE));
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 500)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail ?? null).slice(0, 500)));
 }
 
 // --- committed table ------------------------------------------------------------
@@ -70,6 +70,33 @@ function check(name, cond, detail) {
   const t = clone();
   t.families.find((f) => f.id === "graph_deep").state = "gate_met";
   check("fixture: a family marked gate_met with unmet gates fails", checkTable(t).includes("graph_deep:gate_met_with_unmet_gate"));
+}
+
+// --- S09: common gates alone cannot qualify the lending cascade ----------------
+{
+  const f = TABLE.families.find((x) => x.id === "lending_liquidation");
+  const cascade = { cascade_impact_estimate: 177, cascade_replenishment_estimate: 177,
+    cascade_shared_collateral_edges: 517, cascade_two_baseline_comparison: 509 };
+  check("all four cascade-specific conditions remain unmet and have the recorded owner",
+    Object.entries(cascade).every(([id, owner]) => f.additional_entry_conditions.some((c) =>
+      c.id === id && c.owner_issue === owner && c.state === "not_met" && c.evidence === null)));
+  const t = clone();
+  const family = t.families.find((x) => x.id === "lending_liquidation");
+  for (const g of t.gates.filter((x) => x.family === family.id)) {
+    Object.assign(g, { state: "met", minimum: 1, value: 1, measured_at: "2026-12-01", evidence: "fixture:synthetic" });
+  }
+  family.state = "gate_met";
+  check("common gates met cannot bypass unmet family-specific conditions",
+    checkTable(t).includes("lending_liquidation:gate_met_with_unmet_gate"));
+  family.state = "gate_unmet";
+  check("common gates met but additional conditions unmet accurately remains gate_unmet",
+    !checkTable(t).includes("lending_liquidation:all_gates_met_but_state_unmet"));
+  family.additional_entry_conditions[0].state = "met";
+  check("additional condition marked met without evidence is refused",
+    checkTable(t).includes("lending_liquidation/lending_track_gate:met_without_evidence"));
+  family.additional_entry_conditions.push({ ...family.additional_entry_conditions[0] });
+  check("duplicate family-specific conditions are refused",
+    checkTable(t).includes("lending_liquidation/lending_track_gate:duplicate_condition"));
 }
 
 // --- cards, class parameters and registry against the table ---------------------

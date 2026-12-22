@@ -60,6 +60,17 @@ const legs = [
   check("calendar and exported annex reconcile by currency and due date", reconcile(views, annex).ok);
   const broken = annex.map((r, i) => (i === 0 ? { ...r, settled: "1999" } : r));
   check("a mismatching annex fails reconciliation", !reconcile(views, broken).ok);
+  const wrongShortfall = annex.map((r, i) => i ? r : { ...r, shortfall: "0" });
+  check("annex shortfall must reconcile, not just buckets", !reconcile(views, wrongShortfall).ok);
+  const wrongView = annex.map((r, i) => i ? r : { ...r, rate_view: "restated" });
+  check("original and restated annexes cannot be silently interchanged", !reconcile(views, wrongView).ok);
+  check("duplicate obligation keys in both calendar and annex are invalid",
+    !reconcile([v, v], [annex[0], annex[0]]).ok);
+  check("duplicate annex keys cannot hide a missing obligation",
+    !reconcile(views, [annex[0], annex[0]]).ok);
+  const unvaluedAnnex = annexRows([u]);
+  check("an unvalued shortfall must stay null, not zero", reconcile([u], unvaluedAnnex).ok &&
+    !reconcile([u], [{ ...unvaluedAnnex[0], shortfall: "0" }]).ok);
 }
 {
   // Baseline regression: the single-currency allocator case from #766 is unchanged.

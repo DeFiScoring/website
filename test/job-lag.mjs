@@ -12,7 +12,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
-import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
+import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger } from "../worker/lib/job-lag.js";
 import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
 
 const results = [];
@@ -170,7 +170,7 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   await upsertWorkItem(env, "rescore", "wallet", addr(0xdef), { now: Date.now() });
   const anon = await worker.fetch(new Request(ORIGIN + "/api/admin/health", { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
   const anonBody = await anon.text();
-  check("signed-out request gets no job data", (anon.status === 401 || anon.status === 403) && !anonBody.includes("job_queues"), anon.status);
+  check("signed-out request gets no job data", (anon.status === 401 || anon.status === 403) && !/job_queues|review_queue/.test(anonBody), anon.status);
 
   const key = new Uint8Array(32).fill(91);
   const a = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
@@ -187,9 +187,17 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   const cookie = (v.headers.get("set-cookie") || "").split(";")[0];
 
   const nonAdmin = await fetchJ("/api/admin/health", { headers: { cookie } });
-  check("non-admin session gets no job data", nonAdmin.status === 403 && !(await nonAdmin.text()).includes("job_queues"), nonAdmin.status);
+  check("non-admin session gets no job data", nonAdmin.status === 403 && !/job_queues|review_queue/.test(await nonAdmin.text()), nonAdmin.status);
 
   await env.HEALTH_DB.prepare("UPDATE users SET is_admin = 1 WHERE primary_wallet = ?").bind(a).run();
+  const reviewNow = Date.now();
+  const insertReview = env.HEALTH_DB.prepare(`INSERT INTO review_queue_items
+    (id,type,subject_id,cause_key,reason,source,created_at,due_at,state,version)
+    VALUES (?, 'correction_request', 'fixture-private-subject', ?, 'fixture-private-reason',
+            'fixture', ?, ?, ?, 1)`);
+  for (const [state, age, due] of [["open", 300_000, -1], ["claimed", 60_000, 3_600_000], ["resolved", 900_000, -1]]) {
+    await insertReview.bind(`rqi_${state}`, state, reviewNow - age, reviewNow + due, state).run();
+  }
   const res = await fetchJ("/api/admin/health", { headers: { cookie } });
   const body = await res.json();
   const rq = (body.job_queues || []).find((j) => j.job === "rescore");
@@ -203,6 +211,67 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   check("legacy jobs{} keeps its fields; jobs with no run yet do not add top-level warnings",
     body.jobs && "scores_last_24h" in body.jobs && !body.warnings.some((w) => /no run has been recorded/.test(w)), body.warnings);
   check("no wallet address appears in the job section", !JSON.stringify(body.job_queues).includes(addr(0xdef).slice(2)));
+  const q = body.review_queue?.correction_request;
+  check("staff health reports queue counts and age of the oldest active item without item details",
+    q?.open === 1 && q.claimed === 1 && q.resolved === 1 && q.dismissed === 0 && q.overdue === 1 &&
+    q.oldest_active_age_ms === body.checked_at - reviewNow + 300_000 &&
+    !JSON.stringify(body.review_queue).includes("fixture-private"), body.review_queue);
+  check("an empty queue type reports zero counts and no age",
+    body.review_queue?.override_expiring?.open === 0 && body.review_queue.override_expiring.oldest_active_age_ms === null);
+  await env.HEALTH_DB.exec("DROP TABLE review_queue_items");
+  const partial = await fetchJ("/api/admin/health", { headers: { cookie } });
+  const partialBody = await partial.json();
+  check("an unreadable review queue stays unknown while the rest of staff health stays available",
+    partial.status === 200 && partialBody.review_queue === null && partialBody.job_queues.length > 0);
+
+}
+
+/* ---------- #753: disabled vs stalled; the 48-slot ledger ---------- */
+{
+  // Same history twice: invocations whose last run never finished. Without
+  // a disable record it is stalled; with one it is disabled, never stalled.
+  const mkStalled = async () => {
+    const env = fresh();
+    const r = await beginRun(env, "rescore", { now: NOW - 5 * HOUR });
+    await finishRun(env, r, { outcome: "ok", attempted: 1, succeeded: 1, now: NOW - 5 * HOUR + 1000 });
+    await beginRun(env, "rescore", { now: NOW - 10 * MIN });
+    await upsertWorkItem(env, "rescore", "wallet", addr(0x753), { dueAt: NOW - 3 * HOUR, now: NOW - 3 * HOUR });
+    return env;
+  };
+  const stalled = await jobLag(await mkStalled(), "rescore", { now: NOW });
+  const disabled = await jobLag(await mkStalled(), "rescore", { now: NOW, disabled: { reason: "maintenance", since: NOW - HOUR } });
+  check("#753 the same history: no disable record → stalled", stalled.state === "stalled", stalled.state);
+  check("#753 with a disable record → disabled, distinguishable from stalled", disabled.state === "disabled" && disabled.disabled.reason === "maintenance", disabled);
+  check("#753 a disabled job still reports its due work and age (fact age not reset)",
+    disabled.depth === stalled.depth && disabled.oldest_due_age_ms === stalled.oldest_due_age_ms && disabled.depth >= 1, { d: disabled.depth, s: stalled.depth });
+  check("#753 a disabled job that is still being invoked says so", /still being recorded/.test(disabled.warning), disabled.warning);
+  const quiet = await jobLag(fresh(), "rescore", { now: NOW, disabled: { reason: "off" } });
+  check("#753 a disabled job with no runs is disabled, not unknown or healthy", quiet.state === "disabled", quiet.state);
+  const p = parseDisabledJobs("rescore=maintenance window; nosuchjob=x; garbage ;ingest=awaiting #199");
+  check("#753 parseDisabledJobs keeps catalogued jobs and reports the rest as ignored",
+    JSON.stringify(Object.keys(p).sort()) === '["ingest","rescore"]' && p.ingest.reason === "awaiting #199" && p.ignored.length === 2, { p, ignored: p.ignored });
+  check("#753 parseDisabledJobs(unset) disables nothing", Object.keys(parseDisabledJobs(undefined)).length === 0);
+  const all = await allJobLag(fresh(), { now: NOW, disabled: { ingest: { reason: "r" } } });
+  check("#753 allJobLag applies the disable map to that job only",
+    all.find((j) => j.job === "ingest").state === "disabled" && all.filter((j) => j.state === "disabled").length === 1, all.map((j) => [j.job, j.state]));
+
+  // 48 hourly slots: drop slot 10, duplicate slot 20, fail slot 30, then a stale rerun lands in slot 40.
+  const from = Date.UTC(2026, 11, 1), to = from + 48 * HOUR;
+  const runs = [];
+  for (let i = 0; i < 48; i++) {
+    if (i === 10) continue;
+    runs.push({ scheduled_at: from + i * HOUR + 60_000, outcome: i === 30 ? "failed" : "ok" });
+    if (i === 20) runs.push({ scheduled_at: from + i * HOUR + 120_000, outcome: "ok" });
+  }
+  runs.push({ scheduled_at: from + 40 * HOUR + 300_000, outcome: "ok" }); // a late duplicate, not a fill for slot 10
+  const L = slotLedger({ intervalMs: HOUR, from, to, runs });
+  check("#753 48 slots are listed", L.slots.length === 48);
+  check("#753 the dropped slot stays due (missing), the failed slot stays due",
+    JSON.stringify(L.due) === JSON.stringify([from + 10 * HOUR, from + 30 * HOUR]) && L.oldest_due_slot === from + 10 * HOUR, L.due);
+  check("#753 duplicates are counted, never fill another slot", L.duplicates === 2 && L.counts.satisfied === 46 && L.counts.missing === 1 && L.counts.failed === 1, L.counts);
+  const open = slotLedger({ intervalMs: HOUR, from, to: from + 2 * HOUR + 1, runs: [{ scheduled_at: from, outcome: "ok" }, { scheduled_at: from + HOUR, outcome: "ok" }] });
+  check("#753 the current slot is open, not missing", open.slots.at(-1).status === "open" && open.due.length === 0, open);
+  check("#753 an empty run list over 48 slots is 48 due slots, never satisfied", slotLedger({ intervalMs: HOUR, from, to, runs: [] }).due.length === 48);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -1,0 +1,109 @@
+// Wrangler configuration of the internal intelligence Worker (INT-002, #1070).
+//
+// SEPARATE from the production ./wrangler.jsonc: no shared name, account,
+// route, binding or resource. The binding set is fixed by
+// tools/intel/contracts/bindings.v1.json and checked by INT-003
+// (scripts/intel-isolation-check.mjs).
+//
+// This is the ONLY intelligence Wrangler config and the only deploy path
+// (INT-005, scripts/intel-deploy-gate.mjs; the earlier wrangler.intel.jsonc
+// is retired). The owner provisioned intel-metadata-db, intel-quarantine,
+// intel-artifact-store, intel-work-queue and intel-work-queue-dlq on
+// 2026-12-20 (docs/intel/provisioning-2026-12-20.md); only the D1 id is
+// recorded here. The account, the release bucket and every staging resource
+// are still UNPROVISIONED-: the preflight refuses placeholders and the deploy
+// gate refuses any resource outside those five, so this file cannot be
+// deployed as it stands. Provisioning is not deploy authorization: the
+// deploy contract's deployment_hold stays true (tools/intel/infra/deploy.v1.json).
+//
+// Environments (INT-004 names): the top level is intel-production and is
+// deployed WITHOUT --env; env.intel-staging is the only env block and repeats
+// every binding and var, because Wrangler inherits neither. intel-local is
+// local emulation only (Miniflare sets INTEL_ENVIRONMENT=intel-local).
+//
+// No routes, no custom domain, no workers.dev URL, no cron, no secret.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "intel-engine",
+  "main": "../worker/index.js",
+  "compatibility_date": "2025-04-01",
+  "account_id": "UNPROVISIONED-intel-account",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "triggers": { "crons": [] },
+  "vars": {
+    "INTEL_ENVIRONMENT": "intel-production",
+    // Inert until INT-013 implements authenticated ingest.
+    "INTEL_INGEST_ENABLED": "0",
+    // INT-006 kill switch (limits.v1.json): ships stopped.
+    "INTEL_INGEST_STATE": "stopped"
+  },
+  "d1_databases": [
+    {
+      "binding": "INTEL_DB",
+      "database_name": "intel-metadata-db",
+      "database_id": "5f8fa64e-5d86-4162-8680-f03bcae79160",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine" },
+    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" },
+    { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue" }
+    ],
+    "consumers": [
+      {
+        "queue": "intel-work-queue",
+        "dead_letter_queue": "intel-work-queue-dlq",
+        "max_retries": 3,
+        "max_batch_size": 10
+      }
+    ]
+  },
+  "observability": { "enabled": false },
+  "env": {
+    "intel-staging": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "INTEL_ENVIRONMENT": "intel-staging",
+        // Inert until INT-013 implements authenticated ingest.
+        "INTEL_INGEST_ENABLED": "0",
+        // INT-006 kill switch (limits.v1.json): ships stopped.
+        "INTEL_INGEST_STATE": "stopped"
+      },
+      "d1_databases": [
+        {
+          "binding": "INTEL_DB",
+          "database_name": "intel-metadata-db-staging",
+          "database_id": "UNPROVISIONED-d1-intel-metadata-db-staging",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine-staging" },
+        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" },
+        { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel-staging" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue-staging" }
+        ],
+        "consumers": [
+          {
+            "queue": "intel-work-queue-staging",
+            "dead_letter_queue": "intel-work-queue-staging-dlq",
+            "max_retries": 3,
+            "max_batch_size": 10
+          }
+        ]
+      }
+    }
+  }
+}

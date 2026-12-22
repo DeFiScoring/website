@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Operations and governance · read-only · phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:16px}
+.t th,.t td{border-bottom:1px solid #222;vertical-align:top;text-align:left;padding:6px 4px}
+.t thead th{font-weight:500;color:#A3A3A3;font-size:13px}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 4px 8px 6px 4px; border-bottom: 1px solid #1F1F1F; display: flex; align-items: center; gap: 4px">
+    <a href="Main.dc.html" aria-label="Back to journey hub" style="flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5 L8 12 L15 19"></path></svg>
+    </a>
+    <div style="flex: 1; min-width: 0">
+      <h1 style="margin: 0; font-size: 19px">Ops and governance · read-only</h1>
+      <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · {{ clock }} UTC · {{ who }}</div>
+    </div>
+  </header>
+  <div style="display: flex; align-items: center; gap: 4px; padding: 4px 12px; border-bottom: 1px solid #1F1F1F">
+    <button type="button" onClick="{{ prev }}" aria-label="Previous state" style="flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 4px; cursor: pointer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5 L8 12 L15 19"></path></svg>
+    </button>
+    <div aria-live="polite" style="flex: 1; min-width: 0; text-align: center; font-size: 14px"><span style="color: #A3A3A3">State {{ n }} of {{ total }} · </span><strong>{{ scName }}</strong></div>
+    <button type="button" onClick="{{ next }}" aria-label="Next state" style="flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 4px; cursor: pointer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5 L16 12 L9 19"></path></svg>
+    </button>
+  </div>
+  <div style="padding: 6px 12px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 6px">
+    <div role="group" aria-label="Signed in as" style="display: flex; gap: 4px">
+      <sc-for list="{{ roles }}" as="r" hint-placeholder-count="4">
+        <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="flex: 1 1 0; min-width: 0; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 2px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+      </sc-for>
+    </div>
+    <label for="sec" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Section</label>
+    <select id="sec" onChange="{{ onSec }}" style="min-height: 48px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 10px">
+      <sc-for list="{{ secs }}" as="s" hint-placeholder-count="7"><option value="{{ s.k }}" selected="{{ s.sel }}">{{ s.label }}</option></sc-for>
+    </select>
+  </div>
+  <div style="flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px"><span style="color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed · read-only phone views</span><span style="color: #A3A3A3">Changes stay on desktop with two people</span></div>
+    <div role="status" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; gap: 8px; align-items: flex-start">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ bnIcon }}"></path></svg>
+        <span>{{ banner }}</span>
+      </div>
+      <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; cursor: pointer">Try the read again</button>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{ isDenied }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="dnH" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="dnH" style="margin: 0; font-size: 17px">403 · {{ secName }} needs another role</h2>
+        <p style="margin: 0; color: #C4C4C4">{{ denyText }}</p>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Refusal logged as AUD-5526. No model names, cohorts or results were sent to this phone.</p>
+        <button type="button" onClick="{{ toMethod }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">Open public methodology versions</button>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ isUnav }}" hint-placeholder-val="{{ false }}">
+      <section style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+        <h2 style="margin: 0; font-size: 17px">{{ secName }} · Unavailable</h2>
+        <p style="margin: 0; color: #C4C4C4">{{ unavText }}</p>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.policy }}" hint-placeholder-val="{{ true }}">
+      <section aria-labelledby="poH" style="display: flex; flex-direction: column; gap: 8px">
+        <h2 id="poH" style="margin: 0; font-size: 17px">Source policy · research mode</h2>
+        <table class="t" aria-label="Research-mode source policy">
+          <thead><tr><th scope="col" style="width: 38%">Rule</th><th scope="col" style="width: 62%">Current value</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="font-weight: 500">Candidate-live</th><td>Ethereum only, after gate GATE-ETH-01 (signed 2 of 2, Operator 1 and Reviewer 1, 1 Dec 2026)</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Other networks</th><td>24 production candidates blocked by policy. Expected, not a fault</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Test scope</th><td>Sepolia · rehearsals only, never published</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Freshness limit</th><td style="color: {{ limFg }}">{{ limText }}</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Never read</th><td>Shown as Not read, never 0</td></tr>
+          </tbody>
+        </table>
+        <p style="margin: 0; color: #C4C4C4">Who changes it: Operator 2 drafts a reviewed policy change on desktop and Reviewer 1 approves it. Policy is reference material, so the phone only reads it.</p>
+        <a href="O24Desk.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the policy panel on desktop</a>
+        <a href="O24Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 15px">Source triage and acknowledgment (phone)</a>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.rehearsal }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="rrH" style="display: flex; flex-direction: column; gap: 8px">
+        <h2 id="rrH" style="margin: 0; font-size: 17px">Recovery rehearsals · Sepolia test scope</h2>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RR-07</strong><span style="flex: none; color: #C4C4C4">Passed · 8 Dec 2026</span></div><div style="color: #C4C4C4">Snapshot restored in 41 min against target [RECOVERY TIME TARGET]. Reconstructed checksum matched.</div></li>
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RR-08</strong><span style="flex: none; color: #C4C4C4">Ready to rehearse</span></div><div style="color: #C4C4C4">Replay 7,214,001 to 7,214,040 from snapshot S-1130. Never published.</div></li>
+          <sc-if value="{{ emptyNext }}" hint-placeholder-val="{{ false }}">
+            <li style="background: #111111; border: 1px dashed #3A3A3A; border-radius: 6px; padding: 10px 12px; color: #C4C4C4">No rehearsal is planned after RR-08. The list shows none, which is not a passed result.</li>
+          </sc-if>
+        </ul>
+        <p style="margin: 0; color: #C4C4C4">Who acts: Operator 2 starts a rehearsal and Reviewer 1 approves it, in the reviewed desktop flow. Higher-risk work is not on the phone, and in fixture mode it changes nothing.</p>
+        <button type="button" disabled="{{ trueVal }}" aria-describedby="rrWhy" style="min-height: 48px; font: inherit; color: #A3A3A3; background: transparent; border: 1px solid #333333; border-radius: 6px">Rehearse RR-08 · desktop only</button>
+        <span id="rrWhy" style="font-size: 14px; color: #A3A3A3">Needs a second person and the full incident view.</span>
+        <a href="O24Incident.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the reviewed flow on desktop</a>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.backtests }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="btH" style="display: flex; flex-direction: column; gap: 8px">
+        <h2 id="btH" style="margin: 0; font-size: 17px">Backtests · VC-1 · blocks 23,900,000 to 24,000,000</h2>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><strong>BT-7 · hf-demo.1</strong><div style="color: #C4C4C4">Arithmetic matches the reference on 228 of 228 computed positions.</div></li>
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><strong>BT-8 · hf-demo.2</strong><div style="color: #C4C4C4">Same values; 14 results marked stale earlier (90 s limit).</div></li>
+          <li style="background: #141414; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>BT-9 · hf-demo.2b</strong><span style="flex: none; color: #FACC15">Fails ME-1</span></div><div style="color: #FDE68A">12 values produced from a last known price instead of abstaining.</div></li>
+          <sc-if value="{{ emptyNext }}" hint-placeholder-val="{{ false }}">
+            <li style="background: #111111; border: 1px dashed #3A3A3A; border-radius: 6px; padding: 10px 12px; color: #C4C4C4">BT-10 · hf-demo.2 on VC-3 · queued. No results yet, not 0.</li>
+          </sc-if>
+        </ul>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Synthetic replays of past blocks. They are not forecasts.</p>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.cohorts }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="vcH" style="display: flex; flex-direction: column; gap: 8px">
+        <h2 id="vcH" style="margin: 0; font-size: 17px">Validation cohorts · hf-demo.1</h2>
+        <table class="t" aria-label="Cohorts: positions equal computed plus abstained">
+          <thead><tr><th scope="col" style="width: 40%">Cohort</th><th scope="col" style="width: 20%; text-align: right">Positions</th><th scope="col" style="width: 20%; text-align: right">Computed</th><th scope="col" style="width: 20%; text-align: right">Abstained</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="font-weight: 500">VC-1 · Aave V3 Core</th><td style="text-align: right">240</td><td style="text-align: right">228</td><td style="text-align: right">12</td></tr>
+            <tr><th scope="row" style="font-weight: 500">VC-2 · stress windows</th><td style="text-align: right">60</td><td style="text-align: right">57</td><td style="text-align: right">3</td></tr>
+          </tbody>
+        </table>
+        <sc-if value="{{ emptyNext }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; background: #111111; border: 1px dashed #3A3A3A; border-radius: 6px; padding: 10px 12px; color: #C4C4C4">VC-3 registered 15 Dec 2026 · not run yet. Its counts are blank, not 0.</p>
+        </sc-if>
+        <p style="margin: 0; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 12px">Excluded before the cohorts, on its own line: 31 synthetic positions on unsupported networks (P-03 on Base is one kind). Not in the 240 or 60, not computed, not abstentions.</p>
+        <h3 style="margin: 4px 0 0 0; font-size: 16px">Calibration · BT-7 · 228 computed</h3>
+        <table class="t" aria-label="Share that later fell below HF 1.00 by band">
+          <thead><tr><th scope="col" style="width: 40%">HF band</th><th scope="col" style="width: 20%; text-align: right">Positions</th><th scope="col" style="width: 20%; text-align: right">Fell below 1.00</th><th scope="col" style="width: 20%; text-align: right">Share</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="font-weight: 500">Below 1.10 · less room</th><td style="text-align: right">40</td><td style="text-align: right">9</td><td style="text-align: right">22.5%</td></tr>
+            <tr><th scope="row" style="font-weight: 500">1.10 to 1.50</th><td style="text-align: right">120</td><td style="text-align: right">6</td><td style="text-align: right">5.0%</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Above 1.50 · more room</th><td style="text-align: right">68</td><td style="text-align: right">0</td><td style="text-align: right">0.0%</td></tr>
+          </tbody>
+          <tfoot><tr><th scope="row" style="text-align: left">Total</th><td style="text-align: right; font-weight: 600">228</td><td style="text-align: right; font-weight: 600">15</td><td style="text-align: right; font-weight: 600">6.6%</td></tr></tfoot>
+        </table>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Within [REPLAY WINDOW], synthetic replay. The 12 abstentions have no band.</p>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.exceptions }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="meH" style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="meH" style="margin: 0; font-size: 17px">Model exceptions and overrides</h2>
+        <sc-for list="{{ exc }}" as="x" hint-placeholder-count="5">
+          <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>{{ x.id }}</strong><span style="flex: none; color: #C4C4C4">{{ x.st }}</span></div><div>{{ x.rule }}</div><div style="font-size: 14px; color: #A3A3A3">{{ x.ex }}</div></div>
+        </sc-for>
+        <p style="margin: 0; color: #C4C4C4">hf-demo.2b is blocked by ME-1 and cannot enter approval. Overrides are set by risk research and approved by a publisher on desktop, always with an expiry.</p>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.rollback }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="rbH" style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="rbH" style="margin: 0; font-size: 17px">Rollback history · two people each time</h2>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RB-2</strong><span style="flex: none; color: #C4C4C4">14 Nov 2026</span></div><div>hf-demo.1-rc2 rolled back to hf-demo.1 after drift in VC-2</div><div style="font-size: 14px; color: #A3A3A3">Publisher 2 proposed · Publisher 1 approved</div></div>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RB-1</strong><span style="flex: none; color: #C4C4C4">02 Oct 2026</span></div><div>hf-demo.0.9 rolled back to hf-demo.0 after a parameter snapshot error</div><div style="font-size: 14px; color: #A3A3A3">Publisher 1 proposed · Publisher 2 approved</div></div>
+        <p style="margin: 0; color: #C4C4C4">Active now: hf-demo.1. A rollback is proposed by one publisher and approved by a different one, at a desktop with full lineage on screen. It adds a correction; past evidence is never edited.</p>
+        <button type="button" disabled="{{ trueVal }}" aria-describedby="rbWhy" style="min-height: 48px; font: inherit; color: #A3A3A3; background: transparent; border: 1px solid #333333; border-radius: 6px">Propose rollback · desktop only</button>
+        <span id="rbWhy" style="font-size: 14px; color: #A3A3A3">Two publishers, desktop session.</span>
+        <a href="M25Registry.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the model registry on desktop</a>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ show.method }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="mvH" style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="mvH" style="margin: 0; font-size: 17px">Methodology versions · public</h2>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.1</strong><span style="flex: none; color: #C4C4C4">Current since 14 Nov 2026</span></div><div style="color: #C4C4C4">{{ m1Text }}</div></div>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.2</strong><span style="flex: none; color: #C4C4C4">Under review</span></div><div style="color: #C4C4C4">Same arithmetic; 90 s freshness limit and a finality label. Not in use until released.</div></div>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.0</strong><span style="flex: none; color: #C4C4C4">Retired 14 Nov 2026</span></div><div style="color: #C4C4C4">Kept so older dated evidence can be rebuilt.</div></div>
+        <p style="margin: 0; color: #C4C4C4">Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. P-01: 12,500 × 0.80 ÷ 8,000 = 1.25 (EX-104).</p>
+        <a href="https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d#artboard-Evidence" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Read the full methodology and evidence page</a>
+        <a href="T26Status.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 15px">Status page with the version list (desktop)</a>
+        <a href="T26Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 15px">Trust and help (phone)</a>
+      </section>
+    </sc-if>
+
+    <nav aria-label="Related boards" style="display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid #1F1F1F">
+      <a href="M25Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 15px">Administration (phone)</a>
+      <a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 15px">Journey hub</a>
+    </nav>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"role":"operator","$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sc: 'normal', role: this.props.role ?? 'operator', sec: 'policy', fixed: false }; }
+  renderVals() {
+    const st = this.state;
+    const SC = [['normal', 'Current 12:00:20'], ['stale', 'Stale 12:02:00'], ['unav', 'Read failed'], ['empty', 'Nothing planned yet'], ['denied', 'Access denied']];
+    let i = SC.findIndex(s => s[0] === st.sc); if (i < 0) i = 0;
+    const sc = SC[i][0];
+    const go = d => { const j = (i + d + SC.length) % SC.length; const k = SC[j][0]; this.setState(k === 'denied' ? { sc: k, role: 'support', sec: 'backtests', fixed: false } : { sc: k, fixed: false }); };
+    const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const RL = [['operator', 'Operator 2'], ['publisher', 'Publisher 2'], ['support', 'Support 1'], ['visitor', 'Visitor']];
+    const role = RL.some(r => r[0] === st.role) ? st.role : 'operator';
+    const ALL = [['policy', 'Source policy', 'ops'], ['rehearsal', 'Recovery rehearsals', 'ops'], ['backtests', 'Backtests', 'gov'], ['cohorts', 'Validation cohorts', 'gov'], ['exceptions', 'Model exceptions', 'gov'], ['rollback', 'Rollback history', 'gov'], ['method', 'Methodology versions', 'pub']];
+    // operator role sees ops; non-operators get Not found, so ops sections are not listed for them
+    const listed = ALL.filter(s => s[2] === 'pub' || (s[2] === 'ops' && role === 'operator') || (s[2] === 'gov' && role !== 'visitor'));
+    const sec = listed.some(s => s[0] === st.sec) ? st.sec : listed[0][0];
+    const cur = ALL.find(s => s[0] === sec);
+    const govOk = role === 'publisher';
+    const denied = cur[2] === 'gov' && !govOk;
+    const unav = sc === 'unav' && !st.fixed && cur[2] !== 'pub' && !denied;
+    const rec = sc === 'unav' && st.fixed;
+    const stale = sc === 'stale';
+    const warn = ['#1C1A0C', '#6B5A0A', '#FDE68A', 'M12 3 L22 20 L2 20 Z M12 10 L12 14 M12 17 L12 17.5'];
+    const neu = ['#141414', '#333333', '#E5E5E5', 'M12 3 A9 9 0 1 0 12.01 3 M12 11 L12 16 M12 8 L12 8.5'];
+    const ok = ['#141414', '#333333', '#E5E5E5', 'M5 12 L10 17 L19 7'];
+    let banner, tone;
+    if (denied) { banner = 'Signed in as ' + RL.find(r => r[0] === role)[1] + '. Governance views need the publisher, risk research or auditor role.'; tone = neu; }
+    else if (unav) { banner = (cur[2] === 'ops' ? 'Source policy store' : 'Model registry') + ' could not be read at 12:00:20 UTC (simulated, request REQ-4417). Nothing is shown in place of the values.'; tone = warn; }
+    else if (rec) { banner = 'Recovered: read again at 12:00:31 UTC. Values below are the registered records.'; tone = ok; }
+    else if (stale) { banner = cur[2] === 'ops' ? '12:02:00 · no Ethereum block since 12:00:18. The 120 s limit is reached: live results are suppressed (alert AL-1).' : '12:02:00 · live EX-104 result suppressed. Registry runs below are dated records and do not change.'; tone = warn; }
+    else if (sc === 'empty') { banner = 'Some lists have nothing planned yet. Empty lists say so; nothing is shown as a 0 or as passed.'; tone = neu; }
+    else if (role === 'visitor' || cur[2] === 'pub') { banner = 'Public methodology versions. Readable without signing in; nothing here changes a result.'; tone = neu; }
+    else { banner = 'Read-only on phone. Changes, rehearsals, promotions and rollbacks need two people at a desktop.'; tone = neu; }
+    const show = {}; ALL.forEach(s => { show[s[0]] = s[0] === sec && !denied && !unav; });
+    const exc = [
+      { id: 'ME-1', st: 'Enforced', rule: 'Missing oracle price → abstain, show Unavailable, never 0', ex: 'P-02 · 12 of 240 in VC-1' },
+      { id: 'ME-2', st: 'Enforced', rule: 'Unsupported chain → exclude, keep as a separate line', ex: 'P-03 on Base · 31 positions' },
+      { id: 'ME-3', st: 'Enforced', rule: 'Retracted evidence → mark corrected, link replacement', ex: 'EX-103 → EX-104 at 12:00:40' },
+      { id: 'ME-4', st: stale ? 'Applied now' : 'Enforced', rule: 'Stale input past freshness limit → suppress live result', ex: stale ? 'EX-104 suppressed since 12:02:00' : 'EX-104 at 12:02:00 if nothing newer' },
+      { id: 'OV-4', st: 'Expired 11 Dec 2026', rule: 'Withhold results for Synthetic stablecoin sUSD-A during peg review', ex: 'Analyst 2, approved by Publisher 2' }
+    ];
+    const clock = rec ? '12:00:31' : stale ? '12:02:00' : '12:00:20';
+    return {
+      clock, who: RL.find(r => r[0] === role)[1], n: i + 1, total: SC.length, scName: SC[i][1], prev: () => go(-1), next: () => go(1),
+      roles: RL.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ role: k }) }, chip(role === k))),
+      secs: listed.map(([k, label]) => ({ k, label, sel: k === sec })), onSec: e => this.setState({ sec: e.target.value }),
+      bnBg: tone[0], bnBd: tone[1], bnFg: tone[2], bnIcon: tone[3], banner,
+      canRetry: unav, retry: () => this.setState({ fixed: true }),
+      isDenied: denied, secName: cur[1],
+      denyText: role === 'visitor' ? 'Visitors see the public methodology only.' : (role === 'support' ? 'Support covers accounts and tickets, not model governance.' : 'The operator role runs sources, not models. Ask a publisher or risk research.') + ' The last confirmed model, hf-demo.1, keeps serving; nothing was promoted or rolled back.',
+      toMethod: () => this.setState({ sec: 'method' }),
+      isUnav: unav, unavText: cur[2] === 'ops' ? 'The freshness limit, admission and rehearsal records are not shown from memory. The console keeps enforcing the last signed policy, revision 14.' : 'No cohort, backtest, exception or rollback values are shown, and none is counted as 0. hf-demo.1 keeps serving.',
+      show, emptyNext: sc === 'empty', trueVal: true,
+      limFg: stale ? '#FACC15' : '#F5F5F5', limText: stale ? '120 s · reached at 12:02:00 · live results suppressed now' : '120 s, then live results are suppressed (fixture value) · now 20 s',
+      exc, m1Text: stale ? 'Health factor at the evidence block. At 12:02:00 the live EX-104 result is suppressed; it stays as dated history.' : 'Health factor at the evidence block; live result suppressed after 120 s without a newer observation.'
+    };
+  }
+}
+</script>
+</body>
+</html>

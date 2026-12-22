@@ -1,41 +1,20 @@
 /* ---------------------------------------------------------------------------
-   Dashboard design tokens — aligned with the landing page (`.ds-*`) so the app
-   shares one visual language: #0a0a0a canvas, cyan #00f5ff / purple #a855f7
-   accents, gold #facc15 for warnings, glassmorphic surfaces, neon glows.
+   Dashboard styles — one visual language with the landing page (`.ds-*`):
+   colours and fonts come from assets/css/tokens.css (docs/design/tokens.json).
 
    Variable names are kept (`--defi-*`) so the 600+ selectors below pick up the
    new palette without per-component edits.
 --------------------------------------------------------------------------- */
-:root {
-  --defi-bg:         #0a0a0a;   /* page canvas — matches landing --ds-bg */
-  --defi-bg-2:       #0f0f14;   /* sidebar / top nav surface */
-  --defi-bg-3:       #14141c;   /* deeper inset (inputs, bars) */
-  --defi-card:       rgba(255, 255, 255, 0.035);  /* glass surface */
-  --defi-card-hover: rgba(255, 255, 255, 0.06);
-  --defi-border:     rgba(255, 255, 255, 0.08);
-  --defi-border-hi:  rgba(255, 255, 255, 0.14);
-  --defi-text:       #e8e8f0;
-  --defi-text-dim:   #8b8b99;
-  /* #5a5a6a on --defi-bg is 2.93:1 — below the 4.5:1 WCAG AA floor for body
-     text and below 3:1 even for large text. It stays for hairlines, dividers
-     and disabled chrome, where contrast rules do not apply. Any TEXT that was
-     reaching for a third, quieter step uses --defi-text-muted (4.7:1). */
-  --defi-text-mute:  #5a5a6a;
-  --defi-text-muted: #7a7a8c;
-  --defi-accent:     #00f5ff;   /* cyan */
-  --defi-accent-2:   #a855f7;   /* purple */
-  --defi-gold:       #facc15;
-  --defi-good:       #2bd4a4;
-  --defi-warn:       #facc15;   /* gold (was amber) */
-  --defi-bad:        #ff5d6c;
-  /* Aliases used by approvals-checker / future safety widgets. */
-  --defi-danger:     #ff5d6c;
-  --defi-warning:    #facc15;
-  --defi-ok:         #2bd4a4;
-  --defi-market-strip-h: 44px;
+@import url("tokens.css");
 
-  --defi-font-sans:  "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --defi-font-mono:  "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+/* Colour, font-family and numeric tokens come from tokens.css (generated from
+   docs/design/tokens.json, #533). The --ds-* and --defi-* colour and font names
+   are aliases declared there; only layout values remain here. */
+:root {
+  /* --defi-text-mute (hairline) is below AA for text: hairlines, dividers and
+     disabled chrome only. Quieter TEXT uses --defi-text-muted. Values and their
+     contrast: docs/design/tokens.json and `node scripts/design-tokens.mjs contrast`. */
+  --defi-market-strip-h: 44px;
 }
 
 * { box-sizing: border-box; }
@@ -294,8 +273,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-card__title { font-size: 12px; color: var(--defi-text-dim); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; }
 .defi-card__value { font-size: 28px; font-weight: 700; }
 .defi-card__delta { font-size: 12px; margin-top: 6px; }
-.defi-delta--up { color: var(--defi-good); }
-.defi-delta--down { color: var(--defi-bad); }
+.defi-delta--up { color: var(--tok-direction-up); }
+.defi-delta--down { color: var(--tok-direction-down); }
 /* ---------- Score credential (/dashboard/score/) ---------- */
 .defi-cred__head {
   display: flex; align-items: flex-start; gap: 30px; flex-wrap: wrap;
@@ -448,10 +427,10 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   background: var(--defi-bg); padding: 1px 4px; border-radius: 3px; white-space: nowrap;
 }
 
-.defi-band--Excellent { background: rgba(43, 212, 164, 0.15); color: var(--defi-good); }
-.defi-band--Good { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
-.defi-band--Fair { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
-.defi-band--Poor { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
+.defi-band--Excellent, .defi-alignment--on-target { background: rgba(43, 212, 164, 0.15); color: var(--defi-good); }
+.defi-band--Good, .defi-alignment--slight-drift { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
+.defi-band--Fair, .defi-alignment--drifting { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
+.defi-band--Poor, .defi-alignment--off-target { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
 .defi-heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 /* When the heatmap renders its empty-state placeholder, let it span every
    column so the message reads as a normal sentence instead of one word per
@@ -1051,4 +1030,29 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 @media (max-width: 720px) {
   .ds-keys__list { overflow-x: auto; }
   .ds-keys__table { min-width: 560px; }
+}
+
+/* ---- Session ended notice (#1043) -----------------------------------------
+   One notice for every dashboard page, shown by assets/js/wallet-picker.js
+   when a data call answers 401 while the session looked live. Same quiet
+   banner treatment as .defi-provenance; the action is the shared .defi-btn. */
+.defi-session-ended {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 16px 32px 0;
+  padding: 14px 16px;
+  background: var(--ds-surface-2);
+  border: 1px solid var(--ds-border);
+  border-left: 3px solid var(--defi-warn);
+  border-radius: 10px;
+  color: var(--defi-text);
+}
+.defi-session-ended[hidden] { display: none; }
+.defi-session-ended p { margin: 0; flex: 1 1 260px; line-height: 1.5; }
+.defi-session-ended .defi-btn { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 900px) {
+  .defi-session-ended { margin: 12px 20px 0; }
 }

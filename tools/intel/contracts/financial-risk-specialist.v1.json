@@ -1,0 +1,22 @@
+{
+  "version": "intel-financial-risk-specialist/1",
+  "input_version": "intel-financial-risk-input/1",
+  "issue": "#1124",
+  "status": "provisional",
+  "module": "tools/intel/lib/financial-risk-specialist.js",
+  "operations": ["ecl_12m_receipt", "var_historical", "es_historical", "review_validation"],
+  "input_record": "One complete, cited INT-052 record whose source excerpt is JSON with schema, operation, and inputs. The excerpt digest binds the input values.",
+  "numerical_methods": {
+    "ecl_12m_receipt": "INT-043 exact end-of-year 12-month ECL, decimal inputs, one explicit rounding step",
+    "var_historical": "INT-043 inverse empirical CDF of losses, with explicit currency and horizon",
+    "es_historical": "INT-043 empirical tail mean with fractional tail weighting, with explicit currency and horizon"
+  },
+  "validation_adapter": {
+    "input": ["report_hash", "policy_hash"],
+    "interface": "Trusted synchronous lookup that evaluates the pinned report with the pinned INT-048 policy",
+    "required_result": "intel.qualification-gate/2 with qualified === true, empty blockers, and both hashes matching",
+    "effect": "Review eligibility only. The specialist does not approve a model or change its state."
+  },
+  "statuses": ["calculated", "reviewable", "refused"],
+  "limits": "Only named operations, no formula substitution or inference of units, horizons, inputs or validation authority. Unknown and pending methods are refused."
+}

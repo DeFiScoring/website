@@ -59,3 +59,42 @@ Not wired to a route. Exposing it (admin JSON or a report-only script) goes thro
 A number may enter the register only after an owner-approved measured baseline exists. Such an entry needs `status: "set"`, a `direction`, a `baseline_ref` that starts with `bl_`, the register `version` in which it was set, and a `changelog` entry for that version naming it. `validateRegister` in `validation/lib/objectives.js` rejects a register that breaks any of these, and any register version above 1 without its changelog entry.
 
 `attainment(series, objective)` reads a series of interval values against one entry and returns `state` (`met`, `missed`, `unknown` or `not_yet_set`), `observed` (the mean of the present intervals) and `missing_intervals`. A null or `not_yet_set` objective returns `not_yet_set`, never `met`. An interval with no number is missing. An entry may carry `max_missing_share`; a larger missing share gives `unknown`. Without it the stricter rule applies: any missing interval gives `unknown`, so a gap is never read as good. The checks are in `test/health-baseline.mjs` on five synthetic series (steady, slow drift, single outage, missing intervals, step change).
+
+### Effective dates and versions
+
+A set entry also carries `effective_from` (YYYY-MM-DD). When a value changes, the earlier one moves to the entry's `history` as `{version, value, direction, baseline_ref, effective_from, effective_to}`. Each `effective_to` equals the next period's `effective_from`, so the periods tile with no gap and no overlap.
+
+Every version, current or historical, needs a changelog entry that names the objective. `objectiveAt(entry, date)` returns the value in effect on a date. Before the first `effective_from` there is no target.
+
+### Consequence of a miss
+
+`consequence(attainment, entry, {since})` applies the entry's documented consequence automatically. The entry chooses it in `on_miss`; `label_stale` is the default.
+
+| `on_miss` | What happens | Data status shown |
+|---|---|---|
+| `label_stale` | Readers see the dataset as stale. Values stay, dated. | `stale` |
+| `withhold` | The current value is withheld. History stays readable. | `unavailable` |
+| `review` | An operator review is opened, and the public label still changes. | `stale` |
+
+The public labels are:
+- "Within its freshness target"
+- "Below its freshness target since {date}"
+- "Target attainment unknown: measurements are missing"
+- "No target set yet"
+
+They describe a target and its attainment history, never a guarantee. A drift fixture in `test/health-baseline.mjs` shows the label changing when the target is missed.
+
+### Growth under objectives
+
+`growthAllowed(headroom, requirement, growth)` refuses cohort growth when, after the proposed growth, any required constraint would keep less free capacity than `requirement.min_free_share`. The constraints are queue, database, storage and provider quota. Used capacity is assumed to scale with the cohort.
+
+Each refusal names its constraint, with one of these reasons:
+- `headroom_below_requirement`, with the free share after growth;
+- `headroom_unmeasured`;
+- `requirement_not_set` when no requirement exists. Growth is refused until the owner sets one.
+
+### Cost per asset after an expansion
+
+`expansionCostReport(before, after, prices)` reports cost per asset for queue, database and storage on both sides of an expansion, and the change. It follows the same price-sheet rules as `costPerThousand`: the sheet needs a source and a capture date, and a component without a price makes the report `incomplete`, never zero.
+
+All of these run on synthetic figures. The register itself stays `not_yet_set` until the owner approves a measured baseline.

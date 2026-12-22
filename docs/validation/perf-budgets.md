@@ -113,6 +113,57 @@ Each cell shows the measured max, then the budget. Bytes are in KiB.
 2. **Asset detail, unavailable, at 390px: 0.111**, down from 0.200 and with a budget of 0.14. The remaining shift is the unavailable block replacing the loading block above the registry record panel.
 3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer.
 
+## Throttled mobile profile (390px-slow4g-cpu4x)
+
+Added 2026-12-18. The two profiles above run unthrottled, so their timings say little about a phone. This profile is Lighthouse's mobile preset, applied over the Chrome DevTools Protocol before navigation:
+
+- 390×844 viewport;
+- "Slow 4G" packet-level network: 562.5 ms request latency, 1474.56 kbps down, 675 kbps up;
+- 4× CPU slowdown.
+
+Throttling changes timings, not bytes. Weight and request counts in this profile are byte-identical to 390px, and are budgeted the same way. Its timing budgets are its own, set from the measured max × 1.25 (rounded up to 100 ms) for FCP, LCP and ready, and max(200 ms, measured max × 1.5) for TBT.
+
+**Report-only for now.** The profile is listed in `proposed_profiles` in the budget file, so its breaches print `WARN` and do not fail CI. The timings come from one 4-vCPU container, and a 4× slowdown of a slower CI runner is slower still. The owner can enforce it, by removing that entry, once CI logs show how it runs there.
+
+**First CI record:** on PR #1055 (head `5a81747a`), the GitHub runner measured all 36 samples, with this profile included, and printed no `WARN`. Every throttled cell was within its proposed budget there. That is one run on one runner.
+
+Fixing the measurement: under throttling, late requests finished after the harness had stopped counting, and the research index showed 22 requests instead of 24. The tool now counts every same-origin request when it starts and when it settles, waits for all of them, and awaits each size read. A new structural check fails if any request is left unsettled. The unthrottled counts did not change.
+
+Measured on `main` @ `8eb12c59`, five runs, Chromium 158 headless, 4-vCPU container. Median in ms, with the range in brackets:
+
+| Route | State | FCP | LCP | Ready | TBT | CLS | Budget FCP / LCP / ready / TBT |
+|---|---|---|---|---|---|---|---|
+| home | complete | 1776 (1712–1824) | 1776 (1712–1824) | 1686 (1641–1825) | 0 (0–0) | 0.000 | 2300 / 2300 / 2300 / 200 |
+| home | unavailable | 1816 (1720–1916) | 1816 (1720–1916) | 1731 (1665–1914) | 0 (0–0) | 0.000 | 2400 / 2400 / 2400 / 200 |
+| research-index | complete | 1736 (1716–1752) | 1772 (1752–1784) | 4182 (4162–4310) | 91 (78–204) | 0.076 | 2200 / 2300 / 5400 / 350 |
+| research-index | unavailable | 1752 (1720–1764) | 1784 (1756–1816) | 2919 (2912–2951) | 0 (0–0) | 0.085 | 2300 / 2300 / 3700 / 200 |
+| asset-detail | complete | 1724 (1716–1772) | 6332 (6284–6668) | 6293 (6253–6634) | 24 (18–301) | 0.091 | 2300 / 8400 / 8300 / 500 |
+| asset-detail | unavailable | 1748 (1716–1780) | 3124 (3088–3204) | 3092 (3068–3164) | 0 (0–0) | 0.111 | 2300 / 4100 / 4000 / 200 |
+| comparison | complete | 1744 (1712–1760) | 1760 (1740–1804) | 4655 (4639–4708) | 1 (0–29) | 0.017 | 2200 / 2300 / 5900 / 200 |
+| comparison | unavailable | 1760 (1708–1808) | 1772 (1740–1808) | 2915 (2898–2951) | 0 (0–0) | 0.000 | 2300 / 2300 / 3700 / 200 |
+| watchlist | complete | 1752 (1728–1872) | 1760 (1748–1916) | 2294 (2285–2445) | 0 (0–0) | 0.000 | 2400 / 2400 / 3100 / 200 |
+| watchlist | unavailable | 1724 (1716–1752) | 1752 (1744–1788) | 2301 (2285–2304) | 0 (0–0) | 0.000 | 2200 / 2300 / 2900 / 200 |
+| dashboard-home | complete | 1784 (1748–1816) | 4464 (4444–4496) | 4434 (4417–4465) | 0 (0–8) | 0.026 | 2300 / 5700 / 5600 / 200 |
+| dashboard-home | unavailable | 1796 (1744–1820) | 4480 (4456–4492) | 4445 (4428–4465) | 0 (0–2) | 0.026 | 2300 / 5700 / 5600 / 200 |
+
+**Findings** (lab numbers on an emulated phone, not field data):
+
+1. **Asset detail was the slowest research page on a phone: LCP 6.3 s with complete data**, "poor" by Web Vitals (above 4 s). With unavailable data it was 3.1 s. **Fixed on 2026-12-18: LCP 3.86 s** (median of five runs, range 3.86–3.88 s), "needs improvement". The waterfall showed two causes:
+   - the body was written only after the Peers section, whose requests took about 2.5 s after the asset answer;
+   - Peers fetched the same rankings file twice in a row (once per page), after the peer groups and manifest, one after another.
+
+   The page is now written when the asset answer arrives, with Peers busy in place until they land. A failure there shows as "unavailable" in that section only. Peers fetch the peer groups and the rankings at once, and read the rankings file once per lookup (a memo scoped to one call, so a later failure is still reported). "Ready", which includes Peers, went 6.29 → 5.09 s. Requests 25 → 24. Layout shift is unchanged at 0.091.
+
+   About 3 s still passed before the asset request started: the page's 12 deferred scripts downloaded over the slow network first, and the request is made by the last of them. **Fixed on 2026-12-20: LCP 3.84 → 3.25 s** (A/B against `main` @ `22892167`, five runs each, same container; range 3.18–3.31 s). Two changes:
+   - `assets/js/research-asset-preload.js` (1.5 KB, `async`, first on the page) adds `<link rel="preload" as="fetch">` hints for the asset record, the manifest and the peer groups as soon as it arrives. `research-source.js` still makes its own requests, and the browser answers them from the preloaded responses. The asset record now lands at about 2.1 s instead of 3.8 s. The hints are added in fixture mode only, for a well-formed `?id=`.
+   - Deferred scripts run in order, so `research-asset.js` could run only after every script above it had arrived. `access-state.js` and `asset-watchlist.js` (31 KB) are used only when the Watch control is opened, so they now load after it. `watch-action.js` waits for `DOMContentLoaded` before it uses them, in case the control is opened first.
+
+   Ready (with Peers) 5.09 → 3.88 s, median of three. FCP is unchanged (2.55–2.65 s for both builds that day). Giving the trailing scripts `fetchpriority="low"` gained nothing measurable, so it is not used. The page now waits on its render-critical scripts (about 120 KB uncompressed) and CSS; reducing those is the remaining step.
+2. **Dashboard home: LCP 4.5 s**, whatever the data state, also "poor".
+3. **First paint is about 1.75 s everywhere**, just under the 1.8 s "good" FCP threshold. That is mostly the slow-4G round trips for the HTML and render-blocking CSS.
+4. **The research index and comparison become usable at 4.2–4.7 s**, against 2.9 s when the data is unavailable. The difference is the fixture requests.
+5. **CPU is not the bottleneck.** Blocking time stays under 100 ms in median at 4× slowdown; the worst single run was 301 ms on asset detail. The cost is in request chains.
+
 ## Budget changes
 
 Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.json`.
@@ -120,6 +171,9 @@ Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.
 | Date | Cells | Change | Reason |
 |---|---|---|---|
 | 2026-12-18 | asset-detail, every profile and state | script 179 → 195 KiB, total 339/282 → 355/297 KiB (complete/unavailable), requests +1 | #994 (S15, #538) added the shared browser API client `api-client.js` (14.3 KiB) to the asset page; the registry panel reads through `DefiApi` instead of a direct `fetch`. It merged after enforcement but its checks ran before, so `main` measured 189,286 script bytes against 183,296. Same rule: measured max × 1.05. |
+| 2026-12-18 | asset-detail, 390px-slow4g-cpu4x, complete | LCP 8.4 → 4.9 s, ready 8.3 → 6.4 s (lowered) | Peers no longer block the page (finding 1 under the throttled profile). Same rule (max × 1.25), so a slide back toward 6.3 s is reported. |
+| 2026-12-18 | research-index: complete total at 1280px and 390px; script and totals at 390px-slow4g-cpu4x | total 313 → 338 KiB (complete); throttled cells brought level | #934 (S11, #222) added `research-export.js` (CSV and JSON download) to the index. It raised the index's script and unavailable-state budgets but not the complete-state total, which grows by the same script, and #1055 added the throttled cells at the same time with the old weight. `main` measured 329,044 total bytes against 320,512. Same rule: measured × 1.05. |
+| 2026-12-20 | asset-detail: script bytes, every profile and state; unavailable requests and total; 390px-slow4g-cpu4x complete LCP and ready | script 195 → 205 KiB; unavailable requests 23 → 27, total 297 → 315 KiB; LCP 4.9 → 4.1 s and ready 6.4 → 5.0 s (lowered) | The preload script (1.5 KB) and the reordered scripts above (finding 1). With unavailable data the three hints fail with the rest: 25 requests, 306,825 bytes. Same rules: requests max + 2, bytes × 1.05, throttled timings max × 1.25. |
 
 ## Updating a budget
 
@@ -142,7 +196,11 @@ SITE_DIR=dist node test/perf-baseline.cjs --runs 5 --json report.json --md table
 ## Still open (#537)
 
 - [x] Owner review of these budgets, then `"status": "approved"` (2026-12-18).
-- [ ] Throttled mobile and CI profiles. This is still one unthrottled machine, so the timing budgets are the published thresholds, not measured ones.
+- [x] A throttled mobile profile, with measured timing budgets (2026-12-18). It is report-only until the owner enforces it.
+- [~] A CI-runner record for the throttled profile, before it is enforced. First record: PR #1055, every throttled cell within budget, no `WARN` (one run).
+- [x] Asset detail's mobile LCP: 6.3 → 3.86 s (finding 1 above).
+- [x] Asset detail's script download before the asset request: the request now starts at about 1.3 s, LCP 3.25 s (2026-12-20).
+- [ ] Dashboard home's 4.5 s mobile LCP.
 - [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads jsDelivr, unpkg, CoinGecko and DefiLlama.
 - [ ] An inventory of scripts loaded on routes that do not use them, beyond the chart library.
 - [ ] Field (real visitor) measurement. This stays the owner's decision, and nothing here collects it.

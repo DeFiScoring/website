@@ -20,12 +20,17 @@
 //  - Nothing here counts audits or turns an audit into a score. An audit is
 //    dated evidence about a stated scope (AUDIT_COUNT_RULE).
 //  - Unset limits (staleness) are recorded as unknown, never defaulted.
+//  - A #508 control event closes the matching fact and reopens it from the
+//    event (`closes_prior`); a changed implementation closes the deployment
+//    record and reopens it with the new implementation and an unknown commit.
+//    An event never sets a fact it cannot read (role changes reopen as
+//    unknown), and pause, timelock and oracle events change no #506 fact.
 // ----------------------------------------------------------------------------
 
 import { isCanonicalId } from './ids.js';
 import { TYPE_NAMES as EVIDENCE_TYPE_NAMES } from './evidence.js';
 
-export const DEPLOYMENT_EVIDENCE_VERSION = '1.0.0';
+export const DEPLOYMENT_EVIDENCE_VERSION = '1.1.0';
 
 /** The explicit unknown value. Never `false`, `0`, `''` or a missing key. */
 export const UNKNOWN = 'unknown';
@@ -110,6 +115,7 @@ export const FIELD_SPECS = Object.freeze({
     recorded_at:  { type: 'ISO-8601 date-time', unit: 'UTC', source_class: 'derived', unknown: 'required; record rejected' },
     source_class: { type: 'enum #194 evidence type', unit: 'none', source_class: 'derived', unknown: 'required; record rejected' },
     source_ref:   { type: 'string', unit: 'none', source_class: 'derived', unknown: 'required; record rejected' },
+    closes_prior: { type: 'boolean', unit: 'none', source_class: 'derived', unknown: 'false (absent = false): the observation does not close earlier ones' },
   },
   SignerIndependence: {
     statement:   { type: 'string', unit: 'none', source_class: 'curated_research', unknown: "no statement = 'unknown'" },
@@ -250,6 +256,7 @@ export function validateControlObservation(o) {
   } else if (o?.value_state === 'none' || o?.value_state === 'unknown') {
     if (o.value !== null && o.value !== undefined) p.push('value_present_without_value_state');
   }
+  if (o && 'closes_prior' in o && typeof o.closes_prior !== 'boolean') p.push('closes_prior_not_boolean');
   if ('signer_independence' in (o || {}) || 'independent_signers' in (o || {})) p.push('signer_independence_not_an_observation');
   return { ok: p.length === 0, problems: p };
 }
@@ -274,13 +281,18 @@ export function validateSignerIndependence(s) {
  *   max_age_ms   staleness limit; null (unset) leaves freshness 'unknown'
  * Each source's latest visible observation is its current view. Observations
  * with value_state 'unknown' never turn a fact into 'none' or a value; 'none'
- * and a value from different sources are 'conflicting'.
+ * and a value from different sources are 'conflicting'. An observation with
+ * `closes_prior: true` closes every visible observation observed before it,
+ * whatever its source (a later read of the chain supersedes an older view).
  */
 export function controlState(observations, { as_of, max_age_ms = null } = {}) {
   if (!isDate(as_of)) throw new TypeError('controlState needs an as_of date');
   const t = ms(as_of);
-  const visible = (observations || []).filter((o) => isDate(o.recorded_at) && ms(o.recorded_at) <= t && isDate(o.observed_at) && ms(o.observed_at) <= t);
+  let visible = (observations || []).filter((o) => isDate(o.recorded_at) && ms(o.recorded_at) <= t && isDate(o.observed_at) && ms(o.observed_at) <= t);
   if (!visible.length) return { state: 'unknown', reason: 'not_assessed', as_of, freshness: UNKNOWN, sources: [] };
+  // A closing observation (a #508 control event) ends every view observed before it, from any source.
+  const closedBefore = visible.filter((o) => o.closes_prior === true).reduce((m, o) => Math.max(m, ms(o.observed_at)), -Infinity);
+  if (closedBefore > -Infinity) visible = visible.filter((o) => ms(o.observed_at) >= closedBefore);
   const latestBySource = new Map();
   for (const o of visible) {
     const cur = latestBySource.get(o.source_ref);
@@ -410,6 +422,82 @@ export function validateBugBounty(b) {
     if (!(m === UNKNOWN || (m && /^\d+(\.\d+)?$/.test(String(m.amount)) && nonEmpty(m.currency)))) p.push('max_award_invalid');
   }
   return { ok: p.length === 0, problems: p };
+}
+
+// ── #508 control events → control facts ─────────────────────────────────────
+
+const ZERO_ADDRESS = '0x' + '0'.repeat(40);
+const wordAddress = (w) => (typeof w === 'string' && /^0x[0-9a-fA-F]{64}$/.test(w) ? '0x' + w.slice(26).toLowerCase() : null);
+const dataWord = (data, i) => (typeof data === 'string' && /^0x[0-9a-fA-F]*$/.test(data) && data.length >= 2 + 64 * (i + 1) ? '0x' + data.slice(2 + 64 * i, 2 + 64 * (i + 1)) : null);
+
+/**
+ * What each #508 event family does to #506 facts. `facet` events close the
+ * facet and reopen it from the event; `deployment` events close the
+ * deployment record and reopen it; `none` events change no #506 fact.
+ */
+export const EVENT_FACT_MAP = Object.freeze({
+  implementation_change: { effect: 'deployment', note: 'implementation address from the event; commit and code hash unknown until read' },
+  admin_change:          { effect: 'facet', facet: 'upgrade_authority', note: 'proxy admin from the event (AdminChanged newAdmin)' },
+  ownership_transfer:    { effect: 'facet', facet: 'admin_role', note: 'owner from the event; the zero address is a verified none (renounced)' },
+  role_change:           { effect: 'facet', facet: 'admin_role', note: 'role membership changed; reopened as unknown until a reviewer maps the role' },
+  pause:                 { effect: 'none', note: 'a pause is a state, not a change of who holds the pause power' },
+  timelock_operation:    { effect: 'none', note: 'a scheduled or executed call is not a change of the timelock delay' },
+  oracle_configuration:  { effect: 'none', note: 'oracle dependence is a #505 factor, not a #506 control facet' },
+});
+
+/**
+ * Turn one stored #508 control event into #506 fact changes.
+ *   event     a control-events store row: { key, family, state, envelope: { chain_id, observed_at, value: { class, event, address, topics, data } } }
+ *   context   { protocol_id, recorded_at, deployment? } (deployment: the open ProtocolDeployment for the event's contract)
+ * Returns { observations: [ControlObservation], deployment: { closes, opens } | null, reason }.
+ * Superseded (reorged) events and events that are not observed_event change nothing.
+ */
+export function controlFactChangesFromEvent(event, { protocol_id, recorded_at, deployment = null } = {}) {
+  const none = (reason) => ({ observations: [], deployment: null, reason });
+  if (!event || event.state !== 'observed') return none('event_not_observed');
+  const env = event.envelope || {};
+  const v = env.value || {};
+  if (v.class !== 'observed_event') return none('not_an_observed_event');
+  const map = EVENT_FACT_MAP[event.family];
+  if (!map) return none('family_unknown');
+  if (map.effect === 'none') return none('no_506_fact');
+  if (!isCanonicalId(protocol_id, 'protocol')) throw new TypeError('controlFactChangesFromEvent needs the protocol_id (prt_) of the event\'s protocol');
+  if (!isDate(env.observed_at) || !isDate(recorded_at)) throw new TypeError('controlFactChangesFromEvent needs the event observed_at and a recorded_at');
+  // The collector keys chains by EVM chain number; this contract uses CAIP-2.
+  const chain_id = Number.isInteger(env.chain_id) || /^\d+$/.test(String(env.chain_id ?? '')) ? `eip155:${env.chain_id}` : env.chain_id;
+  const address = typeof v.address === 'string' ? v.address.toLowerCase() : null;
+  const source_ref = `control-event:${event.key}`;
+  const base = { protocol_id, chain_id, address, observed_at: env.observed_at, recorded_at, source_class: 'chain_state', source_ref, closes_prior: true };
+  const topics = Array.isArray(v.topics) ? v.topics : [];
+
+  if (map.effect === 'deployment') {
+    if (!deployment) return none('deployment_record_missing');
+    if (deployment.chain_id !== chain_id || deployment.address !== address) return none('deployment_record_mismatch');
+    // Upgraded(address indexed implementation) names the implementation; BeaconUpgraded names a beacon, so the implementation is unknown.
+    const impl = v.event === 'Upgraded' ? wordAddress(topics[1]) : null;
+    const opens = {
+      ...deployment, implementation_address: impl ?? UNKNOWN, implementation_code_hash: UNKNOWN, implementation_commit: UNKNOWN,
+      implementation_changed_at: env.observed_at, as_of: env.observed_at, source_ref,
+      ...(v.event === 'BeaconUpgraded' ? { proxy_pattern: 'beacon' } : {}),
+    };
+    delete opens.state; delete opens.tombstoned_at;
+    opens.state = deploymentState(opens);
+    return { observations: [], deployment: { closes: { chain_id, address, valid_to: env.observed_at, closed_by: source_ref }, opens }, reason: impl ? 'implementation_changed' : 'implementation_unresolved' };
+  }
+
+  if (event.family === 'admin_change') {
+    const admin = wordAddress(dataWord(v.data, 1)); // AdminChanged(address previousAdmin, address newAdmin): both in data
+    if (!admin) return { observations: [{ ...base, facet: map.facet, value_state: 'unknown', value: null }], deployment: null, reason: 'event_unreadable' };
+    return { observations: [{ ...base, facet: map.facet, value_state: 'value', value: admin, holder_type: 'unknown' }], deployment: null, reason: 'holder_changed' };
+  }
+  if (event.family === 'ownership_transfer') {
+    const owner = wordAddress(topics[2]); // OwnershipTransferred(address indexed previousOwner, address indexed newOwner)
+    if (!owner) return { observations: [{ ...base, facet: map.facet, value_state: 'unknown', value: null }], deployment: null, reason: 'event_unreadable' };
+    if (owner === ZERO_ADDRESS) return { observations: [{ ...base, facet: map.facet, value_state: 'none', value: null }], deployment: null, reason: 'renounced' };
+    return { observations: [{ ...base, facet: map.facet, value_state: 'value', value: owner, holder_type: 'unknown' }], deployment: null, reason: 'holder_changed' };
+  }
+  // role_change: which role is the admin role needs a reviewer, so the fact reopens as unknown.
+  return { observations: [{ ...base, facet: map.facet, value_state: 'unknown', value: null }], deployment: null, reason: 'needs_review' };
 }
 
 // ── Serialization ───────────────────────────────────────────────────────────

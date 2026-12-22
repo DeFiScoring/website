@@ -111,7 +111,25 @@ The wallet score keeps its existing `scored` / `reason` fields;
   Not yet covered: the reader's own caps (Alchemy ERC-20 at 100 tokens, the
   Etherscan ERC-20 tier at 8), which drop rows without a provider marker.
 - **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
-  stay in USD and say so; never relabelled 1:1.
+  stay in USD and say so; never relabelled 1:1. The rule, per surface:
+  - `fiat` in a response is the currency its amounts are in, never the
+    currency asked for. `requested_fiat` is what was asked for; `fx` is
+    `{ status, requested_fiat, rate, as_of, source, reason? }`. A response with
+    no `fiat` is USD, and every dashboard formats it as USD, never in the
+    locally preferred currency.
+  - `/api/portfolio`: the `*_usd`-named legacy fields hold amounts in `fiat`
+    (api.md §3.D).
+  - `/api/defi`: always `fiat: "USD"`; a non-USD request is `fx` `unavailable`
+    with reason `usd_only` (the route never converts).
+  - `/api/onchain/snapshot?fiat=`: `price_usd`/`value_usd` are always dollars;
+    `price`/`value` are in `fiat`. No usable price → `unpriced` with nulls,
+    never 0.
+  - UI: the portfolio page and the risk profiler heatmap format in the
+    response `fiat` and say "Shown in USD: the USD→JPY rate is unavailable
+    right now." when it differs from `requested_fiat`.
+  - Alerts and exports are USD-only (price rules are priced in USD; the RWA
+    report and exposure state `currency: "USD"`), so an FX outage cannot reach
+    them. `test/fx-status.mjs` holds this as the FX-unavailable matrix row.
 - **Cache, badge, alerts, storage (#124):** carry `status` through; an alert
   never fires on `unavailable`.
 

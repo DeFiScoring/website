@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   ARCHIVE_FORMAT, OBSERVATION_FIELDS, STORAGE_CLASS_FOR_LICENCE, MEMBERSHIP_FIELDS, ArchiveError,
   admit, buildArchive, knownAt, observationsAsOf, valueAt, cohortAsOf,
-  cohortManifest, resolveManifest, lateArrivals, exportReplay, importReplay,
+  cohortManifest, resolveManifest, publicationGate, lateArrivals, exportReplay, importReplay,
 } from "../validation/lib/pit-archive.js";
 import { canonicalJson, seededRandom } from "../validation/lib/canonical.js";
 import {
@@ -132,6 +132,41 @@ check("100% of inputs referenced by a snapshot manifest resolve to archive entri
   r30.total > 0 && r30.resolved === r30.total && !r30.missing.length, r30);
 check("a manifest with a foreign input hash reports it missing",
   resolveManifest(archive, { ...m30, inputs: [...m30.inputs, "sha256:" + "0".repeat(64)] }).missing.length === 1);
+// #588 applied to the archive: identity and ingestion time before an input counts.
+const outsider = archive.entries.find((e) => e.kind === "observation" && !m30.subjects.includes(e.subject_id) && e.ingested_at <= m30.cutoff);
+const rForeign = resolveManifest(archive, { ...m30, inputs: [...m30.inputs, outsider.content_hash] });
+check("an input observed for a subject outside the manifest is foreign, not resolved (identity)",
+  !rForeign.ok && rForeign.foreign.length === 1 && rForeign.foreign[0].subject_id === outsider.subject_id && rForeign.resolved === m30.inputs.length, rForeign.foreign);
+const memberRec = archive.entries.find((e) => e.kind === "membership" && m30.subjects.includes(e.subject_id));
+const rMember = resolveManifest(archive, { ...m30, inputs: [...m30.inputs, memberRec.content_hash] });
+check("a membership record of a manifest subject is not an input (same id, other kind)", !rMember.ok && rMember.foreign.length === 1 && rMember.foreign[0].kind === "membership");
+const rLate = resolveManifest(archive, { ...m30, inputs: [...m30.inputs, allVersions[1].content_hash] });
+check("the restatement ingested on day 35, cited by the day-30 manifest, is late (ingestion time)",
+  !rLate.ok && rLate.late.length === 1 && rLate.late[0].ingested_at > m30.cutoff, rLate.late);
+const m40 = cohortManifest(archive, { universe: UNIVERSE, date: dayDate(40), cutoff: eod(40) });
+const rSup = resolveManifest(archive, { ...m40, inputs: [...m40.inputs, allVersions[0].content_hash] });
+check("an explicitly cited input already superseded before the cutoff is accepted and listed (#588 decision)",
+  rSup.ok && rSup.superseded.length === 1 && rSup.superseded[0].superseded_by === allVersions[1].content_hash && rSup.resolved === rSup.total, rSup);
+check("the same superseded input cited for a subject outside the manifest is still refused",
+  !resolveManifest(archive, { ...m40, subjects: m40.subjects.filter((x) => x !== restated), inputs: [allVersions[0].content_hash] }).ok);
+check("a normally built manifest passes every check and cites nothing superseded", r30.ok && !r30.superseded.length && !r30.foreign.length && !r30.late.length);
+
+// Publication gate: a failed archive write or an unresolved input blocks
+// publication; the last complete cohort stays served, labelled stale.
+const m29 = cohortManifest(archive, { universe: UNIVERSE, date: dayDate(29), cutoff: eod(29) });
+const okGate = publicationGate({ archive, manifest: m30, write: { ok: true }, lastComplete: m29 });
+check("publication: a written archive and a resolved manifest publish the new cohort",
+  okGate.publish && okGate.serve.manifest_hash === m30.manifest_hash && okGate.serve.status === "observed");
+const wf = publicationGate({ archive, manifest: m30, write: { ok: false, error: "D1 write timeout" }, lastComplete: m29 });
+check("publication: an archive write failure blocks it and keeps the last complete cohort, labelled stale",
+  !wf.publish && wf.reasons[0].code === "archive_write_failed" && wf.serve.manifest_hash === m29.manifest_hash && wf.serve.status === "stale" && wf.serve.stale_since === m30.date, wf);
+const ur = publicationGate({ archive, manifest: { ...m30, inputs: [...m30.inputs, allVersions[1].content_hash] }, write: { ok: true }, lastComplete: m29 });
+check("publication: an unresolved input (late) blocks it, naming the count", !ur.publish && ur.reasons.some((r) => r.code === "inputs_unresolved" && r.late === 1) && ur.serve.status === "stale");
+const first = publicationGate({ archive, manifest: m30, write: { ok: false, error: "x" } });
+check("publication: with no complete cohort yet the answer is unavailable, never an empty or partial cohort",
+  !first.publish && first.serve.status === "unavailable" && first.serve.manifest_hash === null);
+check("publication: a missing write result is a failure, not a pass", !publicationGate({ archive, manifest: m30 }).publish);
+
 const late = lateArrivals(archive, m30);
 check("the day-30 restatement arriving on day 35 is flagged late against the day-30 snapshot",
   late.length === 1 && late[0].subject_id === restated && late[0].restatement === true, late);
@@ -162,6 +197,13 @@ check("a wallet address as subject_id is refused (only canonical #149 ids)",
 check("statuses outside the storable #119 set are refused (stale is read-time; demo is never archived)",
   throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "stale", reason: "x" }, opts), "bad_status")
   && throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "demo", reason: "x" }, opts), "bad_status"));
+// S28-F10: observed and observed_zero deliveries require a value, before licence redaction.
+const delivered = deliveries.find((r) => r.kind === "observation" && r.status === "observed");
+for (const status of ["observed", "observed_zero"]) {
+  check(`missing ${status} value is refused`, throwsCode(() => admit({ ...delivered, status, value: null }, opts), "missing_value"));
+  check(`absent ${status} value is refused`, throwsCode(() => admit({ ...delivered, status, value: undefined }, opts), "missing_value"));
+}
+check("a genuine observed zero is preserved", admit({ ...delivered, status: "observed_zero", value: 0 }, opts).value === 0);
 check("a gap record cannot carry a value",
   throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "unavailable", reason: "provider_outage" }, opts), "value_without_observation"));
 check("a source with no licence class is refused",

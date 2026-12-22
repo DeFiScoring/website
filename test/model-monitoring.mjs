@@ -26,8 +26,8 @@ function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
 }
-const PROPOSED = fs.readFileSync(path.join(root, "test/fixtures/model-monitoring/proposed-model-monitoring.sql"), "utf8");
-const fresh = () => { const d = new D1(path.join(root, "migrations")); d.db.exec(PROPOSED); return d; };
+// The tables are migration 0045 (slot allocated by S03 on #200), so the real migrations create them.
+const fresh = () => new D1(path.join(root, "migrations"));
 const T = (d, h = 0) => new Date(Date.UTC(2026, 11, 1 + d, h)).toISOString();
 const FAM = "stablecoin-risk", CLASS = "stablecoin";
 const EVAL = { [FAM]: evaluator };

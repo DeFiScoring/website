@@ -1,0 +1,121 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Linux workstation, CPU only",
+  "probe": {
+    "platform": "linux",
+    "arch": "x64",
+    "os_release": "6.8.0-45-generic",
+    "cpus": [
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      },
+      {
+        "model": "AMD Ryzen 9 7950X3D 16-Core Processor"
+      }
+    ],
+    "total_memory_bytes": 68719476736,
+    "available_memory_bytes": 64424509440,
+    "hostname": "dev-laptop-jdoe-7731",
+    "username": "jdoe-synthetic",
+    "network_interfaces": {
+      "en0": [
+        {
+          "mac": "a4:83:e7:12:34:56",
+          "address": "192.168.1.77"
+        }
+      ]
+    },
+    "serial_number": "C02XL0GHJGH5",
+    "platform_uuid": "564D8A1C-2B7E-4F0A-9C1D-3E5F7A9B1C2D"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "intel.register-export-manifest",
+  "version": 1,
+  "register_id": "local-ai-intelligence-master-register",
+  "method": "offline-export",
+  "exported_at": "2026-12-19T09:00:00Z",
+  "exported_by": "owner (synthetic fixture)",
+  "contract_version": 1,
+  "sheets": [
+    {
+      "name": "Evidence Log",
+      "file": "evidence-log.csv",
+      "sha256": "d3ff16e93ce41dbf788b36c471fe3bb090e251227a2db06690f025829a342309",
+      "rows": 3,
+      "bytes": 441
+    },
+    {
+      "name": "Test Inventory",
+      "file": "test-inventory.csv",
+      "sha256": "18b2830dbaacafe72f56e9bd057645e23f7514cf855aa3a3dbc0f511ab7cd34f",
+      "rows": 3,
+      "bytes": 309
+    },
+    {
+      "name": "Regression Library",
+      "file": "regression-library.csv",
+      "sha256": "f0187d5b32ad19664b196e89824224accfd886b952e7dda97b05ff70ef13078a",
+      "rows": 3,
+      "bytes": 287
+    },
+    {
+      "name": "Verification Oracles",
+      "file": "verification-oracles.csv",
+      "sha256": "f15f3250f160ea3acd2993329ea037eb71b99226f9bb8e01f0e5f3c23fc6aaf7",
+      "rows": 3,
+      "bytes": 305
+    },
+    {
+      "name": "Coverage Intelligence",
+      "file": "coverage-intelligence.csv",
+      "sha256": "a0434c881359ec847c0e82b4ed169f30998bb73ca8549151a46d8d6e218c15e6",
+      "rows": 3,
+      "bytes": 372
+    },
+    {
+      "name": "Domain Intelligence",
+      "file": "domain-intelligence.csv",
+      "sha256": "454ad41eb51c0c9fc64c2ac40c039bd834c6249d223881b3e89cb13ba1a68293",
+      "rows": 3,
+      "bytes": 306
+    },
+    {
+      "name": "Research Gaps",
+      "file": "research-gaps.csv",
+      "sha256": "a7ff8deb5c6baf2befe884e59766b7132bc98c5cec827e96d3daa70ab76af985",
+      "rows": 3,
+      "bytes": 287
+    },
+    {
+      "name": "Agent Evaluations",
+      "file": "agent-evaluations.csv",
+      "sha256": "b7bc19f8ab2e06808ca347fa79915728d62e5f4c210e71a6405687f36579bdd9",
+      "rows": 3,
+      "bytes": 312
+    }
+  ]
+}

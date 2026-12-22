@@ -14,7 +14,8 @@ board it extends. The same fixture is used throughout:
 - P-02 has a missing oracle price. P-03 on Base is unsupported.
 - Evidence EX-104: block 24,000,000, 12:00:00 UTC, observed 12:00:18. Model hf-demo.1.
 
-Values the owner has not decided appear as placeholders: `[NOT SET]`, `[RESET DATE]`.
+Values the owner has not decided appear as placeholders: `[NOT SET]`, `[RESET DATE]`. On 18 Dec 2026 the owner chose to keep
+the quota and budget placeholders until pricing is set (S06-1).
 
 ## How to open and check
 
@@ -42,7 +43,7 @@ at 200% zoom), for **558 renders**:
 - 0 unnamed controls
 - 0 targets under 44 px
 - 0 Tab stops without a 2 px focus ring
-- **164/164 acceptance invariants** pass (listed in the sweep source). Two of them drive the #733 flows by clicking, end to end.
+- **166/166 acceptance invariants** pass (listed in the sweep source). Two of them drive the #733 flows by clicking, end to end.
 - 480 warnings, all the same deliberate exception: 14 px status badges ("Finalized", "Unverified")
   and embed captions. Every badge repeats a meaning already stated in 16 px text.
 
@@ -99,16 +100,15 @@ The desktop boards use a fluid three-column grid, so they also reflow down to on
 
 | Action | Analyst | Reviewer | Viewer |
 |---|---|---|---|
-| See other books | Yes, as a list | Yes, as a list | **No.** Not listed at all (proposed D1 resolution) |
+| See other books | Yes, as a list | Yes, as a list | **No.** Not listed at all (D1, decided) |
 | Create alias / assign watch | Yes | Yes | No |
 | Read positions, drafts and notes | Yes | Yes | No. Issued copies only |
 | Approve a frozen revision | Only one they did not prepare | Yes, except their own | No |
 | Issue a client copy | After another person approves | After approval | No |
 | Open another client's report without a grant | Generic denial | Generic denial | Generic denial |
 
-**D1:** the boards propose that a viewer sees only their granted book. `pass2/AdvisorDesk?role=viewer`
-still lists Book Harbor and Book Ridge. The owner must choose between them; until then the #723
-acceptance box rests on the pass 4 variant.
+**D1 (decided 18 Dec 2026):** a viewer sees only the book they were granted. Other books are not
+listed, named or counted. `pass2/AdvisorDesk?role=viewer` was changed to match: it now lists Book North only.
 
 **Paths:**
 
@@ -210,7 +210,7 @@ No frame shows a model executing an order or making a credit decision.
 | Cancel | Issues nothing | ✓ |
 | Revoke | Effective on next request; `access_withdrawn`; no recall | ✓ (typed result name from portfolio tools) |
 | Strict tenant | No enable path; existing external grants blocked at once | ✓ |
-| Activity log | Time, grant, host, tool, outcome, field count, opaque ref | S15 logs no field count. **Field count is a design addition; contract change requested.** |
+| Activity log | Time, grant, host, tool, outcome, field count, opaque ref | ✓ Field count added for S06-2 under #800: `fields` on every entry in `worker/mcp/server.js`, 0 on refusals. |
 | Typed refusals | `denied_book`, `stale_evidence`, `data_quota_exhausted`, `access_withdrawn` | ✓ |
 
 **Exclusions:**
@@ -288,8 +288,8 @@ unchanged, with one step per screen:
 upload or irreversible write" is now designed on phone and desktop and emulated. The sweep invariant
 clicks file → map → review → skip row 2 → confirm → import (USD 14,500) → undo (USD 12,500).
 
-**Owner decision S06-3** still stands. Confirmed rows go to a proposed
-`POST /v2/books/{id}/imports`, reversible with `DELETE`. Does that satisfy "no irreversible write"?
+**S06-3 (decided 18 Dec 2026):** saving confirmed rows that can be undone satisfies "no irreversible
+write". Confirmed rows go to a proposed `POST /v2/books/{id}/imports`, reversible with `DELETE`.
 
 **Not on this phone board:** address watch (desktop `F18Import` only) and duplicate checks against a
 watched address. Watch duplicates are shown on desktop.
@@ -354,12 +354,12 @@ The sandbox/production toggle is on every state, and so is the band naming the e
 - **No backend.** `/v2`, `/mcp`, events and grants are proposals. S15's implementation is on an unmerged
   branch; none of it is deployed.
 
-## Owner decisions raised or carried
+## Owner decisions (decided 18 Dec 2026)
 
-| # | Decision | Where |
-|---|---|---|
-| D1 | Adopt "viewer sees only the granted book" (pass 4) or the pass 2 viewer list | `A07*` vs `pass2/AdvisorDesk` |
-| S06-1 | Monthly MCP data quota, hosted AI token budget and reset date (`[NOT SET]`, `[RESET DATE]`) | `M11*`, `G22Life`, `D10Phone` |
-| S06-2 | Add a field count to the MCP activity log (contract change for S15) | `M11*` |
-| S06-3 | Whether the stored import rows of `F18Import` satisfy "no irreversible write" | #733 |
-| S06-4 | Retention of grant activity history | `M11*` |
+| # | Question | Decision | Where |
+|---|---|---|---|
+| D1 | Viewer sees only the granted book (pass 4), or the pass 2 viewer list | **Only the granted book.** `pass2/AdvisorDesk` changed to match. | `A07*`, `pass2/AdvisorDesk` |
+| S06-1 | Monthly MCP data quota, hosted AI token budget and reset date | **Keep `[NOT SET]` and `[RESET DATE]`** until pricing is set. | `M11*`, `G22Life`, `D10Phone` |
+| S06-2 | Add a field count to the MCP activity log | **Add it.** Implemented under #800 in `worker/mcp/server.js` and `docs/api/v2/mcp.md`. | `M11*` |
+| S06-3 | Do stored import rows that can be undone satisfy "no irreversible write" | **Yes.** No redesign. | `F18Import`, `F18Csv` |
+| S06-4 | Retention of grant activity history | **90 days**, matching the longest grant. Shown in the M11 activity section. | `M11*` |

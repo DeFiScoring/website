@@ -8,17 +8,17 @@ The baseline functions (liquidity at a stated trade size, volatility, market cap
 The rule accepts any model or baseline that exposes `score(view, subject) → { severity, abstained, reason }`, where `view` is the guarded as-of view.
 
 For a baseline that returns a whole-cohort ranking with abstentions, `fromRanking({ id, version, kind, rank(view) })` adapts it:
-- the cohort is ranked once per decision date;
+- the cohort is ranked once per guarded view (not cached across different archives with the same decision date);
 - a subject that is not in the ranking counts as an abstention, never as last place.
 
 ## Rule
 `compareToBaselines(entries, spec, model, baselines, opts)`:
 
-- **Same panel.** Every model sees the same universe, decision dates, outcome labels (#249) and horizon. Cells are split by class and regime.
-- **Paired.** Each model-vs-baseline comparison uses only subject-decisions where neither side abstained. `paired_decisions` and per-model abstention counts are reported.
+- **Same panel.** Test windows cannot overlap. Every model sees the same universe, decision dates, outcome labels (#249) and horizon. Cells are split by class and regime.
+- **Paired.** A decision with an incomplete outcome horizon is censored (`event: null`), not a negative or a positive. Each model-vs-baseline comparison uses only fully observed subject-decisions where neither side abstained. Missing/non-finite severities abstain. `paired_decisions` and per-model abstention counts are reported.
 - **Metric.** Concordance: the probability that a subject-decision followed by an outcome within the horizon has a higher severity than one that was not. Ties count as ½.
-- **Interval.** A percentile bootstrap that resamples subjects (blocks) with replacement. It is seeded; the result records `method`, `level`, `resamples`, `seed` and `effective`, and the same seed reproduces the result exactly.
-- **Minimum counts.** If `min_events` or `min_subjects` is unset or not met, the cell is `insufficient` and gets no comparison. The values are set after baseline measurement.
+- **Interval.** A percentile bootstrap that resamples paired subjects (blocks) with replacement. It is seeded; the result records `method`, `level`, `resamples`, `seed` and `effective`, and the same seed reproduces the result exactly.
+- **Minimum counts.** Count distinct events by subject, type and start, not the number of positive decision rows. Apply both minimums to every paired population; require both positive and negative decision rows. If a requested pair fails, the cell is `insufficient`, with paired counts where evaluated and no comparative statement. If either minimum is unset, no comparison is made. The values are set after baseline measurement.
 - **Statement.** An advantage is claimed only when the interval's lower bound is above zero. Otherwise the result says plainly that the model did not order outcomes better than that baseline beyond the uncertainty interval.
 
 `outperformanceClaimAllowed(comparison, baselineId)` is true only when every complete cell shows an advantage. The test also scans public pages for copy that claims a model beats a baseline. No comparison has been run on real archived data, so no such claim is allowed today.

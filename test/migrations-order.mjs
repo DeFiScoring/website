@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Migration ordering and populated-upgrade checks (#82, #200).
 //
-// Two checks, run by test/run.mjs (suite "migrations-order") and by
+// Checks run by test/run.mjs (suite "migrations-order"); 1 and 2 also by
 // scripts/migration-candidates.mjs against pinned PR heads:
 //
 //   1. Ordering. Every file in migrations/ is NNNN_name.sql, no numeric prefix
@@ -27,6 +27,35 @@
 //      (#82); tables no later migration touches and that never hold rows are
 //      listed as not compared.
 //
+//      Values are read with BigInt integers, so an INTEGER that becomes a
+//      REAL, or a 64-bit value past 2^53, is a changed value, not an equal
+//      JavaScript number. The schema of every pre-existing table is compared
+//      too: a column's type, NOT NULL, DEFAULT and primary key, each foreign
+//      key with its ON DELETE/ON UPDATE action, each unique and plain index,
+//      each CHECK, each trigger and AUTOINCREMENT, and the AUTOINCREMENT
+//      counter (sqlite_sequence) may not go back. Only
+//      REVIEWED_CONSTRAINT_CHANGES may remove one of these.
+//
+//   3. 0011 from 0010. The same comparison from a 0010 baseline, so the 0011
+//      alert_deliveries rebuild is compared per row and column; its two
+//      reviewed changes (channel_id nullable, ON DELETE SET NULL; a delivery
+//      whose channel is gone keeps its row with channel_id NULL) are listed.
+//
+//   4. Production's previous schema (PRODUCTION_PREVIOUS). The last recorded
+//      production D1 state is not "0001–0014 in order": its ledger records
+//      0001–0013 and 0015, and stripe_events (0014's table) was made by hand.
+//      That state is built and populated, then wrangler's pending list (0014,
+//      unrecorded, runs again; then 0016 onward) is applied with every check
+//      above, and the final schema must equal the one filename order gives.
+//
+//   5. Empty database. Kept as its own case: every file applies in filename
+//      order to an empty database, and the schema it leaves is the schema the
+//      populated runs leave.
+//
+// Fixture names and expected versions: docs/dev/migration-fixtures.md (the
+// suite checks that the document lists every seed stage and the production
+// record below).
+//
 // Usage:
 //   node test/migrations-order.mjs              # working tree's migrations/
 //   node test/migrations-order.mjs <dir>        # any directory of .sql files
@@ -49,6 +78,11 @@ const NAME = /^(\d{4})_([a-z0-9][a-z0-9_]*)\.sql$/;
 // <= `after` has been applied, and before the next one.
 export const SEED_STAGES = [
   { after: 10, file: "populated-0010.sql" },
+  // Edge values for the same tables: ms timestamps, a 64-bit integer, REALs
+  // that do not round-trip at fewer digits, omitted DEFAULT columns, NULLs,
+  // queued/suppressed deliveries on a second rule, and an AUTOINCREMENT
+  // counter above the highest surviving id.
+  { after: 10, file: "populated-0010-values.sql" },
   { after: 14, file: "populated-0014.sql" },
   // Job state (0016), registry (0018) and lineage (0020) tables, so the
   // migrations after 0021 are compared against rows in them too (#594).
@@ -67,14 +101,57 @@ export const SEED_STAGES = [
 // change was reviewed:
 //   rule "drop"             the column is removed
 //   rule { rename: "new" }  the column is renamed; values must be unchanged
-//   rule (row) => value     the expected new value, from the old row
+//   rule (row, before) => value  the expected new value, from the old row
+//                                (before: every table's rows before the migration)
 // An entry that matches nothing (its migration is not in the set, the column
-// held no rows, or the function changes no value) fails as stale. Empty for
-// main: no migration on main rewrites a populated value.
-export const REVIEWED_TRANSFORMS = [];
+// held no rows, or the function changes no value) fails as stale. Only
+// entries for migrations past the run's baseline apply. On main the one entry
+// is 0011's, used by the run from a 0010 baseline: no migration after 0014
+// rewrites a populated value.
+export const REVIEWED_TRANSFORMS = [
+  { migration: "0011_alert_deliveries_audit.sql", table: "alert_deliveries", column: "channel_id",
+    rule: (r, before) => (before.alert_channels.rows.some((c) => c.id === r.channel_id) ? r.channel_id : null),
+    issue: "0011 header: a delivery whose channel is gone is kept with channel_id NULL (docs/smoke-checklist.md § B)" },
+];
+
+// Reviewed schema changes: the only constraints a migration may remove from a
+// pre-existing table. `lost` is the fact exactly as schemaFacts() prints it.
+// Same rules as REVIEWED_TRANSFORMS: only entries past the run's baseline
+// apply, and one that matches nothing fails as stale.
+export const REVIEWED_CONSTRAINT_CHANGES = [
+  { migration: "0011_alert_deliveries_audit.sql", table: "alert_deliveries", lost: "column channel_id TEXT NOT NULL",
+    issue: "0011 header: a suppression has no channel to point at" },
+  { migration: "0011_alert_deliveries_audit.sql", table: "alert_deliveries",
+    lost: "foreign key (channel_id) → alert_channels(id) ON DELETE CASCADE ON UPDATE NO ACTION",
+    issue: "0011 header: deleting a channel may not erase its audit rows; now ON DELETE SET NULL" },
+  { migration: "0015_account_identities.sql", table: "users", lost: "column primary_wallet TEXT NOT NULL",
+    issue: "#255: a person can sign in before linking a wallet (UNIQUE kept)" },
+  { migration: "0015_account_identities.sql", table: "sessions", lost: "column wallet_address TEXT NOT NULL",
+    issue: "#255: an email or Google session has no wallet" },
+  { migration: "0040_alert_store.sql", table: "alert_deliveries",
+    lost: "check status IN ('queued', 'sent', 'failed', 'suppressed')",
+    issue: "#228/#623: replaced by a superset CHECK (0040 header)" },
+];
+
 // Migrations beyond this are the "candidates": each one is checked against
 // the populated baseline. main ends at 0014 (bc3abb18).
 export const BASELINE = 14;
+
+// The last recorded production D1 state (docs/release-evidence-record-2026-12-14.md
+// § 4, the owner's 12-13 record): d1_migrations holds 0001–0013 and 0015;
+// stripe_events exists but was made by hand, so 0014 is not in the ledger.
+// The hand-made table is assumed to be 0014's own statement: the record does
+// not give its columns. Whether production changed since 12-13 is unknown.
+export const PRODUCTION_PREVIOUS = {
+  record: "docs/release-evidence-record-2026-12-14.md § 4 (owner's 12-13 record)",
+  ledger: [...Array.from({ length: 13 }, (_, i) => i + 1), 15],
+  by_hand: ["0014_stripe_events.sql"],
+};
+
+// The 0010-era Worker's queries: the 0014-era probes minus the tables 0012–0014
+// add, and minus the deliveries audit read, whose orphan row 0011 changes
+// on purpose (REVIEWED_TRANSFORMS).
+export const PROBES_0010_EXCLUDED = ["alert deliveries audit (admin)", "watched wallets + rescore queue", "api key lookup + usage", "stripe idempotency"];
 
 /** @param {string[]} names file names (not paths) */
 export function checkOrdering(names) {
@@ -154,9 +231,9 @@ function counts(db) {
   for (const t of userTables(db)) out[t] = Number(db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get().n);
   return out;
 }
-function runProbes(db) {
+function runProbes(db, probes = OLD_WORKER_PROBES) {
   const out = {};
-  for (const [name, sql] of OLD_WORKER_PROBES) {
+  for (const [name, sql] of probes) {
     try { out[name] = JSON.stringify(db.prepare(sql).all()); }
     catch (e) { out[name] = `ERROR: ${e.message}`; }
   }
@@ -180,10 +257,129 @@ export function snapshot(db) {
     const info = db.prepare("SELECT name, pk FROM pragma_table_info(?) ORDER BY cid").all(t);
     const cols = info.map((c) => c.name);
     const pk = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
-    const rows = db.prepare(`SELECT ${cols.map(q).join(", ")} FROM ${q(t)}`).all().map((r) => ({ ...r }));
+    const rows = allTyped(db, `SELECT ${cols.map(q).join(", ")} FROM ${q(t)}`);
     out[t] = { cols, pk, rows };
   }
   return out;
+}
+// INTEGER as BigInt, REAL as number: the storage class is part of the value,
+// and an integer past 2^53 is read exactly instead of throwing or rounding.
+function allTyped(db, sql) {
+  const st = db.prepare(sql);
+  st.setReadBigInts(true);
+  return st.all().map((r) => ({ ...r }));
+}
+
+// ── Schema comparison (#82: constraints survive table rebuilds) ─────────
+function stripComments(sql) { return String(sql ?? "").replace(/--[^\n]*/g, ""); }
+function checkClauses(sql) {
+  const out = [];
+  const s = stripComments(sql);
+  const re = /\bCHECK\s*\(/gi;
+  let m;
+  while ((m = re.exec(s))) {
+    let i = m.index + m[0].length, depth = 1;
+    const start = i;
+    while (i < s.length && depth) { if (s[i] === "(") depth++; else if (s[i] === ")") depth--; i++; }
+    out.push(s.slice(start, i - 1).replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")").trim());
+  }
+  return out;
+}
+/**
+ * Per table, the constraint facts a rebuild must keep, as readable strings.
+ * @returns {Record<string, Set<string>>}
+ */
+export function schemaFacts(db) {
+  const out = {};
+  const T = "FROM sqlite_master m WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'";
+  const tables = db.prepare(`SELECT m.name, m.sql ${T}`).all();
+  for (const { name, sql } of tables) {
+    const f = new Set();
+    for (const c of checkClauses(sql)) f.add(`check ${c}`);
+    if (/\bAUTOINCREMENT\b/i.test(stripComments(sql))) f.add("AUTOINCREMENT");
+    out[name] = f;
+  }
+  // One statement per pragma over every table: a schema has ~100 tables and
+  // this runs before and after every migration.
+  for (const c of db.prepare(`SELECT m.name AS t, p.* ${T.replace("FROM sqlite_master m", "FROM sqlite_master m, pragma_table_info(m.name) p")} ORDER BY m.name, p.cid`).all()) {
+    const f = out[c.t];
+    f.add(`column ${c.name} ${c.type || "(no type)"}${c.notnull ? " NOT NULL" : ""}`);
+    if (c.dflt_value !== null) f.add(`column ${c.name} DEFAULT ${c.dflt_value}`);
+    if (c.pk) f.add(`column ${c.name} PRIMARY KEY #${c.pk}`);
+  }
+  const fks = new Map();
+  for (const k of db.prepare(`SELECT m.name AS t, p.* ${T.replace("FROM sqlite_master m", "FROM sqlite_master m, pragma_foreign_key_list(m.name) p")} ORDER BY m.name, p.id, p.seq`).all()) {
+    const key = `${k.t}\u0000${k.id}`;
+    if (!fks.has(key)) fks.set(key, { ...k, from: [], to: [] });
+    fks.get(key).from.push(k.from); fks.get(key).to.push(k.to ?? "<pk>");
+  }
+  for (const k of fks.values()) {
+    out[k.t].add(`foreign key (${k.from.join(", ")}) → ${k.table}(${k.to.join(", ")}) ON DELETE ${k.on_delete} ON UPDATE ${k.on_update}`);
+  }
+  const cols = new Map();
+  for (const c of db.prepare(`SELECT i.name AS idx, x.name, x.coll, x.desc FROM sqlite_master m, pragma_index_list(m.name) i, pragma_index_xinfo(i.name) x
+      WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND x.key = 1 ORDER BY i.name, x.seqno`).all()) {
+    if (!cols.has(c.idx)) cols.set(c.idx, []);
+    cols.get(c.idx).push(`${c.name ?? "<expr>"}${c.coll && c.coll !== "BINARY" ? ` COLLATE ${c.coll}` : ""}${c.desc ? " DESC" : ""}`);
+  }
+  const idxSql = Object.fromEntries(db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index'").all().map((r) => [r.name, r.sql]));
+  for (const i of db.prepare(`SELECT m.name AS t, i.* ${T.replace("FROM sqlite_master m", "FROM sqlite_master m, pragma_index_list(m.name) i")}`).all()) {
+    if (i.origin === "pk") continue; // the PRIMARY KEY columns above
+    const c = (cols.get(i.name) ?? []).join(", ");
+    const where = i.partial ? ` WHERE ${stripComments(idxSql[i.name]).replace(/^[\s\S]*?\bWHERE\b/i, "").replace(/\s+/g, " ").trim()}` : "";
+    // Unique constraints are named by their columns (an autoindex name is
+    // not stable); a plain index by its name, as readiness checks look it up.
+    out[i.t].add(i.unique ? `unique (${c})${where}` : `index ${i.name} (${c})${where}`);
+  }
+  for (const tr of db.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger'").all()) out[tr.tbl_name]?.add(`trigger ${tr.name}`);
+  return out;
+}
+function sequences(db) {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get();
+  if (!has) return {};
+  return Object.fromEntries(allTyped(db, "SELECT name, seq FROM sqlite_sequence").map((r) => [r.name, r.seq]));
+}
+/**
+ * Facts a pre-existing table had before the migration and lacks after it,
+ * minus the reviewed ones; and AUTOINCREMENT counters that went back.
+ */
+export function compareFacts(beforeFacts, afterFacts, seqBefore, seqAfter, migration, reviewed, used, transforms = []) {
+  const notes = [];
+  for (const [t, facts] of Object.entries(beforeFacts)) {
+    const now = afterFacts[t];
+    if (!now) continue; // a lost table is reported by the count check, or was dropped empty on purpose
+    // A reviewed drop takes the column's own facts with it; a reviewed rename
+    // must keep them under the new name.
+    const mine = transforms.filter((x) => x.migration === migration && x.table === t);
+    const dropped = mine.filter((x) => x.rule === "drop").map((x) => x.column);
+    const renamed = mine.filter((x) => x.rule && typeof x.rule === "object" && x.rule.rename);
+    const word = (c) => new RegExp(`(^column |[(, ])${c.replace(/\W/g, "\\$&")}(?=[ ,)]|$)`, "g");
+    for (const x of facts) {
+      if (now.has(x)) continue;
+      if (dropped.some((c) => x.startsWith(`column ${c} `))) continue;
+      if (renamed.some((r) => now.has(x.replace(word(r.column), (_, p) => `${p}${r.rule.rename}`)))) continue;
+      const ok = reviewed.find((r) => r.migration === migration && r.table === t && r.lost === x);
+      if (ok) { used.add(ok); continue; }
+      notes.push(`table ${t}: lost ${x} (not in REVIEWED_CONSTRAINT_CHANGES)`);
+    }
+    if (t in seqBefore && seqBefore[t] > 0n && !(seqAfter[t] >= seqBefore[t])) {
+      notes.push(`table ${t}: AUTOINCREMENT counter went back from ${seqBefore[t]} to ${seqAfter[t] ?? "none"}: a deleted id can be issued again`);
+    }
+  }
+  return notes;
+}
+
+/** Normalised sqlite_master: one line per table, index, trigger and view. */
+export function schemaOf(db) {
+  return db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all()
+    .map((r) => `${r.type} ${r.name} on ${r.tbl_name}: ${stripComments(r.sql).replace(/\s+/g, " ").trim()}`);
+}
+/** Lines in one schema and not the other, by object name. */
+export function diffSchema(a, b) {
+  const A = new Set(a), B = new Set(b);
+  const name = (l) => l.split(":")[0];
+  return [...a.filter((l) => !B.has(l)).map((l) => `only in the first: ${name(l)}`),
+    ...b.filter((l) => !A.has(l)).map((l) => `only in the second: ${name(l)}`)];
 }
 function q(name) { return `"${String(name).replace(/"/g, '""')}"`; }
 // Type-tagged so 1, '1', 1.0 as REAL text and a BLOB never compare equal.
@@ -194,6 +390,8 @@ function enc(v) {
   return v;
 }
 function show(v) {
+  if (typeof v === "bigint") return v.toString(); // INTEGER
+  if (typeof v === "number" && Number.isInteger(v)) return `${v}.0`; // a REAL holding a whole number
   const e = enc(v);
   const s = typeof e === "string" ? JSON.stringify(e) : JSON.stringify(e);
   return s.length > 60 ? s.slice(0, 57) + "…" : s;
@@ -236,7 +434,7 @@ export function compareRows(db, before, migration, transforms, used) {
       for (const [c, to] of compare) {
         const tr = ruleFor(c);
         if (tr && typeof tr.rule === "function") {
-          const v = tr.rule(r);
+          const v = tr.rule(r, before);
           if (rowKey({ v }, ["v"]) !== rowKey({ v: r[c] }, ["v"])) used.add(tr);
           e[to] = v;
         } else e[to] = r[c];
@@ -244,7 +442,7 @@ export function compareRows(db, before, migration, transforms, used) {
       return e;
     });
     const newCols = compare.map(([, to]) => to);
-    const actual = db.prepare(`SELECT ${newCols.map(q).join(", ")} FROM ${q(t)}`).all().map((r) => ({ ...r }));
+    const actual = allTyped(db, `SELECT ${newCols.map(q).join(", ")} FROM ${q(t)}`);
     const pool = new Map();
     for (const r of actual) { const k = rowKey(r, newCols); pool.set(k, (pool.get(k) || 0) + 1); }
     const missing = [];
@@ -274,16 +472,28 @@ export function compareRows(db, before, migration, transforms, used) {
 
 /**
  * @param {{name: string, sql: string}[]} migrations in apply order
- * @param {{seeds?: typeof SEED_STAGES, baseline?: number, fixturesDir?: string,
- *          transforms?: typeof REVIEWED_TRANSFORMS}} [opts]
+ * @param {{seeds?: typeof SEED_STAGES, baseline?: number, fixturesDir?: string, baselineViolations?: string[],
+ *          transforms?: typeof REVIEWED_TRANSFORMS, constraintChanges?: typeof REVIEWED_CONSTRAINT_CHANGES,
+ *          probes?: typeof OLD_WORKER_PROBES, prepare?: (db: DatabaseSync, seed: (file: string) => void) => void}} [opts]
+ *   prepare builds the state before the first migration in the list (used for
+ *   production's previous schema); seeds then only holds the later stages.
  * @returns {{errors: string[], steps: {name: string, ok: boolean, notes: string[]}[], tables: number,
- *            compared: number, uncompared: string[]}}
+ *            compared: number, uncompared: string[], schema: string[]}}
  */
 export function checkPopulatedUpgrade(migrations, opts = {}) {
   const seeds = opts.seeds ?? SEED_STAGES;
   const baseline = opts.baseline ?? BASELINE;
   const fixturesDir = opts.fixturesDir ?? FIXTURES;
-  const transforms = opts.transforms ?? REVIEWED_TRANSFORMS;
+  const num = (m) => Number(m.slice(0, 4));
+  // Entries at or below the baseline were checked by a run with a lower
+  // baseline. The repository's own lists also skip files not in this set (a
+  // run over a prefix of migrations/); that each of their entries names a file
+  // that exists is checked against the whole directory (reviewedListsName).
+  const names = new Set(migrations.map((m) => m.name));
+  const scope = (list, given) => list.filter((x) => num(x.migration) > baseline && (given || names.has(x.migration)));
+  const transforms = scope(opts.transforms ?? REVIEWED_TRANSFORMS, !!opts.transforms);
+  const reviewedSchema = scope(opts.constraintChanges ?? REVIEWED_CONSTRAINT_CHANGES, !!opts.constraintChanges);
+  const probeList = opts.probes ?? OLD_WORKER_PROBES;
   const used = new Set();
   const seen = new Set(), populated = new Set(); // tables present / with rows before a candidate
   let compared = 0;
@@ -292,32 +502,44 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
   const errors = [];
   const steps = [];
   const pending = [...seeds].sort((a, b) => a.after - b.after);
-  const num = (m) => Number(m.name.slice(0, 4));
-  const seedThrough = (n) => {
-    while (pending.length && pending[0].after <= n) {
-      const s = pending.shift();
-      try { db.exec(readFileSync(path.join(fixturesDir, s.file), "utf8")); }
-      catch (e) { errors.push(`seed ${s.file}: ${e.message}`); }
-    }
+  const seed = (file) => {
+    try { db.exec(readFileSync(path.join(fixturesDir, file), "utf8")); }
+    catch (e) { errors.push(`seed ${file}: ${e.message}`); }
   };
+  const seedThrough = (n) => {
+    while (pending.length && pending[0].after <= n) seed(pending.shift().file);
+  };
+  if (opts.prepare) {
+    try { opts.prepare(db, seed); }
+    catch (e) { errors.push(`prepare: ${e.message}`); }
+  }
 
   let before = null, probes = null;
+  let factsAfter = null; // seeds add rows, never schema, so the last migration's facts are the next one's
   for (let i = 0; i < migrations.length; i++) {
     const m = migrations[i];
-    const n = num(m);
+    const n = num(m.name);
     // Seed every stage whose cut-off lies before this migration.
     seedThrough(n - 1);
     if (n > baseline && before === null) {
       before = counts(db);
-      probes = runProbes(db);
-      const bad = health(db);
+      probes = runProbes(db, probeList);
+      // A baseline may hold a known legacy violation the next migration repairs
+      // (0010's orphaned delivery, repaired by 0011): opts.baselineViolations
+      // names the tables; any other violation, or none where one is named, fails.
+      const expectV = [...(opts.baselineViolations ?? [])].sort().join();
+      const fk = [...new Set(db.prepare("PRAGMA foreign_key_check").all().map((r) => r.table))].sort().join();
+      const bad = health(db).filter((b) => !(expectV && b.startsWith("foreign_key_check:") && fk === expectV));
+      if (expectV && fk !== expectV) bad.push(`expected foreign_key_check violations in ${expectV}, found ${fk || "none"}`);
       if (bad.length) errors.push(...bad.map((b) => `baseline: ${b}`));
       for (const [p, v] of Object.entries(probes)) if (v.startsWith("ERROR")) errors.push(`baseline probe "${p}": ${v}`);
     }
     const notes = [];
-    let rows = null;
+    let rows = null, facts = null, seq = null;
     if (before) {
       rows = snapshot(db);
+      facts = factsAfter ?? schemaFacts(db);
+      seq = sequences(db);
       for (const [t, v] of Object.entries(rows)) { seen.add(t); if (v.rows.length) populated.add(t); }
     }
     if (rows) {
@@ -341,8 +563,10 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
         else if (now[t] < c) notes.push(`table ${t} lost rows: ${c} → ${now[t]}`);
       }
       notes.push(...compareRows(db, rows, m.name, transforms, used));
+      factsAfter = schemaFacts(db);
+      notes.push(...compareFacts(facts, factsAfter, seq, sequences(db), m.name, reviewedSchema, used, transforms));
       compared += Object.values(rows).reduce((n, v) => n + v.rows.length, 0);
-      const p = runProbes(db);
+      const p = runProbes(db, probeList);
       for (const [k, v] of Object.entries(probes)) {
         if (p[k] !== v) notes.push(`old-Worker probe "${k}" changed: ${p[k].startsWith("ERROR") ? p[k] : "different rows"}`);
       }
@@ -352,17 +576,99 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
   }
   // Stages after the last migration in the set seed it (main once ended at
   // 0014); a stage for tables the set never creates is not applied.
-  seedThrough(migrations.length ? num(migrations[migrations.length - 1]) : 0);
+  seedThrough(migrations.length ? num(migrations[migrations.length - 1].name) : 0);
   const applied = new Set(steps.filter((s) => s.ok || s.notes.length).map((s) => s.name));
   for (const tr of transforms) {
     if (used.has(tr)) continue;
     const why = applied.has(tr.migration) ? "matched no row or column" : "names a migration that was not applied";
     errors.push(`reviewed transform ${tr.migration} ${tr.table}.${tr.column} (${tr.issue ?? "no issue"}) ${why}: stale, remove it`);
   }
+  for (const r of reviewedSchema) {
+    if (used.has(r)) continue;
+    const why = applied.has(r.migration) ? "matched no lost constraint" : "names a migration that was not applied";
+    errors.push(`reviewed constraint change ${r.migration} ${r.table}: "${r.lost}" (${r.issue ?? "no issue"}) ${why}: stale, remove it`);
+  }
   const tables = userTables(db).length;
+  const schema = schemaOf(db);
   db.close();
   const uncompared = [...seen].filter((t) => !populated.has(t)).sort();
-  return { errors, steps, tables, compared, uncompared };
+  return { errors, steps, tables, compared, uncompared, schema };
+}
+
+/** Entries of the reviewed lists whose migration is not a file in `names`. */
+export function reviewedListsName(names) {
+  const have = new Set(names);
+  return [...REVIEWED_TRANSFORMS, ...REVIEWED_CONSTRAINT_CHANGES].filter((x) => !have.has(x.migration))
+    .map((x) => `reviewed entry for ${x.migration} (${x.table}) names no file in migrations/: stale, remove it`);
+}
+
+/**
+ * Production's previous schema (PRODUCTION_PREVIOUS), populated, then
+ * wrangler's pending list applied with every populated-upgrade check. The
+ * final schema must equal filename order's.
+ * @param {{name: string, sql: string}[]} all every migration, filename order
+ * @param {{byHandSql?: Record<string, string>, previous?: typeof PRODUCTION_PREVIOUS, referenceSchema?: string[]}} [opts]
+ *   byHandSql replaces the statement assumed for a hand-made object (self-test);
+ *   referenceSchema is filename order's final schema, if already computed
+ */
+export function checkProductionUpgrade(all, opts = {}) {
+  const prev = opts.previous ?? PRODUCTION_PREVIOUS;
+  const n = (m) => Number(m.name.slice(0, 4));
+  const recorded = new Set(prev.ledger);
+  const errors = [];
+  const missing = prev.ledger.filter((x) => !all.some((m) => n(m) === x));
+  if (missing.length) {
+    errors.push(`production record names slot(s) with no file: ${missing.map(pad).join(", ")}`);
+    return { errors, steps: [], tables: 0, compared: 0, uncompared: [], schema: [], prior: [], pending: [] };
+  }
+  const prior = all.filter((m) => recorded.has(n(m)));
+  const pendingList = all.filter((m) => !recorded.has(n(m))); // what wrangler runs next, in filename order
+  const lastPrior = Math.max(...prev.ledger);
+  // Seed stages keep their place: those at or below the last recorded slot are
+  // loaded while the previous state is built, the rest during the pending list.
+  const early = SEED_STAGES.filter((s) => s.after < lastPrior);
+  const late = SEED_STAGES.filter((s) => s.after >= lastPrior);
+  const prepare = (db, seed) => {
+    const stages = [...early];
+    const seedThrough = (k) => { while (stages.length && stages[0].after <= k) seed(stages.shift().file); };
+    const done = new Set();
+    for (const m of prior) {
+      // The hand-made objects come where the recorded files leave a gap.
+      for (const h of prev.by_hand) {
+        if (Number(h.slice(0, 4)) < n(m) && !done.has(h)) {
+          seedThrough(Number(h.slice(0, 4)) - 1);
+          db.exec(opts.byHandSql?.[h] ?? all.find((x) => x.name === h).sql);
+          done.add(h);
+        }
+      }
+      seedThrough(n(m) - 1);
+      db.exec(m.sql);
+    }
+    seedThrough(lastPrior);
+  };
+  const r = checkPopulatedUpgrade(pendingList, { prepare, seeds: late, baseline: 0 });
+  const diff = diffSchema(r.schema, opts.referenceSchema ?? checkPopulatedUpgrade(all).schema);
+  return {
+    ...r,
+    errors: [...errors, ...r.errors, ...diff.map((d) => `final schema differs from filename order: ${d}`)],
+    prior: prior.map((m) => m.name), pending: pendingList.map((m) => m.name),
+  };
+}
+
+/** Every file in filename order on an empty database (the separate empty case). */
+export function checkEmptyDatabase(all) {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON;");
+  const errors = [];
+  for (const m of all) {
+    try { db.exec(m.sql); }
+    catch (e) { errors.push(`${m.name}: failed on an empty database: ${e.message}`); break; }
+  }
+  errors.push(...health(db).map((h) => `empty database: ${h}`));
+  const rows = Object.entries(counts(db)).filter(([, c]) => c > 0);
+  const schema = schemaOf(db);
+  db.close();
+  return { errors, schema, seededBy: rows.map(([t, c]) => `${t}=${c}`) };
 }
 
 /**
@@ -447,6 +753,23 @@ export function checkAllocation(index, files, copies = new Map()) {
   const allocated = new Set((index.migrations || []).map((m) => m.file));
   for (const [n, f] of files) if (f.from !== "main" && !allocated.has(n)) errors.push(`${n} (${f.from}) has no slot in the index`);
   return { rows, errors };
+}
+
+// ── Fixture document (docs/dev/migration-fixtures.md) ─────────────────────
+export const DOC = "docs/dev/migration-fixtures.md";
+/** What the document must say: each seed stage on a line with its version, and the production record. */
+export function fixtureDocMissing(text) {
+  const lines = text.split("\n");
+  const missing = [];
+  for (const s of SEED_STAGES) {
+    if (!lines.some((l) => l.includes(`test/fixtures/migrations/${s.file}`) && l.includes(pad(s.after)))) missing.push(`seed ${s.file} after ${pad(s.after)}`);
+  }
+  if (!lines.some((l) => l.includes("BASELINE") && l.includes(pad(BASELINE)))) missing.push(`BASELINE ${pad(BASELINE)}`);
+  const ledger = PRODUCTION_PREVIOUS.ledger;
+  const runs = `${pad(ledger[0])}–${pad(13)}, ${pad(15)}`;
+  if (!text.includes(runs)) missing.push(`production ledger ${runs}`);
+  for (const h of PRODUCTION_PREVIOUS.by_hand) if (!text.includes(h)) missing.push(`by hand ${h}`);
+  return missing;
 }
 
 // ── Self-test: each check must be able to fail ────────────────────────────
@@ -563,8 +886,11 @@ function selfTest() {
     ok(r2.errors.some((e) => /table registry_names: row \(id=\d+\) column value changed: "FXB" → "FXC"/.test(e)), "a registry rebuild that rewrites a name fails");
     const r3 = checkPopulatedUpgrade([...all, { name: next, sql: rebuild("observation_dead_letters", "reason = 'other'") }]);
     ok(r3.errors.some((e) => /table observation_dead_letters: .*column reason changed/.test(e)), "a lineage rebuild that rewrites a dead letter fails");
-    ok(checkPopulatedUpgrade([...all, { name: next, sql: rebuild("registry_names", "value = value WHERE 0") }]).errors
-       .every((e) => !/table registry_names:/.test(e)), "a rebuild that keeps every value is not reported as a value change");
+    const keep = checkPopulatedUpgrade([...all, { name: next, sql: rebuild("registry_names", "value = value WHERE 0") }]).errors;
+    ok(keep.every((e) => !/table registry_names: row/.test(e)), "a rebuild that keeps every value is not reported as a value change");
+    ok(keep.some((e) => /table registry_names: lost trigger /.test(e)) && keep.some((e) => /table registry_names: lost check /.test(e))
+       && keep.some((e) => /table registry_names: lost AUTOINCREMENT/.test(e)),
+       "…but the same CREATE TABLE AS SELECT rebuild is reported for the triggers, CHECKs and AUTOINCREMENT it loses");
     const full = checkPopulatedUpgrade(all);
     ok(full.uncompared.length > 0 && !full.uncompared.includes("job_runs") && full.uncompared.includes("risk_snapshots"),
        "tables with no seeded rows are reported as not compared");
@@ -577,6 +903,171 @@ function selfTest() {
     ok(full.errors.length === 0 && ["cap_observations", "fdv_observations", "model_transitions"].every((t) => !full.uncompared.includes(t)),
        "every table a later migration guards or alters is seeded before it (cap/fdv before 0042, model_transitions before 0025)");
   }
+  console.log("schema facts, precision and identifiers (#82, #594)");
+  {
+    // CREATE statements as they stand at 0014, for rebuilds that edit one clause.
+    const d = new DatabaseSync(":memory:");
+    for (const m of main) d.exec(m.sql);
+    const creates = Object.fromEntries(d.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'").all().map((r) => [r.name, r.sql]));
+    const createOf = (t) => creates[t];
+    const rebuildEdit = (t, edit, insert = `INSERT INTO ${t}_rb SELECT * FROM ${t};`) =>
+      `${edit(createOf(t)).replace(new RegExp(`CREATE TABLE\\s+"?${t}"?`), `CREATE TABLE ${t}_rb`)};
+       ${insert} DROP TABLE ${t}; ALTER TABLE ${t}_rb RENAME TO ${t};`;
+    d.close();
+    const lost = (label, sql, re) => {
+      const r = add("0015_schema.sql", sql);
+      ok(r.errors.some((e) => re.test(e)), `${label} fails${r.errors.some((e) => re.test(e)) ? "" : ` (got: ${r.errors.join("; ") || "no error"})`}`);
+    };
+    lost("a rebuild that drops a CHECK (stripe_events.state)",
+      rebuildEdit("stripe_events", (s) => s.replace(/CHECK \(state IN \('processing', 'done'\)\)/, "")),
+      /table stripe_events: lost check state IN \('processing', 'done'\)/);
+    lost("a rebuild that drops NOT NULL from an idempotency claim (stripe_events.claim_token)",
+      rebuildEdit("stripe_events", (s) => s.replace(/claim_token\s+TEXT NOT NULL/, "claim_token TEXT")),
+      /table stripe_events: lost column claim_token TEXT NOT NULL/);
+    lost("a CREATE TABLE AS SELECT rebuild loses the ON DELETE CASCADE foreign key (api_key_usage → api_keys)",
+      "CREATE TABLE api_key_usage_rb AS SELECT * FROM api_key_usage; DROP TABLE api_key_usage; ALTER TABLE api_key_usage_rb RENAME TO api_key_usage;",
+      /table api_key_usage: lost foreign key \(key_id\) → api_keys\(id\) ON DELETE CASCADE/);
+    lost("…and its composite primary key", "CREATE TABLE api_key_usage_rb AS SELECT * FROM api_key_usage; DROP TABLE api_key_usage; ALTER TABLE api_key_usage_rb RENAME TO api_key_usage;",
+      /table api_key_usage: lost column day PRIMARY KEY #2/);
+    lost("a dropped unique index (api_keys.key_hash, the key lookup)", "DROP INDEX idx_api_keys_hash;",
+      /table api_keys: lost unique \(key_hash\)/);
+    lost("a rebuild that drops a table UNIQUE (watched_wallets user_id, wallet)",
+      rebuildEdit("watched_wallets", (s) => s.replace(/,\s*UNIQUE \(user_id, wallet\)/, "")),
+      /table watched_wallets: lost unique \(user_id, wallet\)/);
+    lost("a dropped plain index (alert_deliveries by rule)", "DROP INDEX idx_alert_deliveries_rule;",
+      /table alert_deliveries: lost index idx_alert_deliveries_rule \(rule_id, fired_at DESC\)/);
+    lost("a rebuild that changes a DEFAULT (intel_daily_aggregates.score_sum)",
+      rebuildEdit("intel_daily_aggregates", (s) => s.replace(/score_sum\s+INTEGER NOT NULL DEFAULT 0/, "score_sum INTEGER NOT NULL DEFAULT 1")),
+      /table intel_daily_aggregates: lost column score_sum DEFAULT 0/);
+    lost("a rebuild that drops AUTOINCREMENT (health_scores)",
+      rebuildEdit("health_scores", (s) => s.replace(/\s+AUTOINCREMENT/, "")), /table health_scores: lost AUTOINCREMENT/);
+    lost("a rebuild that keeps AUTOINCREMENT but resets its counter below a deleted id (health_scores 5 → 4)",
+      rebuildEdit("health_scores", (s) => s), /table health_scores: AUTOINCREMENT counter went back from 5 to 4/);
+    const reviewedOk = { migration: "0015_schema.sql", table: "api_keys", lost: "unique (key_hash)", issue: "self-test" };
+    ok(checkPopulatedUpgrade([...main, { name: "0015_schema.sql", sql: "DROP INDEX idx_api_keys_hash;" }], { constraintChanges: [reviewedOk] }).errors.length === 0,
+       "a lost constraint listed in REVIEWED_CONSTRAINT_CHANGES passes");
+    ok(checkPopulatedUpgrade([...main, { name: "0015_schema.sql", sql: "SELECT 1;" }], { constraintChanges: [reviewedOk] })
+       .errors.some((e) => /reviewed constraint change 0015_schema.sql api_keys: "unique \(key_hash\)".*matched no lost constraint: stale/.test(e)),
+       "a listed constraint change that matches nothing fails as stale");
+    ok(reviewedListsName(loadDir(path.join(repoRoot, "migrations")).map((m) => m.name)).length === 0
+       && reviewedListsName(main.map((m) => m.name)).some((e) => /0040_alert_store.sql/.test(e)),
+       "every reviewed entry names a file in migrations/ (and one naming a missing file is reported)");
+
+    // Precision: the storage class and every digit are compared.
+    valueEdit("INTEGER requests rebuilt as REAL (same number, other storage class)",
+      rebuildEdit("api_key_usage", (s) => s.replace(/requests\s+INTEGER/, "requests REAL"),
+        "INSERT INTO api_key_usage_rb SELECT key_id, day, CAST(requests AS REAL) FROM api_key_usage;"),
+      "api_key_usage", /column requests changed: 120 → 120\.0/);
+    valueEdit("a 64-bit integer past 2^53 changed by one (read exactly, no crash)",
+      "UPDATE intel_daily_aggregates SET score_sum = score_sum - 1 WHERE date = '2026-01-03';",
+      "intel_daily_aggregates", /column score_sum changed: 9007199254740993 → 9007199254740992/);
+    valueEdit("a REAL rounded to 6 places", "UPDATE health_scores SET raw_h_s = round(raw_h_s, 6);",
+      "health_scores", /column raw_h_s changed: 50\.12345678901234 → 50\.123457/);
+    valueEdit("millisecond timestamps truncated to seconds", "UPDATE alert_deliveries SET fired_at = fired_at / 1000 * 1000;",
+      "alert_deliveries", /row \(id="dlv_queued"\) column fired_at changed: 1767300000123 → 1767300000000/);
+    valueEdit("a TEXT date rewritten as a timestamp", "UPDATE intel_daily_aggregates SET date = date || 'T00:00:00Z';",
+      "intel_daily_aggregates", /row \(date="2026-01-0\d", chain="\w+"\) removed/);
+    valueEdit("NULL rewritten as an empty string", "UPDATE users SET email = '' WHERE email IS NULL;",
+      "users", /row \(id="usr_dflt"\) column email changed: null → ""/);
+    valueEdit("a stored DEFAULT rewritten (usr_dflt is_admin 0 → 1)", "UPDATE users SET is_admin = 1 WHERE id = 'usr_dflt';",
+      "users", /row \(id="usr_dflt"\) column is_admin changed: 0 → 1/);
+    // Identifiers and idempotency keys.
+    valueEdit("an idempotency key re-cased (stripe event_id)", "UPDATE stripe_events SET event_id = upper(event_id);",
+      "stripe_events", /row \(event_id="evt_test_done"\) removed/);
+    valueEdit("AUTOINCREMENT ids renumbered by a rebuild",
+      rebuildEdit("health_scores", (s) => s,
+        "INSERT INTO health_scores_rb (wallet, score, loan_reliability, liquidity_provision, governance, account_age, raw_h_s, source_json, computed_at) SELECT wallet, score, loan_reliability, liquidity_provision, governance, account_age, raw_h_s, source_json, computed_at FROM health_scores ORDER BY computed_at DESC;"),
+      "health_scores", /row \(id=\d\) column (wallet|score|computed_at) changed/);
+  }
+
+  console.log("0011 from a 0010 baseline (#82)");
+  {
+    const probes0010 = OLD_WORKER_PROBES.filter(([n]) => !PROBES_0010_EXCLUDED.includes(n));
+    const from10 = (migs, o = {}) => checkPopulatedUpgrade(migs, { baseline: 10, probes: probes0010, baselineViolations: ["alert_deliveries"], ...o });
+    const r = from10(main);
+    const s11 = r.steps.find((s) => s.name.startsWith("0011_"));
+    ok(r.errors.length === 0 && s11?.ok, `0011–0014 pass from a populated 0010 baseline: rows, values, constraints and 0010-era queries${r.errors.length ? ": " + r.errors.join("; ") : ""}`);
+    const noT = from10(main, { transforms: [] });
+    ok(noT.errors.some((e) => /^0011_alert_deliveries_audit.sql: table alert_deliveries: row \(id="dlv_orphan"\) column channel_id changed: "chn_deleted" → null/.test(e))
+       && noT.errors.filter((e) => /table alert_deliveries: row/.test(e)).length === 1,
+       "without the reviewed transform, 0011's one value change is reported (the orphan) and no other delivery differs");
+    const noC = from10(main, { constraintChanges: [] });
+    ok(["lost column channel_id TEXT NOT NULL", "lost foreign key (channel_id) → alert_channels(id) ON DELETE CASCADE"]
+       .every((x) => noC.errors.some((e) => e.includes(`table alert_deliveries: ${x}`))) && noC.errors.length === 2,
+       "without the reviewed schema changes, exactly 0011's two are reported (NOT NULL and the CASCADE on channel_id)");
+    const m11 = main.find((m) => m.name.startsWith("0011_"));
+    const variant = (edit) => main.map((m) => (m === m11 ? { name: m.name, sql: edit(m.sql) } : m));
+    ok(from10(variant((s) => s.replace("LEFT JOIN alert_channels", "JOIN alert_channels"))).errors
+       .some((e) => /0011_alert_deliveries_audit.sql: table alert_deliveries lost rows: 5 → 4/.test(e)),
+       "a 0011 that inner-joins channels (dropping the orphan) fails: rows lost");
+    ok(from10(variant((s) => s.replace(/CHECK \(status IN \('queued', 'sent', 'failed', 'suppressed'\)\)/, ""))).errors
+       .some((e) => /table alert_deliveries: lost check status IN/.test(e)), "a 0011 without the status CHECK fails");
+    ok(from10(variant((s) => s.replace("REFERENCES alert_rules(id) ON DELETE CASCADE", "REFERENCES alert_rules(id)"))).errors
+       .some((e) => /table alert_deliveries: lost foreign key \(rule_id\) → alert_rules\(id\) ON DELETE CASCADE/.test(e)),
+       "a 0011 that drops the rule cascade fails");
+    ok(from10(variant((s) => s.replace("d.fired_at,", "CAST(d.fired_at / 1000 AS INTEGER) * 1000,"))).errors
+       .some((e) => /row \(id="dlv_queued"\) column fired_at changed: 1767300000123 → 1767300000000/.test(e)),
+       "a 0011 that truncates fired_at to seconds fails");
+    ok(from10(variant((s) => s.replace("SELECT d.id, d.rule_id,", "SELECT 'x' || d.id, d.rule_id,"))).errors
+       .some((e) => /table alert_deliveries: row \(id="dlv_sent"\) removed/.test(e)), "a 0011 that rewrites delivery ids fails, naming the id");
+
+    // Behaviour of the rebuilt table, on the rows it copied.
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    for (const m of main.filter((x) => Number(x.name.slice(0, 4)) <= 11)) {
+      if (m === m11) for (const s of SEED_STAGES.filter((x) => x.after === 10)) db.exec(readFileSync(path.join(FIXTURES, s.file), "utf8"));
+      db.exec(m.sql);
+    }
+    const throws = (sql) => { try { db.exec(sql); return false; } catch { return true; } };
+    const ins = (id, cols) => `INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('${id}', ${cols});`;
+    const st = db.prepare("SELECT id, channel_id, fired_at, status FROM alert_deliveries ORDER BY id"); st.setReadBigInts(true);
+    const rows = st.all();
+    ok(rows.map((r) => r.id).join() === "dlv_failed,dlv_orphan,dlv_queued,dlv_sent,dlv_suppressed"
+       && rows.find((r) => r.id === "dlv_queued").fired_at === 1767300000123n && rows.find((r) => r.id === "dlv_suppressed").status === "suppressed",
+       "after 0011 every delivery id is present, with its ms timestamp as an INTEGER and its status");
+    ok(throws(ins("dlv_x", "'rul_hf', 'chn_email', 'usr_pro', 1, 'delivered', '{}'")), "after 0011 the status CHECK still refuses an unknown status");
+    ok(throws(ins("dlv_sent", "'rul_hf', 'chn_email', 'usr_pro', 1, 'sent', '{}'")), "after 0011 a duplicate delivery id is refused (primary key)");
+    ok(throws("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('dlv_y', 'rul_hf', NULL, NULL, 1, 'sent', '{}');"),
+       "after 0011 user_id is still NOT NULL");
+    ok(throws(ins("dlv_z", "'rul_hf', 'chn_nope', 'usr_pro', 1, 'sent', '{}'")), "after 0011 an unknown channel is refused (foreign key)");
+    ok(!throws(ins("dlv_none", "'rul_hf', NULL, 'usr_pro', 1, 'suppressed', '{}'")), "after 0011 a suppression with no channel is recorded (channel_id NULL)");
+    db.exec("DELETE FROM alert_channels WHERE id = 'chn_hook';");
+    const failed = db.prepare("SELECT channel_id FROM alert_deliveries WHERE id = 'dlv_failed'").get();
+    ok(failed && failed.channel_id === null, "after 0011 deleting a channel keeps its deliveries with channel_id NULL (ON DELETE SET NULL)");
+    db.exec("DELETE FROM alert_rules WHERE id = 'rul_score';");
+    const left = db.prepare("SELECT id FROM alert_deliveries ORDER BY id").all().map((r) => r.id).join();
+    ok(left === "dlv_failed,dlv_none,dlv_orphan,dlv_sent", `after 0011 deleting a rule removes only its deliveries (ON DELETE CASCADE): ${left}`);
+    ok(db.prepare("PRAGMA foreign_key_check").all().length === 0, "after 0011 and both deletes, foreign_key_check is clean");
+    db.close();
+  }
+
+  console.log("production's previous schema, empty database, fixture document");
+  {
+    const all = loadDir(path.join(repoRoot, "migrations"));
+    const populated = checkPopulatedUpgrade(all);
+    const referenceSchema = populated.schema;
+    const p = checkProductionUpgrade(all, { referenceSchema });
+    ok(p.errors.length === 0 && p.prior.length === 14 && p.prior.at(-1) === "0015_account_identities.sql"
+       && p.pending[0] === "0014_stripe_events.sql" && p.compared > 0,
+       `from the recorded production state (0001–0013, 0015, stripe_events by hand) the pending list (0014 again, then 0016–) passes every check and ends at filename order's schema${p.errors.length ? ": " + p.errors.slice(0, 3).join("; ") : ""}`);
+    const hand = all.find((m) => m.name === "0014_stripe_events.sql").sql.replace(/CHECK \(state IN \('processing', 'done'\)\)/, "");
+    const drifted = checkProductionUpgrade(all, { referenceSchema, byHandSql: { "0014_stripe_events.sql": hand } });
+    ok(drifted.errors.some((e) => /final schema differs from filename order: only in the first: table stripe_events/.test(e)),
+       "a hand-made table that differs from its migration is kept by 0014's IF NOT EXISTS, and the final schema comparison names it");
+    ok(checkProductionUpgrade(all, { previous: { ...PRODUCTION_PREVIOUS, ledger: [...PRODUCTION_PREVIOUS.ledger, 9999] } })
+       .errors.some((e) => /production record names slot\(s\) with no file: 9999/.test(e)), "a production record naming a slot with no file fails");
+    const empty = checkEmptyDatabase(all);
+    ok(empty.errors.length === 0 && diffSchema(empty.schema, populated.schema).length === 0 && diffSchema(empty.schema, p.schema).length === 0,
+       `every file applies to an empty database in filename order, and leaves the schema the populated and production-order runs leave${empty.errors.length ? ": " + empty.errors.join("; ") : ""}`);
+    ok(checkEmptyDatabase([...all, { name: "0099_bad.sql", sql: "ALTER TABLE nope ADD COLUMN x;" }]).errors.some((e) => /0099_bad.sql: failed on an empty database/.test(e))
+       && diffSchema(["table a on a: x"], ["table a on a: y", "index i on a: z"]).length === 3,
+       "the empty-database case and the schema comparison can fail");
+    const doc = readFileSync(path.join(repoRoot, DOC), "utf8");
+    const missing = fixtureDocMissing(doc);
+    ok(missing.length === 0, `${DOC} lists every seed stage with its version and the production record${missing.length ? ": missing " + missing.join("; ") : ""}`);
+    ok(fixtureDocMissing(doc.replace(/populated-0027\.sql/g, "x.sql")).some((m) => /populated-0027.sql/.test(m)), "a seed stage missing from the document fails");
+  }
+
   ok(add("0015_broken.sql", "CREATE TABLE x (").errors.some((e) => /failed on the populated database/.test(e)),
      "a migration that errors fails");
   ok(add("0015_unique.sql", "CREATE UNIQUE INDEX u ON watched_wallets (wallet);").errors.some((e) => /failed on the populated/.test(e)),

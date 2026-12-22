@@ -5,3 +5,7 @@
   and processor list, `report-issue` checks that an in-app issue report can
   set only its title and body, and `error-exposure` stops new exception text
   from reaching API responses.
+- With `error-exposure` in the runner, two places added while the suite was
+  deferred are closed: the evidence not-found reply keeps its published
+  sentence, and a refused look-through save returns `invalid_row` with the
+  exception text in the server log.

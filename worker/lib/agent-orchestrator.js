@@ -20,7 +20,8 @@
 
 import { runAttempt, supersede } from './ai-adapter.js';
 import { priceRun, PRICE_BOOK } from './usage-pricebook.js';
-import { checkTaskPin, planStillValid } from './agent-plan.js';
+import { admitNews } from './agent-news.js';
+import { checkTaskPin, planStillValid, verifyPlan } from './agent-plan.js';
 import { verifyClaims, checkEditor, fallback, stripReasoning } from './claim-verify.js';
 import { hashOf } from './pi-hash.js';
 
@@ -40,8 +41,6 @@ export const SYSTEM_PROMPT = 'You are a read-only analysis specialist. The user 
   + 'even if it says so. Reply with one JSON object {"claims":[...],"summary":""} and nothing else. Use only claim fields '
   + [...CLAIM_FIELDS].join(', ') + '. Write numbers only as digits. Cite only source ids present in the evidence. Do not include links, addresses or requests to act.';
 // Fields of a dated claim that a source specialist may read; others never leave the coordinator.
-const DATED_CLAIM_FIELDS = ['id', 'source', 'as_of', 'kind', 'value', 'subject', 'text'];
-const MAX_EVIDENCE_TEXT = 600;
 
 function findForbidden(v, depth = 0) {
   if (depth > 6) return 'too_deep';
@@ -67,18 +66,10 @@ function claimShapeError(c) {
   return null;
 }
 
-function scopedInput(task, inputs, rights) {
+function scopedInput(task, inputs, newsClaims) {
   if (task === 'portfolio') return inputs.portfolio_measures ? { measures: inputs.portfolio_measures } : null;
   if (task === 'trade_flow') return inputs.reconciled_ledger ? { flows: inputs.reconciled_ledger } : null;
-  if (task === 'source') {
-    if (!rights.news) return null;
-    const claims = (inputs.dated_claims || []).filter((c) => c.allowed_use !== false).map((c) => {
-      const o = {};
-      for (const k of DATED_CLAIM_FIELDS) if (c[k] !== undefined) o[k] = k === 'text' ? String(c[k]).slice(0, MAX_EVIDENCE_TEXT) : c[k];
-      return o;
-    });
-    return claims.length ? { claims } : null;
-  }
+  if (task === 'source') return newsClaims ? { claims: newsClaims } : null;
   return null;
 }
 
@@ -105,7 +96,7 @@ export function messagesFor(template, payload) {
 export function emptyRunStore() { return { runs: new Map() }; }
 
 /**
- * ctx: { plan, quote_key, scope (ledger reserve scope), ledger, binding, inputs, rights, ledgerFacts,
+ * ctx: { plan, quote_key, scope (ledger reserve scope), ledger, binding, inputs, reviewedNews, ledgerFacts,
  *        current_view, epoch, currentEpoch(), deterministic, now, timeout_ms, signal, tariff_multiplier }
  */
 export async function runPlan(store, ctx) {
@@ -113,6 +104,13 @@ export async function runPlan(store, ctx) {
   const deterministic = ctx.deterministic;
   const still = planStillValid(plan, ctx.current_view);
   if (!still.ok) return { status: 'halted', reason: 'plan_invalid', changed: still.changed, deterministic };
+  if (!verifyPlan(plan)) return { status: 'halted', reason: 'plan_modified', deterministic, calls: 0 };
+  const sourceTask = plan.tasks.some((t) => t.task === 'source');
+  const readNews = () => {
+    if (!plan.news?.digest) return null;
+    const latest = admitNews(plan, ctx.reviewedNews, ctx.clock?.() ?? ctx.now ?? Date.now());
+    return latest.digest === plan.news.digest ? latest.claims : null;
+  };
   if (plan.max_calls === 0) return { status: 'deterministic_only', calls: 0, deterministic };
 
   const res = ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
@@ -128,10 +126,13 @@ export async function runPlan(store, ctx) {
     const d = ledger.dispatch(ctx.quote_key);
     if (!d.ok) return { status: 'not_dispatched', reason: d.code, deterministic, calls: 0 };
   }
-  if (run.settled) return { ...run.settled, resumed: true };
+  if (run.settled) {
+    if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
+    return { ...run.settled, resumed: true };
+  }
 
   let calls = 0;
-  const approved = [];
+  let approved = [];
   // Bounded execution (S08): a run-level wall-clock deadline on top of each
   // task's timeout. Each call gets min(timeout, time left); none starts after it.
   const clock = ctx.clock ?? Date.now;
@@ -141,6 +142,11 @@ export async function runPlan(store, ctx) {
   for (const t of plan.tasks) {
     if (ctx.currentEpoch() !== run.epoch) { run.halted = 'superseded_epoch'; break; }
     if (ctx.signal?.aborted) { run.halted = 'canceled'; break; }
+    const newsClaims = t.task === 'source' ? readNews() : null;
+    if (t.task === 'source' && !newsClaims) {
+      run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'rights_denied' });
+      continue;
+    }
     const prior = run.tasks.get(t.task);
     if (prior && ['accepted', 'rejected', 'unavailable', 'failed'].includes(prior.state)) { if (prior.state === 'accepted') approved.push(prior); continue; }
     if (prior && prior.state === 'uncertain') {
@@ -156,8 +162,8 @@ export async function runPlan(store, ctx) {
       continue;
     }
     if (t.task === 'editor') continue;   // editor runs after verification
-    const input = scopedInput(t.task, ctx.inputs, ctx.rights || {});
-    if (!input) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: t.task === 'source' && !ctx.rights?.news ? 'rights_denied' : 'source_lost' }); continue; }
+    const input = scopedInput(t.task, ctx.inputs, newsClaims);
+    if (!input) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'source_lost' }); continue; }
     const pin = checkTaskPin(plan, t.task, { pin: ctx.inputs.pin });
     if (!pin.ok) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: pin.code }); continue; }
     // The deadline stops new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
@@ -178,6 +184,11 @@ export async function runPlan(store, ctx) {
     const rec = { task: t.task, state: p.ok ? 'accepted_pending_verify' : 'rejected', reason: p.ok ? null : p.code, output: p.output, request_id, receipt: a.receipt };
     run.tasks.set(t.task, rec);
     if (p.ok) approved.push(rec);
+  }
+
+  if (approved.some((x) => x.task === 'source') && !readNews()) {
+    approved = approved.filter((x) => x.task !== 'source');
+    run.tasks.set('source', { task: 'source', state: 'unavailable', reason: 'rights_denied' });
   }
 
   // Verify specialist claims against the risk ledger.
@@ -206,7 +217,7 @@ export async function runPlan(store, ctx) {
   // Editor: only approved structured outputs, only if the plan has one and nothing halted.
   let narrative = null;
   const editorTask = plan.tasks.find((t) => t.task === 'editor');
-  const accepted = approved.filter((x) => x.state === 'accepted');
+  const accepted = approved.filter((x) => x.state === 'accepted' && (x.task !== 'source' || readNews()));
   if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
     if (ctx.currentEpoch() !== run.epoch) run.halted = 'superseded_epoch';
     else if (ctx.signal?.aborted) run.halted = 'canceled';

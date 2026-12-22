@@ -6,7 +6,9 @@
  * worker/lib/portfolio-sources.js (refreshSource below).
  *
  * Not wired: no route uses it. Its tables are migration
- * 0041_portfolios.sql (slot allocated by session 03 on #200).
+ * 0041_portfolios.sql (slot allocated by session 03 on #200). Stored
+ * look-through runs (#230) use two PROPOSED tables,
+ * test/fixtures/portfolio-d1/proposed-portfolios.sql (slot requested on #200).
  *
  * Rules (each pinned by test/portfolio-store-d1.mjs):
  *   - Owner-scoped. Every call takes the signed-in user id. Another user's
@@ -24,10 +26,18 @@
  *   - A confirmed run replaces that source's earlier positions atomically.
  *   - Quantities are stored as TEXT, byte for byte. Delete cascades to
  *     sources, runs and positions.
+ *   - Look-through runs (#230): saveLookthroughRun() computes lookThrough()
+ *     from the given rows and stores the legs with the inputs used. The run
+ *     id is derived from portfolio, lookthrough_id and as_of, so a repeat
+ *     save writes nothing. recomputeLookthroughRun() recomputes from the
+ *     stored inputs and reports whether the rows are identical. Holder
+ *     references are stored hashed; raw references and labels not at all.
  */
 
 import { parseImportFile, validateImport, mergeConfirmedLots, exportCsv } from "./portfolio-import.js";
 import { readAddressSource, resolveWalletRef } from "./portfolio-sources.js";
+import { lookThrough, LOOKTHROUGH_CONTRACT_VERSION, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
+import { canonicalJson } from "./scenarios.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 export const PORTFOLIO_STORE_VERSION = "1.0.0";
@@ -264,6 +274,111 @@ export class D1PortfolioStore {
     return r.meta.changes === 1 ? { ok: true } : NOT_FOUND;
   }
 
+  /* ---------- stored look-through runs (#230; proposed tables) ---------- */
+
+  /**
+   * rows: the priced position rows lookThrough() reads (analyzePortfolio's
+   * shape). graph: { registry_version, graph }. Computes the look-through,
+   * stores the run and its legs. Idempotent per (portfolio, lookthrough_id, as_of).
+   * Returns { ok, run_id, lookthrough_id, already_stored, result }.
+   */
+  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, as_of, max_depth = DEFAULT_MAX_DEPTH } = {}) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    if (!Array.isArray(rows)) return fail("invalid_request", 400, { field: "rows" });
+    if (!graph || typeof graph.graph !== "object") return fail("insufficient_inputs", 422, { missing: [{ input: "registry" }] });
+    if (typeof as_of !== "string" || !Number.isFinite(Date.parse(as_of))) return fail("invalid_request", 400, { field: "as_of" });
+    if (!Number.isInteger(max_depth) || max_depth < 1) return fail("invalid_request", 400, { field: "max_depth" });
+    const stored = rows.map(lookthroughInputRow).sort((a, b) => (a.position_id < b.position_id ? -1 : a.position_id > b.position_id ? 1 : 0));
+    const inputs = { registry_version: graph.registry_version ?? null, price_snapshot_id };
+    let result;
+    try { result = lookThrough(stored, graph.graph, { maxDepth: max_depth, inputs }); }
+    catch (e) {
+      console.error("[portfolio-store] look-through refused:", e?.message || e);
+      return fail("invalid_row", 400);
+    }
+    const runId = "lkr_" + hexOf(`${portfolioId}\u0000${result.lookthrough_id}\u0000${as_of}`).slice(0, 26);
+    const now = this.clock();
+    const storedJson = canonicalJson(stored);
+    const stmts = [
+      this.db.prepare(`INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, registry_version,
+          price_snapshot_id, max_depth, positions_sha256, input_positions_json, edges_json, guards_json, duplicates_json, totals_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(runId, portfolioId, result.lookthrough_id, LOOKTHROUGH_CONTRACT_VERSION, as_of, inputs.registry_version, price_snapshot_id,
+          max_depth, hexOf(storedJson), storedJson, JSON.stringify(result.edges), JSON.stringify(result.guards),
+          JSON.stringify(result.duplicates), JSON.stringify(result.totals), now),
+      ...result.legs.map((l, i) => this.db.prepare(`INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, chain, path,
+          underlying_id, direct, value, status, reason, bridges_json, lineage_json, extra_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, leg_index) DO NOTHING`)
+        .bind(runId, i, l.position_id, l.source_id, l.chain ?? null, l.path.join(">"), l.underlying_id ?? null, l.direct ? 1 : 0,
+          l.value ?? null, l.status, l.reason ?? null, JSON.stringify(l.bridges), JSON.stringify(l.lineage),
+          l.lending || l.oracle_feeds ? JSON.stringify({ lending: l.lending, oracle_feeds: l.oracle_feeds }) : null)),
+    ];
+    const res = await this.db.batch(stmts);
+    return { ok: true, run_id: runId, lookthrough_id: result.lookthrough_id, already_stored: res[0].meta.changes === 0, result };
+  }
+
+  /** The stored run and its legs, in lookThrough()'s result shape. Owner-scoped. */
+  async loadLookthroughRun(userId, runId) {
+    const run = await this.db.prepare(`SELECT r.* FROM portfolio_lookthrough_runs r JOIN portfolios p ON p.id = r.portfolio_id
+      WHERE r.id = ? AND p.user_id = ?`).bind(runId, userId).first();
+    if (!run) return NOT_FOUND;
+    const { results } = await this.db.prepare("SELECT * FROM portfolio_exposures WHERE run_id = ? ORDER BY leg_index").bind(runId).all();
+    const legs = results.map((x) => {
+      const extra = x.extra_json ? JSON.parse(x.extra_json) : {};
+      const leg = { position_id: x.position_id, source_id: x.source_id, chain: x.chain };
+      if (extra.oracle_feeds) leg.oracle_feeds = extra.oracle_feeds;
+      if (extra.lending) leg.lending = extra.lending;
+      Object.assign(leg, { path: x.path.split(">"), underlying_id: x.underlying_id, direct: x.direct === 1, value: x.value,
+        status: x.status, bridges: JSON.parse(x.bridges_json), lineage: JSON.parse(x.lineage_json) });
+      if (x.reason != null) leg.reason = x.reason;
+      return leg;
+    });
+    return {
+      ok: true,
+      run: { run_id: run.id, portfolio_id: run.portfolio_id, as_of: run.as_of, max_depth: run.max_depth,
+        contract_version: run.contract_version, positions_sha256: run.positions_sha256, created_at: run.created_at },
+      result: {
+        contract_version: run.contract_version, legs,
+        edges: JSON.parse(run.edges_json), guards: JSON.parse(run.guards_json), duplicates: JSON.parse(run.duplicates_json),
+        totals: JSON.parse(run.totals_json),
+        inputs: { registry_version: run.registry_version, price_snapshot_id: run.price_snapshot_id },
+        lookthrough_id: run.lookthrough_id,
+      },
+    };
+  }
+
+  /** The latest run at or before as_of (ISO), or null. Owner-scoped. */
+  async latestLookthroughRun(userId, portfolioId, { as_of } = {}) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    const row = await this.db.prepare(`SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND (? IS NULL OR as_of <= ?)
+      ORDER BY as_of DESC, id DESC LIMIT 1`).bind(portfolioId, as_of ?? null, as_of ?? null).first();
+    return row ? this.loadLookthroughRun(userId, row.id) : { ok: true, run: null, result: null };
+  }
+
+  /**
+   * Recompute a stored run from its stored inputs. graph(registry_version)
+   * → { registry_version, graph } | null. Returns { ok, identical,
+   * lookthrough_id, stored_lookthrough_id, differing_legs }.
+   */
+  async recomputeLookthroughRun(userId, runId, { graph } = {}) {
+    const run = await this.db.prepare(`SELECT r.* FROM portfolio_lookthrough_runs r JOIN portfolios p ON p.id = r.portfolio_id
+      WHERE r.id = ? AND p.user_id = ?`).bind(runId, userId).first();
+    if (!run) return NOT_FOUND;
+    const g = typeof graph === "function" ? await graph(run.registry_version) : null;
+    if (!g) return fail("insufficient_inputs", 422, { missing: [{ input: "registry", id: run.registry_version }] });
+    const again = lookThrough(JSON.parse(run.input_positions_json), g.graph, {
+      maxDepth: run.max_depth, inputs: { registry_version: run.registry_version, price_snapshot_id: run.price_snapshot_id },
+    });
+    const stored = await this.loadLookthroughRun(userId, runId);
+    const a = stored.result.legs.map(canonicalJson), b = again.legs.map(canonicalJson);
+    let differing = Math.abs(a.length - b.length);
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) differing++;
+    return {
+      ok: true, run_id: runId, identical: differing === 0 && again.lookthrough_id === run.lookthrough_id,
+      lookthrough_id: again.lookthrough_id, stored_lookthrough_id: run.lookthrough_id, differing_legs: differing,
+    };
+  }
+
   /**
    * A reader for analyzePortfolio(), scoped to one user. Prices and the
    * relationship graph come from their owners' stores, injected here:
@@ -278,6 +393,23 @@ export class D1PortfolioStore {
     };
   }
 }
+
+// The fields lookThrough() reads, and nothing more: no raw_ref, no label.
+// holder_ref is only compared for equality (dedupe), so a hash keeps the result.
+function lookthroughInputRow(p) {
+  const r = {
+    position_id: p.position_id, source_id: p.source_id,
+    holder_ref: p.holder_ref == null ? null : "hld_" + hexOf(String(p.holder_ref)).slice(0, 24),
+    chain: p.chain ?? null, asset_id: p.asset_id ?? null, quantity: p.quantity ?? null,
+    value: p.value ?? null, read: p.read ?? "ok",
+  };
+  if (p.stale) r.stale = true;
+  if (p.price_as_of) r.price_as_of = p.price_as_of;
+  if (p.oracle_feeds) r.oracle_feeds = [...p.oracle_feeds];
+  if (p.lending) r.lending = { ...p.lending };
+  return r;
+}
+function hexOf(s) { return Array.from(sha256(new TextEncoder().encode(s)), (b) => b.toString(16).padStart(2, "0")).join(""); }
 
 function publicResult(r) {
   return { written: r.written, skipped_rows: r.skipped_rows, merged: r.merged };

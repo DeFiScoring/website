@@ -246,6 +246,14 @@ for (const [code, input, p] of cases) {
   if (r.overall) overallWithMissing++;
 }
 check("100% of withheld fixtures carry a primary reason from the published list", withOnePrimary === withheldCount);
+// #178: an assessed required dimension must be dated; undated or unparseable reads as stale, never fresh.
+for (const [label, d] of [["no as_of", { state: "assessed", severity: 20 }], ["as_of null", { state: "assessed", severity: 20, as_of: null }], ["unparseable as_of", { state: "assessed", severity: 20, as_of: "yesterday" }]]) {
+  const r = decide({ ...base, dimensions: replaceDim("governance", d) }, params);
+  check(`input_stale: an assessed required dimension with ${label} is stale and withholds the overall`, r.overall === null && r.reasons[0] === "input_stale" &&
+    r.dimensions.find((x) => x.key === "governance")?.state === "stale", r);
+}
+check("the dated base input is still rated (the date rule adds no other refusal)", decide(base, params).state === "rated");
+
 check("no fixture yields an overall rating", overallWithMissing === 0);
 
 // Partial publication: dimensions shown, overall withheld, missing never filled.
