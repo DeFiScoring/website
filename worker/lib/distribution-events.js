@@ -53,15 +53,23 @@ export function verify(secret, header, body, now) {
 
 // ---------------------------------------------------------------- outbox
 
-export function emptyOutbox() { return { records: new Map(), outbound: 0 }; }
+export function emptyOutbox() { return { records: new Map(), inFlight: new Map(), outbound: 0 }; }
+
+const receiptKey = (tenant, eventId) => JSON.stringify([tenant, eventId]);
+
+export function deliveryReceipt(outbox, tenant, eventId) {
+  return outbox.records.get(receiptKey(tenant, eventId));
+}
 
 /**
  * Try one delivery of `event` for `tenant`. `transport(request)` returns
  * { status } or throws { timeout: true }. Returns the record.
  */
 export async function deliver(outbox, { tenant, event, secret, transport, fixtureReceiver, now }) {
-  const rec = outbox.records.get(event.id) || { event_id: event.id, attempts: 0, disposition: null, next_at: now, history: [] };
-  outbox.records.set(event.id, rec);
+  const key = receiptKey(tenant.id, event.id);
+  const rec = deliveryReceipt(outbox, tenant.id, event.id) ||
+    { event_id: event.id, attempts: 0, disposition: null, next_at: now, history: [] };
+  outbox.records.set(key, rec);
   if (rec.disposition === 'delivered' || rec.disposition === 'fixture_delivered' || rec.disposition === 'dead_letter' || rec.disposition === 'suppressed_strict') return rec;
   const body = canonical(event);
   if (tenant.strict) {
@@ -77,6 +85,19 @@ export async function deliver(outbox, { tenant, event, secret, transport, fixtur
     return rec;
   }
   if (now < rec.next_at) return rec;
+  const pending = outbox.inFlight.get(key);
+  if (pending) return pending;
+  const delivery = Promise.resolve().then(() =>
+    attemptDelivery(outbox, rec, { tenant, event, secret, transport, now, body }));
+  outbox.inFlight.set(key, delivery);
+  try {
+    return await delivery;
+  } finally {
+    outbox.inFlight.delete(key);
+  }
+}
+
+async function attemptDelivery(outbox, rec, { tenant, event, secret, transport, now, body }) {
   rec.attempts++;
   outbox.outbound++;
   let outcome;

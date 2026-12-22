@@ -61,6 +61,28 @@ const DS18 = { pool: { x: "2058", y: "2058", fee: "0" }, max_slippage: "0.02", q
   check("with optional liquidity the conditional part is labelled, never merged", h[2].with_optional === "104" && h[2].conditional_part === "52");
   check("assumptions grid fields published", ASSUMPTIONS_GRID_FIELDS.length >= 10);
 }
+// S09: source retries and conflicting observations cannot mint extra quote capacity.
+{
+  const quote = DS18.quotes[0];
+  const same = { ...quote, size: "52.0" };
+  const duplicate = exitBuckets({ amount: "150", ...DS18, quotes: [quote, same] });
+  check("repeated quote ID with equivalent size enters once (42 + 52 + 56)", duplicate.executable === "42" &&
+    duplicate.conditional === "52" && duplicate.unresolved === "56", duplicate);
+  const two = competingExits({ exits: [{ id: "A", amount: "80" }, { id: "B", amount: "100" }],
+    ...DS18, quotes: [quote, same] });
+  check("repeated quote IDs share capacity across simultaneous exits (38 + 14 conditional)",
+    two[0].conditional === "38" && two[1].conditional === "14" && two[1].unresolved === "86", two);
+  for (const ambiguous of [{ ...quote, size: "53" }, { ...quote, state: "disputed" }]) {
+    for (const quotes of [[quote, ambiguous], [ambiguous, quote]]) {
+      const b = exitBuckets({ amount: "100", ...DS18, quotes });
+      check("conflicting quote observations are refused in either order", b.conditional === "0" &&
+        b.unresolved === "58" && b.quotes[0]?.state === "conflicting_quote", b);
+    }
+  }
+  const combined = competingExits({ exits: [{ id: "A", amount: "100" }, { id: "B", amount: "100" }],
+    ...DS18, quotes: [quote, { ...quote, size: "53" }] });
+  check("ambiguous shared quote cannot fund either exit", combined.every(e => e.conditional === "0"), combined);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

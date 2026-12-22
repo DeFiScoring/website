@@ -67,6 +67,9 @@ entries through `presentAuditRow` is requested from the owner of
 | `lead.delete` | `DELETE /api/admin/leads/{email}` | critical | — |
 | `retention.run` | `POST /api/admin/retention/run` | critical | deletes in statements the handler does not own |
 | `registry.endpoint.update` | (control plane, #204/#214) | critical | — |
+| `universe.subject.set` | `POST /api/admin/universe/changes` (`subject.set`; #241, not yet routed) | critical | — |
+| `universe.source.enable` | `POST /api/admin/universe/changes` (`source.enable`; #241, not yet routed) | critical | — |
+| `universe.source.disable` | `POST /api/admin/universe/changes` (`source.disable`; #241, not yet routed) | critical | — |
 
 A future control-plane mutation must get a row here and in `ACTIONS`. The
 test fails for a mutating admin handler that does not commit through

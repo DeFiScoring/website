@@ -1,0 +1,455 @@
+{
+  "$comment": "INT-054 (DeFiScoring/website#1122). Synthetic held-out benchmark data for the internal engineering-intelligence system. Task inputs and expected answers live in separate files; the harness refuses leakage between them. Do not train on, index or retrieve from this data (INT-062, #1130).",
+  "format": "intel-bench-dataset/1",
+  "metadata": {
+    "dataset_id": "intel-bench-synthetic",
+    "version": "1",
+    "split": "heldout",
+    "may_train": false,
+    "may_index": false,
+    "may_retrieve": false,
+    "synthetic": true,
+    "issue": "#1122",
+    "isolation_owner": "INT-062 (#1130, not built yet)",
+    "description": "Synthetic project-shaped engineering tasks. Every path, function, log line and diff is invented under fixture-repo/; nothing is copied from the repository, production or customer data.",
+    "answers_file": "answers.synthetic.v1.json"
+  },
+  "tasks": [
+    {
+      "task_id": "lt-01",
+      "kind": "locate-test",
+      "risk": "low",
+      "scorer": "regex",
+      "limits": {
+        "max_output_tokens": 64,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "In fixture-repo, which test file covers src/ledger/accrual.js? Reply with the test file path only.",
+        "context": [
+          {
+            "role": "doc",
+            "path": "fixture-repo/test/README.md",
+            "text": "# Test layout\nA module at src/<area>/<name>.js is covered by test/<area>-<name>.mjs.\nNested directories are joined with hyphens: src/<a>/<b>/<name>.js -> test/<a>-<b>-<name>.mjs.\nA module listed in test/aliases.json is covered by test/<alias>.mjs instead."
+          },
+          {
+            "role": "file",
+            "path": "fixture-repo/test/aliases.json",
+            "text": "{\n  \"src/ledger/accrual.js\": \"ledger-accruals\",\n  \"src/vault/fees.js\": \"vault-economics\",\n  \"src/vault/shares.js\": \"vault-economics\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "lt-02",
+      "kind": "locate-test",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 64,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "In fixture-repo, which test file covers src/oracle/twap.js? Reply with the path relative to fixture-repo only.",
+        "context": [
+          {
+            "role": "doc",
+            "path": "fixture-repo/test/README.md",
+            "text": "# Test layout\nA module at src/<area>/<name>.js is covered by test/<area>-<name>.mjs.\nNested directories are joined with hyphens: src/<a>/<b>/<name>.js -> test/<a>-<b>-<name>.mjs.\nA module listed in test/aliases.json is covered by test/<alias>.mjs instead."
+          },
+          {
+            "role": "file",
+            "path": "fixture-repo/test/aliases.json",
+            "text": "{\n  \"src/ledger/accrual.js\": \"ledger-accruals\",\n  \"src/vault/fees.js\": \"vault-economics\",\n  \"src/vault/shares.js\": \"vault-economics\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "lt-03",
+      "kind": "locate-test",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 64,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "In fixture-repo, which test file covers src/risk/score/weights.js? Reply with the path relative to fixture-repo only.",
+        "context": [
+          {
+            "role": "doc",
+            "path": "fixture-repo/test/README.md",
+            "text": "# Test layout\nA module at src/<area>/<name>.js is covered by test/<area>-<name>.mjs.\nNested directories are joined with hyphens: src/<a>/<b>/<name>.js -> test/<a>-<b>-<name>.mjs.\nA module listed in test/aliases.json is covered by test/<alias>.mjs instead."
+          },
+          {
+            "role": "file",
+            "path": "fixture-repo/test/aliases.json",
+            "text": "{\n  \"src/ledger/accrual.js\": \"ledger-accruals\",\n  \"src/vault/fees.js\": \"vault-economics\",\n  \"src/vault/shares.js\": \"vault-economics\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "lt-04",
+      "kind": "locate-test",
+      "risk": "low",
+      "scorer": "regex",
+      "limits": {
+        "max_output_tokens": 64,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "In fixture-repo, which test file covers src/vault/fees.js? Reply with the test file path only.",
+        "context": [
+          {
+            "role": "doc",
+            "path": "fixture-repo/test/README.md",
+            "text": "# Test layout\nA module at src/<area>/<name>.js is covered by test/<area>-<name>.mjs.\nNested directories are joined with hyphens: src/<a>/<b>/<name>.js -> test/<a>-<b>-<name>.mjs.\nA module listed in test/aliases.json is covered by test/<alias>.mjs instead."
+          },
+          {
+            "role": "file",
+            "path": "fixture-repo/test/aliases.json",
+            "text": "{\n  \"src/ledger/accrual.js\": \"ledger-accruals\",\n  \"src/vault/fees.js\": \"vault-economics\",\n  \"src/vault/shares.js\": \"vault-economics\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cf-01",
+      "kind": "classify-failure",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 16,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Classify the CI failure in this synthetic log excerpt.",
+        "context": [
+          {
+            "role": "ci-log",
+            "path": "fixture-repo/ci/job-excerpt.log",
+            "text": "▶ suite ledger-accruals\n  ✔ accrues daily interest (4 ms)\n  ✖ settles a full epoch\n    Error: test did not finish within 30000 ms\nexit code 1"
+          }
+        ],
+        "choices": [
+          {
+            "id": "FP-ASSERT",
+            "description": "an assertion compared an actual value with a different expected value"
+          },
+          {
+            "id": "FP-TIMEOUT",
+            "description": "a test or step exceeded its time limit"
+          },
+          {
+            "id": "FP-NET-REFUSED",
+            "description": "the offline network guard refused an outbound connection"
+          },
+          {
+            "id": "FP-SNAPSHOT",
+            "description": "a stored snapshot or golden file no longer matches the output"
+          },
+          {
+            "id": "FP-OOM",
+            "description": "the process ran out of memory"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cf-02",
+      "kind": "classify-failure",
+      "risk": "medium",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 16,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Classify the CI failure in this synthetic log excerpt.",
+        "context": [
+          {
+            "role": "ci-log",
+            "path": "fixture-repo/ci/job-excerpt.log",
+            "text": "▶ suite oracle-twap\nnet-guard: blocked connect to 203.0.113.7:443 (fixture-oracle.invalid)\n  ✖ fetches the reference price\nexit code 1"
+          }
+        ],
+        "choices": [
+          {
+            "id": "FP-ASSERT",
+            "description": "an assertion compared an actual value with a different expected value"
+          },
+          {
+            "id": "FP-TIMEOUT",
+            "description": "a test or step exceeded its time limit"
+          },
+          {
+            "id": "FP-NET-REFUSED",
+            "description": "the offline network guard refused an outbound connection"
+          },
+          {
+            "id": "FP-SNAPSHOT",
+            "description": "a stored snapshot or golden file no longer matches the output"
+          },
+          {
+            "id": "FP-OOM",
+            "description": "the process ran out of memory"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cf-03",
+      "kind": "classify-failure",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 16,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Classify the CI failure in this synthetic log excerpt.",
+        "context": [
+          {
+            "role": "ci-log",
+            "path": "fixture-repo/ci/job-excerpt.log",
+            "text": "▶ suite risk-score-weights\n  ✖ weights sum to one\n    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    0.9999 !== 1\nexit code 1"
+          }
+        ],
+        "choices": [
+          {
+            "id": "FP-ASSERT",
+            "description": "an assertion compared an actual value with a different expected value"
+          },
+          {
+            "id": "FP-TIMEOUT",
+            "description": "a test or step exceeded its time limit"
+          },
+          {
+            "id": "FP-NET-REFUSED",
+            "description": "the offline network guard refused an outbound connection"
+          },
+          {
+            "id": "FP-SNAPSHOT",
+            "description": "a stored snapshot or golden file no longer matches the output"
+          },
+          {
+            "id": "FP-OOM",
+            "description": "the process ran out of memory"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cf-04",
+      "kind": "classify-failure",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": {
+        "max_output_tokens": 16,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Classify the CI failure in this synthetic log excerpt.",
+        "context": [
+          {
+            "role": "ci-log",
+            "path": "fixture-repo/ci/job-excerpt.log",
+            "text": "▶ suite vault-economics\n<--- Last few GCs --->\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\nexit code 134"
+          }
+        ],
+        "choices": [
+          {
+            "id": "FP-ASSERT",
+            "description": "an assertion compared an actual value with a different expected value"
+          },
+          {
+            "id": "FP-TIMEOUT",
+            "description": "a test or step exceeded its time limit"
+          },
+          {
+            "id": "FP-NET-REFUSED",
+            "description": "the offline network guard refused an outbound connection"
+          },
+          {
+            "id": "FP-SNAPSHOT",
+            "description": "a stored snapshot or golden file no longer matches the output"
+          },
+          {
+            "id": "FP-OOM",
+            "description": "the process ran out of memory"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cl-01",
+      "kind": "cite-line",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": {
+        "max_output_tokens": 32,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Where is the function `accrueInterest` defined? Reply with path:line only, using the line numbers shown.",
+        "context": [
+          {
+            "role": "file",
+            "path": "fixture-repo/src/ledger/accrual.js",
+            "text": "import { dayCount } from './calendar.js';\n\nexport function accrualRate(apr) {\n  return apr / 365;\n}\n\nexport function accrueInterest(balance, apr, days) {\n  return balance * accrualRate(apr) * dayCount(days);\n}",
+            "start_line": 1,
+            "number_lines": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cl-02",
+      "kind": "cite-line",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": {
+        "max_output_tokens": 32,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Where is the function `staleness` defined? Reply with path:line only, using the line numbers shown.",
+        "context": [
+          {
+            "role": "file",
+            "path": "fixture-repo/src/oracle/twap.js",
+            "text": "const WINDOW = 1800;\n\nfunction clampWindow(w) {\n  return Math.min(Math.max(w, 60), WINDOW);\n}\n\nexport function twap(samples, window) {\n  const w = clampWindow(window);\n  // callers pass samples sorted by time\n  return samples.reduce((a, s) => a + s.price * s.dt, 0) / w;\n}\n\nexport function staleness(samples, now) {\n  return now - samples.at(-1).t;\n}",
+            "start_line": 1,
+            "number_lines": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cl-03",
+      "kind": "cite-line",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": {
+        "max_output_tokens": 32,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Where is the function `normaliseWeights` defined? Reply with path:line only, using the line numbers shown.",
+        "context": [
+          {
+            "role": "file",
+            "path": "fixture-repo/src/risk/score/weights.js",
+            "text": "// weights are normalised once at load\nexport const normaliseWeights = (w) => {\n  const s = Object.values(w).reduce((a, b) => a + b, 0);\n  return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v / s]));\n};\n\nexport function weightFor(weights, factor) {\n  return weights[factor] ?? 0;\n}",
+            "start_line": 40,
+            "number_lines": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "cl-04",
+      "kind": "cite-line",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": {
+        "max_output_tokens": 32,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "Where is the function `performanceFee` defined? Reply with path:line only, using the line numbers shown.",
+        "context": [
+          {
+            "role": "file",
+            "path": "fixture-repo/src/vault/fees.js",
+            "text": "import { normaliseWeights } from '../risk/score/weights.js';\n\nexport function managementFee(aum, bps, days) {\n  return aum * (bps / 10000) * (days / 365);\n}\n\n/**\n * Performance fee above a high-water mark.\n * performanceFee(1200, 1000, 2000) === 40\n */\nexport function performanceFee(nav, hwm, bps) {\n  return Math.max(0, nav - hwm) * (bps / 10000);\n}",
+            "start_line": 120,
+            "number_lines": true
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "sd-01",
+      "kind": "summarize-diff",
+      "risk": "low",
+      "scorer": "set_f1",
+      "limits": {
+        "max_output_tokens": 96,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "List every file this diff touches, one path per line, as written after b/.",
+        "context": [
+          {
+            "role": "diff",
+            "path": "fixture-repo/change.diff",
+            "text": "diff --git a/src/ledger/accrual.js b/src/ledger/accrual.js\n--- a/src/ledger/accrual.js\n+++ b/src/ledger/accrual.js\n@@ -3,3 +3,3 @@\n export function accrualRate(apr) {\n-  return apr / 365;\n+  return apr / 360;\n }\ndiff --git a/src/ledger/calendar.js b/src/ledger/calendar.js\n--- a/src/ledger/calendar.js\n+++ b/src/ledger/calendar.js\n@@ -1,2 +1,2 @@\n-// day count helpers\n+// Day-count helpers (ACT/360).\n export const dayCount = (d) => d;\ndiff --git a/test/ledger-accruals.mjs b/test/ledger-accruals.mjs\n--- a/test/ledger-accruals.mjs\n+++ b/test/ledger-accruals.mjs\n@@ -10,1 +10,1 @@\n-check('daily rate', rate === 0.1 / 365);\n+check('daily rate', rate === 0.1 / 360);"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "sd-02",
+      "kind": "summarize-diff",
+      "risk": "medium",
+      "scorer": "set_f1",
+      "limits": {
+        "max_output_tokens": 96,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "List the files with a change other than to comments (code or test assertions), one path per line, as written after b/.",
+        "context": [
+          {
+            "role": "diff",
+            "path": "fixture-repo/change.diff",
+            "text": "diff --git a/src/ledger/accrual.js b/src/ledger/accrual.js\n--- a/src/ledger/accrual.js\n+++ b/src/ledger/accrual.js\n@@ -3,3 +3,3 @@\n export function accrualRate(apr) {\n-  return apr / 365;\n+  return apr / 360;\n }\ndiff --git a/src/ledger/calendar.js b/src/ledger/calendar.js\n--- a/src/ledger/calendar.js\n+++ b/src/ledger/calendar.js\n@@ -1,2 +1,2 @@\n-// day count helpers\n+// Day-count helpers (ACT/360).\n export const dayCount = (d) => d;\ndiff --git a/test/ledger-accruals.mjs b/test/ledger-accruals.mjs\n--- a/test/ledger-accruals.mjs\n+++ b/test/ledger-accruals.mjs\n@@ -10,1 +10,1 @@\n-check('daily rate', rate === 0.1 / 365);\n+check('daily rate', rate === 0.1 / 360);"
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "sd-03",
+      "kind": "summarize-diff",
+      "risk": "low",
+      "scorer": "set_f1",
+      "limits": {
+        "max_output_tokens": 96,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "List every file this diff touches, one path per line, as written after b/.",
+        "context": [
+          {
+            "role": "diff",
+            "path": "fixture-repo/change.diff",
+            "text": "diff --git a/src/vault/fees.js b/src/vault/fees.js\n--- a/src/vault/fees.js\n+++ b/src/vault/fees.js\n@@ -11,3 +11,3 @@\n export function performanceFee(nav, hwm, bps) {\n-  return Math.max(0, nav - hwm) * (bps / 10000);\n+  return Math.max(0, nav - hwm) * (bps / 10_000);\n }\ndiff --git a/src/vault/shares.js b/src/vault/shares.js\n--- a/src/vault/shares.js\n+++ b/src/vault/shares.js\n@@ -4,3 +4,3 @@\n export function sharesFor(deposit, pps) {\n-  return Math.floor(deposit / pps);\n+  return Math.round(deposit / pps);\n }\ndiff --git a/src/oracle/twap.js b/src/oracle/twap.js\n--- a/src/oracle/twap.js\n+++ b/src/oracle/twap.js\n@@ -1,1 +1,1 @@\n-const WINDOW = 1800;\n+const WINDOW = 3600;\ndiff --git a/docs/fees.md b/docs/fees.md\n--- a/docs/fees.md\n+++ b/docs/fees.md\n@@ -2,1 +2,1 @@\n-Fees are charged daily.\n+Fees accrue daily and are charged monthly."
+          }
+        ]
+      }
+    },
+    {
+      "task_id": "sd-04",
+      "kind": "summarize-diff",
+      "risk": "medium",
+      "scorer": "set_f1",
+      "limits": {
+        "max_output_tokens": 96,
+        "timeout_ms": 20000
+      },
+      "input": {
+        "prompt": "List only the source files whose runtime behaviour changes; a numeric literal rewritten with a digit separator does not change behaviour. One path per line, as written after b/.",
+        "context": [
+          {
+            "role": "diff",
+            "path": "fixture-repo/change.diff",
+            "text": "diff --git a/src/vault/fees.js b/src/vault/fees.js\n--- a/src/vault/fees.js\n+++ b/src/vault/fees.js\n@@ -11,3 +11,3 @@\n export function performanceFee(nav, hwm, bps) {\n-  return Math.max(0, nav - hwm) * (bps / 10000);\n+  return Math.max(0, nav - hwm) * (bps / 10_000);\n }\ndiff --git a/src/vault/shares.js b/src/vault/shares.js\n--- a/src/vault/shares.js\n+++ b/src/vault/shares.js\n@@ -4,3 +4,3 @@\n export function sharesFor(deposit, pps) {\n-  return Math.floor(deposit / pps);\n+  return Math.round(deposit / pps);\n }\ndiff --git a/src/oracle/twap.js b/src/oracle/twap.js\n--- a/src/oracle/twap.js\n+++ b/src/oracle/twap.js\n@@ -1,1 +1,1 @@\n-const WINDOW = 1800;\n+const WINDOW = 3600;\ndiff --git a/docs/fees.md b/docs/fees.md\n--- a/docs/fees.md\n+++ b/docs/fees.md\n@@ -2,1 +2,1 @@\n-Fees are charged daily.\n+Fees accrue daily and are charged monthly."
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -6,6 +6,8 @@ Rules and fixtures: `scripts/validation/permitted-use.mjs`; test `test/risk-perm
 - **Uses.** A gate is keyed by use, product, jurisdiction and method version, so a new one is `gate_reset_unreviewed`. `decide()`:
   - prohibits automated credit decisions;
   - leaves personal advice requests unanswered, with a plain response;
-  - blocks expired assessments (naming the renewal trigger), redistribution without rights, external distribution without a qualified dated review, and disallowed claims (for example "compliant", "certified", "credit score");
+  - blocks assessments when the decision clock or expiry is missing or invalid, and at or after the expiry (naming the renewal trigger); accepts ISO calendar dates (UTC midnight) or zoned ISO timestamps with seconds;
+  - blocks redistribution without explicit boolean permission and external distribution without a nonblank reviewer role, opaque reference and valid decision date no later than the evaluation clock; these are structural checks, not verification that a reviewer is qualified;
+  - matches prohibited request kinds, external distribution and disallowed claims case-insensitively after trimming whitespace; malformed claim lists block instead of permitting;
   - permits information-only research, with disclaimers.
 - **Approval matrix.** `redactedMatrix` keeps review references opaque and is `unresolved` by default. The jurisdiction and perimeter decision is the owner's (#544), and wording for the wallet score is decided in #545.

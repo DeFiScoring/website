@@ -1,0 +1,39 @@
+diff --git a/worker/index.js b/worker/index.js
+index 2e765507..6c63d714 100644
+--- a/worker/index.js
++++ b/worker/index.js
+@@ -103,6 +103,7 @@ import {
+ } from "./handlers/alerts.js";
+ import { scanAlertRules } from "./handlers/cron.js";
+ import { runScheduledIngest } from "./handlers/ingest.js";
++import { runControlEventCollection, catalogueFromEnv } from "./lib/control-events-job.js";
+ import { runScheduledJob } from "./lib/scheduled-run.js";
+ import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
+ import { pruneJobRuns } from "./lib/jobs.js";
+@@ -2153,6 +2154,14 @@ export default {
+     // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+     if (event.cron === "*/30 * * * *") {
+       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
++      // Protocol control events (#508, migration 0043). Skipped (recorded in
++      // job_runs) unless CONTROL_EVENTS_ENABLED=1, CONTROL_EVENTS_CATALOGUE is
++      // set and 0043 is applied. No chain has a log source until the owner
++      // chooses one: adapterFor returns null, so every deployment is recorded
++      // not_monitored / no_log_source and no RPC call is made.
++      track("control-events", () =>
++        runControlEventCollection(env, { deployments: catalogueFromEnv(env), adapterFor: () => null })
++      );
+       return;
+     }
+     // Unknown cron — log and bail rather than guessing.
+diff --git a/worker/lib/job-lag.js b/worker/lib/job-lag.js
+index 856a1bcc..2ff9cb67 100644
+--- a/worker/lib/job-lag.js
++++ b/worker/lib/job-lag.js
+@@ -37,6 +37,7 @@ export const JOB_CATALOG = Object.freeze({
+   "alert-scan": { cron: "*/5 * * * *", interval_ms: 5 * MIN, owner_issue: "#148" },
+   "rescore": { cron: "*/15 * * * *", interval_ms: 15 * MIN, owner_issue: "#143" },
+   "ingest": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#144" },
++  "control-events": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#508" },
+ });
+ 
+ export const DEFAULT_THRESHOLDS = Object.freeze({

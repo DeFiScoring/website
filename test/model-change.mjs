@@ -39,7 +39,7 @@ const EVAL = { "stablecoin-risk": evaluator };
 const T = (d, h = 0) => new Date(Date.UTC(2026, 11, 1 + d, h)).toISOString();
 const FAM = "stablecoin-risk";
 const db = new D1(path.join(root, "migrations"));
-const env = { DB: db };
+const env = { HEALTH_DB: db };
 
 // ── v1 active through the readiness gate (first version of the class: no change control) ──
 await registerFamily(db, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));

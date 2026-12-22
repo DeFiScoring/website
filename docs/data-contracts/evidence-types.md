@@ -71,7 +71,7 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
 | `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
 | `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
-| `worker/index.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
+| `worker/handlers/gas.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
 | `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
 | `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
 | `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |

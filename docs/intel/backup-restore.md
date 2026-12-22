@@ -27,8 +27,13 @@ for R2.
   - **Which schema is applied.** The rehearsal looks for the #1143 migration
     files, in this order:
     1. `--schema-dir DIR`;
-    2. the `INTEL_D1_MIGRATIONS_DIR` variable;
-    3. `tools/intel/migrations/`, once #1143 lands.
+    2. the `INTEL_D1_MIGRATIONS_DIR` variable.
+
+    The canonical schema is `tools/intel/infra/migrations/`. It is not the
+    default yet: run against it, the rehearsal reports the five INT-021
+    register tables as `table_not_in_spec` (not backed up). Adding them to
+    the backup table list is an INT-024 follow-up. The retired
+    `tools/intel/migrations/` held a different, synthetic schema.
 
     When it finds them, it applies them unchanged. Otherwise it falls back to
     a **stand-in schema** inside the script. The stand-in has the same tables,

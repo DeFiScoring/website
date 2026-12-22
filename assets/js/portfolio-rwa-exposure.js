@@ -58,7 +58,6 @@
 
   let chartDiversification = null;
   let chartCorrelation = null;
-  let chartClass = null;
   let inflight = null;
   let lastResult = null;
 
@@ -287,9 +286,9 @@
           <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px;line-height:1.5">${esc(withheldWhy)}</div>`;
 
     return `
-      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-bottom:18px">
+      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;margin-bottom:18px">
 
-        <div class="defi-card" style="text-align:center">
+        <div class="defi-card" style="text-align:center;min-width:0">
           <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
             <span>Portfolio RWA Risk</span>
             <button id="portfolio-refresh-btn" class="defi-btn defi-btn--ghost" type="button" style="font-size:12px;padding:4px 10px">Refresh</button>
@@ -300,12 +299,12 @@
             · <span data-portfolio-unpriced>unpriced: ${p.unpricedCount}</span></div>
         </div>
 
-        <div class="defi-card">
+        <div class="defi-card" style="min-width:0">
           <div class="defi-card__title">📦 Diversification map ${mark}</div>
           <div style="height:240px;margin-top:10px;position:relative"><canvas id="portfolio-diversification-chart"></canvas></div>
         </div>
 
-        <div class="defi-card">
+        <div class="defi-card" style="min-width:0">
           <div class="defi-card__title">📊 Portfolio stats ${mark}</div>
           <div style="margin-top:8px">
             ${factsRow("Holdings", p.numAssets + " RWA assets")}
@@ -320,13 +319,13 @@
 
       </div>
 
-      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-bottom:18px">
-        <div class="defi-card">
+      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;margin-bottom:18px">
+        <div class="defi-card" style="min-width:0">
           <div class="defi-card__title">Asset-class breakdown ${mark}</div>
           <div style="margin-top:14px">${classRows}</div>
         </div>
 
-        <div class="defi-card">
+        <div class="defi-card" style="min-width:0">
           <div class="defi-card__title">Cross-asset correlation to BTC ${mark}</div>
           <div style="height:260px;margin-top:10px"><canvas id="portfolio-correlation-chart"></canvas></div>
         </div>
@@ -375,17 +374,55 @@
       </div>`;
   }
 
-  function renderDiversificationChart(holdings, totalValue) {
+  // Attach the alternative before attempting Chart.js. On failure or when
+  // there is nothing to plot, remove the sized wrapper as well as the blank
+  // canvas so the expanded table is the presentation.
+  function drawWithTable(canvas, spec, config, shouldDraw) {
+    const tables = window.DefiChartTable;
+    tables.attach(canvas, spec);
+    if (shouldDraw && typeof Chart !== "undefined") {
+      try { return new Chart(canvas, config); }
+      catch (err) { console.warn("[portfolio-rwa-exposure] chart unavailable:", err); }
+    }
+    tables.fallback(canvas);
+    canvas.parentElement.style.display = "none";
+    return null;
+  }
+
+  function renderDiversificationChart(portfolio) {
     const canvas = document.getElementById("portfolio-diversification-chart");
-    if (!canvas || typeof Chart === "undefined") return;
+    if (!canvas) return;
     if (chartDiversification) { try { chartDiversification.destroy(); } catch (_) {} chartDiversification = null; }
+    const holdings = portfolio.holdings.filter((h) => h.value != null);
+    const totalValue = portfolio.totalValue;
+    const labels = holdings.map((h) => h.asset);
+    const values = holdings.map((h) => h.value);
+    const sample = portfolio.source === "demo";
     const palette = ["#2bd4a4", "#5b8cff", "#8a5cff", "#22d3ee", "#f5b042", "#fc6464", "#a3e635", "#f472b6"];
-    chartDiversification = new Chart(canvas, {
+    chartDiversification = drawWithTable(canvas, {
+      title: "Diversification map",
+      summary: (sample ? "Sample data, not your wallet. " : "") +
+        holdings.length + " priced holding(s); " + portfolio.unpricedCount +
+        " unpriced holding(s) excluded. " +
+        (totalValue > 0 ? "Shares are of the priced USD total." : "No positive priced total; shares unavailable."),
+      unit: "USD and % of priced total",
+      asOf: sample ? null : portfolio.as_of,
+      universe: sample ? "Sample data · date unavailable" : portfolio.as_of ? null : "Scan date unavailable",
+      columns: [
+        { key: "asset", label: "Asset", rowHeader: true },
+        { key: "value", label: "Value", unit: "USD", numeric: true },
+        { key: "share", label: "Share", unit: "%", numeric: true },
+      ],
+      rows: labels.map((asset, i) => ({
+        asset, value: values[i], share: totalValue > 0 ? values[i] / totalValue * 100 : null,
+      })),
+      empty: "No priced holdings to show.",
+    }, {
       type: "doughnut",
       data: {
-        labels: holdings.map((h) => h.asset),
+        labels,
         datasets: [{
-          data: holdings.map((h) => h.value),
+          data: values,
           backgroundColor: holdings.map((_, i) => palette[i % palette.length]),
           borderColor: "rgba(15,23,42,0.6)",
           borderWidth: 2,
@@ -408,20 +445,37 @@
           },
         },
       },
-    });
+    }, totalValue > 0);
   }
 
-  function renderCorrelationChart(enriched) {
+  function renderCorrelationChart(portfolio) {
     const canvas = document.getElementById("portfolio-correlation-chart");
-    if (!canvas || typeof Chart === "undefined") return;
+    if (!canvas) return;
     if (chartCorrelation) { try { chartCorrelation.destroy(); } catch (_) {} chartCorrelation = null; }
-    chartCorrelation = new Chart(canvas, {
+    const enriched = portfolio.holdings.filter((h) => h.profile);
+    const labels = enriched.map((h) => h.asset);
+    const values = enriched.map((h) => h.profile.correlationToBTC);
+    const sample = portfolio.source === "demo";
+    chartCorrelation = drawWithTable(canvas, {
+      title: "Cross-asset correlation to BTC",
+      summary: (sample ? "Sample data, not your wallet. " : "") +
+        enriched.length + " holding(s) with a curated issuer profile; " + portfolio.unassignedCount +
+        " unassigned holding(s) excluded. These are curated 90-day correlation estimates, not live measurements.",
+      unit: "Correlation coefficient (unitless)",
+      universe: "Curated issuer profiles · measurement date unavailable",
+      columns: [
+        { key: "asset", label: "Asset", rowHeader: true },
+        { key: "correlation", label: "BTC correlation", numeric: true },
+      ],
+      rows: labels.map((asset, i) => ({ asset, correlation: values[i] })),
+      empty: "No holdings with a curated issuer profile.",
+    }, {
       type: "bar",
       data: {
-        labels: enriched.map((h) => h.asset),
+        labels,
         datasets: [{
           label: "BTC correlation",
-          data: enriched.map((h) => h.profile.correlationToBTC),
+          data: values,
           backgroundColor: enriched.map((h) => {
             const c = h.profile.correlationToBTC;
             return c <= 0.20 ? "#2bd4a4" : c <= 0.40 ? "#5b8cff" : c <= 0.60 ? "#f5b042" : "#fc6464";
@@ -439,7 +493,7 @@
           y: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { display: false } },
         },
       },
-    });
+    }, values.length > 0);
   }
 
   // -------- public render ------------------------------------------------
@@ -462,9 +516,8 @@
 
         const btn = document.getElementById("portfolio-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        const priced = (portfolio.holdings || []).filter((h) => h.value != null && h.value > 0);
-        renderDiversificationChart(priced, portfolio.totalValue);
-        renderCorrelationChart((portfolio.holdings || []).filter((h) => h.profile));
+        renderDiversificationChart(portfolio);
+        renderCorrelationChart(portfolio);
       } catch (err) {
         console.warn("[portfolio-rwa-exposure] render failed:", err);
         lastResult = null;

@@ -5,16 +5,22 @@ import { portfolioLoans } from "../worker/lib/loan-health.js";
 import { netPnl } from "../worker/lib/flow-reconcile.js";
 import * as M from "../worker/lib/portfolio-membership.js";
 import * as V from "../worker/lib/portfolio-cutoff.js";
+import { USES } from "../assets/js/pro/news-sources.js";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
 const mx = JSON.parse(readFileSync(new URL("../docs/decisions/launch-matrix.json", import.meta.url), "utf8"));
 
 console.log("matrix");
-const need = ["core_portfolio", "pro_report", "news_metadata", "news_summary", "news_fulltext_in_analysis", "model_route_gpt_oss_20b", "model_route_gpt_oss_120b", "billing_settlement", "scheduled_review", "chatgpt", "claude", "local_mcp", "offline_file"];
+const need = ["core_portfolio", "pro_report", "news_metadata", "news_summary", "news_fulltext_in_analysis", "news_quote", "news_redistribution", "model_route_gpt_oss_20b", "model_route_gpt_oss_120b", "billing_settlement", "scheduled_review", "chatgpt", "claude", "local_mcp", "offline_file"];
 check("a separate row for every required release", need.every((id) => mx.rows.some((r) => r.id === id)) && new Set(mx.rows.map((r) => r.id)).size === mx.rows.length, mx.rows.map((r) => r.id));
 check("each row records purpose, evidence, accountable role, blockers, review date, flag and rollback", mx.rows.every((r) => r.purpose && Array.isArray(r.evidence) && r.accountable_role && r.blockers.length && /^\d{4}-\d{2}-\d{2}$/.test(r.review_by) && r.flag && r.rollback), null);
 check("no row is approved; every decision is the owner's", mx.rows.every((r) => r.decision === "pending_owner"), mx.rows.filter((r) => r.decision !== "pending_owner"));
+check("each news permission has its own pending row, and no other row implicitly grants a permission",
+  USES.every((use) => mx.rows.filter((r) => r.news_permission === use).length === 1) &&
+  mx.rows.filter((r) => r.news_permission).every((r) => USES.includes(r.news_permission) && r.decision === "pending_owner" && r.released === false),
+  mx.rows.filter((r) => r.news_permission).map((r) => [r.id, r.news_permission]));
+check("no approved purpose or released row without owner decision", mx.rows.every((r) => r.approved_purpose === null && r.released === false), null);
 check("every cited test file exists", mx.rows.flatMap((r) => r.evidence).map((e) => e.split(" ")[0]).every((f) => existsSync(new URL("../" + f, import.meta.url))), mx.rows.flatMap((r) => r.evidence).filter((e) => !existsSync(new URL("../" + e.split(" ")[0], import.meta.url))));
 check("core portfolio does not depend on pricing, news, model or host rows", !JSON.stringify(mx.rows.find((r) => r.id === "core_portfolio").blockers).match(/pric|news|model|gpt|host|paid/i), null);
 check("release blockers named: cross-account collateral, hidden cost, unauthorized disclosure, false assurance", mx.rules.release_blockers.length === 4, null);

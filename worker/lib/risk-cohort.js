@@ -26,6 +26,7 @@ import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
+import { withholdingBasis, withholdingReason } from './snapshot.js';
 
 /** Scalar features the protocol-token adapter reads. Absent feature → that input is missing. */
 export const PT_FEATURES = Object.freeze({
@@ -133,6 +134,15 @@ export function protocolTokenFeatureEvaluator(params, features) {
 }
 
 /**
+ * Default evaluator registry for snapshot reconstruction (#179), keyed by
+ * model family id. The snapshot read handler uses it when no registry is
+ * passed. A family absent here answers `evaluator_unavailable` (HTTP 503),
+ * never a thrown error. Only families whose evaluator reads stored features
+ * are listed; the protocol-token family is the only one today.
+ */
+export const SNAPSHOT_EVALUATORS = Object.freeze({ 'protocol-token-risk': protocolTokenFeatureEvaluator });
+
+/**
  * One outcome per member; counts; members rated by another class's model are reported.
  * `versionClass` maps the public `model_version` ("family@version") to its class label.
  */
@@ -167,8 +177,12 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
   const v = await db.prepare('SELECT family_id, version, class_label, params_json, card_ref FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id, { published_only: true }) : null;
   const overrides = stored.overrides || [];
+  // Withheld before evaluation (#183): the registry facts as of the as-of, so the
+  // recompute re-derives the reason instead of copying the published one.
+  const withholding = row.evaluation_id ? null : await withholdingBasis(db, row, stored);
   return {
     snapshot_id, subject_type, subject_id,
+    ...(withholding ? { withholding } : {}),
     published: { state: stored.state, reasons: stored.reasons, overall: stored.overall, dimensions: stored.dimensions },
     decision_inputs: stored.decision_inputs,
     // Overrides in force at publication (#184, #525): the stored markers, which the recompute re-applies,
@@ -226,15 +240,19 @@ export async function snapshotArchiveDeliveries(db, snapshot_id, { storageClassF
 
 /**
  * Recompute from the export alone (no database). Returns { equal, recomputed, missing_inputs }.
- * An item withheld before evaluation (no usable model version) has no
- * decision inputs, so the export alone cannot recompute it: `equal` is null
- * and `status` says so (#183). Its withholding is re-derived from the
- * registry as of publication instead (snapshot.js reconstruct, basis
- * registry_as_of). Echoing the published outcome would accept any content.
+ * An item withheld before evaluation is re-derived from the export's `withholding`
+ * basis (version subject types, active version and gate state as of the as-of).
+ * An export without that basis is not reconstructed: `equal` is false and the
+ * reason is `withholding_basis_missing`. Echoing the published outcome would
+ * accept any content (#183).
  */
 export function recomputeFromExport(exp, evaluator) {
   if (!exp.decision_inputs) {
-    return { equal: null, status: 'not_reconstructable_from_export', reason: 'withheld_before_evaluation', missing_inputs: [], recomputed: null };
+    if (!exp.withholding) return { equal: false, reason: 'withholding_basis_missing', missing_inputs: [], recomputed: null };
+    const reason = withholdingReason(exp.withholding);
+    const rec = reason ? { state: 'withheld', reasons: [reason] } : null;
+    return { equal: !!rec && exp.published.state === 'withheld' && reason === (exp.published.reasons?.[0] ?? null),
+      reason: 'withheld_before_evaluation', basis: 'export_withholding', missing_inputs: [], recomputed: rec };
   }
   // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
   const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;

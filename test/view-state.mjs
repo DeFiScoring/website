@@ -186,6 +186,11 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
   check("portfolio live: no run, so the screen shows the latest run", live.href === "/research/portfolio/?id=prt_demo_1&scenario=peg_loss", live.href);
   check("portfolio: a run id that is not a look-through id is dropped and listed",
     V.canonical("portfolio", { id: "prt_demo_1", run: "snap_2026" }).dropped[0].key === "run");
+  check("pinned portfolio: missing and invalid run references do not open current data",
+    V.open("portfolio", { params: { id: "prt_demo_1" }, pin_mode: "pinned" }).href === null &&
+    V.open("portfolio", { ...base, pin_mode: "pinned", pinned_snapshot_id: "invalid" }).href === null);
+  check("pinned index: an invalid snapshot date cannot open current data",
+    V.open("index", { params: { band: "low" }, pin_mode: "pinned", pinned_as_of: "invalid" }).href === null);
   const wl = V.open("watchlist", { params: { list: "awl_demo_core" }, pin_mode: "pinned", pinned_as_of: "2026-11-24", params_schema_version: 1 });
   check("watchlist: the screen reads no parameters, so a pinned view is a named link and says so",
     wl.href === "/research/watchlists/" && wl.notes.some((n) => /no snapshot to pin/.test(n)) && wl.dropped.some((d) => d.key === "list"), wl);

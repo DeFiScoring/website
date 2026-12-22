@@ -69,7 +69,10 @@
 
   /* ---------------- pillar cards ---------------- */
 
-  function drawFactors(factors) {
+  function drawFactors(factors, data) {
+    // #220: the breakdown modal cites the score's date and model too.
+    var asOf = data && data.updated_at != null && !isNaN(new Date(data.updated_at).getTime()) ? String(data.updated_at) : "";
+    var model = (data && data.model) || "";
     var wrap = el("score-factors");
     if (!wrap) return;
     // Every row keeps the four data-factor-* attributes score-breakdown.js
@@ -90,6 +93,8 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-as-of="'  + esc(asOf) + '"' +
+        ' data-factor-model="'  + esc(model) + '"' +
         ' title="Click for breakdown">' +
           '<div class="defi-factor__row">' +
             '<span class="defi-factor__name">' +
@@ -313,13 +318,40 @@
     }
     if (stamp) {
       var bits = [];
-      if (data.updated_at) bits.push("Computed " + new Date(data.updated_at).toLocaleString());
+      var when = dateText(data.updated_at);
+      // #220: a shown score always states its date; an unknown one says so.
+      if (when) bits.push("Computed " + when);
+      else if (data.scored !== false && data.score != null) bits.push("Computed: date unavailable");
       if (data.model) bits.push("model " + data.model);
       // #524: the validation status travels with the number (model card:
       // docs/models/cards/legacy/wallet-credit.md).
       var status = data.scored !== false && data.score != null ? VALIDATION_STATUS : "";
       stamp.textContent = bits.join(" · ") + (bits.length && status ? " · " : "") + status;
     }
+  }
+
+  // #220: the date and the methodology travel with every shown score. The
+  // date is the score's own (updated_at), never the time of the page load;
+  // when the API gives none the line says "date unavailable".
+  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  function dateText(iso) {
+    if (iso == null || iso === "") return null;
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? null : d.toLocaleString();
+  }
+  function drawUpdated(data, scored) {
+    var updated = el("score-updated");
+    if (!updated) return;
+    var when = dateText(data.updated_at);
+    updated.textContent = when ? "Last updated " + when : scored ? "Last updated: date unavailable" : "";
+    if (!scored) return;
+    updated.setAttribute("data-as-of", when ? String(data.updated_at) : "");
+    updated.appendChild(document.createTextNode(" · " + (data.model ? "model " + data.model + " · " : "")));
+    var a = document.createElement("a");
+    a.href = METHODOLOGY_URL;
+    a.setAttribute("data-methodology", "");
+    a.textContent = "Methodology";
+    updated.appendChild(a);
   }
 
   /* ---------------- orchestration ---------------- */
@@ -337,12 +369,11 @@
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
-      drawFactors(data.factors);
+      drawFactors(data.factors, data);
       var ledgerShown = drawLedger(data);
       drawSummary(data, meta);
       drawShare(wallet, scored);
-      var updated = el("score-updated");
-      if (updated) updated.textContent = data.updated_at ? "Last updated " + new Date(data.updated_at).toLocaleString() : "";
+      drawUpdated(data, scored);
       // mapWalletScore pre-joins its notes with " • ", and one of them is a
       // prose flattening of the adjustments — which is exactly what the ledger
       // above renders, with the arithmetic and the clamp. Drop that clause here

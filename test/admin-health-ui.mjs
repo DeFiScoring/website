@@ -47,6 +47,7 @@ const HEALTHY = {
   success: true, checked_at: NOW,
   warnings: ["ingest: firing and succeeding but the backlog is growing — 1 due, oldest 31 h overdue.", "<img src=x onerror=window.__xss=1>"],
   channels: [], sanctions: {}, jobs: { scores_last_24h: 3, active_alert_rules: 1, deliveries_last_24h: 0 },
+  review_queue: { correction_request: { open: 1, claimed: 2, resolved: 3, dismissed: 0, overdue: 1, oldest_active_age_ms: 40 * MIN } },
   job_queues: [
     row("retention-prune", "idle"),
     row("sanctions-refresh", "not_firing", { last_invocation_at: NOW - 80 * HOUR, last_success_at: NOW - 80 * HOUR }),
@@ -68,6 +69,7 @@ async function open(browser, health, viewport) {
     const json = (o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(o) });
     if (u.pathname === "/admin/") return route.fulfill({ status: 200, contentType: "text/html", body: page0 });
     if (u.pathname === "/assets/css/admin.css") return route.fulfill({ status: 200, contentType: "text/css", body: asset("assets/css/admin.css") });
+    if (u.pathname === "/assets/js/data-table.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/data-table.js") });
     if (u.pathname === "/assets/js/admin.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/admin.js") });
     if (u.pathname === "/api/auth/me") return json({ success: true, user: { id: "u1", is_admin: true, primary_wallet: "0x" + "0".repeat(39) + "1" } });
     if (u.pathname === "/api/admin/health") return json(health);
@@ -86,6 +88,9 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
 try {
   {
     const { ctx, page, errors } = await open(browser, HEALTHY, { width: 1280, height: 900 });
+    check("staff health shows research counts and age in a labelled table",
+      (await page.locator("#review-queue-metrics tbody tr").innerText()).trim().split(/\s*\t\s*/).join("|") ===
+        "correction request|1|2|3|0|1|40 min");
     const rows = await page.$$eval("#job-queues-table tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
     const byJob = Object.fromEntries(rows.map((r) => [r[0], r]));
     check("one row per job in job_queues", rows.length === HEALTHY.job_queues.length, rows.map((r) => r[0]));
@@ -126,10 +131,12 @@ try {
     await ctx.close();
   }
   {
-    const { ctx, page } = await open(browser, { ...HEALTHY, job_queues: null }, { width: 1280, height: 900 });
+    const { ctx, page } = await open(browser, { ...HEALTHY, job_queues: null, review_queue: null }, { width: 1280, height: 900 });
     const text = await page.textContent("#health-body");
     check("when job tables are missing (job_queues null) the section says so instead of showing an empty table",
       /Queue state is unavailable/.test(text) && !(await page.$("#job-queues-table")), text.slice(-200));
+    check("an unavailable review queue shows an explicit message",
+      /Review queue metrics are unavailable/.test(text) && !(await page.$("#review-queue-metrics")));
     await ctx.close();
   }
 } finally {

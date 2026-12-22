@@ -116,6 +116,17 @@ for (const c of fx.cases) {
   }
   const d2 = safe(() => P.decide(req, { ...ctx, grants: { only: g0 } }));
   check("grants given as a non-array object deny with no_authorization_decision", d2.allowed === false && d2.code === P.DENIALS.no_decision, d2);
+  check("an absent authorization context produces a typed denial", P.decide(req, null).code === P.DENIALS.no_decision);
+  const assessment = { ...req, action: "read_assessment", label_id: "lbl_disputed" };
+  for (const channel of P.CHANNELS) {
+    const input = { ...assessment, channel };
+    const malformed = safe(() => P.decide(input, { ...ctx, disputes: {} }));
+    check(`invalid dispute context yields a typed denial on ${channel}`,
+      malformed.allowed === false && malformed.code === P.DENIALS.no_decision);
+    check(`set and array dispute decisions agree on ${channel}`,
+      P.decide(input, { ...ctx, disputes: new Set(ctx.disputes) }).code === P.DENIALS.suspended_by_dispute
+      && P.decide(input, ctx).code === P.DENIALS.suspended_by_dispute);
+  }
   // Inherited property names are unknown, not policy entries.
   for (const name of ["__proto__", "constructor", "hasOwnProperty", "toString"]) {
     const dp = P.decide({ ...req, purpose: name }, ctx);
