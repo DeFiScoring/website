@@ -360,12 +360,13 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.waitForSelector("#pd-news-cmp", { timeout: 5000 }).catch(() => null);
       const t = await P.locator("#panel-news").innerText();
       ok("#855 news: synthetic, no feed; comparison available and the expired source hidden", /no news feed, no remote browsing/.test(t) && /available from \d admitted external item/.test(t) && /1 item\(s\) hidden/.test(t));
-      const evidence = await P.locator("#panel-news table").first().innerText();
+      await P.locator("#pd-news-evidence summary").click();
+      const evidence = await P.locator("#pd-news-evidence table").first().innerText();
       ok("#853 news: independent times and licensed attribution remain visible", /Effective.*Corrected.*Knowledge cutoff/s.test(evidence) && /unknown/.test(evidence) && /Synthetic Wire/.test(evidence));
       ok("#855 news: the issuer change is applied (HF 1.4000 → 1.3300); the rumour is shown and not applied", /1\.4000 → 1\.3300/.test(t) && /A rumor never changes a valuation or a health factor/.test(t) && /Proposed impact — shown, not applied/.test(t));
       ok("#855 news: exposure counted once (1500.00, not 2000.00)", /Exposure through all paths: 1500\.00 USD, each holding counted once/.test(t) && !/2000\.00/.test(t));
       ok("#855 news: issuer statement beside the observation, unconfirmed figure and different windows labelled", /Unconfirmed figure/.test(t) && /Different time windows/.test(t));
-      ok("#855 news: correction flags the draft, links the approved version, revokes restricted replay", /Flagged for review/.test(t) && /version itself is unchanged/.test(t) && /Replay revoked/.test(t));
+      ok("#855 news: correction flags the draft, links the approved version and permitted result, revokes restricted replay", /Flagged for review/.test(t) && /version itself is unchanged/.test(t) && /Permitted result linked/.test(t) && /Replay revoked/.test(t));
       await P.selectOption("#pd-news-fixture", "onchain");
       await P.waitForTimeout(100);
       const chainOnly = await P.locator("#panel-news").innerText();

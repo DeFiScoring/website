@@ -144,8 +144,19 @@ const reach = affectedHoldings(NEWS_BOOK, "SYNUSD", NEWS_AT);
 check("one issuer change reaches the wallet stablecoin and the vault-backed lending position", reach.holdings.map((h) => h.id).join() === "h_wallet_synusd,h_lend_vault", reach);
 check("the lending position, reached by two paths, is counted once: exposure 1,500.00, not 2,000.00", reach.exposure_value === "1500.00" && reach.holdings.find((h) => h.id === "h_lend_vault").paths.length === 2);
 check("an edge that ended last year is not followed", !reach.holdings.some((h) => h.id === "h_old"));
+const repeated = affectedHoldings({ ...NEWS_BOOK, edges: [...NEWS_BOOK.edges, NEWS_BOOK.edges[0]] }, "SYNUSD", NEWS_AT);
+check("a repeated dependency edge does not create duplicate paths or holdings", repeated.holdings[0].paths.length === 1 && repeated.exposure_value === "1500.00");
+const unpricedBook = { ...NEWS_BOOK, holdings: NEWS_BOOK.holdings.map((holding) => holding.kind === "lending" ? { ...holding, value: null } : holding) };
+const partialImpact = applyClaim(NEWS_CLAIMS[0], unpricedBook, NEWS_AT);
+check("missing holdings values stay unavailable and the known subtotal is labelled partial", partialImpact.coverage === "partial"
+  && partialImpact.exposure_value === "1000.00" && partialImpact.unpriced.join() === "h_lend_vault" && partialImpact.effective_impacts[1].value_before === null);
 const eff = applyClaim(NEWS_CLAIMS[0], NEWS_BOOK, NEWS_AT);
 check("an admitted deterministic issuer change in effect moves value and HF", eff.applied && eff.effective_impacts.find((r) => r.holding === "h_lend_vault").hf_after === "1.3300", eff);
+check("a not-yet effective change and an invalid factor cannot apply at the cutoff",
+  !applyClaim(NEWS_CLAIMS[0], NEWS_BOOK, "2026-12-09T10:30:00Z").applied
+  && !applyClaim({ ...NEWS_CLAIMS[0], effect: { price_factor: "-0.95" } }, NEWS_BOOK, NEWS_AT).applied);
+const separateHf = { ...NEWS_BOOK, holdings: NEWS_BOOK.holdings.map((holding) => ({ ...holding, hf_sensitive_subject: undefined })) };
+check("a path alone does not establish a health-factor change", applyClaim(NEWS_CLAIMS[0], separateHf, NEWS_AT).effective_impacts[1].hf_after === "1.4000");
 const rum = applyClaim(NEWS_CLAIMS[1], NEWS_BOOK, NEWS_AT);
 check("a rumour cannot change protocol HF; its impact is listed as proposed", !rum.applied && rum.effective_impacts.length === 0 && rum.proposed_impacts.every((r) => r.hf_after === r.hf_before && r.value_after === r.value_before) && /never changes/.test(rum.reason), rum);
 const ed = applyClaim({ ...NEWS_CLAIMS[0], claim_id: "cl_ed", kind: "editorial" }, NEWS_BOOK, NEWS_AT);
@@ -168,14 +179,26 @@ check("a correction flags the affected draft for review", byId.draft_1.needs_rev
 check("the approved historical version is unchanged and linked to a dated correction", byId.ver_3.body_hash === "sha256:v3" && byId.ver_3.correction_links[0].at === "2026-12-10T09:00:00Z");
 check("restricted replay is revoked; a permitted assistant result is only linked", byId.asst_1.replay === "revoked" && byId.asst_2.replay === undefined && byId.asst_2.correction_ids.includes("corr_1"));
 check("the correction keeps an explicitly dated record of what it touched", cr.record.at === "2026-12-10T09:00:00Z" && cr.record.affected.join() === "asst_1,asst_2,draft_1,ver_3" && cr.record.lawful_record === true && cr.inference_calls === 0);
+const sameCorrection = applyCorrection(cr.records, { correction_id: "corr_1", claim_id: "cl_issuer_change", at: "2026-12-10T09:00:00Z" });
+check("retry preserves a single dated link for each permitted result and history record", JSON.stringify(sameCorrection.records) === JSON.stringify(cr.records)
+  && byId.asst_2.correction_links[0].at === cr.record.at);
+const erased = applyCorrection(records, { correction_id: "corr_2", claim_id: "cl_issuer_change", at: "2026-12-10T10:00:00Z", erase_required: true });
+check("an erasure-required correction yields a minimal receipt while withdrawing replay", !erased.record.lawful_record && !erased.record.claim_id
+  && erased.record.affected.length === 0 && erased.records.filter((r) => r.type === "assistant_result").every((r) => r.replay === "revoked"));
 const none = incidentState({ claims: [], book: NEWS_BOOK, at: NEWS_AT });
 check("no news: monitoring and deterministic reports stay usable", none.state === "no_news" && none.monitoring === "running" && none.deterministic_reports === "usable");
 const view = incidentState({ claims: NEWS_CLAIMS, book: NEWS_BOOK, at: NEWS_AT });
-view.incidents.forEach((i, n) => { i.sources = NEWS_CLAIMS[n].sources; });
 const changed = onArticleChanged(view, "it_wire");
 check("an article change marks the citing incident and starts no inference", changed.marked_for_review.join() === "cl_rumor" && changed.inference_calls === 0 && view.inference_calls === 0);
+check("the incident view uses only admitted evidence at its cutoff", incidentState({ claims: NEWS_CLAIMS, book: NEWS_BOOK, at: NEWS_AT,
+  evidence: [{ report_id: "it_wire", first_observed_at: "2026-12-11T00:00:00Z" }],
+}).state === "no_news");
 check("the incident view keeps independent evidence count, dissent and the challenge route", view.incidents[0].independent_evidence === 2 && view.incidents[0].dissent.length === 1 && /Challenge/.test(view.incidents[0].challenge));
 const att = newsIncidentAttachment(view, { book_id: "bk_sample", at: NEWS_AT, comparison: sbs });
+const changedView = incidentState({ claims: [{ ...NEWS_CLAIMS[0], effect: { price_factor: "0.96" } }, NEWS_CLAIMS[1]], book: NEWS_BOOK, at: NEWS_AT });
+check("a report value change creates a distinct attachment revision even at the same cutoff", newsIncidentAttachment(changedView, {
+  book_id: "bk_sample", at: NEWS_AT, comparison: sbs,
+}).id !== att.id);
 const rev = buildRevision(attachmentDraft({ book_id: "bk_sample", cutoff: NEWS_AT, attachments: [att] }));
 check("the incident becomes a versioned Pro report section", rev.ok && rev.revision.attachments[0].kind === "news_incident", rev);
 const html = toPrintHTML(previewModel(rev.revision, defaultLayout(TEMPLATES.find((x) => x.id === "personal_risk_review").sections), { audience: "owner" }));
