@@ -7,3 +7,4 @@
 - Missing evidence (expired, absent, unreadable or rejected artifacts, unreadable attempts or jobs, truncated windows) is recorded as `ci.evidence-gap`.
 - `tools/intel/contracts/backfill-checkpoint.v1.json` is the versioned contract (`intel.backfill-checkpoint/1.0.0`, provisional until INT-007). `docs/intel/backfill.md` documents it.
 - `test/intel-backfill.mjs` runs 83 offline checks. Internal only: no workflow, schedule, secret or production file changes.
+- Contract 1.1.0: `ci.backfill-run` and `ci.backfill-attempt` carry `ci_run` and `ci_attempt`, the ids of the matching INT-007 (#1075) records. `test/intel-backfill.mjs` now runs 85 checks.
