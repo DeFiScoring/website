@@ -1,6 +1,6 @@
 # Synthetic margin, PT leverage and custodian settlement (R12, #771)
 
-Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/2`); test `test/risk-synthetic-leverage.mjs`. Research-only fixtures: no venue connection, no trading.
+Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/3`); test `test/risk-synthetic-leverage.mjs`. Research-only fixtures: no venue connection, no trading.
 
 - `transferCeiling` = max(0, equity − max(initial margin, retention × notional)), with venue, margin mode and rules version pinned. Shared spot and margin balances are counted once, by balance id. One id with two different amounts returns `state: "conflicting_balance"` with a null ceiling. Before version 2 it kept whichever row came first, so the ceiling depended on input order. `billShortfall` treats a null ceiling as no available funds.
 - `retentionBuffer` shows the buffer at fixed price under the effective retention and infers no execution. Contingent rebates count only after a reconciled receipt.
@@ -8,5 +8,5 @@ Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/2`); test `t
   - `long_qty` and `short_qty` (default `underlying_qty`) give `net_directional` = (long − short) × price. It is computed, not assumed to be 0.
   - Funding accrues on the short leg. Funding owed reduces margin; any excess is `funding_uncovered`.
   - Funding receivable is `funding_credit_unreconciled`. It is never added to margin, so `unavailable_margin` cannot be negative.
-- `tracePtLoop` traces PT units, maturity discount and debt. A repeated edge stops recursion with an `unresolved` amount. So does a node with two or more outgoing edges (`branch_not_traced`, version 2); before, only the first branch was followed. `complete` is false whenever anything is unresolved, and `net` then covers the traced part only. After expiry the value is at face only with conversion evidence; otherwise it is unresolved.
+- `tracePtLoop` traces PT units, maturity discount and debt. A repeated edge stops recursion with an `unresolved` amount. So does a node with two or more outgoing edges (`branch_not_traced`, version 2); before, only the first branch was followed. `complete` describes traversal only. It is false whenever a path is unresolved, and `net` then covers the traced part only. At the 1,000-edge work bound (version 3), an open frontier returns `unresolved: {at_node, reason: "step_limit", amount: null}`; the missing economic amount is not known. A terminal path of exactly 1,000 edges is complete. After expiry the value is at face only with conversion evidence; otherwise `pt_value` and `net` are null even if traversal completed. Branch amounts should only be summed when expressed in the same unit; mixed-unit branches are not admitted.
 - `ADMISSION_REQUIREMENTS` lists what any later admission needs.

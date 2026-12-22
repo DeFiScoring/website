@@ -121,7 +121,7 @@ The test is listed in `test/manifest.json` in lane `deferred`. Adding it to `tes
 
 ## Limits and open points
 
-- **Provisional contract.** Field names may change when INT-007 (#1075) publishes the shared record schemas. The backfill's run and attempt records are raw API facts; turning them into failure records is INT-010 (#1078, `captureRun`), and wiring the two together waits for INT-007.
+- **Provisional contract, 1.1.0.** `ci.backfill-run` carries `ci_run` and `ci.backfill-attempt` carries `ci_attempt`: the ids of the matching INT-007 (#1075) `run` and `attempt` records (`tools/intel/lib/ci-join.mjs`). The backfill's records are raw API facts; turning them into failure records is INT-010 (#1078, `captureRun`).
 - **Stacked on INT-011.** This branch is based on #1159 (the collector) and needs it merged first.
 - **Runs that change after listing.** A run re-run after its window was read gets a new attempt. That attempt is not seen unless the window is backfilled again. A second pass adds only the new records (new ids), and the earlier ones are duplicates.
 - **Deleted runs.** If runs are deleted between page reads, a page can shift and a run can be missed. The store prevents duplicates but cannot detect such a miss.

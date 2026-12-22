@@ -17,6 +17,8 @@ import * as G from "../tools/intel/runtime/registry.mjs";
 import * as R from "../tools/intel/runtime/runtime.mjs";
 import { discover } from "../tools/intel/runtime/hardware.mjs";
 import { createMockProvider } from "../tools/intel/runtime/mock-providers.mjs";
+import { createStore, ingest } from "../tools/intel/lib/crosswalk.js";
+import { createLedger, evaluate, recordRight, revoke } from "../tools/intel/lib/rights.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -232,11 +234,26 @@ for (const [name, e] of Object.entries(E)) {
   const entry = JSON.parse(JSON.stringify(E["mit-small"]));
   entry.model_id = "mock/echo-1";
   qualifyAll(reg, entry);
-  const gate = G.runtimeAuthorizer(reg, { budget: mac, rights: allowRights, context_tokens: 2048 });
-  const rt = R.createRuntime({ providers: [createMockProvider()], authorizeModel: gate });
+  const resolveBinding = (providerId, modelId) => providerId === "mock-echo" && modelId === entry.model_id
+    ? { version: entry.version, source_revision: entry.source.revision } : null;
+  const opts = { budget: mac, rights: allowRights, context_tokens: 2048 };
+  const provider = createMockProvider();
+  const runtime = (options, p = provider) => R.createRuntime({ providers: [p], authorizeModel: G.runtimeAuthorizer(reg, options) });
+  const rt = runtime({ ...opts, resolveBinding });
   const req = { model: "mock/echo-1", messages: [{ role: "user", content: "hi" }], max_output_tokens: 8 };
+  const unbound = await runtime(opts).generate(req);
+  check("gate: a provider without an exact binding is refused before generation", unbound.error?.code === "model-not-approved" && provider.stats.calls === 0);
+  const wrongRevision = await runtime({ ...opts, resolveBinding: () => ({ version: entry.version, source_revision: "f".repeat(40) }) }).generate(req);
+  check("gate: a mismatched source revision is refused before generation", wrongRevision.error?.code === "model-not-approved" && provider.stats.calls === 0);
+  const other = createMockProvider({ id: "other-provider" });
+  const wrongProvider = await runtime({ ...opts, resolveBinding }, other).generate(req);
+  check("gate: another provider cannot use the binding", wrongProvider.error?.code === "model-not-approved" && other.stats.calls === 0);
+  const noRights = await runtime({ budget: mac, resolveBinding }).generate(req);
+  check("gate: without the rights evaluator nothing runs in operational mode", noRights.error?.code === "model-not-approved");
   const ok = await rt.generate(req);
   check("gate: a qualified model runs through the runtime", ok.ok, ok);
+  const alternate = { ...entry, version: 2, source: { ...entry.source, revision: "e".repeat(40) } };
+  qualifyAll(reg, alternate);
   apply(reg, { action: "suspend", model_id: "mock/echo-1", version: 1, by: REL, reason: "test" });
   const sus = await rt.generate(req);
   check("gate: suspension applies to the very next request", !sus.ok && sus.error.code === "model-not-approved");
@@ -244,11 +261,71 @@ for (const [name, e] of Object.entries(E)) {
   check("gate: reinstated by another reviewer runs again", (await rt.generate(req)).ok);
   apply(reg, { action: "revoke", model_id: "mock/echo-1", version: 1, by: RV, reason: "test" });
   const rev = await rt.generate(req);
-  check("gate: revocation applies to the very next request", !rev.ok && rev.error.code === "model-not-approved");
-  const unreg = await R.createRuntime({ providers: [createMockProvider()], authorizeModel: G.runtimeAuthorizer(G.createRegistry(), { budget: mac, rights: allowRights }) }).generate(req);
+  check("gate: revocation of the bound version applies even with another eligible version", !rev.ok && rev.error.code === "model-not-approved");
+  const unreg = await R.createRuntime({ providers: [createMockProvider()], authorizeModel: G.runtimeAuthorizer(G.createRegistry(), { ...opts, resolveBinding }) }).generate(req);
   check("gate: an unregistered model cannot be selected", !unreg.ok && unreg.error.code === "model-not-approved");
-  const noRights = await R.createRuntime({ providers: [createMockProvider()], authorizeModel: G.runtimeAuthorizer(reg, { budget: mac }) }).generate(req);
-  check("gate: without the rights evaluator nothing runs in operational mode", !noRights.ok);
+}
+
+// ---------------------------------------------------------------- real INT-023 rights, exercised with synthetic revisions
+{
+  const reg = G.createRegistry(), crosswalk = createStore(), ledger = createLedger();
+  const modelId = "mock/echo-1";
+  const first = { ...E["apache-coder-v1"], model_id: modelId,
+    permitted_uses: { ...E["apache-coder-v1"].permitted_uses, commercial: "granted" } };
+  const second = { ...E["apache-coder-v2"], model_id: modelId };
+  const start = "2026-12-19T10:30:00Z", revokedAt = "2026-12-19T11:30:00Z";
+  const resource = (id, { version, source_revision }) => ({
+    kind: "resource", system: "model-registry", uri: `${id}@${version}/${source_revision}`,
+  });
+  const binding = (entry) => ({ version: entry.version, source_revision: entry.source.revision });
+  for (const entry of [first, second]) {
+    const { kind, system, uri } = resource(modelId, binding(entry));
+    check(`rights integration: version ${entry.version} has a qualified entry and its own resource`, qualifyAll(reg, entry).every((r) => r.ok) && ingest(crosswalk, {
+      kind, source: { system, uri }, agent_id: "fixture-registry", agent_ref: uri,
+      source_revision: entry.source.revision, content_digest: `sha256:${entry.files[0].sha256}`, observed_at: start,
+    }).ok);
+  }
+  const rights = (id, use, time, revision) => evaluate(ledger, crosswalk, resource(id, revision), use, time);
+  const request = q("local-inference", { model_id: modelId });
+  const options = { budget: mac, rights, at: start };
+  const noGrant = G.selectModel(reg, request, options);
+  check("rights integration: qualified revisions with no grant are denied",
+    !noGrant.ok && noGrant.rejected.length === 2 && noGrant.rejected.every((row) => row.reasons.includes("rights-denied")));
+
+  const steward = { authorize: (actor) => actor === "fixture-steward" };
+  const subject = resource(modelId, binding(first));
+  const grant = (use) => recordRight(ledger, crosswalk, {
+    subject, use, state: "granted", source: "licence", licence_ref: "FIXTURE-LICENCE",
+    grantor: "fixture-owner", valid_from: start, recorded_by: "fixture-steward", recorded_at: start,
+  }, steward);
+  check("rights integration: storage grant recorded for the first revision", grant("storage").ok);
+  const selection = G.selectModel(reg, request, options);
+  check("rights integration: storage grant selects only the licensed revision",
+    selection.model?.version === first.version && selection.model.source_revision === first.source.revision
+    && selection.rejected.some((row) => row.version === second.version && row.reasons.includes("rights-denied")), selection);
+  const commercial = q("commercial", { model_id: modelId, version: first.version });
+  const missingCommercial = G.selectModel(reg, commercial, options);
+  check("rights integration: storage alone does not grant a commercial use",
+    !missingCommercial.ok && missingCommercial.reasons.includes("rights-denied"));
+  check("rights integration: the mapped commercial grant permits the pinned revision",
+    grant("commercial").ok && G.selectModel(reg, commercial, options).model?.source_revision === first.source.revision);
+
+  let time = start;
+  const provider = createMockProvider();
+  const rt = R.createRuntime({ providers: [provider], authorizeModel: G.runtimeAuthorizer(reg, {
+    ...options, at: () => time, resolveBinding: () => binding(first),
+  }) });
+  const prompt = { model: modelId, messages: [{ role: "user", content: "synthetic" }], max_output_tokens: 8 };
+  check("rights integration: the model runs with a live ledger grant", (await rt.generate(prompt)).ok && provider.stats.calls === 1);
+  check("rights integration: the storage right is revoked in the ledger", revoke(ledger, crosswalk, {
+    subject, uses: ["storage"], reason: "fixture withdrawal", revoked_by: "fixture-steward", at: revokedAt,
+  }, steward).ok);
+  time = revokedAt;
+  const denied = await rt.generate(prompt);
+  check("rights integration: the next runtime request is denied after revocation",
+    denied.error?.code === "model-not-approved" && provider.stats.calls === 1);
+  check("rights integration: the same revision was selectable before revocation",
+    G.selectModel(reg, request, options).model?.source_revision === first.source.revision);
 }
 
 // ---------------------------------------------------------------- file verification (no downloads)

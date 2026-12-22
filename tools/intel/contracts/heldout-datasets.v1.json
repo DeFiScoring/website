@@ -1,0 +1,19 @@
+{
+  "schema": "intel-heldout-manifest/1",
+  "runner_task_schema": "intel-heldout-task/1",
+  "dependencies": {
+    "INT-023": "purpose-specific rights decisions",
+    "INT-025": "host-supplied independent admission pin",
+    "INT-061": "isolated model workspace",
+    "INT-054": "synthetic dataset validation and scorer"
+  },
+  "manifest": ["schema", "dataset_id", "version", "files", "tasks"],
+  "files": ["tasks", "answers"],
+  "file_pins": ["raw_sha256", "canonical_sha256"],
+  "task_pin": ["task_id", "task_sha256"],
+  "runner_task": ["schema", "split", "dataset_id", "version", "task_id", "task_sha256", "prompt", "max_output_tokens", "timeout_ms"],
+  "actions": ["read_task", "score_dataset"],
+  "blocked_uses": ["indexing", "rag", "training"],
+  "default_access": "deny",
+  "scope": "synthetic_offline_evaluation"
+}

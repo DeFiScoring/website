@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, isoTimeMs } from "./http.mjs";
+import { ciRunId, ciAttemptId } from "./ci-join.mjs";
 import { collectArtifact, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -219,7 +220,7 @@ async function processRun(ctx, run) {
   if (run.path !== cp.workflow_path) { gap(ctx, `run:${run.id}`, "run-wrong-workflow", null, String(run.path)); return; }
   put(ctx, {
     kind: "ci.backfill-run", schema_version: SCHEMA_VERSION,
-    id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`,
+    id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`, ci_run: ciRunId(repo, run.id),
     repo, run_id: run.id, run_attempt: run.run_attempt ?? 1, workflow_path: run.path,
     event: run.event ?? null, status: run.status ?? null, conclusion: run.conclusion ?? null,
     head_sha: run.head_sha ?? null, head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
@@ -245,7 +246,7 @@ async function processRun(ctx, run) {
     ctx.cp.stats.attempts++;
     put(ctx, {
       kind: "ci.backfill-attempt", schema_version: SCHEMA_VERSION,
-      id: `attempt:${repo}:${run.id}:${n}`,
+      id: `attempt:${repo}:${run.id}:${n}`, ci_attempt: ciAttemptId(repo, run.id, n),
       repo, run_id: run.id, attempt: n,
       status: a.json.status ?? null, conclusion: a.json.conclusion ?? null, run_started_at: a.json.run_started_at ?? null,
       jobs: [...new Map(jobs.map((x) => [x.id, pickJob(x)])).values()].sort((x, y) => x.id - y.id),

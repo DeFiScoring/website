@@ -158,7 +158,9 @@ export function checkManifest(manifest, facts) {
   for (const f of facts.files) if (!byFile.has(f)) add("unclassified", `${f} is not in test/manifest.json: classify it as runner, workflow-step, helper or deferred`, { file: f });
 
   // The runner: SUITES and runner entries agree, both ways.
-  if (facts.suites) {
+  if (!Array.isArray(facts.suites)) {
+    add("runner-unreadable", "test/run.mjs has no readable SUITES declaration: cannot verify runner registration", { file: "test/run.mjs" });
+  } else {
     const seen = new Set();
     for (const s of facts.suites) {
       if (seen.has(s)) add("duplicate-suite", `test/run.mjs lists "${s}" twice`, { id: s });
@@ -182,6 +184,8 @@ export function checkManifest(manifest, facts) {
         // index wording; a record passed in directly uses the register wording.
         if (e && r.file) add("registration-lane", `docs/contract-index.json records the test/run.mjs line "${r.entry}" as on main, but test/manifest.json places it in lane ${e.lane}`, { id: r.entry, file: e.file });
         else add("registration-not-in-runner", `docs/contract-index.json records runner line "${r.entry}" as main, but test/manifest.json ${e ? `places it in lane ${e.lane}` : "does not list it"}`, { id: r.entry });
+      } else if (r.status === "main" && e && r.test !== e.file) {
+        add("registration-file-mismatch", `docs/contract-index.json records runner line "${r.entry}" for "${r.test || "(missing)"}", but test/manifest.json lists "${e.file}"`, { id: r.entry, file: e.file });
       } else if (r.status !== "main" && e && e.lane === "runner") {
         const message = r.file
           ? `docs/contract-index.json still lists the test/run.mjs line "${r.entry}" as ${r.status}; it is in the runner, so mark it main`

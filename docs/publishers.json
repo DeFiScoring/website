@@ -1,6 +1,6 @@
 {
   "_doc": "Inventory of every path that can publish or change what defiscoring.com (or a project it is being migrated to) serves (#583, #548, #133, #126). One row per path. test/publishers.mjs validates the schema and fails when a workflow step, npm script or repository script that publishes is not listed here. Dates are UTC. No secret values, account identifiers or personal hostnames: credentials are named only. The narrative and owner action cards are in docs/release-evidence-record-2026-12-14.md.",
-  "as_of": "2026-12-19",
+  "as_of": "2026-12-20",
   "issues": [583, 548, 133, 126, 107],
   "roles": {
     "primary": "the one path that should change production; exactly one row",
@@ -189,24 +189,29 @@
       "workflow": ".github/workflows/intel-infrastructure.yml",
       "jobs": ["deploy"],
       "trigger": "workflow_dispatch from main only, with a typed confirmation phrase bound to the config digest; the `intel-production` environment's reviewers approve each run",
-      "publishes": "Worker `intel-ingest-endpoint` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.intel.jsonc` (no routes, workers_dev false, kill switch shipped stopped)",
+      "publishes": "Worker `intel-engine` of the internal engineering-intelligence system, via `wrangler deploy --config tools/intel/infra/wrangler.jsonc` (no routes, workers_dev false, ingestion and kill switch shipped stopped)",
       "serves": [],
-      "identity": "Cloudflare deployment message `intel-infrastructure.yml <sha> run <id>/<attempt>`; the confirmation phrase records the sha256 of the deployed config",
+      "identity": "the confirmation phrase records the Worker, the sha256 of the deployed config and the commit; no deployment message (INT-003 allows no flag beyond --config)",
       "role": "isolated",
       "role_decision": "isolated by design in docs/intel/infrastructure.md (#1073); undecided whether it runs on a separate Cloudflare account, owner decision on #1073",
       "state": {
         "status": "disabled",
-        "as_of": "2026-12-19",
+        "as_of": "2026-12-20",
         "evidence": [
           {
             "date": "2026-12-19",
             "source": "scripts/intel-deploy-gate.mjs and scripts/intel-infra-check.mjs",
             "statement": "Never run. The config holds a placeholder D1 id, so the gate refuses every deploy (placeholders-present) before Cloudflare is called; no intel resource is provisioned"
+          },
+          {
+            "date": "2026-12-20",
+            "source": "tools/intel/infra/deploy.v1.json and scripts/intel-deploy-gate.mjs",
+            "statement": "Still never run. Five intel resources were owner-provisioned in the shared Default account; the gate refuses every deploy (deployment-held, account-isolation-unverified, placeholders-present, resources-not-provisioned) before Cloudflare is called"
           }
         ]
       },
-      "retirement_gate": "Not a production publisher; nothing to retire. Becomes `available` only after the owner provisions the intel resources and records their ids by pull request (#1073)",
-      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.intel.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
+      "retirement_gate": "Not a production publisher; nothing to retire. Becomes `available` only after a separately reviewed, owner-approved change clears the deployment hold and the account-boundary denial (#1073)",
+      "rollback_owner": "repository owner (`wrangler rollback <version-id> --config tools/intel/infra/wrangler.jsonc`, or set INTEL_INGEST_STATE to stopped; docs/intel/limits-and-shutdown.md)",
       "owner_action": "Create the `intel-production` environment (required reviewers, main only), the INTEL_CLOUDFLARE_DEPLOY_TOKEN secret and INTEL_CLOUDFLARE_ACCOUNT_ID variable, and provision the intel resources (#1073)",
       "issues": [1073, 1072]
     }

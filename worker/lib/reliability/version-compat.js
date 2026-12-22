@@ -109,9 +109,9 @@ export function applyMessage(known, msg, cls) {
     if (msg.seq != null) lastSeq = msg.seq;
     appliedCount++;
     effect = true;
-  } else if (cls.disposition === DISPOSITION.APPLIED && cls.already) {
-    if (msg.seq != null && (lastSeq == null || msg.seq > lastSeq)) lastSeq = msg.seq;
   }
+  // A transport redelivery is a no-op, including the ordering watermark.
+  // Only a newly applied logical event may advance lastSeq.
   return { known: { ...known, seenBytes, seenAttempts, lastSeq, appliedCount }, effect };
 }
 
@@ -173,7 +173,15 @@ export function makeEnvelope({ id, job, version, payload, seq = null, predecesso
 export function envelopeProblem(env) {
   if (!env || env.schema !== ENVELOPE_SCHEMA) return QUARANTINE_REASON.MALFORMED;
   for (const k of ["id", "job", "version", "attempt", "expires_at", "recovery_generation"]) if (env[k] == null) return QUARANTINE_REASON.MALFORMED;
-  if (payloadDigest(env.payload) !== env.digest) return QUARANTINE_REASON.DIGEST_MISMATCH;
+  if (typeof env.expires_at !== "string" || !Number.isFinite(Date.parse(env.expires_at))
+    || (env.seq != null && !Number.isSafeInteger(env.seq))
+    || env.payload === undefined) return QUARANTINE_REASON.MALFORMED;
+  // The classifier uses bytes for event identity: it must agree with the
+  // checked digest, not an independent transport-supplied value.
+  let digest;
+  try { digest = payloadDigest(env.payload); }
+  catch { return QUARANTINE_REASON.MALFORMED; }
+  if (digest !== env.digest || env.bytes !== env.digest) return QUARANTINE_REASON.DIGEST_MISMATCH;
   return null;
 }
 

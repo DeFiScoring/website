@@ -25,28 +25,28 @@ Among eligible models, the one with the smallest memory footprint wins, with tie
 | `max_concurrent` | 2 | queued |
 | `per_model_concurrency` | 1 | queued |
 | `max_queue` | 8 | `overloaded` / `queue_full`, immediately, without a runtime call |
-| `memory_budget_mb` | available − reserve | Idle resident models are evicted, by id. A model bigger than the whole budget is `refused` / `insufficient_memory`. |
+| `memory_budget_mb` | available − reserve | The effective budget is the lower of the configured ceiling and current host headroom. Idle reservations can be evicted by model ID. A model bigger than the whole budget is `refused` / `insufficient_memory`. |
 | `timeout_ms` (task) / `default_timeout_ms` | 30 000 | `timeout`; the runtime's signal is aborted |
 | `max_prompt_bytes` | 256 KiB | `refused` / `prompt_too_large` |
 | `queue_timeout_ms` | 60 000 | A queued task that has not started by then resolves as `overloaded` / `queue_timeout`. A task that has started is not affected. |
-| output > `max_output_tokens` | — | `output_limit_exceeded`; the text is discarded |
+| output > `max_output_tokens` | — | `output_limit_exceeded`; the text is discarded. Missing or invalid token counts produce `runtime_error` / `malformed_runtime_output`. |
 
 Cancellation uses an `AbortSignal`:
 - A task cancelled while queued is removed and never reaches the runtime (`cancelled_in_queue`).
-- A task cancelled while running passes the abort to the runtime.
+- A task cancelled while running resolves as `cancelled` and passes the abort to the runtime.
 - A signal that is already aborted is refused before routing.
 
 A queued task is routed again when it reaches the front of the queue. If the registry changed while it waited, for example a revoked model or licence, it goes to a model that is still eligible, or it is refused with the current refusal code and `detail: 'revalidated_at_start'`. A revoked model never receives a task that was queued before the revocation.
 
-`halt()` refuses new work, ends the queue, and aborts running tasks (`halted`).
+`halt()` resolves queued and running submissions as `halted`, signals running runtimes to abort, and refuses new work.
 
 Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never throws and never waits without bound. A `null` or non-object task resolves to `refused` with `task_id: null`. Runtime exceptions, both synchronous and asynchronous, and malformed runtime output become `runtime_error`.
 
-**Resources are held until the runtime settles.** After a timeout or cancellation has been reported, the slot and the model's memory stay counted until the runtime promise settles. A runtime that ignores its signal is reported as `stuck` in `snapshot()`, and new work is refused rather than overcommitted. Late output from such a runtime is discarded.
+**Resources are held until the runtime settles.** After timeout, cancellation or halt has been reported, the slot and the model's memory stay counted until the runtime promise settles. A runtime that ignores its signal is reported as `stuck` in `snapshot()`, and its late output is discarded. If a model's digest or declared memory changes, work for the new entry waits for the old reservation to become idle. If host headroom falls, new work waits until its reservation fits alongside active work.
 
-## Interfaces it depends on (not yet built)
+## Interfaces it depends on
 
-- **INT-049 (#1117), runtime abstraction.** The adapter is `generate({model_id, prompt, max_tokens, signal}) → Promise<{text, tokens_in, tokens_out}>`, and it must honour `signal`. When #1117 defines the runtime, it should implement this signature or wrap it.
+- **INT-049 (#1117), runtime abstraction.** The scheduler's injected adapter is `generate({model_id, prompt, max_tokens, signal}) → Promise<{text, tokens_in, tokens_out}>`. It must honour `signal` and report nonnegative integer token counts. A production integration must adapt the INT-049 runtime to this interface.
 - **INT-050 (#1118), hardware discovery.** Only `memory_mb_available` is read. Discovery belongs to #1118. Here it is injected, and refused when absent.
 - **INT-051 (#1119), model registry and licence qualification.** The routing contract lists the fields read from a registry entry. Revocation of a model, `revoked: true`, takes effect at the next `route()`, including the re-route of every queued task when it starts.
 - **INT-054 (#1122), benchmarks.** Supplies the `evidence_ref` a capability needs. A benchmark result becomes evidence only after independent review. Routing does not check the evidence itself; it requires that one is cited.
@@ -67,7 +67,7 @@ Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never thro
 ## Limitations
 
 - Concurrency and memory are accounted within one process. Several processes on one host would need a shared lock or a single scheduler daemon; that is not built.
-- Memory is the registry's declared `memory_mb`, not a measurement. INT-050 should measure it, and INT-054 should record peak use during benchmarks.
+- Scheduler memory is reservation accounting over the registry's declared `memory_mb` and the caller's hardware snapshot. The runtime adapter owns physical allocation and unloading.
 - `human_review` is advisory. The caller must enforce it, for example by INT-026 reviewer flows before any output is admitted.
 - There is no priority or fairness between tasks beyond FIFO with model availability.
 - Timing in the tests uses real timers with small delays. Five consecutive runs passed. A heavily loaded CI host could slow them, but every wait is bounded.

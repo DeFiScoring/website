@@ -86,6 +86,23 @@ check("every task is routing-shaped (validateTask from INT-053 accepts it)", ds.
 check("task file paths are invented (all under fixture-repo/)", ds.tasks.every((t) => (t.input.context ?? []).every((c) => c.path.startsWith("fixture-repo/"))));
 check("tasks returned by the loader carry no answer or canary", !JSON.stringify(ds.tasks).includes("intel-bench-canary-") && ds.tasks.every((t) => !("answer" in t) && !("expected" in t)));
 check("the task file itself contains no canary", !fs.readFileSync(path.join(root, TASKS), "utf8").includes("intel-bench-canary-"));
+{
+  const taskSource = tasksDoc(), answerSource = answersDoc();
+  const dataset = B.loadDataset(taskSource, answerSource);
+  const taskId = dataset.tasks[0].task_id;
+  const originalPrompt = B.renderPrompt(dataset.tasks[0]);
+  const originalDigests = [dataset.dataset_sha256, dataset.answers_sha256];
+  taskSource.tasks[0].input.prompt = "alternate fixture prompt";
+  answerSource.answers[taskId].canary = "alternate fixture marker";
+  const answersCopy = dataset.answerKey;
+  answersCopy.delete(taskId);
+  check("loaded dataset keeps its validated prompt and digests after source edits",
+    B.renderPrompt(dataset.tasks[0]) === originalPrompt && Object.isFrozen(dataset.tasks[0].input)
+    && [dataset.dataset_sha256, dataset.answers_sha256].every((value, i) => value === originalDigests[i]));
+  check("edits to the exposed answer map leave the scored answer key intact",
+    dataset.answerKey.get(taskId)?.canary === answersDoc().answers[taskId].canary
+    && Object.isFrozen(dataset.answerKey.get("sd-04")?.value));
+}
 for (const [where, mut] of [["tasks", (t, a) => { delete t.metadata.may_train; }], ["answers", (t, a) => { a.metadata.may_retrieve = true; }], ["tasks", (t) => { t.metadata.split = "test"; }], ["answers", (t, a) => { delete a.metadata.may_index; }]]) {
   const t = tasksDoc(), a = answersDoc(); mut(t, a);
   check(`loader refuses a dataset missing a held-out flag (${where})`, refusedWith(() => B.loadDataset(t, a), "heldout_flags_missing"));
@@ -140,6 +157,19 @@ const allNeedles = Object.values(answerKey).flatMap((a) => [a.canary, ...(a.path
   check("task order is the dataset order (warm-up first, then each task's repetitions)", spy.seen.slice(1).map((s) => s.prompt).join("|") === ds.tasks.flatMap((t) => [B.renderPrompt(t), B.renderPrompt(t)]).join("|"));
   check("record stores output hashes, not output text", !JSON.stringify(r.record).includes("UNANSWERED"));
   check("record has no 'qualified' field anywhere (the bench path cannot qualify)", !/"qualified"/.test(JSON.stringify(r.record)));
+}
+{
+  const seen = [];
+  const runtime = { kind: "mock", generate({ params }) {
+    seen.push(params.sampling.temperature);
+    Reflect.set(params.sampling, "temperature", 1);
+    return { text: "unanswered" };
+  } };
+  const res = await B.runBenchmark({ dataset: ds, runtime, model: MODEL,
+    protocol: { repetitions: 1, warmup_runs: 0, params: { sampling: { temperature: 0 } } } });
+  check("nested parameters remain fixed across requests and in the protocol record",
+    res.ok && seen.length === ds.tasks.length && seen.every((value) => value === 0)
+    && res.record.protocol.params.sampling.temperature === 0);
 }
 
 // ───────────────────────────── protocol, measures, determinism
@@ -212,6 +242,15 @@ for (const [p, code] of [[{ repetitions: 0 }, "invalid_protocol"], [{ warmup_run
   const r = await B.runBenchmark({ dataset: ds, runtime: createMockRuntime(), model: MODEL, protocol: p });
   check(`protocol ${JSON.stringify(p)} refused with ${code}`, !r.ok && r.code === code, r);
 }
+for (const [label, protocol] of [
+  ["negative prompt cap", { max_prompt_bytes: -1 }],
+  ["non-finite output cap", { max_output_bytes: Infinity }],
+  ["conflicting seed", { seed: 7, params: { seed: 8 } }],
+]) {
+  const runtime = spyRuntime();
+  const res = await B.runBenchmark({ dataset: ds, runtime, model: MODEL, protocol });
+  check(`invalid protocol: ${label} is refused before warm-up`, res.code === "invalid_protocol" && runtime.seen.length === 0, res.code);
+}
 { const r = await B.runBenchmark({ dataset: { tasks: [] }, runtime: createMockRuntime(), model: MODEL }); check("a dataset not from loadDataset is refused", !r.ok && r.code === "invalid_dataset"); }
 { const r = await B.runBenchmark({ dataset: ds, runtime: createMockRuntime(), model: { model_id: "Bad Id" } }); check("a malformed model id is refused", !r.ok && r.code === "model_required"); }
 
@@ -236,10 +275,15 @@ check("mock run: measured false, qualification_eligible false, not_capability_ev
   check("verified authorization, non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.authorization_verified === true && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
   const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
   check("authorized non-mock run on a fake clock: not measured, not eligible", fake.ok && !fake.record.provenance.measured && !fake.record.provenance.qualification_eligible);
+  const injected = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL,
+    authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: { now: () => 1000 } });
+  check("a caller-supplied clock without a fake flag is still unmeasured",
+    injected.ok && injected.record.provenance.clock === "injected"
+    && !injected.record.provenance.measured && !injected.record.provenance.qualification_eligible);
   const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
   check("authorized non-mock run with injected hardware: not measured, not eligible", hw.ok && !hw.record.provenance.measured && !hw.record.provenance.qualification_eligible);
   const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 } });
-  check("authorized test-double runtime: not eligible", td.ok && !td.record.provenance.qualification_eligible && td.record.provenance.evidence_status === "not_capability_evidence");
+  check("authorized test-double runtime: unmeasured and not eligible", td.ok && !td.record.provenance.measured && !td.record.provenance.qualification_eligible && td.record.provenance.evidence_status === "not_capability_evidence");
 }
 {
   const hw = B.hardwareInfo();

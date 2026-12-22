@@ -1,10 +1,10 @@
 {
   "schema": "intel.backfill-checkpoint",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "provisional",
   "issue": 1080,
   "doc": "docs/intel/backfill.md",
-  "note": "Provisional until INT-007 (#1075) publishes the shared record schemas. Consumes intel.collector-upload (INT-011, #1079).",
+  "note": "Consumes intel.collector-upload (INT-011, #1079). Since 1.1.0, ci.backfill-run and ci.backfill-attempt carry ci_run and ci_attempt, the ids of the matching INT-007 (#1075) run and attempt records (tools/intel/lib/ci-join.mjs).",
   "checkpoint": {
     "fields": [
       "schema_version",
@@ -74,6 +74,7 @@
       "kind",
       "schema_version",
       "id",
+      "ci_run",
       "repo",
       "run_id",
       "run_attempt",
@@ -92,6 +93,7 @@
       "kind",
       "schema_version",
       "id",
+      "ci_attempt",
       "repo",
       "run_id",
       "attempt",

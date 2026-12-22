@@ -134,6 +134,8 @@ The binding inventory then names the allowed bindings per Worker, and INT-003 ch
 
 ### Owner decision: account (decided: separate account)
 
+**Superseding owner decision, 2026-12-20:** choose the existing Default account (option B), with dedicated intel resources and no production modifications. See [verified provisioning receipt](provisioning-2026-12-20.md) and issue #1073. The previous decision and offline contract below remain as historical context and as a conservative technical guard until INT-002/003/005 are reconciled; they no longer express the owner's selected hosting account. Remote deploy is held. No account-wide credential may be created for intel in the shared account.
+
 | Option | Isolation | Cost and operations |
 |---|---|---|
 | **A. Separate Cloudflare account** (recommended) | Account-level. A leaked intelligence token cannot name a production resource. Billing and audit logs are separate. | A second account to administer, and its own plan for Queues and R2. |

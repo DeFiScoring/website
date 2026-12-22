@@ -30,8 +30,13 @@
 //      provenance. It never replaces it: any disagreement makes the
 //      artifact untrusted.
 //   8. The envelope lists the entries with their SHA-256, the API provenance
-//      and the trust label. signUpload() adds an HMAC with the collector key.
-//      Nothing is sent: the ingest Worker is INT-013.
+//      and the trust label. It is the collector's receipt.
+//   9. buildIngestBatch() turns a trusted receipt into the INT-013 request
+//      body: an INT-014 batch header from the API provenance, then the
+//      INT-007 records of the artifact's .jsonl entries, each validated and
+//      bound to the same run, attempt and commit. signIngestRequest() signs it
+//      with INT-018 (Ed25519, identity "collector", audience "intel-ingest").
+//      Nothing is sent from here.
 //
 // Content is held in memory as Buffers. It is never written to disk, never
 // parsed as code and never executed. The token and the signing key are
@@ -42,6 +47,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, isoTimeMs } from "./http.mjs";
+import { signRequest } from "./signature.js";
+import { LIMITS as BATCH_LIMITS } from "./validate.js";
+import { validateArtifact, parseStrict } from "../ci/schema.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/collector-upload.v1.json"), "utf8"));
@@ -380,19 +388,68 @@ export function canonicalJson(v) {
   return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
 }
 
-/** HMAC-SHA256 over timestamp, nonce and the canonical envelope. Provisional until INT-018. */
-export function signUpload(envelope, key, { timestamp, nonce }) {
-  if (!key || String(key).length < 32) throw new Error("signing key missing or shorter than 32 characters");
-  if (!timestamp || !nonce) throw new Error("timestamp and nonce are required");
-  const body = canonicalJson(envelope);
-  const signature = crypto.createHmac("sha256", key).update(`${timestamp}\n${nonce}\n${body}`).digest("hex");
-  return { body, headers: { "x-intel-timestamp": timestamp, "x-intel-nonce": nonce, "x-intel-signature": `hmac-sha256=${signature}` } };
+// ── the ingest request (INT-013, INT-014, INT-018) ─────────────────────────
+const INGEST = CONTRACT.ingest;
+
+/**
+ * The INT-013 request body for an accepted, trusted receipt: an INT-014 batch
+ * header (record_type "batch"), then every record of the artifact's .jsonl
+ * entries, in entry and line order. Returns { ok: true, body, header, records }
+ * or { ok: false, reason, detail } with a reason from CONTRACT.ingest.refusals.
+ *
+ * The records are INT-007 records, checked with INT-007's validateArtifact()
+ * and bound to the API provenance: every provenance and run record must name
+ * the same repository, commit, run id and attempt (CI24-08). An untrusted
+ * receipt is never turned into a batch.
+ */
+export function buildIngestBatch(result, { batch_id, created_at, producer = INGEST.producer } = {}) {
+  const no = (reason, detail) => ({ ok: false, reason, detail });
+  if (!result || result.state !== "accepted") return no("not-accepted", `state ${result?.state}`);
+  const env = result.envelope;
+  if (env?.trust !== "trusted") return no("untrusted", (env?.trust_reasons ?? []).join("; ") || "not trusted");
+  const p = env.provenance;
+  const files = (result.entries ?? []).filter((e) => e.name.endsWith(".jsonl"));
+  if (!files.length) return no("no-records", "the artifact has no .jsonl entry");
+  const lines = [];
+  for (const f of files) {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { return no("invalid-records", `${f.name}: not UTF-8`); }
+    const v = validateArtifact(text, { maxErrors: 5 });
+    if (!v.ok) return no("invalid-records", `${f.name}: ${v.errors.map((e) => `line ${e.line} ${e.code}${e.field ? ` ${e.field}` : ""}`).join(", ")}`);
+    for (const [i, raw] of text.split("\n").filter((l) => l !== "").entries()) {
+      const r = parseStrict(raw);
+      const kind = /^ci-intel\/([a-z]+)\//.exec(r.schema)?.[1];
+      const want = kind === "provenance" ? { repository: p.repo, commit: p.head_sha, run_id: String(p.run_id), run_attempt: p.run_attempt }
+        : kind === "run" ? { repository: p.repo, commit: p.head_sha, run_id: String(p.run_id) } : null;
+      if (want) {
+        const off = Object.keys(want).filter((k) => r[k] !== want[k]);
+        if (off.length) return no("records-mismatch", `${f.name} line ${i + 1}: ${kind} ${off.join(", ")} differ from the API`);
+      }
+      if (kind === "attempt" && r.attempt !== p.run_attempt) return no("records-mismatch", `${f.name} line ${i + 1}: attempt ${r.attempt}, the API says ${p.run_attempt}`);
+      lines.push(raw);
+    }
+  }
+  const header = {
+    record_type: "batch", schema_version: INGEST.batch_schema_version, batch_id, producer, created_at, record_count: lines.length,
+    source_repository: p.repo, source_commit: p.head_sha, source_run_id: p.run_id, source_run_attempt: p.run_attempt,
+    source_workflow: p.workflow_path, source_artifact: env.artifact.name,
+  };
+  const body = new TextEncoder().encode([JSON.stringify(header), ...lines].join("\n") + "\n");
+  if (body.byteLength > BATCH_LIMITS.maxBatchBytes) return no("too-large", `${body.byteLength} bytes, more than ${BATCH_LIMITS.maxBatchBytes}`);
+  return { ok: true, body, header, records: lines.length };
 }
 
-export function verifyUpload({ body, headers }, key) {
-  const want = crypto.createHmac("sha256", key).update(`${headers["x-intel-timestamp"]}\n${headers["x-intel-nonce"]}\n${body}`).digest();
-  const got = Buffer.from(String(headers["x-intel-signature"] ?? "").replace(/^hmac-sha256=/, ""), "hex");
-  return got.length === want.length && crypto.timingSafeEqual(got, want);
+/**
+ * Sign an ingest batch with INT-018 (tools/intel/lib/signature.js). privateKey
+ * is the collector's Ed25519 CryptoKey; key_id names it in the verifier's
+ * keyring (INTEL_COLLECTOR_VERIFY_KEYS). Returns the request to send.
+ */
+export async function signIngestRequest({ body, privateKey, key_id, timestamp, nonce }) {
+  const headers = await signRequest({
+    privateKey, key_id, identity: INGEST.identity, audience: INGEST.audience,
+    method: INGEST.method, path: INGEST.path, query: "", body, content_type: INGEST.content_type, timestamp, nonce,
+  });
+  return { method: INGEST.method, path: INGEST.path, headers: { ...headers, "content-length": String(body.byteLength) }, body };
 }
 
 /** Problems with an envelope; empty when it satisfies the contract. */

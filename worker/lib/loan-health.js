@@ -40,7 +40,7 @@ export const scopeKey = (p) => [p.protocol, p.account_id, p.scope === 'market' ?
  * Health per scope. opts.shock: { [asset_id]: "-0.15" } applied to collateral
  * value (and to debt of the same asset) in the scope where it is held.
  */
-export function scopeHealth(positions, { shock = {} } = {}) {
+function scopeHealthExact(positions, { shock = {} } = {}) {
   const seen = new Set();
   const dupes = [];
   const scopes = new Map();
@@ -53,19 +53,20 @@ export function scopeHealth(positions, { shock = {} } = {}) {
     scopes.get(k)[p.side === 'debt' ? 'debt' : 'collateral'].push(p);
   }
   const out = [];
+  const exact = new Map();
   for (const sc of [...scopes.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) {
     let weighted = 0n, debt = 0n, gross = 0n, missingCol = 0, missingDebt = 0;
     for (const c of sc.collateral) {
       const v = dec(c.value_usd), t = dec(c.threshold ?? '');
-      if (v === null || t === null) { missingCol++; continue; }
       const sh = dec(shock[c.asset_id] ?? '0');
+      if (v === null || v < 0n || t === null || t < 0n || t > S || sh === null || sh < -S) { missingCol++; continue; }
       const shocked = mul(v, S + sh);
       gross += shocked; weighted += mul(shocked, t);
     }
     for (const d of sc.debt) {
       const v = dec(d.value_usd);
-      if (v === null) { missingDebt++; continue; }
       const sh = dec(shock[d.asset_id] ?? '0');
+      if (v === null || v < 0n || sh === null || sh < -S) { missingDebt++; continue; }
       debt += mul(v, S + sh);
     }
     let state, hf = null, deficit = null, buffer = null;
@@ -74,16 +75,22 @@ export function scopeHealth(positions, { shock = {} } = {}) {
     else {
       const h = div(weighted, debt);
       hf = str(h, 4);
-      state = h < S ? 'breached' : h === S ? 'at_threshold' : 'healthy';
-      if (h < S) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);
+      state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';
+      if (weighted < debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);
     }
+    exact.set(sc.key, { debt, weighted });
     out.push({
       scope: sc.key, protocol: sc.protocol, account_id: sc.account_id, market: sc.market, state, health_factor: hf,
       known_debt_usd: str(debt, 2), known_collateral_usd: str(gross, 2), weighted_collateral_usd: str(weighted, 2),
       deficit_usd: deficit, buffer_usd: buffer, missing_prices: missingCol + missingDebt,
     });
   }
-  return { scopes: out, duplicate_claims: dupes };
+  return { scopes: out, duplicate_claims: dupes, exact };
+}
+
+export function scopeHealth(positions, opts) {
+  const { scopes, duplicate_claims } = scopeHealthExact(positions, opts);
+  return { scopes, duplicate_claims };
 }
 
 /**
@@ -91,20 +98,24 @@ export function scopeHealth(positions, { shock = {} } = {}) {
  * There is deliberately no portfolio health factor in the result.
  */
 export function portfolioLoans(positions, opts) {
-  const { scopes, duplicate_claims } = scopeHealth(positions, opts);
+  const { scopes, duplicate_claims, exact } = scopeHealthExact(positions, opts);
   const rank = { breached: 0, unknown: 1, at_threshold: 2, healthy: 3, no_debt: 4 };
-  // Worst first: by state, then by exact health factor (numeric, not string order), then by scope.
-  const hf = (s) => dec(s.health_factor ?? '') ;
-  const byHf = (a, b) => { const x = hf(a), y = hf(b); if (x === null || y === null) return (x === null) - (y === null); return x < y ? -1 : x > y ? 1 : 0; };
+  // Worst first by exact ratio; rounded strings are presentation only.
+  const byHf = (a, b) => {
+    if (a.health_factor === null || b.health_factor === null) return (a.health_factor === null) - (b.health_factor === null);
+    const x = exact.get(a.scope), y = exact.get(b.scope);
+    const left = x.weighted * y.debt, right = y.weighted * x.debt;
+    return left < right ? -1 : left > right ? 1 : 0;
+  };
   const ranked = [...scopes].sort((a, b) => rank[a.state] - rank[b.state] || byHf(a, b) || (a.scope < b.scope ? -1 : 1));
-  const sum = (f) => str(scopes.reduce((t, s) => t + dec(s[f]), 0n), 2);
+  const debtSum = (rows) => str(rows.reduce((t, s) => t + exact.get(s.scope).debt, 0n), 2);
   const breached = scopes.filter((s) => s.state === 'breached');
   return {
     schema: 'loan-health/1',
     scopes: ranked,
     breached: breached.map((s) => s.scope),
-    breached_debt_usd: str(breached.reduce((t, s) => t + dec(s.known_debt_usd), 0n), 2),
-    known_debt_usd: sum('known_debt_usd'),
+    breached_debt_usd: debtSum(breached),
+    known_debt_usd: debtSum(scopes),
     coverage: scopes.some((s) => s.state === 'unknown') ? 'incomplete' : 'complete',
     cross_scope_health_factor: 'suppressed',
     duplicate_claims,
@@ -114,17 +125,19 @@ export function portfolioLoans(positions, opts) {
 
 /** Gross exposure by asset, protocol, issuer and oracle; each claim once per category. */
 export function exposureBy(positions) {
-  const seen = new Set(); const cats = { asset: {}, protocol: {}, issuer: {}, oracle: {} }; const unknown = { asset: {}, protocol: {}, issuer: {}, oracle: {} };
+  const seen = new Set(); const cats = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() }; const unknown = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() };
   for (const p of positions) {
     if (seen.has(p.claim_id) || p.side === 'debt') continue;
     seen.add(p.claim_id);
     const v = dec(p.value_usd);
     for (const [c, k] of [['asset', p.asset_id], ['protocol', p.protocol], ['issuer', p.issuer ?? 'unknown'], ['oracle', p.oracle ?? 'unknown']]) {
-      if (v === null) unknown[c][k] = (unknown[c][k] || 0) + 1;
-      else cats[c][k] = str((dec(cats[c][k] ?? '0') ?? 0n) + v, 2);
+      if (v === null || v < 0n) unknown[c].set(k, (unknown[c].get(k) ?? 0) + 1);
+      else cats[c].set(k, (cats[c].get(k) ?? 0n) + v);
     }
   }
-  return { gross_usd: cats, unpriced_positions: unknown };
+  const gross_usd = Object.fromEntries(Object.entries(cats).map(([c, sums]) => [c, Object.fromEntries([...sums].map(([k, v]) => [k, str(v, 2)]))]));
+  const unpriced_positions = Object.fromEntries(Object.entries(unknown).map(([c, counts]) => [c, Object.fromEntries(counts)]));
+  return { gross_usd, unpriced_positions };
 }
 
 /** Projections for mobile, API and export: same numbers, different envelopes. */

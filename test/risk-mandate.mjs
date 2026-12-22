@@ -33,6 +33,13 @@ const book = (issuerA, other, extra = []) => [
 const at = "2026-12-10T00:00:00Z";
 {
   check("policy validation rejects a bad threshold or denominator", validatePolicy({ id: "x", version: "1", effective_from: at, owner: "o", scope: { group_by: "issuer" }, denominator: "vibes", threshold: { percent: "80", op: "gt" }, severity: "breach" }).ok === false);
+  check("an unreadable or reversed effective window is refused",
+    !policy({ effective_to: "invalid" }) && !policy({ effective_to: "2025-12-31T00:00:00Z" }));
+  const draft = { percent: "80", op: "gt" };
+  const revision = policy({ threshold: draft });
+  draft.percent = "95";
+  check("editing the draft cannot mutate an already validated policy revision",
+    evaluatePolicy(revision, book("9000", "1000"), { at }).decisions[0].state === "breach");
   const st = (a, b) => evaluatePolicy(policy(), book(a, b), { at }).decisions.find((d) => d.key === "iss_A").state;
   check("limit >80%: exactly 80% is clear", st("8000", "2000") === "clear");
   check("80.04% breaches", st("8004", "1996") === "breach");
@@ -58,8 +65,20 @@ const at = "2026-12-10T00:00:00Z";
   check("a rejected exception cannot hide the breach", rej.state === "breach" && !rej.excepted);
   const other = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_version: "v0", assigned_to: "r", state: "approved", expires_at: "2026-12-31T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
   check("an exception for another policy version does not apply", other.exception === null);
+  for (const [expiry, now] of [[null, at], ["invalid", at], ["2026-12-31T00:00:00Z", "invalid"]]) {
+    const d = withExceptions(ev, [{ id: "ex_bad", key: "iss_A", policy_version: "v1", state: "approved", expires_at: expiry }],
+      { now }).decisions.find((row) => row.key === "iss_A");
+    check(`an unverifiable expiry leaves the breach actionable (${expiry}, ${now})`,
+      d.state === "breach" && d.excepted === false && d.exception.reason === "expiry_unverifiable");
+  }
   const pair = exportDecisionPair(ev, ok, ["ev_test_2", "ev_test_1"]);
   check("original and revised decisions export with reasons and evidence, no trade execution", pair.rows[0].original_state === "breach" && pair.rows[0].excepted && pair.evidence_ids.join() === "ev_test_1,ev_test_2" && pair.trade_execution === "none");
+  trace[0].action = "edited";
+  check("export preserves the revised exception's assignment, expiry and original review trace",
+    pair.rows[0].original_exception === null && pair.rows[0].revised_exception.assigned_to === "rev_test_1" &&
+    pair.rows[0].revised_exception.expires_at === "2026-12-31T00:00:00Z" &&
+    pair.rows[0].revised_exception.trace[0].action === "assigned");
+
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

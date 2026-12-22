@@ -1,7 +1,7 @@
 {
-  "$comment": "INT-010 (#1078): failure records for the internal intelligence system. Provides intel.failure-records (tools/intel/contracts/interfaces.v1.json, #1141). Every record is one JSON object per line (JSONL). Fields are closed: an unknown field, a missing required field, an unknown kind or version, or a missing provenance block is refused by tools/intel/lib/failures.mjs validateRecord(). Provisional until INT-007 (#1075, intel.ci-records.v1) lands; the kinds here will be aligned with its run, attempt, job and failure records then. root_cause is always null: nothing in this contract infers a cause.",
+  "$comment": "INT-010 (#1078): failure records for the internal intelligence system. Provides intel.failure-records (tools/intel/contracts/interfaces.v1.json, #1141). Every record is one JSON object per line (JSONL). Fields are closed: an unknown field, a missing required field, an unknown kind or version, or a missing provenance block is refused by tools/intel/lib/failures.mjs validateRecord(). Aligned with INT-007 (#1075, intel.ci-records.v1) in 1.1.0: ci_run and ci_attempt carry the ids of the matching INT-007 run and attempt records (tools/intel/lib/ci-join.mjs). Jobs are not joined, see docs/intel/failures.md. root_cause is always null: nothing in this contract infers a cause.",
   "schema": "intel.failure-records",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "provisional",
   "issue": 1078,
   "conclusions": {
@@ -47,6 +47,15 @@
     "source": "github-actions-api",
     "required": ["source", "repo", "fetched_at"]
   },
+  "ci_records": {
+    "contract": "intel.ci-records.v1",
+    "joins": {
+      "ci_run": "INT-007 run id: deriveId('run', {repository: repo, run_id: String(run_id)})",
+      "ci_attempt": "INT-007 attempt id: deriveId('attempt', {run: ci_run, attempt})"
+    },
+    "not_joined": "jobs: INT-007 names a job by its workflow key (GITHUB_JOB); the API gives only the display name",
+    "fingerprints": "fp1 (this contract) fingerprints a failing job and step from the API view; ffp/1 (INT-037, failure-fingerprint.v1.json) fingerprints a test or assertion failure from INT-007 records. They are different granularities and are not interchangeable."
+  },
   "kinds": {
     "ci.run-outcome": {
       "id": "ci.run-outcome:{repo}:{run_id}",
@@ -54,6 +63,7 @@
         "kind": "string",
         "schema_version": "string",
         "id": "string",
+        "ci_run": "string",
         "repo": "string",
         "run_id": "integer",
         "workflow_path": "string|null",
@@ -75,6 +85,7 @@
         "kind": "string",
         "schema_version": "string",
         "id": "string",
+        "ci_attempt": "string",
         "repo": "string",
         "run_id": "integer",
         "attempt": "integer",
@@ -95,6 +106,7 @@
         "kind": "string",
         "schema_version": "string",
         "id": "string",
+        "ci_attempt": "string",
         "repo": "string",
         "run_id": "integer",
         "attempt": "integer",
@@ -112,6 +124,7 @@
         "kind": "string",
         "schema_version": "string",
         "id": "string",
+        "ci_attempt": "string",
         "repo": "string",
         "run_id": "integer",
         "attempt": "integer",

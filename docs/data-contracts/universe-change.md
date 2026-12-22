@@ -1,9 +1,10 @@
 # Universe configuration gate (#241)
 
-Status: draft, `universe-change/1`. This is the write side of #241 sections 1 and 3 (universe inclusion/exclusion and source enablement) as a pure decision. It adds no route, table, migration, binding or console control, and it enables no source.
+Status: draft, `universe-change/1`; route `1.0.0`. This is the write side of #241 sections 1 and 3 (universe inclusion/exclusion and source enablement): a pure decision, and an API route that commits each accepted change with its audit row. It adds no console control and no binding, and it enables no source by itself.
 
-- Code: [`worker/lib/universe-change.js`](../../worker/lib/universe-change.js)
-- Test: [`test/universe-change.mjs`](../../test/universe-change.mjs) (synthetic fixtures, offline)
+- Gate: [`worker/lib/universe-change.js`](../../worker/lib/universe-change.js), test [`test/universe-change.mjs`](../../test/universe-change.mjs)
+- Route: [`worker/handlers/admin/universe-change.js`](../../worker/handlers/admin/universe-change.js), test [`test/universe-change-route.mjs`](../../test/universe-change-route.mjs) (real schema, sessions, roles and audit chain; synthetic fixtures, offline)
+- Table: [`migrations/0063_universe_source_uses.sql`](../../migrations/0063_universe_source_uses.sql)
 - Read side, already on main: [`admin-sources-view.md`](admin-sources-view.md) (#448) and [`source-monitor.md`](source-monitor.md) (#430)
 
 ## What it reuses, and what it does not decide
@@ -61,9 +62,9 @@ A recorded basis means that a review is on record. It does not mean that a use i
 
 `previewUniverseChange()` returns the diff, or the refusal that does not depend on the caller (shape, conflict, basis, activation). It writes nothing and returns no audit input or override record, so an analyst or auditor holding `universe.read` can see what a change would do.
 
-## Audit actions requested for the route
+## Audit actions
 
-When a route is added, these rows go into `audit.js` `ACTIONS`. The test passes while they are absent, and when they are present unchanged. It fails if they differ.
+These rows are in `audit.js` `ACTIONS`. `test/universe-change.mjs` fails if they differ from the gate's `AUDIT_ACTIONS`.
 
 | Action | Criticality | Resource | Allowlisted fields |
 |---|---|---|---|
@@ -71,12 +72,50 @@ When a route is added, these rows go into `audit.js` `ACTIONS`. The test passes 
 | `universe.source.enable` | critical | universe | `enabled`, `use`, `licence_id`, `version` |
 | `universe.source.disable` | critical | universe | `enabled`, `use`, `licence_id`, `version` |
 
+## Route
+
+| Method and path | Permission | Body |
+|---|---|---|
+| `POST /api/admin/universe/changes/preview` | `universe.read` | `{ change }` |
+| `POST /api/admin/universe/changes` | `universe.configure` | `{ change, reason, step_up_grant? }` (the reason may also come in `x-audit-reason`, the grant in `x-step-up-grant`) |
+
+Route wiring in `worker/index.js` is requested on #200. Until it is wired, the handlers are reached only by their tests.
+
+**Owner-decision boundary.** `docs/dev/node-ops-role-decision.md` keeps the console UI read-only and exercises actions at API level. This route follows that: it adds no control, and `universe-read.js` is unchanged.
+
+**Version.** Each target has a version:
+- a subject's version is the number of `inclusion_decisions` rows it has;
+- a source use's version is its `universe_source_uses.version` (0 when there is no row).
+
+A change names its `base_version`. The batch starts with a `batch_guards` compare-and-swap (migration 0035), so a writer that read an older version loses with `409 version_conflict`, and neither the change nor its audit row is written.
+
+**One batch.** Every accepted change is written in one batch through `recordAudited`, containing:
+- the audit row;
+- the step-up consumption, when step-up applies;
+- the version guard;
+- the change itself, which is either `inclusion.prepareDecision()` (the same statements `recordDecision()` commits) or one `universe_source_uses` upsert.
+
+| Response | When |
+|---|---|
+| 200 `{ kind, new_version, diff, audit_seq }` | Accepted and committed |
+| 400 `malformed_change`, `reason_required` | Shape; reason |
+| 401 / 403 | No session; no permission (`requirePermission`) or `forbidden` from the gate |
+| 403 `step_up_required` / `step_up_unavailable` | The step-up check's own body |
+| 404 `subject_not_catalogued`, `source_not_found` | A subject with no inclusion decision yet; no `providers` row |
+| 409 `conflict`, `version_conflict`, `no_change`, `activation_blocked`, `source_not_active` | Stale version (before or inside the batch); nothing to change; activation blockers; enabling a paused or retired provider |
+| 422 `basis_missing` with `missing_field` | No recorded licence basis |
+
+**What fails closed in production today:**
+- `AUTHZ_MODE=legacy`: `universe.configure` is still a `planned` permission, so legacy admins are refused until the permissions owner marks it `existing`.
+- The #195 licence register and the source-activation context have no store. The handler takes them as injected `deps`, and without them every `source.enable` is refused (`basis_missing`, then `activation_blocked`).
+- `STEP_UP_POLICY["universe.configure"]` is `required: false`. The route calls `checkStepUp` anyway, so an owner decision to require step-up (#242) takes effect with no code change. The test injects a stricter checker to show that a refusal writes nothing.
+
 ## Not covered here (#241 acceptance still open)
 
-- The route, the audited D1 write (the gate's output plus `commitAudited`) and the stored universe version: these come after #359.
+- Router wiring (#200).
 - The four console sections and their contract test against the router, keyboard use and 390px layout.
 - Console coverage totals equal to the published snapshot's totals.
-- Freshness rows from the alert evaluation function.
+- Freshness rows from the alert evaluation function: alerts still use a provisional grace period until the #109 budgets land.
 
 ## Mutations (each makes the suite fail)
 
@@ -89,3 +128,12 @@ When a route is added, these rows go into `audit.js` `ACTIONS`. The test passes 
 | Skip the activation check | 3 |
 | Skip the version conflict | 1 |
 | Skip the reason check | 1 |
+
+| Mutation in the route | Checks failing |
+|---|---|
+| Drop the source version guard | 3 |
+| Drop the subject version guard | 2 |
+| Allow enabling a paused source | 1 |
+| Allow an uncatalogued subject | 1 |
+
+Gating apply with `universe.read`, or ignoring a step-up refusal in the handler, fails no check: the gate refuses again with the same code (defence in depth).

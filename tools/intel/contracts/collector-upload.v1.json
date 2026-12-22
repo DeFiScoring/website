@@ -1,7 +1,7 @@
 {
-  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Provisional until INT-007 (#1075) and INT-018 (#1086) land: the record schema of the entries and the request-signature format may change then.",
+  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone.",
   "schema": "intel.collector-upload",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "provisional",
   "issue": 1079,
   "collector_context": {
@@ -69,11 +69,20 @@
     "fields": ["schema_version", "collected_at", "trust", "trust_reasons", "provenance", "artifact", "entries", "embedded_provenance"],
     "provenance_fields": ["source", "repo", "run_id", "run_attempt", "workflow_path", "event", "head_sha", "head_branch", "head_repo", "run_started_at"],
     "artifact_fields": ["id", "name", "digest", "size_in_bytes", "created_at"],
-    "entry_fields": ["name", "size", "sha256"],
-    "signature": {
-      "algorithm": "hmac-sha256",
-      "covers": "the timestamp, the nonce and the canonical JSON of the envelope, joined with newlines",
-      "status": "provisional until INT-018 (#1086) defines intel.request-signature.v1"
-    }
+    "entry_fields": ["name", "size", "sha256"]
+  },
+  "ingest": {
+    "consumes": ["intel.ingest-api.v1", "intel.payload-validation.v1", "intel.signed-request.v1", "intel.ci-records.v1"],
+    "method": "POST",
+    "path": "/ingest",
+    "audience": "intel-ingest",
+    "identity": "collector",
+    "content_type": "application/x-ndjson",
+    "producer": "intel-collector",
+    "batch_schema_version": 1,
+    "max_batch_bytes": "INT-014 LIMITS.maxBatchBytes (tools/intel/lib/validate.js), the size the ingest Worker accepts by default",
+    "records_from": "entries whose name ends in .jsonl, validated with INT-007 validateArtifact()",
+    "bound_fields": "provenance and run records: repository, commit, run_id (and run_attempt); attempt records: attempt",
+    "refusals": ["not-accepted", "untrusted", "no-records", "invalid-records", "records-mismatch", "too-large"]
   }
 }
