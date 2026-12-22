@@ -77,6 +77,13 @@ The harness runs the whole path with synthetic data:
 5. The INT-028 client syncs it. Local retrieval returns the repair with its fingerprint. The injected text appears only as an evidence quote marked `untrusted-quoted-evidence`, never in a title or data value.
 6. A revocation notice for the repair removes it from local retrieval.
 
+## What a pass does not prove
+
+- **Not CI24 qualification.** The twelve CI24 acceptance items are tracked in `docs/intel/ci24-traceability.md`. This corpus overlaps some of them (archive safety, redaction, digest checks); a pass here does not qualify any of them.
+- **No agent is tested.** The suite shows that injected text reaches a client only as quoted, untrusted evidence. It does not show that a model reading the text ignores it.
+- **Not every persisted output is scanned.** Canaries are checked in release candidates, in the check's own findings and in one logger call, not in every store, embedding or model call.
+- **No real publisher, admission service, Worker or R2 is involved.**
+
 ## Limitations
 
 - The INT-027 publisher and INT-025/INT-026 admission are not on `main`. The release side is a test double, and admission state is a plain object with the fields INT-025 defines. When they land, the harness should bind to them.
