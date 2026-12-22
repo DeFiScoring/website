@@ -1,0 +1,86 @@
+{
+ "schema": "intel.regression-fixture/1",
+ "id": "rf1:169cb1768f049a0f5348175d5883afd49d1d2dde10161464b6c8ff88861b9ab5",
+ "slug": "alert-state-threshold-shadowed",
+ "title": "A stored alert rule's own threshold is shadowed by the kind's default trigger",
+ "knowledge_state": "knowledge-candidate",
+ "failure": {
+  "summary": "ruleConfig() merged kind defaults (trigger 1.5 / 1.1) over rule params, so `p.trigger ?? p.threshold` never read the stored threshold; a health-factor rule set at 1.2 was evaluated at 1.5.",
+  "issues": [
+   "#843",
+   "#811"
+  ],
+  "fingerprint": null,
+  "fingerprint_note": "No CI failure record exists: found by an acceptance suite, not a red run. INT-010 fingerprints (#1161) are not merged."
+ },
+ "revisions": {
+  "failing": "580e24bb67db4b3c81f538fd647a4075067ecbb7",
+  "fixing": "51ea91339c0ad598d58851d1683112411c86bed3",
+  "failing_basis": "first parent of the fixing commit"
+ },
+ "reproducibility": {
+  "declared": "reproducible"
+ },
+ "subject": {
+  "paths": [
+   "worker/lib/alert-state.js"
+  ],
+  "tree_paths": [
+   "worker/lib"
+  ],
+  "probe": "tools/intel/regression/probes/alert-state-threshold.mjs",
+  "probe_sha256": "24d34e957ee9083b7aeffb6d91df363c42f5d94c6842c8ccfd517135da63e142"
+ },
+ "input": {
+  "rules": [
+   {
+    "id": "r_hf",
+    "kind": "health_factor",
+    "params": {
+     "threshold": 1.2
+    }
+   },
+   {
+    "id": "r_lr",
+    "kind": "liquidation_risk",
+    "params": {
+     "threshold": 1.05
+    }
+   }
+  ]
+ },
+ "expected": {
+  "output": [
+   {
+    "kind": "health_factor",
+    "trigger": 1.2
+   },
+   {
+    "kind": "liquidation_risk",
+    "trigger": 1.05
+   }
+  ],
+  "derived_from": "specification",
+  "source_refs": [
+   "worker/handlers/alerts.js stores the user-set level as params.threshold",
+   "worker/lib/alerts.js PARAM_DEFAULTS use `threshold` as the rule level"
+  ],
+  "rationale": "A rule created with a threshold must trigger at that threshold; the kind default applies only when the rule names no level.",
+  "derived_by": "DFS-20261219-INT-S14"
+ },
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-19T15:30:00Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "PR #948",
+   "docs/release-evidence/2026-12-16-portfolio-e2e.md"
+  ]
+ },
+ "sanitization": {
+  "production_data": false,
+  "secrets": false,
+  "personal_data": false,
+  "note": "Synthetic inputs written for the probe; no value is taken from production, logs or user records."
+ }
+}
