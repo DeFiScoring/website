@@ -1,0 +1,107 @@
+{
+  "schema": "intel.revocation-notice",
+  "version": 1,
+  "provides": "intel.revocation-notice.v1",
+  "issue": 1097,
+  "status": "proposed",
+  "publisher": {
+    "identity": "release",
+    "grant": "revocation.publish",
+    "key": "the release signing key, supplied by the caller (offline ceremony); never stored by this module"
+  },
+  "reader": {
+    "identity": "sync",
+    "grant": "revocation.read"
+  },
+  "path": "revocations/latest",
+  "payload_type": "intel.revocation-notice.v1",
+  "envelope": "intel.signed-envelope v1 (tools/intel/contracts/sync-client.v1.json, accepts.envelope)",
+  "notice": {
+    "fields": [
+      "channel",
+      "expires_at",
+      "issued_at",
+      "min_generation",
+      "previous_notice_sha256",
+      "revoked_generations",
+      "revoked_records",
+      "rollback_to",
+      "schema",
+      "sequence",
+      "version"
+    ],
+    "generation_entry_fields": [
+      "generation",
+      "reason_code"
+    ],
+    "record_entry_fields": [
+      "digest",
+      "reason_code",
+      "record_id"
+    ],
+    "ordering": "revoked_generations by generation, revoked_records by (record_id, digest), unique",
+    "record_digest": "sha256:<hex> for one version, or null for every version of the record id",
+    "cumulative": "every notice lists every earlier entry",
+    "sequence": "starts at 1; sequence n+1 names notice n in previous_notice_sha256",
+    "min_generation": "never lowered; every generation below it is revoked",
+    "rollback_to": "null, or a retained generation that is >= min_generation and not revoked"
+  },
+  "reason_codes": [
+    "poisoned",
+    "secret-leak",
+    "rights-withdrawn",
+    "incorrect",
+    "superseded",
+    "compromised-key",
+    "other"
+  ],
+  "reasons": [
+    "notice-malformed",
+    "notice-wrong-channel",
+    "notice-expired",
+    "notice-not-yet-valid",
+    "notice-validity-too-long",
+    "notice-over-limits",
+    "notice-rollback",
+    "notice-equivocation",
+    "notice-drops-entry",
+    "notice-min-generation-lowered",
+    "notice-chain-mismatch",
+    "notice-missing",
+    "revoked",
+    "stale",
+    "local-tampered"
+  ],
+  "policy": {
+    "defaults": {
+      "max_notice_bytes": 1048576,
+      "max_notice_validity_s": 604800,
+      "max_entries": 10000,
+      "clock_skew_s": 300
+    },
+    "caps": {
+      "max_notice_bytes": 4194304,
+      "max_notice_validity_s": 2592000,
+      "max_entries": 100000,
+      "clock_skew_s": 900
+    }
+  },
+  "client_rules": [
+    "fetched, verified and applied before any manifest; if it cannot be fetched or verified, no release is activated that run",
+    "no notice applied yet: nothing is served",
+    "lower sequence, same sequence with other bytes, a dropped entry, a lowered min_generation, a broken chain or another channel are refused",
+    "revoked records and every record whose depends_on reaches one are removed from retrieval at once",
+    "a manifest not already active that is revoked, below min_generation or lists revoked content is refused",
+    "active generation revoked: roll back to rollback_to when retained and verified, else fail closed",
+    "revoked generations are dropped from the retained list and pruned",
+    "applied notice expired: retrieval fails closed (stale)",
+    "the applied notice is kept as its signed envelope and re-verified on every read"
+  ],
+  "integration": {
+    "admission": "admissionPlan() lists the candidates INT-025 (#1093) moves to revoked; not wired until INT-025 lands",
+    "rights": "a rights-withdrawn revocation (INT-023 revoke) maps to reason_code rights-withdrawn"
+  },
+  "negative_tests": [
+    "NT-T10-a"
+  ]
+}

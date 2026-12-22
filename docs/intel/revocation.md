@@ -1,0 +1,84 @@
+# Knowledge revocation and rollback propagation (INT-029)
+
+Issue: #1097. Contract: `tools/intel/contracts/revocation-notice.v1.json` (`intel.revocation-notice.v1`). Code: `tools/intel/lib/revocation.mjs`, applied by the INT-028 client (`docs/intel/sync.md`) through `revocationHooks()`. Tests: `test/intel-revocation.mjs`.
+
+This is part of the internal engineering-intelligence system. It is not a customer-facing feature.
+
+## The notice
+
+The `release` identity (grant `revocation.publish`) signs one notice. It is published at `revocations/latest` in the same signed envelope as a manifest, with payload type `intel.revocation-notice.v1`. A signature over a manifest therefore never verifies as a notice.
+
+```
+{ schema: "intel.revocation-notice", version: 1, channel,
+  sequence, previous_notice_sha256, issued_at, expires_at, min_generation,
+  revoked_generations: [ { generation, reason_code } ],
+  revoked_records:     [ { record_id, digest | null, reason_code } ],
+  rollback_to: { generation, manifest_sha256 } | null }
+```
+
+- **Cumulative.** Every notice lists every earlier entry. A client that missed notices is correct after reading the latest one.
+- **Chained.** Sequence `n + 1` names notice `n` in `previous_notice_sha256`. `min_generation` never goes down.
+- **Record entries.** `digest` revokes one version of a record. `null` revokes every version of that record id.
+- **`rollback_to`.** It must be at least `min_generation` and not revoked.
+- **Reason codes:** `poisoned`, `secret-leak`, `rights-withdrawn`, `incorrect`, `superseded`, `compromised-key`, `other`.
+
+Publisher helpers (pure; the private key is passed in and never stored):
+- `buildNotice()` builds the next notice. It keeps earlier entries, and adds the dependents of newly revoked records.
+- `signNotice()` signs it.
+- `dependentClosure()` and `admissionPlan()` list the records whose `depends_on` reaches a revoked one, and the INT-025 candidates to move to `revoked`.
+
+## What the client does
+
+1. **First.** Before it looks at any manifest, the client fetches and verifies the notice. If the notice cannot be fetched, the run is `offline` or refused, and **no release is activated**. Someone who blocks only the revocation path cannot push a release past it. A client that has never applied a notice serves nothing.
+2. **Succession.** The client refuses:
+   - a lower sequence: `notice-rollback`;
+   - the same sequence with other bytes: `notice-equivocation`;
+   - a broken chain: `notice-chain-mismatch`;
+   - a dropped entry: `notice-drops-entry`;
+   - a lowered `min_generation`: `notice-min-generation-lowered`.
+3. **Records.** Revoked records leave retrieval at once, together with every record whose `depends_on` reaches one transitively (or reaches a record missing from the generation). No new release is needed: the active generation stays and the sync reports `unchanged`.
+4. **Generations.** A revoked generation, or one below `min_generation`:
+   - is dropped from the retained list, and its directory is pruned;
+   - if it is the active one, the client rolls back to `rollback_to` when that generation is retained locally and verifies. Otherwise it **fails closed** with `revoked`. It never downloads an older generation to roll back to.
+   - A newer generation that is not revoked activates later, and clears the fail-closed state.
+5. **New manifests.** A manifest that is not already active is refused with `revoked` if it is revoked, below `min_generation`, or lists revoked content. Revoked bytes therefore never reach a client that does not hold them.
+6. **Staleness.** Once the applied notice passes `expires_at`, retrieval fails closed with `stale` until a fresh notice is applied. An expired notice from the channel is refused with `notice-expired`.
+7. **Local state.** The applied notice is kept as its signed envelope (`revocations/notice-<sha256>.json`) and re-verified on every read. `state.json` holds only its digest and the fail-closed flag. Clearing that field gives `stale`, and editing or deleting the file gives `local-tampered`. Local edits therefore cannot un-revoke anything.
+
+A crash before `fetch-revocation` or `apply-revocation` leaves the previous notice in force, and the next sync applies the new one.
+
+## Reasons
+
+- **Notice shape and time:** `notice-malformed`, `notice-wrong-channel`, `notice-expired`, `notice-not-yet-valid`, `notice-validity-too-long`, `notice-over-limits`.
+- **Succession:** `notice-rollback`, `notice-equivocation`, `notice-drops-entry`, `notice-min-generation-lowered`, `notice-chain-mismatch`.
+- **Channel:** `notice-missing`.
+- **Retrieval:** `revoked`, `stale`, `local-tampered`.
+
+Envelope and transport reasons are the INT-028 ones.
+
+## Policy
+
+The defaults, with hard caps in the contract:
+- `max_notice_bytes`: 1 MiB;
+- `max_notice_validity_s`: 7 days (cap 30). It is also the most a client can go without a fresh notice before failing closed;
+- `max_entries`: 10000;
+- `clock_skew_s`: 300.
+
+## Operations
+
+- **Revoke a record:** publish the next notice with the record (and its dependents; `buildNotice` adds them). Clients drop it at their next sync.
+- **Revoke a release:** publish the next notice with the generation and a `rollback_to` that clients retain. Clients keep 3 generations by default. Then publish a new, clean generation.
+- **Key compromise:** revoke the generations signed by that key, mark the key `revoked` in the clients' keyring, and publish under a new key. The keyring change itself is an owner action.
+- **Keep notices fresh:** publish at least once per validity period, even when nothing has changed. Otherwise clients fail closed as `stale`. This is the "stale clients fail closed" policy.
+
+## Run the tests
+
+```bash
+DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/intel-revocation.mjs
+```
+
+## Limitations
+
+- INT-025 (#1093) has not landed. `admissionPlan()` returns the candidates to move to `revoked`, but nothing writes them to `ei_admission_decisions` yet.
+- Revoked object bytes remain inside a still-active or retained generation directory until that generation is pruned. They are excluded from retrieval, not erased. For `secret-leak`, also revoke the generation, so its directory is pruned at the next sync.
+- No notice is published anywhere, and no key exists. Publishing and key custody are owner actions.
