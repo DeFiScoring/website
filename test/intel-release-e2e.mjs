@@ -174,6 +174,11 @@ try {
 
   await refused("a missing notice is refused", "notice-invalid", ok, okRel, { notice: null });
   await refused("an expired notice is refused", "notice-invalid", ok, okRel, { notice: notice({ issuedAt: T0 - 3 * DAY }) }, "notice-expired");
+  await refused("a notice issued before the release is refused, even within the client's clock skew", "notice-invalid", ok, okRel, { notice: notice({ issuedAt: T0 + DAY - 60e3 }) }, "notice-older-than-release");
+  const bound = new Map((await publish(ok, okRel)).files);
+  bound.set(PATHS.revocation, await V.signNotice(notice({ issuedAt: T0 }), signer));
+  const late = await client(bound, { now: T0 + DAY + 60e3 }).sync();
+  check("the client enforces the same rule on a channel that serves an old notice", late.ok === false && late.reason === "notice-older-than-release", late);
   await refused("a revoked generation is refused", "generation-revoked", ok, okRel, { notice: notice({ addGenerations: [{ generation: 1, reason_code: "other" }] }) });
   await refused("a record the notice revokes is refused", "candidate-blocked", ok, okRel, { notice: notice({ addRecords: [{ record_id: "rec_ok", reason_code: "incorrect" }] }) });
 

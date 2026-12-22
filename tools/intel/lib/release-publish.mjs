@@ -28,7 +28,7 @@ import { verifyRelease } from "./release-manifest.mjs";
 import { replay } from "./admission.mjs";
 import { checkCandidate, releaseDecision } from "./candidate-check.mjs";
 import { MANIFEST_SCHEMA, MANIFEST_VERSION, MANIFEST_PAYLOAD_TYPE, RECORD_SCHEMA, RECORD_VERSION, RECORD_CLASS, PATHS, validateManifest, validateRecord, resolvePolicy } from "./sync-client.mjs";
-import { admissionPlan, validateNotice, noticeView, noticeSha, generationRevoked } from "./revocation.mjs";
+import { admissionPlan, validateNotice, noticeView, noticeSha, generationRevoked, REASONS as REVOCATION_REASONS } from "./revocation.mjs";
 
 export const CHANNEL_CONTRACT = "intel.release-channel.v1";
 export const CHANNEL_VERSION = 1;
@@ -117,6 +117,9 @@ export async function publishChannel({ release, verify = {}, log, getObject, cha
 
   const nv = validateNotice(notice, { channel: channel.name, nowS });
   if (!nv.ok) return no("notice-invalid", nv.reason);
+  // INT-029 release binding: clients refuse a release created after their applied notice was issued.
+  // No clock-skew allowance here, so what is published is never on the edge of a client's allowance.
+  if (Date.parse(notice.issued_at) < Date.parse(m.created_at)) return no("notice-invalid", REVOCATION_REASONS.NOTICE_OLDER_THAN_RELEASE);
   const view = noticeView(notice, await noticeSha(notice));
   if (generationRevoked(view, m.generation)) return no("generation-revoked");
 

@@ -325,7 +325,7 @@ for (const c of corpus.cases) {
       } else if (c.mutation === "server-replays-revoked-generation") {
         const r2 = await buildRelease([other], { generation: 2, previous: { generation: 1, manifest_sha256: await manifestSha(r1.manifest) }, created: T0 + 3600e3 });
         await publish(ch, relKey, r2);
-        ch.map.set(NOTICE_PATH, await next({ issuedAt: T0 + 60e3, addGenerations: [{ generation: 1, reason_code: "poisoned" }] }));
+        ch.map.set(NOTICE_PATH, await next({ issuedAt: T0 + 3600e3, addGenerations: [{ generation: 1, reason_code: "poisoned" }] }));
         const s2 = await cl.sync();
         await publish(ch, relKey, r1);
         const fresh = client(ch);

@@ -30,7 +30,7 @@ In order, and refusing the whole release on the first failure:
 
 1. Replays the admission log. State never comes from a caller's item map.
 2. Verifies the INT-027 release: signature, window, generation chain, live admission and object bytes. A key revoked by publish time is refused, whatever `created_at` says.
-3. Validates the current revocation notice, and refuses a revoked generation.
+3. Validates the current revocation notice. It refuses a revoked generation, and a notice issued before the release, because clients refuse that pair. Issue a notice with every release.
 4. Parses each candidate, derives its record, and validates it with the client's own validator.
 5. Runs the INT-030 candidate check, including evidence, injection, secrets, separation of duties and revocation. Every flag needs an acknowledgement from the item's own reviewer.
 6. Builds the channel manifest, validates it with the client's own validator, and signs it.

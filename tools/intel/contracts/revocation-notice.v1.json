@@ -68,6 +68,7 @@
     "notice-min-generation-lowered",
     "notice-chain-mismatch",
     "notice-missing",
+    "notice-older-than-release",
     "revoked",
     "stale",
     "local-tampered"
@@ -97,7 +98,8 @@
     "applied notice expired: retrieval fails closed (stale)",
     "the applied notice is kept as its signed envelope and re-verified on every read",
     "state.json without the applied notice (recoverState, local edit): the highest-sequence stored notice that verifies is the floor; deleting the whole client directory resets it",
-    "a failed-closed client rolls back when a later notice names a retained, verified rollback_to"
+    "a failed-closed client rolls back when a later notice names a retained, verified rollback_to",
+    "a release whose created_at is later than the applied notice issued_at (+ clock_skew_s) is refused (notice-older-than-release); the publisher issues a notice with every release (architecture proposal section 09: current revocations override old snapshots)"
   ],
   "integration": {
     "admission": "admissionPlan() lists the candidates INT-025 (#1093) moves to revoked; not wired until INT-025 lands",
@@ -107,7 +109,7 @@
     "NT-T10-a"
   ],
   "limits": {
-    "suppression": "a channel that keeps serving the last applied notice can delay a newer revocation by at most that notice validity (max_notice_validity_s)",
+    "suppression": "a channel replaying the last applied notice keeps the client on releases created before it for at most that notice validity (default 2 days), then the client fails closed; newer releases are refused meanwhile (release binding)",
     "proposal_to_int027": "carry min_revocation_sequence in each manifest so a release cannot be activated under an older notice",
     "chain": "previous_notice_sha256 is checked for sequence n+1 only; across a gap the client checks the cumulative superset and min_generation, not the intermediate digests"
   }
