@@ -1,0 +1,18 @@
+{
+  "schema": "intel.patch-verification.v1",
+  "suite_schema": "intel.patch-verification-suite.v1",
+  "entry_point": "verifyPatch",
+  "dependencies": {
+    "INT-058": "external verifier-owned observations and expected outcomes",
+    "INT-061": "linux-namespaces sandbox",
+    "INT-062": "host-owned held-out suite, outside the execution mounts",
+    "INT-065": "existing whole-file patch policy, patch digest and verification seal"
+  },
+  "suite": ["schema", "synthetic", "suite_id", "author", "source_paths", "patch_paths", "cases"],
+  "case": ["case_id", "argv", "baseline", "candidate"],
+  "expected_result": ["exit_code", "stdout"],
+  "statuses": ["passed", "rejected", "refused"],
+  "limits": { "source_files": 128, "source_bytes": 8388608, "cases": 20, "output_bytes": 16384, "deadline_ms_per_launch": 5000 },
+  "independence": "authenticated verifier and suite author are distinct from patch submitter",
+  "synthetic_only": true
+}
