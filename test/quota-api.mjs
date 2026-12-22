@@ -153,6 +153,22 @@ sql("INSERT INTO tier_quotas (user_id, quota_key, used, window_start, window_end
   check("a clean migrated database answers every key (complete)", r.body.complete === true, r.body);
 }
 
+// ---- features that are off by default -----------------------------------------------------
+{
+  const FEATURES = { "asset_watchlist.size": "ACCOUNT_RISK_API_ENABLED", "saved_views.count": "SAVED_VIEWS_API_ENABLED" };
+  faults = [{ match: /asset_watchlist_items|saved_views/, mode: "throw" }];
+  const off = await quota(pro);
+  check("a switched-off feature is not listed, and its missing table does not make the answer incomplete",
+    off.body.complete === true && Object.keys(FEATURES).every((k) => !(k in off.body.quotas)), off.body);
+  faults = [];
+  for (const v of Object.values(FEATURES)) env[v] = "true";
+  sql("INSERT INTO saved_views (id, user_id, kind, name, params_json, params_schema_version, pin_mode, created_at, updated_at) VALUES ('v1', 'u-pro', 'index', 'One', '{}', 2, 'live', ?, ?)", NOW, NOW);
+  const on = (await quota(pro)).body;
+  check("a switched-on feature is counted against the plan's own limit", on.complete === true && on.quotas["saved_views.count"].used === 1 && on.quotas["saved_views.count"].limit === 50 &&
+    on.quotas["asset_watchlist.size"].used === 0 && on.quotas["asset_watchlist.size"].limit === 50 && on.quotas["asset_watchlist.size"].status === "known", on.quotas);
+  for (const v of Object.values(FEATURES)) delete env[v];
+}
+
 // ---- the plan itself is unknown ------------------------------------------------------------
 {
   faults = [{ match: /FROM subscriptions/, mode: "throw" }];

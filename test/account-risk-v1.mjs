@@ -125,17 +125,21 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   const listId = c.body?.list?.list_id;
   check("create a list: 201 with an awl_ id", c.status === 201 && /^awl_[0-9a-z]{26}$/.test(listId), c);
   check("duplicate name: 409", (await call("POST", "/api/v1/watchlists/assets", { body: { name: "Stablecoins" } })).status === 409);
+  const { TIERS } = await import("../worker/lib/tiers.js");
+  const approved = TIERS.pro.limits["asset_watchlist.size"];
+  const gp = await call("GET", "/api/v1/watchlists/assets");
+  check("GET: the Pro plan's own limit applies (50, set by the owner on 2026-12-22)", approved === 50 && gp.body.quota.limit === 50 && gp.body.quota.status === "known", gp.body.quota);
+  delete TIERS.pro.limits["asset_watchlist.size"];
   const g0 = await call("GET", "/api/v1/watchlists/assets");
-  check("GET: lists, quota unknown with reason quota_not_configured (no value approved, #223)",
+  check("GET: lists, quota unknown with reason quota_not_configured when the value is missing",
     g0.status === 200 && g0.body.lists.length === 1 && g0.body.quota.key === "asset_watchlist.size" && g0.body.quota.reason === "quota_not_configured" && g0.body.quota.limit === null, g0.body);
-  check("GET: the first visit has no previous visit", g0.body.last_visit_at === null);
+  check("GET: the first visit has no previous visit", gp.body.last_visit_at === null);
   const p0 = await call("PUT", `/api/v1/watchlists/assets/${listId}/items/${TIC.A}`, { body: {} });
-  check("add with no approved quota value: 503 quota_not_configured, nothing written (never allowed by default)",
+  check("add with the quota value missing: 503 quota_not_configured, nothing written (never allowed by default)",
     p0.status === 503 && p0.body.error === "quota_not_configured" && db.db.prepare("SELECT COUNT(*) n FROM asset_watchlist_items").get().n === 0, p0);
   check("watched wallets are untouched by the asset list (separate quota key)", db.db.prepare("SELECT COUNT(*) n FROM watched_wallets").get().n === 0);
 
   // With a quota value supplied (test only), the registry decides what is added.
-  const { TIERS } = await import("../worker/lib/tiers.js");
   TIERS.pro.limits["asset_watchlist.size"] = 3;
   try {
     const p1 = await call("PUT", `/api/v1/watchlists/assets/${listId}/items/${TIC.A}`, { body: { note: "watch" } });
@@ -178,7 +182,7 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     check("delete list by the owner: 204", (await call("DELETE", `/api/v1/watchlists/assets/${listId}`)).status === 204 && db.db.prepare("SELECT COUNT(*) n FROM asset_watchlists").get().n === 0);
     check("wrong method: 405 with Allow", (await call("GET", `/api/v1/watchlists/assets/${listId}`)).status === 405);
   } finally {
-    delete TIERS.pro.limits["asset_watchlist.size"];
+    TIERS.pro.limits["asset_watchlist.size"] = approved;
   }
 }
 {

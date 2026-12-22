@@ -64,9 +64,14 @@ export async function savedViewChecks(check, ROOT) {
   check("views: the dispatcher answers its typed 404 until SAVED_VIEWS_API_ENABLED is \"true\"", off.status === 404 && off.body.data.error.code === "not_found" && on.status === 200 && on.body.views.length === 0, { off, on });
   const outs = await Promise.all([["GET", ""], ["POST", "", save()], ["PATCH", "/vw_" + "0".repeat(26), {}], ["DELETE", "/vw_" + "0".repeat(26)], ["GET", "/vw_" + "0".repeat(26) + "/changes"]].map(([m, p, b]) => call(m, p, b, { sid: null })));
   check("views: every route is 401 without a session, and nothing is written", outs.every((r) => r.status === 401) && count(db) === 0, outs.map((r) => r.status));
+  const { TIERS } = await import("../../worker/lib/tiers.js");
+  const planQuota = (await caller(db, null)("GET", "")).body.quota, approved = TIERS.free.limits["saved_views.count"];
+  check("views: the plan's own limit applies (Free 5, set by the owner on 2026-12-22)", approved === 5 && planQuota.limit === 5 && planQuota.status === "known", planQuota);
+  delete TIERS.free.limits["saved_views.count"];
   const unset = await caller(db, null)("POST", "", save());
   check("views: with no configured limit a save is refused (503 quota_not_configured), never allowed by default", unset.status === 503 && unset.body.error === "quota_not_configured" && count(db) === 0, unset);
   check("views: the list says the quota is unknown, not zero", (await caller(db, null)("GET", "")).body.quota.status === "unknown");
+  TIERS.free.limits["saved_views.count"] = approved;
 
   /* ---------- save and read ---------- */
   const a = await call("POST", "", save());
