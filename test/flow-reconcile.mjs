@@ -116,5 +116,44 @@ console.log("incomplete records and address case (#849)");
   check("a checksummed member address still makes member→member internal", r3.internal.length === 1 && r3.unresolved.length === 0, r3);
 }
 
+console.log("duplicate conflicts and route lineage");
+{
+  const deposit = mv({ from: EXT, to: W1, tx_hash: "test-conflict", amount: "10", purpose: "deposit" });
+  const conflict = { ...deposit, amount: "90" };
+  const a = F.reconcile({ members, movements: [deposit, conflict] });
+  const b = F.reconcile({ members, movements: [conflict, deposit] });
+  check("inconsistent receipts at the same event identity are quarantined without contribution",
+    a.contributions.length === 0 && a.quarantine.some((q) => /conflicting receipt/.test(q.reason)) &&
+    a.manifest_hash === b.manifest_hash, a);
+  const malformedDuplicate = F.reconcile({ members, movements: [deposit, { ...deposit, amount: "x" }] });
+  check("a malformed copy with a known receipt identity prevents classifying the other copy",
+    malformedDuplicate.contributions.length === 0 && malformedDuplicate.quarantine.some((q) => /conflicting receipt/.test(q.reason)), malformedDuplicate);
+  const hexReceipt = { ...deposit, tx_hash: "0xabcdef" };
+  const hex = F.reconcile({ members, movements: [hexReceipt, { ...hexReceipt, tx_hash: "0xABCDEF" }] });
+  check("hexadecimal transaction hash case does not repeat the same receipt",
+    hex.contributions.length === 1 && hex.duplicates.length === 1, hex);
+  const entry = mv({ tx_hash: "test-route-a", event_index: 1, kind: "swap_leg", route_id: "test-route", from: W1, to: P1, amount: "200" });
+  const exit = mv({ tx_hash: "test-route-a", event_index: 3, kind: "swap_leg", route_id: "test-route", from: P2, to: W1, asset_id: "ast_eth", amount: "0.1" });
+  const cross = F.reconcile({ members, movements: [entry, { ...exit, tx_hash: "test-route-b" }] });
+  check("route ID reuse across transactions cannot create one artificial swap",
+    cross.economic.length === 0 && cross.quarantine.some((q) => /multiple transactions/.test(q.reason)), cross);
+  const crossChain = F.reconcile({ members, movements: [entry, { ...exit, chain: "eip155:10" }] });
+  check("route ID reuse across chains cannot create a same-chain swap",
+    crossChain.economic.length === 0 && crossChain.quarantine.some((q) => /multiple transactions/.test(q.reason)), crossChain);
+  const missingTrace = mv({ ...entry, event_index: 2, from: ROUTER, to: P2, amount: "199.5", traced: false });
+  const incomplete = F.reconcile({ members, movements: [entry, missingTrace, exit] });
+  check("a route with an unread intermediate leg is not a confirmed economic transaction",
+    incomplete.economic.length === 0 && incomplete.quarantine.some((q) => /route evidence incomplete/.test(q.reason)), incomplete);
+  const noRoute = F.reconcile({ members, movements: [{ ...entry, route_id: undefined }, { ...exit, route_id: undefined }] });
+  check("missing route IDs cannot be pooled into a synthetic route", noRoute.economic.length === 0 && noRoute.quarantine.length === 2, noRoute);
+  const invalid = F.reconcile({ members, movements: [
+    mv({ from: EXT, to: W1, purpose: "deposit", amount: "0.0000000000000000001" }),
+    mv({ from: W1, to: W2, amount: "10", received_amount: "-2" }),
+  ] });
+  check("unsupported precision and negative received quantities are quarantined",
+    invalid["internal"].length === 0 && invalid.contributions.length === 0 && invalid.quarantine.length === 2, invalid);
+  const badFlow = (flow) => { try { return F.netPnl({ start: "10", close: "20", contributions: [flow] }); } catch { return null; } };
+  check("invalid flow data refuses P&L without throwing or silently netting", badFlow("x")?.ok === false && badFlow("-1")?.ok === false, null);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
