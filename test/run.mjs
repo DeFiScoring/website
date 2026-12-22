@@ -421,6 +421,7 @@ const SUITES = [
   ["internal-paths", "paths the Worker never serves against the publish manifest (#555)"],
   ["worker-internal-paths", "reserved paths answer 404 before ASSETS.fetch on the real Worker (#555)"],
   ["worker-entry-ratchet", "worker/index.js may not grow in lines or top-level functions (#532)"],
+  ["gas-route", "gas route golden bytes, provider faults and cache operation counts (#532)"],
   ["publishers", "publisher inventory against workflows, scripts and package.json (#548)"],
   ["ci-baseline", "CI baseline: release ledger by publication, verified releases, production step names (#576)"],
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
