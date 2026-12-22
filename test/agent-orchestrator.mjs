@@ -1,10 +1,10 @@
+import { fixturePayerLedger } from "./fixtures/hosted-authorization.mjs";
 import { SOURCES as NEWS_SOURCES } from '../assets/js/pro/news-samples.js';
 import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
 import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
 
 let pass = 0, fail = 0;
@@ -46,13 +46,13 @@ function mock({ outputs = good, usage = { prompt_tokens: 2000, completion_tokens
   }, lookup(id) { return b.log.get(id) || null; } };
   return b;
 }
-const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const mkLedger = () => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
 // Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
 const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
-  permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+  quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
 const news = reviewedNews(view, inputs.dated_claims);
 const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;

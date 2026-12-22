@@ -1,3 +1,4 @@
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // End-to-end acceptance on frozen fixtures: usage, connectors, exports and
 // channel consistency (portfolio intelligence #843; criteria C27-C40, C45-C49
@@ -67,7 +68,6 @@ globalThis.fetch = async (input, init) => {
 const { D1, KV } = await import("./d1.mjs");
 const { default: worker } = await import("../worker/index.js");
 const P = await import("../worker/lib/usage-pricebook.js");
-const { PayerLedger } = await import("../worker/lib/usage-ledger.js");
 const { acceptQuote, acceptRecurring, quoteDigest } = await import("../worker/lib/price-acceptance.js");
 const A = await import("../worker/lib/agent-plan.js");
 const M = await import("../worker/lib/portfolio-membership.js");
@@ -139,7 +139,7 @@ const PAY = FX.payer;
 const REV = P.PRICE_BOOK.revision;
 const Q = { qualified_override: true }; // arithmetic on synthetic rates only; live routes stay unqualified
 const nano = (s) => BigInt(s);
-const mkLedger = (o = {}) => new PayerLedger({
+const mkLedger = (o = {}) => fixturePayerLedger({
   payer_id: PAY.payer_id, period: PERIOD, policy_version: PAY.policy_version, tariff_multiplier: nano(PAY.tariff_multiplier),
   caps: { payer: nano(PAY.caps_nano.payer), members: Object.fromEntries(Object.entries(PAY.caps_nano.members).map(([k, v]) => [k, nano(v)])), books: Object.fromEntries(Object.entries(PAY.caps_nano.books).map(([k, v]) => [k, nano(v)])) },
   ...o,
@@ -147,7 +147,7 @@ const mkLedger = (o = {}) => new PayerLedger({
 function scope(overrides = {}) {
   const reservation = {
     member_id: "member_alpha", book_id: FX.book.book_id, tariff_revision: PAY.tariff_revision, rate_revision: REV, policy_version: PAY.policy_version,
-    membership_version: FX.book.membership_version, current_membership_version: FX.book.membership_version, permission: true,
+    membership_version: FX.book.membership_version, current_membership_version: FX.book.membership_version,
     quote_expires_at: FX.clock.quote_expires_ms, period: PERIOD, max_nano: nano(FX.run.reserve_nano), plan_hash: "plan-e2e", ...overrides,
   };
   const quote = { payer_id: PAY.payer_id, book_id: reservation.book_id, rate_revision: reservation.rate_revision,
@@ -162,7 +162,7 @@ const receipt = (r, o = {}) => ({ request_id: r.request_id, attempt: 1, model: r
   usage: { prompt_tokens: r.prompt_tokens, completion_tokens: r.completion_tokens, source: "provider" }, rate_revision: REV, ...o });
 const RECEIPTS = FX.run.receipts.map((r) => receipt(r));
 const runToDispatch = (L, key, sc = scope()) => {
-  const r = L.reserve({ key, scope: sc, now: NOW });
+  const r = reserveFixture(L, { key, scope: sc, now: NOW });
   if (r.ok && !r.replay) { L.allocate(key, [{ task: "all", max_nano: sc.max_nano }]); L.dispatch(key); }
   return r;
 };
@@ -244,9 +244,9 @@ phase = "C27";
   const ledger = mkLedger();
   const configured = ledger.setCeiling(ceiling, runMax);
   const reservation = { ...scope({ max_nano: runMax }), acceptance: accepted.acceptance, ceiling_id: ceiling };
-  const first = ledger.reserve({ key: "test-recurring-1", scope: reservation, now: NOW });
-  const second = ledger.reserve({ key: "test-recurring-2", scope: reservation, now: NOW });
-  const interactive = ledger.reserve({ key: "test-interactive", scope: scope({ max_nano: runMax }), now: NOW });
+  const first = reserveFixture(ledger, { key: "test-recurring-1", scope: reservation, now: NOW });
+  const second = reserveFixture(ledger, { key: "test-recurring-2", scope: reservation, now: NOW });
+  const interactive = reserveFixture(ledger, { key: "test-interactive", scope: scope({ max_nano: runMax }), now: NOW });
   check("C27", "the recurring ceiling refuses a second scheduled hold while an independently confirmed interactive quote still works",
     accepted.ok && configured.ok && first.ok && second.code === "over_ceiling_cap" && interactive.ok,
     { first: first.ok, second: second.code, interactive: interactive.ok });
@@ -264,7 +264,7 @@ phase = "C28";
   const arrive = (i) => (async () => {
     // Each request awaits its own I/O before reaching the payer's ledger, so all N are in flight together.
     await new Promise((r) => setImmediate(r));
-    return L.reserve({ key: `cc-${i}`, scope: scope({ member_id: i % 2 ? "member_beta" : "member_alpha", max_nano: MAX, plan_hash: `p${i}` }), now: NOW });
+    return reserveFixture(L, { key: `cc-${i}`, scope: scope({ member_id: i % 2 ? "member_beta" : "member_alpha", max_nano: MAX, plan_hash: `p${i}` }), now: NOW });
   })();
   const res = await Promise.all(Array.from({ length: N }, (_, i) => arrive(i)));
   const won = res.filter((r) => r.ok);
@@ -277,7 +277,7 @@ phase = "C28";
   for (const m of ["member_alpha", "member_beta"]) {
     if (L.committed((j) => j.member_id === m) > nano(PAY.caps_nano.members[m])) check("C28", `member cap held for ${m}`, false, L.committed((j) => j.member_id === m));
   }
-  const replays = await Promise.all(won.map((w) => (async () => { await new Promise((r) => setImmediate(r)); return L.reserve({ key: w.job.key, scope: scope({ member_id: w.job.member_id, max_nano: MAX, plan_hash: `p${w.job.key.slice(3)}` }), now: NOW }); })()));
+  const replays = await Promise.all(won.map((w) => (async () => { await new Promise((r) => setImmediate(r)); return reserveFixture(L, { key: w.job.key, scope: scope({ member_id: w.job.member_id, max_nano: MAX, plan_hash: `p${w.job.key.slice(3)}` }), now: NOW }); })()));
   check("C28", "the same keys replayed concurrently return the original jobs and add no hold",
     replays.every((r, i) => r.ok && r.replay && r.job.job_id === won[i].job.job_id) && L.journal.filter((e) => e.kind === "hold").length === won.length, replays.map((r) => r.code || r.replay));
   check("C28", "the journal reconciles after the concurrent burst", L.reconcile().ok, L.reconcile());
@@ -424,7 +424,7 @@ phase = "C32";
   check("C32", "usage priced above the held maximum is never charged (calculation above the cap → zero charge, full release)",
     over * nano(PAY.tariff_multiplier) > held && s.charged_nano === 0n && s.reason === "calculation above the cap", s);
   const L2 = mkLedger();
-  L2.reserve({ key: "m-2", scope: scope({ max_nano: held }), now: NOW });
+  reserveFixture(L2, { key: "m-2", scope: scope({ max_nano: held }), now: NOW });
   check("C32", "task allocations summing above the signed maximum are refused before dispatch",
     L2.allocate("m-2", [{ task: "portfolio", max_nano: held }, { task: "editor", max_nano: 1n }]).code === "allocations_exceed_maximum" && L2.dispatch("m-2").code === "no_allocations", null);
   const estimateFields = Object.keys(plan.plan).filter((k) => /estimat|quote/i.test(k));
@@ -548,7 +548,7 @@ let paidKey = null;
   const w2b = await deliverSubscription("evt_e2e_plus", u.id, FX.stripe.price_plus);
   check("C46", "upgrade Pro → Plus mid-period: tier changes, prior usage counters are byte-identical, a redelivered event is idempotent",
     w2.status === 200 && (await getSubscription(env, u.id)).tier === "plus" && usageRows() === priorUsage && w2b.json?.idempotent === true, { w2: w2.json, w2b: w2b.json });
-  const stale = L.reserve({ key: "pc-2", scope: scope({ policy_version: "pol-e2e-2" }), now: NOW + 2 });
+  const stale = reserveFixture(L, { key: "pc-2", scope: scope({ policy_version: "pol-e2e-2" }), now: NOW + 2 });
   check("C46", "after the plan change the settled period's journal and statement are unchanged; new-policy work is refused on the old ledger (stale_policy), not re-priced into it",
     stale.code === "stale_policy" && JSON.stringify(L.statement(), big) === stmt && JSON.stringify(L.journal, big) === journal, stale);
   const next = mkLedger({ period: FX.clock.next_period, policy_version: "pol-e2e-2" });

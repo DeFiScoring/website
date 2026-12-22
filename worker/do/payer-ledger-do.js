@@ -17,14 +17,38 @@ export class PayerLedgerDO {
     this.ctx = ctx;
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY CHECK (id = 1), snap TEXT NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS hosted_authority (member_id TEXT NOT NULL, book_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(member_id, book_id))');
     this.ledger = null;
   }
 
   load(init) {
     if (this.ledger) return this.ledger;
     const row = this.sql.exec('SELECT snap FROM ledger WHERE id = 1').toArray()[0];
-    this.ledger = row ? PayerLedger.restore(JSON.parse(row.snap)) : new PayerLedger(init);
+    const readHostedAuthority = ({ member_id, book_id }) => this.readHostedAuthority(member_id, book_id);
+    this.ledger = row ? PayerLedger.restore(JSON.parse(row.snap), { readHostedAuthority }) : new PayerLedger(init, { readHostedAuthority });
     return this.ledger;
+  }
+
+  readHostedAuthority(member_id, book_id) {
+    const row = this.sql.exec('SELECT record FROM hosted_authority WHERE member_id = ? AND book_id = ?', member_id, book_id).toArray()[0];
+    return row ? JSON.parse(row.record) : null;
+  }
+
+  // Private server-side control operation. The reserve operation never reads
+  // plan, opt-in or flag values from the reservation payload.
+  setHostedAuthority({ member_id, book_id, account_kind, policy_version, flag, hosted_opt_in, version }) {
+    if (![member_id, book_id, account_kind, policy_version].every((s) => typeof s === 'string' && s.length > 0)
+        || typeof flag !== 'boolean' || typeof hosted_opt_in !== 'boolean' || !Number.isSafeInteger(version) || version < 0) {
+      return { ok: false, code: 'invalid_hosted_authority' };
+    }
+    const next = JSON.stringify({ account_kind, policy_version, flag, hosted_opt_in, version });
+    const current = this.readHostedAuthority(member_id, book_id);
+    if (current && version <= current.version) {
+      return next === JSON.stringify(current) ? { ok: true, replay: true } : { ok: false, code: 'stale_hosted_authority' };
+    }
+    this.sql.exec('INSERT INTO hosted_authority (member_id, book_id, record) VALUES (?, ?, ?) ON CONFLICT(member_id, book_id) DO UPDATE SET record = excluded.record',
+      member_id, book_id, next);
+    return { ok: true };
   }
 
   save() {
@@ -41,6 +65,8 @@ export class PayerLedgerDO {
     const L = this.load(body.init);
     let out;
     switch (body.op) {
+      case 'set_hosted_authority': out = this.setHostedAuthority(body.args); break;
+      case 'hosted_entitlement': out = L.hostedEntitlement(body.args.scope); break;
       case 'reserve': out = L.reserve(body.args); break;
       case 'allocate': out = L.allocate(body.args.key, body.args.tasks); break;
       case 'dispatch': out = L.dispatch(body.args.key); break;

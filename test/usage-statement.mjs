@@ -1,8 +1,8 @@
 // #860 quote/receipt/statement and #861 recurring AI review consent. Synthetic only; collection disabled.
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import * as S from "../worker/lib/usage-statement.js";
 import * as R from "../worker/lib/recurring-review.js";
 import * as P from "../worker/lib/usage-pricebook.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import * as A from "../worker/lib/price-acceptance.js";
 
 let pass = 0, fail = 0;
@@ -29,13 +29,13 @@ check("insufficient capacity: a smaller fresh quote that fits is offered, plus t
 check("with almost nothing left only the included calculation is offered", S.buildQuote(tasks, { ...ctx, remaining_allowance_nano: 1n }).quote.offer === "included_calculation_only", null);
 
 console.log("#860 receipt after the run");
-const L = new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
-const sc = { member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 1, current_membership_version: 1, permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: BigInt(q.maximum.nano), plan_hash: "p" };
+const L = fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const sc = { member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 1, current_membership_version: 1, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: BigInt(q.maximum.nano), plan_hash: "p" };
 // The run's hold is made against the quote the member saw and explicitly accepted.
 sc.acceptance = A.acceptQuote(q, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: true, shown_digest: A.quoteDigest(q) }).acceptance;
 // Other reservations below stand for separately accepted quotes of their own size.
 const own = (s) => ({ ...s, acceptance: { ...s.acceptance, ref: "fixture-quote", max_nano: String(s.max_nano) } });
-L.reserve({ key: "run1", scope: sc, now: NOW }); L.allocate("run1", [{ task: "all", max_nano: BigInt(q.maximum.nano) }]); L.dispatch("run1");
+reserveFixture(L, { key: "run1", scope: sc, now: NOW }); L.allocate("run1", [{ task: "all", max_nano: BigInt(q.maximum.nano) }]); L.dispatch("run1");
 const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: P.PRICE_BOOK.revision, task, ...extra });
 const receipts = [rc("r1", "portfolio", M20, 2000, 350), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 1, status: "retried" }), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 2 }), rc("r3", "source", M20, 2000, 350), rc("r4", "editor", M120, 3000, 450)];
 const priced = P.priceRun(receipts, P.PRICE_BOOK, { qualified_override: true });
@@ -50,11 +50,12 @@ const specialistsSum = receipt.specialists.reduce((t, s) => t + BigInt(s.nano), 
 check("per-specialist amounts add up to the billable total", specialistsSum === BigInt(receipt.billable_total.nano), specialistsSum);
 
 console.log("#860 statement states");
-L.reserve({ key: "pending", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.allocate("pending", [{ task: "a", max_nano: 1_000_000n }]); L.dispatch("pending"); L.markUncertain("pending");
-L.reserve({ key: "canceled", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.cancel("canceled", NOW + 1);
-const dupReserve = L.reserve({ key: "run1", scope: sc, now: NOW });
-const capHit = L.reserve({ key: "huge", scope: own({ ...sc, max_nano: 59_000_000n }), now: NOW });
-const revoked = L.reserve({ key: "nogrant", scope: { ...sc, permission: false }, now: NOW });
+reserveFixture(L, { key: "pending", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.allocate("pending", [{ task: "a", max_nano: 1_000_000n }]); L.dispatch("pending"); L.markUncertain("pending");
+reserveFixture(L, { key: "canceled", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.cancel("canceled", NOW + 1);
+const dupReserve = reserveFixture(L, { key: "run1", scope: sc, now: NOW });
+const capHit = reserveFixture(L, { key: "huge", scope: own({ ...sc, max_nano: 59_000_000n }), now: NOW });
+L.withdrawConsent(sc.member_id, NOW);
+const revoked = reserveFixture(L, { key: "nogrant", scope: sc, now: NOW });
 L.refund("run1", "rf-1", 1_000_000n, NOW + 2);
 const owner = { payer_id: "pay_1", role: "payer_owner" };
 const stm = S.buildStatement(L, { viewer: owner, subscription: { plan: "Pro", state: "active" }, api_quota: { used: 120, limit: 1000 }, credits_nano: 0n,
@@ -62,7 +63,7 @@ const stm = S.buildStatement(L, { viewer: owner, subscription: { plan: "Pro", st
 check("subscription, API data quota, held amount, billed usage, credits and outstanding invoice are separate lines", stm.subscription && stm.api_data_quota.billed === false && stm.held && stm.billed_usage.length === 2 && stm.credits && stm.outstanding_invoices[0].state === "unknown", stm);
 check("pending reconciliation is shown on the held line", stm.held.pending_reconciliation.length === 1, stm.held);
 check("duplicate request returns the original job (no new line)", dupReserve.replay === true && stm.billed_usage.filter((l) => l.kind === "billed_usage").length === 1, null);
-check("cap reached and grant revoked are refused before any spend", capHit.code === "over_member_cap" && revoked.code === "permission_denied", { capHit, revoked });
+check("cap reached and grant revoked are refused before any spend", capHit.code === "over_member_cap" && revoked.code === "consent_withdrawn", { capHit, revoked });
 check("a canceled job has no billed line", !stm.billed_usage.some((l) => l.job_id === L.jobs.get("canceled").job_id), null);
 check("disputed line carries its reference; reversal is its own line", stm.billed_usage[0].disputed.reference === "DSP-0001" && stm.billed_usage[1].kind === "reversal", stm.billed_usage);
 check("statement total: exact 0.0135125, rounded 0.01 at the boundary only", stm.total.exact.usd === "0.0135125" && stm.total.rounded_usd === "0.01", stm.total);

@@ -32,7 +32,7 @@ import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
 import { authenticateApiKey, createApiKey } from "../worker/lib/api-keys.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { compilePlan, planStillValid } from "../worker/lib/agent-plan.js";
 import * as PA from "../worker/lib/reliability/publication-authority.js";
 import * as RF from "../worker/lib/reliability/restore-fencing.js";
@@ -250,21 +250,28 @@ section("main · [48] failures in export and deletion are non-sensitive");
  * ===================================================================== */
 section("main · [23] tenant checks in the usage ledger and plan compiler");
 {
-  const L = new PayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
-  const scope = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "r1", policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
-    permission: true, quote_expires_at: 2_000, period: "2026-12", max_nano: 1_000_000n, plan_hash: "plan-x", ...o });
-  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", L.reserve({ key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
-  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", L.reserve({ key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
-  check(23, "ledger: a stale membership version is refused", L.reserve({ key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
+  const L = fixturePayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  const scope = (o = {}) => {
+    const s = { member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "r1", policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
+      quote_expires_at: 2_000, period: "2026-12", max_nano: 1_000_000n, plan_hash: "plan-x", ...o };
+    return { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
+      max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: s.quote_expires_at } };
+  };
+  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", reserveFixture(L, { key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
+  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", reserveFixture(L, { key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
+  check(23, "ledger: a stale membership version is refused", reserveFixture(L, { key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
   check(23, "ledger: dispatch/settle/refund of a job key this payer never reserved are refused",
     L.dispatch("k-other-payer").code === "no_reservation" && L.settle("k-other-payer", { nano: 1n, accepted_digest: "d" }, 1_000).code === "no_reservation" && L.refund("k-other-payer", "rf", 1n, 1_000).code === "not_settled", null);
-  const L2 = new PayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
-  L.reserve({ key: "shared-key", scope: scope(), now: 1_000 });
+  const L2 = fixturePayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  reserveFixture(L, { key: "shared-key", scope: scope(), now: 1_000 });
   check(23, "ledger: one payer's job is invisible to another payer's ledger (same key)", L2.dispatch("shared-key").code === "no_reservation", null);
 
   const view = { book_id: "book_secauthz_1", view_hash: "sha256:view-1", membership_version: 3, cutoff: 1_780_000_000_000, policy_revision: "pol-1", status: "complete" };
-  const p = compilePlan({ view, mode: "deterministic", questions: ["liquidation_shock"], consent_version: 2, book_id: "book_other_tenant" });
-  check(23, "plan: the book comes from the sealed view, never from the request", p.ok && p.plan.book_id === "book_secauthz_1", p);
+  const request = { view, mode: "deterministic", questions: ["liquidation_shock"], consent_version: 2 };
+  const differentBook = compilePlan({ ...request, book_id: "book_other_tenant" });
+  const p = compilePlan(request);
+  check(23, "plan: a different book is refused and the valid plan names the sealed view's book",
+    differentBook.code === "book_mismatch" && p.ok && p.plan.book_id === "book_secauthz_1", { differentBook, p });
   const other = planStillValid(p.plan, { view_hash: "sha256:view-of-other-book", membership_version: 3, consent_version: 2 });
   check(23, "plan: a plan is not valid against another book's view or a changed membership/consent",
     !other.ok && !planStillValid(p.plan, { view_hash: view.view_hash, membership_version: 4, consent_version: 2 }).ok && !planStillValid(p.plan, { view_hash: view.view_hash, membership_version: 3, consent_version: 3 }).ok, other);

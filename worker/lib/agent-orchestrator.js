@@ -4,7 +4,7 @@
 // The coordinator, not a model, decides task count, mode and spend. It runs a
 // compiled plan (#862) against one Workers AI binding (a mock in tests):
 //
-//   reserve (#858) → allocate per task → dispatch once → run tasks in plan
+//   entitlement (#856) → reserve (#858) → allocate per task → dispatch once → run tasks in plan
 //   order → verify claims (#864) → editor sees only approved outputs →
 //   price accepted receipts (#857) → settle once (#859)
 //
@@ -113,18 +113,27 @@ export async function runPlan(store, ctx) {
   };
   if (plan.max_calls === 0) return { status: 'deterministic_only', calls: 0, deterministic };
 
-  const res = ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
+  if (ctx.scope.book_id !== plan.book_id || (ctx.scope.acceptance?.plan_hash && ctx.scope.acceptance.plan_hash !== plan.plan_hash)) {
+    return { status: 'not_reserved', reason: 'quote_for_different_plan', deterministic, calls: 0 };
+  }
+  if (ctx.scope.membership_version !== plan.membership_version) {
+    return { status: 'not_reserved', reason: 'stale_membership', deterministic, calls: 0 };
+  }
+  const scope = { ...ctx.scope, plan_hash: plan.plan_hash };
+  const auth = ledger.hostedEntitlement(scope);
+  if (!auth.ok) return { status: 'not_reserved', reason: auth.code, deterministic, calls: 0 };
+  const res = ledger.reserve({ key: ctx.quote_key, scope: { ...scope, entitlement_ref: auth.entitlement_ref }, now: ctx.now });
   if (!res.ok) return { status: 'not_reserved', reason: res.code, deterministic, calls: 0 };
   const job = res.job;
   let run = store.runs.get(job.job_id);
   if (!run) {
     run = { job_id: job.job_id, tasks: new Map(), receipts: [], records: [], settled: null, epoch: ctx.epoch };
-    store.runs.set(job.job_id, run);
     const per = job.max_nano / BigInt(plan.tasks.length);
     const al = ledger.allocate(ctx.quote_key, plan.tasks.map((t) => ({ task: t.task, max_nano: per })));
     if (!al.ok) return { status: 'not_reserved', reason: al.code, deterministic, calls: 0 };
     const d = ledger.dispatch(ctx.quote_key);
     if (!d.ok) return { status: 'not_dispatched', reason: d.code, deterministic, calls: 0 };
+    store.runs.set(job.job_id, run);
   }
   if (run.settled) {
     if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
