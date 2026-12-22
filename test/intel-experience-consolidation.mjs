@@ -43,7 +43,7 @@ const base = (o = {}) => build({ lessons: ALL, admissions: ADM, rights: granted,
   check("contract enums equal the module's", c.lesson_schema === LESSON_SCHEMA && c.generation_schema === GENERATION_SCHEMA &&
     canonicalJson(c.kinds) === canonicalJson(KINDS) && canonicalJson(c.polarities) === canonicalJson(POLARITIES) &&
     canonicalJson(c.exclusion_reasons) === canonicalJson(EXCLUSION_REASONS) && canonicalJson(c.refusals) === canonicalJson(REFUSALS), c);
-  check("consumed interfaces from unmerged issues are provisional", c.consumes.length >= 5 && c.consumes.every((x) => x.status === "provisional"));
+  check("consumed interfaces record landing status", c.consumes.length >= 5 && c.consumes.every((x) => x.status === (x.from === "INT-023" ? "landed" : "provisional")));
   const doc = fs.readFileSync(path.join(root, "docs/intel/experience-consolidation.md"), "utf8");
   check("docs name every exclusion reason and refusal", [...EXCLUSION_REASONS, ...REFUSALS].every((r) => doc.includes("`" + r + "`")));
 }
@@ -94,6 +94,18 @@ const g1 = base().generation;
   check("verifyGeneration rejects a generation that hides a contradiction (re-digested)", verifyGeneration(t).some((x) => /contested/.test(x)));
   const t2 = clone(g1); t2.conflicts = t2.conflicts.filter((c) => c.kind !== "contradiction"); t2.digest = digestOf(t2);
   check("verifyGeneration rejects contested lessons without their listed contradiction", verifyGeneration(t2).some((x) => /contested without/.test(x)));
+  const cleared = clone(t2);
+  cleared.lessons.forEach((e) => { e.status = "consolidated"; });
+  cleared.digest = digestOf(cleared);
+  check("verifyGeneration independently checks that a real contradiction is listed", verifyGeneration(cleared).some((x) => /conflicts/.test(x)));
+  const wrongSubject = clone(g1);
+  wrongSubject.conflicts.find((c) => c.kind === "contradiction").subject = "unrelated subject";
+  wrongSubject.digest = digestOf(wrongSubject);
+  check("verifyGeneration cross-checks the conflict subject against the lessons", verifyGeneration(wrongSubject).some((x) => /conflicts/.test(x)));
+  const malformed = { ...g1, lessons: null };
+  let problems;
+  try { problems = verifyGeneration(malformed); } catch { problems = []; }
+  check("verifyGeneration reports malformed generation collections", problems.length > 0);
 }
 
 /* ---------- admission, rights, exclusion reasons ---------- */
@@ -105,6 +117,8 @@ const g1 = base().generation;
   check("reviewer equal to the recorder (case-insensitive): reviewer_not_independent", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id ? admit(L.versioned, { reviewer: " Synthetic-Recorder" }) : a) }).generation, L.versioned) === "reviewer_not_independent");
   check("a pending admission: not_admitted", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id ? admit(L.versioned, { state: "review" }) : a) }).generation, L.versioned) === "not_admitted");
   check("a revoked admission beside an approved one: revoked", reason(base({ admissions: [...ADM, admit(L.versioned, { state: "revoked" })] }).generation, L.versioned) === "revoked");
+  check("blank reviewer identity is not independent", reason(base({ admissions: ADM.map((a) => a.subject.id === L.versioned.id
+    ? admit(L.versioned, { reviewer: "  " }) : a) }).generation, L.versioned) === "reviewer_not_independent");
   check("rights unresolved (default): nothing is included, each excluded as rights_not_granted or for a dependency", (() => { const gg = build({ lessons: ALL, admissions: ADM, built_at: AT }).generation; return gg.lessons.length === 0 && gg.excluded.length === ALL.length && gg.excluded.every((e) => e.reason === "rights_not_granted" || /dependency/.test(e.reason)); })());
   check("rights denied for one lesson: only it (and its dependents) excluded", (() => { const gg = base({ rights: (id) => (id === L.versioned2.id ? "denied" : "granted") }).generation; return reason(gg, L.versioned2) === "rights_not_granted" && gg.lessons.length === ALL.length - 1; })());
   check("rights are asked for use rag at build time", (() => { const calls = []; base({ rights: (id, use, at) => { calls.push([use, at]); return "granted"; } }); return calls.length === ALL.length && calls.every(([u, a]) => u === "rag" && a === AT); })());
@@ -131,7 +145,34 @@ const g1 = base().generation;
     (() => { const p = verifyGeneration(g1, notice([L.inclusive.id])); return p.filter((x) => /revoked/.test(x)).length === 3; })());
   check("a notice with a lower sequence than the parent's is refused", base({ notice: notice([], 0), parent: g, built_at: "2026-12-19T20:00:00Z" }).refusal === "notice_sequence_regressed");
   check("dropping the notice after a revocation is refused", base({ parent: g, built_at: "2026-12-19T20:00:00Z" }).refusal === "notice_sequence_regressed");
+  const next = (parent, updates) => base({ parent, built_at: "2026-12-19T20:00:00Z", ...updates });
+  const lifted = next(g, { notice: notice(["rs1:freshness-withhold"], 2) }).generation;
+  check("newer notices preserve older revocations and their dependent exclusions",
+    lifted.revoked.includes(L.inclusive.id) && lifted.revoked.includes("rs1:freshness-withhold")
+      && [L.inclusive, L.dependent, L.dependent2, L.withhold].every((l) => !lifted.lessons.some((e) => e.id === l.id)));
+  const sameSequence = next(g, { notice: notice([], 1) }).generation;
+  check("reusing a sequence cannot remove a known revocation", sameSequence.revoked.includes(L.inclusive.id)
+    && !sameSequence.lessons.some((e) => e.id === L.inclusive.id));
+  const zeroSequence = base({ notice: notice([L.inclusive.id], 0) }).generation;
+  const withoutNotice = next(zeroSequence, {}).generation;
+  check("sequence zero still carries recorded revocations into a child", withoutNotice.revoked.includes(L.inclusive.id)
+    && !withoutNotice.lessons.some((e) => e.id === L.inclusive.id));
+  const revokedAdmission = base({ admissions: [...ADM, admit(L.inclusive, { state: "revoked" })] }).generation;
+  const withoutAdmission = next(revokedAdmission, {}).generation;
+  check("replaying approvals cannot restore a previously revoked admission", withoutAdmission.revoked.includes(L.inclusive.id)
+    && [L.inclusive, L.dependent, L.dependent2].every((l) => !withoutAdmission.lessons.some((e) => e.id === l.id)));
+  const alteredEntry = clone(g1);
+  alteredEntry.lessons.find((e) => e.id === L.withhold.id).sources = ["synthetic:unrelated"];
+  alteredEntry.digest = digestOf(alteredEntry);
+  check("verifyGeneration checks revocation against the lesson's actual sources",
+    verifyGeneration(alteredEntry, notice(["rs1:freshness-withhold"])).some((x) => /revoked/.test(x)));
+  const alteredDependency = clone(g1);
+  alteredDependency.lessons.find((e) => e.id === L.dependent.id).depends_on = [];
+  alteredDependency.digest = digestOf(alteredDependency);
+  check("verifyGeneration checks transitive revocation against the actual lesson dependencies",
+    verifyGeneration(alteredDependency, notice([L.inclusive.id])).filter((x) => /revoked/.test(x)).length === 3);
   check("a malformed notice is refused", base({ notice: { schema: "x" } }).refusal === "notice_invalid");
+  check("verifyGeneration reports a malformed notice", verifyGeneration(g1, notice("not-an-array")).some((x) => /notice/.test(x)));
   const forged = clone(g); forged.lessons.push(clone(g1.lessons.find((e) => e.id === L.inclusive.id))); forged.digest = digestOf(forged);
   check("a generation that carries a revoked lesson (even re-digested) fails verification", verifyGeneration(forged).some((x) => /revoked/.test(x)));
   check("building on a tampered parent is refused", base({ parent: { ...clone(g1), built_by: "x" }, built_at: "2026-12-19T19:00:00Z" }).refusal === "parent_invalid");

@@ -2,7 +2,7 @@
 
 - **Issue:** DeFiScoring/website#1138, session `DFS-20261219-INT-S24`.
 - **Status:** provisional.
-- **Audited commit:** `681edb54`.
+- **Audited commits:** original implementation `681edb54`, independent verification `54db5c99`.
 - **Nature:** internal engineering-intelligence tooling only. It is a pure module with no I/O, no
   network access and no model.
 
@@ -27,13 +27,15 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 1. **Admission (INT-025, provisional).** A lesson enters only with an `approved` admission bound to
    its id and digest. The reviewer must be neither the submitter nor the recorder; this comparison
    ignores case and surrounding spaces. A `revoked` admission always wins.
-2. **Rights (INT-023, provisional).** Use `rag` must be `granted` at build time. `unresolved` is
-   treated as denied.
+2. **Rights (INT-023).** Use `rag` must be granted at build time. The adapter grants only when
+   `evaluate()` returns `permitted: true`.
 3. **Validity.** A lesson that is expired or not yet valid at build time is excluded.
 4. **Revocation (INT-029, provisional).** A lesson is excluded when its id is revoked, when one of
    its sources is revoked, or when anything it depends on is revoked or missing (transitively).
-   The revocation sequence never decreases from parent to child. Dropping the notice after a
-   revocation is refused as well.
+   The revocation sequence never decreases from parent to child. Each child retains the parent's
+   revoked IDs and adds the current notice targets and revoked admissions. An omitted ID in a
+   later notice does not restore it. Once the parent records a positive sequence, the child
+   requires a notice.
 5. **Conflicts.** These apply when two lessons have the same subject and overlapping scope, in both
    paths and time:
    - **Opposite polarity is a contradiction.** Both lessons are kept, both are marked `contested`,
@@ -47,11 +49,11 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 
 `verifyGeneration(gen, notice?)` checks:
 - the digest;
-- that each entry matches its lesson;
+- that each entry's projected fields match its embedded lesson;
 - dependencies;
-- that every contradiction is marked `contested`, and nothing is `contested` without one;
+- that conflicts recomputed from the embedded lessons match the stored records and statuses;
 - that no lesson is revoked, directly or transitively, under the generation's own notice or a
-  newer one.
+  newer one, using the embedded lessons' sources and dependencies.
 
 An old generation that fails verification under a newer notice is no longer eligible. INT-072 uses
 this check when rolling back.
@@ -77,7 +79,7 @@ this check when rolling back.
 
 | Refusal | Meaning |
 |---|---|
-| `notice_sequence_regressed` | The notice's sequence is lower than the parent's, or the notice was dropped after a revocation |
+| `notice_sequence_regressed` | The notice's sequence is lower than the parent's, or the parent has a positive sequence and the build omitted its notice |
 | `notice_invalid` | The notice is malformed |
 | `parent_invalid` | The parent fails `verifyGeneration` |
 | `parent_after_build` | The parent was built after this build time |
@@ -89,16 +91,15 @@ this check when rolling back.
 |---|---|---|
 | INT-025 (#1093) | claimed by S09, no PR | admission shape taken from INT-039 PR #1183's submission |
 | INT-029 (#1097) | claimed by S10, no PR | minimal notice: `{schema, sequence, issued_at, revoked[]}` |
-| INT-023 (#1091) | PR #1156, merged into #1150's branch, not main | a `rights(id, use, at)` decision function |
-| INT-039 (#1107) | PR #1183 open | lesson kind `repair_pattern` |
+| INT-023 (#1091) | PR #1156 landed through #1150 | a `rights(id, use, at)` decision function |
+| INT-039 (#1107) | PR #1183 merged into its implementation stack | lesson kind `repair_pattern` |
 | INT-041 (#1109) | PR #1184 open | lesson kind `rejected_solution`, always `avoid` |
 | INT-067 (#1135) | PR #1189 open | used by INT-072, not here |
 
 ## Limitations
 
-- **No authoritative inputs.** All inputs are provisional shapes. No admitted lesson, signed notice
-  or rights record exists yet; the tests use synthetic lessons modelled on this repository's
-  history.
+- **Synthetic verification.** The tests use synthetic lessons modelled on this repository's
+  history. Authoritative admission and revocation integrations depend on INT-025 and INT-029.
 - **Contradictions are only made visible.** They are not resolved. Resolving one needs a newer
   admitted lesson plus revocation of the losing side.
 - **Conflicts are found by exact subject string.** Two subjects that mean the same thing but are
