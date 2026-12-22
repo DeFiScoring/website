@@ -28,7 +28,7 @@ const evidenceRefs = (refs) => Array.isArray(refs)
   ? [...new Set(refs.filter((ref) => typeof ref === "string" && /^ev_[A-Za-z0-9_-]{4,64}$/.test(ref)))].sort()
   : [];
 
-function instant(value) {
+function parseWhen(value) {
   if (typeof value !== "string" || !ISO.test(value)) return null;
   const time = Date.parse(value);
   const second = value.slice(0, 19);
@@ -38,7 +38,7 @@ function instant(value) {
   return `${second}.${fraction}`;
 }
 
-const byCutoff = (value, cutoff) => { const time = instant(value); return time !== null && cutoff !== null && time <= cutoff; };
+const byCutoff = (value, cutoff) => { const time = parseWhen(value); return time !== null && cutoff !== null && time <= cutoff; };
 
 /**
  * Copies of one disclosure count as one root. Roots that repeat the same
@@ -89,7 +89,7 @@ export function combinable(a, b) {
   if (ca.family !== cb.family) reasons.push(`different source family: ${String(ca.family).replace(/_/g, " ")} vs ${String(cb.family).replace(/_/g, " ")}`);
   if (ca.window !== cb.window) reasons.push(`different window: ${LABEL[ca.window] || ca.window} vs ${LABEL[cb.window] || cb.window}`);
   if ((ca.venue || null) !== (cb.venue || null)) reasons.push("different venue");
-  const aTime = instant(ca.at), bTime = instant(cb.at);
+  const aTime = parseWhen(ca.at), bTime = parseWhen(cb.at);
   if (aTime === null || bTime === null) reasons.push("unknown observation time");
   else if (aTime !== bTime) reasons.push("different observation time");
   return reasons.length ? { ok: false, reasons } : { ok: true };
@@ -124,12 +124,12 @@ export function combine(obs) {
  * it was itself observed: adding a later one never changes an earlier answer.
  */
 export function asKnown(reports, t) {
-  const cutoff = instant(t);
+  const cutoff = parseWhen(t);
   if (cutoff === null) return { ok: false, reason: "time_unknown" };
   const byId = new Map();
   const notPlaced = new Set();
   for (const report of reports) {
-    const observedAt = instant(report.first_observed_at);
+    const observedAt = parseWhen(report.first_observed_at);
     if (observedAt === null) notPlaced.add(report.report_id);
     else if (observedAt <= cutoff) byId.set(report.report_id, byId.has(report.report_id) ? null : report);
   }
@@ -140,7 +140,7 @@ export function asKnown(reports, t) {
     const previous = byId.get(report.supersedes);
     if (previous?.claim && report.claim && knownOrigin(report) && knownOrigin(previous) && report.origin_ref === previous.origin_ref
         && !(named(report.data_origin) && named(previous.data_origin) && report.data_origin !== previous.data_origin)
-        && instant(previous.first_observed_at) < instant(report.first_observed_at)
+        && parseWhen(previous.first_observed_at) < parseWhen(report.first_observed_at)
         && JSON.stringify(scopeOf(report.claim)) === JSON.stringify(scopeOf(previous.claim))) {
       superseded.add(report.supersedes);
     } else unresolved.push({ report_id: id, supersedes: report.supersedes });
@@ -153,9 +153,9 @@ export function asKnown(reports, t) {
 
 /** The governance stage known at t. Proposed or voted is not in effect. */
 export function governanceStage(events, t) {
-  const cutoff = instant(t);
+  const cutoff = parseWhen(t);
   const known = events.filter((e) => byCutoff(e.first_observed_at, cutoff) && GOVERNANCE_STAGES.includes(e.stage))
-    .sort((a, b) => instant(b.first_observed_at).localeCompare(instant(a.first_observed_at)));
+    .sort((a, b) => parseWhen(b.first_observed_at).localeCompare(parseWhen(a.first_observed_at)));
   if (!known.length) return { stage: "unknown", in_effect: false };
   const stage = GOVERNANCE_STAGES.findLast((stage) => known.some((event) => event.stage === stage));
   const last = known.find((event) => event.stage === stage);
@@ -169,7 +169,7 @@ export function governanceStage(events, t) {
 export function conflictTable(reports, t) {
   const k = asKnown(reports, t);
   if (!k.ok) return k;
-  const cutoff = instant(t);
+  const cutoff = parseWhen(t);
   const byId = new Map(reports.filter((r) => byCutoff(r.first_observed_at, cutoff)).map((r) => [r.report_id, r]));
   const rows = new Map();
   for (const id of k.current) {
@@ -210,7 +210,7 @@ export function conflictTable(reports, t) {
 export function replayCase({ reports, at, combine_ids = [], events }) {
   const snapshot = asKnown(reports, at);
   const active = new Set(snapshot.current || []);
-  const cutoff = instant(at);
+  const cutoff = parseWhen(at);
   const current = reports.filter((report) => active.has(report.report_id) && byCutoff(report.first_observed_at, cutoff));
   const grouping = groupByOrigin(current);
   const result = { ...snapshot, independent_observations: grouping.independent_observations };
@@ -248,9 +248,9 @@ export function evaluateHoldout(cases, run = replayCase) {
     }
     const missed = (c.expect.superseded || []).filter((id) => !observed.superseded?.includes(id) || observed.current?.includes(id));
     if (missed.length) out.missed_corrections.push({ id: c.id, reports: missed });
-    const cutoff = instant(c.at);
+    const cutoff = parseWhen(c.at);
     const late = c.reports.filter((report) => {
-      const time = instant(report.first_observed_at);
+      const time = parseWhen(report.first_observed_at);
       return cutoff !== null && time !== null && time > cutoff && observed.current?.includes(report.report_id);
     });
     if (late.length) out.look_ahead.push({ id: c.id, reports: late.map((report) => report.report_id).sort() });
