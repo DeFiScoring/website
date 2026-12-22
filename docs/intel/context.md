@@ -25,7 +25,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
    | `sha256(text)` equals the recorded digest | `digest_mismatch` |
    | Its state is not `quarantined` | `quarantined` |
    | Its state is `admitted` | `not_admitted` |
-   | It is not held-out evaluation data (`eval_holdout`, or in the INT-062 set) | `heldout_evaluation` |
+   | It passes the INT-062 exclusions for holdout markers, reserved paths, record IDs and digests | `heldout_evaluation` |
    | Its data class may be shown (see below) | `class_not_releasable` |
    | `rights(record, 'rag') === true`. The default denies, and a throw denies. | `rights_denied` |
    | Provenance: a 40-hex commit, a relative forward-slash repository path without empty or dot segments, and the excerpt's normalized line count matches `line_start..line_end` | `provenance_invalid` |

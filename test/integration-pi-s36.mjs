@@ -232,11 +232,20 @@ section("§5 news and evidence permission (#853) → analysis plan (#862)");
   const ingest = NEWS_SOURCES.map((s) => ({ id: s.source_id, d: NS.decideUse(s, { use: "model_ingestion", audience: "member", territory: "GB", at }) }));
   const anyDenied = ingest.some((x) => !x.d.allowed);
   pass("5.1", "the source register refuses model ingestion for at least one sample source (licensed or unpermitted)", anyDenied, ingest);
-  const p = AP.compilePlan({ view, mode: "single", specialists: ["source"], model: M20, consent_version: 1, available: { news_rights: true } });
-  gap("5.2", "#1023", "the plan compiler accepts a source specialist on a caller-asserted `news_rights: true`; it never consults decideUse(model_ingestion)",
-    anyDenied && p.ok && p.plan.tasks.some((t) => t.task === "source"), p);
-  const p0 = AP.compilePlan({ view, mode: "single", specialists: ["source"], model: M20, consent_version: 1 });
-  pass("5.3", "without asserted rights the source task is listed unavailable before any quote", p0.ok && p0.plan.tasks.length === 0 && p0.plan.unavailable.some((u) => u.task === "source"), p0);
+  const request = { view, mode: "single", specialists: ["source"], model: M20, consent_version: 1, available: { news_rights: true } };
+  const context = {
+    book_id: view.book_id, view_hash: view.view_hash, audience: "owner", territory: "GB",
+    sources: NEWS_SOURCES,
+    claims: NEWS_SOURCES.map((s) => ({ id: s.source_id, source: s.source_id, first_observed_at: "2026-12-02T00:00:00Z" })),
+  };
+  const spoofed = AP.compilePlan({ ...request, reviewedNews: context });
+  const reviewed = AP.compilePlan(request, context);
+  pass("5.2", "caller rights cannot admit a source; reviewed context admits the chain and excludes the wire",
+    spoofed.ok && spoofed.plan.max_calls === 0 && reviewed.ok && reviewed.plan.max_calls === 1 &&
+    reviewed.plan.news.decisions.some((d) => d.source_id === "src_chain" && d.allowed) &&
+    reviewed.plan.news.decisions.some((d) => d.source_id === "src_wire" && !d.allowed), reviewed);
+  const p0 = AP.compilePlan({ ...request, available: {} });
+  pass("5.3", "without reviewed evidence the source task is unavailable before any quote", p0.ok && p0.plan.tasks.length === 0 && p0.plan.unavailable.some((u) => u.task === "source"), p0);
 }
 
 // ── §6 connector read boundary ─────────────────────────────────────────────

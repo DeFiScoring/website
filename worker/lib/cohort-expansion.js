@@ -23,7 +23,7 @@ export const GATES = Object.freeze({
 export const UNSET_GATES = Object.freeze(Object.fromEntries(Object.keys(GATES).map((k) => [k, null])));
 
 const dec = (s) => {
-  if (typeof s === 'number' && Number.isInteger(s)) return { n: BigInt(s), scale: 0 };
+  if (typeof s === 'number' && Number.isSafeInteger(s) && s >= 0) return { n: BigInt(s), scale: 0 };
   if (typeof s !== 'string' || !/^\d+(\.\d+)?$/.test(s)) return null;
   const [i, f = ''] = s.split('.');
   return { n: BigInt(i + f), scale: f.length };
@@ -32,6 +32,8 @@ const gt = (a, b) => {
   const s = Math.max(a.scale, b.scale);
   return a.n * 10n ** BigInt(s - a.scale) > b.n * 10n ** BigInt(s - b.scale);
 };
+// Ratios outside [0, 1] cannot describe withheld / eligible rows.
+const validMetric = (g, v) => v !== null && (g !== 'withheld_rate' || !gt(v, { n: 1n, scale: 0 }));
 
 /**
  * evaluateGates({ from, to, measured: [{period_end, ...metrics}], gates, minPeriods })
@@ -50,8 +52,8 @@ export function evaluateGates({ from, to, measured, gates = UNSET_GATES, minPeri
     for (const [g, def] of Object.entries(GATES)) {
       if (gates[g] === null || gates[g] === undefined) continue;
       const v = dec(m[g]), lim = dec(gates[g]);
-      if (!lim) throw new TypeError(`gate ${g} must be a decimal string or integer`);
-      if (!v) { failing.push({ gate: g, reason: 'not-measured', period_end: m.period_end }); continue; }
+      if (!validMetric(g, lim)) throw new TypeError(`gate ${g} must be a non-negative decimal string or safe integer in range`);
+      if (!validMetric(g, v)) { failing.push({ gate: g, reason: 'not-measured', period_end: m.period_end }); continue; }
       if (def.kind === 'max' && gt(v, lim)) failing.push({ gate: g, reason: 'above-threshold', measured: m[g], threshold: gates[g], period_end: m.period_end });
     }
   }
@@ -93,6 +95,10 @@ export function evaluateStep({ from, measured = [], gates = UNSET_GATES }) {
   const out = evaluateGates({ from, to, measured: window.map((x) => x.m), gates, minPeriods: RECORDED_MIN_PERIODS });
   const gaps = [];
   for (let i = 1; i < window.length; i++) if (window[i].d - window[i - 1].d !== 1) gaps.push({ after: window[i - 1].m.period_end, next: window[i].m.period_end });
+  // Slicing off older records must not hide an extra record on the first
+  // day of the window. Exactly one snapshot per UTC day is required.
+  const preceding = days[days.length - window.length - 1];
+  if (preceding && preceding.d === window[0].d) gaps.push({ after: preceding.m.period_end, next: window[0].m.period_end });
   if (days.length !== (measured || []).length) gaps.push({ reason: 'undated-period' });
   if (gaps.length) {
     out.failing.push({ gate: 'period', reason: 'periods-not-consecutive', gaps });

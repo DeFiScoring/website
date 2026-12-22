@@ -63,7 +63,7 @@ openStore(dir).publish(next);  // dir must be outside the clone
   - absolute paths, and paths with an empty, `.` or `..` segment;
   - characters outside `A-Z a-z 0-9 _ . @ + - / space`;
   - `node_modules/`, `.git/`;
-  - any `heldout/`, `held-out/` or `eval-answers/` directory. Evaluation answers therefore cannot become retrievable knowledge.
+  - any `heldout/`, `held-out/` or `eval-answers/` directory and the built-in `tools/intel/bench/` fixture directory. [Held-out dataset policy](./heldout-datasets.md)
 - **Git snapshots** also skip:
   - symlinks and submodules;
   - files over `maxBytes` (512 KiB by default);
