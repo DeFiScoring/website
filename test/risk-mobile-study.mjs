@@ -45,6 +45,15 @@ check('one reviewer short is incomplete', M.accessibilityRun(runs.slice(1)).resu
 check('each failure maps to a screen, severity, owner and retest', M.failureMap([{ id: 'F1', screen: 'filters', severity: 'major', owner: 'owner:design', retest: '2027-01-10' }]).ok && !M.failureMap([{ id: 'F2', screen: 'status' }]).ok);
 check('studies are reported separately, never aggregated', M.studyReport({ comprehension: g, handoff: M.handoffGate(pairs) }).combined === null);
 
+check('duplicate participant observations cannot inflate correct unaided completions', M.comprehensionGate([...six.slice(0, 7), six[0]]).result === 'incomplete');
+check('missing assistance flag is not unaided', M.comprehensionGate(six.map((o, i) => i === 0 ? { ...o, assisted: undefined } : o)).result === 'incomplete');
+check('an additional record with a critical error still stops the study', M.comprehensionGate([...six, { ...six[0], errors: ['false_completeness'] }]).result === 'stop');
+check('same analyst/reviewer pair with a different pair id cannot count twice', M.handoffGate([...pairs.slice(0, 3), { ...pairs[0], pair: 'H5' }]).result === 'incomplete');
+check('duplicate pair cannot hide a distribution blocker', M.handoffGate([...pairs, { ...pairs[0], blockers: ['lost_correction'] }]).result === 'block_distribution');
+check('duplicate privacy participants cannot pass', M.privacyGate([...priv.slice(0, 5), priv[0]]).result === 'incomplete');
+check('duplicate accessibility reviewer cannot pass', M.accessibilityRun([runs[0], runs[0], runs[2], runs[3]]).result === 'incomplete');
+check('private contact text rejected in privacy and accessibility observations', M.privacyGate([{ ...priv[0], note: 'email: test@example.invalid' }]).result === 'rejected' && M.accessibilityRun([{ ...runs[0], note: 'email: test@example.invalid' }]).result === 'rejected');
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
