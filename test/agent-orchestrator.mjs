@@ -136,8 +136,15 @@ const fat = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view
 check("a call over its token envelope is rejected and not charged", fat.tasks[0].reason === "token_envelope_exceeded" && fat.charge.charged_nano === 0n, fat);
 let epoch = 1;
 const be = mock({ behaviour: { portfolio: () => { epoch = 2; return { choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } } });
-const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch }));
+const supersededLedger = mkLedger();
+const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch, ledger: supersededLedger }));
 check("a superseded epoch halts later tasks", ep.status === "halted" && ep.reason === "superseded_epoch" && be.calls.length === 1, { status: ep.status, calls: be.calls.map((c) => c.task) });
+check("accepted work withheld after an epoch change is waived and recorded as provider usage", ep.charge.charged_nano === 0n && ep.charge.reason === "output not delivered" && supersededLedger.journal.find((e) => e.kind === "usage").attempts[0].vendor_neurons === 46, ep.charge);
+const revokedLedger = mkLedger();
+const settleBeforeRevocation = revokedLedger.settle.bind(revokedLedger);
+revokedLedger.settle = (key, priced, now) => settleBeforeRevocation(key, { ...priced, permission_ok: false }, now);
+const revokedResult = await O.runPlan(O.emptyRunStore(), base({ current_view: cv, ledger: revokedLedger }));
+check("permission loss after results are ready releases the hold and withholds the report", revokedResult.status === "halted" && revokedResult.charge.charged_nano === 0n && revokedResult.narrative == null && revokedResult.verification == null && revokedLedger.committed() === 0n, revokedResult);
 
 console.log("#863 timeout with uncertain completion");
 const slowStore = O.emptyRunStore();

@@ -164,7 +164,8 @@ async function executeRun(run, ctx, readNews) {
       // Reconcile before any repeat: did the provider complete it?
       const found = ctx.binding.lookup ? ctx.binding.lookup(prior.request_id) : null;
       if (!found) { run.tasks.set(t.task, { ...prior, state: 'failed', reason: 'uncertain_not_completed' }); continue; }
-      run.receipts = run.receipts.filter((x) => x.request_id !== prior.request_id);   // the timed-out attempt is replaced by the reconciled one
+      // An authoritative response replaces the uncertain receipt for that attempt only.
+      run.receipts = run.receipts.filter((x) => x.request_id !== prior.request_id || x.attempt !== found.receipt.attempt);
       run.receipts.push(found.receipt);
       const p = parseOutput(found.output);
       const rec = { task: t.task, state: p.ok ? 'accepted_pending_verify' : 'rejected', output: p.output, request_id: prior.request_id, receipt: found.receipt };
@@ -250,13 +251,15 @@ async function executeRun(run, ctx, readNews) {
     if (ed.accepted) { narrative = ed; run.records.push({ run: run.job_id, task: 'editor', model: a.receipt.model, schema: OUTPUT_SCHEMA, receipt: request_id, source_refs: [], result_digest: ed.text_digest }); }
   }
 
-  // Price only accepted work; everything else is waived. Settle once.
+  // Price accepted work and keep all attempts for the wholesale audit.
+  if (ctx.signal?.aborted) run.halted ??= 'canceled';
+  if (ctx.currentEpoch() !== run.epoch) run.halted ??= 'superseded_epoch';
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
   const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id));
   const priced = priceRun(billable, PRICE_BOOK, { qualified_override: ctx.qualified_override === true });
   const anyAccepted = acceptedIds.size > 0;
   const uncertain = [...run.tasks.values()].some((x) => x.state === 'uncertain');
-  if (uncertain && !run.halted) {
+  if (uncertain) {
     await ledger.markUncertain(ctx.quote_key);
     return { status: 'uncertain', job_id: run.job_id, calls, deterministic, tasks: summarize(run) };
   }
@@ -264,14 +267,17 @@ async function executeRun(run, ctx, readNews) {
     status: run.halted ? 'halted' : verification.blocked && !anyAccepted ? 'fallback' : 'complete',
     reason: run.halted ?? null,
     job_id: run.job_id, calls, deterministic,
-    narrative: narrative ? narrative.text : null,
+    narrative: narrative && !run.halted ? narrative.text : null,
     verification: { supported: verification.results.filter((v) => v.class === 'supported').map((v) => ({ claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value })),
       disagreements: verification.disagreements, critical: verification.critical.map((c) => ({ claim_id: c.claim_id, critical: c.critical, rule: c.rule })), inserted: verification.inserted },
     fallback: verification.blocked ? fallback(deterministic, verification, { run_id: run.job_id }) : null,
     records: run.records,
     tasks: summarize(run),
   };
-  const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: anyAccepted ? hashOf([...acceptedIds].sort()) : null,
+  const outputs = run.records.filter((r) => acceptedIds.has(r.receipt)).map((r) => [r.task, r.receipt, r.result_digest]);
+  const delivered = !run.halted;
+  const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: delivered && outputs.length ? hashOf(outputs) : null,
+    delivered, partial: acceptedIds.size > 0 && acceptedIds.size < plan.tasks.length, attempts: supersede(run.receipts),
     rate_revision: ctx.scope.rate_revision, callback_id: `${run.job_id}:settle` };
   run.pendingSettlement = { settlement, out };
   return finishSettlement(run, ctx);
@@ -281,7 +287,10 @@ async function finishSettlement(run, ctx) {
   const { settlement, out } = run.pendingSettlement;
   const result = await ctx.ledger.settle(ctx.quote_key, settlement, ctx.now);
   if (!result.ok) return { status: 'settlement_pending', reason: result.code, job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic };
-  run.settled = { ...out, charge: { charged_nano: result.charged_nano ?? 0n, released_nano: result.released_nano ?? 0n, reason: result.reason ?? null } };
+  const visible = result.reason === 'permission lost'
+    ? { status: 'halted', reason: 'permission lost', job_id: run.job_id, calls: out.calls, deterministic: ctx.deterministic }
+    : out;
+  run.settled = { ...visible, charge: { charged_nano: result.charged_nano ?? 0n, released_nano: result.released_nano ?? 0n, reason: result.reason ?? null } };
   run.pendingSettlement = null;
   return run.settled;
 }

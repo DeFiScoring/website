@@ -17,6 +17,7 @@ export class PayerLedgerDO {
       this.sql.exec('CREATE TABLE IF NOT EXISTS ledger_periods (period TEXT PRIMARY KEY, snap TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS reservation_keys (key TEXT PRIMARY KEY, period TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS effect_keys (kind TEXT, id TEXT, key TEXT NOT NULL, PRIMARY KEY (kind, id))');
+      this.sql.exec('CREATE TABLE IF NOT EXISTS payer_freeze (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL)');
       const legacy = this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ledger'").toArray()[0];
       if (legacy) {
         const row = this.sql.exec('SELECT snap FROM ledger WHERE id = 1').toArray()[0];
@@ -63,12 +64,16 @@ export class PayerLedgerDO {
 
   apply(payer, authority, op, args) {
     const { key, scope, now } = args;
-    if (op !== 'state' && op !== 'set_ceiling' && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
+    if (!['state', 'set_ceiling', 'review_holds'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
     if (op === 'reserve' && !scope) return refused('invalid_scope');
     const prior = key && this.sql.exec('SELECT period FROM reservation_keys WHERE key = ?', key).toArray()[0];
     if (op === 'reserve' && prior && prior.period !== scope.period) return refused('idempotency_conflict');
     const period = prior?.period ?? (op === 'reserve' ? scope.period : args.period ?? authority?.period);
     if (['reserve', 'dispatch'].includes(op) && !authority) return refused('authority_unavailable');
+    if (['reserve', 'dispatch'].includes(op)) {
+      const freeze = this.sql.exec('SELECT reason FROM payer_freeze WHERE id = 1').toArray()[0];
+      if (freeze) return { ...refused('frozen'), reason: freeze.reason };
+    }
     if (!periodId(period)) return refused('wrong_period');
     if (op === 'reserve' && !prior && authority.period !== period) return refused('wrong_period');
     const row = this.sql.exec('SELECT snap FROM ledger_periods WHERE period = ?', period).toArray()[0];
@@ -76,10 +81,11 @@ export class PayerLedgerDO {
     if (!row && authority?.period !== period) return refused('wrong_period');
     const L = row ? PayerLedger.restore(JSON.parse(row.snap)) : new PayerLedger({ ...authority, payer_id: payer });
     if (L.payer_id !== payer) return refused('wrong_payer');
-    const effectId = op === 'settle' ? args.priced?.callback_id : op === 'refund' ? args.refund_id : null;
+    const effectId = op === 'settle' ? args.priced?.callback_id : op === 'refund' ? args.refund_id : op === 'adjust' ? args.adjustment_id : null;
+    const effectKind = op === 'adjust' ? 'refund' : op;
     if (effectId) {
-      const effect = this.sql.exec('SELECT key FROM effect_keys WHERE kind = ? AND id = ?', op, effectId).toArray()[0];
-      if (effect && effect.key !== key) return refused(op === 'settle' ? 'callback_conflict' : 'refund_id_conflict');
+      const effect = this.sql.exec('SELECT key FROM effect_keys WHERE kind = ? AND id = ?', effectKind, effectId).toArray()[0];
+      if (effect && effect.key !== key) return refused(op === 'settle' ? 'callback_conflict' : op === 'adjust' ? 'adjustment_id_conflict' : 'refund_id_conflict');
     }
     let out;
     switch (op) {
@@ -113,14 +119,35 @@ export class PayerLedgerDO {
       }
       case 'allocate': out = L.allocate(key, args.tasks); break;
       case 'mark_uncertain': out = { ok: true, state: L.markUncertain(key) }; break;
-      case 'settle': out = L.settle(key, args.priced, now); break;
+      case 'settle': {
+        const { priced } = args;
+        const job = L.jobs.get(key);
+        if (!priced || typeof priced !== 'object') return refused('invalid_settlement');
+        // Recorded callbacks can be acknowledged without requesting a fresh spending decision.
+        if (!job || (effectId && L.callbacks.has(effectId))) { out = L.settle(key, priced, now); break; }
+        if (!authority && priced.nano != null && priced.nano !== 0n && priced.delivered !== false && priced.permission_ok !== false) return refused('authority_unavailable');
+        const member = authority && this.membership(authority, job);
+        const permission_ok = authority
+          ? priced.permission_ok !== false && member?.version === job.membership_version && member?.members?.includes(job.member_id) === true
+          : priced.permission_ok;
+        out = L.settle(key, { ...priced, permission_ok }, now);
+        break;
+      }
+      case 'review_holds': {
+        const { hold_ttl_ms, reconcile_deadline_ms } = args;
+        if (![now, hold_ttl_ms, reconcile_deadline_ms].every(Number.isSafeInteger) || hold_ttl_ms < 1 || reconcile_deadline_ms < 1) return refused('invalid_deadline');
+        out = { ok: true, ...L.expireHolds(now, { hold_ttl_ms, reconcile_deadline_ms }) };
+        break;
+      }
       case 'cancel': out = L.cancel(key, now); break;
       case 'refund': out = L.refund(key, args.refund_id, args.nano, now); break;
+      case 'adjust': out = L.adjust(key, args.adjustment_id, args.nano, now, args.reason); break;
       case 'set_ceiling': out = L.setCeiling(args.ceiling_id, args.nano); break;
       case 'state': out = { ok: true, period, committed: L.committed(), captured: L.statement().exact_nano, jobs: L.jobs.size, reconcile: L.reconcile() }; break;
       default: return refused('unknown_op');
     }
-    if (out.ok && effectId) this.recordEffect(op, effectId, key);
+    if (out.ok && effectId) this.recordEffect(effectKind, effectId, key);
+    if (L.frozen) this.sql.exec('INSERT OR IGNORE INTO payer_freeze VALUES (1, ?)', L.frozen);
     if (out.ok || L.frozen) this.save(L);
     return out;
   }
