@@ -102,7 +102,7 @@
   {"id": "cohort-schedule", "file": "test/cohort-schedule.mjs", "lane": "deferred", "prerequisites": [], "owner": "#182", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120, "deferred": {"reason": "first-cohort collection schedule, fixture-only (24 checks, exit 0, offline); runner line requested from session 03", "issue": "#200"}},
   {"id": "comet-base-price", "file": "test/comet-base-price.mjs", "lane": "runner", "prerequisites": [], "owner": "#189", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "common-dimensions", "file": "test/common-dimensions.mjs", "lane": "runner", "prerequisites": [], "owner": "#395", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
-  {"id": "compute-run", "file": "test/compute-run.mjs", "lane": "runner", "prerequisites": [], "owner": "#529", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "compute-run", "file": "test/compute-run.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#529", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "connector", "file": "test/connector.mjs", "lane": "runner", "prerequisites": [], "owner": "#421", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "connector-boundary", "file": "test/connector-boundary.mjs", "lane": "runner", "prerequisites": [], "owner": "#867", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 30, "timeout_s": 120},
   {"id": "connector-portability", "file": "test/connector-portability.mjs", "lane": "runner", "prerequisites": [], "owner": "#421", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
