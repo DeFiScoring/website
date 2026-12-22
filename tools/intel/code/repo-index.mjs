@@ -188,6 +188,8 @@ export function pinnedSnapshot(repo, rev, { policy = DEFAULT_POLICY, include = [
     blob: (p) => (visible.has(p) ? ix.files.get(p).blob : undefined),
     // An excluded or out-of-scope path is refused, never read.
     read: (p) => (visible.has(p) ? ix.files.get(p).text : undefined),
+    // Indexed at this commit, whether or not it is in scope.
+    inCommit: (p) => ix.files.has(p),
     excluded: () => ix.excluded.map((x) => ({ ...x })),
     manifest: () => (manifest ??= manifestOf(ix, { repository })),
   };
@@ -240,7 +242,7 @@ export function verifyManifest(repo, m, { policy = DEFAULT_POLICY } = {}) {
 
 // ------------------------------------------------------------------ CLI
 
-function outsideRepo(repo, file) {
+export function outsideRepo(repo, file) {
   const top = fs.realpathSync(git(repo, ["rev-parse", "--show-toplevel"]).toString().trim());
   const dir = fs.realpathSync(path.dirname(path.resolve(file)));
   const rel = path.relative(top, dir);
