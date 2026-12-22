@@ -127,7 +127,7 @@ export function invoiceBoundary(kind, { flag = false } = {}) {
   return {
     subscription: { plan: t.label, list_price_usd_month: t.price_usd_month, source: 'worker/lib/tiers.js (unchanged)' },
     legacy_explanations: { included: t.limits['ai.explain.day'], billed: false },
-    metered_ai: { billed: false, reason: flag ? 'checkout and settlement route unresolved (#223, #860); provider payments disabled' : 'not offered before flag' },
+    metered_ai: { billed: false, reason: flag ? 'checkout and settlement route unresolved (issues 223 and 860); provider payments disabled' : 'not offered before flag' },
     mcp_reads: { billed_by_defiscoring: false, host_fees: 'possible, set by the host' },
     checkout_dependency: 'unresolved',
   };

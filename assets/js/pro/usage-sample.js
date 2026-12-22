@@ -24,7 +24,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
@@ -182,7 +182,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
@@ -340,7 +340,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
@@ -498,7 +498,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
@@ -656,7 +656,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
@@ -814,7 +814,7 @@ export const USAGE_SAMPLE = Object.freeze({
     },
     "metered_ai": {
      "billed": false,
-     "reason": "checkout and settlement route unresolved (#223, #860); provider payments disabled"
+     "reason": "checkout and settlement route unresolved (issues 223 and 860); provider payments disabled"
     },
     "mcp_reads": {
      "billed_by_defiscoring": false,
