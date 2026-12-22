@@ -48,6 +48,12 @@ const events = [
   const shuffled = [...events].reverse();
   check("out-of-order replay rebuilds identical counts", JSON.stringify(project(shuffled, { tenant: "ten_AAAA" })) === JSON.stringify(p));
   check("the second tenant is isolated", project(events, { tenant: "ten_BBBB" }).completed.length === 1 && !p.decisions.some((d) => d.workspace === "ws_BBBB1"));
+  check("a review observation requires a tenant, workspace, review and a decision for dispositions", ["tenant","workspace","review","decision"].every((field) => !validateEvent({ ...events[3], [field]: undefined }).ok));
+  const receipt = events.find((e) => e.type === "retrieval_verified");
+  check("a receipt must identify the same review and manifest and be dated after the disposition",
+    project([events[3], { ...receipt, review: "rv_0002" }], { tenant: "ten_AAAA" }).retrievable.length === 0
+    && project([events[3], { ...receipt, at: T(6) }], { tenant: "ten_AAAA" }).retrievable.length === 0
+    && project([events[3], receipt], { tenant: "ten_AAAA" }).retrievable.length === 1);
   const ww = workspaceWeeks(p, [{ workspace: "ws_AAAA1", week: weekOf(T(7)), observed: true }, { workspace: "ws_AAAA1", week: weekOf(T(14)), observed: true }, { workspace: "ws_AAAA1", week: weekOf(T(21)), observed: false }]);
   check("workspace-weeks: completed, none and unobserved states; no division by zero", ww[0].completed === 1 && ww[0].retrievable_rate === 1 && ww[1].state === "none" && ww[1].retrievable_rate === null && ww[2].state === "unobserved");
   const kept = applyRetention(events, { now: T(12), days: 4, deleted_workspaces: [] });
@@ -59,7 +65,10 @@ const events = [
   check("experiment register EXP01–EXP24 seeded with no assumed passes", reg.length === 24 && reg.every((x) => x.execution === "not_started" && x.outcome === null));
   check("completion without outcome and evidence is rejected", updateExperiment(reg[0], { execution: "completed" }).error === "completion_requires_outcome_and_evidence");
   check("a blocked experiment needs an owner and a next decision", updateExperiment(reg[1], { execution: "blocked" }).error === "blocked_requires_owner_and_next_decision");
-  check("execution status is distinct from success", updateExperiment(reg[2], { execution: "completed", outcome: "no effect", evidence_ref: "ev_opaque" }).experiment.outcome === "no effect");
+  check("execution status is distinct from success", updateExperiment(reg[2], { execution: "completed", outcome: "no effect", evidence_ref: "ev_opaque", date: "2026-12-14", decision: "iterate" }).experiment.outcome === "no effect");
+  check("all 24 planned experiments have a proposed role and prerequisite, not a result", reg.every((e) => e.proposed_owner && e.prerequisite && e.next_decision && e.evidence_ref === null && e.date === null));
+  check("completion with an outcome but without a dated decision is rejected", updateExperiment(reg[2], { execution: "completed", outcome: "not met", evidence_ref: "ev_opaque" }).ok === false);
+  check("a blocked experiment requires explicit accountability and next decision", updateExperiment(reg[2], { execution: "blocked", proposed_owner: "Product researcher", next_decision: "Confirm consent" }).ok === true);
   const tr = readinessTrace([{ step: "scope", proof: "integration_test" }, { step: "export", proof: "contract" }, { step: "retrieval", proof: "demo" }]);
   check("readiness: a demo alone cannot establish readiness", tr[0].ready && !tr[1].ready && !tr[2].ready);
 }

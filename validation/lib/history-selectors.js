@@ -62,6 +62,64 @@ export function validateReceipt(r) {
   return { ok: p.length === 0, problems: p };
 }
 
+/* ---------- adapter: worker observations and #245 archive entries ---------- */
+
+/** Receipt fields an observation envelope or archive entry cannot supply; the adapter marks them unknown. */
+export const OBSERVATION_UNKNOWN_FIELDS = Object.freeze(["known_by", "effective_ref", "manifest", "transform", "claim_root", "upstream", "access"]);
+
+/**
+ * Map one stored observation onto a history-receipt/1 receipt (#746, scope 1).
+ *
+ * Accepts either a worker lineage observation (a row of the 0020
+ * `observations` table, or an observation of lineageChain(), with
+ * `observation_id`, `metric_key`, `source_id`, `observed_at`, `ingested_at`;
+ * `envelope_json` or `envelope` when present supplies the licence), or a #245
+ * pit-archive entry (`kind: "observation"`, `dataset`, `source`, `storage_class`).
+ *
+ * Mapping: source → collector and path; effective_at (else observed_at) →
+ * effective_at; ingested_at → admitted_at, and also acquired_at as an upper
+ * bound (acquisition precedes ingestion, so "acquired by the cutoff" holds
+ * whenever "ingested by the cutoff" does; `acquired_at_basis` says so);
+ * raw_hash (else content_hash, else a hash of the entry) → digest; licence id
+ * (or archive storage class) → rights_ref; supersedes_id → revision_of with
+ * correction `not_permitted` unless its revision reason is a permitted one.
+ *
+ * What the envelope does not carry is explicit, never guessed: `known_by` is
+ * null (no contemporaneous proof of availability), `access` is empty (so
+ * as_available excludes it as `availability_unknown`), `upstream` is
+ * `unresolved` (it never counts toward independence), each receipt is its own
+ * claim (`claim_root: "unknown:<id>"`), and `manifest`/`transform` are
+ * "unknown" unless the caller names them in `opts`. The names of the fields so
+ * defaulted are listed in `unknown`. A status that carries no value keeps
+ * `value: null`, which validateReceipt refuses: it is not a value receipt.
+ */
+export function receiptFromObservation(obs, opts = {}) {
+  const archive = obs && obs.kind === "observation" && "dataset" in obs && "storage_class" in obs;
+  const env = obs.envelope ?? (typeof obs.envelope_json === "string" ? JSON.parse(obs.envelope_json) : null);
+  const source = archive ? obs.source : obs.source_id;
+  const rawValue = archive ? obs.value : obs.value_text;
+  const value = rawValue == null ? null : String(rawValue);
+  const id = archive ? "pit:" + contentHash({ subject_id: obs.subject_id, dataset: obs.dataset, source, observed_at: obs.observed_at, ingested_at: obs.ingested_at })
+    : obs.observation_id;
+  const unknown = OBSERVATION_UNKNOWN_FIELDS.filter((k) => !(k in opts) || opts[k] == null);
+  const licence = env?.licence_id ?? obs.licence_id ?? null;
+  const rights_ref = archive ? `storage_class:${obs.storage_class}` : licence ? `licence:${licence}` : "unknown";
+  if (rights_ref === "unknown") unknown.push("rights_ref");
+  const revision_of = archive ? null : obs.supersedes_id ?? null;
+  return {
+    id, subject: obs.subject_id, metric: archive ? obs.dataset : obs.metric_key, unit: obs.unit ?? null, kind: opts.kind ?? "unknown",
+    value, observation_status: obs.status,
+    effective_at: obs.effective_at ?? obs.observed_at, effective_ref: opts.effective_ref ?? null,
+    known_by: opts.known_by ?? null,
+    acquired_at: obs.ingested_at ?? null, acquired_at_basis: "ingested_at_upper_bound", admitted_at: obs.ingested_at ?? null,
+    manifest: opts.manifest ?? "unknown", collector: source, digest: obs.raw_hash ?? obs.content_hash ?? contentHash({ id, value, status: obs.status }),
+    revision_of, correction: revision_of ? (PERMITTED_CORRECTIONS.includes(obs.revision_reason) ? obs.revision_reason : "not_permitted") : null,
+    transform: opts.transform ?? "unknown", rights_ref, path: `source:${source}`, claim_root: opts.claim_root ?? `unknown:${id}`,
+    upstream: opts.upstream ?? "unresolved", access: opts.access ?? [],
+    unknown: [...new Set(unknown)].sort(),
+  };
+}
+
 /** Duplicate delivery of the same digest is one receipt (the earliest id wins). */
 export function dedupeDeliveries(receipts) {
   const byDigest = new Map(), duplicates = [];

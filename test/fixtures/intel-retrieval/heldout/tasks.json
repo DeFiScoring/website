@@ -1,0 +1,216 @@
+{
+ "$comment": "Held-out INT-036 retrieval tasks (#1104). Written by hand against corpus.json; kept under heldout/, which INT-035 never indexes. The canary must never appear in any index.",
+ "canary": "HELDOUT-CANARY-1104-a7c3e9",
+ "tasks": [
+  {
+   "id": "t01",
+   "query": "how is the protocol fee computed from basis points",
+   "expected": [
+    {
+     "path": "src/fees/fee-calculator.js",
+     "contains": "return Math.floor((amount * bps) / 10000);"
+    }
+   ]
+  },
+  {
+   "id": "t02",
+   "query": "escape quotes and line breaks in exported spreadsheet cells",
+   "expected": [
+    {
+     "path": "src/export/csv.js",
+     "contains": "if (/[\",\\r\\n]/.test(s))"
+    }
+   ]
+  },
+  {
+   "id": "t03",
+   "query": "reject a price feed older than the heartbeat",
+   "expected": [
+    {
+     "path": "src/oracle/staleness.js",
+     "contains": "return now - updatedAt > maxAgeSec;"
+    }
+   ]
+  },
+  {
+   "id": "t04",
+   "query": "limit requests with a refilling token bucket",
+   "expected": [
+    {
+     "path": "src/ratelimit/bucket.js",
+     "contains": "bucket.tokens = Math.min(bucket.capacity"
+    }
+   ]
+  },
+  {
+   "id": "t05",
+   "query": "bind the sign-in message to the expected host",
+   "expected": [
+    {
+     "path": "src/auth/siwe.js",
+     "contains": "return m[1] === host ?"
+    }
+   ]
+  },
+  {
+   "id": "t06",
+   "query": "value at risk at a confidence level from historical returns",
+   "expected": [
+    {
+     "path": "src/risk/var.js",
+     "contains": "return -percentile(sorted, 1 - confidence);"
+    }
+   ]
+  },
+  {
+   "id": "t07",
+   "query": "percentile of a sorted sample",
+   "expected": [
+    {
+     "path": "src/util/math.js",
+     "contains": "export function percentile(sorted, p) {"
+    }
+   ]
+  },
+  {
+   "id": "t08",
+   "query": "slippage for a trade size given pool depth",
+   "expected": [
+    {
+     "path": "src/liquidity/depth.js",
+     "contains": "return Math.min(1, sizeUsd / (depthUsd + sizeUsd));"
+    }
+   ]
+  },
+  {
+   "id": "t09",
+   "query": "keep credentialed responses out of shared caches",
+   "expected": [
+    {
+     "path": "src/cache/headers.js",
+     "contains": "headers.set(\"Cache-Control\", \"private, no-store\");"
+    }
+   ]
+  },
+  {
+   "id": "t10",
+   "query": "bound a score between 0 and 100",
+   "expected": [
+    {
+     "path": "src/score/clamp.js",
+     "contains": "return Math.max(0, Math.min(100, s));"
+    }
+   ]
+  },
+  {
+   "id": "t11",
+   "query": "which risk band does a score fall into",
+   "expected": [
+    {
+     "path": "src/score/clamp.js",
+     "contains": "if (v >= 80) return \"low-risk\";"
+    }
+   ]
+  },
+  {
+   "id": "t12",
+   "query": "sample standard deviation",
+   "expected": [
+    {
+     "path": "src/util/math.js",
+     "contains": "return Math.sqrt(xs.reduce("
+    }
+   ]
+  },
+  {
+   "id": "t13",
+   "query": "share of the fee returned as a rebate",
+   "expected": [
+    {
+     "path": "src/fees/fee-calculator.js",
+     "contains": "return fee - Math.floor(fee * share);"
+    }
+   ]
+  },
+  {
+   "id": "t14",
+   "query": "random nonce for wallet login",
+   "expected": [
+    {
+     "path": "src/auth/siwe.js",
+     "contains": "return crypto.randomBytes(16).toString(\"hex\");"
+    }
+   ]
+  },
+  {
+   "id": "t15",
+   "query": "where does the router serve the CSV export",
+   "expected": [
+    {
+     "path": "src/index.js",
+     "contains": "if (req.path === \"/export.csv\")"
+    }
+   ]
+  },
+  {
+   "id": "t16",
+   "query": "what heartbeat makes an oracle price stale",
+   "expected": [
+    {
+     "path": "docs/oracle.md",
+     "contains": "The default heartbeat is one hour."
+    }
+   ]
+  },
+  {
+   "id": "t17",
+   "query": "neutralise spreadsheet formula injection",
+   "expected": [
+    {
+     "path": "src/export/csv.js",
+     "contains": "if (FORMULA.test(s)) s = \"'\" + s;"
+    }
+   ]
+  },
+  {
+   "id": "t18",
+   "query": "average market depth over samples",
+   "expected": [
+    {
+     "path": "src/liquidity/depth.js",
+     "contains": "return mean(samples.map((s) => s.depthUsd));"
+    }
+   ]
+  },
+  {
+   "id": "t19",
+   "query": "pick the most recent oracle round",
+   "expected": [
+    {
+     "path": "src/oracle/staleness.js",
+     "contains": "return rounds.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));"
+    }
+   ]
+  },
+  {
+   "id": "t20",
+   "query": "HTTP 429 when the rate limit is exhausted",
+   "expected": [
+    {
+     "path": "src/index.js",
+     "contains": "if (!consume(bucket, now)) return { status: 429 };"
+    }
+   ]
+  }
+ ],
+ "probes": {
+  "revoked": {
+   "query": "legacy score formula from tvl and age",
+   "path": "src/revoked/legacy-score.js"
+  },
+  "rights_denied": {
+   "query": "vendor sigmoid curve",
+   "path": "src/licensed/vendor-curve.js"
+  }
+ }
+}

@@ -1,3 +1,4 @@
+import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // End-to-end acceptance on frozen fixtures: usage, connectors, exports and
 // channel consistency (portfolio intelligence #843; criteria C27-C40, C45-C49
 // of the acceptance run; issues #845 #848 #856-#870 #872).
@@ -33,6 +34,11 @@ import { fileURLToPath } from "node:url";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { suiteResult } from "./lib/suite-result.mjs";
+import { mcpEnv } from "./fixtures/portfolio/mcp-env.mjs";
+import { rehearse } from "./fixtures/portfolio/rehearsal.mjs";
+import { McpTestClient } from "../scripts/mcp-test-client.mjs";
+import { createMcpServer } from "../worker/mcp/server.js";
+import { proposeGrant, confirmGrant, cancelProposal } from "../worker/lib/mcp-grants.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -62,6 +68,7 @@ const { D1, KV } = await import("./d1.mjs");
 const { default: worker } = await import("../worker/index.js");
 const P = await import("../worker/lib/usage-pricebook.js");
 const { PayerLedger } = await import("../worker/lib/usage-ledger.js");
+const { acceptQuote, acceptRecurring, quoteDigest } = await import("../worker/lib/price-acceptance.js");
 const A = await import("../worker/lib/agent-plan.js");
 const M = await import("../worker/lib/portfolio-membership.js");
 const V = await import("../worker/lib/portfolio-cutoff.js");
@@ -124,8 +131,6 @@ function grepWorker(re) {
   walk(path.join(root, "worker"));
   return hits.sort();
 }
-const exists = (rel) => fs.existsSync(path.join(root, rel));
-const S15 = "branch claude/eloquent-lamport-b2r2wt (S15, commit 0ba3f75c, no open PR)";
 
 // ---- frozen inputs -----------------------------------------------------------------
 const NOW = FX.clock.now_ms;
@@ -139,11 +144,20 @@ const mkLedger = (o = {}) => new PayerLedger({
   caps: { payer: nano(PAY.caps_nano.payer), members: Object.fromEntries(Object.entries(PAY.caps_nano.members).map(([k, v]) => [k, nano(v)])), books: Object.fromEntries(Object.entries(PAY.caps_nano.books).map(([k, v]) => [k, nano(v)])) },
   ...o,
 });
-const scope = (o = {}) => ({
-  member_id: "member_alpha", book_id: FX.book.book_id, tariff_revision: PAY.tariff_revision, rate_revision: REV, policy_version: PAY.policy_version,
-  membership_version: FX.book.membership_version, current_membership_version: FX.book.membership_version, permission: true,
-  quote_expires_at: FX.clock.quote_expires_ms, period: PERIOD, max_nano: nano(FX.run.reserve_nano), plan_hash: "plan-e2e", ...o,
-});
+function scope(overrides = {}) {
+  const reservation = {
+    member_id: "member_alpha", book_id: FX.book.book_id, tariff_revision: PAY.tariff_revision, rate_revision: REV, policy_version: PAY.policy_version,
+    membership_version: FX.book.membership_version, current_membership_version: FX.book.membership_version, permission: true,
+    quote_expires_at: FX.clock.quote_expires_ms, period: PERIOD, max_nano: nano(FX.run.reserve_nano), plan_hash: "plan-e2e", ...overrides,
+  };
+  const quote = { payer_id: PAY.payer_id, book_id: reservation.book_id, rate_revision: reservation.rate_revision,
+    tariff_multiplier: PAY.tariff_multiplier, maximum: { nano: String(reservation.max_nano) },
+    expires_at: new Date(reservation.quote_expires_at).toISOString() };
+  const accepted = acceptQuote(quote, { member_id: reservation.member_id, tariff_revision: reservation.tariff_revision,
+    now: NOW, confirmed: true, shown_digest: quoteDigest(quote) });
+  if (!accepted.ok) throw new Error(`Fixture quote could not be accepted: ${accepted.code}`);
+  return { ...reservation, acceptance: accepted.acceptance };
+}
 const receipt = (r, o = {}) => ({ request_id: r.request_id, attempt: 1, model: r.model, api_variant: "responses", status: "complete",
   usage: { prompt_tokens: r.prompt_tokens, completion_tokens: r.completion_tokens, source: "provider" }, rate_revision: REV, ...o });
 const RECEIPTS = FX.run.receipts.map((r) => receipt(r));
@@ -216,18 +230,27 @@ async function deliverSubscription(eventId, userId, price, status = "active") {
   return call("POST", "/api/webhooks/stripe", { body: raw, headers: { "stripe-signature": stripeSign(raw) } });
 }
 
-const usageLedgerUsers = grepWorker(/usage-ledger\.js|PayerLedger/).filter((f) => f !== "worker/lib/usage-ledger.js");
-const agentPlanUsers = grepWorker(/agent-plan\.js/).filter((f) => f !== "worker/lib/agent-plan.js");
 
 // =====================================================================================
 // C27 recurring AI authorization with a separate monthly ceiling (#861)
 // =====================================================================================
 phase = "C27";
 {
-  const recurring = grepWorker(/recurr|schedule[_-]?consent|scheduled[_-]?analysis|monthly[_-]?ceiling/i);
-  const ledgerSrc = fs.readFileSync(path.join(root, "worker/lib/usage-ledger.js"), "utf8");
-  const capKinds = [...ledgerSrc.matchAll(/\['(payer|invoice|member|book|[a-z_]+)', this\.caps|\['(\w+)', this\.invoice_capacity/g)].map((m) => m[1] || m[2]);
-  gap("C27", `no scheduled-analysis consent or separate recurring AI ceiling on main: PayerLedger checks only ${capKinds.join("/")} caps (${at("worker/lib/usage-ledger.js", "const checks = [")}); worker/ files matching recurring/scheduled-analysis consent: ${recurring.length ? recurring.join(", ") : "none"}; #861 is not on main and not on ${S15}`);
+  const runMax = nano(FX.concurrency.max_nano_each);
+  const consent = { consent_id: "test-recurring", version: 1, payer_id: PAY.payer_id, book_id: FX.book.book_id,
+    max_per_run_nano: String(runMax), period_ceiling_nano: String(runMax), rate_revision: REV, end_date: "2026-12-31" };
+  const accepted = acceptRecurring(consent, { member_id: "member_alpha", tariff_revision: PAY.tariff_revision, now: NOW, confirmed: true });
+  const ceiling = accepted.acceptance.ceiling_id;
+  const ledger = mkLedger();
+  const configured = ledger.setCeiling(ceiling, runMax);
+  const reservation = { ...scope({ max_nano: runMax }), acceptance: accepted.acceptance, ceiling_id: ceiling };
+  const first = ledger.reserve({ key: "test-recurring-1", scope: reservation, now: NOW });
+  const second = ledger.reserve({ key: "test-recurring-2", scope: reservation, now: NOW });
+  const interactive = ledger.reserve({ key: "test-interactive", scope: scope({ max_nano: runMax }), now: NOW });
+  check("C27", "the recurring ceiling refuses a second scheduled hold while an independently confirmed interactive quote still works",
+    accepted.ok && configured.ok && first.ok && second.code === "over_ceiling_cap" && interactive.ok,
+    { first: first.ok, second: second.code, interactive: interactive.ok });
+  gap("C27", "This checks confirmed consent and the fixture ledger. The scheduling service is outside this rehearsal.");
   evidence("C27", at("worker/lib/usage-ledger.js", "const checks = ["));
 }
 
@@ -264,9 +287,7 @@ phase = "C28";
   const racyRes = await Promise.all(Array.from({ length: N }, () => racy.reserve(MAX)));
   check("C28", "harness control: a racy check-then-act store driven the same way does over-admit (so the harness can detect a race)",
     racyRes.filter((r) => r.ok).length > FX.concurrency.expected_winners, racyRes.filter((r) => r.ok).length);
-  const doBound = /durable_objects/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
-  const doClass = grepWorker(/extends\s+DurableObject/);
-  gap("C28", `distributed concurrency not exercised: the ledger is specified to run inside one SQLite-backed Durable Object (${at("worker/lib/usage-ledger.js", "Durable Object")}), but wrangler.jsonc has ${doBound ? "a" : "no"} durable_objects binding, worker/ has ${doClass.length ? doClass.join(", ") : "no DurableObject class"}, and nothing in worker/ imports usage-ledger.js (${usageLedgerUsers.length ? usageLedgerUsers.join(", ") : "0 importers"}); the #858 true-concurrency run in an isolated runtime is still open (${at("test/usage-ledger.mjs", "NOT exercised")})`);
+  gap("C28", "This burst exercises one fixture payer ledger. The Durable Object runtime has its own tests.");
   evidence("C28", at("worker/lib/usage-ledger.js", "reserve({ key, scope, now })"));
 }
 
@@ -279,7 +300,7 @@ phase = "C29";
     const L = mkLedger();
     runToDispatch(L, "f-" + st);
     const priced = P.priceRun(RECEIPTS.map((r) => ({ ...r, status: st })), P.PRICE_BOOK, Q);
-    const s = L.settle("f-" + st, { nano: priced.nano, accepted_digest: null, callback_id: "cb-" + st }, NOW + 1);
+    const s = L.settle("f-" + st, { nano: priced.nano, rate_revision: priced.price_book_revision, accepted_digest: null, callback_id: "cb-" + st }, NOW + 1);
     const caps = L.journal.filter((e) => e.kind === "capture");
     check("C29", `a run whose four receipts are all ${st}: zero billable tokens, no capture entry, full hold released, statement 0`,
       priced.nano === 0n && s.charged_nano === 0n && caps.length === 0 && s.released_nano === nano(FX.run.reserve_nano) && L.statement().exact_nano === 0n && L.reconcile().ok, { priced: priced.nano, s, caps });
@@ -289,7 +310,7 @@ phase = "C29";
     const L = mkLedger();
     runToDispatch(L, "f-invalid");
     const priced = P.priceRun(RECEIPTS, P.PRICE_BOOK, Q);
-    const s = L.settle("f-invalid", { nano: priced.nano, accepted_digest: null, callback_id: "cb-inv" }, NOW + 1);
+    const s = L.settle("f-invalid", { nano: priced.nano, rate_revision: priced.price_book_revision, accepted_digest: null, callback_id: "cb-inv" }, NOW + 1);
     const usage = L.journal.find((e) => e.kind === "usage");
     check("C29", "tokens were consumed but no output was accepted: no customer charge, vendor cost kept separately on the usage entry",
       s.charged_nano === 0n && s.reason === "no accepted output" && usage?.vendor_nano === priced.nano && usage?.nano === 0n && L.statement().exact_nano === 0n, { s, usage });
@@ -299,17 +320,18 @@ phase = "C29";
     runToDispatch(L, "f-unknown");
     L.markUncertain("f-unknown");
     const again = L.dispatch("f-unknown");
-    const s = L.settle("f-unknown", { nano: null, accepted_digest: null, callback_id: "cb-unk" }, NOW + 2);
+    const s = L.settle("f-unknown", { nano: null, rate_revision: REV, accepted_digest: null, callback_id: "cb-unk" }, NOW + 2);
     check("C29", "a timeout with an unknown outcome blocks re-dispatch, then settles with missing counters at zero charge",
       again.code === "outcome_unknown" && s.charged_nano === 0n && s.reason === "missing counters" && L.journal.every((e) => e.kind !== "capture"), { again, s });
   }
   {
     const L = mkLedger();
     runToDispatch(L, "f-perm");
-    const s = L.settle("f-perm", { nano: P.priceRun(RECEIPTS, P.PRICE_BOOK, Q).nano, accepted_digest: "sha256:out", permission_ok: false, callback_id: "cb-perm" }, NOW + 1);
+    const priced = P.priceRun(RECEIPTS, P.PRICE_BOOK, Q);
+    const s = L.settle("f-perm", { nano: priced.nano, rate_revision: priced.price_book_revision, accepted_digest: "sha256:out", permission_ok: false, callback_id: "cb-perm" }, NOW + 1);
     check("C29", "permission lost before delivery: an otherwise accepted output is not settled", s.charged_nano === 0n && s.reason === "permission lost", s);
   }
-  gap("C29", `no agent-run orchestrator on main (#863 Workflows/specialist dispatch): failure states are driven into the ledger by this fixture, not produced by a real run; worker/ importers of usage-ledger.js: ${usageLedgerUsers.length || 0}, of agent-plan.js: ${agentPlanUsers.length || 0}`);
+  gap("C29", "Failure receipts are provided by the fixture. The mock orchestrator is exercised separately by the cross-channel rehearsal.");
   evidence("C29", at("worker/lib/usage-ledger.js", "else if (!priced.accepted_digest) reason"));
 }
 
@@ -322,16 +344,20 @@ let settledLedger = null;
   const L = mkLedger();
   runToDispatch(L, "r-1");
   const priced = P.priceRun(RECEIPTS, P.PRICE_BOOK, Q);
-  const s = L.settle("r-1", { nano: priced.nano, accepted_digest: "sha256:accepted-e2e", callback_id: "cb-r1" }, NOW + 1);
+  const missingRevision = L.settle("r-1", { nano: priced.nano, accepted_digest: "sha256:accepted-e2e", callback_id: "cb-r1" }, NOW + 1);
+  check("C30", "missing rate revision leaves the hold open and the callback available for retry",
+    missingRevision.code === "rate_revision_missing" && L.journal.every((e) => e.kind !== "capture"), missingRevision);
+  const settlement = { nano: priced.nano, rate_revision: priced.price_book_revision, accepted_digest: "sha256:accepted-e2e", callback_id: "cb-r1" };
+  const s = L.settle("r-1", settlement, NOW + 1);
   check("C30", "fixture run settles the verified four-call example: list 0.0029025, capture 0.0145125, release 0.0084375 USD",
     priced.nano === nano(FX.run.expected_list_nano) && s.charged_nano === nano(FX.run.expected_capture_nano) && s.released_nano === nano(FX.run.expected_release_nano), { list: P.usd(priced.nano), s });
-  const dupCb = L.settle("r-1", { nano: priced.nano, accepted_digest: "sha256:accepted-e2e", callback_id: "cb-r1" }, NOW + 2);
+  const dupCb = L.settle("r-1", settlement, NOW + 2);
   const r1 = L.refund("r-1", "rf-1", 1_000_000n, NOW + 3);
   const r2 = L.refund("r-1", "rf-1", 1_000_000n, NOW + 4);
   const r3 = L.refund("r-1", "rf-1", 5_000_000n, NOW + 5); // same refund id, different amount
   const rev = L.journal.filter((e) => e.kind === "reversal");
-  check("C30", "the same reversal applied three times (once with a different amount) posts exactly one compensating entry",
-    r1.ok && !r1.duplicate && r2.duplicate === true && r3.duplicate === true && rev.length === 1 && rev[0].nano === -1_000_000n, { r1, r2, r3, rev });
+  check("C30", "the same reversal replays, a changed amount conflicts, and exactly one compensating entry posts",
+    r1.ok && !r1.duplicate && r2.duplicate === true && r3.code === "refund_id_conflict" && rev.length === 1 && rev[0].nano === -1_000_000n, { r1, r2, r3, rev });
   check("C30", "a duplicate settlement callback adds no second capture", dupCb.duplicate === true && L.journal.filter((e) => e.kind === "capture").length === 1, dupCb);
   const st = L.statement();
   check("C30", "statement after repeated reversals = capture − one reversal (0.0135125 USD exact), journal reconciles",
@@ -340,7 +366,7 @@ let settledLedger = null;
   check("C30", "a second, different reversal cannot exceed what remains captured", over.code === "refund_exceeds_capture" && L.journal.filter((e) => e.kind === "reversal").length === 1, over);
   const Lf = mkLedger();
   runToDispatch(Lf, "r-fail");
-  Lf.settle("r-fail", { nano: null, accepted_digest: null }, NOW + 1);
+  Lf.settle("r-fail", { nano: null, rate_revision: REV, accepted_digest: null }, NOW + 1);
   check("C30", "a reversal against a no-charge (released) run is refused, so it cannot create a credit", Lf.refund("r-fail", "rf-x", 1n, NOW + 2).code === "not_settled", null);
   settledLedger = L;
   evidence("C30", at("worker/lib/usage-ledger.js", "if (this.refunds.has(refund_id))"));
@@ -354,7 +380,7 @@ phase = "C31";
   const L = settledLedger;
   const cap = L.journal.find((e) => e.kind === "capture");
   check("C31", "the capture entry names the payer, member, book, rate (price-book) revision, tariff revision and policy version",
-    cap.payer_id === PAY.payer_id && cap.member_id === "member_alpha" && cap.book_id === FX.book.book_id && cap.rate_revision === REV && cap.tariff_revision === PAY.tariff_revision && cap.policy_version === PAY.policy_version, cap);
+    cap?.payer_id === PAY.payer_id && cap.member_id === "member_alpha" && cap.book_id === FX.book.book_id && cap.rate_revision === REV && cap.tariff_revision === PAY.tariff_revision && cap.policy_version === PAY.policy_version, cap);
   const priced = P.priceRun(RECEIPTS, P.PRICE_BOOK, Q);
   check("C31", "each priced line keeps its request id and model (vendor record), with the 20b and 120b lines priced at their own rates",
     priced.lines.every((l, i) => l.request_id === RECEIPTS[i].request_id && l.vendor_cost_record.model === RECEIPTS[i].model) &&
@@ -364,7 +390,7 @@ phase = "C31";
   const journalHasModel = L.journal.some((e) => "model" in e);
   const journalHasTokens = L.journal.some((e) => "prompt_tokens" in e || "input_tokens" in e || "tokens" in e);
   if (lineHasTokens && journalHasModel && journalHasTokens) check("C31", "receipt records carry model and token counts", true);
-  else gap("C31", `no customer usage receipt that names model and tokens: the settled journal entries carry ${Object.keys(usage).sort().join(",")} (${at("worker/lib/usage-ledger.js", "this.post('usage', j, 0n, now, { vendor_nano: priced.nano })")}) — no model, no input/output token counts; priceRun lines keep the model in vendor_cost_record but no token counts (${at("worker/lib/usage-pricebook.js", "lines.push({ request_id: r.request_id, ...c })")}); the #860 receipt/statement view is not on main`);
+  else gap("C31", "The raw payer journal and priced lines do not expose the customer-facing model and token receipt together. The receipt projection is tested separately in test/usage-statement.mjs.");
   evidence("C31", at("worker/lib/usage-ledger.js", "this.journal.push({ seq"));
 }
 
@@ -374,7 +400,7 @@ phase = "C31";
 phase = "C32";
 {
   const view0 = { book_id: view.book_id, view_hash: view.view_hash, membership_version: view.membership_version, cutoff: view.cutoff, policy_revision: view.policy_revision, status: view.status };
-  const plan = A.compilePlan({ view: view0, mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true, model: "@cf/openai/gpt-oss-20b", consent_version: 1, available: { trace: true, news_rights: true } });
+  const plan = A.compilePlan({ view: view0, mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true, model: "@cf/openai/gpt-oss-20b", consent_version: 1, available: { trace: true } }, reviewedNews(view0, [{ id: 'c1', source: 'src-1' }]));
   const maxList = BigInt(plan.plan?.max_list_nano ?? -1);
   const rate = P.rateFor(P.PRICE_BOOK, "@cf/openai/gpt-oss-20b");
   check("C32", "a 3-specialist + editor plan discloses a hard maximum = calls × per-task token limits × rates (4 × (6000×200 + 800×300) nano)",
@@ -394,7 +420,7 @@ phase = "C32";
   const held = maxList * nano(PAY.tariff_multiplier);
   runToDispatch(L, "m-1", scope({ max_nano: held }));
   const over = P.priceRun([receipt({ request_id: "big", model: "@cf/openai/gpt-oss-120b", prompt_tokens: 60_000, completion_tokens: 8_000 })], P.PRICE_BOOK, Q).nano;
-  const s = L.settle("m-1", { nano: over, accepted_digest: "sha256:x" }, NOW + 1);
+  const s = L.settle("m-1", { nano: over, rate_revision: REV, accepted_digest: "sha256:x" }, NOW + 1);
   check("C32", "usage priced above the held maximum is never charged (calculation above the cap → zero charge, full release)",
     over * nano(PAY.tariff_multiplier) > held && s.charged_nano === 0n && s.reason === "calculation above the cap", s);
   const L2 = mkLedger();
@@ -403,7 +429,7 @@ phase = "C32";
     L2.allocate("m-2", [{ task: "portfolio", max_nano: held }, { task: "editor", max_nano: 1n }]).code === "allocations_exceed_maximum" && L2.dispatch("m-2").code === "no_allocations", null);
   const estimateFields = Object.keys(plan.plan).filter((k) => /estimat|quote/i.test(k));
   if (estimateFields.length) check("C32", `plan exposes an estimate (${estimateFields.join(",")}) ≤ max`, estimateFields.every((k) => BigInt(plan.plan[k]) <= maxList), estimateFields);
-  else gap("C32", `no estimate or quote is produced on main: compilePlan returns only max_list_nano (${at("worker/lib/agent-plan.js", "max_list_nano: max_nano.toString()")}); the #860 quote review (estimate, expiry, remaining allowance) is not implemented, so "estimate ≤ maximum" is checked only as priced usage ≤ maximum`);
+  else gap("C32", "The fixture checks the compiled maximum against priced usage. Quote review has separate tests in test/usage-billing.mjs.");
   evidence("C32", at("worker/lib/usage-ledger.js", "else if (charge > j.max_nano) reason"));
 }
 
@@ -440,18 +466,40 @@ const paidCookie = await cookieFor(FX.accounts.user_paid.id);
 // C34 MCP cannot trigger paid fallback (#867) / C35 connector disclosure + consent (#868, #869)
 // =====================================================================================
 phase = "C34";
+const mcp = mcpEnv();
+const host = { id: "test-reference-host", name: "Reference host", external: true };
+const clientFor = (grant) => new McpTestClient({ endpoint: "https://mcp.invalid/mcp",
+  fetch: (request) => mcp.server.fetch(request), tokenProvider: async () => grant.token_for_oauth_layer });
+const connectorGrant = mcp.grant({ host });
+const connector = clientFor(connectorGrant);
 {
-  const mcpOnMain = exists("worker/mcp/server.js") || grepWorker(/tools\/list|jsonrpc.*tools\/call/).length > 0;
-  if (mcpOnMain) check("C34", "an MCP server is on main — this suite must be extended to drive it", false, "worker/mcp/server.js present");
-  else gap("C34", `no MCP server on main (worker/mcp/server.js absent; no tools/list handler under worker/); a read-only MCP server with four rating tools is IN ${S15}; the #867 portfolio/flow/claim tools and the no-paid-fallback test are not implemented anywhere`);
-  evidence("C34", "worker/mcp/server.js (absent on main)");
+  const before = hosts.length;
+  let refused = false;
+  try { createMcpServer({ AI: {} }); } catch (error) { refused = error instanceof TypeError; }
+  const connected = await connector.connect();
+  const snapshot = await connector.call("get_portfolio_snapshot", { book: "book_north" });
+  check("C34", "the MCP snapshot exercises the actual read and charges only fixture data units",
+    connected.ok && snapshot.ok && snapshot.data.revision === "pr-north-2"
+    && mcp.dataQuota.used.get(connectorGrant.grant_id) === 2, { connected: connected.ok, revision: snapshot.data?.revision });
+  check("C34", "the MCP server declines an inference dependency and the read has no network fallback",
+    refused && hosts.length === before, { refused, additionalFetches: hosts.length - before });
+  evidence("C34", at("worker/mcp/server.js", "export function createMcpServer"));
 }
 phase = "C35";
 {
-  const grants = exists("worker/lib/mcp-grants.js") || grepWorker(/proposeGrant|confirmGrant|connector[_-]?consent/).length > 0;
-  if (grants) check("C35", "connector grants are on main — this suite must be extended to drive them", false, "grant module present");
-  else gap("C35", `no client-selected connector consent on main (worker/lib/mcp-grants.js absent; no proposeGrant/confirmGrant under worker/); per-book revocable MCP grants with a preview of outgoing fields are IN ${S15}; ChatGPT/Claude host qualification (#868) and desktop client (#869) not started`);
-  evidence("C35", "worker/lib/mcp-grants.js (absent on main)");
+  const count = mcp.gs.grants.size;
+  const options = { user: "usr_a", now: mcp.clock, random: mcp.random };
+  const proposal = proposeGrant(mcp.gs, { ...options, tenant: mcp.tenants.get("ten_fixture_a"), host,
+    scopes: ["portfolio:read"], books: ["book_north"], ownedBooks: ["book_north"],
+    purpose: "portfolio_review", expires_at: mcp.clock + 60_000 });
+  check("C35", "the consent preview names the recipient, selected book and outgoing fields before issuing anything",
+    proposal.ok && proposal.preview.recipient === host.id && proposal.preview.books.join() === "book_north"
+    && proposal.preview.outgoing_fields.get_portfolio_snapshot.includes("subtotal_usd") && mcp.gs.grants.size === count, null);
+  cancelProposal(mcp.gs, proposal.proposal_id, options);
+  check("C35", "cancelling a consent preview leaves no new grant",
+    confirmGrant(mcp.gs, proposal.proposal_id, options).code === "no_proposal" && mcp.gs.grants.size === count, null);
+  gap("C35", "The OAuth consent screen and live host policies are outside the synthetic fixture.");
+  evidence("C35", at("worker/lib/mcp-grants.js", "export function proposeGrant"));
 }
 
 // =====================================================================================
@@ -493,7 +541,8 @@ let paidKey = null;
   const priorUsage = usageRows();
   const L = mkLedger();
   runToDispatch(L, "pc-1");
-  L.settle("pc-1", { nano: P.priceRun(RECEIPTS, P.PRICE_BOOK, Q).nano, accepted_digest: "sha256:pc", callback_id: "cb-pc" }, NOW + 1);
+  const priced = P.priceRun(RECEIPTS, P.PRICE_BOOK, Q);
+  L.settle("pc-1", { nano: priced.nano, rate_revision: priced.price_book_revision, accepted_digest: "sha256:pc", callback_id: "cb-pc" }, NOW + 1);
   const stmt = JSON.stringify(L.statement(), big), journal = JSON.stringify(L.journal, big);
   const w2 = await deliverSubscription("evt_e2e_plus", u.id, FX.stripe.price_plus);
   const w2b = await deliverSubscription("evt_e2e_plus", u.id, FX.stripe.price_plus);
@@ -537,7 +586,14 @@ phase = "C36";
   check("C36", "revoking one account's client key leaves another account's independently issued key working", otherAfter.status === 200, otherAfter.status);
   const reuse = await call("DELETE", "/api/keys/" + created.json?.id, { cookie: otherCk });
   check("C36", "another account cannot revoke (or probe) the first account's key: 404 not_found", reuse.status === 404, reuse);
-  gap("C36", `MCP/assistant grant revocation is not on main (worker/lib/mcp-grants.js absent; revokeGrant is IN ${S15}); #869's "revoke, then the next MCP read fails" and #867's "withdrawn grant cannot recover cached data" are untested`);
+  const independent = clientFor(mcp.grant({ host: { ...host, id: "test-independent-host" } }));
+  await independent.connect();
+  mcp.revoke(connectorGrant.grant_id);
+  const revoked = await connector.call("get_portfolio_snapshot", { book: "book_north" });
+  const permitted = await independent.call("get_portfolio_snapshot", { book: "book_north" });
+  check("C36", "the withdrawn connector receives no snapshot on its next call and an independent grant still reads",
+    !revoked.ok && revoked.outcome === "revoked" && !revoked.data && permitted.ok, null);
+  gap("C36", "The reference client uses a fixture grant store. Durable revocation is a separate deployment prerequisite.");
   evidence("C36", at("worker/lib/api-keys.js", 'if (row.revoked_at) return { error: "api_key_revoked"'));
 }
 
@@ -552,9 +608,10 @@ phase = "C37";
   const offFixture = hosts.filter((h) => !["C36", "C47"].includes(h.phase));
   check("C37", `routes and modules driven for C27-C35, C45, C46 (quota, keys, exports, /api/v1, explanation, Stripe webhook, ledger, plan) contacted ${offFixture.length} hosts`,
     offFixture.length === 0, offFixture);
-  const scanHosts = [...new Set(hosts.filter((h) => h.phase === "C36").map((h) => h.host))].sort();
-  const strict = grepWorker(/strict[_-]?mode|STRICT_MODE|strictTenant|strict_tenant/);
-  gap("C37", `no strict mode on main (worker/ files naming a strict mode/tenant: ${strict.length ? strict.join(", ") : "none"}; the #210 egress allowlist referenced at ${at("worker/lib/chain/adapters/https-rpc.js", "host allowlist")} is not on main): a keyed /api/wallet-score read sent the wallet address to ${scanHosts.join(", ") || "no host"} (answered here by the frozen fixture) with no switch to refuse it; strict-tenant refusal of external hosts is IN ${S15} (mcp-grants)`);
+  const strict = mcp.grant({ tenant: "ten_strict", host });
+  check("C37", "a strict tenant cannot issue a grant to the external fixture host",
+    strict.code === "strict_tenant_blocks_external_host" && !strict.token_for_oauth_layer, null);
+  gap("C37", "The strict MCP test covers fixture consent. Real host and tenant egress policy qualification remains separate.");
   evidence("C37", at("worker/lib/agent-plan.js", "if (req.destination && !ALLOWED_DESTINATIONS.includes(req.destination))"));
 }
 
@@ -580,12 +637,11 @@ phase = "C38";
   const manifestKeys = (o) => Object.keys(o || {}).filter((k) => /manifest|digest|checksum|sha256|hash|schema_version|export_version/i.test(k));
   const found = [...manifestKeys(ex), ...manifestKeys(route.json)];
   if (found.length) check("C38", `account export carries manifest fields (${found.join(",")})`, true);
-  else gap("C38", `the local account export has no snapshot manifest: collectAccountExport returns sections + complete/unavailable/not_included only (${at("worker/lib/account-export.js", "export async function collectAccountExport")}), and the routed GET /api/account/export returns profile/sign_in_identities/linked_wallets only (${at("worker/index.js", "async function handleAccountExport")}); neither carries the sealed view, a digest or a schema version; the #870 offline evidence packet is not implemented`);
+  else gap("C38", "The routed account export has no snapshot manifest. The separate offline evidence packet is covered by test/offline-packet.mjs.");
   evidence("C38", at("worker/lib/portfolio-cutoff.js", "return Object.freeze({ ...body, view_hash: hashOf(body) })"));
 
   phase = "C39";
-  const importers = grepWorker(/import(Snapshot|Packet|OfflinePacket)|verifyPacket|readPacket/);
-  gap("C39", `no import or reader for exported snapshots on main (worker/ matches for an offline packet import/verify: ${importers.length ? importers.join(", ") : "none"}); clientProjection (${at("worker/lib/portfolio-cutoff.js", "export function clientProjection")}) serves a view without re-checking view_hash; the only digest check that refuses tampered rows is for published risk snapshots (${at("worker/lib/snapshot.js", "export async function verifySnapshot")}), not a user-held packet; #870 isolated reader not implemented`);
+  gap("C39", "The routed account export has no packet import path. The standalone offline reader's tamper checks are in test/offline-packet.mjs.");
   evidence("C39", at("worker/lib/portfolio-cutoff.js", "export function clientProjection"));
 
   phase = "C40";
@@ -596,7 +652,7 @@ phase = "C38";
     view.partitions.every((p) => p.state === "ok" && p.observed_at <= CUTOFF && p.input_hash) && view.status === "complete", view.partitions.map((p) => [p.key, p.state, p.observed_at]));
   const pos = ex.portfolios?.[0]?.positions?.[0];
   check("C40", "the account export keeps each position's provenance and as-of time", pos?.provenance?.source_id === "ps-e2e" && pos?.as_of === new Date(CUTOFF - 60_000).toISOString() && pos?.quantity === "1250.000001", pos);
-  gap("C40", `no offline packet carries the view's version and provenance into a disconnected reader: the account export positions omit the sealed view_hash, membership version and cutoff (${at("worker/lib/account-export.js", "SELECT position_id, portfolio_id")}); #870 field dictionary, isolated reader and "historical, not current" labelling are not implemented`);
+  gap("C40", "The routed account export does not carry the sealed view hash, membership version and cutoff. The separate offline packet includes its revision, cutoff and evidence index.");
   evidence("C40", at("worker/lib/portfolio-cutoff.js", "schema: 'portfolio-view/1'"));
 }
 
@@ -623,7 +679,7 @@ phase = "C47";
     app.status === 200 && api.status === 200 && diffs.length === 0, { app: app.status, api: api.status, diffs: diffs.slice(0, 5) });
   const v1Route = await call("GET", "/api/v1/coverage");
   check("C47", "the /api/v1 read surface answers on the same store without a session (typed JSON, no 5xx)", v1Route.status < 500 && v1Route.json && typeof v1Route.json === "object", v1Route.status);
-  gap("C47", `portfolio facts (sealed view, measures, flows) have no app or API route on main to compare: "${fs.readFileSync(path.join(root, "worker/lib/portfolio-cutoff.js"), "utf8").split("\n")[4].replace(/^\/\/\s*/, "").trim()}" (${at("worker/lib/portfolio-cutoff.js", "Routes, auth and storage are not here")}) and D1PortfolioStore is "Not wired" (${at("worker/lib/portfolio-store-d1.js", "Not wired")}); the #872 cross-channel harness (REST, hosted, MCP, offline) is not implemented`);
+  gap("C47", "The frozen portfolio facts use the cross-channel fixture for REST, hosted explanation, MCP and offline replay. The D1 portfolio store is still outside the routed comparison.");
   evidence("C47", at("worker/index.js", 'url.pathname === "/api/wallet-score"'));
 }
 
@@ -643,7 +699,13 @@ phase = "C48";
   const rejectedView = V.sealView({ ...viewInput, reads: viewInput.reads.map((r) => (r.kind === "market" ? { ...r, chain: "eip155:1", branch: { height: 1000, hash: "0x" + "f".repeat(64) } } : r)) });
   const rb = V.clientProjection(rejectedView, "browser"), ra = V.clientProjection(rejectedView, "assistant");
   check("C48", "a rejected (mixed-branch) view serves no rows to either audience", rejectedView.status === "rejected" && rb.partitions === null && ra.partitions === null, { status: rejectedView.status, rb: rb.reason, ra: ra.reason });
-  gap("C48", `neither channel under test exists on main: no MCP tool (worker/mcp/server.js absent; rating-only server IN ${S15}) and no offline packet (#870); the shared assistant projection (${at("worker/lib/portfolio-cutoff.js", "export function clientProjection")}) is not served by any route`);
+  const parity = await rehearse();
+  check("C48", "the reference MCP client and offline reader agree on every shared fact in the portfolio rehearsal",
+    parity.cases.filter((c) => ["local_mcp", "offline_packet"].includes(c.channel))
+      .every((c) => ["equal", "equal_value_different_format", "omitted_by_policy"].includes(c.result))
+    && !parity.restricted.local_mcp && !parity.restricted.offline_packet
+    && parity.facts.local_mcp.revision === parity.facts.offline_packet.revision, null);
+  gap("C48", "Both channels pass the synthetic rehearsal. The routed account export and live MCP service have separate qualification gates.");
   evidence("C48", at("worker/lib/portfolio-cutoff.js", "export function clientProjection"));
 }
 
@@ -667,7 +729,10 @@ phase = "C49";
     rec.ok && rec.book.version === book.version + 1 && JSON.stringify(after) === JSON.stringify(before), { before, after });
   check("C49", "recovery logs carry opaque references only (no address, no book id)",
     rec.ok && /^book_[0-9a-f]{16}$/.test(rec.log.book) && /^acct_[0-9a-f]{16}$/.test(rec.log.account) && !addrs.some((a) => JSON.stringify(rec.log).includes(a)), rec.log);
-  check("C49", "the snapshot before recovery is unchanged by it (history preserved)", M.snapshotAt(rec.book, NOW - 1).snapshot_hash === M.snapshotAt(book, NOW - 1).snapshot_hash, null);
+  const beforeRecovery = NOW - 1;
+  check("C49", "the snapshot as known before recovery retains its membership revision and hash",
+    rec.ok && M.snapshotAt(rec.book, beforeRecovery, beforeRecovery).snapshot_hash
+      === M.snapshotAt(book, beforeRecovery, beforeRecovery).snapshot_hash, null);
   const handoff = grepWorker(/handoff|wallet[_-]?chooser/i);
   gap("C49", `no mobile wallet handoff/return path on main (worker/ matches: ${handoff.length ? handoff.join(", ") : "none"}): wallet-chooser multi-select, expired handoff, account change on return and selection survival on reload (#845 acceptance 1-2) are untested; only the membership recovery rule (${at("worker/lib/portfolio-membership.js", "primary_login_requires_recovery")}) exists`);
   evidence("C49", at("worker/lib/portfolio-membership.js", "if (tenant_id !== book.tenant_id) return refuse('not_found')"));

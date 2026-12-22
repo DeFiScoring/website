@@ -292,7 +292,10 @@ export class D1PortfolioStore {
     const inputs = { registry_version: graph.registry_version ?? null, price_snapshot_id };
     let result;
     try { result = lookThrough(stored, graph.graph, { maxDepth: max_depth, inputs }); }
-    catch (e) { return fail("invalid_row", 400, { reason: e.message }); }
+    catch (e) {
+      console.error("[portfolio-store] look-through refused:", e?.message || e);
+      return fail("invalid_row", 400);
+    }
     const runId = "lkr_" + hexOf(`${portfolioId}\u0000${result.lookthrough_id}\u0000${as_of}`).slice(0, 26);
     const now = this.clock();
     const storedJson = canonicalJson(stored);

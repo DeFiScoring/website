@@ -197,6 +197,13 @@ check("a wallet address as subject_id is refused (only canonical #149 ids)",
 check("statuses outside the storable #119 set are refused (stale is read-time; demo is never archived)",
   throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "stale", reason: "x" }, opts), "bad_status")
   && throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "demo", reason: "x" }, opts), "bad_status"));
+// S28-F10: observed and observed_zero deliveries require a value, before licence redaction.
+const delivered = deliveries.find((r) => r.kind === "observation" && r.status === "observed");
+for (const status of ["observed", "observed_zero"]) {
+  check(`missing ${status} value is refused`, throwsCode(() => admit({ ...delivered, status, value: null }, opts), "missing_value"));
+  check(`absent ${status} value is refused`, throwsCode(() => admit({ ...delivered, status, value: undefined }, opts), "missing_value"));
+}
+check("a genuine observed zero is preserved", admit({ ...delivered, status: "observed_zero", value: 0 }, opts).value === 0);
 check("a gap record cannot carry a value",
   throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "unavailable", reason: "provider_outage" }, opts), "value_without_observation"));
 check("a source with no licence class is refused",

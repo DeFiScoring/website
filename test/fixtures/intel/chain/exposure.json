@@ -1,0 +1,35 @@
+{
+  "$comment": "INT-045 (#1113) synthetic claim graph. ratio = underlying base units per claim base unit (num/den). issuers name the account that holds each claim's backing.",
+  "contract": "intel-chainacct/1",
+  "tokens": {
+    "USDX": {"decimals": 6, "kind": "base"},
+    "rUSDX": {"decimals": 6, "kind": "receipt", "of": "USDX", "ratio": {"num": "102", "den": "100"}},
+    "rrUSDX": {"decimals": 6, "kind": "receipt", "of": "rUSDX", "ratio": {"num": "1", "den": "1"}},
+    "bUSDX": {"decimals": 6, "kind": "bridged", "of": "USDX", "ratio": {"num": "1", "den": "1"}},
+    "WETHX": {"decimals": 18, "kind": "base"},
+    "wWETHX": {"decimals": 18, "kind": "wrapped", "of": "WETHX", "ratio": {"num": "1", "den": "1"}}
+  },
+  "issuers": {"rUSDX": "protocolA", "rrUSDX": "protocolB", "bUSDX": "bridge", "wWETHX": "wrapper"},
+  "holdings": [
+    {"holder": "alice", "token": "USDX", "raw": "1000000000"},
+    {"holder": "protocolA", "token": "USDX", "raw": "510000000"},
+    {"holder": "bob", "token": "rUSDX", "raw": "300000000"},
+    {"holder": "protocolB", "token": "rUSDX", "raw": "200000000"},
+    {"holder": "carol", "token": "rrUSDX", "raw": "200000000"},
+    {"holder": "bridge", "token": "USDX", "raw": "50000000"},
+    {"holder": "dave", "token": "bUSDX", "raw": "50000000"},
+    {"holder": "wrapper", "token": "WETHX", "raw": "3000000000000000000"},
+    {"holder": "erin", "token": "wWETHX", "raw": "3000000000000000000"}
+  ],
+  "expected": {
+    "why": "USDX naive = 1000 + 510 + 306 + 204 + 204 + 50 + 50 = 2324; netted = alice 1000 + bob 306 + carol 204 + dave 50 = 1560; census = alice 1000 + protocolA 510 + bridge 50 = 1560. Overlaps = protocolA 510 + protocolB 204 + bridge 50 = 764 = naive - netted.",
+    "naive": {"USDX": "2324000000", "WETHX": "6000000000000000000"},
+    "netted": {"USDX": "1560000000", "WETHX": "3000000000000000000"},
+    "census": {"USDX": "1560000000", "WETHX": "3000000000000000000"},
+    "overlap_holders": ["bridge", "protocolA", "protocolB", "wrapper"]
+  },
+  "underbacked": {"replace": {"holder": "protocolA", "token": "USDX", "raw": "400000000"}, "why": "protocolA backs 510 of claims with 400: census 1450 < netted 1560, an unbacked 110", "census_minus_netted": "-110000000"},
+  "cycle": {"tokens": {"P": {"decimals": 6, "kind": "wrapped", "of": "Q"}, "Q": {"decimals": 6, "kind": "wrapped", "of": "P"}}, "error": "cycle_detected"},
+  "unknown_underlying": {"tokens": {"Z": {"decimals": 6, "kind": "receipt", "of": "NOPE"}}, "error": "unknown_token"},
+  "lp_token": {"tokens": {"LP": {"decimals": 18, "kind": "lp", "of": "USDX"}}, "error": "unknown_claim", "why": "multi-asset LP claims are out of scope and refused, not guessed"}
+}

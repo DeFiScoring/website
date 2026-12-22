@@ -1,0 +1,5 @@
+## Unreleased — Intel independent numerical reference implementations (#1112, INT-044)
+
+- New, internal only: `tools/intel/lib/numref.js`, a second, import-free implementation of the INT-043 financial mathematics. It uses exact BigInt rationals and high-precision fixed point (exp, ln, square root, pi, the normal CDF and its inverse) and different algorithms throughout.
+- `test/intel-numref.mjs` first qualifies the reference against textbook constants, table values and exact identities. It then compares `tools/intel/lib/finmath.js` with the reference on known-answer and adversarial fixtures (cancellation, ±1e308, subnormals, p at 2^-1074, ties, up to 100 ECL periods), using the documented tolerances in `test/fixtures/intel/finmath/tolerances.json`. Answers computed by the reference are pinned in `known-answers.json`.
+- The site and the production Worker are unchanged.

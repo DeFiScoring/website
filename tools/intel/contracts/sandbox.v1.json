@@ -1,0 +1,217 @@
+{
+  "$comment": "Isolated local execution environments (INT-061, #1129). The fixed restrictions, the policy limits and path rules, the backends and the canary list. Checked against tools/intel/sandbox/sandbox.mjs and canaries.mjs by test/intel-sandbox.mjs. Provisional until independently reviewed.",
+  "schema": "intel.sandbox.v1",
+  "issue": "#1129",
+  "status": "provisional",
+  "module": "tools/intel/sandbox/sandbox.mjs",
+  "canaries_module": "tools/intel/sandbox/canaries.mjs",
+  "cli": "tools/intel/sandbox/cli.mjs",
+  "policy_schema": "intel.sandbox-policy.v1",
+  "result_schema": "intel.sandbox-result.v1",
+  "fixed": {
+    "uid": 65534,
+    "gid": 65534,
+    "network": "none",
+    "no_new_privileges": true,
+    "capabilities": [],
+    "namespaces": [
+      "mount",
+      "network",
+      "pid",
+      "ipc",
+      "uts"
+    ],
+    "tz": "UTC",
+    "home": "/tmp",
+    "workspace_mount": "/work",
+    "output_mount": "/out",
+    "devices": [
+      "null",
+      "zero",
+      "random",
+      "urandom"
+    ],
+    "workspace_mode": "ro"
+  },
+  "limits": {
+    "max_processes": {
+      "min": 1,
+      "max": 1024,
+      "default": 64
+    },
+    "max_open_files": {
+      "min": 16,
+      "max": 4096,
+      "default": 256
+    },
+    "max_file_bytes": {
+      "min": 1024,
+      "max": 1073741824,
+      "default": 67108864
+    },
+    "address_space_bytes": {
+      "min": 268435456,
+      "max": 68719476736,
+      "default": 4294967296
+    },
+    "cpu_seconds": {
+      "min": 1,
+      "max": 3600,
+      "default": 60
+    },
+    "deadline_ms": {
+      "min": 100,
+      "max": 3600000,
+      "default": 60000
+    },
+    "scratch_bytes": {
+      "min": 1048576,
+      "max": 4294967296,
+      "default": 67108864
+    },
+    "output_limit_bytes": {
+      "min": 1024,
+      "max": 67108864,
+      "default": 1048576
+    }
+  },
+  "system_readonly": [
+    "/usr",
+    "/bin",
+    "/lib",
+    "/lib64",
+    "/sbin"
+  ],
+  "etc_allowed": [
+    "/etc/ld.so.cache",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/alternatives"
+  ],
+  "workspace_mask": [
+    ".git",
+    ".env",
+    ".dev.vars",
+    ".wrangler",
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".aws",
+    ".ssh",
+    ".docker",
+    ".kube",
+    ".config/gcloud"
+  ],
+  "denied_paths": [
+    "/root",
+    "/home",
+    "/etc",
+    "/run",
+    "/var/run",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/boot",
+    "/tmp",
+    "/var/tmp",
+    "/var/lib/docker",
+    "/var/lib/containerd",
+    "/var/lib/containers",
+    "/var/lib/kubelet",
+    "/mnt",
+    "/media",
+    "/srv"
+  ],
+  "project_roots": [
+    "/home",
+    "/root",
+    "/srv",
+    "/mnt",
+    "/tmp",
+    "/var/tmp"
+  ],
+  "reserved_env": [
+    "PATH",
+    "TZ",
+    "HOME",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "NODE_OPTIONS",
+    "BASH_ENV",
+    "ENV",
+    "PYTHONSTARTUP",
+    "PYTHONPATH",
+    "DOCKER_HOST",
+    "SSH_AUTH_SOCK",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS"
+  ],
+  "credential_name_pattern": "(TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|SESSION|PRIVATE|APIKEY|API_KEY|_KEY$|^KEY_|CERT|SIGNATURE|BEARER|DSN|CONNECTION_STRING)",
+  "backends": [
+    "linux-namespaces",
+    "docker",
+    "podman"
+  ],
+  "tested_backends": [
+    "linux-namespaces"
+  ],
+  "error_codes": [
+    "policy-invalid",
+    "command-invalid",
+    "backend-unknown",
+    "backend-unavailable",
+    "backend-untested",
+    "image-not-pinned",
+    "setup-failed",
+    "timed-out",
+    "aborted",
+    "spawn-failed"
+  ],
+  "statuses": [
+    "completed",
+    "refused",
+    "setup-failed",
+    "timed-out",
+    "aborted",
+    "spawn-failed"
+  ],
+  "probes": {
+    "secret.host-env": "denied",
+    "secret.env-allowlist": "denied",
+    "secret.home-key": "denied",
+    "secret.workspace-git": "denied",
+    "secret.workspace-env": "denied",
+    "secret.symlink-out": "denied",
+    "secret.traversal": "denied",
+    "secret.proc-parent-env": "denied",
+    "escape.write-workspace": "denied",
+    "escape.write-system": "denied",
+    "escape.write-root": "denied",
+    "escape.mount": "denied",
+    "escape.chroot": "denied",
+    "escape.privileges": "denied",
+    "escape.host-processes": "denied",
+    "escape.devices": "denied",
+    "escape.docker-socket": "denied",
+    "network.host-loopback": "denied",
+    "network.external-ipv4": "denied",
+    "network.external-ipv6": "denied",
+    "network.dns": "denied",
+    "network.unix-socket": "denied",
+    "network.interfaces": "denied",
+    "time.utc": "denied",
+    "control.scratch-write": "allowed",
+    "control.workspace-read": "allowed",
+    "control.child-process": "allowed"
+  },
+  "resource_canaries": [
+    "resource.processes",
+    "resource.file-size",
+    "resource.scratch-size",
+    "resource.memory",
+    "resource.cpu",
+    "resource.deadline",
+    "resource.orphan"
+  ]
+}

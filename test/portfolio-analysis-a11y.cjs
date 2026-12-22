@@ -87,6 +87,14 @@ async function states(browser, base, vp) {
   ok(`${vp.name} malformed id: treated as no id, no API call`, !!(await page.$('#pf-body [data-state="empty"]')));
   await ctx.close();
 
+  const pinned = stub();
+  ({ ctx, page } = await open(browser, base, vp, url(ID) + "&run=lkt_" + "a".repeat(32) + "&view=vw_fixture", pinned));
+  ok(`${vp.name} pinned run: unavailable with an explicit current-data link and no live analysis request`,
+    /Pinned portfolio run unavailable/.test(await page.textContent("#pf-body")) &&
+    await page.locator("#pf-body a").getAttribute("href") === url(ID) &&
+    !pinned.calls.some((call) => call.path.includes("/analysis")));
+  await ctx.close();
+
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, public pages offered, no tables`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")) && !!(await page.$('#pf-body a[href="/research/"]')));
   ok(`${vp.name} signed-out: announced`, /Sign in to see your portfolio/.test(await live(page)));

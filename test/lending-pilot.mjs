@@ -164,6 +164,9 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   const r = CS.runStudy(sealed, doc.slice);
   check("#794 preregistration seals a 180-day target at one deployment with cutoff, data, maturity and thresholds", sealed.prereg.target_days === 180 && sealed.prereg_digest.startsWith("sha256:") && Object.isFrozen(sealed.prereg));
   check("#794 a run under another preregistration digest is refused", throws(() => CS.runStudy(sealed, doc.slice, { expected_digest: "sha256:0" }), /preregistration_mismatch/));
+  const edited = { ...sealed, prereg: { ...sealed.prereg, cutoff: sealed.prereg.cutoff + 1 } };
+  check("#794 preregistration content must still match its stored digest",
+    throws(() => CS.runStudy(edited, doc.slice, { expected_digest: sealed.prereg_digest }), /preregistration_mismatch/));
   check("#794 registering after labels mature is refused", throws(() => CS.preregister({ ...doc.prereg, registered_at: doc.prereg.cutoff + 40 * CS.DAY }), /registered_after/));
   check("#794 a real run is blocked without source and budget clearance", CS.realRunGate({}).verdict === "blocked" && CS.realRunGate({ source_cleared: true }).missing.join() === "budget_clearance");
   const o = Object.fromEntries(r.rows.map((x) => [x.id, x]));
@@ -195,6 +198,32 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
     Object.entries(ml.by_path).every(([k, p]) => p.count === r.manifest.counts[k] && p.ids.length === p.count && p.hides && p.resolves_with) && ml.by_path.unresolved.ids.includes("c07"), ml.by_path);
   check("#794 masked loss: no loss amount is inferred and the estimate is not_estimable while any path is open",
     ml.amount === null && ml.estimate === "not_estimable" && ml.limits.length === 3);
+  const modified = clone(doc.slice);
+  delete modified.positions.find((p) => p.id === "c02").events.find((e) => e.kind === "liquidation").residual_debt;
+  const missing = CS.runStudy(sealed, modified);
+  check("#794 absent residual debt stays null and is counted as unknown, separately from observed zero",
+    missing.rows.find((p) => p.id === "c02").residual_debt === null &&
+    missing.friction.missing_residual_debt.join() === "c02" &&
+    missing.masked_loss.visible.unknown_residual_debt === 1 &&
+    missing.masked_loss.visible.with_zero_residual_debt === 1 &&
+    missing.masked_loss.residual_debt_positions.lower === 0 &&
+    missing.masked_loss.residual_debt_positions.upper === 1 &&
+    missing.manifest.digest !== r.manifest.digest, missing.masked_loss);
+  const unknownOnly = CS.maskedLossLimits([
+    { outcome: "liquidated", residual_debt: null },
+    { outcome: "liquidated", residual_debt: "-1" },
+    { outcome: "liquidated", residual_debt: "000" },
+    { outcome: "liquidated", residual_debt: "9007199254740993" },
+  ]);
+  check("#794 invalid residuals cannot establish a zero or a positive amount, and large exact values still count",
+    unknownOnly.visible.unknown_residual_debt === 2 && unknownOnly.visible.with_zero_residual_debt === 1 &&
+    unknownOnly.visible.with_residual_debt === 1 && unknownOnly.residual_debt_positions.upper === 3 &&
+    unknownOnly.estimate === "not_estimable", unknownOnly);
+  const outside = CS.runStudy(sealed, { ...doc.slice, history: [[doc.prereg.cutoff + 5, doc.prereg.cutoff + 10]] });
+  check("#794 future history cannot extend a gap past the preregistered cutoff",
+    outside.verdict.verdict === "blocked_empirical" && outside.manifest.gaps.length === 1 &&
+    outside.manifest.gaps[0].from === r.manifest.window.from && outside.manifest.gaps[0].to === doc.prereg.cutoff,
+    outside.manifest.gaps);
   const visibleOnly = CS.maskedLossLimits([{ id: "x1", outcome: "liquidated", residual_debt: "5" }, { id: "x2", outcome: "repaid" }]);
   check("#794 masked loss: with no masking path the bounds meet and a repaid position is not a loss",
     visibleOnly.loss_positions.lower === 1 && visibleOnly.loss_positions.upper === 1 && visibleOnly.estimate === "bounded_by_observation" && visibleOnly.visible.with_residual_debt === 1);

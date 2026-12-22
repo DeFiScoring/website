@@ -10,7 +10,7 @@
 //   2  Look-through and concentration (#230; #225 synthetic set): lookThrough / concentration
 //      (+ lookthrough-read.js read shapes, PR #896, when present).
 //   3  Threshold rule on the step-2 issuer share (#221 / #227): breach, clear,
-//      withheld data → coverage loss with no breach (alert-state.js; alert-metrics.js, PR #897).
+//      withheld data → coverage loss, plus canonical asset-watchlist replay.
 //   4  Delivery of the step-3 events (#228): idempotent sends, quiet hours → digest, status view.
 //   5  Incident and attribution (#232, #225): groupIncidents / attribute / applyAction.
 //   6  Reproducible report about the incident and the look-through (#234):
@@ -23,7 +23,7 @@
 //      view, #509 liquidation): no forecast / prediction / expected loss /
 //      probability outside the disclaimer; runs carry horizon, assumptions,
 //      not_modelled and the disclaimer. #226 (asset watchlists) appears only as
-//      the asset_watchlist subject type of the #227 catalogue.
+//      the synthetic asset watchlist passed through the #227 catalogue.
 //
 // Modules that are not on main are loaded with a guarded dynamic import; when
 // absent the step prints `GAP   <step>: <module> not on main (in PR #NNN)` and
@@ -37,7 +37,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import * as D from "../worker/lib/decimal.js";
 import { parseImportFile, validateImport, exportCsv } from "../worker/lib/portfolio-import.js";
 import { lookThrough, concentration } from "../worker/lib/lookthrough.js";
-import { ruleConfig, step as alertStep, initialMemory, EVENT, STATE } from "../worker/lib/alert-state.js";
+import { availabilityFrom, dryRun, metricCatalogue, observe, validateRule } from "../worker/lib/alert-rules-v1.js";
+import { ruleConfig, step as alertStep, initialMemory, EVENT, STATE, DEFAULT_COVERAGE_GRACE_SECS } from "../worker/lib/alert-state.js";
 import { STATUS, STATUSES, REASON, DEFAULT_POLICY, plan, dispatch, quietState, userStatusView, deliveryId } from "../worker/lib/alert-delivery.js";
 import { STATUS as INC_STATUS, groupIncidents, attribute, applyAction } from "../worker/lib/incidents.js";
 import { buildReportRecord, contentHash, verifyStored, verifyRegeneration, publicVerify, canonicalJson } from "../worker/lib/report-record.js";
@@ -263,29 +264,42 @@ let alertEvents;
   check("3 alert-state: the withheld tick keeps the last observed value and time", mem.last_observed_value === OBS[1].value && mem.last_observed_at === AT_B, mem);
   alertEvents = evs;
 }
-const AM = await optional("3 alert metric catalogue", "worker/lib/alert-metrics.js", "#897");
-if (AM) {
-  const analysis = (res, at, o = {}) => ({
-    analysis_id: o.id, inputs: { as_of: new Date(at).toISOString(), position_count: imported.positions.length },
-    totals: o.withheld ? { valued: null, valued_reason: "price snapshot withheld" } : res.totals,
-    concentration: o.withheld ? {} : { issuer: concentration(res, "issuer", GRAPH), bridge: concentration(res, "bridge", GRAPH) },
-  });
-  const ctx = { live_sources: ["portfolio_analysis"], canAccess: (t, x) => x === PORTFOLIO };
-  const input = { subject_type: "portfolio", subject_id: PORTFOLIO, metric: "portfolio.issuer_share_max", comparator: "above", trigger: 45, clear: 40 };
-  const v = AM.validateRule(input, ctx);
-  check("3 catalogue (#897): the portfolio issuer-share rule validates; clear above an 'above' trigger is refused",
-    v.ok && AM.validateRule({ ...input, clear: 50 }, ctx).field === "clear", v);
-  const rule = { ...v.rule, id: RULE_ID, subject_name: "Walkthrough portfolio" };
-  let mem = AM.initialRuleMemory();
-  const evs = [];
-  for (const snap of [analysis(lt, AT_A, { id: "pfa_a" }), analysis(ltB, AT_B, { id: "pfa_b" }), analysis(null, AT_C, { id: "pfa_c", withheld: true })]) {
-    const r = AM.evaluateMetricRule(rule, mem, snap); mem = r.memory; evs.push(...r.events);
+{
+  const availability = availabilityFrom({ publishedSnapshots: 3, gateRows: [{ ready: true }] });
+  const catalogue = metricCatalogue("asset_watchlist", availability);
+  const input = {
+    subject_type: "asset_watchlist", subject_id: "awl_walkthrough", metric: "coverage",
+    comparator: "below", trigger: 80, clear: 85,
+  };
+  const valid = validateRule(input, { catalogue });
+  check("3 catalogue: the coverage rule accepts a safe clear level and refuses an unsafe one",
+    valid.ok && validateRule({ ...input, clear: 75 }, { catalogue }).fields?.clear === "unsafe_side", valid);
+  if (valid.ok) {
+    const coverage = (asset_id, value) => ({ asset_id, coverage: { value } });
+    const history = [
+      { at: AT_A, state: [coverage(S, 0.70), coverage(T, 0.95)] },
+      { at: AT_B, state: [coverage(S, 0.90), coverage(T, 0.95)] },
+      { at: AT_C, state: [null, null] },
+      { at: AT_C + DEFAULT_COVERAGE_GRACE_SECS * 1000, state: [null, null] },
+      { at: AT_C + DEFAULT_COVERAGE_GRACE_SECS * 1000 + MIN, state: [coverage(S, 0.90), coverage(T, 0.95)] },
+    ];
+    const report = dryRun(valid.rule, history);
+    check("3 watchlist: the worst member breaches, then clears, and a sustained gap records loss before coverage is restored",
+      report.replay && report.available &&
+      eq(report.events.map((e) => e.type), [EVENT.BREACHED, EVENT.CLEARED, EVENT.COVERAGE_LOST, EVENT.COVERAGE_RESTORED]) &&
+      report.events[0].value === 70 && report.gaps.length === 2, report);
+    const partial = observe(valid.rule, [coverage(S, 0.70), null], AT_C);
+    check("3 watchlist: a known value with a missing member is partial",
+      partial.status === "partial" && partial.value === 70, partial);
   }
-  check("3 catalogue (#897): the step-2 analysis gives breach, clear, then coverage loss with no breach",
-    eq(evs.map((e) => e.type), ["breached", "cleared", "coverage_lost"]) && mem.core.state === "cleared", evs.map((e) => [e.type, e.value]));
-  check("3 catalogue (#897): event ids equal the alert-state ids (same rule, type and tick)",
-    eq(evs.map((e) => e.id), alertEvents.map((e) => e.id)), evs.map((e) => e.id));
-  check("3 catalogue (#897): the breach carries the step-2 share as its value", evs[0].value === OBS[0].value, evs[0]);
+  const dimension = catalogue.metrics.find((m) => m.key.startsWith("dimension."));
+  check("3 watchlist: stale dimensions cannot serve the old severity as a current observation",
+    dimension && observe({ ...input, metric: dimension.key },
+      [{ dimensions: [{ key: dimension.key.slice("dimension.".length), state: "stale", severity: 95 }] }], AT_C).value === null);
+  const unavailable = metricCatalogue("portfolio", availability);
+  check("3 catalogue: portfolio alert rules stay unavailable without recorded portfolio history",
+    unavailable.metrics.length === 0 && unavailable.unavailable.length > 0 &&
+    unavailable.unavailable.every((m) => m.reason === "portfolio_series_not_recorded"), unavailable);
 }
 
 /* ========================================================================= */

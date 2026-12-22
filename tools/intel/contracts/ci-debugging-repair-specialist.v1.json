@@ -1,0 +1,22 @@
+{
+  "version": "intel-ci-debugging-repair-specialist/1",
+  "memory_version": "intel-ci-repair-memory/1",
+  "entry_point": "reviewCiFailure",
+  "dependencies": {
+    "INT-007": "intel.ci-records.v1",
+    "INT-037": "ffp/1",
+    "INT-042": "strict historical cutoff; stacked #1197",
+    "INT-052": "intel-context/1",
+    "INT-054": "synthetic offline scorer"
+  },
+  "request": ["synthetic", "failure_artifact", "occurrence_id", "cutoff", "generation", "allowed_paths", "budget_tokens", "rights", "heldout"],
+  "generation_time_field": "available_at",
+  "memory": ["schema", "synthetic", "fingerprint", "time", "recorded_at", "revision", "paths", "summary", "verification"],
+  "verification": ["outcome", "at", "test_path", "check_id", "reason"],
+  "temporal_rule": "time <= verification.at <= recorded_at <= available_at < cutoff",
+  "scope_rule": "exact fingerprint, exact verification test path, exact allowed change paths",
+  "ranking": "most recently recorded eligible passing repair; reviewed failed revisions are ineligible",
+  "statuses": ["repair_proposed", "no_verified_repair", "refused"],
+  "provenance": ["failure", "cutoff", "generation_id", "manifest_sha256", "generation_available_at", "citation"],
+  "scope": "synthetic_offline_review_only"
+}
