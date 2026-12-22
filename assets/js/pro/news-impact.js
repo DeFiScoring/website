@@ -22,7 +22,7 @@ import { sha256Hex } from "./canon.js";
 import { itemTimes } from "./news-sources.js";
 import { asKnown, groupByOrigin } from "./claim-groups.js";
 
-const instant = (value) => Date.parse(itemTimes({ first_observed_at: value }).first_observed_at);
+const parseWhen = (value) => Date.parse(itemTimes({ first_observed_at: value }).first_observed_at);
 const EFFECTIVE_KINDS = new Set(["issuer_change", "onchain_fact"]);
 const S = 10n ** 18n;
 const dec = (x) => { if (typeof x !== "string" || !/^-?\d+(\.\d{1,18})?$/.test(x)) return null; const neg = x[0] === "-"; const [i, f = ""] = (neg ? x.slice(1) : x).split("."); const v = BigInt(i) * S + BigInt(f.padEnd(18, "0")); return neg ? -v : v; };
@@ -33,10 +33,10 @@ const str = (v, dp = 2) => { const neg = v < 0n; let a = neg ? -v : v; const u =
  * reached by two paths is listed once, and its value is counted once.
  */
 export function affectedHoldings(book, subject, at) {
-  const cutoff = instant(at);
+  const cutoff = parseWhen(at);
   const edges = new Map();
   for (const edge of book.edges) {
-    if (!(instant(edge.valid_from) <= cutoff) || (edge.valid_to != null && !(cutoff < instant(edge.valid_to)))) continue;
+    if (!(parseWhen(edge.valid_from) <= cutoff) || (edge.valid_to != null && !(cutoff < parseWhen(edge.valid_to)))) continue;
     if (!edges.has(edge.from)) edges.set(edge.from, new Set());
     edges.get(edge.from).add(edge.to);
   }
@@ -61,9 +61,9 @@ export function affectedHoldings(book, subject, at) {
 /** Only an admitted, deterministic, effective fact changes a valuation or a protocol HF. */
 export function applyClaim(claim, book, at) {
   const reach = affectedHoldings(book, claim.subject, at);
-  const cutoff = instant(at);
+  const cutoff = parseWhen(at);
   const factor = dec(claim.effect?.price_factor);
-  const dated = instant(claim.observed_at) <= cutoff && instant(claim.effective_at) <= cutoff;
+  const dated = parseWhen(claim.observed_at) <= cutoff && parseWhen(claim.effective_at) <= cutoff;
   const changes = claim.status === "effective" && claim.admitted === true && claim.deterministic === true && EFFECTIVE_KINDS.has(claim.kind)
     && dated && factor !== null && factor > 0n;
   const rows = reach.holdings.map((h) => {
@@ -108,7 +108,7 @@ export function sideBySide(statement, observation) {
  * assistant results built from restricted material are revoked from replay.
  */
 export function applyCorrection(records, correction) {
-  if (!correction.correction_id || !correction.claim_id || !Number.isFinite(instant(correction.at))) throw new TypeError("A correction needs a claim, reference and valid date");
+  if (!correction.correction_id || !correction.claim_id || !Number.isFinite(parseWhen(correction.at))) throw new TypeError("A correction needs a claim, reference and valid date");
   const hit = (r) => (r.claim_ids || []).includes(correction.claim_id);
   const link = (r, note) => [...(r.correction_links || []), { correction_id: correction.correction_id, at: correction.at, note }];
   const out = records.map((r) => {
@@ -133,7 +133,7 @@ export function applyCorrection(records, correction) {
 /** The portfolio incident view. With no admitted news the monitoring and deterministic reports stay usable. */
 export function incidentState({ claims = [], book, at, evidence }) {
   const known = evidence && new Set(asKnown(evidence, at).current || []);
-  const admitted = claims.filter((c) => c.admitted && instant(c.observed_at) <= instant(at)
+  const admitted = claims.filter((c) => c.admitted && parseWhen(c.observed_at) <= parseWhen(at)
     && (!known || c.sources?.length && c.sources.every((id) => known.has(id))));
   if (!admitted.length) {
     return { state: "no_news", message: "No admitted news for this book. Monitoring and deterministic reports are unaffected.", monitoring: "running", deterministic_reports: "usable", incidents: [], inference_calls: 0 };
