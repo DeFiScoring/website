@@ -2,7 +2,7 @@
 
 - **Issue:** DeFiScoring/website#1139, session `DFS-20261219-INT-S24`.
 - **Status:** provisional, **design only**.
-- **Audited commit:** `681edb54`.
+- **Audited commits:** original design `681edb54`, independent verification `54db5c99`.
 
 **Nothing in this repository trains a model, acquires or downloads weights, provisions compute or
 spends money.**
@@ -23,11 +23,11 @@ withdrawing a protocol does not change what was approved.
 | `subject` | The method (`lora_adapter`, `full_finetune`, `prompt_only` or `rag_generation`) and a base model by INT-051 registry reference with its licence status. `acquired: false` in a design |
 | `datasets.training` | The source: an INT-070 generation, using consolidated entries only. Also the item digest and count, and rights for use `training` (`pending`, or `cleared` with evidence digests) |
 | `datasets.evaluation` | The INT-062 restricted held-out set, by digest. `access: evaluator_only`; `answers_in_protocol: false` |
-| `datasets.disjointness` | Item-digest intersection of training and evaluation. Once `checked`, it needs evidence and an overlap of 0 |
+| `datasets.disjointness` | Item-digest intersection of training and evaluation. A checked claim needs distinct pinned datasets, a positive training item count, evidence and zero overlap. The helper accepts either bare INT-062 task pins or `sha256:`-prefixed digests and matches them by digest |
 | `baselines` | Always `base_unchanged`, usually also `rag_only` (the same generation through the INT-042 retriever) |
 | `evaluation` | The primary metric; an INT-067 paired comparison; `min_pairs` ≥ 30; `alpha` ≤ 0.05; a success criterion; `pre_registered: true` |
 | `gates` | `INT-064 qualification`, `INT-066 negative tests` and `INT-040 regression fixtures`, all mandatory |
-| `compute` | GPU hours, USD, hardware and maximum runs. **Zero while proposed**; an owner approval sets the amount |
+| `compute` | GPU hours, USD, hardware and maximum runs. Proposed designs have zero resource budget and zero runs |
 | `rollback` | A plan; `revert_to: base_unchanged`; `artifacts_quarantined: true`. Promotion is INT-072's job |
 | `risks`, `provenance` | Risks; author, time and references |
 | `results` | Not allowed unless the design is approved, and then only `source_kind: measured` with evidence digests |
@@ -40,17 +40,16 @@ withdrawing a protocol does not change what was approved.
 The **resource actions** are `acquire_model`, `download_weights`, `use_dataset_for_training`,
 `provision_compute`, `spend` and `train`. Each needs all of the following:
 1. A valid protocol whose status is `approved_design`.
-2. An owner design approval for this digest, given by someone other than the author.
+2. An owner design approval for this digest, given by a named person independent of the author, at a valid UTC time at or before `now`.
 3. An owner approval for this exact action and digest. Its approver must not be the author (the
    comparison ignores case and surrounding spaces), and it must be dated at or before `now` and
    unexpired.
 4. Its own preconditions:
    - `train` and `use_dataset_for_training` need a trainable method, training rights `cleared` and
      disjointness checked;
-   - `spend`, `provision_compute` and `train` need a non-zero budget, with the request within both
-     the protocol's budget and the approval's.
+   - `spend`, `provision_compute` and `train` need a positive resource request with finite, nonnegative numeric amounts. The entire request must fit both the protocol budget and a single current approval. Training also needs a positive run allowance.
 
-`run_evaluation` needs only the approved design and an isolated evaluation set.
+`run_evaluation` needs a valid design approval and an evaluator-only set pinned by digest. INT-062 controls access to the held-out artifacts.
 
 ### Refusals
 
@@ -63,13 +62,15 @@ The **resource actions** are `acquire_model`, `download_weights`, `use_dataset_f
 | `approval_for_other_digest` | The approval names another design |
 | `approval_not_owner` | The approver's role is not `owner` |
 | `approver_is_author` | The design's author approved it |
-| `approval_expired` | Expired, dated in the future, or the clock is unreadable |
+| `approval_expired` | Expired, dated in the future, or an approval date or the clock is invalid |
+| `approval_invalid` | The approver identity, approval list or an action approval's budget fields are malformed |
 | `rights_not_cleared` | Training rights are still `pending` |
 | `disjointness_not_checked` | The training/evaluation overlap is not checked |
-| `budget_zero` | The protocol budget is zero |
+| `budget_zero` | The protocol budget or request is zero, or training has no run allowance |
 | `budget_exceeds_approval` | The request exceeds the protocol's budget or the approval's |
+| `budget_invalid` | Malformed request or an amount outside the finite nonnegative numbers |
 | `method_not_trainable` | `rag_generation` or `prompt_only` cannot be trained |
-| `evaluation_not_isolated` | The evaluation set is not evaluator-only, or answers are in the protocol |
+| `evaluation_not_isolated` | The evaluator-only set is missing a valid manifest pin |
 
 ## The committed proposal: `xp-adapter-pilot-1`
 
@@ -87,25 +88,24 @@ least 100 pairs, with no mandatory gate failing.
 - an owner design approval;
 - owner approvals for each action, with a budget.
 
-**Status at audit:** INT-062 and INT-051 are not merged, so none of these exist yet.
+**Status:** INT-062 and INT-051 have landed. This pilot still has no selected eligible model, dataset pins, or approval.
 
 ## Dependencies
 
 | Issue | Status at audit | Use |
 |---|---|---|
 | INT-070 (#1138) | PR #1199 | training source |
-| INT-023 (#1091) | PR #1156 (merged into #1150's branch) | training rights |
-| INT-062 (#1130) | unclaimed | restricted held-out set |
+| INT-023 (#1091) | landed via #1150 | training rights |
+| INT-062 (#1130) | landed via #1278 | restricted held-out manifest |
 | INT-067 (#1135) | PR #1189 | paired comparison |
-| INT-064 (#1132) | PR #1185 | qualification gate |
+| INT-064 (#1132) | landed via #1185 | qualification gate |
 | INT-066 (#1134) | PR #1194 | negative-test gate |
-| INT-051 (#1119) | PR #1181 | base model registry |
+| INT-051 (#1119) | landed from the #1181 stack | base model registry |
 
 ## Limitations
 
-- **Owner approvals are plain records.** They are not signatures; signed approvals and identities
-  belong to INT-004 and INT-025.
-- **Budgets are declared amounts.** Metering actual spend is out of scope.
+- **Trusted inputs.** Callers authenticate owner identities and approval records, resolve dataset pins with INT-062, and verify evidence and rights through their authoritative registries before using this decision. This validator checks the supplied records and references.
+- **Budgets are declared amounts.** Metering cumulative runs, compute and spend is out of scope.
 - **The pilot is a proposal.** Its sample size and effect expectations are unvalidated, and it
   needs independent review of the protocol itself, as #1139's acceptance requires.
 - **The linked architecture and register documents were not reachable from this session.**

@@ -12,16 +12,18 @@
   "actions": ["acquire_model", "download_weights", "use_dataset_for_training", "provision_compute", "spend", "train", "run_evaluation"],
   "resource_actions": ["acquire_model", "download_weights", "use_dataset_for_training", "provision_compute", "spend", "train"],
   "mandatory_gates": ["INT-064 qualification", "INT-066 negative tests", "INT-040 regression fixtures"],
-  "approval": "{ action, protocol_digest, approver, role: owner, approved_at, expires_at, budget_usd?, gpu_hours? }; approver is not the protocol author (case- and space-insensitive)",
-  "design_approval": "{ protocol_digest, approver, role: owner, approved_at } required for status approved_design",
-  "refusals": ["unknown_action", "protocol_invalid", "protocol_not_approved", "approval_missing", "approval_for_other_digest", "approval_expired", "approval_not_owner", "approver_is_author", "rights_not_cleared", "disjointness_not_checked", "budget_zero", "budget_exceeds_approval", "method_not_trainable", "evaluation_not_isolated"],
+  "approval": "{ action, protocol_digest, approver, role: owner, approved_at, expires_at, budget_usd?, gpu_hours? }; the named approver is independent of the author; one live record covers the entire resource request",
+  "design_approval": "{ protocol_digest, approver, role: owner, approved_at } required for status approved_design; named approver and valid UTC timestamp at or before now",
+  "dataset_pins": "evaluation requires an evaluator-only manifest digest; checked disjointness requires distinct pinned training and evaluation datasets and zero overlap; item fingerprints normalize bare and sha256-prefixed forms",
+  "budget_rule": "finite nonnegative numeric amounts; proposed designs have zero budget and zero runs; a resource request must fit the protocol and one approval",
+  "refusals": ["unknown_action", "protocol_invalid", "protocol_not_approved", "approval_missing", "approval_for_other_digest", "approval_expired", "approval_not_owner", "approver_is_author", "rights_not_cleared", "disjointness_not_checked", "budget_zero", "budget_exceeds_approval", "method_not_trainable", "evaluation_not_isolated", "approval_invalid", "budget_invalid"],
   "consumes": [
     { "interface": "intel.experience-generation.v1", "from": "INT-070", "issue": 1138, "status": "provisional", "use": "training source (consolidated entries only); PR #1199" },
-    { "interface": "intel-rights/1", "from": "INT-023", "issue": 1091, "status": "provisional", "use": "use training must be granted, with evidence digests" },
-    { "interface": "restricted held-out set", "from": "INT-062", "issue": 1130, "status": "provisional", "use": "evaluation by digest only; answers never in the protocol; not built at audit" },
+    { "interface": "intel-rights/1", "from": "INT-023", "issue": 1091, "status": "landed", "use": "use training must be granted, with evidence digests" },
+    { "interface": "intel-heldout-manifest/1", "from": "INT-062", "issue": 1130, "status": "landed", "use": "evaluation by manifest digest only; answers stay in the restricted store" },
     { "interface": "intel.longitudinal-eval.v1", "from": "INT-067", "issue": 1135, "status": "provisional", "use": "paired comparison against baselines; PR #1189" },
-    { "interface": "intel.qualification.v1", "from": "INT-064", "issue": 1132, "status": "provisional", "use": "mandatory gate; PR #1185" },
+    { "interface": "intel.qualification.v1", "from": "INT-064", "issue": 1132, "status": "landed", "use": "mandatory gate; PR #1185" },
     { "interface": "negative test registry", "from": "INT-066", "issue": 1134, "status": "provisional", "use": "mandatory gate; PR #1194" },
-    { "interface": "model registry", "from": "INT-051", "issue": 1119, "status": "provisional", "use": "base model reference and licence status; PR #1181" }
+    { "interface": "model registry", "from": "INT-051", "issue": 1119, "status": "landed", "use": "base model reference and licence status; PR #1181" }
   ]
 }
