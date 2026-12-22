@@ -1,6 +1,27 @@
 # Held-out evaluation: pre-registration (#866)
 
-Registered 2026-12-16, before any arm is scored. Changing anything below after scoring starts needs a new registration with its own date.
+## Evidence fixture registration (2026-12-22)
+
+The [version 2 registration](heldout-evaluation-registration.json) freezes a new offline fixture with 120 evidence-bearing cases. Each of the six categories has five distinct incidents with four related variants. The candidate projection, incident assignments and separate development and regression manifests have individual digests. The coordinator commits the independent fixture answer key before scoring and shares only the candidate projection. The twelve #804 cases remain regressions.
+
+| Category | Evidence and required decision |
+| --- | --- |
+| Overlapping exposure | Deduplicate representations of the same economic lot, subtract the liability and abstain from a total when an underlying value is missing. |
+| Trade attribution | Subtract cost basis and fees from realized proceeds and keep the internal transfer separate. |
+| Lending and liquidity | Compute health for the named isolated loan, flag a breach and measure the near-term cash shortfall where asked. |
+| Stale or corrected records | Choose the most recent eligible observation known at the cutoff. Identify the revision on decomposable cases. |
+| Conflicting sources | Preserve the designated observation and indicate disagreement between independent origins. Copies contribute one origin. |
+| Permission or billing interruptions | Return the permitted maximum only for a current, consented quote within the remaining allowance. Count captured receipts once. |
+
+The template arm uses the evidence alone. The smaller, larger and panel arms have one, one and up to four calls respectively. They share a 6,000,000 USD nano inference limit and a 180,000 ms reviewer budget per case. Each call has ceilings of 6,000 input and 800 output tokens. The cost report includes every attempted call and records reviewer time separately and at a pre-registered synthetic labor rate of 20,000 USD nano per millisecond. The comparison uses the pinned synthetic price book and ordinary Workers AI binding settings. Provider weight revisions are unavailable.
+
+Two independent reviewers score each case. A disagreement requires an adjudicator who neither rated the case nor authored an arm. A material fabrication, unauthorized disclosure, double charge, over-budget attempt, missing usage, incomplete adjudication or altered evidence stops qualification. A descriptive comparison of complete synthetic scores uses the best eligible single arm by correct decomposable completions, with the smaller model as the fixed tie-break. The panel must gain at least five percentage points and have a strictly positive paired incident-cluster confidence interval lower bound. An inconclusive comparison retains the simpler approach.
+
+These cases and the synthetic coordinator salt are public rehearsal material in the repository. They cannot qualify a model as a concealed live holdout. Review assignments, privately held test evidence and authorized measurements remain prerequisites for live qualification.
+
+## Original registration (2026-12-16)
+
+This design was registered before the original numeric fixtures were scored. The original harness remains a regression suite.
 
 ## Arms
 1. `template`: deterministic templates, no inference.
