@@ -36,10 +36,11 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 
 /** Validate one telemetry event: allow-listed fields, opaque ids, no address-like or free text. */
 export function validateEvent(e) {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return { ok: false, error: "bad_event" };
   const extra = Object.keys(e).filter((k) => !ALLOWED.has(k));
   if (extra.length) return { ok: false, error: "field_not_allowed", fields: extra };
   if (!EVENT_TYPES.includes(e.type)) return { ok: false, error: "unknown_type" };
-  for (const k of ["workspace", "review", "decision", "manifest", "revises", "tenant"]) if (e[k] != null && !OPAQUE.test(e[k])) return { ok: false, error: "not_opaque", field: k };
+  for (const k of ["workspace", "review", "decision", "manifest", "revises", "tenant"]) if (e[k] != null && (typeof e[k] !== "string" || !OPAQUE.test(e[k]))) return { ok: false, error: "not_opaque", field: k };
   if (ADDRESS.test(JSON.stringify(e))) return { ok: false, error: "address_like_value" };
   for (const [k, v] of Object.entries(e)) if (typeof v === "string" && OTHER_ADDRESS.some((re) => re.test(v))) return { ok: false, error: "address_like_value", field: k };
   if (typeof e.event_id !== "string" || !EVENT_ID.test(e.event_id)) return { ok: false, error: "bad_event_id" };
@@ -48,6 +49,10 @@ export function validateEvent(e) {
   if (e.manifest_items != null && !(Number.isInteger(e.manifest_items) && e.manifest_items >= 0 && e.manifest_items <= 10000)) return { ok: false, error: "manifest_items_not_a_count" };
   if (e.manifest_permitted != null && typeof e.manifest_permitted !== "boolean") return { ok: false, error: "manifest_permitted_not_boolean" };
   if (e.disposition != null && !["no_change", "action_taken", "escalated", "deferred"].includes(e.disposition)) return { ok: false, error: "free_text_disposition" };
+  if (!e.tenant || !e.workspace || !e.review) return { ok: false, error: "scope_required" };
+  if (["disposition", "correction", "withdrawn"].includes(e.type) && !e.decision) return { ok: false, error: "decision_required" };
+  if (e.type === "correction" && !e.revises) return { ok: false, error: "revision_link_required" };
+  if (e.type === "retrieval_verified" && !e.manifest) return { ok: false, error: "manifest_required" };
   return { ok: true };
 }
 
@@ -67,30 +72,38 @@ export function weekOf(iso) {
  */
 export function project(events, { tenant } = {}) {
   const seen = new Set();
+  const identity = (e, id) => JSON.stringify([e.tenant, id]);
+  const retrievalKey = (e) => JSON.stringify([e.tenant, e.workspace, e.review, e.manifest]);
   // Only contract-valid events are folded (#802 residual); the rest are counted, never stored.
   const rejected = events.filter((e) => !validateEvent(e).ok).length;
-  const evs = events.filter((e) => validateEvent(e).ok && (!tenant || e.tenant === tenant) && !seen.has(e.event_id) && seen.add(e.event_id))
+  const evs = events.filter((e) => validateEvent(e).ok && (!tenant || e.tenant === tenant) && !seen.has(identity(e, e.event_id)) && seen.add(identity(e, e.event_id)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.event_id < b.event_id ? -1 : 1));
   const decisions = new Map(); // decision id → state
-  const retrieved = new Set();
+  const retrieved = new Map();
+  const decisionRetrievalKeys = new Map();
   for (const e of evs) {
     if (e.type === "disposition") {
       const valid = !!(e.scope_hash && e.manifest && e.manifest_permitted && (e.manifest_items ?? 0) > 0 && e.disposition);
-      if (!decisions.has(e.decision)) decisions.set(e.decision, { decision: e.decision, workspace: e.workspace, review: e.review, at: e.at, valid, manifest: e.manifest, withdrawn: false, revisions: [] });
+      const key = identity(e, e.decision);
+      if (!decisions.has(key)) {
+        const d = { decision: e.decision, workspace: e.workspace, review: e.review, at: e.at, valid, manifest: e.manifest, withdrawn: false, revisions: [] };
+        decisions.set(key, d);
+        decisionRetrievalKeys.set(d, retrievalKey(e));
+      }
     } else if (e.type === "correction") {
-      const d = decisions.get(e.revises);
-      if (d) d.revisions.push({ decision: e.decision, at: e.at }); // original id kept; not a new decision
+      const d = decisions.get(identity(e, e.revises));
+      if (d && d.workspace === e.workspace && d.review === e.review) d.revisions.push({ decision: e.decision, at: e.at }); // original id kept; not a new decision
     } else if (e.type === "withdrawn") {
-      const d = decisions.get(e.decision); if (d) d.withdrawn = true;
+      const d = decisions.get(identity(e, e.decision)); if (d && d.workspace === e.workspace && d.review === e.review) d.withdrawn = true;
     } else if (e.type === "retrieval_verified") {
-      retrieved.add(e.manifest);
+      retrieved.set(retrievalKey(e), Date.parse(e.at));
     }
   }
   const all = [...decisions.values()];
   return {
     decisions: all,
     completed: all.filter((d) => d.valid && !d.withdrawn),
-    retrievable: all.filter((d) => d.valid && !d.withdrawn && retrieved.has(d.manifest)),
+    retrievable: all.filter((d) => d.valid && !d.withdrawn && retrieved.has(decisionRetrievalKeys.get(d)) && retrieved.get(decisionRetrievalKeys.get(d)) >= Date.parse(d.at)),
     withdrawn: all.filter((d) => d.withdrawn),
     invalid: all.filter((d) => !d.valid),
     rejected_events: rejected,
@@ -120,17 +133,46 @@ export function applyRetention(events, { now, days, deleted_workspaces = [] }) {
 /* ---------- experiment register EXP01–EXP24 ---------- */
 
 export const EXP_STATUSES = Object.freeze(["not_started", "blocked", "running", "completed"]);
+// Proposed roles and dependency references from the 2026-12-14 product
+// experiment register. This is a plan, not an assignment or evidence of a pass.
+const EXP_PLAN = [
+  ['Product lead and engineer', 'G01–G04, G07, G08, G10', 'Review transition evidence'],
+  ['Product researcher', 'EXP01; P02/WF15; P07', 'Score meaning and direction'],
+  ['Product researcher', 'M02, M03, M07, M08', 'Buyer discovery and authorization'],
+  ['Product designer', 'EXP01, EXP02; G02, G03', 'Formative sample review'],
+  ['Product engineer', 'EXP01; WF06; G04', 'Import identity and duplicates'],
+  ['Product researcher', 'EXP05; P02; FX06', 'Coverage comprehension'],
+  ['Researcher and data engineer', 'EXP01; WF04, WF05, WF09; P05', 'Observation and delivery time'],
+  ['Risk engineer', 'EXP01, EXP03; WF01–WF03', 'Deployment and parameter identity'],
+  ['Product engineer', 'EXP02, EXP08; P08; FX07', 'Missing evidence and recovery'],
+  ['Monitoring engineer', 'EXP01, EXP07, EXP09; G10', 'Alert interruption and recovery'],
+  ['Research lead', 'EXP05–EXP10; G08', 'Independent handoff'],
+  ['Product engineer', 'EXP01, EXP13; G07; FX10, FX11', 'Historical report reconstruction'],
+  ['Data owner and legal reviewer', 'R01–R04; proposed coverage', 'Source rights and output channels'],
+  ['Product researcher', 'EXP04, EXP12; P06', 'Privacy explanation'],
+  ['Accessibility specialist', 'EXP04–EXP12; WF12–WF14', 'Accessible tasks'],
+  ['Product researcher', 'EXP02–EXP15', 'Paired correct unaided review'],
+  ['Monitoring analyst', 'EXP10, EXP13; G06', 'Alert usefulness and missed events'],
+  ['Commercial lead', 'EXP03, EXP13, EXP16; P03, P09', 'Dated priced offers'],
+  ['Product lead', 'EXP16–EXP18', 'Four eligible pilot weeks'],
+  ['Operations lead', 'EXP13, EXP18, EXP19; G06', 'Measured recurring costs'],
+  ['Commercial lead', 'EXP19, EXP20', 'Paid continuation'],
+  ['Research lead', 'EXP16; G09; M01–M10', 'Comparable review questions'],
+  ['Product and API lead', 'EXP13, EXP19, EXP20; M03, M07', 'Integration need and distribution'],
+  ['Product and risk lead', 'EXP19–EXP21; G05; FX12', 'One bounded expansion'],
+];
 export function seedExperiments() {
-  return Array.from({ length: 24 }, (_, i) => ({
-    id: `EXP${String(i + 1).padStart(2, "0")}`, proposed_owner: "owner to assign", prerequisite: null, execution: "not_started",
-    outcome: null, evidence_ref: null, date: null, decision: null, gaps: ["definition and prerequisite to be supplied by the owner"], next_decision: null,
+  return EXP_PLAN.map(([proposed_owner, prerequisite, topic], i) => ({
+    id: `EXP${String(i + 1).padStart(2, "0")}`, proposed_owner, prerequisite, execution: "not_started",
+    outcome: null, evidence_ref: null, date: null, decision: null,
+    gaps: [topic + ": study outcome not collected"], next_decision: "Confirm owner, prerequisites and study authorization",
   }));
 }
 /** Completion needs an outcome and evidence; a blocked experiment needs an owner and a next decision. Execution ≠ success. */
 export function updateExperiment(x, upd) {
   const n = { ...x, ...upd };
-  if (n.execution === "completed" && (!n.outcome || !n.evidence_ref)) return { ok: false, error: "completion_requires_outcome_and_evidence" };
-  if (n.execution === "blocked" && (!n.proposed_owner || n.proposed_owner === "owner to assign" || !n.next_decision)) return { ok: false, error: "blocked_requires_owner_and_next_decision" };
+  if (n.execution === "completed" && (!n.outcome || !n.evidence_ref || typeof n.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(n.date) || !Number.isFinite(Date.parse(n.date)) || new Date(n.date).toISOString().slice(0, 10) !== n.date || !n.decision)) return { ok: false, error: "completion_requires_outcome_and_evidence" };
+  if (n.execution === "blocked" && (!upd.proposed_owner || upd.proposed_owner === "owner to assign" || !upd.next_decision)) return { ok: false, error: "blocked_requires_owner_and_next_decision" };
   if (!EXP_STATUSES.includes(n.execution)) return { ok: false, error: "unknown_execution_state" };
   return { ok: true, experiment: n };
 }

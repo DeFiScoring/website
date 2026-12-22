@@ -170,7 +170,7 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   await upsertWorkItem(env, "rescore", "wallet", addr(0xdef), { now: Date.now() });
   const anon = await worker.fetch(new Request(ORIGIN + "/api/admin/health", { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
   const anonBody = await anon.text();
-  check("signed-out request gets no job data", (anon.status === 401 || anon.status === 403) && !anonBody.includes("job_queues"), anon.status);
+  check("signed-out request gets no job data", (anon.status === 401 || anon.status === 403) && !/job_queues|review_queue/.test(anonBody), anon.status);
 
   const key = new Uint8Array(32).fill(91);
   const a = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
@@ -187,9 +187,17 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   const cookie = (v.headers.get("set-cookie") || "").split(";")[0];
 
   const nonAdmin = await fetchJ("/api/admin/health", { headers: { cookie } });
-  check("non-admin session gets no job data", nonAdmin.status === 403 && !(await nonAdmin.text()).includes("job_queues"), nonAdmin.status);
+  check("non-admin session gets no job data", nonAdmin.status === 403 && !/job_queues|review_queue/.test(await nonAdmin.text()), nonAdmin.status);
 
   await env.HEALTH_DB.prepare("UPDATE users SET is_admin = 1 WHERE primary_wallet = ?").bind(a).run();
+  const reviewNow = Date.now();
+  const insertReview = env.HEALTH_DB.prepare(`INSERT INTO review_queue_items
+    (id,type,subject_id,cause_key,reason,source,created_at,due_at,state,version)
+    VALUES (?, 'correction_request', 'fixture-private-subject', ?, 'fixture-private-reason',
+            'fixture', ?, ?, ?, 1)`);
+  for (const [state, age, due] of [["open", 300_000, -1], ["claimed", 60_000, 3_600_000], ["resolved", 900_000, -1]]) {
+    await insertReview.bind(`rqi_${state}`, state, reviewNow - age, reviewNow + due, state).run();
+  }
   const res = await fetchJ("/api/admin/health", { headers: { cookie } });
   const body = await res.json();
   const rq = (body.job_queues || []).find((j) => j.job === "rescore");
@@ -203,6 +211,19 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   check("legacy jobs{} keeps its fields; jobs with no run yet do not add top-level warnings",
     body.jobs && "scores_last_24h" in body.jobs && !body.warnings.some((w) => /no run has been recorded/.test(w)), body.warnings);
   check("no wallet address appears in the job section", !JSON.stringify(body.job_queues).includes(addr(0xdef).slice(2)));
+  const q = body.review_queue?.correction_request;
+  check("staff health reports queue counts and age of the oldest active item without item details",
+    q?.open === 1 && q.claimed === 1 && q.resolved === 1 && q.dismissed === 0 && q.overdue === 1 &&
+    q.oldest_active_age_ms === body.checked_at - reviewNow + 300_000 &&
+    !JSON.stringify(body.review_queue).includes("fixture-private"), body.review_queue);
+  check("an empty queue type reports zero counts and no age",
+    body.review_queue?.override_expiring?.open === 0 && body.review_queue.override_expiring.oldest_active_age_ms === null);
+  await env.HEALTH_DB.exec("DROP TABLE review_queue_items");
+  const partial = await fetchJ("/api/admin/health", { headers: { cookie } });
+  const partialBody = await partial.json();
+  check("an unreadable review queue stays unknown while the rest of staff health stays available",
+    partial.status === 200 && partialBody.review_queue === null && partialBody.job_queues.length > 0);
+
 }
 
 /* ---------- #753: disabled vs stalled; the 48-slot ledger ---------- */

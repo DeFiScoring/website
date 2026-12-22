@@ -151,12 +151,14 @@ Additive fields are minor changes. A renamed or removed field, or a change to th
 
 ## Preview (`report-preview/1`)
 
-`previewModel(revision, layout, {audience, mode, currency, restricted_fields, now, maxAgeHours})` returns one of these statuses:
+`previewModel(revision, layout, {audience, mode, currency, output_mode, restricted_fields, now, maxAgeHours})` returns one of these statuses:
 
 - `ready`
 - `withheld`
 - `choose_historical_or_refresh`: stale evidence in current mode
 - `fx_unknown`: the currency switch is refused
+
+The library's Exceptions-only template passes `output_mode: "exceptions_only"` to the preview. This narrows the presentation of a complete book; it never changes financial facts or the frozen digest. Historical and withheld revision states take precedence. A historical Exceptions-only selection states both limitations. All three file formats and the preview use the same label and existing section-scope rules.
 
 Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`.
 
@@ -171,6 +173,6 @@ Preview as recipient removes owner-only notes and `restricted_fields` **before**
 | Section scope (S35) | Every format carries only what the layout shows. Holdings, subtotals, account subtotals and flows need `exposure`. Baseline loans need `loans`, and stress rows need `scenarios`. Exclusions need `coverage`, and notes and the accepted explanation need `notes`. Data the layout leaves out is named in JSON `left_out_by_layout`, in a CSV `meta` row `left_out_by_layout` and in a print line under the header (`data-left-out`). Identity (revision id, digest, sources, disclosures) is in every file. `test/pro-export-parity.mjs` checks this across all 80 template × state × audience × currency cases. |
 | Seal (#870) | JSON ends with `integrity: { schema: "export-integrity/1", content_digest }`, a SHA-256 over the canonical JSON of everything else. CSV ends with one `integrity` row whose `detail` is `rows=<n>;sha256=<hex>` over every line above it. `verifyExport(text)` returns `ok`, or `modified` or `truncated`, offline and with no key. |
 
-Delivery is recorded only for a saved download. Cancel, blocked or unsupported leaves the draft unchanged and offers the on-screen document. A print dialog never records delivery.
+Delivery is recorded only for a confirmed saved download. The browser adapter can request a download but cannot confirm that the user saved it: the outcome is `requested`, with `delivered: false`, and the draft stays unchanged. Cancel, blocked or unsupported also leaves the draft unchanged and offers the on-screen document. A print dialog never records delivery.
 
 Local mode makes no report-bearing network request. The Reports page's only requests are `GET /api/v2/reports/capabilities` and `GET /api/auth/me`, and neither carries report content. `test/pro-ui.cjs` asserts this during export.

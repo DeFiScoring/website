@@ -74,7 +74,7 @@ export function priceOf(prices, unit) {
     return { price: String(p.usd_per_unit), per: "1", included };
   }
   if (p.usd_per_million == null) return null;
-  return { price: String(p.usd_per_million), per: "1000000", included };
+  return { price: String(p.usd_per_million), per: "1000000", included, round_up_to: p.round_up_to ?? null };
 }
 
 /** Usage for one profile and month (1-based): base × (1 + growth)^(month − start), zero before the ramp starts. */
@@ -118,7 +118,11 @@ export function monthCost({ prices, profile, month }) {
       continue;
     }
     const billable = cmp(usage, p.included) > 0 ? sub(usage, p.included) : "0";
-    const cost = div(mul(billable, p.price), p.per, 6);
+    // Public Durable Objects compute rates round each overage up to a full
+    // billable unit after the included usage has been deducted.
+    const step = p.round_up_to == null ? 1n : BigInt(p.round_up_to);
+    const metered = step === 1n ? billable : String(((BigInt(billable) + step - 1n) / step) * step);
+    const cost = div(mul(metered, p.price), p.per, 6);
     const replayCost = cmp(replay, "0") === 0 ? "0" : div(mul(cost, replay), usage, 6);
     lines[unit] = { usage, replay_usage: replay, cost, replay_cost: replayCost };
     gross = add(gross, cost);

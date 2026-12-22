@@ -777,25 +777,25 @@
    "issue": 823,
    "criterion": "Fail closed when the decision time is missing.",
    "expected": "blocked (time unknown)",
-   "observed": "permitted ",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "blocked assessment_time_invalid",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "U03",
    "issue": 823,
    "criterion": "Fail closed when the stored expiry is unparseable.",
    "expected": "blocked (expiry unknown)",
-   "observed": "permitted ",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "blocked assessment_expiry_invalid",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "U04",
    "issue": 823,
    "criterion": "Require qualified dated review before external distribution; a permitted use with no expiry.",
    "expected": "contract_silent: blocked or flagged for renewal",
-   "observed": "permitted ",
+   "observed": "blocked assessment_expiry_invalid",
    "holds": null,
    "verdict": "owner_decision"
   },
@@ -804,18 +804,18 @@
    "issue": 823,
    "criterion": "Disallowed claim matching does not depend on letter case in the matrix.",
    "expected": "blocked disallowed_claim",
-   "observed": "permitted ",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "blocked disallowed_claim",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "U06",
    "issue": 823,
    "criterion": "Prohibited automated credit decisions are refused whatever the casing of the request kind.",
    "expected": "prohibited",
-   "observed": "permitted ",
-   "holds": false,
-   "verdict": "defect"
+   "observed": "prohibited automated_credit_decisions_prohibited",
+   "holds": true,
+   "verdict": "control_holds"
   },
   {
    "id": "U07",

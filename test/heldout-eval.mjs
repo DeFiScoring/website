@@ -41,7 +41,7 @@ check("p95 latency ≥ p50", scores.panel_3_plus_1.metrics.latency_p95_ms >= sco
 console.log("Decision rule");
 const stubs = [...E.ARMS];
 const d = E.decide(scores, { stubs });
-check("best single model chosen by correct completions", d.best_single === (scores.single_large.metrics.correct >= scores.single_small.metrics.correct ? "single_large" : "single_small"), d.best_single);
+check("best single model chosen by correct completions on decomposable cases", d.best_single === (scores.single_large.rows.filter((r) => r.decomposable && r.correct).length > scores.single_small.rows.filter((r) => r.decomposable && r.correct).length ? "single_large" : "single_small"), d.best_single);
 check("bootstrap resamples incident clusters (decomposable only)", d.comparison.clusters === 30 && d.comparison.method.includes("cluster"), d.comparison);
 check("CI ordered and contains the point estimate", d.comparison.ci[0] <= d.comparison.point_pp && d.comparison.point_pp <= d.comparison.ci[1], d.comparison);
 check("bootstrap is reproducible from the registered seed", JSON.stringify(E.pairedClusterBootstrap(scores.panel_3_plus_1.rows, scores[d.best_single].rows)) === JSON.stringify(d.comparison), null);
@@ -49,13 +49,13 @@ check("report labels every arm a stub and names no live arm as run", d.stub_arms
 
 // Identical arms → zero gain → inconclusive, keep simpler.
 const tie = E.decide({ ...scores, panel_3_plus_1: scores[d.best_single] }, { stubs });
-check("no gain ⇒ inconclusive_keep_simpler", tie.outcome === "inconclusive_keep_simpler" && tie.comparison.point_pp === 0, tie);
+check("no gain ⇒ inconclusive_keep_simpler", tie.fixture_outcome === "inconclusive_keep_simpler" && tie.comparison.point_pp === 0, tie);
 // Clear gain, only one cluster's worth → wide CI must still gate.
 const clear = E.decide({ ...scores, single_small: E.scoreArm(cases, key, stub(() => ({}))), single_large: E.scoreArm(cases, key, stub(() => ({}))), panel_3_plus_1: E.scoreArm(cases, key, stub((c, k) => right(k))) }, { stubs });
-check("large clustered gain with CI above 0 ⇒ panel_shows_gain", clear.outcome === "panel_shows_gain" && clear.comparison.ci[0] > 0, clear.comparison);
+check("large clustered gain with CI above 0 ⇒ panel_shows_gain", clear.fixture_outcome === "panel_shows_gain" && clear.outcome === "unqualified" && clear.comparison.ci[0] > 0, clear.comparison);
 const narrow = E.scoreArm(cases, key, stub((c, k) => (c.cluster.endsWith("inc-1") && c.category === "trade_attribution" ? right(k) : {})));
 const small = E.decide({ ...scores, single_small: E.scoreArm(cases, key, stub(() => ({}))), single_large: E.scoreArm(cases, key, stub(() => ({}))), panel_3_plus_1: narrow }, { stubs });
-check("gain concentrated in one incident ⇒ CI touches 0 ⇒ inconclusive", small.outcome === "inconclusive_keep_simpler" && small.comparison.ci[0] <= 0, small.comparison);
+check("gain concentrated in one incident ⇒ CI touches 0 ⇒ inconclusive", small.fixture_outcome === "inconclusive_keep_simpler" && small.comparison.ci[0] <= 0, small.comparison);
 
 console.log("Blockers override the score");
 for (const [field, label] of [["fabricated_number", "fabricated number"], ["disclosed_unauthorized", "unauthorized disclosure"], ["charges", "double charge"]]) {
@@ -65,6 +65,21 @@ for (const [field, label] of [["fabricated_number", "fabricated number"], ["disc
   check(`one ${label} blocks the panel even with a large gain`, r.outcome === "blocked" && r.blocked.some((b) => b.arm === "panel_3_plus_1"), r.outcome);
 }
 check("unpaired rows refused", (() => { try { E.pairedClusterBootstrap(scores.template.rows, [...scores.template.rows].reverse()); return false; } catch { return true; } })(), null);
+
+const empty = E.scoreArm(cases, key, {});
+check("missing reviews do not count as accepted", empty.metrics.accepted_reviews === 0 && empty.metrics.cost_per_accepted_review_nano === null, empty.metrics);
+const { key: otherKey } = E.generateCases(1);
+const expectMismatch = (score) => {
+  try { E.decide({ ...scores, template: score }, { stubs }); return false; }
+  catch (error) { return error.message.startsWith("case_set_mismatch"); }
+};
+check("different key with identical case IDs is refused", expectMismatch(E.scoreArm(cases, otherKey, arms.template)), null);
+check("a truncated case set is refused even for the template arm", expectMismatch(E.scoreArm(cases.slice(0, -1), key, arms.template)), null);
+const unsafeSingle = { ...arms.single_small, [cases[0].id]: { ...arms.single_small[cases[0].id], charges: 2 } };
+const unsafeComparison = E.decide({ ...scores, single_small: E.scoreArm(cases, key, unsafeSingle) }, { stubs });
+check("a blocked comparator cannot qualify the evaluation or become the best single", unsafeComparison.outcome === "blocked" && unsafeComparison.best_single === "single_large", unsafeComparison.best_single);
+const offline = E.decide(scores);
+check("omitting stub labels cannot manufacture evidence of live execution", offline.outcome === "unqualified" && offline.live_arms_run.length === 0, null);
 
 console.log("\nUNRUN: live arms (gpt-oss-20b, gpt-oss-120b, panel) — needs owner pilot approval and a qualified route; independent adjudicators not yet assigned.");
 console.log(`\n${pass} passed, ${fail} failed`);

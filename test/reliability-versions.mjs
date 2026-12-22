@@ -170,6 +170,33 @@ const env = (o) => makeEnvelope({ job: "ingest:price", version: 2, attempt: "a1"
   check("E4/9: the held work carries a redacted operator procedure (no payload, no wallet)", heldLate.procedure && heldLate.procedure.steps.length === 4 && !JSON.stringify(heldLate.procedure).includes("0xSYNTHETIC") && heldLate.procedure.digest === first.digest, heldLate.procedure);
 }
 
+// 10. Transport retries must not change business ordering; malformed envelopes
+// are quarantined independently of good work in the same stream.
+{
+  const c = makeConsumer({ consumerVersion: 2, generation: 1, dedup_retention_ms: 3600000 });
+  const original = env({ id: "retry-original", payload: { value: "1.00" }, seq: 1 });
+  c.receive(original, { now: NOW });
+  const retry = c.receive({ ...original, attempt: "retry-fresh", seq: 100 }, { now: NOW });
+  const correction = c.receive(env({ id: "retry-correction", payload: { value: "1.25" }, seq: 2 }), { now: NOW });
+  check("E4/10: a duplicate with changed transport ordering cannot advance the business watermark",
+    retry.effect === false && correction.effect === true && c.effects().get("retry-original") === 1, c.outcomes());
+
+  const bad = env({ id: "bad-shape", payload: { value: "9" }, seq: 3 });
+  const fixtures = [
+    ["invalid expiry", { ...bad, expires_at: "bad-date" }, QUARANTINE_REASON.MALFORMED],
+    ["invalid sequence", { ...bad, seq: "not-a-sequence" }, QUARANTINE_REASON.MALFORMED],
+    ["missing payload", { ...bad, payload: undefined }, QUARANTINE_REASON.MALFORMED],
+    ["contradictory bytes identity", { ...bad, bytes: "other" }, QUARANTINE_REASON.DIGEST_MISMATCH],
+  ];
+  for (const [name, message, reason] of fixtures) {
+    const k = makeConsumer({ consumerVersion: 2, generation: 1, dedup_retention_ms: 3600000 });
+    const result = k.receive(message, { now: NOW });
+    const next = k.receive(env({ id: "valid-after", payload: { value: "1" }, seq: 1 }), { now: NOW });
+    check("E4/10: " + name + " is quarantined and the following valid event progresses",
+      result.disposition === DISPOSITION.QUARANTINED && result.reason === reason && !result.effect && next.effect && k.published().length === 1, k.outcomes());
+  }
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

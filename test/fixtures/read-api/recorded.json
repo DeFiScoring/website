@@ -28,7 +28,7 @@
       "reasons": [],
       "policy_version": "1.0.0",
       "decided_at": "2023-11-15T22:13:20.000Z",
-      "policy_url": "/docs/methodology/inclusion-policy/"
+      "policy_url": "/methodology/inclusion-policy/"
      },
      "null_reasons": {
       "display_name": "not-recorded",
@@ -105,7 +105,7 @@
      ],
      "corrections": {
       "marker": "none",
-      "policy_url": "/docs/methodology/corrections/",
+      "policy_url": "/methodology/corrections/",
       "log": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6/corrections"
      }
     },
@@ -159,7 +159,7 @@
       ],
       "policy_version": "1.0.0",
       "decided_at": "2023-11-15T22:13:20.000Z",
-      "policy_url": "/docs/methodology/inclusion-policy/"
+      "policy_url": "/methodology/inclusion-policy/"
      },
      "null_reasons": {
       "ticker": "not-recorded",
@@ -239,7 +239,7 @@
      "relationships": [],
      "corrections": {
       "marker": "none",
-      "policy_url": "/docs/methodology/corrections/",
+      "policy_url": "/methodology/corrections/",
       "log": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8/corrections"
      }
     },

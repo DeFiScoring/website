@@ -1,0 +1,369 @@
+{
+  "$comment": "Synthetic model registry entries for test/intel-model-registry.mjs (INT-051, #1119). No entry is a real model: repositories, revisions, digests and licence-text digests are derived from fixture strings. synthetic_files holds the only file contents, for verifyFiles.",
+  "entries": {
+    "apache-coder-v1": {
+      "model_id": "fixture/apache-coder",
+      "version": 1,
+      "display_name": "Synthetic fixture/apache-coder",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/apache-coder",
+        "revision": "bbf41aa88ca96ac8dcf4a34afb16d95bff0f6840"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "dac8f34c7b7d2efb5471cd69a058f1d9f0f5c56eddd0060061a1ff4b176c8256",
+          "size_bytes": 4294967296
+        }
+      ],
+      "licence": {
+        "spdx": "Apache-2.0",
+        "text_sha256": "3e0e6f5ea7bb5e55fedd5588847b19f13dafb8fe3f5adff5d0c0245307a3ec23"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "apache-coder-v2": {
+      "model_id": "fixture/apache-coder",
+      "version": 2,
+      "display_name": "Synthetic fixture/apache-coder",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/apache-coder",
+        "revision": "9ebecf9eb0acb57341f5927d360659a354caa725"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "ab59f0ff0937135f9f87646a358a9d2fa7d34009265078987ce81892998152ac",
+          "size_bytes": 5368709120
+        }
+      ],
+      "licence": {
+        "spdx": "Apache-2.0",
+        "text_sha256": "3e0e6f5ea7bb5e55fedd5588847b19f13dafb8fe3f5adff5d0c0245307a3ec23"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "mit-small": {
+      "model_id": "fixture/mit-small",
+      "version": 1,
+      "display_name": "Synthetic fixture/mit-small",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/mit-small",
+        "revision": "699b5834dddba1982de2f37b31f45eecae6bd9f1"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "8b57d6d704ad1ab38515f0d4b4a40c4b116e96ada8ef1062e02c04eb5db1f400",
+          "size_bytes": 1073741824
+        }
+      ],
+      "licence": {
+        "spdx": "MIT",
+        "text_sha256": "2fc2703b3b4c4be6161ee00c4117ae2b974a5254e2e779e6a30c12484f188ff4"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 4096,
+        "kv_bytes_per_token": 65536,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat"
+        ]
+      }
+    },
+    "custom-licence": {
+      "model_id": "fixture/custom-licence",
+      "version": 1,
+      "display_name": "Synthetic fixture/custom-licence",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/custom-licence",
+        "revision": "ede752978330553683949820d4bfb3e8bec2adef"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "e3e431156708d4eee5bf605bdbbbb3fd661b539630a4914e83a3bb7e0d94c4c1",
+          "size_bytes": 3221225472
+        }
+      ],
+      "licence": {
+        "spdx": "LicenseRef-fixture-community",
+        "text_sha256": "4279605a25af07b16efae49d0ecc7e3f728d6f4716ec6408bea09dd4ccad59d6"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "nc-research": {
+      "model_id": "fixture/nc-research",
+      "version": 1,
+      "display_name": "Synthetic fixture/nc-research",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/nc-research",
+        "revision": "08fb861d23ecb7d63067340cc3ff16e41c23ca1f"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "f303c3f7e5617074bc10f66b9e57b66fb7ad30ea64c9cc2018d685756c0604d8",
+          "size_bytes": 2147483648
+        }
+      ],
+      "licence": {
+        "spdx": "CC-BY-NC-4.0",
+        "text_sha256": "f59906de43205d4a28e033fa2f333503da06affac1b3d233d98545f2661370f7"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "denied",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "huge": {
+      "model_id": "fixture/huge",
+      "version": 1,
+      "display_name": "Synthetic fixture/huge",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/huge",
+        "revision": "d9229ad6bb9ed87a83d81a0f7d7ffee15ad113f3"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "c22af4aea2731ee0dd301b02fbd23213feb8e13160bc6b637d14b4144086b388",
+          "size_bytes": 85899345920
+        }
+      ],
+      "licence": {
+        "spdx": "Apache-2.0",
+        "text_sha256": "3e0e6f5ea7bb5e55fedd5588847b19f13dafb8fe3f5adff5d0c0245307a3ec23"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "inference-denied": {
+      "model_id": "fixture/no-inference",
+      "version": 1,
+      "display_name": "Synthetic fixture/no-inference",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/no-inference",
+        "revision": "352bdb207a9dd9ccbc452daf3c97e73e2893dc87"
+      },
+      "files": [
+        {
+          "path": "weights.gguf",
+          "sha256": "b1ec00194ead491485e44da586560a7ff55f912dddfc5508f6bb0c1499a0beba",
+          "size_bytes": 1073741824
+        }
+      ],
+      "licence": {
+        "spdx": "MIT",
+        "text_sha256": "2fc2703b3b4c4be6161ee00c4117ae2b974a5254e2e779e6a30c12484f188ff4"
+      },
+      "permitted_uses": {
+        "local-inference": "denied",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    },
+    "tiny-verify": {
+      "model_id": "fixture/tiny-verify",
+      "version": 1,
+      "display_name": "Synthetic fixture/tiny-verify",
+      "format": "gguf",
+      "source": {
+        "kind": "internal",
+        "repository": "defiscoring-fixtures/tiny-verify",
+        "revision": "f5bc89bba12b535754a8c757808b58ac677ed85d"
+      },
+      "files": [
+        {
+          "path": "tiny/weights.gguf",
+          "sha256": "2df41e4eb801104eb0686dc7bdf57fe24b4b2010a7a31512eb7cf682cc2a48d0",
+          "size_bytes": 480
+        },
+        {
+          "path": "tiny/tokenizer.json",
+          "sha256": "b2e13080379715f1587789ebdd578a5d85c49545cd5f37d0358898d636c269c4",
+          "size_bytes": 62
+        }
+      ],
+      "licence": {
+        "spdx": "MIT",
+        "text_sha256": "2fc2703b3b4c4be6161ee00c4117ae2b974a5254e2e779e6a30c12484f188ff4"
+      },
+      "permitted_uses": {
+        "local-inference": "granted",
+        "evaluation": "granted",
+        "output-in-repository": "granted",
+        "fine-tuning": "unresolved",
+        "commercial": "unresolved",
+        "redistribution": "denied"
+      },
+      "runtime": {
+        "context_tokens": 8192,
+        "kv_bytes_per_token": 131072,
+        "backends": [
+          "cpu",
+          "metal",
+          "cuda"
+        ],
+        "features": [
+          "chat",
+          "json-output",
+          "seed-determinism",
+          "stop-sequences"
+        ]
+      }
+    }
+  },
+  "synthetic_files": {
+    "tiny/weights.gguf": "SYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\nSYNTHETIC MODEL WEIGHTS - NOT A MODEL - fixture for INT-051\n",
+    "tiny/tokenizer.json": "{\"synthetic\": true, \"note\": \"fixture tokenizer, not a model\"}\n"
+  }
+}

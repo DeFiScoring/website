@@ -41,10 +41,13 @@ flowchart LR
     D -->|message| Q[[Queue processing]]
     Q -->|retries exhausted| DLQ[[Queue processing-dlq]]
     Q --> P[Processor<br/>validate, redact, classify]
+    K{{Kill switch and quotas<br/>INT-006, fail closed}} -.->|refuse when on or unreadable| D
     P -->|metadata| M[(D1 intelligence)]
     P -->|content-addressed| V[(R2 evidence)]
+    RG[Register export, crosswalks, usage rights<br/>INT-021 to INT-023] --> AD
     M --> AD[Independent admission<br/>reviewer, separation of duties]
     AD -->|signed manifest| R[(R2 releases)]
+    V -->|admitted objects copied by the release identity| R
   end
   R -->|authenticated pull, verify signature and digests| L[Local sync client<br/>engineer machine]
 ```
@@ -108,28 +111,45 @@ No identity is shared across zones. No intelligence identity holds a production 
 
 | Resource | Intelligence | Production | Rule |
 |---|---|---|---|
-| Cloudflare account | separate (recommended; see the owner decision below) | the production account | INT-003 refuses the production account id |
-| Worker | own name, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
-| D1 | `INTEL_DB` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
-| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES`, all private | none today | no public bucket, no custom domain |
-| Queues | `intel-processing`, `intel-processing-dlq` | none today | consumer only in the intelligence Worker |
+| Cloudflare account | separate (decided 2026-12-19; see the owner decision below) | the production account | INT-003 refuses the production account id |
+| Worker | `intel-engine`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
+| D1 | `INTEL_DB` → `intel-metadata-db` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
+| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES` → `intel-quarantine`, `intel-artifact-store`, `intel-release-channel`, all private | none today | no public bucket, no custom domain |
+| Queues | `intel-work-queue`, `intel-work-queue-dlq` | none today | consumer only in the intelligence Worker |
 | KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
-| Code | `tools/intel/` | `worker/` | no import in either direction (T15) |
+| Code | `tools/intel/` | `worker/` | no import in either direction, checked on the resolved module graph (T15) |
 | Config | `tools/intel/infra/wrangler.jsonc` (INT-002) | `wrangler.jsonc` | the production config is not edited by this programme |
+| Environments | `intel-production` (top level), `intel-staging` (env block, `-staging` resources), `intel-local` (emulation only) | `production`, Pages environments | INT-004 names: `intel-` prefix on every resource, no resource shared between environments |
 
-### Owner decision: account (open)
+### Decision: one inert Worker now, split before ingest goes live (T17)
+
+The INT-002 skeleton is one Worker holding every binding. That is acceptable only while it is inert: it has no route, no `workers.dev` URL, and ingest returns 503. The independent review of #1069 (finding 1) pointed out that this undercuts the trust-zone separation once ingest is reachable.
+
+So before INT-013 gives ingest a live route, the Worker is split into:
+- **ingest**: quarantine (write) and the processing-queue producer only;
+- **processor**: the queue consumer, quarantine (read), evidence and D1;
+- **release**: written by the `release` identity only.
+
+The binding inventory then names the allowed bindings per Worker, and INT-003 checks each config against its own entry. This is threat T17, test NT-T17-a.
+
+### Owner decision: account (decided: separate account)
+
+**Superseding owner decision, 2026-12-20:** choose the existing Default account (option B), with dedicated intel resources and no production modifications. See [verified provisioning receipt](provisioning-2026-12-20.md) and issue #1073. The previous decision and offline contract below remain as historical context and as a conservative technical guard until INT-002/003/005 are reconciled; they no longer express the owner's selected hosting account. Remote deploy is held. No account-wide credential may be created for intel in the shared account.
 
 | Option | Isolation | Cost and operations |
 |---|---|---|
 | **A. Separate Cloudflare account** (recommended) | Account-level. A leaked intelligence token cannot name a production resource. Billing and audit logs are separate. | A second account to administer, and its own plan for Queues and R2. |
 | B. Dedicated resources in the production account | Resource-level only. API tokens must be scoped per resource, and a mis-scoped token reaches production. | One bill. Lower set-up cost. |
 
-Status: **open**, owned by the designated owner. Until it is decided:
-- the intelligence config carries placeholder account and resource IDs;
-- INT-003 accepts only option A semantics (the production account is denied);
-- nothing is provisioned.
+Status: **decided, option A (separate Cloudflare account)**, by the designated owner on 2026-12-19. The decision was given in session `DFS-20261219-INT-S01` and is recorded on #1069.
 
-Choosing option B needs a recorded owner decision, and the INT-003 allowlist changes with it.
+Consequences:
+- the intelligence resources are created in a new Cloudflare account that holds no production resource;
+- INT-003 keeps account mode `separate`: the production account is denied, and the intelligence account id is the only one allowed;
+- provisioning is approved by the designated owner. The real account and resource ids replace the `UNPROVISIONED-` placeholders in both `tools/intel/contracts/bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`, and the INT-003 preflight must pass before any deploy;
+- deploys still go only through INT-005's gated workflow.
+
+Option B is not used. Changing to it would need a new recorded owner decision and a change to the INT-003 allowlist.
 
 ## Failure modes
 

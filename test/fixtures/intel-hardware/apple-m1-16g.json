@@ -1,0 +1,37 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Apple Silicon, 16 GiB unified, 10 GiB available",
+  "probe": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os_release": "22.6.0",
+    "cpus": [
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      },
+      {
+        "model": "Apple M1"
+      }
+    ],
+    "total_memory_bytes": 17179869184,
+    "available_memory_bytes": 10737418240
+  }
+}

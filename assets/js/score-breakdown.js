@@ -134,6 +134,19 @@
     });
   }
 
+  // #220: the pillar score is part of a dated score made by a stated model;
+  // the modal says which, and links to the methodology. A date the score
+  // does not carry reads "date unavailable", never the time of the page load.
+  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  function citeHtml(factor) {
+    var iso = factor.asOf || "";
+    var ok = /^\d{4}-\d{2}-\d{2}/.test(iso) && !isNaN(Date.parse(iso));
+    return '<p class="defi-breakdown-modal__cite" data-citation data-as-of="' + (ok ? escapeHtml(iso) : "") + '">' +
+      (ok ? 'Score as of <time datetime="' + escapeHtml(iso) + '">' + escapeHtml(iso.slice(0, 10)) + "</time>" : "Score as of: date unavailable") +
+      " · " + (factor.model ? "model " + escapeHtml(factor.model) : "model version not recorded") +
+      ' · <a href="' + METHODOLOGY_URL + '" data-methodology>Methodology</a></p>';
+  }
+
   function buildModal() {
     var existing = document.getElementById("defi-breakdown-modal");
     if (existing) return existing;
@@ -204,7 +217,8 @@
             '<div class="defi-breakdown-modal__col-label">Inputs we look at</div>' +
             inputsHtml +
           '</div>'
-        : "");
+        : "") +
+      citeHtml(factor);
 
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
@@ -234,8 +248,10 @@
       // that means estimated; an absent attribute reads as observed, which is
       // what every caller before this one implied.
       real:   row.dataset.factorReal !== "false",
+      asOf:   row.dataset.factorAsOf || "",
+      model:  row.dataset.factorModel || "",
     });
   });
 
-  window.DefiScoreBreakdown = { open: open, close: close, improveFor: improveFor };
+  window.DefiScoreBreakdown = { open: open, close: close, improveFor: improveFor, citeHtml: citeHtml };
 })();

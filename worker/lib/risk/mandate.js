@@ -24,13 +24,27 @@ const DENOMS = ["portfolio_value", "assessed_value"];
 export function validatePolicy(p) {
   const errs = [];
   if (!p.id || !p.version) errs.push("id_and_version_required");
-  if (!p.effective_from || !Number.isFinite(Date.parse(p.effective_from))) errs.push("effective_from_invalid");
+  const start = Date.parse(p.effective_from);
+  if (!Number.isFinite(start)) errs.push("effective_from_invalid");
+  if (p.effective_to != null) {
+    const end = Date.parse(p.effective_to);
+    if (!Number.isFinite(end) || end <= start) errs.push("effective_to_invalid");
+  }
   if (!GROUPS.includes(p.scope?.group_by)) errs.push("scope_group_by_invalid");
   if (!DENOMS.includes(p.denominator)) errs.push("denominator_invalid");
   if (!p.owner) errs.push("owner_required");
   if (!p.threshold || !/^\d+(\.\d+)?$/.test(String(p.threshold.percent)) || !["gt", "ge"].includes(p.threshold.op)) errs.push("threshold_invalid");
   if (!["info", "warn", "breach"].includes(p.severity)) errs.push("severity_invalid");
-  return errs.length ? { ok: false, errors: errs } : { ok: true, policy: Object.freeze({ ...p, schema: MANDATE_VERSION }) };
+  if (errs.length) return { ok: false, errors: errs };
+  return {
+    ok: true,
+    policy: Object.freeze({
+      ...p,
+      scope: Object.freeze({ ...p.scope }),
+      threshold: Object.freeze({ ...p.threshold }),
+      schema: MANDATE_VERSION,
+    }),
+  };
 }
 
 /**
@@ -112,9 +126,23 @@ export function withExceptions(evaluation, exceptions, { now }) {
       if (d.state !== "breach") return d;
       const ex = exceptions.find((e) => e.key === d.key && e.policy_version === evaluation.policy_version);
       if (!ex) return { ...d, exception: null };
-      const expired = Date.parse(ex.expires_at) <= Date.parse(now);
-      const live = ex.state === "approved" && !expired;
-      return { ...d, state: "breach", excepted: live, exception: { id: ex.id, state: expired ? "expired" : ex.state, assigned_to: ex.assigned_to, expires_at: ex.expires_at, trace: ex.trace ?? [] } };
+      const expiry = Date.parse(ex.expires_at);
+      const checkedAt = Date.parse(now);
+      const knownExpiry = Number.isFinite(expiry) && Number.isFinite(checkedAt);
+      const expired = knownExpiry && expiry <= checkedAt;
+      const excepted = ex.state === "approved" && knownExpiry && !expired;
+      return {
+        ...d,
+        excepted,
+        exception: {
+          id: ex.id,
+          state: expired ? "expired" : ex.state,
+          assigned_to: ex.assigned_to,
+          expires_at: ex.expires_at,
+          ...(knownExpiry ? {} : { reason: "expiry_unverifiable" }),
+          trace: structuredClone(ex.trace ?? []),
+        },
+      };
     }),
   };
 }
@@ -124,7 +152,9 @@ export function exportDecisionPair(original, revised, evidence_ids = []) {
   const rows = [...new Set([...original.decisions, ...revised.decisions].map((d) => d.key))].sort().map((k) => {
     const o = original.decisions.find((d) => d.key === k), r = revised.decisions.find((d) => d.key === k);
     return { key: k, original_version: original.policy_version, original_state: o?.state ?? null, original_reason: o?.reason ?? null,
-      revised_version: revised.policy_version, revised_state: r?.state ?? null, revised_reason: r?.reason ?? null, excepted: r?.excepted ?? false };
+      revised_version: revised.policy_version, revised_state: r?.state ?? null, revised_reason: r?.reason ?? null, excepted: r?.excepted ?? false,
+      original_exception: structuredClone(o?.exception ?? null),
+      revised_exception: structuredClone(r?.exception ?? null) };
   });
   return { evidence_ids: [...evidence_ids].sort(), rows, trade_execution: "none" };
 }
