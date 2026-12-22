@@ -695,6 +695,16 @@
    "page": "p23",
    "is_interactive": true,
    "expand": "fill"
+  },
+  "S805Study.dc.html": {
+   "x": 4420,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "S5 study \u00b7 matched books A and B, report and handoff",
+   "page": "p12",
+   "is_interactive": true,
+   "reflow": true
   }
  },
  "order": [
@@ -760,7 +770,8 @@
   "K4BPrint.dc.html",
   "K4CSettingsPhone.dc.html",
   "K4CReviewPhone.dc.html",
-  "K4DPortfolioPhone.dc.html"
+  "K4DPortfolioPhone.dc.html",
+  "S805Study.dc.html"
  ],
  "notes": {
   "hubTitle": {
