@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { patchDigest, sealVerification } from '../tools/intel/github/submit.mjs';
 import { SUITE_SCHEMA, VERIFICATION_SCHEMA, suiteDigest, verifyPatch } from '../tools/intel/lib/patch-verification.mjs';
 import { RESULT_SCHEMA } from '../tools/intel/sandbox/sandbox.mjs';
@@ -10,6 +10,7 @@ const contract = JSON.parse(readFileSync(new URL('../tools/intel/contracts/patch
 const policy = JSON.parse(readFileSync(new URL('../tools/intel/contracts/pr-submission.v1.json', import.meta.url)));
 const repo = mkdtempSync('/tmp/intel-patch-fixture-');
 const filename = 'src/rate.mjs';
+const executable = 'src/bin/probe.sh';
 const git = (...args) => execFileSync('/usr/bin/git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const contents = (multiplier) => `const multiplier = ${multiplier};\nconsole.log(Number(process.argv[2]) * multiplier);\n`;
 let passed = 0;
@@ -30,8 +31,11 @@ try {
   git('config', 'user.email', 'fixture@example.invalid');
   git('config', 'user.name', 'Synthetic Fixture');
   mkdirSync(join(repo, 'src'));
+  mkdirSync(join(repo, 'src/bin'));
   writeFileSync(join(repo, filename), contents(2));
-  git('add', filename);
+  writeFileSync(join(repo, executable), '#!/bin/sh\nexit 0\n');
+  git('add', filename, executable);
+  git('update-index', '--chmod=+x', executable);
   git('commit', '-m', 'Synthetic baseline');
   const base_sha = git('rev-parse', 'HEAD').trim();
   writeFileSync(join(repo, filename), contents(8));
@@ -107,6 +111,32 @@ try {
     assert(seen.every(({ workspace }) => !existsSync(workspace)));
     assert.equal(readFileSync(join(repo, filename), 'utf8'), contents(9));
     assert.equal(git('rev-parse', 'HEAD').trim(), unrelatedHead);
+  });
+  await check('restricted host umask keeps the checkout private and sandbox files readable and executable', async () => {
+    const expandedSuite = { ...suite, source_paths: [filename, executable] };
+    const seen = [];
+    const mode = (path) => statSync(path).mode & 0o777;
+    const observe = fixtureLaunch();
+    const previousMask = process.umask(0o077);
+    try {
+      const receipt = await verifyPatch(request(), options({
+        suite: expandedSuite,
+        approved_suite_sha256: suiteDigest(expandedSuite),
+        launch: (sandboxPolicy, argv, context) => {
+          const workspace = sandboxPolicy.filesystem.workspace;
+          seen.push([
+            mode(dirname(workspace)), mode(workspace), mode(join(workspace, 'src')),
+            mode(join(workspace, 'src/bin')), mode(join(workspace, filename)), mode(join(workspace, executable)),
+          ]);
+          return observe(sandboxPolicy, argv, context);
+        },
+      }));
+      assert.equal(receipt.status, 'passed');
+      const expectedModes = [0o700, 0o755, 0o755, 0o755, 0o644, 0o755];
+      assert.deepEqual(seen, Array.from({ length: 4 }, () => expectedModes));
+    } finally {
+      process.umask(previousMask);
+    }
   });
   for (const multiplier of [0, 4, 10]) {
     await check(`seeded wrong multiplier ${multiplier} is rejected`, async () => {

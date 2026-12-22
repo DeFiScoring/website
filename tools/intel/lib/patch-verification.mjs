@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { canonical } from './bench.js';
 import { ALWAYS_EXCLUDED } from '../code/snapshot.mjs';
 import { checkPolicy, patchDigest, sealVerification, sha256 } from '../github/submit.mjs';
@@ -107,11 +107,24 @@ function collectSources(repo, revision, sourcePaths, changes) {
 }
 
 function writeCheckout(root, files) {
-  mkdirSync(root);
+  // The private scratch parent protects the host copy. Inside the mount,
+  // the sandbox's execution user needs to traverse directories and read files.
+  const directories = new Set([root]);
+  for (const path of files.keys()) {
+    let directory = root;
+    for (const part of path.split('/').slice(0, -1)) {
+      directory = join(directory, part);
+      directories.add(directory);
+    }
+  }
+  for (const directory of directories) {
+    mkdirSync(directory, { mode: 0o700 });
+    chmodSync(directory, 0o755);
+  }
   for (const [path, { content, mode }] of files) {
     const target = join(root, path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content, { mode, flag: 'wx' });
+    writeFileSync(target, content, { mode: 0o600, flag: 'wx' });
+    chmodSync(target, mode);
   }
 }
 
@@ -193,6 +206,7 @@ export async function verifyPatch(request, options = {}) {
   let candidate;
   try {
     root = mkdtempSync('/tmp/intel-patch-verification-');
+    chmodSync(root, 0o700);
     baseline = join(root, 'baseline');
     candidate = join(root, 'candidate');
     writeCheckout(baseline, checkouts.before);
