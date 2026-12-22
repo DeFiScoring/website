@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>S5 study · matched books, exceptions report and handoff, phone and desktop · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+.s5{box-sizing:border-box;width:100%;max-width:1440px;margin:0 auto;min-height:844px;background:#0A0A0A;color:#F5F5F5;font:16px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.s5 *{box-sizing:border-box}
+.s5 h1,.s5 h2,.s5 h3,.s5 p,.s5 dl,.s5 dd,.s5 ul{margin:0}
+.s5 h1{font-size:19px}.s5 h2{font-size:21px}.s5 h3{font-size:17px}
+.s5 ul{padding-left:20px}
+.s5 a{color:#E5E5E5;display:inline-flex;align-items:center;min-height:44px}
+.s5 :focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.s5-head{padding:10px 16px;border-bottom:1px solid #262626}
+.s5-sub{font-size:14px;color:#A3A3A3}
+.s5-row{display:flex;flex-wrap:wrap;gap:8px}
+.s5-body{padding:16px;display:flex;flex-direction:column;gap:16px}
+.s5-stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.s5-panel{border:1px solid #303030;border-radius:6px;background:#121212;padding:14px}
+.s5-notice{border:1px solid #A3A3A3;border-radius:6px;padding:12px}
+.s5-btn{min-height:44px;font:inherit;color:#E5E5E5;background:transparent;border:1px solid #6B6B6B;border-radius:6px;padding:6px 12px;cursor:pointer;text-align:left}
+.s5-btn[aria-pressed=true],.s5-btn[aria-current=step]{background:#E5E5E5;color:#0A0A0A;border-color:#E5E5E5}
+.s5-go{min-height:48px;font:inherit;font-weight:600;background:#00F5FF;color:#0A0A0A;border:0;border-radius:6px;padding:8px 16px;cursor:pointer}
+.s5-pos{display:flex;flex-direction:column;gap:2px;width:100%}
+.s5-pos[aria-current=true]{border-color:#F5F5F5;background:#1C1C1C}
+.s5-field{display:flex;flex-direction:column;gap:4px}
+.s5-field select,.s5-field textarea{width:100%;min-height:44px;font:inherit;color:#F5F5F5;background:#111;border:1px solid #6B6B6B;border-radius:6px;padding:8px}
+.s5-check{display:flex;gap:10px;align-items:center;min-height:44px}
+.s5-check input{width:24px;height:24px;flex:none;margin:0}
+.s5-kv>div{display:flex;flex-wrap:wrap;gap:2px 12px;border-top:1px solid #262626;padding:8px 0}
+.s5-kv dt{flex:0 0 150px;color:#A3A3A3}.s5-kv dd{flex:1 1 190px;min-width:0}
+.s5-hide{display:none}
+.s5-narrow{max-width:760px}
+@media (min-width:900px){
+  .s5-two{display:grid;grid-template-columns:480px minmax(0,1fr);gap:24px;align-items:start}
+  .s5-hide{display:flex}.s5-back{display:none}
+}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+html{scroll-padding-top:64px}
+@media (max-width:760px){.p713-bar{position:static}html{scroll-padding-top:0}}
+.p713-fixed{margin:0 auto;width:max-content}
+.p713-fixed.p713-phone{max-width:100%}
+.p713-fixed.p713-phone>*{max-width:100%}
+.p713-stage.p713-wide{overflow-x:auto;position:relative}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 3 hub</a></div>
+<main class="p713-stage p713-wide" aria-label="S5 study · matched books A and B, report and handoff" tabindex="0"><div id="dc-root"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3","WwbTwofCwtJLwZpPW23py2":"pass5"}, "pass3");</script>
+
+<script>DC.define("S805Study", (function () {
+// Two matched books: the same ten kinds of position, in a different order and
+// with different fictional values. Do not add hints here: participants see it.
+// The moderator script and answer key are in study-805-moderator.md.
+const usd = (n) => 'USD ' + String(n).replace(/\B(?=(\d{3})+$)/g, ',');
+// The list says "Value USD 1"; the detail panel already has the label.
+const bare = (t) => { const u = t.replace(/^(Value|Debt|Observed) /, ''); return u[0].toUpperCase() + u.slice(1); };
+const HF = 'Health factor, higher is safer';
+const BOOKS = {
+  A: { label: 'Book Larch', client: 'S-101', snap: 'SN-A1', stale: '08:10:00', got: '11:59:00', fix: 5900, fixHf: '2.36',
+    order: ['lend', 'stale', 'noprice', 'zero', 'nodebt', 'method', 'rwa', 'asset', 'wallet', 'unsup'],
+    v: { lend: 18000, stale: 6400, zero: 9500, nodebt: 7200, method: 4000, rwa: 5000, asset: 3300, wallet: 2100, unsup: 1500 },
+    debt: { lend: 10000, stale: 2000, zero: 0 }, hf: ['1.60', '1.44', '2.56'], was: 20000, prot: [82, 76], rwa: 41, asset: [28, 35], wallet: 712 },
+  B: { label: 'Book Rowan', client: 'S-202', snap: 'SN-B1', stale: '07:45:00', got: '11:58:00', fix: 7500, fixHf: '2.40',
+    order: ['rwa', 'lend', 'nodebt', 'asset', 'stale', 'unsup', 'zero', 'noprice', 'method', 'wallet'],
+    v: { lend: 24300, stale: 8000, zero: 7800, nodebt: 6100, method: 5200, rwa: 4400, asset: 3900, wallet: 1900, unsup: 1700 },
+    debt: { lend: 12000, stale: 2500, zero: 0 }, hf: ['1.80', '1.62', '2.56'], was: 27000, prot: [79, 72], rwa: 38, asset: [31, 39], wallet: 694 }
+};
+function positions(id) {
+  const b = BOOKS[id];
+  const T = {
+    lend: ['Lending position', 'Wallet', HF + ': ' + b.hf[1], HF + ': ' + b.hf[0] + ' to ' + b.hf[1] + '. Collateral ' + usd(b.was) + ' to ' + usd(b.v.lend) + '. Debt unchanged.', 'Liquidation threshold 80%'],
+    stale: ['Lending position, second wallet', 'Wallet', HF + ': ' + b.hf[2] + ' at ' + b.stale, 'No newer price since ' + b.stale, 'Stale. The price was observed at ' + b.stale + ' UTC and collected at ' + b.got + ' UTC.'],
+    noprice: ['Token holding', 'Asset', 'Not assessed: no price', 'Price missing since 9 Dec 2026', 'The quantity is known: 1,250 units. The value is unknown.'],
+    zero: ['Supply position', 'Wallet', 'Health factor does not apply', 'No change', 'Debt was read and is USD 0.'],
+    nodebt: ['Lending position, third wallet', 'Wallet', 'Health factor not computed', 'Debt read failed at 11:59:10', 'Debt was not read. It is unknown.'],
+    method: ['Protocol deposit', 'Protocol', 'Protocol safety, 0 to 100, higher is safer: ' + b.prot[1], 'Protocol safety ' + b.prot[0] + ' to ' + b.prot[1] + '. Method ps-demo.3 replaced by ps-demo.4 on 14 Dec 2026. Same observations.', 'Method ps-demo.4'],
+    rwa: ['Treasury note token', 'Real-world asset', 'Risk severity, 0 to 100, higher is riskier: ' + b.rwa, 'No change', 'The source document is licensed for internal use. Its text cannot be shared outside the team.'],
+    asset: ['Governance token', 'Asset', 'Risk severity, 0 to 100, higher is riskier: ' + b.asset[1], 'Risk severity ' + b.asset[0] + ' to ' + b.asset[1], 'Method ar-demo.2'],
+    wallet: ['Settlement wallet', 'Wallet', 'Wallet score, 300 to 850, higher is better: ' + b.wallet, 'No change', 'Describes wallet activity, not the holding.'],
+    unsup: ['Holding on Base', 'Asset', 'Not assessed: network unsupported', 'No change', 'The value comes from the import. The network is not read.']
+  };
+  return b.order.map((k, i) => {
+    const t = T[k], n = id + '-' + String(i + 1).padStart(2, '0');
+    return { key: k, id: n, name: t[0], subject: t[1], assess: t[2], change: t[3], note: t[4],
+      value: b.v[k] == null ? 'Value unknown, no price' : 'Value ' + usd(b.v[k]),
+      debt: k in b.debt ? 'Debt ' + usd(b.debt[k]) : k === 'nodebt' ? 'Debt unknown, not read' : 'No debt field',
+      observed: k === 'noprice' ? 'Price not observed' : 'Observed ' + (k === 'stale' ? b.stale : '12:00:00') + ' UTC',
+      collected: k === 'noprice' ? 'Tried 12:00:18 UTC' : (k === 'stale' ? b.got : '12:00:18') + ' UTC', ev: 'EV-' + n };
+  });
+}
+const CHANGED = ['lend', 'method', 'asset'], INCOMPLETE = ['stale', 'noprice', 'nodebt', 'unsup'], LENDING = ['lend', 'stale', 'nodebt'];
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const s = this.props.scenario ?? 'watchlist';
+    const base = { step: 'watchlist', page: '', filter: 'all', sel: '', imp: '', disp: '', why: '', next: '', decided: false, lay: 'exceptions', copy: 'personal', to: 'me', showClient: false, showAddr: false, saved: false, corr: false, err: '', msg: '' };
+    const done = { imp: 'same', disp: 'Escalate to a second reviewer', why: 'Two values could not be confirmed.', next: '22 Dec 2026', decided: true, copy: 'team', to: 'reviewer', saved: true };
+    const S = { import: { step: 'import' }, decision: { step: 'decision' }, share: { ...done, saved: false, step: 'share' }, report: { ...done, step: 'report' }, handoff: { ...done, step: 'handoff' } };
+    this.state = { ...base, ...(S[s] || (s === 'watchlist' ? {} : { ...(s === 'offline' || s === 'blocked' ? { ...done, saved: false } : {}), page: s })) };
+  }
+  // Every screen change puts focus on the new heading (or back on the row).
+  go(patch, id) { this.setState({ err: '', msg: '', ...patch }, () => { const el = document.getElementById(id || 's5-h'); if (el) el.focus(); }); }
+  renderVals() {
+    const st = this.state, id = this.props.book === 'B' ? 'B' : 'A', b = BOOKS[id], P = positions(id);
+    const by = (k) => P.find((x) => x.key === k), on = (v) => (v ? 'true' : 'false'), kv = (a) => a.map(([k, v]) => ({ k, v }));
+    const set = (o) => this.setState(o), val = (k) => (e) => set({ [k]: e.target.value, saved: false, err: '' });
+    const sep = st.imp === 'sep' ? 1 : 0;
+    const sum = Object.values(b.v).reduce((x, y) => x + y, 0) + sep * b.v.zero;
+    const priced = (9 + sep) + ' of ' + (10 + sep) + ' positions priced';
+    const debt = usd(b.debt.lend + b.debt.stale) + '. Debt for ' + by('nodebt').id + ' was not read';
+    const F = { all: P, changed: P.filter((x) => CHANGED.includes(x.key)), incomplete: P.filter((x) => INCOMPLETE.includes(x.key)) };
+    const d = P.find((x) => x.id === st.sel) || P[0];
+    const fields = (x) => kv([['Subject', x.subject], ['Assessment', x.assess], ['Change since 14 Dec', x.change], ['Value', bare(x.value)], ['Debt', bare(x.debt)], ['Observed', bare(x.observed)], ['Collected', x.collected], ['Note', x.note], ['Evidence', x.ev]]);
+    const inLay = P.filter((x) => (st.lay === 'lending' ? LENDING : CHANGED.concat(INCOMPLETE)).includes(x.key));
+    const out = P.filter((x) => !inLay.includes(x));
+    const outside = st.to === 'outside';
+    const names = (a) => a.map((x) => x.id).join(', ');
+    const inc = [(st.lay === 'lending' ? 'Lending positions: ' : 'Changed or incomplete positions: ') + names(inLay), 'Pricing count and monetary coverage', 'Decision, reason and next review', 'Evidence references and observation times'];
+    const omit = ['Positions: ' + names(out), 'Source document text for ' + by('rwa').id + ', licensed for internal use'].concat(st.lay === 'lending' ? ['Holdings, protocol, asset and real-world asset assessments'] : ['Positions with no change and complete data'], st.copy === 'data' ? ['Page layout'] : []);
+    const client = st.showClient ? b.client : 'Hidden, shown as Client 1';
+    const leaves = kv(st.to === 'me' ? [['Recipient', 'Only me. Nothing leaves the workspace.'], ['Client label', client], ['Wallet addresses', st.showAddr ? 'Full addresses' : 'Hidden']]
+      : [['Recipient', outside ? 'Someone outside the team' : 'Second reviewer, same team'], ['Book label', b.label], ['Client label', client], ['Wallet addresses', st.showAddr ? 'Full addresses for ' + LENDING.length + ' lending positions' : 'Hidden'], ['Decision and reason', 'Shown'], ['Access', 'Read-only, ends 22 Dec 2026']]);
+    const review = st.step === 'handoff';
+    const corr = review && st.corr;
+    const corrected = (x) => (corr && x.key === 'stale' ? { ...x, assess: HF + ': ' + b.fixHf + ' at 11:50:00', value: 'Value ' + usd(b.fix), observed: 'Observed 11:50:00 UTC', change: 'Corrected at 14:20:00 UTC. The original value ' + usd(b.v.stale) + ' stays in the 12:00 snapshot.' } : x);
+    const rsum = sum - (corr ? b.v.stale - b.fix : 0);
+    const need = !st.decided || !st.disp;
+    const rep = {
+      title: review ? 'Report for review' : 'Report saved', lead: review ? 'You have read-only access. You cannot change the report or see other books.' : 'The saved report keeps the 12:00 snapshot. Later corrections are added beside it.',
+      canCorrect: review, origOn: on(!corr), corrOn: on(corr), orig: () => set({ corr: false }), corr: () => set({ corr: true }),
+      fields: kv([['Report', 'R-' + id + '1, ' + (st.lay === 'lending' ? 'Lending stress' : 'Exceptions-only')], ['Copy', { personal: 'Personal Pro report', team: 'Private team copy', data: 'Machine-readable handoff' }[st.copy]], ['Book', b.label], ['Client', st.showClient ? b.client : 'Client 1 (label hidden)'], ['Wallet addresses', st.showAddr ? 'Included, fictional' : 'Hidden'],
+        ['Version', corr ? 'With the correction of 14:20:00 UTC' : 'Original snapshot ' + b.snap + ', 15 Dec 2026, 12:00:00 UTC'], ['Pricing', priced], ['Monetary coverage', 'Unknown'], ['Priced subtotal', usd(rsum) + ', all priced positions in the book'], ['Known debt', debt],
+        ['Decision', st.disp], ['Reason', st.why], ['Next review', st.next], ['Restriction', 'Source document text for ' + by('rwa').id + ' is licensed for internal use and is omitted'],
+        ['Correction', review ? 'One, at 14:20:00 UTC, for ' + by('stale').id : 'None at the time of saving']]),
+      rows: inLay.map(corrected), exitLabel: review ? 'Close the report' : 'Back to the watchlist',
+      exit: () => (review ? this.go({ page: 'closed' }) : this.go({ step: 'watchlist', sel: '' }))
+    };
+    const toWatch = () => this.go({ page: '', step: 'watchlist', sel: '' });
+    const PL = {
+      loading: ['Loading the book', 'Nothing is shown until the snapshot has been read.', 'Continue', toWatch],
+      changed: ['This book changed while you were working', 'A newer snapshot was saved at 12:30:00 UTC. Your draft was made from the 12:00:00 UTC snapshot and has not been saved.', 'Keep the 12:00 snapshot', () => this.go({ page: '', step: 'decision', msg: 'You are working from the 12:00:00 UTC snapshot. A newer one exists.' }), 'Discard the draft and return', () => this.go({ page: '', step: 'watchlist', sel: '', disp: '', why: '', next: '', decided: false, msg: 'Draft discarded. The 12:30 snapshot is not part of this prototype, so the 12:00 one is shown.' })],
+      missing: ['Evidence could not be loaded', 'The evidence for ' + by('lend').id + ' did not load. No value is shown in its place.', 'Try again', () => this.go({ page: '', step: 'watchlist', sel: by('lend').id, msg: 'Evidence loaded.' }, 's5-d'), 'Return to the watchlist', toWatch],
+      blocked: ['Sharing was blocked', 'This recipient is not allowed to open the book. Nothing was sent. Your decision is saved.', 'Choose another recipient', () => this.go({ page: '', step: 'share', to: 'reviewer' }), 'Return to the watchlist', toWatch],
+      offline: ['You are offline', 'The report was not saved or sent. Your decision is kept in this tab.', 'Try again', () => this.go({ page: '', step: 'report', saved: true, msg: 'Back online. The report is saved.' }), 'Return to the decision', () => this.go({ page: '', step: 'decision' })],
+      expired: ['This review link has expired', 'It ended on 14 Dec 2026. The report is not shown.', st.msg ? '' : 'Ask for a new link', () => this.go({ msg: 'Request recorded. The sender decides whether to send a new link.' })],
+      denied: ['You do not have access', 'This link was made for someone else. Nothing about the report is shown.', st.msg ? '' : 'Ask the sender for access', () => this.go({ msg: 'Request recorded. The sender decides whether to give access.' })],
+      closed: ['Report closed', 'Nothing was changed.', 'Open the report again', () => this.go({ page: '', step: 'handoff' })]
+    };
+    const q = PL[st.page] || ['', '', '', null], hideBook = ['expired', 'denied', 'loading'].includes(st.page);
+    const NAV = [['watchlist', '1 Watchlist'], ['import', '2 Import check'], ['decision', '3 Decision'], ['share', '4 Report']];
+    const at = st.step === 'report' ? 'share' : st.step, flow = !st.page;
+    const imp = by('zero');
+    return {
+      bookId: id, b: hideBook ? { label: st.page === 'loading' ? 'Study book' : 'Shared report', client: 'hidden' } : b,
+      isPlain: !!st.page, plain: { title: q[0], body: q[1], go: q[2], act: q[3], alt: q[4], altAct: q[5] }, msg: st.msg, err: st.err,
+      isFlow: flow && !review, steps: NAV.map(([k, label]) => ({ label, cur: at === k ? 'step' : 'false', pick: () => this.go({ step: k, sel: '' }) })),
+      isWatch: flow && st.step === 'watchlist', isImport: flow && st.step === 'import', isDecision: flow && st.step === 'decision', isShare: flow && st.step === 'share', isSaved: flow && (st.step === 'report' || review),
+      tot: { priced, sum: usd(sum), debt },
+      filters: [['all', 'All'], ['changed', 'Changed'], ['incomplete', 'Incomplete data']].map(([k, l]) => ({ label: l + ' ' + F[k].length, on: on(st.filter === k), pick: () => set({ filter: k }) })),
+      shown: F[st.filter].length + ' of 10 listed positions shown' + (sep ? '. The separate holding from the import is counted above.' : ''),
+      rows: F[st.filter].map((x) => ({ ...x, dom: 's5-' + x.id, cur: on(d.id === x.id), pick: () => this.go({ sel: x.id }, 's5-d') })),
+      listCls: st.sel ? 's5-hide' : '', detailCls: st.sel ? '' : 's5-hide', back: () => this.go({ sel: '' }, 's5-' + d.id),
+      d: { title: d.id + ' · ' + d.name, fields: fields(d) },
+      imp: { id: 'IM-' + id + '1', match: imp.id, same: on(st.imp === 'same'), sep: on(st.imp === 'sep'),
+        line: kv([['Label', 'Deposit receipt token'], ['Value', usd(b.v.zero)], ['Transaction', 'TX-' + id + '774'], ['Block', '23,998,110'], ['Wallet', 'Wallet 4']]),
+        pos: kv([['Label', imp.name], ['Value', usd(b.v.zero)], ['Transaction', 'TX-' + id + '774'], ['Block', '23,998,110'], ['Wallet', 'Wallet 4']]),
+        state: st.imp === 'same' ? 'Recorded as the same holding. The line is kept as evidence and not counted again.' : st.imp === 'sep' ? 'Recorded as a separate holding. It is added to the count and the subtotal.' : 'Not decided.',
+        setSame: () => set({ imp: 'same', saved: false, msg: 'Import decision saved. ' + '9 of 10 positions priced.' }), setSep: () => set({ imp: 'sep', saved: false, msg: 'Import decision saved. 10 of 11 positions priced.' }), undo: () => set({ imp: '', saved: false, msg: 'Import decision removed. 9 of 10 positions priced.' }) },
+      disp: st.disp, why: st.why, next: st.next, onDisp: val('disp'), onWhy: val('why'), onNext: val('next'),
+      saveDecision: () => { const miss = [!st.disp && 'a decision', !st.why.trim() && 'a reason', !st.next && 'a next review date'].filter(Boolean); if (miss.length) { set({ err: 'Not saved. Add ' + miss.join(', ') + '.' }); return; } this.go({ decided: true, step: 'share', msg: 'Decision saved.' }); },
+      lay: st.lay, copy: st.copy, to: st.to, onLay: val('lay'), onCopy: val('copy'), onTo: val('to'), showClient: st.showClient, showAddr: st.showAddr,
+      togClient: () => set({ showClient: !st.showClient, saved: false }), togAddr: () => set({ showAddr: !st.showAddr, saved: false }), leaves, inc, omit,
+      saveReport: () => { if (need) { set({ err: 'Not saved. Record a decision first.' }); return; } if (!st.imp) { set({ err: 'Not saved. One imported line is still undecided.' }); return; } if (outside) { this.go({ page: 'blocked' }); return; } if (st.copy === 'personal' && st.to !== 'me') { set({ err: 'Not saved. A personal report is for you only. Choose another copy or recipient.' }); return; } this.go({ saved: true, step: 'report' }); },
+      rep
+    };
+  }
+}
+return Component;
+})(), [["div",{"class":"s5"},[" ",["header",{"class":"s5-head"},[" ",["h1",{},["{{ b.label }}"]]," ",["p",{"class":"s5-sub"},["Research prototype · simulated data · fictional client {{ b.client }} · study book {{ bookId }}"]]," "]]," ",["div",{"class":"s5-body"},[" ",["sc-if",{"value":"{{ isPlain }}"},[" ",["section",{"class":"s5-stack s5-panel s5-narrow"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["{{ plain.title }}"]]," ",["p",{},["{{ plain.body }}"]]," ",["div",{"role":"status"},[["sc-if",{"value":"{{ msg }}"},[["p",{"class":"s5-notice"},["{{ msg }}"]]]]]]," ",["div",{"class":"s5-row"},[" ",["sc-if",{"value":"{{ plain.go }}"},[["button",{"type":"button","class":"s5-go","onClick":"{{ plain.act }}"},["{{ plain.go }}"]]]]," ",["sc-if",{"value":"{{ plain.alt }}"},[["button",{"type":"button","class":"s5-btn","onClick":"{{ plain.altAct }}"},["{{ plain.alt }}"]]]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ isFlow }}"},[" ",["nav",{"aria-label":"Steps","class":"s5-row"},[" ",["sc-for",{"list":"{{ steps }}","as":"s"},[["button",{"type":"button","class":"s5-btn","aria-current":"{{ s.cur }}","onClick":"{{ s.pick }}"},["{{ s.label }}"]]]]," "]]," "]]," ",["sc-if",{"value":"{{ isFlow }}"},[" ",["div",{"role":"status"},[["sc-if",{"value":"{{ msg }}"},[["p",{"class":"s5-notice s5-narrow"},["{{ msg }}"]]]]]]," "]]," ",["sc-if",{"value":"{{ isWatch }}"},[" ",["div",{"class":"s5-two"},[" ",["section",{"class":"s5-stack {{ listCls }}"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["Watchlist"]]," ",["p",{"class":"s5-sub"},["Read-only. Snapshot {{ b.snap }}, 15 Dec 2026, 12:00:00 UTC."]]," ",["div",{"class":"s5-panel s5-stack"},[" ",["p",{},[["strong",{},["{{ tot.priced }}"]]]]," ",["p",{},[["strong",{},["Monetary coverage unknown"]]]]," ",["p",{},["Priced subtotal {{ tot.sum }}. Known debt {{ tot.debt }}."]]," "]]," ",["div",{"role":"group","aria-label":"Filter positions","class":"s5-row"},[" ",["sc-for",{"list":"{{ filters }}","as":"f"},[["button",{"type":"button","class":"s5-btn","aria-pressed":"{{ f.on }}","onClick":"{{ f.pick }}"},["{{ f.label }}"]]]]," "]]," ",["p",{"role":"status","class":"s5-sub"},["{{ shown }}"]]," ",["sc-for",{"list":"{{ rows }}","as":"r"},[" ",["button",{"type":"button","id":"{{ r.dom }}","class":"s5-btn s5-pos","aria-current":"{{ r.cur }}","onClick":"{{ r.pick }}"},[" ",["strong",{},["{{ r.id }} · {{ r.name }}"]]," ",["span",{},["{{ r.assess }}"]]," ",["span",{"class":"s5-sub"},["{{ r.value }} · {{ r.observed }}"]]," "]]," "]]," "]]," ",["section",{"class":"s5-stack s5-panel {{ detailCls }}","aria-labelledby":"s5-d"},[" ",["button",{"type":"button","class":"s5-btn s5-back","onClick":"{{ back }}"},["‹ Back to the watchlist"]]," ",["h2",{"id":"s5-d","tabindex":"-1"},["{{ d.title }}"]]," ",["dl",{"class":"s5-kv"},[["sc-for",{"list":"{{ d.fields }}","as":"f"},[["div",{},[["dt",{},["{{ f.k }}"]],["dd",{},["{{ f.v }}"]]]]]]]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ isImport }}"},[" ",["section",{"class":"s5-stack s5-narrow"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["Import check"]]," ",["p",{},["One imported line has not been matched to a position. It is not in the subtotal until you decide."]]," ",["div",{"class":"s5-panel"},[["h3",{},["Imported line {{ imp.id }}"]],["dl",{"class":"s5-kv"},[["sc-for",{"list":"{{ imp.line }}","as":"f"},[["div",{},[["dt",{},["{{ f.k }}"]],["dd",{},["{{ f.v }}"]]]]]]]]]]," ",["div",{"class":"s5-panel"},[["h3",{},["Possible match: {{ imp.match }}"]],["dl",{"class":"s5-kv"},[["sc-for",{"list":"{{ imp.pos }}","as":"f"},[["div",{},[["dt",{},["{{ f.k }}"]],["dd",{},["{{ f.v }}"]]]]]]]]]]," ",["p",{},["{{ imp.state }}"]]," ",["div",{"class":"s5-row"},[" ",["button",{"type":"button","class":"s5-btn","aria-pressed":"{{ imp.same }}","onClick":"{{ imp.setSame }}"},["Same holding as {{ imp.match }}"]]," ",["button",{"type":"button","class":"s5-btn","aria-pressed":"{{ imp.sep }}","onClick":"{{ imp.setSep }}"},["Separate holding"]]," ",["button",{"type":"button","class":"s5-btn","onClick":"{{ imp.undo }}"},["Undo"]]," "]]," "]]," "]]," ",["sc-if",{"value":"{{ isDecision }}"},[" ",["section",{"class":"s5-stack s5-narrow"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["Decision"]]," ",["p",{},["Record what should happen next with this book. This is a note for review. It does not trade or move anything."]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-disp"},["Decision (required)"]]," ",["select",{"id":"s5-disp","value":"{{ disp }}","onChange":"{{ onDisp }}"},[["option",{"value":""},["Choose one"]],["option",{},["No change, keep watching"]],["option",{},["Ask the client for information"]],["option",{},["Escalate to a second reviewer"]]]]]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-why"},["Reason (required)"]]," ",["textarea",{"id":"s5-why","rows":"4","value":"{{ why }}","onChange":"{{ onWhy }}"},[]]]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-next"},["Next review (required)"]]," ",["select",{"id":"s5-next","value":"{{ next }}","onChange":"{{ onNext }}"},[["option",{"value":""},["Choose a date"]],["option",{},["16 Dec 2026"]],["option",{},["22 Dec 2026"]],["option",{},["15 Jan 2027"]]]]]]," ",["div",{"role":"alert"},[["sc-if",{"value":"{{ err }}"},[["p",{"class":"s5-notice"},["{{ err }}"]]]]]]," ",["button",{"type":"button","class":"s5-go","onClick":"{{ saveDecision }}"},["Save decision"]]," "]]," "]]," ",["sc-if",{"value":"{{ isShare }}"},[" ",["section",{"class":"s5-stack s5-narrow"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["Report and sharing"]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-lay"},["Layout"]]," ",["select",{"id":"s5-lay","value":"{{ lay }}","onChange":"{{ onLay }}"},[["option",{"value":"exceptions"},["Exceptions-only"]],["option",{"value":"lending"},["Lending stress"]]]]]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-copy"},["Copy"]]," ",["select",{"id":"s5-copy","value":"{{ copy }}","onChange":"{{ onCopy }}"},[["option",{"value":"personal"},["Personal Pro report"]],["option",{"value":"team"},["Private team copy"]],["option",{"value":"data"},["Machine-readable handoff"]]]]]]," ",["div",{"class":"s5-field"},[["label",{"for":"s5-to"},["Recipient"]]," ",["select",{"id":"s5-to","value":"{{ to }}","onChange":"{{ onTo }}"},[["option",{"value":"me"},["Only me"]],["option",{"value":"reviewer"},["Second reviewer, same team"]],["option",{"value":"outside"},["Someone outside the team"]]]]]]," ",["label",{"class":"s5-check"},[["input",{"type":"checkbox","checked":"{{ showClient }}","onChange":"{{ togClient }}"},[]],["span",{},["Include the client label"]]]]," ",["label",{"class":"s5-check"},[["input",{"type":"checkbox","checked":"{{ showAddr }}","onChange":"{{ togAddr }}"},[]],["span",{},["Include wallet addresses"]]]]," ",["div",{"class":"s5-panel s5-stack"},[["h3",{},["What leaves the workspace"]],["dl",{"class":"s5-kv"},[["sc-for",{"list":"{{ leaves }}","as":"f"},[["div",{},[["dt",{},["{{ f.k }}"]],["dd",{},["{{ f.v }}"]]]]]]]]]]," ",["div",{"class":"s5-panel s5-stack"},[" ",["h3",{},["Included sections"]],["ul",{},[["sc-for",{"list":"{{ inc }}","as":"i"},[["li",{},["{{ i }}"]]]]]]," ",["h3",{},["Omitted sections"]],["ul",{},[["sc-for",{"list":"{{ omit }}","as":"i"},[["li",{},["{{ i }}"]]]]]]," "]]," ",["div",{"role":"alert"},[["sc-if",{"value":"{{ err }}"},[["p",{"class":"s5-notice"},["{{ err }}"]]]]]]," ",["button",{"type":"button","class":"s5-go","onClick":"{{ saveReport }}"},["Save report"]]," "]]," "]]," ",["sc-if",{"value":"{{ isSaved }}"},[" ",["section",{"class":"s5-stack s5-narrow"},[" ",["h2",{"id":"s5-h","tabindex":"-1"},["{{ rep.title }}"]]," ",["p",{},["{{ rep.lead }}"]]," ",["sc-if",{"value":"{{ rep.canCorrect }}"},[" ",["div",{"role":"group","aria-label":"Version","class":"s5-row"},[" ",["button",{"type":"button","class":"s5-btn","aria-pressed":"{{ rep.origOn }}","onClick":"{{ rep.orig }}"},["Original, 12:00"]]," ",["button",{"type":"button","class":"s5-btn","aria-pressed":"{{ rep.corrOn }}","onClick":"{{ rep.corr }}"},["Correction, 14:20"]]," "]]," "]]," ",["div",{"class":"s5-panel"},[["dl",{"class":"s5-kv"},[["sc-for",{"list":"{{ rep.fields }}","as":"f"},[["div",{},[["dt",{},["{{ f.k }}"]],["dd",{},["{{ f.v }}"]]]]]]]]]]," ",["h3",{},["Positions in this report"]]," ",["sc-for",{"list":"{{ rep.rows }}","as":"r"},[["div",{"class":"s5-panel"},[["strong",{},["{{ r.id }} · {{ r.name }}"]],["p",{},["{{ r.assess }}"]],["p",{},["{{ r.change }}"]],["p",{"class":"s5-sub"},["{{ r.value }} · {{ r.debt }} · {{ r.observed }} · {{ r.ev }}"]]]]]]," ",["div",{"class":"s5-panel s5-stack"},[" ",["h3",{},["Included sections"]],["ul",{},[["sc-for",{"list":"{{ inc }}","as":"i"},[["li",{},["{{ i }}"]]]]]]," ",["h3",{},["Omitted sections"]],["ul",{},[["sc-for",{"list":"{{ omit }}","as":"i"},[["li",{},["{{ i }}"]]]]]]," "]]," ",["button",{"type":"button","class":"s5-btn","onClick":"{{ rep.exit }}"},["{{ rep.exitLabel }}"]]," "]]," "]]," ",["p",{"class":"s5-sub"},[["a",{"href":"Main.html"},["Leave the study flow"]]]]," "]]," "]]], {"book":"A","scenario":"watchlist"});
+DC.mount("S805Study", document.getElementById("dc-root"));</script>
+</body>
+</html>
