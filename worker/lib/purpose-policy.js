@@ -245,6 +245,12 @@ export function decide(req, ctx = {}) {
     return Object.freeze({ allowed: true, policy_version: PURPOSE_POLICY_VERSION, channel: req.channel, stage, grant_id: null, challenge_route: null });
   }
 
+  if (!ctx || typeof ctx !== 'object') return deny(DENIALS.no_decision, req);
+  const { disputes } = ctx;
+  if (disputes != null && !(disputes instanceof Set) && !Array.isArray(disputes)) {
+    return deny(DENIALS.no_decision, req);
+  }
+
   const grants = (Array.isArray(ctx.grants) ? ctx.grants : []).filter((g) => grantProblems(g).length === 0 && g.purpose === req.purpose);
   if (grants.length === 0) return deny(DENIALS.no_decision, req);
   const bound = grants.filter((g) => g.tenant === req.tenant
@@ -270,8 +276,8 @@ export function decide(req, ctx = {}) {
     }
   }
 
-  const disputes = ctx.disputes instanceof Set ? ctx.disputes : new Set(ctx.disputes || []);
-  if (req.label_id && disputes.has(req.label_id) && (stage === 'assessment' || stage === 'entity_hypothesis')) {
+  const disputed = disputes instanceof Set ? disputes.has(req.label_id) : disputes?.includes(req.label_id);
+  if (req.label_id && disputed && (stage === 'assessment' || stage === 'entity_hypothesis')) {
     return deny(DENIALS.suspended_by_dispute, req, { challenge_route: grant.challenge_route });
   }
 
