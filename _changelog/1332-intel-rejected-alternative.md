@@ -1,4 +1,4 @@
-## Unreleased — Internal intelligence: alternatives and limits on rejected solutions (#1109, #1110)
+## Unreleased — Internal intelligence: alternatives and limits on rejected solutions (#1332, #1109, #1110)
 
 - A rejected-solution record can now say what was done instead (`alternative`) and what the
   rejection does not cover (`applicability_limits`). Both are optional and covered by the record
