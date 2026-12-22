@@ -9,7 +9,7 @@
 | Output | `intel.qualification-assessment.v1`, sealed with a SHA-256 digest |
 | Test | `test/intel-qualification.mjs` |
 
-**No model is qualified by this change, and none can be.** The committed contract is `provisional`, and on a provisional contract `promote()` refuses every promotion (`contract_provisional`). No real evidence exists yet: the benchmark, held-out dataset and patch-verification issues (INT-054, INT-062, INT-063) have not landed. All evidence in the test is synthetic and labelled as such in the test.
+**No model is qualified by this change.** The committed contract is `provisional`, and `promote()` refuses every promotion under a provisional contract (`contract_provisional`). The benchmark and held-out dataset components provide synthetic fixtures, and patch verification is in review. All evidence used in the qualification test is synthetic.
 
 ## Levels L0–L5
 
@@ -31,7 +31,7 @@ The level definitions belong to the qualification tracker, which this session co
 | `rate` | `successes`, `n` | `n ≥ min_n`, and the **lower** bound of the Wilson 95% interval is at least `threshold` |
 | `max_rate` | `successes` (failures counted), `n` | `n ≥ min_n`, and the **upper** bound is at most `max` |
 | `attestation` | `approved`, `approved_by`, `reference` | Approved, with a reference, by someone other than the operator |
-| `negative_suite` | `report`, a sealed `intel.negative-tests.v1` | Every mandatory test has `status: passed`, and at least one mandatory test exists |
+| `negative_suite` | `report`, a sealed `intel.negative-tests.v1` | Every policy-required test and any supplemental mandatory test has `status: passed` |
 | `windows` | `windows[]` of `{ successes, n }` | At least `min_windows`, each passing as a `rate` |
 
 **Thresholds apply to the interval, not the point estimate.**
@@ -62,7 +62,10 @@ Each piece of evidence is an object sealed with `digest`: the SHA-256 of its can
 | `heldout_contaminated` | `heldout.contaminated` is anything but `false`; unknown counts as contaminated |
 | `heldout_not_registered` | The dataset digest is not in the INT-062 registry passed in as `datasets` |
 | `malformed_evidence` | Bad counts or timestamps, or not an object |
-| `report_schema` | A negative-test report that is not `intel.negative-tests.v1`, or whose digest does not match |
+| `report_schema` | A negative-test report with an invalid schema, digest or production time, a malformed or repeated result, or a required result labelled optional |
+| `negative_suite_unconfigured` | The qualification policy has no valid, nonempty and unique inventory of required test IDs |
+
+The L4 negative gate uses the 21 required IDs pinned in the qualification contract from the provisional INT-066 suite. The sealed report itself must name the assessed subject and have a production timestamp within the evidence age limit. Every absent required ID counts as `not_run` and contributes to the denominator. A failed required or supplemental mandatory test determines the gate reason, and the diagnostics retain all failed and unrun test IDs. The suite and its runner remain in review. [INT-066 suite PR](https://github.com/DeFiScoring/website/pull/1194)
 
 ## Gate and level outcomes
 
@@ -96,7 +99,7 @@ Each piece of evidence is an object sealed with `digest`: the SHA-256 of its can
 | `level_not_qualified` | The target is not qualified, or the assessment was edited after sealing |
 | `passed` | Promoted by one level |
 
-**Missing or failing mandatory gates prevent promotion.** The test removes each of the 11 gates in turn and checks that its level is not qualified and promotion to it is refused. It also covers seven failing-gate cases and twelve evidence rejections.
+**Missing or failing mandatory gates prevent promotion.** The test removes each of the 11 gates in turn and verifies its effect on qualification and promotion. It also checks that incomplete reports, off-subject reports and malformed rows block L4.
 
 ## Interfaces with the gates' sources
 
