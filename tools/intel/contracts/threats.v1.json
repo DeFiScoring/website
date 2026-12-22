@@ -113,7 +113,7 @@
       ],
       "owners": ["INT-026"],
       "negative_tests": [
-        { "id": "NT-T07-a", "test": "A self-approval, an approval by the processor identity and an approval of a superseded digest are each refused.", "owner": "INT-026", "status": "specified" }
+        { "id": "NT-T07-a", "test": "A self-approval, an approval by the processor identity and an approval of a superseded digest are each refused.", "owner": "INT-026", "status": "implemented", "file": "test/intel-reviewer-authz.mjs" }
       ]
     },
     {
