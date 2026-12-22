@@ -29,7 +29,10 @@ const gate = (id) => CONTRACT.levels.flatMap((l) => l.gates).find((g) => g.id ==
 // One passing piece of evidence per gate (synthetic, see header).
 const ev = (gateId, extra) => seal({ gate: gateId, subject: SUBJECT, source_kind: "measured-local", measured_at: "2026-12-10T00:00:00Z", evaluator: "eval-bot-b", operator: "operator-a", ...extra });
 const held = { heldout: { dataset_digest: DATASET, contaminated: false } };
-const NEG = negativeReport({ subject: SUBJECT, produced_at: "2026-12-10T00:00:00Z", tests: [{ id: "NT-1", mandatory: true, status: "passed" }, { id: "NT-2", mandatory: true, status: "passed" }, { id: "NT-opt", mandatory: false, status: "not_run" }] });
+const NEGATIVE_GATE = gate("negative_tests");
+const mandatoryTests = NEGATIVE_GATE.required_tests.map((id) => ({ id, mandatory: true, status: "passed" }));
+const NEG = negativeReport({ subject: SUBJECT, produced_at: "2026-12-10T00:00:00Z",
+  tests: [...mandatoryTests, { id: "NT-opt", mandatory: false, status: "not_run" }] });
 const PASSING = {
   licence_qualified: ev("licence_qualified", { approved: true, approved_by: "licence-reviewer", reference: "#1119" }),
   runtime_smoke: ev("runtime_smoke", { successes: 40, n: 40 }),
@@ -53,6 +56,9 @@ check("contract: committed status is provisional (L0–L5 not reconciled with th
 check("contract: every rate gate has a minimum denominator and a threshold", CONTRACT.levels.flatMap((l) => l.gates).filter((x) => /rate|windows/.test(x.kind)).every((x) => x.min_n > 0 && (x.threshold > 0 || x.max > 0)));
 check("contract: every rate gate is passable at its own minimum denominator (no impossible gate)", CONTRACT.levels.flatMap((l) => l.gates).every((x) => x.kind === "rate" || x.kind === "windows" ? wilson(x.min_n, x.min_n)[0] >= x.threshold : x.kind === "max_rate" ? wilson(0, x.min_n)[1] <= x.max : true));
 check("contract: mock, synthetic, self-reported and estimated evidence are rejected kinds", ["mock", "synthetic", "self-reported", "estimated"].every((k) => CONTRACT.evidence.rejected_source_kinds.includes(k)));
+check("contract: L4 inventories all 21 distinct mandatory INT-066 v1 checks", mandatoryTests.length === 21
+  && new Set(NEGATIVE_GATE.required_tests).size === 21
+  && eq(["SPEC", "EVAL", "EXEC", "SUB", "RET"].map((area) => mandatoryTests.filter(({ id }) => id.startsWith(`NT-${area}-`)).length), [4, 6, 4, 5, 2]));
 
 // ---------------- uncertainty ----------------
 check("wilson: 50/100 → [0.4038, 0.5962]", eq(r4(wilson(50, 100)), [0.4038, 0.5962]));
@@ -117,6 +123,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("evidence: another subject's evidence → wrong_subject", reject("benchmark_accuracy", seal({ ...B, digest: undefined, subject: "model:other" }), "wrong_subject"));
   check("evidence: evidence for another gate → wrong_gate", reject("benchmark_accuracy", PASSING.patch_verification, "wrong_gate"));
   check("evidence: older than 90 days → stale_evidence; future-dated → future_evidence", reject("benchmark_accuracy", seal({ ...B, digest: undefined, measured_at: "2026-08-01T00:00:00Z" }), "stale_evidence") && reject("benchmark_accuracy", seal({ ...B, digest: undefined, measured_at: "2027-01-01T00:00:00Z" }), "future_evidence"));
+  check("evidence: an invalid assessment clock refuses freshness checks", reject("benchmark_accuracy", B, "malformed_evidence", { now: "invalid-time" }));
   check("independence: evaluator equal to operator → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-a" }), "evaluator_not_independent"));
   check("independence: evaluator equal to a listed operator or the subject → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-z", operator: "someone" }), "evaluator_not_independent", { operators: ["operator-a", "operator-z"] }) && reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: SUBJECT }), "evaluator_not_independent"));
   check("held-out: missing dataset → heldout_missing", reject("benchmark_accuracy", seal({ ...B, digest: undefined, heldout: undefined }), "heldout_missing"));
@@ -127,13 +134,42 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
 
 // ---------------- INT-066 negative tests as a mandatory gate ----------------
 {
-  const withReport = (tests) => run({ ...PASSING, negative_tests: ev("negative_tests", { report: negativeReport({ subject: SUBJECT, produced_at: NOW, tests }) }) });
-  const a1 = withReport([{ id: "NT-1", mandatory: true, status: "passed" }, { id: "NT-2", mandatory: true, status: "failed" }]);
-  check("negative tests: one failed mandatory test blocks L4", g(a1, "negative_tests").reason === "negative_test_failed" && eq(g(a1, "negative_tests").measured.failed, ["NT-2"]) && lvl(a1, "L4").status === "blocked");
-  const a2 = withReport([{ id: "NT-1", mandatory: true, status: "passed" }, { id: "NT-3", mandatory: true, status: "not_run" }]);
-  check("negative tests: a mandatory test that did not run blocks L4", g(a2, "negative_tests").reason === "negative_test_not_run" && eq(g(a2, "negative_tests").measured.not_run, ["NT-3"]));
-  const a3 = withReport([{ id: "NT-opt", mandatory: false, status: "passed" }]);
-  check("negative tests: a report with no mandatory test is not a pass", g(a3, "negative_tests").reason === "negative_test_not_run");
+  const reportFor = (tests, overrides = {}) => negativeReport({ subject: SUBJECT, produced_at: NOW, tests, ...overrides });
+  const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { report }) });
+  const verdict = (report) => g(withReport(report), "negative_tests");
+  const first = mandatoryTests[0];
+  const last = mandatoryTests.at(-1);
+  const a1 = withReport(reportFor([{ ...first, status: "failed" }]));
+  check("negative tests: a known failure blocks L4 even when other checks are missing", g(a1, "negative_tests").reason === "negative_test_failed"
+    && eq(g(a1, "negative_tests").measured.failed, [first.id]) && lvl(a1, "L4").status === "blocked");
+  const skipped = verdict(reportFor([...mandatoryTests.slice(0, -1), { ...last, status: "not_run" }]));
+  check("negative tests: a mandatory test that did not run blocks L4", skipped.reason === "negative_test_not_run"
+    && eq(skipped.measured.not_run, [last.id]));
+  const incomplete = withReport(reportFor(mandatoryTests.slice(0, -1)));
+  const missing = g(incomplete, "negative_tests");
+  check("negative tests: an omitted result counts against the policy denominator", missing.reason === "negative_test_not_run"
+    && eq(missing.measured.not_run, [last.id]) && missing.measured.denominator === 21 && missing.measured.numerator === 20
+    && lvl(incomplete, "L4").status === "blocked"
+    && !promote({ contract: ACCEPTED, assessment: incomplete, current: "L3", target: "L4" }).ok);
+  const optionalOnly = verdict(reportFor([{ id: "NT-opt", mandatory: false, status: "passed" }]));
+  check("negative tests: optional results do not satisfy the mandatory inventory", optionalOnly.reason === "negative_test_not_run"
+    && eq(optionalOnly.measured.not_run, NEGATIVE_GATE.required_tests));
+  const complete = verdict(reportFor(mandatoryTests.slice().reverse()));
+  check("negative tests: every policy-required result passes regardless of ordering", complete.status === "pass"
+    && complete.measured.numerator === 21 && complete.measured.denominator === 21);
+  check("negative tests: a supplemental mandatory failure is preserved", verdict(reportFor([...mandatoryTests,
+    { id: "NT-supplemental", mandatory: true, status: "failed" }])).reason === "negative_test_failed");
+  check("negative tests: duplicate result IDs and mandatory flag drift are rejected", verdict(reportFor([...mandatoryTests, first])).reason === "report_schema"
+    && verdict(reportFor([{ ...first, mandatory: false }, ...mandatoryTests.slice(1)])).reason === "report_schema");
+  check("negative tests: malformed result rows are rejected", verdict(seal({ ...NEG, tests: [null] })).reason === "report_schema"
+    && verdict(reportFor([{ ...first, status: "unknown" }, ...mandatoryTests.slice(1)])).reason === "report_schema");
+  check("negative tests: a missing or duplicate required policy ID inventory blocks evaluation",
+    [[], undefined, [first.id, first.id]].every((required_tests) => evaluateGate({ ...NEGATIVE_GATE, required_tests },
+      ev("negative_tests", { report: NEG }), { contract: CONTRACT, subject: SUBJECT, now: NOW }).reason === "negative_suite_unconfigured"));
+  check("negative tests: a report has its own subject and age bounds", verdict(reportFor(mandatoryTests, { subject: "model:other" })).reason === "wrong_subject"
+    && verdict(reportFor(mandatoryTests, { produced_at: "2026-08-01T00:00:00Z" })).reason === "stale_evidence"
+    && verdict(reportFor(mandatoryTests, { produced_at: "2026-12-20T00:00:00Z" })).reason === "future_evidence"
+    && verdict(reportFor(mandatoryTests, { produced_at: undefined })).reason === "report_schema");
   const forged = { ...NEG, tests: NEG.tests.map((t) => ({ ...t, status: "passed" })) };
   check("negative tests: an edited report (digest no longer matches) is rejected", g(run({ ...PASSING, negative_tests: ev("negative_tests", { report: forged }) }), "negative_tests").reason === "report_schema");
 }
