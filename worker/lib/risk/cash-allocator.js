@@ -65,12 +65,25 @@ export function settledCashAt(sources, at, { scenarios = [] } = {}) {
  *   facility's borrowing base (claims due by the bill's cutoff) and repay it.
  * - Unknown amounts ({ low, high } or null) are taken at the bound.
  */
+const canonical = (v) => (v && typeof v === "object"
+  ? Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`
+  : JSON.stringify(v) ?? "null");
+
 function capacities(input, bound, scenarios, cutoffMax) {
   const out = [], excluded = [];
   const pledged = new Set();
   for (const s of input.sources) if (s.kind === "facility") for (const c of s.secured_by ?? []) pledged.add(c);
   const amountAt = (a) => (a == null ? (bound === "low" ? ZERO : null) : typeof a === "object" ? Q.of(a[bound]) : Q.of(a));
+  const seen = new Set();
+  // One id listed with different terms is refused outright: keeping either
+  // listing would make the answer depend on input order (#766).
+  const listings = new Map();
+  for (const s of input.sources) { const k = canonical(s); listings.set(s.id, (listings.get(s.id) ?? new Set()).add(k)); }
   for (const s of input.sources) {
+    // One canonical id is one source: a repeat listing is never counted again (#766).
+    if (listings.get(s.id).size > 1) { if (!seen.has(s.id)) excluded.push({ id: s.id, reason: "conflicting_source_id" }); seen.add(s.id); continue; }
+    if (seen.has(s.id)) { excluded.push({ id: s.id, reason: "duplicate_source_id" }); continue; }
+    seen.add(s.id);
     if (s.scenario && !scenarios.includes(s.scenario)) { excluded.push({ id: s.id, reason: "scenario_inactive" }); continue; }
     if (pledged.has(s.id)) { excluded.push({ id: s.id, reason: "pledged_to_facility" }); continue; }
     if (s.kind === "claim" && !s.reviewed) { excluded.push({ id: s.id, reason: "unreviewed_claim" }); continue; }
@@ -86,7 +99,7 @@ function capacities(input, bound, scenarios, cutoffMax) {
     const from = settledFrom(s);
     if (!from) { excluded.push({ id: s.id, reason: "no_bank_credit" }); continue; }
     const amt = amountAt(s.amount);
-    out.push({ id: s.id, kind: s.kind, cap: (amt ?? ZERO).sub(s.fee ?? "0").max(ZERO), from, uses: s.uses ?? null, fee: s.fee ?? null });
+    out.push({ id: s.id, kind: s.kind, cap: (amt ?? ZERO).sub(s.fee ?? "0").max(ZERO), from, uses: s.uses ?? null, fee: s.fee ?? null, resource_id: s.resource_id ?? null });
   }
   return { caps: out, excluded };
 }
@@ -121,10 +134,20 @@ function allocateBound(input, bound, scenarios, priority) {
   const cutoffMax = Math.max(0, ...live.map((b) => t(b.cutoff_at ?? b.due_at)));
   const { caps, excluded } = capacities(input, bound, scenarios, cutoffMax);
   // facility borrowing base: per bill, only claims due by *that* bill's cutoff count
-  const S = 0, T = 1, so = 2, bo = 2 + caps.length, n = bo + live.length;
+  // Sources drawing on one shared resource (a withdrawal queue, a credit line
+  // reached by several routes) pass through one node whose capacity is the
+  // declared resource cap, or else the largest member's cap: shared liquidity
+  // is allocated once, never once per route (#766).
+  const groups = [...new Set(caps.map((c) => c.resource_id).filter(Boolean))].sort();
+  const S = 0, T = 1, so = 2, bo = 2 + caps.length, ro = bo + live.length, n = ro + groups.length;
   const cap = Array.from({ length: n }, () => new Array(n).fill(ZERO));
   const flow = Array.from({ length: n }, () => new Array(n).fill(ZERO));
-  caps.forEach((c, i) => { cap[S][so + i] = c.cap; });
+  groups.forEach((g, k) => {
+    const members = caps.filter((c) => c.resource_id === g);
+    const declared = input.resources?.[g]?.cap;
+    cap[S][ro + k] = declared != null ? Q.of(declared) : members.reduce((a, c) => a.max(c.cap), ZERO);
+  });
+  caps.forEach((c, i) => { if (c.resource_id) cap[ro + groups.indexOf(c.resource_id)][so + i] = c.cap; else cap[S][so + i] = c.cap; });
   live.forEach((b, j) => caps.forEach((c, i) => {
     if (!eligible(c, b)) return;
     let edge = c.cap;
@@ -144,11 +167,18 @@ function allocateBound(input, bound, scenarios, priority) {
   return {
     bills: live.map((b, j) => {
       const covered = flow[bo + j][T];
-      return { id: b.id, amount: Q.of(b.amount), covered, shortfall: Q.of(b.amount).sub(covered),
+      return { id: b.id, amount: Q.of(b.amount), covered, shortfall: Q.of(b.amount).sub(covered), due_at: b.due_at ?? null, cutoff_at: b.cutoff_at ?? b.due_at ?? null,
         sources: caps.map((c, i) => ({ id: c.id, amount: flow[so + i][bo + j] })).filter((x) => x.amount.cmp(0) > 0) };
     }),
     excluded_sources: excluded, excluded_bills: excludedBills,
-    remaining: caps.map((c, i) => ({ id: c.id, amount: c.cap.sub(flow[S][so + i]) })),
+    // A route never shows more left than its shared resource has left.
+    remaining: caps.map((c, i) => {
+      const left = c.cap.sub(live.reduce((a, _, j) => a.add(flow[so + i][bo + j]), ZERO));
+      if (!c.resource_id) return { id: c.id, amount: left };
+      const k = ro + groups.indexOf(c.resource_id);
+      return { id: c.id, amount: left.min(cap[S][k].sub(flow[S][k])) };
+    }),
+    resources: groups.map((g, k) => ({ id: g, cap: cap[S][ro + k].toString(), used: flow[S][ro + k].toString() })),
   };
 }
 
@@ -171,6 +201,9 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
     const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x?.kind === "cash" || (x?.kind === "receipt" && x.bank_credit_at && !x.scenario); });
     return {
       id: b.id, amount: b.amount.toString(), covered: b.covered.toString(),
+      // The obligation's own dates travel with it, so a report row can be
+      // checked against the dated obligation, not only the caller's context (#783).
+      due_at: b.due_at ? new Date(t(b.due_at)).toISOString() : null, cutoff_at: b.cutoff_at ? new Date(t(b.cutoff_at)).toISOString() : null,
       shortfall: b.shortfall.toString(),
       shortfall_range: { low: o.shortfall.toString(), high: b.shortfall.toString() },
       status: b.shortfall.isZero() ? (settledOnly ? "covered_settled" : "covered_conditional") : o.shortfall.isZero() ? "unresolved_bound" : "short",
@@ -182,6 +215,7 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
     priority_version: priority.version, scenarios: [...scenarios].sort(),
     bills, excluded_sources: hi.excluded_sources, excluded_bills: hi.excluded_bills,
     remaining: hi.remaining.map((r) => ({ id: r.id, amount: r.amount.toString() })),
+    shared_resources: hi.resources,
   };
 }
 

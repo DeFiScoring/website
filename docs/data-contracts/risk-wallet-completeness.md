@@ -20,3 +20,7 @@ Results are `triggered`, `not_triggered`, or `not_defined` when the total is zer
 `underlyingConcentration(exposures)` merges exposures only when they share a **verified** `claim_id`. A matching symbol or ticker, or an unverified claim, never merges. Each network and bridge row is kept in `rows` and in the group's `members`. Shares are exact fractions (`share_num/share_den`).
 
 Not a creditworthiness statement. These are completeness and identity rules for the risk display only.
+
+## Residual additions (S15, 2026-12-16)
+
+`scanScope` takes an optional `positions` (the `countPositions` result). Unread slots (`unknown` or `unassessed` above zero) add `positions_unread`, and `complete` is true exactly when `excluded_from_history` is empty, so an unscored scan is not complete either. The handler in `worker/handlers/wallet-score.js` does not pass `positions` yet.

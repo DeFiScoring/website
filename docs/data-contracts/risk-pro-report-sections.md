@@ -15,3 +15,7 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests 
 - `rowsCsv` writes RFC 4180 rows. `exportSection` checks access, then makes the export idempotent per `(section_hash, format)`: a failed attempt can be retried, and a finished one is replayed without rendering again.
 - No control in the module or the prototypes initiates a payment, withdrawal, transfer or trade.
 - **Shared export.** `assets/js/pro/risk-sections.js` turns a frozen section into a report attachment, so it prints, and exports to CSV and JSON, through the shared local export (#778) with row-by-row reconciliation. See [`risk-pro-report-export.md`](risk-pro-report-export.md).
+
+## Residual additions (S15, 2026-12-16)
+
+Treasury rows carry the obligation's `due_at`, and `cutoff_utc` comes from the allocator's dated obligation; a contradicting `ctx.cutoffs` entry throws. In the performance bridge, external flow kinds (contribution, deposit, withdrawal, transfer_in, transfer_out, external_flow) must equal the ledger's contributed − opening, or `flows_do_not_reconcile` is added to `withheld`. Opening + external + investment lines must equal closing, or `bridge_does_not_reconcile` is added. When the caller states no investment lines, an `investment_result` line is added; `reconciles` records the outcome.
