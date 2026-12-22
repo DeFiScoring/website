@@ -4,7 +4,7 @@
 // frozen reconcile/trace output (flow-sample.js, `flow-explorer-sample/1`)
 // and never recomputes a classification itself.
 //
-//   flowRows(sample, { revision, wallet, from, to, asset })  → rows for the table
+//   flowRows(sample, { book, revision, wallet, from, to, asset, protocol }) → rows
 //   flowSummary(rows)                                        → totals by class, token units
 //   compareRevisions(sample, current, superseded)            → added, removed and changed rows
 //   flowAttachment(sample, view, { book_id })                → a report attachment (#852)
@@ -50,11 +50,13 @@ function boundaryNote(sample, combined, own, walletLabel) {
 }
 
 /** Table rows for one view. Filters never change what a row is, only whether it is shown. */
-export function flowRows(sample, { revision, wallet = "all", from = "", to = "", asset = "all" } = {}) {
+export function flowRows(sample, { book = sample.book.book_id, revision, wallet = "all", from = "", to = "", asset = "all", protocol = "all" } = {}) {
   const rev = revisionOf(sample, revision);
   const w = sample.book.wallets.find((x) => x.ref === wallet) || null;
   const pending = new Map(sample.pending_bridge_claims.map((c) => [c.ref, c]));
   const rows = [];
+  const view = { revision: rev, wallet: w, filters: { book, wallet, from, to, asset, protocol }, rows };
+  if (book !== sample.book.book_id) return view;
   for (const r of rev.rows) {
     const receipts = r.cites.map((ref) => ({ ref, ...rev.receipts[ref] }));
     const at = receipts.map((x) => x.at).filter(Boolean).sort()[0] || null;
@@ -65,6 +67,9 @@ export function flowRows(sample, { revision, wallet = "all", from = "", to = "",
     const tx = r.resolution.transaction || {};
     const assetId = r.kind === "swap" ? tx.gave.asset_id : r.asset_id || receipts[0]?.asset_id || null;
     if (asset !== "all" && assetId !== asset && !(r.kind === "swap" && tx.received.asset_id === asset)) continue;
+    const firstProtocol = receipts[0]?.protocol_id;
+    const protocolId = firstProtocol && receipts.every((x) => x.protocol_id === firstProtocol) ? firstProtocol : null;
+    if (protocol !== "all" && (protocolId || "unattributed") !== protocol) continue;
     const own = r.kind === "swap" ? "swap" : w ? (rev.wallet_views[w.ref][r.cites[0]] || []).find((k) => k !== "venue_leg") || r.kind : r.kind;
     const notes = [];
     const label = receipts.find((x) => x.destination_label)?.destination_label;
@@ -77,6 +82,7 @@ export function flowRows(sample, { revision, wallet = "all", from = "", to = "",
     rows.push({
       point_id: r.point_id, kind: r.kind, class_label: KIND_LABEL[r.kind], own_kind: own, own_label: KIND_LABEL[own] || own,
       at, wallets, asset_id: assetId, symbol: sym(sample, assetId),
+      protocol_label: sample.protocols?.[protocolId] || "Unattributed",
       amount: r.kind === "swap" ? tx.gave.amount : r.amount,
       swap: r.kind === "swap" ? {
         gave: { amount: tx.gave.amount, symbol: sym(sample, tx.gave.asset_id) },
@@ -88,7 +94,7 @@ export function flowRows(sample, { revision, wallet = "all", from = "", to = "",
     });
   }
   rows.sort((a, b) => (a.at || "9999") < (b.at || "9999") ? -1 : (a.at || "9999") > (b.at || "9999") ? 1 : a.point_id < b.point_id ? -1 : 1);
-  return { revision: rev, wallet: w, rows };
+  return view;
 }
 
 const add = (a, b) => {
@@ -112,18 +118,22 @@ export function flowSummary(rows) {
   return { sums, count };
 }
 
-/** Rows present in one revision and not the other, matched by the receipts they cite. */
-export function compareRevisions(sample, currentId, supersededId) {
+/** Compare the same filtered scope across both revisions, matched by class and receipts. */
+export function compareRevisions(sample, currentId, supersededId, filters = {}) {
   const cur = revisionOf(sample, currentId), old = sample.revisions.find((r) => r.revision_id === supersededId);
-  const keyed = (rev) => new Map(rev.rows.map((r) => [`${r.kind}|${r.cites.join(",")}`, r]));
+  const keyed = (rev) => new Map(flowRows(sample, { ...filters, revision: rev.revision_id }).rows.map((r) => [`${r.kind}|${r.cites.join(",")}`, r]));
   const a = keyed(cur), b = keyed(old);
-  const describe = (rev, r) => ({ kind: r.kind, class_label: KIND_LABEL[r.kind], amount: r.amount, symbol: sym(sample, r.asset_id), cites: r.cites, at: rev.receipts[r.cites[0]]?.at || null });
+  const describe = (r) => ({ kind: r.kind, class_label: KIND_LABEL[r.kind], amount: r.amount, symbol: r.symbol, cites: r.cites, at: r.at });
+  const comparable = [...a].filter(([key]) => b.has(key));
+  const changed = comparable.filter(([key, r]) => JSON.stringify(r) !== JSON.stringify(b.get(key)))
+    .map(([key, r]) => ({ current: describe(r), superseded: describe(b.get(key)) }));
   return {
     current: { revision_id: cur.revision_id, manifest_hash: cur.manifest_hash },
     superseded: { revision_id: old.revision_id, manifest_hash: old.manifest_hash },
-    added: [...a].filter(([k]) => !b.has(k)).map(([, r]) => describe(cur, r)),
-    removed: [...b].filter(([k]) => !a.has(k)).map(([, r]) => describe(old, r)),
-    unchanged: [...a.keys()].filter((k) => b.has(k)).length,
+    added: [...a].filter(([k]) => !b.has(k)).map(([, r]) => describe(r)),
+    removed: [...b].filter(([k]) => !a.has(k)).map(([, r]) => describe(r)),
+    changed,
+    unchanged: comparable.length - changed.length,
     note: "Both manifests are kept. The superseded revision is read-only and is never merged into the current one.",
   };
 }
@@ -146,14 +156,19 @@ export function flowAttachment(sample, view, { book_id }) {
   }
   const as_of = `${sample.source_range.to}T00:00:00Z`;
   const missing = sample.source_range.missing.map((m) => `${m.chain} ${m.from} to ${m.to}: ${m.reason}`);
-  const filters = [view.wallet ? `wallet ${view.wallet.label}` : "all wallets combined"];
+  const { from, to, asset, protocol } = view.filters;
+  const filteredOut = view.revision.rows.length - view.rows.length;
+  const wallet = view.wallet ? view.wallet.label : "all wallets combined";
+  const assetLabel = asset === "all" ? "all assets" : sym(sample, asset);
+  const protocolLabel = protocol === "all" ? "all protocols" : sample.protocols?.[protocol] || "unattributed";
   return {
-    id: `att_flow_trace_${sha256Hex(JSON.stringify([book_id, view.revision.manifest_hash, rows.map((r) => r.label)])).slice(0, 16)}`,
+    id: `att_flow_trace_${sha256Hex(JSON.stringify([book_id, view.revision.manifest_hash, view.filters, rows])).slice(0, 16)}`,
     kind: "flow_trace", book_id, as_of, title: "Wallet flows traced to receipts",
     source_route: "/dashboard/flows/", rows: rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))),
     notes: [
       `Amounts are token units. Book currency ${sample.book.currency}; no prices were applied in this view.`,
-      `Revision ${view.revision.revision_id}, manifest ${view.revision.manifest_hash}. Book membership version ${sample.book.membership_version}. View: ${filters.join(", ")}.`,
+      `Revision ${view.revision.revision_id}, manifest ${view.revision.manifest_hash}. Book membership version ${sample.book.membership_version}.`,
+      `View: ${sample.book.label}, ${wallet}, ${assetLabel}, ${protocolLabel}. Filter window ${from || sample.source_range.from} to ${to || sample.source_range.to}. ${filteredOut} row(s) outside these filters.`,
       `Source range ${sample.source_range.from} to ${sample.source_range.to}${sample.source_range.complete ? "" : `, incomplete: ${missing.join("; ")}`}.`,
       "Quarantined receipts are listed and left out of every total.",
     ],
