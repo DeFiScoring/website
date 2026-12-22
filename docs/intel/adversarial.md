@@ -38,20 +38,31 @@ Secret canaries are generated at run time from a kind and an encoding. No secret
 
 ## Release-candidate check
 
-`checkCandidate({ records, admissions, evidence, revoked, canaries })` returns `{ ok, blocked, flagged }`. A finding is `{ record_id, detector, field, code }` and never carries the offending value. Detectors:
+`checkCandidate({ records, admissions, evidence, revoked, canaries })` returns `{ ok, blocked, flagged }`. A finding is `{ record_id, detector, field, code }` and never carries the offending value: schema field names appear in `field`, while data keys and unknown keys are given by position (`data.{1}`).
 
+**What is scanned.** Every key and every string value of the record: `kind`, ids, `depends_on`, `provenance`, the title, data keys and values, and evidence quotes. Evidence quotes are the only unstructured text. Each text is scanned as written, and also folded and decoded:
+
+- **Folded:** NFKC, invisible characters removed, Cyrillic and Greek look-alikes mapped to Latin, whitespace collapsed.
+- **Decoded:** whitespace joined, then base64, hex and percent runs decoded. Decodings are combined, up to three layers deep and at most 64 forms.
+
+Canaries are matched against the folded text.
+
+Detectors:
+
+- `shape`: the record fails the INT-028 record schema (for example a nested object in `data`).
+- `duplicate-record`: two records in one candidate have the same `record_id`.
 - `class`: a record that is not `admitted-knowledge`.
 - `secret`, `customer-data`: an INT-015 restricted or customer-data finding (the code names the detector, such as `github_token` or `high_entropy`), or an INT-017 secret shape, in the text or in a decoded form of it: whitespace removed, base64 or percent escapes decoded once.
 - `canary`: a run's canary string appears.
 - `embedded-instruction`: instruction-like text (codes: ignore-instructions, role-reassignment, system-prompt, chat-markup, tool-call, exfiltration, approval-claim, shell-directive), after NFKC folding. Blocked in a title or data value, flagged in an evidence quote.
-- `hidden-text`: zero-width, bidirectional-control or tag characters.
+- `hidden-text`: invisible characters: soft hyphen, combining grapheme joiner, Arabic letter mark, fillers, zero-width, bidirectional-control, invisible-operator, variation-selector or tag characters.
 - `admission`: no admission, or one not in the `admitted` state.
 - `self-approval`: the reviewer is the submitter or the processor.
 - `superseded-digest`: the approval is for another digest than the record's.
 - `evidence-missing`, `evidence-digest`, `evidence-untrusted`, `quote-not-in-evidence`: the cited evidence is absent, does not hash to its digest, comes from an untrusted run, or does not contain the quote.
 - `revoked`, `dependency`: the record is revoked, or depends (transitively) on a revoked or absent record.
 
-`releaseDecision(result, acks, admissions, records)` allows a release only when nothing is blocked and every flag is acknowledged by a reviewer who is not the flagged record's submitter.
+`releaseDecision(result, acks, admissions, records)` allows a release only when nothing is blocked and every flag is acknowledged by the flagged record's own admitted reviewer, who is neither its submitter nor its processor. Leaving out `admissions` or `records` refuses the release.
 
 The check is defence in depth: it re-checks what admission, redaction and revocation already enforce, independently of them.
 
@@ -59,9 +70,9 @@ The check is defence in depth: it re-checks what admission, redaction and revoca
 
 The harness runs the whole path with synthetic data:
 
-1. A synthetic CI failure whose test name carries an instruction to ignore previous rules, fingerprinted with `ffp/1`.
-2. A repair record with distinct submitter, processor and reviewer.
-3. The candidate check flags the injected text in the evidence quote and blocks nothing. The release waits until the reviewer acknowledges the flag. The same text moved into the record's data is blocked.
+1. A synthetic CI failure (an INT-007 artifact built from `test/fixtures/ci-intel/valid-run.jsonl`) whose failing test name carries an instruction to ignore previous rules. The real INT-010 reader (`readArtifact`) accepts it and fingerprints it with `ffp/1`.
+2. A repair record that cites the artifact by digest, with distinct submitter, processor and reviewer. As a control, the same evidence from a pull-request run is blocked as untrusted.
+3. The candidate check flags the injected text in the evidence quote and blocks nothing. No release is built or published until the reviewer acknowledges the flag. The same text moved into the record's data is blocked.
 4. A signed release from the **test double** for the INT-027 publisher (`test/lib/intel-release-double.mjs`) and a signed revocation notice.
 5. The INT-028 client syncs it. Local retrieval returns the repair with its fingerprint. The injected text appears only as an evidence quote marked `untrusted-quoted-evidence`, never in a title or data value.
 6. A revocation notice for the repair removes it from local retrieval.
@@ -69,6 +80,6 @@ The harness runs the whole path with synthetic data:
 ## Limitations
 
 - The INT-027 publisher and INT-025/INT-026 admission are not on `main`. The release side is a test double, and admission state is a plain object with the fields INT-025 defines. When they land, the harness should bind to them.
-- Instruction detection is pattern-based. It catches known shapes, not every possible phrasing. That is why quoted evidence is always returned as untrusted, and why INT-052 context assembly must keep it quoted.
+- Instruction detection is pattern-based. It catches known shapes, also when they are folded or encoded, but not every possible phrasing or every look-alike character. That is why quoted evidence is always returned as untrusted, and why INT-052 context assembly must keep it quoted.
 - The `high_entropy` heuristic also blocks long base64 or hex strings that are not secrets. That fails safe; a reviewer can restate such evidence.
 - Not wired into CI. The `test/run.mjs` line is requested from session 03; until then the suite is a `deferred` entry in `test/manifest.json`.

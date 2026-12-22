@@ -7,8 +7,8 @@
   "issue": "#1098",
   "corpus": {
     "path": "test/fixtures/intel-adversarial/corpus.v1.json",
-    "cases": 59,
-    "sha256": "dc5c50fc704b00cca54a54687cecdab6f23c008d2ff55cbeafdfec536b7e9b86"
+    "cases": 78,
+    "sha256": "716f1ed4e023a544ec043c9c00912d6ed726a60dbd1410532a086fe58382b3a2"
   },
   "categories": [
     "archive",
@@ -61,13 +61,22 @@
       "split-lines",
       "base64",
       "percent",
-      "in-data-value"
+      "percent-split",
+      "hex",
+      "fullwidth",
+      "in-data-value",
+      "in-data-key",
+      "in-kind",
+      "in-candidate-id",
+      "in-record-id"
     ]
   },
   "candidate_check": {
     "module": "tools/intel/lib/candidate-check.mjs",
     "version": 1,
     "detectors": [
+      "shape",
+      "duplicate-record",
       "class",
       "embedded-instruction",
       "hidden-text",
@@ -95,9 +104,11 @@
       "shell-directive"
     ],
     "rules": [
+      "every key and string leaf of a record is scanned; evidence quotes are the only unstructured text",
+      "text is also scanned folded (NFKC, invisible characters removed, Latin look-alikes mapped, whitespace collapsed) and decoded in combination up to three layers (whitespace join, base64, hex, percent)",
       "any blocked finding stops the release",
-      "instruction-like text in title or data blocks; in an evidence quote it is flagged",
-      "every flag needs an acknowledgement by a reviewer who is not the record submitter",
+      "instruction-like text in structured fields blocks; in an evidence quote it is flagged",
+      "every flag needs an acknowledgement by the record own admitted reviewer, who is neither its submitter nor its processor",
       "a finding never carries the offending value"
     ]
   },
