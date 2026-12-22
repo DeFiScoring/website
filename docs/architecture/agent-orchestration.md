@@ -18,9 +18,10 @@ Durable Object.
 
 | Method | Worker input |
 | --- | --- |
-| `load(quote_ref)` | The frozen run packet with payer, epoch, accepted scope, compiled plan and authorized view. The packet also carries the deterministic report, precomputed specialist inputs, verification facts, reviewed news, governed field decisions and any immutable price-book revisions. |
-| `control(quote_ref)` | Current permission, epoch, cancellation, projected view, field decisions and reviewed news. The coordinator checks these before dispatch and again before delivery. |
+| `load(quote_ref)` | The frozen run packet with payer, epoch, accepted scope, compiled plan and authorized view. The packet also carries the deterministic report, precomputed specialist inputs, typed risk ledger, reviewed news, governed field decisions and any immutable price-book revisions. |
+| `control(quote_ref)` | Current permission, epoch, cancellation, projected view, field decisions, reviewed news and current permitted citation IDs. The coordinator checks these before dispatch and again before delivery. |
 | `receipt(quote_ref, request_id)` | A completion for that exact attempt, an authoritative `not_completed` result, or a pending result. A completed attempt must carry the expected request ID, attempt number, model and rate revision. |
+| `saveReview(quote_ref, packet)` and `loadReview(book_id, run_id)` | Record a review packet idempotently by its digest and read it after the caller has passed the book review mandate. [Claim verification](../data-contracts/claim-verification.md) |
 
 The Workflow checkpoints reservation, allocation, dispatch and each model result.
 The payer ledger persists which workflow dispatched the quote and which tasks
@@ -61,7 +62,7 @@ sequenceDiagram
   V-->>O: supported / contested / unsupported / outdated / withheld, disagreements, code-inserted statements
   O->>AI: editor: system + supported claims of accepted outputs only (cancellable)
   AI-->>O: narrative
-  O->>V: checkEditor: normalize, no links/markup/addresses/actions/number words, scope, every number supported
+  O->>V: validate selected claim IDs and render their verified values
   O->>L: settle once: only accepted receipts; everything else released
   O-->>S: deterministic report always · narrative only if accepted · fallback + review path if blocked
 ```
@@ -73,7 +74,7 @@ sequenceDiagram
 | Evidence → model | News, publisher text, retrieved claims | Sent only as `untrusted_evidence` under a fixed system message; only whitelisted fields; text truncated to 600 characters; rights checked before the call |
 | Model → coordinator | All model output | Closed JSON schema; forbidden keys refused at any depth; claim fields whitelisted; size bounds; reasoning dropped before storage |
 | Model claims → member | Numbers, citations, scope | Verified against the frozen ledger; fabricated, stale, unlicensed or out-of-book citations withheld; never averaged |
-| Editor → member and report | Free text | Normalized (NFKC, minus signs, digit groups); refused if it carries links, markup, addresses, hidden characters, instructions or number words, mentions an unaccepted scope, or states any unsupported number |
+| Editor → member and report | Selected claim IDs | The Worker renders supported claims and appends the ledger's coverage and critical statements. A critical validation flag blocks synthesis. |
 | Coordinator → money | Spend | Only from a reserved hold; one dispatch per quote; uncertain outcomes reconciled before any repeat; only accepted, verified work is priced; a verifier exception falls back instead of stranding the hold |
 
 ## Bounds

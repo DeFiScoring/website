@@ -40,7 +40,7 @@
         "input_tokens": 6000,
         "output_tokens": 800
       },
-      "prompt_hash": "sha256:edf80011d103ab2cd246ce14338ca3cbad6b923757538d2581ee6f6e976141ee",
+      "prompt_hash": "sha256:65e8771e7fb0c8c388e49dc38482f5dd07d492bf85c4f1b9a6f3f89052cf038a",
       "permissions": [
         "read:positions,loan_health,exposure"
       ]
@@ -76,7 +76,7 @@
         "input_tokens": 6000,
         "output_tokens": 800
       },
-      "prompt_hash": "sha256:1bc4a9fdc2fe00cc75357a5c689a02495846643ad878225b70f29c9032860c8a",
+      "prompt_hash": "sha256:c8610549b454edbea8468e96f6c901003ea3272f953c767cd614977c579c4abf",
       "permissions": [
         "read:flows,economic_transactions"
       ]
@@ -106,7 +106,7 @@
         "input_tokens": 6000,
         "output_tokens": 800
       },
-      "prompt_hash": "sha256:f42364ef3dbfa21257beaba922f2d55bdd0c3e2c078695e56ae8b719ad0bde74",
+      "prompt_hash": "sha256:ceca518ecd546f487965ff9fc1138f5a2ff8d2d207c463205981aeefc40e7808",
       "permissions": [
         "read:specialist_outputs"
       ]
@@ -126,5 +126,5 @@
   "rate_revision": "synthetic-2026-12-15",
   "price_book_digest": "sha256:674fbc7151f10afb9fc610514a9b0a30c944e66b880c0a57fe0e81a17ea5c68e",
   "max_list_nano": "4320000",
-  "plan_hash": "sha256:be1b073032834b512f65b8611d67831c276cce29356649c738056f7028e1fd40"
+  "plan_hash": "sha256:ab1b0d368ffacd74da3165e0d127294b8374f64e8ed4285f2ad15feb060c6d71"
 }

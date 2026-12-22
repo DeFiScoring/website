@@ -3,6 +3,7 @@
   "name": "defiscoring-analysis-workflow",
   "main": "worker/analysis-workflow-entry.js",
   "compatibility_date": "2025-04-01",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
   "ai": { "binding": "ANALYSIS_AI" },
@@ -14,6 +15,6 @@
       { "queue": "defiscoring-analysis-refs", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 3 }
     ]
   }
-  // The private ANALYSIS_CONTEXT and PAYER_LEDGER bindings are supplied by an
-  // isolated environment. The workflow refuses work when either is absent.
+  // An isolated environment supplies ANALYSIS_CONTEXT and PAYER_LEDGER.
+  // The private AnalysisReview entrypoint also needs HEALTH_DB for mandates.
 }
