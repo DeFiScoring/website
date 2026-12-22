@@ -203,7 +203,26 @@ check("outcome: no attempts is unknown", runOutcome([]) === "unknown");
   check("JSONL: a malformed line and an unknown version are refused with their line numbers",
     broken.records.length === 1 && broken.problems.some((p) => /^line 2: not JSON/.test(p)) && broken.problems.some((p) => /^line 3: .*schema_version/.test(p)), broken.problems);
   check("capture is deterministic", toJsonl(cap("retry").records) === toJsonl(cap("retry").records));
-  check("records carry the contract version", all.every((r) => r.schema_version === SCHEMA_VERSION) && SCHEMA_VERSION === "intel.failure-records/1.0.0");
+  check("records carry the contract version", all.every((r) => r.schema_version === SCHEMA_VERSION) && SCHEMA_VERSION === "intel.failure-records/1.1.0");
+}
+
+// ── joins to INT-007 records (#1075) ────────────────────────────────────────
+{
+  const { record } = await import("../tools/intel/ci/schema.mjs");
+  const { ciRunId, ciAttemptId } = await import("../tools/intel/lib/ci-join.mjs");
+  const { records } = cap("retry");
+  const outcome = records.find((r) => r.kind === "ci.run-outcome");
+  // What INT-007's emitter writes for the same run, built with its own record().
+  const run7 = record("run", { repository: outcome.repo, run_id: String(outcome.run_id), workflow: "Tests", commit: outcome.head_sha, event: "push" });
+  check("INT-007 join: ci_run is the id INT-007 gives the same run", outcome.ci_run === run7.id, [outcome.ci_run, run7.id]);
+  const attempts = records.filter((r) => r.kind === "ci.attempt");
+  const att7 = (n) => record("attempt", { run: run7.id, attempt: n, started_at: "2026-12-01T00:00:00Z", finished_at: null, conclusion: "failure" }).id;
+  check("INT-007 join: every ci.attempt carries the id INT-007 gives that attempt", attempts.length >= 2 && attempts.every((a) => a.ci_attempt === att7(a.attempt)), attempts.map((a) => a.ci_attempt));
+  check("INT-007 join: jobs and failures carry their attempt's INT-007 id", records.filter((r) => r.kind === "ci.job" || r.kind === "ci.failure").every((r) => r.ci_attempt === ciAttemptId(r.repo, r.run_id, r.attempt)));
+  check("INT-007 join: attempts of one run differ, runs of two repositories differ",
+    ciAttemptId("o/r", 1, 1) !== ciAttemptId("o/r", 1, 2) && ciRunId("o/r", 1) !== ciRunId("o/s", 1) && /^run_[0-9a-f]{24}$/.test(ciRunId("o/r", 1)) && /^att_[0-9a-f]{24}$/.test(ciAttemptId("o/r", 1, 1)));
+  const noJoin = { ...outcome }; delete noJoin.ci_run;
+  check("INT-007 join: a run outcome without ci_run is refused", validateRecord(noJoin).some((p) => /ci_run/.test(p)));
 }
 
 // ── boundaries ──────────────────────────────────────────────────────────────

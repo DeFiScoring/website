@@ -3,10 +3,12 @@
  * interface as createMemoryControlEventStore in control-events.js and passes
  * the same conformance cases (test/control-events-d1.mjs).
  *
- * The tables are in CONTROL_EVENTS_SCHEMA below. No migration file carries
- * them yet: session 03 allocates migration slots (#200), and this schema
- * becomes that migration unchanged. Until then nothing in the worker
- * constructs this store, and the collector stays unscheduled.
+ * The tables are in CONTROL_EVENTS_SCHEMA below, and
+ * migrations/0043_control_events.sql creates them unchanged (slot reserved
+ * on #200; test/control-events-d1.mjs keeps the two in step). The scheduled
+ * entry point is ./control-events-job.js, which constructs this store only
+ * when CONTROL_EVENTS_ENABLED is "1", a catalogue is supplied and the tables
+ * exist.
  *
  * Write rules:
  *   - events are create-only. putEvent is INSERT OR IGNORE on the event key

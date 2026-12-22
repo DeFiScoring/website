@@ -115,6 +115,7 @@ export function admitObservation(raw, { licences = {}, derive = null } = {}) {
   if (raw.kind !== undefined && raw.kind !== "observation") fail("bad_kind", "kind must be observation");
   const status = raw.status;
   if (!STORABLE_STATUSES.includes(status)) fail("bad_status", `status not storable: ${status}`, { status });
+  if ((status === "observed" || status === "observed_zero") && raw.value == null) fail("missing_value", `status ${status} requires a delivered value`);
   if (!VALUE_BEARING.has(status) && raw.value != null) fail("value_without_observation", `status ${status} carries no value`);
   if (status !== "observed" && status !== "observed_zero" && !raw.reason) fail("missing_reason", `status ${status} needs a reason`);
   if (typeof raw.source !== "string" || !raw.source) fail("bad_source", "source required");

@@ -14,9 +14,11 @@
 //   - One branch per chain: two partitions on the same chain that cite
 //     different block hashes at the same height, or a lower partition
 //     claiming to descend from a different hash, make the view "rejected".
-//   - Absent vs unread: a read that succeeded with no rows is `absent`
+//   - Absent vs unread: a wallet read that succeeded with no rows is `absent`
 //     (a holding of zero is known); a failed or missing read is `unread`
-//     (nothing is known). They are never merged.
+//     (nothing is known). Empty required valuation inputs are unread too.
+//   - Ambiguous duplicate receipts and malformed evidence never establish
+//     coverage. Duplicate policy keys describe one required partition.
 //   - A view is `complete` only when every required partition is ok. Anything
 //     less is `partial`, with the missing parts listed; a partial view is
 //     never promoted to complete.
@@ -41,7 +43,38 @@ export function requiredPartitions(snapshot, policy) {
     req.push({ kind: 'wallet', key: m.account_id, chain: `eip155:${chain}` });
   }
   for (const k of ['market', 'token', 'fx']) for (const key of policy[k] || []) req.push({ kind: k, key, chain: null });
-  return req.sort((a, b) => (a.kind + a.key < b.kind + b.key ? -1 : 1));
+  const unique = new Map(req.map((q) => [partitionKey(q), q]));
+  return [...unique.values()].sort((a, b) => partitionKey(a) < partitionKey(b) ? -1 : partitionKey(a) > partitionKey(b) ? 1 : 0);
+}
+
+const partitionKey = (p) => p.kind + '|' + p.key;
+const nonemptyString = (v) => typeof v === 'string' && v.trim().length > 0;
+const validTime = (v) => Number.isFinite(v) && Math.abs(v) <= 8.64e15;
+const plainRecord = (v) => v !== null && typeof v === 'object' &&
+  (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+
+// Copy JSON evidence before freezing it. In particular, never freeze a
+// caller-owned receipt and never keep a reference to its nested rows. Object
+// properties set to undefined are omitted, as in the existing canonical hash.
+function copyEvidence(v) {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v)) return v;
+  if (Array.isArray(v)) return Array.from(v, copyEvidence);
+  if (plainRecord(v)) return Object.fromEntries(Object.entries(v)
+    .filter(([, value]) => value !== undefined).map(([key, value]) => [key, copyEvidence(value)]));
+  throw new TypeError('invalid JSON evidence');
+}
+
+function freezeDeep(v) {
+  if (v && typeof v === 'object') {
+    for (const child of Object.values(v)) freezeDeep(child);
+    Object.freeze(v);
+  }
+  return v;
+}
+
+function validBranch(b) {
+  return plainRecord(b) && Number.isSafeInteger(b.height) && b.height >= 0 &&
+    nonemptyString(b.hash) && (b.parent_hash == null || nonemptyString(b.parent_hash));
 }
 
 /**
@@ -64,26 +97,52 @@ export function sealView(input) {
   if (input.membership_version !== undefined && input.membership_version !== snapshot.membership_version) {
     return Object.freeze({ ok: false, code: 'snapshot_version_mismatch', snapshot_version: snapshot.membership_version, claimed_version: input.membership_version });
   }
+  if (!validTime(cutoff)) return Object.freeze({ ok: false, code: 'invalid_cutoff' });
   const membership_version = snapshot.membership_version;
   const required = requiredPartitions(snapshot, policy);
-  const byKey = new Map((input.reads || []).map((r) => [r.kind + '|' + r.key, r]));
+  const byKey = new Map();
+  const duplicates = new Set();
+  for (const r of Array.isArray(input.reads) ? input.reads : []) {
+    if (!r || !PARTITION_KINDS.includes(r.kind) || !nonemptyString(r.key)) continue;
+    const key = partitionKey(r);
+    if (byKey.has(key)) duplicates.add(key);
+    else byKey.set(key, r);
+  }
   const partitions = [];
   for (const q of required) {
-    const r = byKey.get(q.kind + '|' + q.key);
-    let state, reason = null;
-    if (q.kind === 'wallet' && !(policy.supported_chains || []).includes(q.chain)) { state = 'unread'; reason = 'unsupported_chain'; }
-    else if (!r || r.outcome === 'missing') { state = 'unread'; reason = 'missing'; }
-    else if (r.outcome !== 'ok') { state = 'unread'; reason = r.outcome; }
-    else if (!Number.isFinite(r.observed_at)) { state = 'unread'; reason = 'undated'; }
-    else if (r.observed_at > cutoff) { state = 'unread'; reason = 'late'; }
-    else if (Array.isArray(r.rows) && r.rows.length === 0) state = 'absent';
-    else state = 'ok';
+    const key = partitionKey(q);
+    const duplicate = duplicates.has(key);
+    // There is no deterministic choice between two receipts for one required
+    // partition, even when one says success. Require one resolved receipt.
+    const r = duplicate ? undefined : byKey.get(key);
+    let state = 'unread', reason = null, rows = null, branch = null;
+    if (q.kind === 'wallet' && !(policy.supported_chains || []).includes(q.chain)) reason = 'unsupported_chain';
+    else if (duplicate) reason = 'duplicate_read';
+    else if (!r || r.outcome === 'missing') reason = 'missing';
+    else if (r.outcome !== 'ok') reason = OUTCOMES.includes(r.outcome) ? r.outcome : 'invalid_outcome';
+    else if (!validTime(r.observed_at)) reason = 'undated';
+    else if (r.observed_at > cutoff) reason = 'late';
+    else if (q.chain && r.chain != null && q.chain !== r.chain) reason = 'chain_mismatch';
+    else if (r.chain != null && !nonemptyString(r.chain)) reason = 'chain_mismatch';
+    else if (r.branch != null && (!validBranch(r.branch) || !(q.chain ?? r.chain))) reason = 'invalid_branch';
+    else if (!nonemptyString(r.input_hash)) reason = 'missing_input_hash';
+    else if (!Array.isArray(r.rows) || !r.rows.every(plainRecord)) reason = 'invalid_rows';
+    else if (r.rows.length === 0 && q.kind !== 'wallet') reason = 'empty_required_input';
+    else {
+      try {
+        rows = copyEvidence(r.rows);
+        branch = r.branch == null ? null : copyEvidence(r.branch);
+        state = rows.length === 0 ? 'absent' : 'ok';
+      } catch {
+        reason = 'invalid_rows';
+      }
+    }
     partitions.push({
-      kind: q.kind, key: q.key, chain: q.chain ?? r?.chain ?? null, state, reason,
+      kind: q.kind, key: q.key, chain: q.chain ?? (nonemptyString(r?.chain) ? r.chain : null), state, reason,
       observed_at: state === 'unread' ? null : r.observed_at,
-      branch: state === 'unread' ? null : r.branch ?? null,
-      input_hash: state === 'unread' ? null : r.input_hash ?? null,
-      rows: state === 'ok' ? r.rows : state === 'absent' ? [] : null,
+      branch: state === 'unread' ? null : branch,
+      input_hash: state === 'unread' ? null : r.input_hash,
+      rows: state === 'unread' ? null : rows,
     });
   }
   // One branch per chain.
@@ -123,7 +182,7 @@ export function sealView(input) {
     partitions,
     supersedes: input.supersedes ?? null,
   };
-  return Object.freeze({ ...body, view_hash: hashOf(body) });
+  return freezeDeep({ ...body, view_hash: hashOf(body) });
 }
 
 /**

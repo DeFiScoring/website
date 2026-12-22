@@ -13,9 +13,11 @@
  *       isolated target (nothing is written anywhere); --pin compares the
  *       manifest hash with one recorded out of band
  *   --schema-dir DIR   apply the INT-019 migrations from DIR (default: the
- *                      INTEL_D1_MIGRATIONS_DIR variable, then
- *                      tools/intel/migrations/ when it exists, else the
- *                      built-in stand-in schema below)
+ *                      INTEL_D1_MIGRATIONS_DIR variable, else the built-in
+ *                      stand-in schema below). The canonical schema is
+ *                      tools/intel/infra/migrations/; it is not the default
+ *                      because the backup table list does not yet cover the
+ *                      INT-021 register tables (an INT-024 follow-up).
  *
  * The tables are the INT-019 (#1087, PR #1143) ei_* tables and the objects
  * follow the INT-020 (#1088) layout: buckets quarantine, evidence and
@@ -118,16 +120,17 @@ INSERT INTO ei_schema_versions (version, name, applied_note) VALUES (1, 'fixture
 const MIGRATION = /^\d{4}_[a-z0-9_]+\.sql$/;
 /**
  * Where the D1 schema comes from: an explicit directory, INTEL_D1_MIGRATIONS_DIR,
- * the repository's tools/intel/migrations/ (once #1143 lands), else the stand-in.
+ * else the stand-in. (The retired tools/intel/migrations/ held a synthetic
+ * intel_ schema, not INT-019's; picking it up crashed the rehearsal.)
  */
 export function resolveSchema({ dir } = {}) {
   const tried = [];
-  for (const [d, via] of [[dir, "--schema-dir"], [process.env.INTEL_D1_MIGRATIONS_DIR, "INTEL_D1_MIGRATIONS_DIR"], [path.join(ROOT, "tools/intel/migrations"), "tools/intel/migrations"]]) {
+  for (const [d, via] of [[dir, "--schema-dir"], [process.env.INTEL_D1_MIGRATIONS_DIR, "INTEL_D1_MIGRATIONS_DIR"]]) {
     if (!d) continue;
     tried.push(d);
-    if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) { if (via === "tools/intel/migrations") continue; throw new Error(`${via}: ${d} is not a directory`); }
+    if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) { throw new Error(`${via}: ${d} is not a directory`); }
     const files = fs.readdirSync(d).filter((f) => MIGRATION.test(f)).sort();
-    if (!files.length) { if (via === "tools/intel/migrations") continue; throw new Error(`${via}: ${d} has no NNNN_name.sql migration`); }
+    if (!files.length) { throw new Error(`${via}: ${d} has no NNNN_name.sql migration`); }
     return { source: "int-019-migrations", via, dir: d, files: files.map((f) => ({ file: f, sha256: sha256(fs.readFileSync(path.join(d, f))) })),
       apply: (db) => { for (const f of files) db.exec(fs.readFileSync(path.join(d, f), "utf8")); } };
   }

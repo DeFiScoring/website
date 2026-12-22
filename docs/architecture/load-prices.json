@@ -1,5 +1,5 @@
 {
-  "$comment": "Unit prices for the #203 cost model. A price is used only once someone has read it from the official pricing page and recorded the date. Values below were read by the project owner on 2026-12-11 (Workers Paid). The plan's base fee ($5/month) and the approved monthly ceiling ($50) were given by the project owner on 2026-12-13. R2 is not metered by the driver yet; its prices are recorded on #193. Re-read and re-date before relying on a projection.",
+  "$comment": "Unit prices for the #203 cost model. A price is used only once someone has read it from the official pricing page and recorded the date. Values below were read by the project owner on 2026-12-11 (Workers Paid). The plan's base fee ($5/month) and the approved monthly ceiling ($50) were given by the project owner on 2026-12-13. The pilot's public operation rates added 2026-12-21 are per-meter scenarios. The load driver does not measure these meters. Re-read before relying on a projection.",
   "plan": {
     "id": "workers_paid",
     "decided_on": "2026-12-11",
@@ -19,6 +19,11 @@
     "d1_rows_written": { "usd_per_million": 1.00, "included_per_month": 50000000, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": "2026-12-11" },
     "d1_rows_read": { "usd_per_million": 0.001, "included_per_month": 25000000000, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": "2026-12-11" },
     "kv_reads": { "usd_per_million": 0.50, "included_per_month": 10000000, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": "2026-12-11" },
-    "kv_writes": { "usd_per_million": 5.00, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": "2026-12-11" }
+    "kv_writes": { "usd_per_million": 5.00, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": "2026-12-11" },
+    "do_requests": {"usd_per_million": 0.15, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/durable-objects/platform/pricing/", "read_on": "2026-12-21", "round_up_to": 1000000},
+    "do_duration_gb_s": {"usd_per_million": 12.5, "included_per_month": 400000, "source_url": "https://developers.cloudflare.com/durable-objects/platform/pricing/", "read_on": "2026-12-21", "round_up_to": 1000000},
+    "queue_operations": {"usd_per_million": 0.4, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/queues/platform/pricing/", "read_on": "2026-12-21"},
+    "r2_class_a": {"usd_per_million": 4.5, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/r2/pricing/", "read_on": "2026-12-21", "note": "Standard storage operation rate"},
+    "r2_class_b": {"usd_per_million": 0.36, "included_per_month": 10000000, "source_url": "https://developers.cloudflare.com/r2/pricing/", "read_on": "2026-12-21", "note": "Standard storage operation rate"}
   }
 }
