@@ -1,5 +1,5 @@
 {
-  "$comment": "INT-024 (#1092) backup, restoration and integrity verification contract for the isolated internal Local AI Engineering Intelligence system. Implemented by tools/intel/lib/backup.js; runbook docs/intel/backup-restore.md; checked by test/intel-backup.mjs. Status provisional: the table list is an argument; the rehearsal uses the INT-019 (#1087, PR #1143) ei_* tables and the INT-020 (#1088) layout (buckets quarantine, evidence, releases; keys sha256/<hex>) until those land.",
+  "$comment": "INT-024 (#1092) backup, restoration and integrity verification contract for the isolated internal Local AI Engineering Intelligence system. Implemented by tools/intel/lib/backup.js; runbook docs/intel/backup-restore.md; checked by test/intel-backup.mjs. Status provisional: the table list is an argument; the rehearsal uses every ei_* table in tools/intel/infra/migrations (INT-019 #1087, INT-021 #1089) and the INT-020 (#1088) layout (buckets quarantine, evidence, releases; keys sha256/<hex>).",
   "id": "intel-backup",
   "version": 1,
   "status": "provisional",
@@ -105,6 +105,7 @@
     "manifest_malformed": "error: manifest missing, not an object, or a required field has the wrong shape",
     "manifest_schema_unsupported": "error: schema is not intel-backup-manifest/1",
     "manifest_hash_mismatch": "error: manifest_sha256 does not match the recomputed hash",
+    "manifest_not_pinned": "warning: the bundle was restored without the hash recorded out of band, so it was checked only against itself",
     "manifest_pin_mismatch": "error: manifest_sha256 differs from the hash recorded out of band",
     "identifier_invalid": "error: a table, column or primary-key name is not a plain SQL identifier",
     "tables_invalid": "error: the table list is empty, repeats a table or names an unknown reference kind",
@@ -127,6 +128,7 @@
     "object_digest_mismatch": "error: recomputed sha256 differs from the manifest",
     "object_size_mismatch": "error: byte length differs from the manifest or the listing",
     "object_checksum_mismatch": "error: the store's recorded checksum differs from the recomputed digest (source corruption)",
+    "r2_list_incomplete": "error: a bucket reported a truncated listing without a new cursor",
     "bucket_missing": "error: the target (or restored store map) has no store for a bucket the manifest lists",
     "r2_invalid": "error: r2 is neither an R2-shaped store nor a map of bucket name to R2-shaped store",
     "object_orphan": "error or warning per policy.orphans: an object no declared reference points at",

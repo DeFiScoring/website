@@ -57,6 +57,8 @@ Recording, derivation and revocation each call an injected `authorize(actor)`, w
 
 Executing the plan (purging indexes, rebuilding retrieval sets, removing training data) belongs to INT-029 (#1097), revocation propagation. This module produces the plan and denies further use, which is enough to block new indexing, training and distribution at once.
 
+**Earlier grants end with it.** A revocation in effect ends every grant that was on the ledger before it, across the merged group. That includes a grant whose start date is later than the revocation, such as a renewal already on file, and a revocation dated before the grant began. Only a grant recorded afterwards can restore the use.
+
 **Re-grant after revocation (owner decision, 2026-12-19).** Any authorized steward can re-enable a revoked use by recording a new grant. `recordRight` refuses the grant unless:
 - its `valid_from` is strictly after the latest revocation of that use on the item's merged group (otherwise `regrant_not_after_revocation`). History before the revocation is never rewritten.
 - it cites a licence reference that was not granted for that use before the revocation (otherwise `licence_ref_revoked`). The revoked licence cannot simply be re-recorded.
