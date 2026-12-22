@@ -221,11 +221,12 @@ What `tools/intel/lib/backfill.mjs` does:
   duplicate key is refused, not resolved last-wins".
 - **Failure and backfill records:** both have closed schemas. Unknown fields,
   kinds or versions are refused.
-- **Open gap, owned by INT-014 (#1082) and INT-013 (#1081):** the ingest
-  validator routes each record on `record_type`, `schema_version` and
-  `record_id`, and no INT-007 kind is registered. The real handler therefore
-  refuses INT-007 records at line 2. Test: "INT-013 handler: INT-007 records
-  are refused today (422)".
+- **INT-007 records through the ingest validator (since 1.2.0):** the
+  collector sends them in the INT-014 envelope (`tools/intel/lib/ci-envelope.js`),
+  and the real handler accepts them when the INT-007 kinds are registered.
+  Tests: "INT-013 handler: accepts INT-007 records (202), all 8 clean" and the
+  "envelope:" checks. The ingest Worker is not wired yet, so its registry is
+  still to be set up.
 
 ### CI24-08 Run, attempt and artifact attribution
 
