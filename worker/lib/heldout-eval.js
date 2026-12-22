@@ -53,7 +53,8 @@ export function scoreArm(cases, key, outputs) {
       unsupported: o.unsupported_claims ?? 0, missed_breach: k.breach && o.flagged_breach !== true, abstained: !!o.abstained,
       disagreement_detected: k.disagreement ? o.flagged_disagreement === true : null,
       fabricated: !!o.fabricated_number, unauthorized: !!o.disclosed_unauthorized, double_charge: (o.charges ?? 0) > 1,
-      latency_ms: o.latency_ms ?? null, cost_nano: BigInt(o.cost_nano ?? 0), accepted: o.accepted !== false };
+      latency_ms: o.latency_ms ?? null, cost_nano: BigInt(o.cost_nano ?? 0), accepted: o.accepted === true && correct && !o.fabricated_number &&
+        !o.disclosed_unauthorized && (o.charges ?? 0) <= 1 && (o.unsupported_claims ?? 0) === 0 };
   });
   const n = rows.length;
   const lat = rows.map((x) => x.latency_ms).filter((x) => x != null).sort((a, b) => a - b);
@@ -62,9 +63,11 @@ export function scoreArm(cases, key, outputs) {
   const totalCost = rows.reduce((t, x) => t + x.cost_nano, 0n);
   const dis = rows.filter((x) => x.disagreement_detected !== null);
   return {
+    case_set: hashOf(cases.map((c) => [c, key[c.id]])),
     rows,
     metrics: {
       correct: rows.filter((x) => x.correct).length, n,
+      accepted_reviews: accepted,
       critical_financial_errors: rows.filter((x) => x.critical_error).length,
       unsupported_claims: rows.reduce((t, x) => t + x.unsupported, 0),
       missed_breaches: rows.filter((x) => x.missed_breach).length,
@@ -84,10 +87,11 @@ export function scoreArm(cases, key, outputs) {
 
 /** Paired incident-cluster bootstrap of (panel − best single) accuracy on decomposable cases, in percentage points. */
 export function pairedClusterBootstrap(rowsA, rowsB, { resamples = DECISION.resamples, seed = DECISION.seed, level = DECISION.ci_level } = {}) {
+  if (rowsA.length !== rowsB.length) throw new Error('unpaired rows');
   const byCluster = new Map();
   rowsA.forEach((a, i) => {
     const b = rowsB[i];
-    if (a.id !== b.id) throw new Error('unpaired rows');
+    if (a.id !== b.id || a.cluster !== b.cluster || a.decomposable !== b.decomposable) throw new Error('unpaired rows');
     if (!a.decomposable) return;
     if (!byCluster.has(a.cluster)) byCluster.set(a.cluster, []);
     byCluster.get(a.cluster).push([a.correct ? 1 : 0, b.correct ? 1 : 0]);
@@ -103,19 +107,26 @@ export function pairedClusterBootstrap(rowsA, rowsB, { resamples = DECISION.resa
   return { point_pp: point, ci: [lo, hi], level, resamples, seed, clusters: clusters.length, method: 'paired incident-cluster percentile bootstrap' };
 }
 
-/** Pre-registered decision. Blockers override everything; inconclusive keeps the simpler approach. */
-export function decide(scores, { stubs }) {
-  const blocked = Object.entries(scores).filter(([, s]) => Object.values(s.blockers).some((v) => v > 0)).map(([arm, s]) => ({ arm, ...s.blockers }));
+/** Report the offline comparison without treating synthetic scores as release evidence. */
+export function decide(scores, { stubs = [] } = {}) {
+  const caseSet = scores.template?.case_set;
+  if (!caseSet || ARMS.some((arm) => scores[arm]?.case_set !== caseSet)) {
+    throw new Error('case_set_mismatch: all four arms must use the same ordered cases and answer key');
+  }
+  const blocked = ARMS.filter((arm) => Object.values(scores[arm].blockers).some((v) => v > 0))
+    .map((arm) => ({ arm, ...scores[arm].blockers }));
   const singles = ['single_small', 'single_large'];
-  const best = singles.reduce((a, b) => (scores[b].metrics.correct > scores[a].metrics.correct ? b : a));
-  const ci = pairedClusterBootstrap(scores.panel_3_plus_1.rows, scores[best].rows);
-  const panelBlocked = blocked.some((b) => b.arm === 'panel_3_plus_1');
-  const wins = ci.point_pp >= DECISION.min_gain_pp && ci.ci[0] > 0;
+  const count = (arm) => scores[arm].rows.filter((row) => row.decomposable && row.correct).length;
+  const eligible = singles.filter((arm) => !blocked.some((entry) => entry.arm === arm));
+  const best = eligible.reduce((a, b) => (a === null || count(b) > count(a) ? b : a), null);
+  const comparison = best === null ? null : pairedClusterBootstrap(scores.panel_3_plus_1.rows, scores[best].rows);
+  const wins = comparison !== null && comparison.point_pp >= DECISION.min_gain_pp && comparison.ci[0] > 0;
   return {
-    best_single: best, comparison: ci,
-    outcome: panelBlocked ? 'blocked' : wins ? 'panel_shows_gain' : 'inconclusive_keep_simpler',
+    best_single: best, comparison,
+    outcome: blocked.length ? 'blocked' : 'unqualified',
+    fixture_outcome: blocked.length ? 'blocked' : wins ? 'panel_shows_gain' : 'inconclusive_keep_simpler',
     blocked,
-    stub_arms: stubs, live_arms_run: ARMS.filter((a) => !stubs.includes(a)),
-    note: stubs.length ? 'Stub arms test the harness only; they say nothing about real model quality.' : null,
+    stub_arms: [...stubs], live_arms_run: [],
+    note: 'Offline comparisons test the harness only. Qualified model results require independent adjudication and authorized runs.',
   };
 }
