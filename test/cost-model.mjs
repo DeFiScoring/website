@@ -2,7 +2,7 @@
 //
 //   node test/cost-model.mjs
 //
-// Offline. Synthetic usage profiles; prices only from the owner-dated
+// Offline. Synthetic usage profiles; prices only from the dated
 // docs/architecture/load-prices.json. Unpriced units stay variables.
 import fs from "node:fs";
 import path from "node:path";
@@ -78,12 +78,20 @@ check("the profile file holds synthetic usage only (no amount, account or bill f
 // ---- the real dated prices: unknowns stay variables ----
 for (const id of PROFILES) {
   const p = projection({ prices, profile: profile(id), grant: null, fx: doc.fx });
-  check(`${id}: reconciles, and units without a dated price (DO, Queues, R2, RPC) are named, total marked a lower bound`,
-    reconcile(p).length === 0 && p.total_is_lower_bound && ["do_requests", "queue_operations", "r2_class_a", "rpc_calls"].every((u) => p.unknown_units.includes(u)), p.unknown_units);
+  check(`${id}: reconciles, and unknown RPC fees are named, total marked a lower bound`,
+    reconcile(p).length === 0 && p.total_is_lower_bound && p.unknown_units.join() === "rpc_calls", p.unknown_units);
 }
 {
   const m = monthCost({ prices, profile: profile("medium"), month: 1 });
-  check("an unpriced line has cost null, never 0", m.lines.do_requests.cost === null && m.lines.worker_requests.cost !== null);
+  check("an unpriced line has cost null, never 0", m.lines.rpc_calls.cost === null && m.lines.worker_requests.cost !== null);
+  const publicRates = monthCost({ prices, month: 1, profile: { id: "medium", usage: {
+    do_requests: "1500000", do_duration_gb_s: "400001", queue_operations: "2000000",
+    r2_class_a: "2000000", r2_class_b: "11000000",
+  } } });
+  check("dated monthly rates apply account allowances and round Durable Objects overages to full billable units",
+    publicRates.lines.do_requests.cost === "0.15" && publicRates.lines.do_duration_gb_s.cost === "12.5" &&
+    publicRates.lines.queue_operations.cost === "0.4" && publicRates.lines.r2_class_a.cost === "4.5" &&
+    publicRates.lines.r2_class_b.cost === "0.36", publicRates.lines);
   const gr = projection({ prices, profile: profile("initial"), grant: doc.cases.grant_example });
   check("the synthetic grant example reconciles against dated prices", reconcile(gr).length === 0);
   const ceiling = String(prices.ceiling.approved_monthly_usd);

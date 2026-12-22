@@ -188,8 +188,12 @@ check("today the override is honoured by ethCall only, as a last resort",
 /* ---------- legacy override convention ---------- */
 
 const indexSrc = read("worker/index.js");
-for (const e of new Set(inv.legacy_reads.flatMap((r) => r.env))) {
-  check(`worker/index.js still reads legacy ${e}`, new RegExp(`\\b${e}\\b`).test(indexSrc));
+for (const row of inv.legacy_reads) {
+  const module = row.where.split(" ")[0];
+  const src = read(module);
+  for (const e of row.env) {
+    check(`${module} still reads legacy ${e}`, new RegExp(`\\b${e}\\b`).test(src));
+  }
 }
 check("providers.js reads the canonical RPC_URL_<chainId> override",
   /env\[`RPC_URL_\$\{chain\.chainId\}`\]/.test(read("worker/lib/providers.js")));

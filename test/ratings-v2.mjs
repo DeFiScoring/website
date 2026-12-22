@@ -52,6 +52,7 @@ const stale = V.getRating(ctx(), buildStore({ checkedAt: T0 - H }).store, { kind
 check("publication authority older than 15 min → 503 stale with retry", stale.http === 503 && stale.code === "stale" && stale.retry_after_s > 0, stale);
 check("future as_of → 422", V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: "2027-01-01T00:00:00Z" }).code === "invalid_as_of", null);
 check("non-UTC as_of → 422", V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: "2026-12-14T00:00:00+02:00" }).code === "invalid_as_of", null);
+check("calendar dates that roll over → 422", V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: "2026-02-30T00:00:00Z" }).code === "invalid_as_of", null);
 
 console.log("history and supersession");
 const hist = V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: new Date(T0 - 30 * H).toISOString() });
@@ -67,6 +68,7 @@ check("evidence from another book → 403", V.getEvidence(ctx(), store, { id: "e
 check("non-final evidence → 409", V.getEvidence(ctx(), store, { id: "ev_00000000000000e1" }).code === "not_final", null);
 check("evidence without evidence:read → 403", V.getEvidence(ctx({ auth: { ...AUTH_A, scopes: ["ratings:read"] } }), store, { id: EX104 }).code === "missing_scope", null);
 check("a rating pointing to another book's evidence is refused", V.getRating(ctx(), store, { kind: "position", subject: S.leakyPosition }).code === "cross_book_evidence", null);
+check("a rating backed by non-final evidence is withheld", V.getRating(ctx(), store, { kind: "position", subject: S.unfinalPosition }).code === "not_final", null);
 
 console.log("stress (EX-104)");
 const st = V.postStress(ctx(), store, { position: S.position, shock_pct: "-15" });
@@ -84,6 +86,8 @@ check("positive shock → 422", V.postStress(ctx(), store, { position: S.positio
 check("number instead of decimal string → 422", V.postStress(ctx(), store, { position: S.position, shock_pct: -15 }).code === "invalid_body", null);
 check("a list of positions (bulk) → 422", V.postStress(ctx(), store, { positions: [S.position], shock_pct: "-15" }).code === "invalid_body", null);
 check("stress on an asset → 422 unsupported_kind", V.postStress(ctx(), store, { position: S.asset, shock_pct: "-15" }).code === "unsupported_kind", null);
+check("stress checks book access before reporting the subject kind",
+  V.postStress(ctx({ auth: { ...AUTH_A, books: [] } }), store, { position: S.wallet, shock_pct: "-15" }).code === "denied_book", null);
 
 console.log("no passthrough, no private caching");
 const all = JSON.stringify([asset.body, wallet.body, pos.body, e.body, st.body]);
@@ -107,6 +111,17 @@ const p = await V.routeV2(new Request("https://fixture.invalid/v2/stress", { met
 check("POST /v2/stress → 200 with 1.0625", p.status === 200 && (await p.json()).health_factor.value === "1.0625", null);
 const big = await V.routeV2(new Request("https://fixture.invalid/v2/stress", { method: "POST", body: "x".repeat(5000) }), deps);
 check("oversize body → 422", big.status === 422, big.status);
+let cancelled = false;
+const oversizedStream = new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode("é".repeat(1100)));
+  },
+  cancel() { cancelled = true; },
+});
+const streamed = await V.routeV2(new Request("https://fixture.invalid/v2/stress", {
+  method: "POST", body: oversizedStream, duplex: "half",
+}), deps);
+check("a streamed body over the byte limit is refused and cancelled", streamed.status === 422 && cancelled, streamed.status);
 
 console.log("legacy routes keep their meaning");
 const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");

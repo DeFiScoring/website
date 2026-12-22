@@ -5,11 +5,11 @@
 // Workers AI binding and the host profiles use the fixture MCP server.
 import { mcpEnv } from "./mcp-env.mjs";
 import * as G from "../../../worker/lib/mcp-grants.js";
-import { POSITIONS, VALUATION, T0 } from "./book.mjs";
+import { POSITIONS, VALUATION, PERIODS, T0 } from "./book.mjs";
 import { McpTestClient } from "../../../scripts/mcp-test-client.mjs";
 import { readPacket } from "../../../scripts/offline-reader.mjs";
 import { buildPacket } from "../../../worker/lib/offline-packet.js";
-import { postStress } from "../../../worker/lib/ratings-v2.js";
+import { routeV2 } from "../../../worker/lib/ratings-v2.js";
 import { buildStore, quotaCounter, AUTH_A, T0 as DIST_T0 } from "../distribution/store.mjs";
 import * as A from "../../../worker/lib/agent-plan.js";
 import * as O from "../../../worker/lib/agent-orchestrator.js";
@@ -20,16 +20,16 @@ import { hashOf } from "../../../worker/lib/pi-hash.js";
 import { dec } from "../../../worker/lib/loan-health.js";
 
 export const CHANNELS = ["first_party", "hosted_explanation", "rest", "host_chatgpt", "host_claude", "local_mcp", "offline_packet"];
-export const FACTS = ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "unsupported", "evidence", "stress_scope_a_-15"];
+export const FACTS = ["revision", "cutoff", "subtotal_usd", "subtotal_denominator", "breached_scope", "breached_hf", "breached_deficit_usd", "pnl_usd", "linked_return_pct", "unsupported", "evidence", "stress_scope_a_-15"];
 export const RESTRICTED = /advisor note|Fixture Client|0x0000000000|mcp_[0-9a-f]{8}/;
 
 // Why a channel may omit a fact. Anything missing without an entry here fails.
 export const OMISSIONS = {
   hosted_explanation: { cutoff: "explanation cites the pinned view, not a timestamp", subtotal_usd: "explanation states verified claims only", subtotal_denominator: "same",
-    breached_deficit_usd: "no deficit claim kind in the specialist schema", pnl_usd: "trade-flow specialist not in the single-specialist plan", unsupported: "coverage sentence inserted by code, not a structured field",
+    breached_deficit_usd: "no deficit claim kind in the specialist schema", pnl_usd: "trade-flow specialist not in the single-specialist plan", linked_return_pct: "trade-flow specialist not in the single-specialist plan", unsupported: "coverage sentence inserted by code, not a structured field",
     evidence: "explanations cite source ids only for source claims", "stress_scope_a_-15": "scenario output is deterministic; not restated by the model", breached_scope: "uses the account-scope label of the view" },
   rest: { revision: "REST v2 reads rating revisions, not portfolio revisions", cutoff: "REST timing is the evidence block time", subtotal_usd: "no portfolio route in REST v2 (#797 scope)",
-    subtotal_denominator: "same", breached_scope: "same", breached_hf: "same", breached_deficit_usd: "same", pnl_usd: "same", unsupported: "same", evidence: "REST evidence ids are rating evidence (EX-104)" },
+    subtotal_denominator: "same", breached_scope: "same", breached_hf: "same", breached_deficit_usd: "same", pnl_usd: "same", linked_return_pct: "same", unsupported: "same", evidence: "REST evidence ids are rating evidence (EX-104)" },
   offline_packet: { "stress_scope_a_-15": "the packet carries the base revision only; scenarios are not exported" },
 };
 
@@ -57,7 +57,7 @@ export async function rehearse() {
   const { notes, client_name, addresses, ...webView } = rev;   // the page never renders these to a shared surface
   raw.first_party = webView;
   facts.first_party = { revision: rev.revision, cutoff: rev.cutoff, subtotal_usd: rev.subtotal_usd, subtotal_denominator: `${rev.coverage.holdings_assessed}/${rev.coverage.holdings_total}`,
-    breached_scope: fpBreached.scope, breached_hf: fpBreached.health_factor, breached_deficit_usd: fpBreached.deficit_usd, pnl_usd: rev.flow.pnl_usd, unsupported: rev.unsupported.join(),
+    breached_scope: fpBreached.scope, breached_hf: fpBreached.health_factor, breached_deficit_usd: fpBreached.deficit_usd, pnl_usd: rev.flow.pnl_usd, linked_return_pct: rev.flow.linked_return_pct, unsupported: rev.unsupported.join(),
     evidence: manifest.evidence.join(), "stress_scope_a_-15": north.scenarios.get("ethx_-15").result.scopes.find((s) => s.scope.includes("W1")).health_factor };
   await act("first_party", "open", async () => null)();
 
@@ -74,24 +74,28 @@ export async function rehearse() {
     raw[ch] = { snap, cmp };
     const s = snap.data, br = s.loans.scopes.find((x) => x.state === "breached");
     facts[ch] = { revision: s.revision, cutoff: s.cutoff, subtotal_usd: s.subtotal_usd, subtotal_denominator: `${s.coverage.holdings_assessed}/${s.coverage.holdings_total}`,
-      breached_scope: br.scope, breached_hf: br.health_factor, breached_deficit_usd: br.deficit_usd, pnl_usd: s.flow.pnl_usd, unsupported: s.unsupported.join(),
+      breached_scope: br.scope, breached_hf: br.health_factor, breached_deficit_usd: br.deficit_usd, pnl_usd: s.flow.pnl_usd, linked_return_pct: s.flow.linked_return_pct, unsupported: s.unsupported.join(),
       evidence: s.provenance.map((p) => p.id).join(), "stress_scope_a_-15": cmp.data.b.scopes.find((x) => x.scope.includes("W1")).health_factor };
   }
 
   // 3. REST v2: the same scope-A inputs live in the #797 evidence fixture EX-104.
   const { S, store } = buildStore();
-  const rest = await act("rest", "rest_read", async () => postStress({ auth: AUTH_A, quota: quotaCounter(), now: DIST_T0 + 2 * H }, store, { position: S.position, shock_pct: "-15" }))();
-  raw.rest = rest.body;
-  facts.rest = { "stress_scope_a_-15": rest.body.health_factor.value };
+  const rest = await act("rest", "rest_read", () => routeV2(new Request("https://sandbox.invalid/v2/stress", {
+    method: "POST", body: JSON.stringify({ position: S.position, shock_pct: "-15" }),
+  }), { store, ctxFor: () => ({ auth: AUTH_A, quota: quotaCounter(), now: DIST_T0 + 2 * H }) }))();
+  raw.rest = await rest.json();
+  facts.rest = { "stress_scope_a_-15": raw.rest.health_factor.value };
 
   // 4. Offline packet, read by the isolated reader.
-  const pk = buildPacket({ book: north, rev, positions: POSITIONS, valuation: VALUATION, latest_revision: rev.revision, now: T0 }, { export: "allowed", addresses: "denied" });
+  const pk = buildPacket({ book: north, rev, positions: POSITIONS, valuation: VALUATION,
+    returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 }, { export: "allowed", addresses: "denied" });
   const off = await act("offline_packet", "offline_calculation", async () => readPacket(JSON.stringify(pk.packet), { now: T0 + H }))();
   raw.offline_packet = pk.packet;
   const obr = off.recomputed.loans.find((l) => l.breached);
   const supported = pk.packet.holdings.filter((h) => h.supported).length;
   facts.offline_packet = { revision: off.revision, cutoff: off.as_of, subtotal_usd: off.recomputed.subtotal_usd, subtotal_denominator: `${supported}/${pk.packet.holdings.length}`,
-    breached_scope: obr.scope.replace(/^(.*)$/, "$1|account"), breached_hf: obr.health_factor, breached_deficit_usd: obr.deficit_usd, pnl_usd: off.recomputed.pnl_usd,
+    breached_scope: obr.scope, breached_hf: obr.health_factor, breached_deficit_usd: obr.deficit_usd, pnl_usd: off.recomputed.pnl_usd,
+    linked_return_pct: off.recomputed.linked_return_pct,
     unsupported: off.recomputed.unsupported.join(), evidence: pk.packet.evidence_index.map((e) => e.id).join() };
 
   // 5. Hosted explanation: refused without the user's confirmation, then one confirmed run.

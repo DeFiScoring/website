@@ -8,4 +8,6 @@
   invalidation criteria; `status.mjs` marks it `active`, `stale` (revalidate) or `invalidated`
   (retired) at any revision. No state turns a rejection into guidance.
 - Three seed records from this repository's history, two backed by re-run experiments.
+  The boundary-table record is stale at current HEAD, because
+  `test/score-boundaries.mjs` changed after the revision the record names.
 - Internal tooling only; nothing is deployed or published.

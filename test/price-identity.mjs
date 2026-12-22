@@ -8,7 +8,7 @@
 // (test/fixtures/ticker-collision.json).
 import { readFileSync } from "node:fs";
 import { KV, D1 } from "./d1.mjs";
-import { priceTokensWithFallback, priceMultipleNatives, PRICE_CACHE_PREFIX } from "../worker/lib/prices.js";
+import { priceTokensWithFallback, priceMultipleNatives, priceNative, PRICE_CACHE_PREFIX } from "../worker/lib/prices.js";
 import { pricingFields, countUnpriced, pricingSummary } from "../worker/handlers/portfolio.js";
 import worker from "../worker/index.js";
 
@@ -195,6 +195,47 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
     const legacy = await priceMultipleNatives(env, "USD", ["ethereum"]);
     check("price cache: an entry written before this change (old key, no date) is never read", legacy.ethereum?.usd === 2600 && calls === 5, { calls, legacy });
     globalThis.fetch = prevFetch;
+  }
+
+  // Provider time is not the time our request or cache write completed.
+  {
+    const prevFetch = globalThis.fetch, prevNow = Date.now;
+    const now = Date.UTC(2026, 11, 21, 0, 0, 0);
+    let seconds = now / 1000 - 900, calls = 0, requested = false;
+    const kv = new KV(), env = { DEFI_CACHE: kv };
+    try {
+      Date.now = () => now;
+      globalThis.fetch = async (input) => {
+        const u = new URL(String(input?.url || input));
+        if (u.hostname === "api.coingecko.com" && u.pathname.endsWith("/simple/price")) {
+          calls++;
+          requested = u.searchParams.get("include_last_updated_at") === "true";
+          return Response.json({ ethereum: { usd: 2500, last_updated_at: seconds } });
+        }
+        return Response.json({});
+      };
+      check("provider time: exact 15 minute boundary is fresh and a timestamp is requested",
+        await priceNative(CHAIN, env, "USD") === 2500 && requested);
+      check("provider time: the fresh cached scalar is served without a fetch",
+        await priceNative(CHAIN, env, "USD") === 2500 && calls === 1);
+      // The provider age crossed the boundary but the cache receipt is fresh.
+      Date.now = () => now + 1000;
+      check("provider time: fresh cache receipt cannot make a stale scalar observation current",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 2);
+      seconds = (now + 3600000) / 1000;
+      check("provider time: future-dated native observation is refused",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 3);
+      seconds = null;
+      check("provider time: a supplied null timestamp does not become a valid observation",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 4);
+      seconds = (now + 1000) / 1000;
+      const fresh = await priceMultipleNatives(env, "USD", ["ethereum"]);
+      check("provider time: current batch quote preserves its actual source timestamp",
+        fresh.ethereum?.usd === 2500 && fresh.ethereum?.last_updated_at === seconds, fresh);
+    } finally {
+      globalThis.fetch = prevFetch;
+      Date.now = prevNow;
+    }
   }
 
   const failed = results.filter((r) => !r.ok).length;

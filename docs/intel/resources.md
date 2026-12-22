@@ -1,6 +1,6 @@
 # Intelligence resources: binding inventory, configuration and local emulation
 
-Issue: INT-002 (#1070). Status: **proposed. Nothing provisioned.** Architecture: `docs/intel/architecture.md` (INT-001).
+Issue: INT-002 (#1070). Status: **five resources owner-provisioned 2026-12-20 (#1073); deployment refused.** Architecture: `docs/intel/architecture.md` (INT-001).
 
 | | |
 |---|---|
@@ -41,7 +41,7 @@ The Worker also has:
 - no KV, Workers AI, service bindings, Durable Objects or static assets;
 - no routes, custom domain, `workers.dev` URL, preview URLs or crons.
 
-Every account and resource id is an `UNPROVISIONED-` placeholder.
+Every account and resource id is an `UNPROVISIONED-` placeholder, except the production D1 id. The owner provisioned `intel-metadata-db`, `intel-quarantine`, `intel-artifact-store`, `intel-work-queue` and `intel-work-queue-dlq` on 2026-12-20, and that id is recorded ([receipt](provisioning-2026-12-20.md)). The account, `intel-release-channel` and every staging resource are still unprovisioned, and INT-005's deploy gate refuses them.
 
 ## Local emulation (no account, no network)
 

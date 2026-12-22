@@ -53,6 +53,9 @@ const SUITES = [
   ["dsar",  "wallet-proved account erasure"],
   ["account-matrix", "account linking, unlink, sign-out-all, export and deletion across sign-in combinations (#255)"],
   ["account-export", "signed-in account export with personal-feature data (#255)"],
+  ["account-risk-v1", "signed-in risk routes and tenant-scoped erasure (#226, #227, #228)"],
+  ["asset-watchlist-store-d1", "asset watchlist persistence, quotas and import (#226)"],
+  ["alert-store-workerd", "bounded alert and watchlist batches on local workerd D1 (#226, #228)"],
   ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["read-api-v1-caps", "/api/v1 capitalization, rank and history reads over frozen snapshots; a pinned read keeps its FDV, bytes and day cache (#166, #587)"],
@@ -211,6 +214,8 @@ const SUITES = [
   // Sources, ingestion and observability.
   ["source-monitor", "read-only feed monitor over replay datasets: state, status, licence, retries, dedupe, no writer (#201)"],
   ["admin-sources-view", "read-only sources and coverage view from the real aggregate and the /api/v1/coverage mapping (#241)"],
+  ["universe-change", "universe configuration gate: permission, reason, step-up, recorded basis names the missing field (#241)"],
+  ["universe-change-route", "universe change route: audited one-batch write, version guard aborts change and audit row together, analyst and auditor cannot mutate (#241)"],
   ["ingest-retry", "ingestion retry, empty and resume: an exhausted provider is not a verified empty (#144, #145, #148)"],
   ["ingest-market-sink", "market sources on the ingestion scheduler match the market ingest row for row; replay, 429, gating (#162, #144)"],
   ["source-trace", "per-source trace through market ingestion: gated, healthy and degraded runs (S07-N39)"],
@@ -416,6 +421,7 @@ const SUITES = [
   ["internal-paths", "paths the Worker never serves against the publish manifest (#555)"],
   ["worker-internal-paths", "reserved paths answer 404 before ASSETS.fetch on the real Worker (#555)"],
   ["worker-entry-ratchet", "worker/index.js may not grow in lines or top-level functions (#532)"],
+  ["gas-route", "gas route golden bytes, provider faults and cache operation counts (#532)"],
   ["publishers", "publisher inventory against workflows, scripts and package.json (#548)"],
   ["ci-baseline", "CI baseline: release ledger by publication, verified releases, production step names (#576)"],
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
@@ -464,6 +470,9 @@ const SUITES = [
   ["alert-claim-cron", "scheduled alert scan sends nothing without a durable claim (#757)"],
   ["recovery-fence", "fenced recovery drill: write authority survives a restore (#755)"],
   ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
+  ["trust-register", "trust page statements confirmed against code; every Worker call site and CSP origin maps to a processor (#541)"],
+  ["report-issue", "in-app issue report: caller controls only title and body; labels allowlisted, mentions defused (#541)"],
+  ["error-exposure", "no new exception text in responses; billing and errorBody routes keep driver text in logs only (CWE-209)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its

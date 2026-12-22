@@ -216,6 +216,34 @@
           "owner_issue": 509,
           "state": "not_met",
           "evidence": null
+        },
+        {
+          "id": "cascade_impact_estimate",
+          "check": "For each collateral asset estimate permanent sale impact from recorded trade or depth-change observations around liquidations, with uncertainty",
+          "owner_issue": 177,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "cascade_replenishment_estimate",
+          "check": "Estimate depth replenishment from depth snapshots after large sales",
+          "owner_issue": 177,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "cascade_shared_collateral_edges",
+          "check": "Record current collateralised_by dependency edges for all markets sharing each in-scope collateral asset; market-wide coverage required",
+          "owner_issue": 517,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "cascade_two_baseline_comparison",
+          "check": "On recorded episodes the joint cascade beats both deterministic baselines by the margin set after baseline measurement, documented in the #248 walk-forward report",
+          "owner_issue": 509,
+          "state": "not_met",
+          "evidence": null
         }
       ]
     },

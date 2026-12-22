@@ -397,6 +397,20 @@
       say("No portfolio chosen.");
       return;
     }
+    if (q.has("run")) {
+      var current = new URLSearchParams(q);
+      current.delete("run");
+      current.delete("view");
+      current.delete("as_of");
+      body.removeAttribute("aria-busy");
+      body.innerHTML = S.block("unavailable", {
+        title: "Pinned portfolio run unavailable",
+        missing: "This screen cannot load the saved run.",
+        action: { label: "Open current portfolio analysis", href: "/research/portfolio/?" + current.toString() }
+      });
+      say("Pinned portfolio run unavailable.");
+      return;
+    }
     S.render(body, "loading", { title: "Portfolio analysis", view: view });
     var pass = new URLSearchParams();
     ["scenario", "asset_id", "discount", "as_of", "depth"].forEach(function (k) { if (q.get(k)) pass.set(k, q.get(k)); });

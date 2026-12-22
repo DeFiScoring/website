@@ -79,17 +79,17 @@ These are the drift risks #530 describes. Admitting Python would therefore requi
 
 ## Options
 
-**(A) JavaScript only, in the repository.** Proposed for adoption.
+**(A) JavaScript only, in the repository.** Accepted.
 - It is one toolchain, already pinned (`.node-version`, `package-lock.json`), and it runs in CI with no new job.
 - On this estimator it matches the reference library to the figures above.
 - Cost: each estimator is implemented and verified here, with a planted-parameter fixture as in #511.
 
-**(B) Pinned Python for research only.** Proposed outcome: deferred.
+**(B) Pinned Python for research only.** Deferred.
 - Outputs would enter only through the offline run manifest (#529) and never run in the Worker.
 - It would bring 15 dependencies and the drift risks recorded above.
 - It is worth admitting only when an estimator is needed that has no verified JavaScript reference.
 
-**(C) JavaScript with a Python cross-check in CI.** Proposed outcome: deferred.
+**(C) JavaScript with a Python cross-check in CI.** Deferred.
 - Today the cross-check runs by hand from the lockfile, as recorded here.
 - A CI job would need the lockfile install, an offline run and an extension of `test/toolchain.mjs`. The same trigger as (B) applies.
 
@@ -106,6 +106,6 @@ These are the drift risks #530 describes. Admitting Python would therefore requi
 - The JavaScript figures reproduce exactly, and the hand-checked value agrees.
 - The lockfile checker refuses an unpinned entry and an entry without a hash.
 - No Python appears under `worker/` or functions, or in `wrangler.jsonc`. No workflow installs Python.
-- This record keeps the status `proposed` and covers each option.
+- This record keeps the dated owner decision and covers each option.
 
 **No accuracy claim.** This record makes no claim that either toolchain yields more accurate risk estimates.

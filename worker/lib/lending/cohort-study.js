@@ -53,12 +53,20 @@ export function labelAt(revisions = [], asOf, mode) {
   return new Set(at.map((r) => r.label)).size > 1 ? { rev: top, label: "disputed" } : at[0];
 }
 
+// A residual is in token base units. Missing or invalid input carries no
+// number; only safe, non-negative integers can establish an observed zero.
+function residualDebt(value) {
+  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value).toString();
+  if (Number.isSafeInteger(value) && value >= 0) return String(value);
+  return null;
+}
+
 /** One position's outcome from the events visible at the cutoff. */
 export function classify(pos, { cutoff, label_maturity_days }) {
   const ev = (pos.events ?? []).filter((e) => e.t <= cutoff && (e.available_at ?? e.t) <= cutoff).sort((a, b) => a.t - b.t);
   const has = (k) => ev.find((e) => e.kind === k);
   const liq = has("liquidation");
-  if (liq) return { outcome: "liquidated", at: liq.t, residual_debt: liq.residual_debt ?? "0" };
+  if (liq) return { outcome: "liquidated", at: liq.t, residual_debt: residualDebt(liq.residual_debt) };
   const distress = has("distress");
   const repay = has("repay_full"), topup = has("top_up");
   if (distress && (repay || topup) && (repay ?? topup).t > distress.t) return { outcome: "rescued", at: (repay ?? topup).t };
@@ -78,7 +86,7 @@ export function classify(pos, { cutoff, label_maturity_days }) {
  * verdict. `history` lists the covered windows ([from, to] in seconds).
  */
 export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } = {}) {
-  if (expected_digest && expected_digest !== prereg_digest) throw new Error("preregistration_mismatch");
+  if (digest(prereg) !== prereg_digest || (expected_digest != null && expected_digest !== prereg_digest)) throw new Error("preregistration_mismatch");
   const { cutoff, allowed_data, failure_thresholds: ft, target_days } = prereg;
   const windowFrom = cutoff - target_days * DAY;
   const exclusions = [];
@@ -123,6 +131,8 @@ export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } =
     failed_calls: slice.friction?.failed_calls ?? [],
     incomplete_windows: gaps,
     missing_outcomes: rows.filter((r) => r.outcome === "unresolved" || r.outcome === "censored").map((r) => ({ id: r.id, outcome: r.outcome, reason: r.reason })),
+    missing_residual_debt: rows.filter((r) => r.outcome === "liquidated" && r.residual_debt === null)
+      .map((r) => r.id).sort(),
     rights: exclusions.filter((e) => e.reason === "rights_not_permitted"),
     costs: slice.friction?.costs ?? { status: "not_measured" },
     unresolved_bias: slice.friction?.unresolved_bias ?? [],
@@ -158,19 +168,29 @@ export const MASKING_PATHS = Object.freeze({
 });
 export function maskedLossLimits(rows) {
   const liquidated = rows.filter((r) => r.outcome === "liquidated");
+  const residuals = liquidated.map((r) => residualDebt(r.residual_debt));
+  const knownPositive = residuals.filter((r) => r != null && r !== "0").length;
+  const knownZero = residuals.filter((r) => r === "0").length;
+  const unknown = residuals.length - knownPositive - knownZero;
   const by_path = Object.fromEntries(Object.keys(MASKING_PATHS).map((k) => {
     const ids = rows.filter((r) => r.outcome === k).map((r) => r.id).sort();
     return [k, { count: ids.length, ids, ...MASKING_PATHS[k] }];
   }));
   const masked = Object.values(by_path).reduce((n, p) => n + p.count, 0);
   return {
-    visible: { liquidated: liquidated.length, with_residual_debt: liquidated.filter((r) => r.residual_debt && r.residual_debt !== "0").length },
+    visible: {
+      liquidated: liquidated.length,
+      with_residual_debt: knownPositive,
+      with_zero_residual_debt: knownZero,
+      unknown_residual_debt: unknown,
+    },
+    residual_debt_positions: { lower: knownPositive, upper: knownPositive + unknown },
     loss_positions: { lower: liquidated.length, upper: liquidated.length + masked },
     by_path,
     amount: null,
-    estimate: masked ? "not_estimable" : "bounded_by_observation",
+    estimate: masked || unknown ? "not_estimable" : "bounded_by_observation",
     limits: [
-      "Only liquidations are observed losses; rescues, migrations and unresolved positions can hide losses of unknown size.",
+      "Liquidation is the visible outcome used in these position-count bounds. It does not quantify loss.",
       "No loss amount is inferred from a masking path, and disappearance is never read as default.",
       "The bounds count positions, not value; a masked-loss rate needs the evidence named for each path.",
     ],
@@ -178,7 +198,10 @@ export function maskedLossLimits(rows) {
 }
 
 function historyGaps(windows, from, to) {
-  const ws = [...windows].sort((a, b) => a[0] - b[0]);
+  const ws = windows
+    .filter(([a, b]) => Number.isSafeInteger(a) && Number.isSafeInteger(b) && a <= b && b >= from && a <= to)
+    .map(([a, b]) => [Math.max(a, from), Math.min(b, to)])
+    .sort((a, b) => a[0] - b[0]);
   const gaps = [];
   let next = from;
   for (const [a, b] of ws) { if (a > next) gaps.push({ from: next, to: a - 1 }); next = Math.max(next, b + 1); }

@@ -176,7 +176,7 @@ def reserve_evidence(a):
     conf, abst, as_of = a.get("confidence_age_days"), a.get("abstain_age_days"), ms(a["as_of"])
     if not (finite_num(conf) and finite_num(abst)):
         return {"state": "parameters_unset"}
-    dated = [x for x in a.get("attestations") or [] if x.get("date") and ms(x["date"]) <= as_of]
+    dated = [x for x in a.get("attestations") or [] if x.get("source") and x.get("date") and ms(x["date"]) <= as_of]
     if not dated:
         return {"state": "insufficient"}
     latest = max(ms(x["date"]) for x in dated)
@@ -367,7 +367,8 @@ def operator_concentration(a):
 
 def depeg_feature(a):
     """Longest run of consecutive observations above the threshold, first to last observation of the run."""
-    pts = sorted(((ms(p["t"]), q(p["discount"])) for p in a["series"] if finite_num(p.get("discount"))), key=lambda x: x[0])
+    points = dict.fromkeys((ms(p["t"]), q(p["discount"])) for p in a["series"] if finite_num(p.get("discount")))
+    pts = sorted(points, key=lambda x: x[0])
     if len(pts) < 2:
         return {"max_discount": None}
     thr, longest, i = q(a["threshold"]), F(0), 0
@@ -413,11 +414,14 @@ def bid_depth(a):
 
 
 def nft_holder_concentration(a):
-    xs = [b["count"] for b in a["balances"] if isinstance(b.get("count"), int) and b["count"] > 0 and b.get("kind") not in NFT_EXCLUDED_KINDS]
+    # Canonical record equality, not equality of counts: two distinct holders
+    # can have the same count. A redelivery with reordered keys counts once.
+    rows = list({json.dumps(b, sort_keys=True): b for b in a["balances"] if b is not None}.values())
+    xs = [b["count"] for b in rows if isinstance(b.get("count"), int) and b["count"] > 0 and b.get("kind") not in NFT_EXCLUDED_KINDS]
     if not xs:
         return {"top_share": None}
     return {"top_share": float(F(max(xs), sum(xs))), "unique_holders": len(xs), "items_counted": sum(xs),
-            "items_excluded": sum(b.get("count") or 0 for b in a["balances"] if b.get("kind") in NFT_EXCLUDED_KINDS)}
+            "items_excluded": sum(b.get("count") or 0 for b in rows if b.get("kind") in NFT_EXCLUDED_KINDS)}
 
 
 def wash_filter(a):

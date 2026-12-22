@@ -20,54 +20,6 @@
   "entries": [
     {
       "suite": "provider-scenarios",
-      "case": "native-price-coingecko-time-dropped",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": false
-      },
-      "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk (provisional; owner to confirm)",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "the native price is returned as a bare number; the provider's observation time is dropped (and never requested)"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "token-price-defillama-time-dropped",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": false
-      },
-      "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk (provisional; owner to confirm)",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "DefiLlama's per-coin timestamp is dropped, so a years-old price looks current"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "native-prices-defillama-time-dropped",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": false
-      },
-      "cause": "provider-observation-time-dropped",
-      "reviewer": "Risk (provisional; owner to confirm)",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "as above, for native prices"
-    },
-    {
-      "suite": "provider-scenarios",
       "case": "tokens-merged-map-names-tier",
       "issue": "#119",
       "signature": {

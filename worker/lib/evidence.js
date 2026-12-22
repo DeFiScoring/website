@@ -220,7 +220,7 @@ export const CALL_SITES = Object.freeze({
   "worker/index.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
   "worker/index.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
   "worker/index.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
-  "worker/index.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
+  "worker/handlers/gas.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
   "worker/index.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
   "worker/handlers/auth-google.js#googleSubject": { type: "non_evidence", note: "Google OAuth signing keys" },
   "worker/handlers/auth-google.js#handleGoogleCallback": { type: "non_evidence", note: "Google OAuth token exchange" },

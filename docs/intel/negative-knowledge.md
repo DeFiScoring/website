@@ -102,7 +102,7 @@ node tools/intel/memory/status.mjs --at 9a3165dc4800bd7a7b0b2cc4dd4d0c5bfe96a97a
 | Record | Reason | Evidence |
 |---|---|---|
 | `freshness-withhold-boundary-inclusive` | `regressed` | re-run on a scratch copy of main: making `withhold_after` inclusive too failed `release-candidates` (exit 1, eight unresolved #362 findings, one per dataset at `withhold_after`) and `freshness` 64/66 |
-| `boundary-table-edited-in-place` | `violates_policy` | re-run: editing the frozen v1 freshness row failed `score-boundaries` 421/422 ("Frozen table … matches its recorded sha256") |
+| `boundary-table-edited-in-place` | `violates_policy` | re-run: editing the frozen v1 freshness row failed `score-boundaries` 421/422 ("Frozen table … matches its recorded sha256"). At current HEAD this record is `stale`, because `test/score-boundaries.mjs` changed after the recorded revision. |
 | `alert-reference-advanced-before-dispatch` | `regressed` | recorded only (commit message and PR #906); not re-run |
 
 The scratch edits were reverted; nothing in the repository was changed by them.

@@ -166,19 +166,23 @@ function capFields(r, cohort) {
 }
 
 // #166: each row names the source and observation time of every input it
-// cites, read from the immutable observation rows (one IN query per table for
-// the page, so the cost does not grow per row). A cited id with no stored row
+// cites, read from the immutable observation rows (bounded IN queries per
+// table for the page, not per row). A cited id with no stored row
 // leaves source and time null; the row id is still shown.
 const OBS_TABLES = Object.freeze({ price: 'price_observations', supply: 'supply_observations', fx: 'fx_observations' });
+const IN_CHUNK = 90; // D1 binds at most 100 parameters per statement.
 async function citedObservations(db, rows) {
   const out = { price: new Map(), supply: new Map(), fx: new Map() };
   for (const [kind, table] of Object.entries(OBS_TABLES)) {
     const ids = [...new Set(rows.map((r) => (JSON.parse(r.inputs || 'null') || {})[`${kind}_obs_id`]).filter(Boolean))];
     if (!ids.length || !(await tableExists(db, table))) continue;
-    const { results } = await db.prepare(
-      `SELECT obs_id, source_id, observed_at FROM ${table} WHERE obs_id IN (${ids.map(() => '?').join(', ')})`,
-    ).bind(...ids).all();
-    for (const o of results) out[kind].set(o.obs_id, o);
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const { results } = await db.prepare(
+        `SELECT obs_id, source_id, observed_at FROM ${table} WHERE obs_id IN (${part.map(() => '?').join(', ')})`,
+      ).bind(...part).all();
+      for (const o of results) out[kind].set(o.obs_id, o);
+    }
   }
   return out;
 }
