@@ -863,13 +863,36 @@ async function fullSuite() {
     check("contract: the engines named for cross-checks exist", c.cross_checks.every((x) => fs.existsSync(path.join(root, x.engine))));
   }
   // ---- isolation ----
+  // The shared importViolations (tools/intel/isolation.mjs) covers only the
+  // tools/intel <-> worker/ boundary; other tools/intel code may import
+  // repository helpers. The finance oracles are held to the stricter rule
+  // here: no relative import may leave tools/intel (engines under
+  // validation/ and worker/ included).
+  const outsideIntel = (files) => {
+    const out = [...importViolations(files)];
+    const re = /\b(?:import|export)\s[^'"`]*?from\s*['"`]([^'"`]+)['"`]|\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)|\bimport\s*['"`]([^'"`]+)['"`]|\brequire\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+    for (const f of files) {
+      const src = f.source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      for (const m of src.matchAll(re)) {
+        const spec = m[1] || m[2] || m[3] || m[4];
+        if (!spec.startsWith(".") && !spec.startsWith("/")) continue;
+        const parts = spec.startsWith("/") ? [] : f.path.split("/").slice(0, -1);
+        for (const seg of spec.split("/")) { if (seg === "..") parts.pop(); else if (seg && seg !== ".") parts.push(seg); }
+        const target = parts.join("/");
+        if (!target.startsWith("tools/intel/") && !(target === "worker" || target.startsWith("worker/"))) out.push({ code: "import-outside-intel", path: f.path, detail: `imports ${spec}, outside tools/intel` });
+      }
+    }
+    return out;
+  };
   {
     const dir = "tools/intel/finance";
     const mine = ["stress-oracles.js", "stress-scenarios.js"].map((f) => ({ path: `${dir}/${f}`, source: fs.readFileSync(path.join(root, dir, f), "utf8") }));
-    check("isolation: stress-oracles.js and stress-scenarios.js import nothing outside tools/intel", importViolations(mine).length === 0, importViolations(mine));
+    check("isolation: stress-oracles.js and stress-scenarios.js import nothing outside tools/intel", outsideIntel(mine).length === 0, outsideIntel(mine));
     const all = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith(".js")).map((f) => ({ path: `${dir}/${f}`, source: fs.readFileSync(path.join(root, dir, f), "utf8") }));
-    check("isolation: tools/intel/finance as a whole has no import outside tools/intel", importViolations(all).length === 0, importViolations(all));
-    check("isolation: the scan would catch an engine import", importViolations([{ path: `${dir}/x.js`, source: 'import { runCascade } from "../../../validation/lib/liquidation-cascade.js";' }]).length === 1);
+    check("isolation: tools/intel/finance as a whole has no import outside tools/intel", outsideIntel(all).length === 0, outsideIntel(all));
+    check("isolation: the scan would catch an engine import", outsideIntel([{ path: `${dir}/x.js`, source: 'import { runCascade } from "../../../validation/lib/liquidation-cascade.js";' }]).length === 1);
+    check("isolation: the scan would catch a worker import", outsideIntel([{ path: `${dir}/x.js`, source: 'import { scopeHealth } from "../../../worker/lib/loan-health.js";' }]).length === 1);
+    check("isolation: node built-ins and tools/intel imports are allowed", outsideIntel([{ path: `${dir}/x.js`, source: 'import fs from "node:fs";\nimport { a } from "./prng.js";\nimport { b } from "../isolation.mjs";' }]).length === 0);
   }
   // ---- docs and changelog ----
   const MUT = mutantsList();
