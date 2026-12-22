@@ -17,6 +17,9 @@
 //
 //   * a credential (definite or uncertain) makes the record "restricted":
 //     redacted, and quarantined; a restricted record is never released;
+//   * a credential marker already in the input keeps the record "restricted"
+//     (action "none"): ingestion stores the redacted copy, and removing the
+//     credential must not make the record releasable (since /2);
 //   * customer data (an e-mail address, a public IP) is "refused": the
 //     architecture stores it nowhere, so the batch must not be stored;
 //   * an on-chain address is redacted and stays "ci-internal";
@@ -27,7 +30,7 @@
 // could be payload.
 // ----------------------------------------------------------------------------
 
-export const CONTRACT_VERSION = "intel-redaction/1";
+export const CONTRACT_VERSION = "intel-redaction/2";
 export const CLASSES = Object.freeze(["ci-public", "ci-internal", "restricted", "customer-data"]);
 export const DISPOSITIONS = Object.freeze(["accept", "accept_redacted", "quarantine", "refuse"]);
 const RANK = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
@@ -94,6 +97,13 @@ function uncertain(tok) {
 
 const marker = (id) => `[REDACTED:${id}]`;
 
+// Markers of restricted detectors, found in input that was redacted before.
+const RESTRICTED_IDS = new Set([...DETECTORS.filter((d) => d.class === "restricted").map((d) => d.id), "secret_field", "high_entropy", "too_deep"]);
+function priorMarkers(s, path, out) {
+  const ids = new Set([...s.matchAll(/\[REDACTED:([a-z0-9_]+)\]/g)].map((m) => m[1]).filter((id) => RESTRICTED_IDS.has(id)));
+  for (const id of ids) out.push({ detector: id, class: "restricted", action: "none", path });
+}
+
 // Redact one string. Returns the redacted string and the findings (detector
 // ids only). allowRules can waive personal and uncertain findings at a path;
 // a secret detector can never be waived (redacting a false positive costs
@@ -126,12 +136,13 @@ const COUNTER_KEY = /(?:count|total|size|length|len|ms|seconds|bytes|limit|ttl|a
 const MAX_WALK_DEPTH = 32;
 function walk(v, path, out, allow, depth) {
   if (depth > MAX_WALK_DEPTH) { out.push({ detector: "too_deep", class: "restricted", action: "quarantine", path }); return "[REDACTED:too_deep]"; }
-  if (typeof v === "string") return scanString(v, path, out, allow);
+  if (typeof v === "string") { priorMarkers(v, path, out); return scanString(v, path, out, allow); }
   if (Array.isArray(v)) return v.map((x, i) => walk(x, `${path}[${i}]`, out, allow, depth + 1));
   if (v && typeof v === "object") {
     const o = Object.create(null);
     for (const k of Object.keys(v)) {
       const keyFindings = [];
+      priorMarkers(k, path || "(root)", keyFindings);
       const shown = scanString(k, path || "(root)", keyFindings, allow);
       // Child paths use the key as shown, so a key that is itself a finding
       // never appears in any path.
@@ -184,6 +195,7 @@ export function classifyRecord(record, { base = "ci-internal", allow = [] } = {}
 export function classifyText(text, { base = "ci-internal", allow = [] } = {}) {
   if (typeof text !== "string") throw new TypeError("classifyText needs a string");
   const findings = [];
+  priorMarkers(text, "text", findings);
   const value = scanString(text, "text", findings, allow);
   return finish(value, findings, base);
 }

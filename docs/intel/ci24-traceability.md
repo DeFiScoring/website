@@ -159,18 +159,13 @@ in the collector's process, with no separate sandbox, CPU or wall-time limit.
 - **Collector (#1079):** the collector does not redact. It forwards the
   artifact's records to the ingest Worker, which classifies each record with
   INT-015 (`classifyRecord`).
-- **Open conflict, not in these modules.** `docs/intel/ingest-api.md` says:
-  "Records with a credential (`restricted`) are stored. Quarantine is the one
-  place the architecture allows them … The processor (INT-017) redacts before
-  writing evidence." The architecture document's §07 says: "Store only
-  sanitized evidence. Quarantine means unqualified, not permission to persist
-  secrets." Register row W14-CI24-05 also asks to review "quarantine
-  persistence before qualification". The specification says a suspected secret
-  "causes raw-content quarantine and write block" and "No raw content leaves
-  quarantine", which reads as allowing raw content inside quarantine. The
-  documents disagree. The owner
-  should decide, and the decision belongs to INT-013 (#1081) and INT-015
-  (#1083).
+- **Quarantine (#1081, #1083):** the documents disagreed on whether raw
+  credentials may be stored in quarantine. The owner decided on 2026-12-22:
+  they are removed first. The ingest handler now replaces each record with a
+  detected credential by its redacted copy before the write, and refuses the
+  batch when it cannot. Tested in `test/intel-ingest.mjs` ("no credential
+  reaches the quarantine store"). Only what INT-015 detects is removed; the
+  remaining limits are in `docs/intel/ingest-api.md`.
 
 ### CI24-06 Checkpoint integrity
 
@@ -276,5 +271,6 @@ These are not in INT-010, INT-011 or INT-012:
    download, zip traversal and bombs, secret leakage, a restart, malformed
    JSONL, an identity mismatch, a sidecar failure, a duplicate assertion, an
    invalid fixture and a stale patch.
-3. Get the owner's decision on storing credentials in quarantine (CI24-05).
+3. Review the redaction before quarantine (CI24-05), decided by the owner on
+   2026-12-22.
 4. Only then update the register rows, with the reviewer's evidence.
