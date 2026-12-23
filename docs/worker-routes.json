@@ -37,6 +37,8 @@
     {"method": "GET", "route": "/api/auth/google/start", "sample": "/api/auth/google/start", "handler": "handleGoogleStart", "module": "worker/handlers/auth-google.js"},
     {"method": "GET", "route": "/api/auth/google/callback", "sample": "/api/auth/google/callback", "handler": "handleGoogleCallback", "module": "worker/handlers/auth-google.js"},
     {"method": "GET", "route": "/api/auth/identities", "sample": "/api/auth/identities", "handler": "handleIdentities", "module": "worker/handlers/account-session.js"},
+    {"method": "DELETE", "route": "/api/auth/identities/{id}", "sample": "/api/auth/identities/idn-fixture", "handler": "handleIdentityUnlink", "module": "worker/handlers/account-session.js"},
+    {"method": "POST", "route": "/api/auth/sessions/revoke-all", "sample": "/api/auth/sessions/revoke-all", "handler": "handleSignOutAll", "module": "worker/handlers/account-session.js"},
     {"method": "GET", "route": "/api/auth/nonce", "sample": "/api/auth/nonce", "handler": "handleAuthNonce", "module": "worker/handlers/auth-siwe.js"},
     {"method": "POST", "route": "/api/auth/verify", "sample": "/api/auth/verify", "handler": "handleAuthVerify", "module": "worker/handlers/auth-siwe.js"},
     {"method": "POST", "route": "/api/auth/logout", "sample": "/api/auth/logout", "handler": "handleAuthLogout", "module": "worker/handlers/auth-siwe.js"},
