@@ -204,7 +204,7 @@ Module `worker/handlers/snapshots.js`, `handleSnapshots(request, env, opts{evalu
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item; 404 `unknown_id`, `item_withheld`, `subject_not_in_cohort` |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; 503 `evaluator_unavailable` |
 
-A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
+A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. When the database or the record of withdrawn model versions cannot be read, every snapshot read is 503 `snapshots_unavailable`, `no-store` (#754). The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
 
 **Body shape.** These routes keep the handler's own body (`{ snapshot, ... }`, `{ status }` or `{ error }`), not the envelope above. Whether they move to the envelope is session 03's ruling and is not made here. Until then `assets/js/api-client.js` lists the routes but does not interpret them as envelope payloads: their errors are plain HTTP errors with no typed code, and a 2xx body is a `schema` error (`test/api-client.mjs`).
 

@@ -48,11 +48,27 @@ const MARKED = 'public, max-age=300';
 /** Cache-Control and ETag of a read by id. The ETag changes when the superseded marker appears. */
 const cached = (withdrawn, superseded, tag) => (withdrawn ? [NO_STORE] : [MARKED, superseded ? `${tag}.superseded` : tag]);
 
-export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
+/**
+ * A failed read is 503, never a rating: when the database, or the record of
+ * which model versions are withdrawn, cannot be read, nobody knows whether a
+ * stored rating still stands (#754).
+ */
+export async function handleSnapshots(request, env, opts = {}) {
+  try {
+    return await readSnapshots(request, env, opts);
+  } catch (e) {
+    console.error('[snapshots] read failed:', e?.message || e);
+    return json({ error: 'snapshots_unavailable' }, 503, NO_STORE);
+  }
+}
+
+async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/v1/snapshots' && !url.pathname.startsWith('/api/v1/snapshots/')) return null;
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, NO_STORE);
-  const parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  let parts;
+  try { parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); }
+  catch { return json({ error: 'invalid_snapshot_id' }, 400, NO_STORE); }
   const db = env.HEALTH_DB;
 
   if (parts[0] === 'latest' && parts.length === 1) {

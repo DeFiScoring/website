@@ -400,6 +400,24 @@ check("the dispatcher passes no register, so the endpoint reads the channel regi
   check("#754 control: before the withdrawal every read is 200, cacheable and has an ETag", Object.values(before).every((r) => r.status === 200 && /public/.test(r.headers.get("cache-control")) && r.headers.get("etag")),
     Object.entries(before).map(([p, r]) => [p, r.status, r.headers.get("cache-control")]));
   const version = (await (await send(itemUrl)).json()).item.model_version;
+  // The authority record cannot be read: nobody knows whether the rating still stands.
+  const dark = { prepare: (sql) => { if (/FROM model_versions/.test(sql)) throw new Error("D1_ERROR: authority read failed: secret-detail"); return db.prepare(sql); }, batch: (b) => db.batch(b) };
+  const down = (p, headers = {}, method = "GET") => handleV1(new Request("https://x.test" + p, { headers, method }), { HEALTH_DB: dark }, { now: () => NOW });
+  const routes = [path_("tok_full"), named, csv, itemUrl, COHORT_Q, `/api/v1/snapshots/${S2.snapshot_id}`];
+  const outage = [];
+  const isSnap = (p) => p.startsWith("/api/v1/snapshots/");
+  { const err = console.error; console.error = () => {};
+    try {
+      for (const p of routes) for (const [m, h] of [["GET", {}], ["HEAD", {}], ["GET", { "if-none-match": before[p]?.headers.get("etag") || `"${S2.snapshot_id}"` }]]) {
+        let r; try { r = await down(p, h, m); } catch (e) { outage.push([p, m, "threw " + e.message]); continue; }
+        const t = await r.text();
+        if (r.status !== (m === "HEAD" && isSnap(p) ? 405 : 503) || r.status !== 405 && isSnap(p) && !/"snapshots_unavailable"/.test(t) || r.headers.get("cache-control") !== "no-store" || /"severity"|"overall"|secret-detail/.test(t)) outage.push([p, m, Object.keys(h).length, r.status, r.headers.get("cache-control"), t.slice(0, 120)]);
+      }
+    } finally { console.error = err; } }
+  check("#754: while the authority record cannot be read, GET, HEAD and a conditional read of every rating route are 503 no-store (HEAD of a snapshot route stays 405), never 200 or 304, with no value and no error detail", outage.length === 0, outage);
+  check("snapshots: a path that cannot be decoded is 400, not an outage", (await send("/api/v1/snapshots/%E0%A4%A")).status === 400);
+  check("#754: once it can be read again, the same conditional read revalidates", (await send(named, { "if-none-match": before[named].headers.get("etag") })).status === 304);
+
   // The read only looks at the version's state; the rollback path itself is test/model-change.mjs.
   db.db.exec("DROP TRIGGER model_versions_state_follows_transition");
   db.db.prepare("UPDATE model_versions SET state = 'rolled_back' WHERE version_id = ?").run(version);

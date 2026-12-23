@@ -19,3 +19,6 @@
   `withdrawn` when every version in the cohort was rolled back.
 - A reconstruction is cached for five minutes instead of a year, and the ETag of
   a snapshot or item changes when it is superseded.
+- When the record of withdrawn versions cannot be read, no rating is served. The
+  `/api/v1/snapshots` routes answer 503 `snapshots_unavailable` instead of
+  failing with an unhandled error.
