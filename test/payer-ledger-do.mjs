@@ -76,9 +76,10 @@ try {
   const invoice = await nested("invoice", { member_id: "m2", book_id: "b2", max_nano: 31n * M });
   check("member, book and invoice capacity are independent nested caps", member.code === "over_member_cap" && book.code === "over_book_cap" && accepted.ok && invoice.code === "over_invoice_cap", { member, book, invoice });
 
-  const alloc = await call("allocate", { key: "k0", tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
+  // Any ten of the forty may win the race above, so use a key that holds a reservation.
+  const okAlloc = "k" + res.findIndex((r) => r.ok);
+  const alloc = await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
   check("allocations above the signed maximum are refused in the object", alloc.code === "allocations_exceed_maximum", alloc);
-  const okAlloc = res[0].ok ? "k0" : res.findIndex((r) => r.ok) >= 0 ? "k" + res.findIndex((r) => r.ok) : null;
   await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 10n * M }] });
   const early = await call("dispatch", { key: "no-hold", now: NOW });
   check("dispatch cannot claim work without a persisted hold", early.code === "no_reservation", early);
