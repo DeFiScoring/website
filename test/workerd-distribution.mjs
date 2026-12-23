@@ -135,7 +135,7 @@ const lostKey = (await rt.send("/_fixture/key", { body: {} })).body;
 {
   await rt.publish({ now: clock, checked_at: clock, withheld: ["inputs.debt_usd"] });
   const a = await online(rt, { key: key.token, grant: chatgpt.token });
-  compare("a licensed input is withheld on REST and MCP, with the values computed from it", { ...V2, baseline: null, stressed: null, debt_usd: null, reasons: "licence,licence" },
+  compare("a licensed input is withheld on REST and MCP, with the values computed from it", { ...V2, evidence_digest: null, baseline: null, stressed: null, debt_usd: null, reasons: "licence,licence" },
     { rest: facts(a.rest.rating.body, a.rest.stress.body), mcp: facts(a.host.rating.data, a.host.stress.data) });
   check("neither channel leaks the withheld debt", !/8000/.test(JSON.stringify([a.rest, a.host])), null);
 }

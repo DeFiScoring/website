@@ -176,6 +176,12 @@ export function withheldFields(ctx, store, { subject, kind, revision }) {
 // An input may also be a rated component under the same name; either rule withholds it.
 const inputWithheld = (withheld, name) => withheld.has('inputs.' + name) || withheld.has('components.' + name);
 
+/**
+ * The evidence digest covers every input, so a reader who sees all but one could
+ * test guesses for the hidden one against it. It goes with the first withheld field.
+ */
+const evidenceDigest = (digest, withheld) => (withheld.size ? null : digest);
+
 /** Blank the withheld fields of a projected rating body and seal it again. Can only remove data. */
 export function redactRating(body, withheld) {
   const { digest: _sealed, ...open } = body;
@@ -185,6 +191,7 @@ export function redactRating(body, withheld) {
       ? { status: 'withheld', rating: { ...open.rating, value: null, value_reason: 'licence' } } : {}),
     components: open.components.map((c) => (withheld.has('components.' + c.name) ? { name: c.name, value: null, reason: 'licence' } : c)),
     ...(withheld.has('source') ? { source: null, source_reason: 'licence' } : {}),
+    evidence: open.evidence ? { ...open.evidence, digest: evidenceDigest(open.evidence.digest, withheld) } : null,
   };
   out.digest = hashOf(out);
   return out;
@@ -300,7 +307,7 @@ export function getEvidence(ctx, store, { id }) {
       ? { name: i.name, value: null, reason: 'licence', unit: i.unit ?? null }
       : { name: i.name, value: i.value ?? null, reason: i.value == null ? (i.reason || 'not-available') : null, unit: i.unit ?? null })),
     exclusions: [...(ev.exclusions || [])],
-    digest: ev.digest,
+    digest: evidenceDigest(ev.digest, rights.withheld),
   };
   return { ok: true, http: 200, body, quota_remaining: g.quota_remaining };
 }
@@ -383,7 +390,7 @@ export function postStress(ctx, store, body) {
     revision: rev.revision,
     timing: { as_of: iso(asOf.at ?? ctx.now), block: ev.block, captured_at: iso(ev.captured_at) },
     method: { id: ev.method.id, version: ev.method.version },
-    evidence: { id: ev.id, digest: ev.digest },
+    evidence: { id: ev.id, digest: evidenceDigest(ev.digest, rights.withheld) },
     parity,
   };
   out.digest = hashOf(out);

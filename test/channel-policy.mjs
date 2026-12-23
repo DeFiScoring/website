@@ -52,6 +52,9 @@ console.log("data rights are the same on every channel");
   const sr = (await rest(store, "/v2/stress", { body: { position: S.position, shock_pct: "-15" } })).body, sm = await h.call("stress_position", { position: S.position, shock_pct: "-15" });
   check("a stress result computed from a withheld input is withheld too, and parity gives no number", [sr, sm].every((b) => b.health_factor.value === null && b.health_factor.value_reason === "licence" && b.baseline.value === null
     && b.inputs.debt_usd === null && b.parity.report_value === null), sr);
+  const pr = (await rest(store, `/v2/ratings/position/${S.position}`)).body;
+  check("no body carries the evidence digest, which would confirm a guess at the hidden input", [er, em].every((b) => b.digest === null) && [sr, sm, pr].every((b) => b.evidence.id === EX104 && b.evidence.digest === null)
+    && ![er, em, sr, sm, pr].some((b) => JSON.stringify(b).includes(store.evidence.get(EX104).digest)), [er.digest, sr.evidence, pr.evidence]);
   check("the policy is told the channel, and which host will receive the data", asked.some((q) => q.channel === "rest" && q.recipient === null) && asked.some((q) => q.channel === "mcp" && q.recipient === "host_x"), asked);
   const stricter = host(store, { rights: () => ["rating.value"] });
   const only = await stricter.call("get_rating", { kind: "asset", subject: S.asset });
@@ -78,6 +81,12 @@ console.log("stored batch results follow current rights and corrections");
   const read = (o = {}) => B.readResults(bs, job.job_id, { auth: AUTH_A, store, now, ...o }).rows[0];
   const first = read();
   check("a fresh row is marked current and keeps its sealed digest", first.correction.status === "current" && first.result.components[0].value === "66.5" && first.result.digest === V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: job.as_of }).body.digest, first);
+  const posJob = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", idempotency_key: "i-2", rows: [{ kind: "position", subject: S.position }], now }).job;
+  B.runBatch(bs, posJob.job_id, { ctx: ctx(), store });
+  const position = () => B.readResults(bs, posJob.job_id, { auth: AUTH_A, store, now }).rows[0];
+  const digest = position().evidence?.digest;
+  store.rights = () => ["inputs.debt_usd"];
+  check("a batch row drops the evidence digest once an input is withheld", digest?.startsWith("sha256:") && position().evidence.digest === null && !JSON.stringify(position()).includes(digest), position());
   store.rights = () => ["components.liquidity"];
   const later = read();
   check("a field whose rights end after the run is blanked, and the body is sealed again", later.result.components[0].value === null && later.result.components[0].reason === "licence" && later.result.digest !== first.result.digest, later);

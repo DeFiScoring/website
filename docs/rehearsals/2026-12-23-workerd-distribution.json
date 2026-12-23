@@ -118,7 +118,7 @@
   "measured": {
     "rest_requests_answered": "14/16",
     "rest_requests_with_a_fresh_result": "10/16",
-    "local_recovery_ms": 364,
+    "local_recovery_ms": 358,
     "data_loss_window_s": 300,
     "discrepancy_count": 0,
     "decision": "pending_signoff",

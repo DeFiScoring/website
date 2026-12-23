@@ -171,7 +171,8 @@ export function readResults(bs, job_id, { auth, store, now, rights = null, curso
       if (!access.ok) return { ...base, outcome: 'denied', code: access.code };
       const now_withheld = withheldFields({ rights, channel: 'batch' }, store, { subject: r.subject, kind: r.kind, revision: r.revision });
       if (!now_withheld.ok) return { ...base, outcome: 'denied', code: now_withheld.code };
-      return { ...base, revision: r.revision, evidence: r.evidence, correction: correctionOf(store, r, now), result: redactRating(r.result, now_withheld.withheld) };
+      const result = redactRating(r.result, now_withheld.withheld);
+      return { ...base, revision: r.revision, evidence: result.evidence, correction: correctionOf(store, r, now), result };
     }
     return { ...base, code: r.code ?? null };
   });

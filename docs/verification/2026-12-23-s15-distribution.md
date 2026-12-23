@@ -15,6 +15,7 @@ On `main` before this change, `mcp-portfolio` failed one check and `mcp-hosts` c
 | A caller without the scope could tell a foreign subject from a missing one | The tenant check comes before the scope check | `channel-policy` |
 | MCP returned a licensed value that REST withheld | One withholding rule for every channel | `channel-policy`, `workerd-distribution` |
 | Evidence and stress revealed withheld inputs | An input, and any result computed from it, is withheld | `channel-policy`, `workerd-distribution` |
+| The evidence digest could confirm a guess at a withheld input | The digest is null whenever a field is withheld | `channel-policy`, `workerd-distribution` |
 | Batch results kept fields after rights were withdrawn | Rights are checked again at retrieval | `channel-policy` |
 | A sandbox caller could cancel a production batch | `wrong_environment` | `channel-policy` |
 | Rating cards stayed live after a withdrawal | Blank until a correction arrives | `channel-policy` |
@@ -24,7 +25,7 @@ On `main` before this change, `mcp-portfolio` failed one check and `mcp-hosts` c
 | A grant store could serve two MCP resources | Bound to the first | `channel-policy` |
 | A misspelled `asof` returned the current rating | 422 `invalid_query` | `channel-policy` |
 
-Run against the recovered stack without these fixes, `channel-policy` fails 10 checks and then stops on a missing function. Nine deliberate one-line breaks of the fixed code were each caught by one of the new suites.
+Run against the recovered stack without these fixes, `channel-policy` fails 11 checks and then stops on a missing function. Ten deliberate one-line breaks of the fixed code were each caught by one of the new suites.
 
 ## Checks
 
@@ -33,7 +34,7 @@ Run against the recovered stack without these fixes, `channel-policy` fails 10 c
 | `ratings-v2`, `dev-keys`, `distribution-batch-events` | 64, 43 and 63 passed |
 | `mcp-server`, `mcp-portfolio`, `mcp-hosts`, `mcp-desktop-client` | 67, 56, 57 and 29 passed |
 | `offline-packet`, `cross-channel` | 36 and 143 passed |
-| `channel-policy`, `api-v2-canonical`, `workerd-distribution` (new) | 48, 21 and 21 passed |
+| `channel-policy`, `api-v2-canonical`, `workerd-distribution` (new) | 50, 21 and 21 passed |
 | `e2e-usage-connectors`, `connector-boundary` | 67 and 6 passed |
 | `integration-pi-s36` | 41 passed, 7 recorded gaps, 0 failed |
 | Chromium: connections, desktop agent, offline export | 40, 28 and 25 passed |
