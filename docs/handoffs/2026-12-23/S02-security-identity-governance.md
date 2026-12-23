@@ -10,18 +10,18 @@ through private vulnerability reporting.
 `main` is red on a changelog check. PR #1362 fixes it and every branch below
 contains that commit, so **#1362 should merge first**.
 
-| Issue | Change | Branch suffix or PR | Local result |
+| Issue | Change | PR | Local result |
 |---|---|---|---|
 | #1043 | A 401 or 403 is never an empty portfolio, list or score | #1397 | `s38-ui-fixes` 95/95 |
-| #243 | Deletion refused for the last owner and for people with role records; one complete table list (#255) | `s02-243-delete` | `owner-lifecycle` 111/111 |
-| #127 | Shared-secret retention route removed | `s02-127-retention` | `security-authz-routes` 134/134 |
-| #236 | Backfill and its audit row commit together; typed credentials scrubbed; every admin handler classified | `s02-236-audit` | `admin-audit` 127/127, `admin-backfill` 20/20 |
-| #240, #751 | Account-separation suite repaired; it and two revocation suites join the required run | `s02-240-sharing` | 38/38, 45/45, 52/52 |
-| #238 | Wallet sign-in naming an unknown chain refused | `s02-238-chain` | `security-authz-identity` 90/90 |
-| #255 | Remove a sign-in method; sign out on every device | `s02-255-sessions` | `account-matrix` 328/328, `onboarding-a11y` 88/88 |
-| #818 | Request id reuse, elevation times, incident closure, recorded network list; restores PR #1253 | `s02-818-replay` | `pro-product` 211/211 |
-| #822 | Tenant guard fails closed on lists, missing tenants, unknown restrictions | `s02-822-guard` | `risk-tenant-assurance` 34/34 |
-| #237 | Identity checklist in the PR template; private reporting link | `s02-237-hygiene` | `identity-hygiene` 44/44 |
+| #243 | Deletion refused for the last owner and for people with role records; one complete table list (#255) | #1428 | `owner-lifecycle` 111/111 |
+| #127 | Shared-secret retention route removed | #1430 | `security-authz-routes` 134/134 |
+| #236 | Backfill and its audit row commit together; typed credentials scrubbed; every admin handler classified | #1433 | `admin-audit` 127/127, `admin-backfill` 20/20 |
+| #240, #751 | Account-separation suite repaired; it and two revocation suites join the required run | #1437 | 38/38, 45/45, 52/52 |
+| #238 | Wallet sign-in naming an unknown chain refused | #1440 | `security-authz-identity` 90/90 |
+| #255 | Remove a sign-in method; sign out on every device | #1441 | `account-matrix` 328/328, `onboarding-a11y` 88/88 |
+| #818 | Request id reuse, elevation times, incident closure, recorded network list; restores PR #1253 | #1432 | `pro-product` 211/211 |
+| #822 | Tenant guard fails closed on lists, missing tenants, unknown restrictions | #1435 | `risk-tenant-assurance` 34/34 |
+| #237 | Identity checklist in the PR template; private reporting link | #1442 | `identity-hygiene` 44/44 |
 
 Also open from this session: #1398 (#760), #1400 (#532), #1401 (#536) and
 #1402 (#535, after #1401).
@@ -34,6 +34,8 @@ together without conflict. The #255 branch contains the #243 one, so merge
 
 `browser-env` and `risk-pro-prototype` fail in the session's container with or
 without these changes (a Playwright version and a path in generated output).
+Every other required Node suite passes on the combination of all the branches
+above except #1043 and #1400.
 
 ## Where each issue stands
 
