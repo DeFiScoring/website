@@ -176,7 +176,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: rgba(0, 245, 255, 0.15);
+  background: var(--tok-accent-soft);
   color: var(--ds-cyan);
   font-size: 10px;
   font-weight: 800;
