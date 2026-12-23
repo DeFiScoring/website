@@ -42,6 +42,16 @@
       '<span class="defi-band--' + esc(band) + '">' + esc(band) + "</span>" + covHtml;
   }
 
+  // #220: a shown score carries its own as-of. One the API did not date is
+  // "date unavailable", never today; a wallet with no score has nothing to date.
+  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  function scoredCell(entry) {
+    if (entry.score == null) return '<td style="color:var(--defi-text-dim)">—</td>';
+    var d = entry.scored_at ? new Date(entry.scored_at) : null;
+    var ok = d && !isNaN(d.getTime());
+    return '<td style="color:var(--defi-text-dim)" data-as-of="' + (ok ? d.toISOString() : "") + '">' + (ok ? esc(d.toLocaleDateString()) : "date unavailable") + "</td>";
+  }
+
   async function render() {
     var list;
     try { list = await api("/api/watched-wallets"); }
@@ -66,17 +76,17 @@
     $("#wl-empty").style.display = entries.length ? "none" : "";
     var rows = entries.map(function (e) {
       var short = e.wallet.slice(0, 6) + "…" + e.wallet.slice(-4);
-      var scored = e.scored_at ? new Date(e.scored_at).toLocaleDateString() : "—";
       return "<tr>" +
         '<td><a href="/dashboard/score/?wallet=' + esc(e.wallet) + '" style="font-family:var(--defi-font-mono)">' + esc(short) + "</a></td>" +
         "<td>" + esc(e.label || "") + "</td>" +
         "<td>" + chip(e) + "</td>" +
-        '<td style="color:var(--defi-text-dim)">' + scored + "</td>" +
+        scoredCell(e) +
         '<td><button type="button" class="defi-btn defi-btn--ghost" data-wl-remove="' + esc(e.id) + '">Remove</button></td>' +
         "</tr>";
     }).join("");
     $("#wl-table").innerHTML = entries.length
-      ? '<table class="defi-table"><thead><tr><th>Wallet</th><th>Label</th><th>Latest score</th><th>Last scored</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>"
+      ? '<table class="defi-table"><thead><tr><th>Wallet</th><th>Label</th><th>Latest score</th><th>Last scored</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>" +
+        '<p style="color:var(--defi-text-dim);font-size:13px">Each score is a wallet score from 300 to 850, as of the date beside it. <a href="' + METHODOLOGY_URL + '">How it is calculated</a></p>'
       : "";
   }
 
