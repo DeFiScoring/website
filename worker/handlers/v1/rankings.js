@@ -28,6 +28,8 @@ import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 
+// #164: how wrapped, bridged and receipt tokens are kept from counting twice.
+const COUNTING_RULES_URL = '/methodology/#counting-once';
 const PREFIX = '/api/v1';
 const COHORTS = new Set(['fungible', 'nft', 'rwa']);
 const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
@@ -144,6 +146,7 @@ function snapshotMeta(h, prev) {
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
     corrections_policy_url: CORRECTIONS_POLICY_URL,
+    counting_rules_url: COUNTING_RULES_URL,
   };
 }
 

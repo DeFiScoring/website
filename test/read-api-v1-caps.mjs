@@ -20,6 +20,7 @@ import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker
 const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
 import { assertLabel } from "../worker/lib/classification.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
 
@@ -682,6 +683,8 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const g = (q) => get(db, `/api/v1/rankings/fungible?${q}`);
   const ids = (r) => r.body.data.map((x) => x.subject.subject_id).sort().join(), set = (...x) => x.sort().join();
   const whole = await g(""), fiat = await g("backing=fiat_backed");
+  check("snapshot metadata links the counting rules, and the page states the version in force (#164)", whole.body.meta.coverage.snapshot.counting_rules_url === "/methodology/#counting-once"
+    && fs.readFileSync(path.join(root, "methodology.md"), "utf8").includes(`Rules version ${NETTING_RULES_VERSION}`));
   check("backing filter: only the fiat-backed stablecoin, with its rank in the whole cohort", ids(fiat) === A && fiat.body.data[0].rank === whole.body.data.find((x) => x.subject.subject_id === A).rank && fiat.body.data[0].rank > 1, fiat.body.data);
   check("…the filter and its match count are stated; cohort counts are unchanged", fiat.body.meta.coverage.snapshot.filter.matched === 1 && fiat.body.meta.coverage.ranked === whole.body.meta.coverage.ranked && !("filter" in whole.body.meta.coverage.snapshot), fiat.body.meta.coverage);
   check("…with include=withheld the unranked peer is listed too", ids(await g("backing=fiat_backed&include=withheld")) === set(A, D));

@@ -21,7 +21,7 @@
 import { parseId, isCanonicalId, canonicalPath, normalizeDeployment, PARSE_STATUS } from '../../lib/ids.js';
 import { registryAvailable, relationshipsAsOf, _internals as R } from '../../lib/registry.js';
 import { resolveAsset, resolveContract, resolveTicker, publishedDeployments, assetStatusFrom } from '../../lib/registry-lifecycle.js';
-import { labelsAsOf, facetsAsOf, classify } from '../../lib/classification.js';
+import { labelsAsOf, facetsAsOf, classify, METHODOLOGY_URL as CLASSIFICATION_URL } from '../../lib/classification.js';
 import { decisionAt, decisionsAt, inclusionQueue, POLICY_V1, POLICY_URL } from '../../lib/inclusion.js';
 import { subjectMarker, POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 import {
@@ -209,6 +209,7 @@ async function summarize(ctx, asset, { detail = false, pre = null, lifecycle } =
     item.issuer = issuer ? { id: issuer.to_id, canonical_path: canonicalPath(issuer.to_id, { api: true }) } : null;
     if (!issuer) item.null_reasons.issuer = 'not-recorded';
     item.control_facets = facets.facets;
+    item.classification_url = CLASSIFICATION_URL; // #151: what the classes and facets mean
     item.relationships = rels.relationships.map((r) => ({
       kind: r.kind, from: r.from_id, to: r.to_id, ratio: r.ratio ?? null, valid_from: iso(r.valid_from), valid_to: iso(r.valid_to),
     }));
