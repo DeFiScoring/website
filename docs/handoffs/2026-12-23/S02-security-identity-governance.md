@@ -22,6 +22,7 @@ contains that commit, so **#1362 should merge first**.
 | #818 | Request id reuse, elevation times, incident closure, recorded network list; restores PR #1253 | #1432 | `pro-product` 211/211 |
 | #822 | Tenant guard fails closed on lists, missing tenants, unknown restrictions | #1435 | `risk-tenant-assurance` 34/34 |
 | #237 | Identity checklist in the PR template; private reporting link | #1442 | `identity-hygiene` 44/44 |
+| #816 | Consent routes: give, list, withdraw; off behind `consent_center` | #1452 | `reports-v2-route` 64/64 |
 
 Also open from this session: #1398 (#760), #1400 (#532), #1401 (#536) and
 #1402 (#535, after #1401).
@@ -55,7 +56,7 @@ above except #1043 and #1400.
 | #735 | Prototype met | Research participants and devices | Owner |
 | #745 | Partly | `decide()` has no caller because there is no grant store; #544 and #545 | Owner, then engineering |
 | #751 | Partly | A live writer for the revocation ledger; bucket, holds and deadlines | Owner |
-| #816 | Fixtures met | Server-side consent check for the AI and sync features | Engineering |
+| #816 | Fixtures met; consent routes in #1452 | Storage migration for the `pro_*` tables, then connect the workspace screens | Engineering, number from #200 |
 | #818 | Fixtures met with this change | Production controls stay off until sources are admitted | Owner |
 | #819 | Fixtures met | Who holds the finance role | Owner |
 | #822 | Reference only | Tenant model, single sign-on, region, named reviewer | Owner |
@@ -70,4 +71,4 @@ Unset policies stay unset and fail closed. No default was guessed.
 2. After each merge, check the behaviour on `main` before closing anything.
 3. Engineering work that needs no owner decision: record who reviewed a model
    change, so that `worker/lib/model-change.js` can compare people (needs a
-   migration number from #200); the server consent check for #816.
+   migration number from #200).
