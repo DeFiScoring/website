@@ -91,7 +91,11 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 // Credentials must never reach a locator, a log line or a stored envelope.
 const CREDENTIAL_PATTERNS = [
   /[?&;][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
-  /\/v[23]\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(\/|$)/, // Alchemy-style key in the path (an address segment is not a key)
+  // Alchemy-style key in the path (an address segment is not a key). The text
+  // can be a body, an envelope or a sentence, so whatever follows the key is
+  // irrelevant (#1352), and JSON may write the slashes as "\/", with more
+  // backslashes when nested.
+  /\/v[23]\\*\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}/,
   /\/nft\/v3\/[A-Za-z0-9_-]{16,}/,
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
@@ -103,10 +107,42 @@ const CREDENTIAL_PATTERNS = [
   // A secret-named JSON field with a literal value. 0x-hex (addresses,
   // hashes) and an already redacted value are not credentials.
   /"[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*"(?!0x[0-9a-fA-F]*")(?!<redacted>")[^"]{6,}"/i,
+  // The same field in single quotes, e.g. a printed object in an error text.
+  /'[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)'\s*:\s*'(?!0x[0-9a-fA-F]*')(?!<redacted>')[^']{6,}'/i,
+  // An Authorization header kept as a JSON field.
+  /["']authorization["']\s*:\s*["'](?:basic|digest|token|apikey|key)\s+(?!<redacted>)[^"'\s]{6,}/i,
 ];
 
+// A body can carry the same URL or field encoded: "\u0026" for "&" (the
+// default of some JSON encoders), "\/" and "\"" in nested JSON, "%2F" in a
+// URL passed as a parameter, or "&#x2F;" in HTML (#1352). One pass undoes one
+// layer. An escaped line break or tab becomes a space, so a word after it still
+// starts a word. Only printable ASCII is decoded; the rest stays as written. The
+// lookbehind keeps a long run of backslashes linear.
+const ENCODED = /(?<!\\)\\+(?:u00([0-9a-f]{2})|x([0-9a-f]{2})|(["'/])|([nrt]))|%([0-9a-f]{2})|&(?:#x0*([0-9a-f]{2})|#0*(\d{2,3})|(amp|quot|apos));/gi;
+const NAMED = { amp: "&", quot: '"', apos: "'" };
+function decodeLayer(s) {
+  return s.replace(ENCODED, (m, u, x, ch, ws, pct, hex, dec, name) => {
+    if (ch) return ch;
+    if (ws) return " ";
+    if (name) return NAMED[name.toLowerCase()];
+    const code = dec ? Number(dec) : parseInt(u ?? x ?? pct ?? hex, 16);
+    return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+  });
+}
+const MAX_LAYERS = 4;
+
+// True when the text holds a credential as written or under up to MAX_LAYERS
+// layers of encoding. Decoding only adds matches: every layer is checked.
 export function containsCredential(s) {
-  return typeof s === "string" && CREDENTIAL_PATTERNS.some((re) => re.test(s));
+  if (typeof s !== "string") return false;
+  for (let layer = 0, text = s; ; layer++) {
+    if (CREDENTIAL_PATTERNS.some((re) => re.test(text))) return true;
+    if (layer === MAX_LAYERS) return false;
+    const next = decodeLayer(text);
+    if (next === text) return false;
+    text = next;
+  }
 }
 
 // Request identity without credentials: method, host, path with key-like

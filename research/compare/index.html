@@ -16,7 +16,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="research-compare">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Compare</p>
+  {% include research-crumbs.html current="Compare" %}
   <h1>Compare assets</h1>
   <p class="rs-lede">Two to four assets side by side. Values sit next to each other with their units and dates; nothing is ranked or declared ahead. The checks below say whether the comparison is like for like.</p>
   <div id="vw-slot" class="vw-slot"></div>

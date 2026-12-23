@@ -1,7 +1,7 @@
 {
   "$comment": "INT-015 (#1083) redaction and classification contract for the internal engineering-intelligence pipeline (intel.redaction.v1). tools/intel/lib/redaction.js implements it; test/intel-redaction.mjs fails on any drift. Classes are the data classes of the architecture (#1069, docs/intel/architecture.md). Adding a detector is a minor change; changing a class, a disposition rule, the marker or the log allowlist is a new contract version.",
   "schema": "intel.redaction.v1",
-  "contract_version": "intel-redaction/1",
+  "contract_version": "intel-redaction/2",
   "issue": "#1083 (INT-015)",
   "status": "proposed",
   "provides": "intel.redaction.v1",
@@ -30,6 +30,7 @@
     "accept": "no finding: releasable after admission"
   },
   "marker": "[REDACTED:<detector>]",
+  "prior_markers": "a marker of a restricted detector already in the input is a restricted finding with action none: a record stored in redacted form stays restricted",
   "detectors": [
     {
       "id": "private_key",

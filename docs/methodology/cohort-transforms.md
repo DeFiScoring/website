@@ -1,6 +1,6 @@
 # Cohort transforms: RWA and NFT valuation bases, coverage and evidence safety
 
-This note covers rules version `COHORT_TRANSFORMS_VERSION` 2.0.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. The RWA definitions and their sources are in `docs/methodology/rwa-cohorts.md`. No budget or threshold value is set here: the tests use fixture budgets until a baseline is measured.
+This note covers rules version `COHORT_TRANSFORMS_VERSION` 2.1.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. The RWA definitions and their sources are in `docs/methodology/rwa-cohorts.md`. No budget or threshold value is set here: the tests use fixture budgets until a baseline is measured.
 
 ## One cohort, one valuation basis
 

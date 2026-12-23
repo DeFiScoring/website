@@ -29,6 +29,10 @@
  *   summary,         one sentence; becomes the canvas description
  *   unit,            shown in the caption, e.g. "score, 300–850"
  *   asOf,            ISO/Date/ms; printed in the caption in UTC
+ *   period, source,  what the points cover and where they come from
+ *   entry,           chart-catalogue entry (#534). With it, unit, period,
+ *                    source and as-of are printed under the chart, and one that
+ *                    was not supplied reads "not stated"
  *   columns: [{ key, label, unit?, numeric?, rowHeader?, format? }],
  *   rows: [{ [key]: value }],
  *   empty,           sentence for zero rows ("No snapshots yet.")
@@ -52,6 +56,8 @@
 
   function utc(asOf) {
     if (asOf == null || asOf === "") return null;
+    // A record dated to the day has no time of day to report.
+    if (typeof asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asOf)) return isNaN(Date.parse(asOf)) ? null : asOf;
     var d = asOf instanceof Date ? asOf : new Date(asOf);
     if (isNaN(d.getTime())) return null;
     return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -103,6 +109,14 @@
     if (when) bits.push("as of " + esc(when));
     if (spec.universe) bits.push(esc(spec.universe));
     return bits.join(" · ");
+  }
+
+  // Required labels (#534), visible without opening the table.
+  function labelsHtml(spec) {
+    if (!spec.entry) return "";
+    return '<p class="defi-chart-data__labels">' + [
+      ["Unit", spec.unit], ["Period", spec.period], ["Source", spec.source], ["As of", utc(spec.asOf)],
+    ].map(function (x) { return x[0] + ": " + esc(x[1] || "not stated"); }).join(" · ") + "</p>";
   }
 
   function tableHtml(spec, tid) {
@@ -165,7 +179,7 @@
     var open = spec.expanded != null ? spec.expanded : (wasOpen ? wasOpen.getAttribute("aria-expanded") === "true" : false);
     host.removeAttribute("aria-busy");
     host.innerHTML =
-      '<p class="defi-chart-data__summary" id="' + sid + '">' + esc(spec.summary || "") + "</p>" +
+      '<p class="defi-chart-data__summary" id="' + sid + '">' + esc(spec.summary || "") + "</p>" + labelsHtml(spec) +
       '<button type="button" class="defi-chart-data__toggle" aria-expanded="false" aria-controls="' + pid + '">View data</button>' +
       '<div class="defi-chart-data__panel" id="' + pid + '" hidden>' + tableHtml(spec, tid) + "</div>";
     wireDisclosure(host, open);

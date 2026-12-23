@@ -31,7 +31,7 @@ The arrow means "consumes the output of". State is given for main `6aa93c70`.
    │                                ▲                    ▲                                   ▲               ▲ (S15, PR #994)
    │                                │ #853 news rights   │ #857 price book in force          │ #856 plan rights (hosted run)
    │                                └── (not wired, #1023)└── (not wired, #1021)              └── (not wired, #1020)
-   └─► plan capacity #856 / tiers.js  (not wired, #1024)
+   └─► plan capacity #856 / tiers.js  (account tables are the count, #1024; no route yet)
 #774 capabilities ──► GET /api/v2/reports/capabilities (PR #1014) ◄─ disagrees with ─► #856 plan rights, pricing page (#1019)
 #797 ratings v2 (#898) ──► #800/#867 MCP (#995) ──► #807/#872 cross-channel rehearsal (#997) ──► #873 launch decisions (#972, S18 draft)
 ```
@@ -62,7 +62,7 @@ The arrow means "consumes the output of". State is given for main `6aa93c70`.
 | # | Task | Result | Evidence |
 |---|---|---|---|
 | 1 | Dependency map | Done | §1 |
-| 2 | Multi-wallet membership contract | **Defect.** A view and a report accept a snapshot from an older membership version, and a member is silently dropped. Membership also ignores plan limits | Checks 1.4, 1.5, 1.7 → #1018; check 7.1 → #1024 |
+| 2 | Multi-wallet membership contract | **Defect.** A view and a report accept a snapshot from an older membership version, and a member is silently dropped. Membership also ignored plan limits (fixed, #1024) | Checks 1.4, 1.5, 1.7 → #1018; check 7.1 → #1024 |
 | 3 | Deterministic risk integration | Holds. Loan scopes use membership account ids. The breach is found with the pooled HF suppressed. Runs on one view compare; a missing basis or an older membership is refused. There is no valuation adapter from view rows to positions (known, recorded on #850) | 2.1, 2.2, 2.4–2.6 PASS; 2.3 GAP |
 | 4 | Portfolio → report data contract | Holds when the snapshot is current: `pro-acceptance` 117/117, S18 oracle 79/79. Stale-snapshot defect as above | 1.7 → #1018 |
 | 5 | Subscription entitlement | **Defect.** Capabilities, plan rights and the pricing page disagree with flags off. Plan names differ (`organization` vs `enterprise`) | 3.2–3.4 → #1019; 3.1, 3.7 PASS |
@@ -91,7 +91,7 @@ Column key:
 
 | Issue | Capability | Where | Own suite (lane) | Seam check (S36) | Independent | Status | Release blocker |
 |---|---|---|---|---|---|---|---|
-| #844 | Versioned membership | main | portfolio-membership 40/40 (runner); membership-store-d1 (deferred, PR #973) | GAP #1018, #1024 | S12 authz (#944, open); S18 none | I | #1018, #1024, persistence #973 |
+| #844 | Versioned membership | main | portfolio-membership 40/40 (runner); membership-store-d1 (deferred, PR #973) | GAP #1018; PASS 7.1 (#1024) | S12 authz (#944, open); S18 none | I | #1018, #1024, persistence #973 |
 | #845 | Add from chooser, mobile recovery | `book-return.js` only | residual only (deferred) | — | — | I (partial) | Claude Design frames, #833 |
 | #846 | Proof bound to account and purpose | main | proof-binding 38/38 (runner) | — | #948 E2E (open) found and fixed the chain fallback | I | routes, #745 |
 | #847 | Sealed view, common cutoff | main | portfolio-cutoff 25/25 (runner) | PASS 1.1–1.3, 1.6; GAP #1018 | S18 oracle (via the report) | I | #1018, private routes #255/#745 |
@@ -125,7 +125,7 @@ Column key:
 ## 4. Incompatible schemas and duplicated services
 
 1. **Two entitlement deciders and a third published table** for one right: `capabilities.js`, `plan-rights.js` and `pricing/index.html`, behind three flags (none, `plan_rights_v2`, `pro_reports`). Plan names also differ (`organization` vs `enterprise`). → #1019
-2. **Two membership stores** with independent limits: legacy `wallet_connections` and `watched_wallets` (capped) vs the #844 membership log (uncapped). → #1024
+2. **Two membership stores** with independent limits: legacy `wallet_connections` and `watched_wallets` (capped) vs the #844 membership log. Fixed by #1024: the account tables are the count, and the log holds only wallets on the account.
 3. **Plan task schema vs quote task schema**: `limits.{input,output}_tokens` vs `{est,max}_{in,out}`. The static book vs the effective-dated registry. → #1021
 4. **Snapshot without a version** vs a view or report that asserts one. → #1018
 5. **Duplicated MCP server, grants, host records and client** in #994 and #995. **Duplicated `ratings-v2.js`** and **two OpenAPI documents** in #994 and #898. #994 also conflicts with main's hardened ledger, price book and plan. → #1025
@@ -139,7 +139,7 @@ Column key:
 | Quote → accept → run hosted analysis → receipt → statement | No plan→quote adapter (#1021); entitlement not bound (#1020); orchestrator not on main (#1025); no DO binding; routes `qualified:false` (intended) |
 | Analysis with news context | Rights not enforced on the paid path (#1023) |
 | Ask ChatGPT, Claude or a local agent about my portfolio | MCP not on main (#995, #1025); real hosts untested (#868) |
-| Downgrade a plan with extra wallets | Membership log not consulted (#1024) |
+| Downgrade a plan with extra wallets | `applyPlanCapacity` pauses members in every book (#1024). Nothing calls it yet |
 | Same decision across app, API, MCP and file | #997 is stacked on #995; blocked by #1025 |
 
 ## 6. Implemented but not independently verified
@@ -163,7 +163,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 | Issue | Seam | Checks |
 |---|---|---|
 | #1018 | membership snapshot ↔ sealed view ↔ report / plan | 1.4, 1.5, 1.7 |
-| #1019 | capabilities ↔ plan rights ↔ pricing | 3.4 passes with the shared subscription tier mapping. 3.2 and 3.3 remain open pending the owner’s entitlement flag choice. |
+| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2, 3.3 and 3.4 pass. Capabilities, plan rights and the pricing table read one switch, `pro_reports` (off). Turning it on stays an owner decision. |
 | #1020 | plan rights ↔ payer reservation | 3.5 |
 | #1021 | analysis plan ↔ quote ↔ price book | 4.2, 4.4 |
 | #1023 | news permission ↔ paid analysis | 5.2 |
@@ -176,7 +176,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 - private portfolio routes (#255, #745);
 - persistence (#973, #998);
 - owner landing order (#1025);
-- owner flag decision (#1019);
+- owner decision to turn `pro_reports` on (#1019);
 - price qualification (#857).
 
 ## 8. Remaining release gates (from #843 "Release dependencies by capability")
@@ -194,6 +194,8 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 
 | Date (UTC) | Session | Main | State |
 |---|---|---|---|
+| 2026-12-23 | S07N | #1342 | #1019 fixed: checks 3.2, 3.3 and 3.4 are PASS. Sections 1–4 above keep the original finding. |
+| 2026-12-22 | S08 | `54f6baf1` | #1024 fixed in the follow-up PR: check 7.1 is a PASS. 48 seam checks, 41 PASS, 7 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `0696332b` | #1018 fixed in the follow-up PR: 48 seam checks, 39 PASS, 9 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `6aa93c70` | 43 seam checks: 31 PASS, 12 GAP (7 issues + 1 known), 0 FAIL. 3 of 30 child capabilities are fixture-verified independently (#849, #850, #871*). 17 are implemented but not independently verified. 9 exist only in open PRs (#863–#870, #872). #873 has no decision. *#871 subject to #1018. |
 

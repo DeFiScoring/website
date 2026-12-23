@@ -1,0 +1,10 @@
+## Unreleased — Intel local synchronization client (#1096, INT-028)
+
+- New, internal only: `tools/intel/lib/sync-client.mjs` is the read-only `sync` client of the Local AI Engineering Intelligence system.
+  - **Verification:** it checks a signed release manifest (Ed25519, identity `release`, canonical payload) and then the size and SHA-256 of every object.
+  - **Refusals:** it refuses unknown fields, expiry, rollback, equivocation and a broken chain.
+  - **Activation:** it stages each generation and activates it with one atomic pointer rename, so a crash at any step leaves the previous generation active.
+  - **Offline:** it serves the last-known-good generation until expiry, then fails closed.
+- `tools/intel/lib/signed-envelope.mjs` signs and verifies the envelope. `tools/intel/lib/release-read.mjs` is a GET-only, token-hash-checked handler for the three release paths; it is not wired into the intel Worker yet.
+- The accepted manifest shape is in `tools/intel/contracts/sync-client.v1.json`, proposed for INT-027 (#1095) to adopt or amend. The suites use a test double for the INT-027 publisher.
+- Nothing is published, deployed or provisioned, and no key or token is stored.

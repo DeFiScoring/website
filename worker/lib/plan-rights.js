@@ -1,5 +1,5 @@
 // worker/lib/plan-rights.js — monthly plan rights vs legacy AI allowances vs
-// metered Workers AI vs Pro reporting (#856). Behind flag `plan_rights_v2`.
+// metered Workers AI vs Pro reporting (#856). Hosted runs are behind flag `plan_rights_v2`.
 // ----------------------------------------------------------------------------
 // One decision function answers "may this account do X, and what does it
 // consume?" for six account kinds. Three kinds of consumption never mix:
@@ -11,15 +11,18 @@
 //   metered_usage      a hosted specialist run. Separate opt-in, its own
 //                      budget reservation (#858), never included in a plan.
 //
-// With the flag off, decisions match today's tiers.js and the public pricing
-// table (PDF export on Plus and above). With it on, solo Pro gets personal
-// report save and PDF/CSV/JSON export, as #774 intends. Nothing here changes a
-// price, a subscription row or a provider setting; payments stay disabled.
+// Personal reports follow their own switch, `pro_reports`, shared with
+// capabilities.js and the pricing table (#1019). Off, decisions match the public
+// table (PDF export on Plus and above). On, solo Pro gets personal report save
+// and PDF/CSV/JSON export, as #774 intends. Nothing here changes a price, a
+// subscription row or a provider setting; payments stay disabled.
+// The whole contract: docs/data-contracts/entitlements.md.
 // ----------------------------------------------------------------------------
 
 import { TIERS } from './tiers.js';
 import { planKindForTier, subscriptionTierForKind } from '../../assets/js/pro/plan-kinds.js';
 import { personalReportOffer } from '../../assets/js/pro/personal-report-rights.js';
+import { walletCapacity } from '../../assets/js/pro/wallet-capacity.js';
 
 export const ACCOUNT_KINDS = Object.freeze(['free', 'pro', 'plus', 'organization', 'expired', 'restricted']);
 export const CONSUMPTION = Object.freeze(['none', 'legacy_allowance', 'metered_usage']);
@@ -28,40 +31,41 @@ export const CONSUMPTION = Object.freeze(['none', 'legacy_allowance', 'metered_u
 export const NON_INFERENCE = Object.freeze(['cache_hit', 'deterministic_scenario', 'alert_evaluation', 'mcp_read',
   'local_file_export', 'anonymous_export', 'report_save', 'report_export_pdf', 'report_export_csv', 'report_export_json', 'view_history']);
 
-const tierOf = (kind) => kind === 'expired' || kind === 'restricted' ? 'free' : subscriptionTierForKind(planKindForTier(kind) ?? kind);
+/** Account kind for a kind or a stored subscription tier ("enterprise" is "organization"). */
+const kindFor = (name) => planKindForTier(name) ?? name;
+const tierOf = (kind) => kind === 'expired' || kind === 'restricted' ? 'free' : subscriptionTierForKind(kindFor(kind));
 
 const REPORT_ACTIONS = ['report_save', 'report_export_pdf', 'report_export_csv', 'report_export_json'];
 
-function reportRight(kind, action, flag, ctx) {
+function reportRight(kind, action, flags, ctx) {
   if (kind === 'restricted') return { allowed: false, reason: 'account_restricted' };
   if (kind === 'expired') {
     // History is preserved: saved reports stay exportable, nothing new is created.
     if (action === 'report_save') return { allowed: false, reason: 'subscription_expired' };
     return ctx.existing_report ? { allowed: true, reason: 'existing_report_portability' } : { allowed: false, reason: 'subscription_expired' };
   }
-  return personalReportOffer(kind, { enabled: flag, pdf: action === 'report_export_pdf' });
+  return personalReportOffer(kind, { flags, pdf: action === 'report_export_pdf' });
 }
 
 /**
  * decide(kind, action, ctx) → { allowed, consumes, inference_tokens, reason, needs }
- * ctx: { flag, ai_balance_nano, hosted_opt_in, reservation_ok, legacy_used_today,
+ * ctx: { flag (plan_rights_v2: hosted runs), flags: { pro_reports } (personal reports),
+ *        ai_balance_nano, hosted_opt_in, reservation_ok, legacy_used_today,
  *        reviewer_seat, existing_report }
  */
 export function decide(accountKind, action, ctx = {}) {
-  const kind = planKindForTier(accountKind) ?? accountKind;
+  const kind = kindFor(accountKind);
   if (!ACCOUNT_KINDS.includes(kind)) return { allowed: false, consumes: 'none', inference_tokens: 0, reason: 'unknown_account' };
   const flag = ctx.flag === true;
   const base = (allowed, consumes, reason, extra = {}) => ({ allowed, consumes, inference_tokens: consumes === 'none' ? 0 : null, reason, ...extra });
 
   if (REPORT_ACTIONS.includes(action)) {
-    const r = reportRight(kind, action, flag, ctx);
+    const r = reportRight(kind, action, ctx.flags, ctx);
     // A personal report never needs AI balance or a reviewer seat.
     return base(r.allowed, 'none', r.reason);
   }
-  if (action === 'local_file_export' || action === 'anonymous_export') {
-    // Existing local/anonymous exports stay available to everyone not restricted.
-    return base(kind !== 'restricted', 'none', kind === 'restricted' ? 'account_restricted' : 'existing_local_export');
-  }
+  if (action === 'anonymous_export') return base(true, 'none', 'existing_public_export');
+  if (action === 'local_file_export') return base(kind !== 'restricted', 'none', kind === 'restricted' ? 'account_restricted' : 'existing_local_export');
   if (action === 'view_history') return base(true, 'none', 'history_preserved');
   if (['cache_hit', 'deterministic_scenario', 'alert_evaluation', 'mcp_read'].includes(action)) {
     if (kind === 'restricted' && action !== 'cache_hit') return base(false, 'none', 'account_restricted');
@@ -72,8 +76,9 @@ export function decide(accountKind, action, ctx = {}) {
   if (action === 'legacy_explanation') {
     if (kind === 'restricted' || kind === 'expired') return base(false, 'legacy_allowance', 'not_entitled');
     const limit = TIERS[tierOf(kind)].limits['ai.explain.day'];
-    const used = ctx.legacy_used_today ?? 0;
+    const used = ctx.legacy_used_today === undefined ? 0 : ctx.legacy_used_today;
     if (limit <= 0) return base(false, 'legacy_allowance', 'plan_has_no_explanations');
+    if (!Number.isSafeInteger(used) || used < 0) return base(false, 'legacy_allowance', 'daily_allowance_unknown');
     if (used >= limit) return base(false, 'legacy_allowance', 'daily_allowance_used', { never: 'falls back to metered usage' });
     return base(true, 'legacy_allowance', 'daily_allowance', { remaining_after: limit - used - 1 });
   }
@@ -94,7 +99,7 @@ export function compatibilityMatrix(actions = [...NON_INFERENCE, 'legacy_explana
     for (const flag of [false, true]) {
       const cells = {};
       for (const k of ACCOUNT_KINDS) {
-        const d = decide(k, action, { ...ctx, flag, hosted_opt_in: true, reservation_ok: true, existing_report: true });
+        const d = decide(k, action, { ...ctx, flag, flags: { pro_reports: flag }, hosted_opt_in: true, reservation_ok: true, existing_report: true });
         cells[k] = { allowed: d.allowed, consumes: d.consumes, reason: d.reason };
       }
       rows.push({ action, flag, cells });
@@ -109,28 +114,16 @@ export function compatibilityMatrix(actions = [...NON_INFERENCE, 'legacy_explana
  * which stay active; the rest become inactive with history kept, and their
  * scheduled work pauses. Nothing is deleted.
  */
-export function capacityChange({ linked, watched, scheduled }, toKind, { selection = null } = {}) {
-  const t = TIERS[tierOf(toKind)].limits;
-  const linkedCap = toKind === 'restricted' ? 0 : t['wallets.linked'];
-  const watchedCap = t['watchlist.size'];
-  if (linked.length > linkedCap) {
-    if (!Array.isArray(selection)) return { ok: false, code: 'selection_required', keep: linkedCap, have: linked.length };
-    if (selection.length !== linkedCap || !selection.every((id) => linked.includes(id)) || new Set(selection).size !== selection.length) {
-      return { ok: false, code: 'invalid_selection', keep: linkedCap };
-    }
-  }
-  const activeLinked = linked.length > linkedCap ? [...selection] : [...linked];
-  const inactive = linked.filter((id) => !activeLinked.includes(id));
-  const activeWatched = watched.slice(0, watchedCap);
-  const pausedWatched = watched.slice(watchedCap);
-  const keep = new Set([...activeLinked, ...activeWatched]);
-  return {
-    ok: true,
-    linked: { active: activeLinked, inactive_history_kept: inactive },
-    watched: { active: activeWatched, paused_history_kept: pausedWatched },
-    scheduled: scheduled.map((s) => ({ ...s, state: keep.has(s.wallet) ? s.state : 'paused_over_capacity' })),
-    deleted: [],
-  };
+export function capacityLimits(accountKind) {
+  const kind = kindFor(accountKind);
+  if (!ACCOUNT_KINDS.includes(kind)) return null;
+  const limits = TIERS[tierOf(kind)].limits;
+  return { linked: kind === 'restricted' ? 0 : limits['wallets.linked'], watched: limits['watchlist.size'] };
+}
+
+export function capacityChange(state, toKind, { selection = null } = {}) {
+  const limits = capacityLimits(toKind);
+  return limits ? walletCapacity(state, limits, selection) : { ok: false, code: 'unknown_account' };
 }
 
 /** What a bill would contain, and what is still unresolved. No amounts are invented. */
@@ -139,7 +132,7 @@ export function invoiceBoundary(kind, { flag = false } = {}) {
   return {
     subscription: { plan: t.label, list_price_usd_month: t.price_usd_month, source: 'worker/lib/tiers.js (unchanged)' },
     legacy_explanations: { included: t.limits['ai.explain.day'], billed: false },
-    metered_ai: { billed: false, reason: flag ? 'checkout and settlement route unresolved (#223, #860); provider payments disabled' : 'not offered before flag' },
+    metered_ai: { billed: false, reason: flag ? 'checkout and settlement route unresolved (issues 223 and 860); provider payments disabled' : 'not offered before flag' },
     mcp_reads: { billed_by_defiscoring: false, host_fees: 'possible, set by the host' },
     checkout_dependency: 'unresolved',
   };

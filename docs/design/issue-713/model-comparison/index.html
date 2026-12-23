@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Compare risk models · DeFi Scoring prototype</title>
+  <link rel="stylesheet" href="../../../../assets/css/tokens.css">
+  <style>
+    :root { color-scheme: dark; --muted: #a3a3b2; --line: #30303d; --compare: #d2adfb; }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--tok-text); background: var(--tok-bg); font: 1rem/1.5 var(--tok-font-sans); }
+    :focus-visible { outline: 2px solid var(--tok-accent); outline-offset: 3px; }
+    a { color: var(--tok-accent); text-underline-offset: .2em; }
+    button, select, .control-link { font: inherit; min-height: 44px; }
+    button, select { color: inherit; border: 1px solid var(--line); border-radius: 7px; background: var(--tok-bg-2); }
+    button, .control-link { cursor: pointer; padding: .54rem .85rem; }
+    button:disabled { cursor: default; opacity: .58; }
+    .primary { font-weight: 750; background: var(--tok-accent); color: #071417; border-color: transparent; }
+    .primary:hover:not(:disabled) { background: #a4faff; }
+    .secondary:hover:not(:disabled) { border-color: var(--tok-accent); }
+    .control-link { display: inline-flex; align-items: center; }
+    .skip { position: fixed; top: .5rem; left: .5rem; z-index: 10; background: var(--tok-bg-2); transform: translateY(-160%); }
+    .skip:focus { transform: translateY(0); }
+    .masthead { border-bottom: 1px solid var(--line); background: var(--tok-bg-1); }
+    .bar, main { width: min(100% - 2rem, 77rem); margin-inline: auto; }
+    .bar { min-height: 62px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .15rem 1rem; padding-block: .48rem; }
+    .name { font-weight: 760; letter-spacing: -.025em; }
+    .prototype, .muted { color: var(--muted); }
+    .prototype { font-size: .875rem; }
+    main { padding-block: 1rem 3rem; min-width: 0; }
+    .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; color: var(--muted); font-size: .875rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.1; letter-spacing: -.048em; margin: .35rem 0 .55rem; }
+    h2 { font-size: 1.25rem; line-height: 1.24; letter-spacing: -.02em; }
+    h3 { font-size: 1rem; line-height: 1.35; }
+    .section-head { margin-bottom: .85rem; }
+    .section-head p { margin-top: .3rem; }
+    .scope { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 9px; background: var(--tok-bg-1); margin: 1.15rem 0; }
+    .scope > div { padding: .62rem .85rem; min-width: 0; }
+    .scope > div + div { border-inline-start: 1px solid var(--line); }
+    dt { font-size: .8rem; color: var(--muted); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .work { display: grid; grid-template-columns: minmax(15rem, .7fr) minmax(0, 2.1fr); align-items: start; gap: 1rem; }
+    .panel { min-width: 0; padding: 1rem; border: 1px solid var(--line); background: var(--tok-bg-1); border-radius: 10px; }
+    .controls h2 { margin-bottom: .8rem; }
+    .field { display: grid; gap: .25rem; margin-bottom: .7rem; }
+    .field > label { font-weight: 650; font-size: .875rem; }
+    select { width: 100%; min-width: 0; padding: .25rem .45rem; }
+    .controls .primary { width: 100%; margin-top: .2rem; }
+    .plan { padding-top: .7rem; margin-top: .8rem; border-top: 1px solid var(--line); font-size: .875rem; }
+    .plan p + p { margin-top: .3rem; }
+    .run-head { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: start; gap: .5rem 1rem; margin-bottom: .65rem; }
+    .usage { padding: .24rem .5rem; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: .8rem; }
+    .status { color: var(--tok-green); margin: 0 0 .6rem; font-size: .875rem; min-height: 1.35em; }
+    .status[data-tone="warn"] { color: var(--tok-gold); }
+    .status[data-tone="neutral"] { color: var(--muted); }
+    .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    .result { min-width: 0; padding: .85rem; border: 1px solid var(--line); border-top: 2px solid var(--tok-accent); border-radius: 7px; background: var(--tok-bg-2); overflow-wrap: anywhere; }
+    .result:nth-child(2) { border-top-color: var(--compare); }
+    .value { font-size: clamp(1.55rem, 3vw, 2.15rem); font-weight: 730; letter-spacing: -.04em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: .32rem 0; }
+    .unit { color: var(--muted); font-size: .85rem; }
+    .evidence { margin: .62rem 0 0; display: grid; gap: .28rem; }
+    .evidence > div { display: grid; grid-template-columns: minmax(5.2rem, .32fr) 1fr; align-items: baseline; gap: .16rem .4rem; }
+    .evidence dd { font-size: .85rem; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .65rem; margin-top: .65rem; }
+    .actions a { font-size: .875rem; }
+    .explanation { margin-top: .85rem; }
+    summary { cursor: pointer; min-height: 44px; padding: .58rem 0; font-weight: 630; }
+    details p { padding-bottom: .45rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; font-variant-numeric: tabular-nums; }
+    caption { text-align: left; color: var(--muted); padding-bottom: .3rem; }
+    th, td { padding: .38rem .3rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; }
+    th:first-child { padding-inline-start: 0; }
+    .table-wrap:focus-visible { outline-offset: 0; }
+    .fixtures { margin-top: 1.25rem; color: var(--muted); }
+    .fixture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .page-card { max-width: 45rem; margin-top: 1rem; }
+    .page-card p + p { margin-top: .55rem; }
+    .sha { font-family: var(--tok-font-mono); font-size: .75rem; overflow-wrap: anywhere; }
+    .report-list { padding: 0; list-style: none; }
+    .report-list li + li { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+    @media (max-width: 52rem) {
+      .work { grid-template-columns: minmax(0, 1fr); }
+      .scope { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .scope > div:nth-child(3) { border-inline-start: 0; }
+      .scope > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+      .model-pair { display: grid; gap: .55rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 31rem) {
+      .results, .fixture-grid { grid-template-columns: minmax(0, 1fr); }
+      .value { font-size: 1.7rem; }
+      .actions > * { max-width: 100%; }
+      .scope > div { padding: .48rem .62rem; }
+      .controls h2 { margin-bottom: .55rem; }
+      .controls .field { margin-bottom: .52rem; }
+    }
+    @media (max-width: 22rem) {
+      .bar, main { width: calc(100% - 1.5rem); }
+      .panel { padding: .75rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip control-link" href="#main">Skip to content</a>
+  <header class="masthead"><div class="bar">
+    <span class="name">DeFi Scoring</span>
+    <span class="prototype">Research prototype · simulated data</span>
+  </div></header>
+  <main id="main" tabindex="-1">
+    <section id="portfolio" hidden aria-labelledby="portfolio-heading">
+      <h1 id="portfolio-heading" tabindex="-1">Portfolio</h1>
+      <div class="panel page-card" id="portfolio-book">
+        <h2>Book North</h2><p class="muted">Client C-017 · Ethereum / Aave V3 Core</p>
+        <a class="control-link" id="entry" href="#workbench">Compare models</a>
+      </div>
+      <div class="panel page-card" id="portfolio-denied" hidden>
+        <h2>Restricted viewer</h2><p class="muted">This fixture role cannot open a client book.</p>
+        <a class="control-link" href="#workbench">Open access notice</a>
+      </div>
+    </section>
+    <section id="workbench" aria-labelledby="workbench-heading">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#portfolio">Portfolio</a><span aria-hidden="true">/</span><span>Compare models</span></nav>
+      <div id="workbench-body">
+        <header class="section-head">
+          <h1 id="workbench-heading" tabindex="-1">Compare risk models</h1>
+          <p class="muted">Run two calculations on the same frozen portfolio evidence.</p>
+        </header>
+        <dl class="scope">
+          <div><dt>Portfolio</dt><dd>Book North · C-017</dd></div>
+          <div><dt>As of</dt><dd><time datetime="2026-12-19T12:00:00Z">19 Dec · 12:00 UTC</time></dd></div>
+          <div><dt>Valuation</dt><dd>USD oracle · rev 4</dd></div>
+          <div><dt>Position coverage</dt><dd><span style="color: var(--tok-gold)">Partial</span> · 1 of 3</dd></div>
+        </dl>
+        <div class="work">
+          <form class="panel controls" id="configuration" aria-labelledby="configuration-heading">
+            <h2 id="configuration-heading">Calculation setup</h2>
+            <div class="model-pair">
+              <div class="field"><label for="model-a">First model</label><select id="model-a"></select></div>
+              <div class="field"><label for="model-b">Second model</label><select id="model-b"></select></div>
+            </div>
+            <div class="field"><label for="scenario">Scenario</label><select id="scenario">
+              <option value="joint">Joint stress</option><option value="moderate">Moderate stress</option>
+            </select></div>
+            <p class="muted" id="scenario-summary"></p>
+            <button class="primary" id="run" type="submit">Run calculations</button>
+            <div class="plan">
+              <p><strong>Pro owner</strong> · Calculations included</p>
+              <p class="muted">Paid AI interpretation is off.</p>
+            </div>
+          </form>
+          <section class="panel" id="result-panel" aria-labelledby="results-heading">
+            <div class="run-head">
+              <h2 id="results-heading">Comparison results</h2>
+              <span class="usage" id="usage" hidden>Inference calls: 0</span>
+            </div>
+            <p class="status" id="status" role="status" tabindex="-1"></p>
+            <div class="results" id="results"></div>
+            <div class="actions">
+              <button class="secondary" id="interrupt" type="button" hidden>Interrupt run</button>
+              <button class="secondary" id="pin" type="button" disabled>Add comparison to report</button>
+              <a class="control-link" id="open-report" href="#report" hidden>Open pinned report</a>
+            </div>
+            <details class="explanation" id="position-detail">
+              <summary>Positions and exclusions</summary>
+              <p class="muted">Evidence EX-104 · 19 Dec 2026, 12:00 UTC · Ethereum block 24,000,000</p>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Position evidence">
+                <table>
+                  <caption>Coverage counts positions rather than portfolio value.</caption>
+                  <thead><tr><th scope="col">Position</th><th scope="col">Coverage</th><th scope="col">Reason</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">P-01</th><td>Included</td><td>Ethereum / Aave V3 Core</td></tr>
+                    <tr><th scope="row">P-02</th><td>Unvalued</td><td>Oracle price missing</td></tr>
+                    <tr><th scope="row">P-03</th><td>Excluded</td><td>Unsupported chain · Base</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+            <details id="ranking">
+              <summary>Ranking reversal example</summary>
+              <p class="muted" id="ranking-explanation"></p>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Ranking evidence">
+                <table><caption>Separate illustrative loans under joint stress</caption>
+                  <thead><tr><th scope="col">Loan</th><th scope="col">Baseline LTV</th><th scope="col">Stressed shortfall</th></tr></thead>
+                  <tbody id="ranking-rows"></tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+        </div>
+      </div>
+      <section id="denied" hidden aria-labelledby="denied-heading">
+        <h1 id="denied-heading" tabindex="-1">Access denied</h1>
+        <div class="panel page-card">
+          <p>This comparison requires the Pro owner role for the selected book.</p>
+          <a class="control-link" id="denied-return" href="#portfolio">Return to portfolio</a>
+        </div>
+      </section>
+      <details class="fixtures">
+        <summary>Fixture controls</summary>
+        <div class="fixture-grid">
+          <div class="field"><label for="role">Simulated role</label><select id="role">
+            <option value="owner">Pro owner</option><option value="viewer">Restricted viewer</option>
+          </select></div>
+          <div class="field"><label for="fixture">Evidence fixture</label><select id="fixture">
+            <option value="normal">Matching basis</option>
+            <option value="basis">Second run uses a different price basis</option>
+            <option value="empty">No admitted positions</option>
+          </select></div>
+        </div>
+      </details>
+    </section>
+    <section id="report" hidden aria-labelledby="report-heading">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#workbench" id="report-return">Back to comparison</a></nav>
+      <h1 id="report-heading" tabindex="-1">Pinned comparison report</h1>
+      <div class="panel page-card">
+        <p class="muted">Versions are held in this fixture session. Each pin adds a new version.</p>
+        <ol class="report-list" id="versions" role="list"></ol>
+      </div>
+    </section>
+  </main>
+  <script type="importmap">
+    { "imports": { "@noble/hashes/": "../../../../node_modules/@noble/hashes/" } }
+  </script>
+  <script type="module">
+    import { REGISTRY, compareRankings, compareRuns, incompatibilities, jointShock, linkedReturn,
+      pinComparison, runModel, tailMeasure } from '../../../../worker/lib/model-compare.js';
+    import { scopeHealth } from '../../../../worker/lib/loan-health.js';
+
+    const $ = (id) => document.getElementById(id);
+    const usd = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(v);
+    const entry = { id: 'P-01', asset_id: 'eth', debt_asset_id: 'usd', collateral_units: '12500', price: '1', debt_usd: '8000', threshold: '0.80' };
+    const missing = { ...entry, id: 'P-02', price: null };
+    const exclusions = [{ id: 'P-02', reason: 'Oracle price missing' }, { id: 'P-03', reason: 'Unsupported chain · Base' }];
+    const periods = [{ start: '1040', end: '1034', flow_after: '500' }, { start: '1534', end: '1557.40' }];
+    const history = Array.from({ length: 32 }, (_, day) => day < 12 ? 100 + day : 112 - (day - 12));
+    const scenarios = {
+      joint: { summary: 'Collateral −25% · debt +5% · depth $2,000', shock: { price_shock: { eth: '-0.25' }, debt_shock: { usd: '0.05' }, depth: { eth: '2000' } } },
+      moderate: { summary: 'Collateral −15% · debt unchanged · depth $4,000', shock: { price_shock: { eth: '-0.15' }, depth: { eth: '4000' } } },
+    };
+    const labels = {
+      leverage: 'Leverage', exposure: 'Exposure', drawdown_hist: 'Historical drawdown',
+      flow_adjusted_return: 'Flow-adjusted return', liquidity_by_size: 'Liquidity by size',
+      correlated_shock: 'Correlated shock', conditional_tail: 'Conditional tail',
+    };
+    const metricResult = (value, unit, driver, denominator, extra = '') => ({ value, unit, driver, denominator, extra });
+    const calculators = {
+      leverage: ({ scope }) => {
+        const collateral = Number(scope.known_collateral_usd);
+        const debt = Number(scope.known_debt_usd);
+        const equity = collateral - debt;
+        return equity > 0 ? metricResult((collateral / equity).toFixed(2) + '×', 'Gross collateral leverage',
+          'P-01 · ' + (debt / collateral * 100).toFixed(0) + '% loan-to-value', 'Equity · ' + usd(equity))
+          : { error: 'Leverage requires positive equity.' };
+      },
+      exposure: ({ scope }) => metricResult(usd(scope.known_collateral_usd), 'Known gross collateral', 'P-01 oracle mark',
+        '1 valued position of 3'),
+      drawdown_hist: ({ history: values }) => {
+        if (values.length < REGISTRY.drawdown_hist.min_samples) return { error: 'Too few closing observations for historical drawdown.' };
+        let peak = values[0];
+        let drawdown = 0;
+        for (const value of values) {
+          peak = Math.max(peak, value);
+          drawdown = Math.max(drawdown, 1 - value / peak);
+        }
+        return metricResult('−' + (drawdown * 100).toFixed(2) + '%', 'Largest peak-to-trough decline',
+          '32 synthetic closing observations', 'Prior peak · 90-day horizon');
+      },
+      flow_adjusted_return: ({ periods: values }) => {
+        const result = linkedReturn(values);
+        return result.ok ? metricResult('+' + result.return_pct + '%', 'Time-linked return',
+          '$500 external contribution excluded from growth', 'Opening capital per period',
+          'Pre-flow valuation assumption · $1,034') : { error: result.reason };
+      },
+      liquidity_by_size: ({ shock }) => metricResult(
+        usd(Math.min(Number(shock.depth.eth), 5000)), 'Estimated fill for a $5,000 sale',
+        'Stated scenario depth', '$5,000 trade size', 'Displayed independently of liquidation'),
+      correlated_shock: ({ positions, shock }) => {
+        const { rows: [row] } = jointShock(positions, shock);
+        return metricResult(usd(row.shortfall_usd), 'P-01 shortfall after liquidation', row.driver,
+          'Shocked debt · ' + usd(row.debt_usd), 'Depth used · ' + usd(row.liquidated_usd));
+      },
+      conditional_tail: ({ history: values }) => {
+        const samples = values.slice(1).map((value, i) => value / values[i] - 1);
+        const result = tailMeasure(samples);
+        return result.ok ? metricResult((result.value * 100).toFixed(2) + '%', 'Mean lower-tail return',
+          'Lowest 5% of observations', result.samples + ' returns')
+          : { error: 'Conditional tail requires ' + REGISTRY.conditional_tail.min_samples + ' returns. This fixture has ' + samples.length + '.' };
+      },
+    };
+
+    for (const id of ['model-a', 'model-b']) {
+      for (const key of Object.keys(REGISTRY)) $(id).add(new Option(labels[key], key));
+    }
+    $('model-a').value = 'leverage';
+    $('model-b').value = 'correlated_shock';
+
+    function element(tag, value, className) {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function rankingExample() {
+      const other = { ...entry, id: 'Example B', asset_id: 'thin', collateral_units: '20000' };
+      const shock = { ...scenarios.joint.shock, price_shock: { eth: '-0.25', thin: '-0.60' }, depth: { eth: '2000', thin: '500' } };
+      const model = jointShock([{ ...entry, id: 'Example A' }, other], shock);
+      const ltv = { 'Example A': 64, 'Example B': 40 };
+      const shortfalls = Object.fromEntries(model.rows.map((row) => [row.id, Number(row.shortfall_usd)]));
+      const ranks = compareRankings({ ltv, shortfalls });
+      $('ranking-explanation').textContent = ranks.reversals.length
+        ? ranks.orders.ltv[0] + ' has higher baseline LTV. ' + ranks.orders.shortfalls[0]
+          + ' has the larger stressed shortfall because its collateral drops further and its depth is thinner. Each metric has its own ranking.'
+        : 'Each metric has its own ranking.';
+      for (const item of model.rows) {
+        const row = document.createElement('tr');
+        const label = element('th', item.id);
+        label.scope = 'row';
+        row.append(label, element('td', ltv[item.id] + '%'), element('td', usd(item.shortfall_usd)));
+        $('ranking-rows').append(row);
+      }
+    }
+
+    let timer = null;
+    let comparison = null;
+    let report = null;
+    let priorView = null;
+    const owner = () => $('role').value === 'owner';
+    const currentView = () => ['portfolio', 'report'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'workbench';
+
+    function status(message, tone = 'neutral') {
+      $('status').textContent = message;
+      $('status').dataset.tone = tone;
+    }
+
+    function clearRun() {
+      clearTimeout(timer);
+      timer = null;
+      $('result-panel').removeAttribute('aria-busy');
+      $('results').replaceChildren();
+      $('usage').hidden = true;
+      comparison = null;
+      $('pin').disabled = true;
+      $('interrupt').hidden = true;
+      $('run').disabled = false;
+    }
+
+    function renderView(focus = true) {
+      const view = currentView();
+      $('portfolio').hidden = view !== 'portfolio';
+      $('workbench').hidden = view !== 'workbench';
+      $('report').hidden = view !== 'report' || !owner();
+      $('portfolio-book').hidden = !owner();
+      $('portfolio-denied').hidden = owner();
+      $('workbench-body').hidden = !owner();
+      $('denied').hidden = owner();
+      if (view === 'report' && !owner()) {
+        location.replace('#workbench');
+        return;
+      }
+      if (view === 'report') renderReport();
+      const previous = priorView;
+      priorView = view;
+      if (!focus) return;
+      const heading = view === 'workbench' ? (owner() ? 'workbench-heading' : 'denied-heading') : view + '-heading';
+      const focusTarget = view === 'portfolio' && previous === 'workbench' && owner() ? 'entry'
+        : view === 'workbench' && previous === 'report' && owner() && !$('open-report').hidden ? 'open-report'
+        : heading;
+      $(focusTarget).focus();
+    }
+
+    function renderResult(run) {
+      const card = element('article', '', 'result');
+      const { error, value, unit, driver, denominator, extra } = run.result;
+      card.append(element('h3', labels[run.metric]));
+      if (error) card.append(element('p', 'Unavailable', 'value'), element('p', error, 'muted'));
+      else card.append(element('p', value, 'value'), element('p', unit, 'unit'));
+      const list = element('dl', '', 'evidence');
+      const entries = error ? [] : [['Driver', driver], ['Denominator', denominator]];
+      entries.push(['Baseline', run.baseline], ['Model', 'Version ' + run.model_version], ['Exclusions', run.exclusions.length + ' listed below']);
+      if (extra) entries.push(['Basis detail', extra]);
+      for (const [label, value] of entries) {
+        const row = document.createElement('div');
+        row.append(element('dt', label), element('dd', value));
+        list.append(row);
+      }
+      card.append(list);
+      return card;
+    }
+
+    function calculate() {
+      clearRun();
+      if (!owner()) return;
+      if ($('fixture').value === 'empty') {
+        status('No admitted positions. Select matching evidence to run again.', 'warn');
+        return;
+      }
+      const scenario = $('scenario').value;
+      const positions = [entry, missing];
+      const scope = scopeHealth([
+        { claim_id: 'P-01-collateral', account_id: 'P-01', protocol: 'Aave V3 Core', scope: 'account', side: 'collateral', asset_id: 'eth', value_usd: '12500', threshold: '0.80' },
+        { claim_id: 'P-01-debt', account_id: 'P-01', protocol: 'Aave V3 Core', scope: 'account', side: 'debt', asset_id: 'usd', value_usd: '8000' },
+      ]).scopes[0];
+      const inputs = { scope, positions, shock: scenarios[scenario].shock, history, periods };
+      const basis = { inputs, snapshot_hash: 'fixture-book-north-r4', membership_version: 4,
+        cutoff: '2026-12-19T12:00:00Z', price_basis: 'USD oracle mark', currency: 'USD',
+        horizon: '90d', scenario, baseline: 'Book North · rev 4', exclusions,
+        coverage: { valued: 1, unvalued: 1, unsupported: 1 } };
+      const metrics = [$('model-a').value, $('model-b').value];
+      const secondBasis = $('fixture').value === 'basis' ? { ...basis, price_basis: 'USD VWAP' } : basis;
+      const problems = incompatibilities({ ...basis, metric: metrics[0] }, { ...secondBasis, metric: metrics[1] });
+      if (problems.length) {
+        status('Incompatible evidence · ' + problems.join(', ').replaceAll('_', ' ') + '. Use the matching basis and run again.', 'warn');
+        return;
+      }
+      const runs = metrics.map((metric, i) => runModel(metric, (ctx) => calculators[metric](ctx.inputs), i ? secondBasis : basis));
+      $('results').append(...runs.map(renderResult));
+      $('usage').hidden = false;
+      $('usage').textContent = 'Inference calls: ' + runs.reduce((n, run) => n + run.inference_usage.calls, 0);
+      if (runs.some((run) => run.result.error)) {
+        status('Incomplete comparison · one model has insufficient evidence.', 'warn');
+        return;
+      }
+      const checked = compareRuns(...runs);
+      if (!checked.ok) {
+        status('Incompatible evidence · ' + checked.problems.join(', '), 'warn');
+        return;
+      }
+      comparison = { ...checked, baseline: basis.baseline, cutoff: basis.cutoff, price_basis: basis.price_basis,
+        scenario, inference_calls: runs.reduce((total, run) => total + run.inference_usage.calls, 0) };
+      $('pin').disabled = false;
+      status('Comparable · same membership, cutoff and price basis.', 'ok');
+    }
+
+    function renderReport() {
+      const list = $('versions');
+      list.replaceChildren();
+      for (const version of report?.versions ?? []) {
+        const item = element('li', '');
+        item.append(element('strong', 'Version ' + version.version),
+          element('p', version.comparison.runs.map((run) => labels[run.metric] + ' ' + run.result.value).join(' · ')),
+          element('p', version.comparison.baseline + ' · ' + version.comparison.price_basis
+            + ' · Inference calls: ' + version.comparison.inference_calls, 'muted'),
+          element('time', version.comparison.cutoff.replace('T', ' ').replace('Z', ' UTC'), 'muted'),
+          element('p', version.hash, 'sha muted'));
+        list.append(item);
+      }
+      if (!report) list.append(element('li', 'No comparison has been pinned.'));
+    }
+
+    $('configuration').addEventListener('submit', (event) => {
+      event.preventDefault();
+      clearRun();
+      $('results').setAttribute('aria-busy', 'true');
+      $('run').disabled = true;
+      $('interrupt').hidden = false;
+      $('interrupt').focus();
+      status('Running deterministic calculations…');
+      timer = setTimeout(() => {
+        $('results').removeAttribute('aria-busy');
+        calculate();
+        $('status').focus();
+      }, 800);
+    });
+    $('interrupt').addEventListener('click', () => {
+      clearRun();
+      $('results').removeAttribute('aria-busy');
+      status('Run interrupted · selections kept. Run calculations to try again.', 'warn');
+      $('run').focus();
+    });
+    $('pin').addEventListener('click', () => {
+      if (!owner() || !comparison) return;
+      report = pinComparison(report, comparison);
+      $('pin').disabled = true;
+      $('open-report').hidden = false;
+      status('Pinned as report version ' + report.versions.length + '.', 'ok');
+      $('open-report').focus();
+    });
+    function resetSelection() {
+      clearRun();
+      $('results').removeAttribute('aria-busy');
+      $('scenario-summary').textContent = scenarios[$('scenario').value].summary;
+      status('Selections updated. Run calculations to compare.');
+    }
+    for (const id of ['model-a', 'model-b', 'scenario', 'fixture']) $(id).addEventListener('change', resetSelection);
+    $('role').addEventListener('change', () => {
+      resetSelection();
+      renderView();
+    });
+    document.querySelector('.skip').addEventListener('click', (event) => {
+      event.preventDefault();
+      $('main').focus();
+    });
+    window.addEventListener('hashchange', () => renderView());
+
+    const query = new URLSearchParams(location.search);
+    if (query.get('role') === 'viewer') $('role').value = 'viewer';
+    if (query.get('fixture') === 'basis' || query.get('fixture') === 'empty') $('fixture').value = query.get('fixture');
+    rankingExample();
+    resetSelection();
+    calculate();
+    renderView(false);
+  </script>
+</body>
+</html>

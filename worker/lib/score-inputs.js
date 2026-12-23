@@ -50,6 +50,9 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
       if (p && p.error) add('defi', c.chain, String(p.protocol || 'protocol'));
       // A position read without an observed price (#189) is not a valued input.
       else if (p && p.priced === false) add('defi', c.chain, `${String(p.protocol || 'protocol')}:price`);
+      // LP slots we tried to read and could not (#760). The pillar then falls
+      // back to NFTs held, which credits unread and closed positions.
+      else if (p && (p.lpCountFailed || (p.positionsAttempted || 0) > (p.positionsRead || 0))) add('defi', c.chain, `${String(p.protocol || 'protocol')}:positions`);
     }
   }
   const gv = pillars && pillars.governance;

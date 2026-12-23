@@ -8,7 +8,9 @@
 //
 // Product decisions (#715): Pro includes building, saving and exporting a
 // report for the member's own permitted scope. A second seat, an advisor
-// contract and an AI grant are never evaluated for those actions. Client
+// contract and an AI grant are never evaluated for those actions. The plan right
+// is released by one switch, flags.pro_reports (#1019); while it is off, only the
+// published PDF row applies. Client
 // review, signing, archive and sharing are separate permissions, each behind
 // its own grant and a disabled-by-default flag. Purchase never implies them.
 //
@@ -18,7 +20,7 @@
 // ----------------------------------------------------------------------------
 
 import { planKindForTier } from "./plan-kinds.js";
-import { personalReportOffer } from "./personal-report-rights.js";
+import { personalReportOffer, personalReportsReleased } from "./personal-report-rights.js";
 
 export const CAPABILITIES_VERSION = "pro-capabilities/1";
 
@@ -46,6 +48,7 @@ const RESTRICTED_RULES = Object.freeze({
 export const DENIAL_REASONS = Object.freeze({
   not_authenticated: "Sign in to use reports.",
   plan_required: "Report creation and export are included in Pro.",
+  plan_required_pdf: "PDF report export is included in Plus and Enterprise.",
   plan_expired: "Your plan has lapsed. Local work you already previewed stays available.",
   plan_unknown: "Your plan could not be confirmed, so new report operations are paused.",
   membership_revoked: "Your membership for this book was removed.",
@@ -71,7 +74,8 @@ export const PLAN_CATALOG = Object.freeze({
 });
 
 export const DEFAULT_FLAGS = Object.freeze({
-  report_sync: false, client_books: false, report_issuance: false, report_sharing: false,
+  pro_reports: false, // personal reports as a plan right (#1019); see personal-report-rights.js
+  report_sync: false, client_books: false, report_issuance: false, report_sharing: false, consent_center: false,
 });
 
 /**
@@ -153,14 +157,18 @@ function decide(action, ctx, planState, flags) {
 
   if (PERSONAL_ACTIONS.includes(action)) {
     if (book && book.kind === "client") return { ok: false, reason: "not_book_owner" };
-    if (planState === "active") {
-      const offer = personalReportOffer(planKindForTier(acct.plan), { enabled: true, pdf: action === "export_pdf" });
-      return offer.allowed ? { ok: true } : { ok: false, reason: "plan_required" };
-    }
-    // Lapse or unknown plan between preview and download: work already
-    // authorized locally stays usable; nothing new starts.
+    // Work already authorized locally stays usable when its plan right ends:
+    // a lapse, a downgrade, an unreadable plan, or pro_reports turned back off.
     const authorized = ctx.revision_digest && (ctx.authorized_local || []).includes(ctx.revision_digest);
-    if (LOCAL_FOLLOW_UPS.has(action) && authorized) return { ok: true, preserved: true };
+    const preserved = LOCAL_FOLLOW_UPS.has(action) && authorized;
+    if (planState === "active") {
+      const offer = personalReportOffer(planKindForTier(acct.plan), { flags, pdf: action === "export_pdf" });
+      if (offer.allowed) return { ok: true };
+      if (preserved) return { ok: true, preserved: true };
+      if (personalReportsReleased(flags)) return { ok: false, reason: "plan_required" };
+      return { ok: false, reason: action === "export_pdf" ? "plan_required_pdf" : "feature_disabled" };
+    }
+    if (preserved) return { ok: true, preserved: true };
     return { ok: false, reason: planState === "lapsed" ? "plan_expired" : "plan_unknown" };
   }
 

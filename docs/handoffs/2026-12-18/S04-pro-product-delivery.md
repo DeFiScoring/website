@@ -72,7 +72,7 @@ No change to `capabilities.js` decisions, revision digests, `worker/index.js`, `
 
 ## Not run (labelled)
 
-- **Design frames:** none exist. #816, #817, #818, #819, #820, #827, #829 and #752 each ask for 390×844, 320×568 and 1440×900 frames from #716. That is design work for S05/S06 and the owner, using each issue's Claude Design prompt. No frame is linked.
+- **Design frames** (corrected 2026-12-22: the frames for #816, #817 and #819 exist, see `docs/handoffs/2026-12-22/pro-816-817-819.md`): none exist. #816, #817, #818, #819, #820, #827, #829 and #752 each ask for 390×844, 320×568 and 1440×900 frames from #716. That is design work for S05/S06 and the owner, using each issue's Claude Design prompt. No frame is linked.
 - **Real devices and screen readers:** not run. Widths were emulated in headless Chromium. Roles, names, focus and live regions were checked by script only.
 - **#820 site-wide suppression:** checked at contract level (`trust.js`). The existing score cards, badges and embeds are not yet wired to `publicStatus`.
 - **#825:** the DS-18 bucket definitions (42 / 52 / 6) still need owner confirmation.

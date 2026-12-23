@@ -1,0 +1,101 @@
+{
+  "issue": 873,
+  "gate": 833,
+  "engine": "Chromium 156.0.8078.79",
+  "synthetic": true,
+  "fixture_digest": "sha256:b43768ac219674e5072e7d82d94e1402f0e44893009d99180ea118c7a00a80dd",
+  "sealed_view": "sha256:50ce8e953a90516cc8dcb14cb78acd5ab5793937b274e210ebde8f21f916ae23",
+  "report_revision": "sha256:85436aca966e6b0e5076f6085f675ae15609b01e0a358e06c33d89793fe60cb8",
+  "frames": [
+    {
+      "file": "phone-core-390.png",
+      "route": "/fixture/launch-review/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      }
+    },
+    {
+      "file": "desktop-core-1440.png",
+      "route": "/fixture/launch-review/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      }
+    },
+    {
+      "file": "desktop-missing-1440.png",
+      "route": "/fixture/launch-review/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      }
+    },
+    {
+      "file": "desktop-interrupted-1440.png",
+      "route": "/fixture/launch-review/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      }
+    },
+    {
+      "file": "phone-free-denied-390.png",
+      "route": "/dashboard/reports/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      }
+    },
+    {
+      "file": "phone-reflow-320.png",
+      "route": "/fixture/launch-review/",
+      "viewport": {
+        "width": 320,
+        "height": 568
+      }
+    }
+  ],
+  "checks": [
+    "390px first viewport presents the loan breach and local report action",
+    "disputed market values remain separate and carry observation times",
+    "keyboard enters the local report with visible focus",
+    "built Reports renders the frozen exception-only scope",
+    "local JSON verifies and agrees with the preview and sealed view without private notes",
+    "Back to library returns to Reports",
+    "browser Back returns to the synthetic portfolio entry",
+    "phone journey completed without script errors",
+    "missing market shows an interruption and withholds both scoped health factors",
+    "recovering the fixture restores the dated breach",
+    "an interrupted handoff stays on the loan review without creating a draft",
+    "Free can inspect the synthetic core but cannot preview or export the report",
+    "synthetic entry reflows at 320px",
+    "320px still reflows at 200% text",
+    "synthetic entry reflows at 360px",
+    "synthetic entry reflows at 375px",
+    "synthetic entry reflows at 390px",
+    "synthetic entry reflows at 430px",
+    "synthetic entry reflows at 768px",
+    "synthetic entry reflows at 1440px",
+    "only local mocked shell and capability reads; no inference, billing or report-body request"
+  ],
+  "entry": "/fixture/launch-review/",
+  "report_route": "/dashboard/reports/",
+  "return": [
+    "Reports library",
+    "Browser Back to fixture entry"
+  ],
+  "entitlement": [
+    "solo Pro owner with zero AI budget",
+    "Free viewer denied report creation"
+  ],
+  "unrun": [
+    "physical iOS Safari",
+    "physical Android Chrome",
+    "other browser engines",
+    "assistive technology",
+    "real portfolio source and consent",
+    "live inference and payment",
+    "human usability studies"
+  ]
+}

@@ -72,7 +72,7 @@ The light proposal shares no value between groups.
 The baseline is 1149 literals in 73 files (1331 before this change). Largest
 remaining: `dashboard.css`, `landing.css` (component rules), `admin.css`,
 `assets/css/color/*.css` (legacy theme files) and inline styles in some scripts.
-The heatmap in `charts.js` keeps its continuous `hsl()` green-to-red scale. It is not
+The heatmap in `charts-forms.js` keeps its continuous `hsl()` green-to-red scale. It is not
 a Chart.js chart, its band cut-offs belong to #178 and its form to the chart
 catalogue (#534), so it stays in the baseline until those decide it.
 

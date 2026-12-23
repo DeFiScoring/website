@@ -193,6 +193,10 @@
           if (target) { root.location.replace(withView(target, d.id)); return; }
         }
         showApplied(r);
+        // Opening a live view moves the start of its "changed since" count.
+        // Nothing on this screen depends on the answer.
+        var opened = viewId && r.ok && Array.isArray(r.body.views) && r.body.views.find(function (x) { return x.id === viewId; });
+        if (opened && opened.pin_mode === "live") api("PATCH", "/" + encodeURIComponent(viewId), { opened: true });
       });
     }
   }

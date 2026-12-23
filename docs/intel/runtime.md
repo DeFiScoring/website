@@ -78,11 +78,11 @@ Nothing is sent to the provider until negotiation passes.
   - A `loopback` endpoint must be on `127.0.0.1`, `[::1]` or `localhost`, or be a `unix:/…` socket. Refused: `0.0.0.0`, LAN addresses, look-alike host names (`localhost.example.com`, `127.0.0.1.example.com`) and endpoints with userinfo (a user name or password before the host).
 - **No remote fallback.**
   - A `remote` provider is refused at registration unless an approval record names it. The record has `provider_id`, `approved_by` (a GitHub login), `issue` (`#n`), `scope: "explicit-only"` and a future `expires_at`.
-  - Even then, it is used only when a request names it, and the approval is checked again at call time.
+  - Even then, it is used only when a request names it. Approval must still be valid immediately before the provider is called for capabilities or generation.
   - An unnamed request only ever goes to a local provider.
   - No request is retried on another provider. A failure goes back to the caller.
 - **Default-deny model gate.** `authorizeModel` must return the literal `true`. A missing or throwing gate denies. INT-051 (#1119) supplies the registry-backed gate.
-- **Cancellation.** The caller's `AbortSignal` and the deadline abort one internal signal, which is handed to the provider. The runtime returns `cancelled` or `timeout` at once, whether or not the provider stops. A result that arrives after the abort is discarded. An already-aborted signal never reaches the provider.
+- **Cancellation.** The caller's `AbortSignal` and the deadline apply while model authorization, capability lookup and generation are pending. The provider receives the internal signal during capability lookup and generation. The runtime returns `cancelled` or `timeout` promptly and discards any late result. If the request ends while authorization is pending, a late approval cannot start a provider call.
 - **No leaks.** Provider error text is never returned, because a local model's error can echo the prompt. It goes only to the injected `log`. A provider may raise `RuntimeError` with one of `provider-unavailable`, `provider-error`, `malformed-output` or `context-exceeded`. Any other code, including the policy codes, is mapped to `provider-error`, so a provider cannot forge a refusal.
 - **Output validation.** These all fail as `malformed-output`:
   - a wrong shape or an unknown finish reason;
@@ -148,7 +148,7 @@ Every mock passes all ten. The deliberately broken mocks each fail the check aim
 node test/intel-runtime.mjs
 ```
 
-This gives 125/125 locally, at `main` `681edb54` plus this change, on four consecutive runs. It is offline: `globalThis.fetch` is replaced with a trap, and the test fails if anything calls it. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
+The suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
 
 ## Limitations and dependencies
 

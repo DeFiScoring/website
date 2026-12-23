@@ -134,8 +134,6 @@
     },
   };
 
-  let chartFailures = null;
-  let chartFreshness = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -264,68 +262,23 @@
       </div>`;
   }
 
-  function renderFailuresChart(failures) {
-    const canvas = document.getElementById("oracle-failures-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartFailures) { try { chartFailures.destroy(); } catch (_) {} chartFailures = null; }
-    const labels = [];
-    const now = new Date();
-    for (let i = failures.length - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      labels.push(d.toLocaleDateString("default", { weekday: "short" }));
-    }
-    chartFailures = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "Incidents",
-          data: failures,
-          backgroundColor: failures.map((v) => v === 0 ? "#2bd4a4" : v <= 2 ? "#5b8cff" : v <= 4 ? "#f5b042" : "#fc6464"),
-          borderRadius: 6,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8", precision: 0 }, grid: { color: "rgba(148,163,184,.08)" }, beginAtZero: true },
-        },
-      },
+  function renderFailuresChart(failures, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("oracle-failures-chart"), {
+      entry: "trend", form: "bar", title: "Oracle failure patterns", unit: "incidents per day",
+      period: "7 daily values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(failures.length, "d"), series: [{ label: "Incidents", data: failures }], note: "The record gives the order of the values, not a date for each.",
     });
   }
 
-  function renderFreshnessChart(freshness) {
-    const canvas = document.getElementById("oracle-freshness-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartFreshness) { try { chartFreshness.destroy(); } catch (_) {} chartFreshness = null; }
-    const labels = freshness.map((_, i) => `T-${(freshness.length - 1 - i) * 12}h`);
-    chartFreshness = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label: "Hours since update",
-          data: freshness,
-          borderColor: "#8a5cff",
-          backgroundColor: "rgba(138,92,255,.18)",
-          tension: 0.35,
-          borderWidth: 2,
-          pointRadius: 3,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, beginAtZero: true },
-        },
-      },
+  function renderFreshnessChart(freshness, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("oracle-freshness-chart"), {
+      entry: "trend", form: "line", title: "NAV freshness", unit: "hours since update",
+      period: "one reading every 12 hours", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: freshness.map((_, i) => (i === freshness.length - 1 ? "latest" : (freshness.length - 1 - i) * 12 + " h earlier")), series: [{ label: "Hours since update", data: freshness }], min: 0, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -351,8 +304,8 @@
         lastResult = R().publish("oracleIntegrity", R().result(g, result.score));
         const btn = document.getElementById("oracle-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderFailuresChart(result.failurePatterns);
-        renderFreshnessChart(result.freshnessHours);
+        renderFailuresChart(result.failurePatterns, g);
+        renderFreshnessChart(result.freshnessHours, g);
       } catch (err) {
         console.warn("[oracle-integrity] render failed:", err);
         container.innerHTML = `

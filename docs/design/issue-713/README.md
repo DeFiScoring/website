@@ -142,6 +142,8 @@ Known limits:
 
 ## Unresolved product decisions
 
+Options and recommendations for the open items: [owner decisions, 22 Dec 2026](../../decisions/design-owner-decisions-2026-12-22.md).
+
 | # | Decision | Where it shows | Issue |
 |---|---|---|---|
 | D1 | Resolved 18 Dec 2026: a client viewer sees only the book they were granted. Other books are not listed, named or counted. `pass2/AdvisorDesk?role=viewer` now matches `pass4/A07*`. | `pass2/AdvisorDesk`, `pass4/A07*` | #723 |

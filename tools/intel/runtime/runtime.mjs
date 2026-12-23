@@ -162,8 +162,11 @@ export function validateCapabilities(caps) {
     if (models.has(m.id)) errors.push(`duplicate model ${m.id}`);
     if (!isInt(m.context_tokens, 1, 10_000_000)) errors.push(`${m.id}: context_tokens must be a positive integer`);
     if (!isInt(m.max_output_tokens, 1, LIMITS.max_output_tokens)) errors.push(`${m.id}: max_output_tokens must be 1..${LIMITS.max_output_tokens}`);
-    if (!Array.isArray(m.features) || m.features.some((f) => !FEATURES.includes(f)) || new Set(m.features).size !== m.features.length) errors.push(`${m.id}: features must be distinct values from FEATURES`);
-    models.set(m.id, { id: m.id, context_tokens: m.context_tokens, max_output_tokens: m.max_output_tokens, features: Object.freeze([...(m.features || [])]) });
+    if (!Array.isArray(m.features) || m.features.some((f) => !FEATURES.includes(f)) || new Set(m.features).size !== m.features.length) {
+      errors.push(`${m.id}: features must be distinct values from FEATURES`);
+      continue;
+    }
+    models.set(m.id, { id: m.id, context_tokens: m.context_tokens, max_output_tokens: m.max_output_tokens, features: Object.freeze([...m.features]) });
   }
   return errors.length ? { errors } : { models };
 }
@@ -283,7 +286,25 @@ export function createRuntime(options = {}) {
     providers.set(desc.id, desc);
   }
 
+  function remoteApprovalError(desc) {
+    if (desc.locality !== "remote") return null;
+    const time = now();
+    if (approvals.some((a) => validateRemoteApproval(a, desc.id, time) === null)) return null;
+    return fail("remote-not-approved", "remote provider has no valid approval");
+  }
+
+  async function modelAllowed(desc, req) {
+    try {
+      return (await authorizeModel(desc.id, req.model)) === true;
+    } catch (e) {
+      log({ event: "authorize-error", provider: desc.id, error: String(e && e.message) });
+      return false;
+    }
+  }
+
   async function capabilitiesOf(desc, signal) {
+    const error = remoteApprovalError(desc);
+    if (error) return { error };
     let caps;
     try { caps = await desc.capabilities.call(desc.provider, { signal }); } catch (e) { log({ event: "capabilities-error", provider: desc.id, error: String(e && e.message) }); return { error: fail("provider-unavailable", "provider capabilities unavailable") }; }
     const v = validateCapabilities(caps);
@@ -298,11 +319,8 @@ export function createRuntime(options = {}) {
         const r = rejected.find((x) => x.id === req.provider);
         return { error: r && r.code === "remote-not-approved" ? fail("remote-not-approved", "remote provider has no valid approval") : fail("provider-unknown", "no such provider") };
       }
-      if (d.locality === "remote") {
-        /* Approval is re-checked at call time: it may have expired since registration. */
-        if (!approvals.some((a) => validateRemoteApproval(a, d.id, now()) === null)) return { error: fail("remote-not-approved", "remote provider approval expired") };
-      }
-      return { desc: d };
+      const error = remoteApprovalError(d);
+      return error ? { error } : { desc: d };
     }
     /* No provider named: only local providers are candidates. Remote never. */
     const local = [...providers.values()].filter((d) => d.locality !== "remote");
@@ -321,30 +339,39 @@ export function createRuntime(options = {}) {
     if (picked.error) return picked.error;
     const desc = picked.desc;
 
-    let allowed = false;
-    try { allowed = (await authorizeModel(desc.id, req.model)) === true; } catch (e) { log({ event: "authorize-error", provider: desc.id, error: String(e && e.message) }); allowed = false; }
-    if (!allowed) return fail("model-not-approved", "model is not approved for selection");
-
     const ctl = new AbortController();
     let reason = null;
-    const onAbort = () => { if (!reason) { reason = "cancelled"; ctl.abort(); } };
-    if (signal) signal.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => { if (!reason) { reason = "timeout"; ctl.abort(); } }, req.deadline_ms);
+    const stop = (code) => {
+      if (reason) return;
+      reason = code;
+      ctl.abort();
+    };
+    const onAbort = () => stop("cancelled");
+    const abortedResult = () => fail(reason, reason === "timeout" ? "deadline reached" : "cancelled");
     let settleAbort;
     const aborted = new Promise((resolve) => { settleAbort = resolve; ctl.signal.addEventListener("abort", () => resolve("aborted"), { once: true }); });
-    const started = now();
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => stop("timeout"), req.deadline_ms);
     try {
+      if (signal?.aborted) return fail("cancelled", "cancelled before authorization");
+      const allowed = await Promise.race([modelAllowed(desc, req), aborted]);
+      if (reason) return abortedResult();
+      if (!allowed) return fail("model-not-approved", "model is not approved for selection");
+
+      const started = now();
       const caps = await Promise.race([capabilitiesOf(desc, ctl.signal), aborted]);
-      if (reason) return fail(reason, reason === "timeout" ? "deadline reached" : "cancelled");
+      if (reason) return abortedResult();
       if (caps.error) return caps.error;
       const n = negotiate(caps.models, req);
       if (!n.ok) return fail(n.code, n.code === "capability-unsupported" ? "model lacks required features" : n.code === "model-unsupported" ? "provider does not serve this model" : "request exceeds the model context", n.missing && n.missing.length ? { missing: n.missing } : undefined);
 
+      const approvalError = remoteApprovalError(desc);
+      if (approvalError) return approvalError;
       const call = { model: req.model, messages: req.messages, max_output_tokens: req.max_output_tokens, temperature: req.temperature, seed: req.seed, stop: req.stop, response_format: req.response_format };
       let raw;
       const work = (async () => desc.generate.call(desc.provider, Object.freeze(call), { signal: ctl.signal }))().then((v) => ({ v }), (e) => ({ e }));
       const outcome = await Promise.race([work, aborted]);
-      if (reason) return fail(reason, reason === "timeout" ? "deadline reached" : "cancelled");
+      if (reason) return abortedResult();
       if (outcome.e !== undefined) {
         const e = outcome.e;
         log({ event: "provider-error", provider: desc.id, error: String(e && e.message) });

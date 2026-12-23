@@ -104,11 +104,12 @@ const cases = casesDoc.cases;
 {
   const rec = read(path.join(root, "tools/intel/memory/rejected/freshness-withhold-boundary-inclusive.json"));
   const mem = createMemory(); mem.add(rec);
-  const q = { query: "freshness boundary inclusive withhold", cutoff: "2026-12-20T00:00:00Z" };
+  const around = (days) => new Date(Date.parse(rec.provenance.recorded_at) + days * 86400e3).toISOString().slice(0, 19) + "Z";
+  const q = { query: "freshness boundary inclusive withhold", cutoff: around(1) };
   const after = retrieve(q, corpus, { memory: mem, includeCandidates: true });
   check("after it was recorded, the rejection is listed in its own list, labelled REJECTED", after.rejected.length === 1 && after.rejected[0].label === "REJECTED" && after.rejected[0].id === rec.id);
   check("a rejection never appears among repairs", !after.repairs.some((x) => x.id === rec.id || x.id.startsWith("rs1:")));
-  const before = retrieve({ ...q, cutoff: "2026-12-18T00:00:00Z" }, corpus, { memory: mem, includeCandidates: true });
+  const before = retrieve({ ...q, cutoff: around(-1) }, corpus, { memory: mem, includeCandidates: true });
   check("before it was recorded, the rejection is not visible (cutoff applies to negative knowledge too)", before.rejected.length === 0 && before.retired.length === 0);
   const unadmitted = retrieve(q, corpus, { memory: mem });
   check("without admission or includeCandidates, no rejection is served", unadmitted.rejected.length === 0);

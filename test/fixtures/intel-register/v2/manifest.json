@@ -5,63 +5,49 @@
   "method": "offline-export",
   "exported_at": "2026-12-19T12:00:00Z",
   "exported_by": "owner (synthetic fixture)",
-  "contract_version": 1,
+  "contract_version": 2,
   "sheets": [
     {
       "name": "Evidence Log",
       "file": "evidence-log.csv",
-      "sha256": "c2cc6a1c348a361e67bc117fa656c15f6578f4eb1008caff26b81302d9a377fa",
+      "sha256": "bef758bd366dc36ee6ff25f5f1ec68d692145a3a8964c80f3e729be00a01db26",
       "rows": 3,
-      "bytes": 444
+      "bytes": 691
     },
     {
       "name": "Test Inventory",
       "file": "test-inventory.csv",
-      "sha256": "18b2830dbaacafe72f56e9bd057645e23f7514cf855aa3a3dbc0f511ab7cd34f",
+      "sha256": "2d7ffafa1b0a4b00e9b3c1a04efecaf019c490e662d5faae20a6d94fe3975c31",
       "rows": 3,
-      "bytes": 309
+      "bytes": 621
     },
     {
       "name": "Regression Library",
       "file": "regression-library.csv",
-      "sha256": "f0187d5b32ad19664b196e89824224accfd886b952e7dda97b05ff70ef13078a",
+      "sha256": "9c184af3adb8cdf51eb99d7494a91fa297704ac24c239778568ab8657aaaffdb",
       "rows": 3,
-      "bytes": 287
+      "bytes": 512
     },
     {
       "name": "Verification Oracles",
       "file": "verification-oracles.csv",
-      "sha256": "f15f3250f160ea3acd2993329ea037eb71b99226f9bb8e01f0e5f3c23fc6aaf7",
+      "sha256": "2593f4bb308a9a6259d02a8cc18e035209144137b48a5706fce3482d624c0e0a",
       "rows": 3,
-      "bytes": 305
-    },
-    {
-      "name": "Coverage Intelligence",
-      "file": "coverage-intelligence.csv",
-      "sha256": "a0434c881359ec847c0e82b4ed169f30998bb73ca8549151a46d8d6e218c15e6",
-      "rows": 3,
-      "bytes": 372
-    },
-    {
-      "name": "Domain Intelligence",
-      "file": "domain-intelligence.csv",
-      "sha256": "454ad41eb51c0c9fc64c2ac40c039bd834c6249d223881b3e89cb13ba1a68293",
-      "rows": 3,
-      "bytes": 306
+      "bytes": 491
     },
     {
       "name": "Research Gaps",
       "file": "research-gaps.csv",
-      "sha256": "a7ff8deb5c6baf2befe884e59766b7132bc98c5cec827e96d3daa70ab76af985",
+      "sha256": "cca355bc176ddd3f76c2e958ae504a748d9b558b784d1ee6580d47d3d1a9ce5e",
       "rows": 3,
-      "bytes": 287
+      "bytes": 536
     },
     {
       "name": "Agent Evaluations",
       "file": "agent-evaluations.csv",
-      "sha256": "b7bc19f8ab2e06808ca347fa79915728d62e5f4c210e71a6405687f36579bdd9",
+      "sha256": "67d87d12940c9f8339fd32da3cc4938553d02661c7caab73089b2783d6d1a8a5",
       "rows": 3,
-      "bytes": 312
+      "bytes": 443
     }
   ]
 }

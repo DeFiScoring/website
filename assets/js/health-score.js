@@ -150,7 +150,7 @@
     await ensureChartJs();
     const canvas = $("defi-health-chart");
     if (chart) chart.destroy();
-    chart = new window.Chart(canvas.getContext("2d"), {
+    chart = window.DefiCharts.construct(canvas, "trend", {
       type: "line",
       data: {
         labels: history.map((h) => new Date(h.computed_at).toLocaleDateString()),

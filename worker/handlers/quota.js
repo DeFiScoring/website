@@ -19,6 +19,7 @@
 
 import { requireSession } from "../lib/auth.js";
 import { getSubscription, TIERS } from "../lib/tiers.js";
+import { WALLET_COUNT_SQL } from "../lib/wallet-capacity.js";
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -42,7 +43,17 @@ const CARDINALITY_KEYS = new Set([
   "alerts.rules",
   "alerts.channels",
   "watchlist.size",
+  "asset_watchlist.size",
+  "saved_views.count",
 ]);
+
+// Keys whose feature is off by default. Until its switch is "true" the key is
+// left out: its table may not exist yet, and a failed count would mark the
+// whole answer incomplete for a feature nobody can use.
+const FEATURE_SWITCH = {
+  "asset_watchlist.size": "ACCOUNT_RISK_API_ENABLED",
+  "saved_views.count":    "SAVED_VIEWS_API_ENABLED",
+};
 
 // Live COUNT(*) per capacity key. One query per key, scoped to the user.
 // Each counts what the write path counts before it refuses (alerts.js counts
@@ -50,10 +61,11 @@ const CARDINALITY_KEYS = new Set([
 // the previous `deleted_at IS NULL` filter failed on every call and, caught,
 // showed 0 used next to a refusal at the limit, #463).
 const CARDINALITY_SQL = {
-  "wallets.linked":  "SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?",
+  ...WALLET_COUNT_SQL,   // wallets.linked and watchlist.size, shared with the membership store (#1024)
   "alerts.rules":    "SELECT COUNT(*) AS n FROM alert_rules WHERE user_id = ?",
   "alerts.channels": "SELECT COUNT(*) AS n FROM alert_channels WHERE user_id = ?",
-  "watchlist.size":  "SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?",
+  "asset_watchlist.size": "SELECT COUNT(*) AS n FROM asset_watchlist_items i JOIN asset_watchlists l ON l.id = i.list_id WHERE l.user_id = ?",
+  "saved_views.count":    "SELECT COUNT(*) AS n FROM saved_views WHERE user_id = ?",
 };
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
@@ -119,6 +131,7 @@ export async function handleQuota(request, env) {
   let rolling = null;  // read once, only if the tier has a rolling key
   const out = {};
   for (const [key, limit] of Object.entries(limits)) {
+    if (FEATURE_SWITCH[key] && env[FEATURE_SWITCH[key]] !== "true") continue;
     if (ROLLING_KEYS.has(key)) {
       rolling = rolling || await rollingFor(env, auth.user.id, now);
       if (rolling.unknown) { out[key] = unknownEntry("rolling", limit, rolling.unknown); continue; }

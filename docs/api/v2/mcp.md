@@ -26,7 +26,7 @@ test checks that the state is unchanged afterwards.
 - **Revoking** takes effect on the next request.
 - **Restoring a backup keeps revocations.** Each revocation is written to an append-only journal kept apart from the grant backup (`snapshotGrants`). `restoreGrants` re-applies the journal, so a host revoked after the backup stays denied, and it refuses to run without the journal (`revocations_unavailable`). `test/cross-channel.mjs` checks this. The store is in memory for now: a durable D1 store needs a migration slot (requested on #200). S12 gap 28 covers Pro links and D1 consent rows and remains open.
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
-- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. The field count is the number of top-level fields the host received; every refusal logs 0.
+- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
 - **Masked refusals for external hosts.** `not_found`, `denied_book`, `cross_book_evidence` and `unsupported_kind` reach an external host as a single code, `not_available`. Another tenant's subject, book or report therefore answers exactly like one that doesn't exist (S12 criteria 23–24). The activity log keeps the real code for the operator.
 
 ## Developer keys (#798)
@@ -65,20 +65,33 @@ The server offers these six tools only when it is built with a portfolio store (
 
 | Tool | Scope | Data units | Returns |
 |---|---|---|---|
-| `list_portfolios` | `portfolio:read` | 1 | Book aliases, revision and cutoff (paged) |
+| `list_portfolios` | `portfolio:read` | 1 | Approved book aliases, pinned revisions, cutoffs and freshness (paged) |
 | `get_portfolio_snapshot` | `portfolio:read` | 2 | Holdings by alias, supported subtotal, unsupported holdings, per-scope loan health, flow P&L, correction status |
 | `compare_risk_models` | `models:compare` | 2 | Two scenarios already computed. Incompatibilities are listed instead of a comparison; nothing is computed on demand |
 | `get_trade_flows` | `flows:read` | 1 | Classified flows by alias (paged) |
 | `compare_source_claims` | `claims:read` | 1 | Claim classes, with disagreements and both values (never averaged) |
 | `get_analysis_receipt` | `receipts:read` | 1 | Receipt lines and total, for the payer owner or finance role only, never the analysis text |
 
-Every result carries `status`, `coverage`, `cutoff`, `revision`, `provenance` and `data_budget`.
+Each structured data result includes `status`, `coverage`, `cutoff`, `revision`, `provenance` and `data_budget`. Fields that do not apply are null or empty. Access refusals use the MCP tool error envelope. External hosts receive `not_available` for masked refusals.
 
-The grants these tools use (`proposeGrant` in `worker/lib/mcp-grants.js`) are built as follows:
-- **Binding.** A grant is tied to `purpose: portfolio_review`, one or more named books, a `revision` (`latest` or a pinned id) and a recipient (the host).
-- **Checks on every call.** Holder, tenant, client restriction, revision pin, staleness and the data quota are checked again on each call. An old cursor belongs to one grant and recovers nothing after access changes.
-- **Typed results.** These are `stale_evidence`, `data_quota_exhausted`, `restricted_client`, `access_withdrawn`, `denied_book` (an external host sees `not_available`), `not_payer` and `scenario_not_computed`. None of them starts a run, makes a purchase, asks for approval or falls back to another provider.
-- **No inference access.** No AI binding, usage ledger or payment dependency reaches the server. `test/mcp-portfolio.mjs` (42 checks) asserts that a server given an AI binding is refused at construction, and that the inference ledger and the AI binding stay untouched across reads, pages and retries.
+- Portfolio consent specifies `purpose: portfolio_review`, the recipient and one concrete revision per selected book. Pass a `revision` for a single book or a `book_revisions` map for selected books. Existing portfolio grants that follow `latest` require new consent. Publication of a correction leaves a grant on its original revision and marks that snapshot `superseded`.
+- The server rechecks grants, account rights, book access, source sharing policy and payer roles after the data counter returns. Cursors expire after ten minutes and carry page boundaries scoped to the grant, recipient and frozen view. If the set of visible books changes, restart listing from its first page.
+- Flows, claim findings and scenario records belong to their frozen revision. Comparison checks the stored snapshot, membership, cutoff, price basis and method. An incompatible result names the mismatch and withholds both sides. Claim findings use the producer's origin-aware results. Source withdrawal withholds a dependent aggregate or the affected claim finding.
+- `stale_evidence` withholds stale book facts. The list can still display an approved alias and stale cutoff. `data_quota_exhausted` includes the counter's retry interval when available. `data_quota_unavailable`, `evidence_unavailable` and `result_exceeds_budget` withhold the affected records. Each accepted page and retry uses the tool's published data units. Reads consume zero inference and have no purchase, approval, order or provider fallback.
+- The fixture adapter supplies immutable revision records, preapproved aliases, current `accountKindFor(tenant, user)` and `canShareSource({tenant, book, revision, recipient, source})` decisions, and current tenant-scoped receipt and payer-role records. The data counter's `consume({grant_id, units})` accepts a synchronous result or a promise. Durable storage, live OAuth recipient authentication and third-party host qualification remain outside this fixture verification.
+
+### #867 fixture verification
+
+The synthetic inputs are in `test/fixtures/portfolio/book.mjs`. The tests use the MCP transport, the plan rights decision from #856, the model compatibility rules from #851, and a frozen source disagreement produced with #854's conflict table. The ratings-only transport and revocation behavior from #800 are covered by `test/mcp-server.mjs`.
+
+| Fixture input | Expected and observed in `test/mcp-portfolio.mjs` |
+|---|---|
+| North at `pr-north-2` | Subtotal USD 18,000.00, unsupported holding H-04, breached health factor 0.8000, flow-adjusted P&L USD 150.00. Private nested fields were omitted. |
+| Baseline and precomputed ETHX shock | Health factor 1.2500 → 1.0625 for W1 and 0.8000 → 0.6800 for W2. A different cutoff, price basis or method suppressed the numeric sides. |
+| Historical pin `pr-north-1` | The list and snapshot named the historical revision. The flow page returned F-0 and the claim returned 0.8500. The receipt for `pr-north-2` was withheld. |
+| ETHX claims at `pr-north-2` | Both USD 2,500.00 and USD 2,440.00 remained visible as disputed values. Withdrawing the alternate source removed the disputed finding and marked claim coverage partial. |
+| Payer and grant access changes | Revoked grants and withdrawn payer roles withheld facts even when access changed during quota metering. An earlier cursor returned no rows after a book withdrawal. |
+| All six tools, incompatible comparison, paging and retry | Exactly 14 data units, zero inference ledger or AI activity. Stale and depleted states returned typed results. |
 
 Host qualification (#868) lives in `worker/lib/mcp-hosts.js`:
 - **Two separate facts per row.** `state` records the protocol path against the fixture server. `host_verified` records whether a real installation was connected, and it is `false` everywhere. `client_version` is "not tested" for every real host. The setup card shows both.

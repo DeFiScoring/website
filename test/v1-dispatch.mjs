@@ -13,6 +13,7 @@ import { handleV1Directory } from "../worker/handlers/v1/assets.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
+import { handleSavedViews, SAVED_VIEW_ROUTES } from "../worker/handlers/saved-views.js";
 import { mintId } from "../worker/lib/ids.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,12 +29,13 @@ const SNAP_ID = "0".repeat(64);
 const fill = (p) => p.startsWith("/api/v1/snapshots/")
   ? p.replace("{id}", SNAP_ID).replace("{subject_type}", "asset").replace("{subject_id}", A)
   : p.replace("{list_id}", "awl_" + "0".repeat(26)).replace("{asset_id}", "ast_" + "0".repeat(26))
-    .replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleSnapshots, handleAccountRiskV1 };
-const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" }))];
+    .replace("/views/{id}", "/views/vw_" + "0".repeat(26)).replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleSnapshots, handleAccountRiskV1, handleSavedViews };
+const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" }))];
+const SIGNED_IN = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES];
 // The signed-in routes (#226–#228) answer only with this variable set; the
 // probes below are signed out, so they get the session check's 401.
-const ON = { ACCOUNT_RISK_API_ENABLED: "true" };
+const ON = { ACCOUNT_RISK_API_ENABLED: "true", SAVED_VIEWS_API_ENABLED: "true" };
 const KV = { get: async () => null, put: async () => {} };
 
 // Write guard: a read must not issue any INSERT/UPDATE/DELETE.
@@ -60,7 +62,7 @@ for (const r of ALL_ROUTES) {
   // every signed-in path is the dispatcher's typed 404 and reaches no handler,
   // exactly as before the routes existed.
   const off = [];
-  for (const r of ACCOUNT_RISK_ROUTES) for (const env of [{}, { ACCOUNT_RISK_API_ENABLED: "1" }]) {
+  for (const r of SIGNED_IN) for (const env of [{}, { ACCOUNT_RISK_API_ENABLED: "1", SAVED_VIEWS_API_ENABLED: "1" }]) {
     let routed = null;
     const res = await handleV1(new Request("https://x.test" + fill(r.path), { method: r.method, body: r.method === "GET" ? undefined : "{}" }), { HEALTH_DB: db, ...env }, { onRoute: (n) => { routed = n; } });
     const body = await res.json();
@@ -69,7 +71,7 @@ for (const r of ALL_ROUTES) {
   check("account routes with the variable unset or not exactly \"true\": typed 404, no handler reached", off.length === 0, off);
   const on = await handleV1(new Request("https://x.test/api/v1/alerts/rules"), { HEALTH_DB: db, SESSION_HMAC_KEY: "k", ...ON }, {});
   check("account routes with the variable on and no session: 401 from the session check", on.status === 401);
-  check("V1_ROUTES stays the public read registry: no signed-in route is declared in it", !V1_ROUTES.some((r) => ACCOUNT_RISK_ROUTES.some((a) => a.path === r.path && a.method === r.method)));
+  check("V1_ROUTES stays the public read registry: no signed-in route is declared in it", !V1_ROUTES.some((r) => SIGNED_IN.some((a) => a.path === r.path && a.method === r.method)));
 }
 {
   const nf = await handleV1(new Request("https://x.test/api/v1/nothing"), { HEALTH_DB: db }, {});

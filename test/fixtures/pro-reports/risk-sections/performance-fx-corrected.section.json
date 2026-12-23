@@ -9,6 +9,7 @@
   "benchmark_version": "bm_sample_1",
   "fx_version": "fx_sample_2",
   "withheld": [],
+  "reconciles": true,
   "rankings_suspended": [],
   "exclusions": [],
   "disclaimer": "Past results; no return is guaranteed and no investment action is taken.",
@@ -51,7 +52,7 @@
     }
   ],
   "revises": {
-    "section_hash": "sha256:7671c782a25e6cdc94297e8472322dbdbec75ce8a79df29af37159ad945389ff"
+    "section_hash": "sha256:b546b3af7e74a80a683921bc0ed5d40cfd7357de9cd7255a5c52b74d1da1536f"
   },
-  "section_hash": "sha256:6fcf1473bc9b880713b917b0be195c7b1d6ee858b73e6921a69d071ca956c8b4"
+  "section_hash": "sha256:066871d5077b8cbdd566dae07803352aee590e70c131e4dec39a2a6f769c3fb7"
 }

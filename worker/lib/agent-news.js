@@ -39,15 +39,12 @@ export function admitNews(view, context, now = view.cutoff) {
       use: 'model_ingestion', audience: context.audience, territory: context.territory, at,
     });
     let decision = source ? decide(cutoff) : { allowed: false, reason: 'source_unknown_or_ambiguous' };
-    if (decision.allowed) {
-      const revision = instant(source.revision_at);
-      const review = instant(source.reviewed.at);
-      decision = !revision || !review || revision > cutoff || review > cutoff
-        ? { allowed: false, reason: 'source_not_known_at_cutoff' } : decide(useAt);
-    }
+    if (decision.allowed) decision = decide(useAt);
     const known = bySource.get(id).filter((claim) => {
       const observed = instant(claim.first_observed_at);
-      return typeof claim.id === 'string' && observed && observed <= cutoff;
+      const corrected = instant(claim.corrected_at);
+      return typeof claim.id === 'string' && observed && observed <= cutoff
+        && (claim.corrected_at == null || (corrected && corrected <= cutoff));
     });
     if (decision.allowed && !known.length) decision = { allowed: false, reason: 'no_claim_known_at_cutoff' };
     decisions.push({ source_id: id, allowed: decision.allowed, reason: decision.reason ?? 'permitted' });
@@ -60,7 +57,9 @@ export function admitNews(view, context, now = view.cutoff) {
         else if (typeof value === 'number' && Number.isFinite(value)) payload[key] = value;
       }
       claims.push(payload);
-      provenance.push([source.evidence_ref, source.revision_at, claim.first_observed_at]);
+      const basis = [source.evidence_ref, source.revision_at, claim.first_observed_at];
+      if (claim.corrected_at != null) basis.push(instant(claim.corrected_at));
+      provenance.push(basis);
     }
   }
   return { decisions, claims, digest: claims.length ? hashOf({ claims, provenance, audience: context.audience, territory: context.territory }) : null };

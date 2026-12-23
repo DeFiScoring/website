@@ -219,6 +219,17 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
     unknownOnly.visible.unknown_residual_debt === 2 && unknownOnly.visible.with_zero_residual_debt === 1 &&
     unknownOnly.visible.with_residual_debt === 1 && unknownOnly.residual_debt_positions.upper === 3 &&
     unknownOnly.estimate === "not_estimable", unknownOnly);
+  // S18-F14 re-verification (DFS-20261218-S18): an independent table of forms
+  // a source might send. Only a non-negative integer in base units is a number.
+  const liqWith = (v) => CS.classify({ opened_at: 0, observed_until: 1e9, events: [{ kind: "liquidation", t: 10, residual_debt: v }] }, { cutoff: 1e9, label_maturity_days: 1 }).residual_debt;
+  const unknownForms = [undefined, null, "", " 5", "5 ", "0x0", "-0", "0.0", "1e3", "1,000", 0.5, -1, 1e21, NaN, Infinity, true, false, ["0"], {}];
+  const leaked = unknownForms.filter((v) => liqWith(v) !== null).map((v) => String(v));
+  check("S18-F14 no malformed or missing residual becomes a number at classification", leaked.length === 0, leaked);
+  check("S18-F14 observed integers keep their exact value, zero included", liqWith(0) === "0" && liqWith("0") === "0" && liqWith("007") === "7" && liqWith("99999999999999999999999") === "99999999999999999999999");
+  const allUnknown = CS.maskedLossLimits([{ id: "u1", outcome: "liquidated" }, { id: "u2", outcome: "liquidated", residual_debt: " 0" }]);
+  check("S18-F14 liquidations with no known residual count as neither positive nor zero",
+    allUnknown.visible.with_residual_debt === 0 && allUnknown.visible.with_zero_residual_debt === 0 && allUnknown.visible.unknown_residual_debt === 2 &&
+    allUnknown.residual_debt_positions.lower === 0 && allUnknown.residual_debt_positions.upper === 2 && allUnknown.estimate === "not_estimable", allUnknown);
   const outside = CS.runStudy(sealed, { ...doc.slice, history: [[doc.prereg.cutoff + 5, doc.prereg.cutoff + 10]] });
   check("#794 future history cannot extend a gap past the preregistered cutoff",
     outside.verdict.verdict === "blocked_empirical" && outside.manifest.gaps.length === 1 &&

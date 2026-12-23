@@ -1,7 +1,7 @@
 {
   "$comment": "INT-013 (#1081) ingestion API contract (intel.ingest-api.v1) of the internal engineering-intelligence Worker. tools/intel/lib/ingest.js implements it; test/intel-ingest.mjs fails on drift. It composes INT-018 signed requests (signed-request.v1.json), INT-014 payload validation (payload-validation.v1.json), INT-015 redaction (redaction.v1.json) and INT-016 quarantine (quarantine.v1.json). A change to the route, the order of checks, the status codes or the environment allowlist is a new contract version.",
   "schema": "intel.ingest-api.v1",
-  "contract_version": "intel-ingest-api/1",
+  "contract_version": "intel-ingest-api/2",
   "issue": "#1081 (INT-013)",
   "status": "proposed",
   "provides": "intel.ingest-api.v1",
@@ -62,6 +62,7 @@
     "validate",
     "provenance_fields",
     "classify",
+    "redact",
     "quarantine_put"
   ],
   "provenance_from_header": {
@@ -72,7 +73,7 @@
     "workflow": "source_workflow",
     "artifact": "source_artifact",
     "collector": "verified key_id",
-    "declared_digest": "x-intel-content-sha256"
+    "declared_digest": "x-intel-content-sha256, only when the stored bytes are the signed bytes"
   },
   "errors": {
     "misconfigured": 503,
@@ -89,6 +90,8 @@
     "invalid_batch": 422,
     "missing_provenance": 422,
     "customer_data": 422,
+    "credential_in_header": 422,
+    "not_redactable": 422,
     "store_unavailable": 503,
     "rejected_by_store": 409
   },
@@ -102,6 +105,7 @@
     "digest",
     "object_key",
     "duplicate",
+    "exact",
     "records",
     "accepted",
     "accepted_redacted",
