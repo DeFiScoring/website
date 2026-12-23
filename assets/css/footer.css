@@ -17,6 +17,10 @@
   padding: 0 28px;
 }
 
+/* Tabbing into the footer: Firefox scrolls only far enough for the link's own
+   line, which left the focused link cut off at, or just below, the screen edge. */
+.df-footer a, .df-footer button { scroll-margin-block: 16px; }
+
 /* Disclaimer banner — deliberately readable, not 8pt grey legalese. */
 .df-footer__disclaimer {
   background: rgba(255, 181, 71, 0.08);
