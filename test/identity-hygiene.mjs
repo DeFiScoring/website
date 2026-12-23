@@ -137,6 +137,9 @@ check("the governed process files pass the check in full", governedFindings.leng
   const copy = fs.readFileSync("docs/process/pull-request-template.md", "utf8");
   check("the pull request template GitHub shows is the reviewed copy, with the identity checklist",
     copy.replace(/^<!--[\s\S]*?-->\s*/, "") === template && template.includes("scripts/identity-hygiene-check.mjs"));
+  const noComment = (f) => fs.readFileSync(f, "utf8").replace(/^#.*\n/gm, "");
+  check("the issue-template config GitHub uses is the reviewed copy, with the private reporting link",
+    noComment("docs/process/issue-template-config.yml") === noComment(".github/ISSUE_TEMPLATE/config.yml") && noComment(".github/ISSUE_TEMPLATE/config.yml").includes("/security/advisories/new"));
   const tpl = fs.existsSync("docs/process/pull-request-template.md") ? fs.readFileSync("docs/process/pull-request-template.md", "utf8") : "";
   check("the PR template draft carries the hygiene checklist", /designated owner/.test(tpl) && tpl.includes("scripts/identity-hygiene-check.mjs") && /private vulnerability reporting/.test(tpl));
 }
