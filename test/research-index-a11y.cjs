@@ -49,7 +49,7 @@ async function loaded(browser, base, vp) {
   const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
   ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
     strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
-    /96\.2% of cohort capitalization/.test(strip.text) && /shares a rank/.test(strip.text), strip.text);
+    /96\.2% of cohort capitalization/.test(strip.text) && /Ranks are distinct/.test(strip.text), strip.text);
   ok(`${vp.name}: demo label and partial-coverage banner present`,
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
