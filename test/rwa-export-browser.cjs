@@ -15,7 +15,7 @@ H.requireBuilt("dashboard/audit-toolkit/index.html");
 
 const REAL = process.env.JSPDF_FILE ? { core: fs.readFileSync(process.env.JSPDF_FILE, "utf8"), table: fs.readFileSync(process.env.AUTOTABLE_FILE, "utf8") } : null;
 // Writes what the page asks for as plain text and downloads it under the same name.
-const STUB = `(() => { class jsPDF { constructor() { this.t = ["%PDF-stub"]; this.internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 300 };
+const STUB = `(() => { class jsPDF { constructor() { this.t = ["%PDF-stub"]; this["internal"] = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 300 };
   return new Proxy(this, { get: (o, k) => k in o ? o[k] : k === "text" ? (x) => { o.t.push([].concat(x).join("\\n")); } : k === "autoTable" ? (a) => { o.t.push(JSON.stringify([a.head, a.body])); o.lastAutoTable = { finalY: 300 }; }
     : k === "splitTextToSize" ? (x) => [x] : k === "save" ? (n) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([o.t.join("\\n")])); a.download = n; document.body.appendChild(a); a.click(); a.remove(); } : () => o }); } }
   window.jspdf = { jsPDF }; })();`;
