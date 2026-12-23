@@ -89,7 +89,7 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 | `POST /api/health-score`, `GET /api/health-score/{wallet}/history` | legacy wallet index (#173) | `wallet` | no `subject` field yet; additive, as for `/api/wallet-score` |
 | `GET /api/score-explanation`, `/badge/{wallet}`, `/card/{wallet}` | read the stored wallet index back | `wallet` | no `subject` field yet |
 | `/api/wallet-score` | multi-chain wallet score | `wallet` | carries `subject` (additive); validates |
-| `/api/score/{slug}` | 0–100 Protocol Safety Score, not stored, keyed by a third-party slug | `protocol` | no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null; wiring is requested from S03/S04 |
+| `/api/score/{slug}` | 0–100 Protocol Safety Score, not stored, keyed by a third-party slug | `protocol` | no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null. `serveLegacyProtocol` adds it when the route passes the slug and database; that route line is requested from S03 (#200) |
 | `assets/js/rwa-asset-score.js` | browser; reuses 300–850 for an asset; its subject switches between "user's largest RWA" and "market leader"; protocol rows are scored with the protocol's name passed as the issuer | two subjects: the user's held view (`wallet`) and the market row (`asset`); protocol rows are `protocol` | UI change is #108; withholding is #121 |
 | `alert_rules` in `migrations/0007_alerts.sql` | requires a wallet even for `price` and `protocol_event` alerts, whose real subject sits in `params_json` | `wallet` for wallet rules; price → `asset`, protocol → `protocol` | grandfathered; #116 |
 | `watchlists` in `migrations/0002_watchlists.sql` | free-text `protocol` / `token` item | `protocol` / `asset` | grandfathered; after #159 |
@@ -107,7 +107,7 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 
 ### The protocol subject on `/api/score/{slug}`
 
-`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. Wiring it into `handleProtocolScore` (`worker/index.js`) belongs to S03, and the additive adapter (`legacy-additive.js`) to S04.
+`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. `serveLegacyProtocol` (`worker/lib/legacy-additive.js`) adds it at serve time, so stored copies never hold it, and only to a score-shaped answer. It needs the slug and the database from the route in `worker/index.js`, which S03 owns; until that line lands, no answer carries it.
 
 ## Storage rule
 
