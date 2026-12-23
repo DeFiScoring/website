@@ -1,4 +1,4 @@
-## Unreleased — The model registry can be read at /api/v1/models (#176)
+## Unreleased — The model registry can be read at /api/v1/models (#1378)
 
 - `GET /api/v1/models`, `/api/v1/models/{id}`, `/api/v1/models/{id}/transitions` and `/api/v1/models/changelog` are routed.
 - A version that has never been active shows its state and parameter hash. Its parameters are withheld, so an unreviewed model is not published by listing it.
