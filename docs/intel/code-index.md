@@ -21,7 +21,7 @@ The index runs locally on an engineer's machine or in a sandbox. It reads a loca
 
 | Dependency | State at audit | What this PR does |
 |---|---|---|
-| INT-031 (#1099), commit-pinned indexing | unclaimed, no PR | It consumes a snapshot interface: `commit`, `paths()`, `blob(path)` and `read(path)`. `gitSnapshot` (a local clone) and `memorySnapshot` (fixtures) implement it. INT-031 can provide its own. |
+| INT-031 (#1099), commit-pinned indexing | unclaimed, no PR | It consumes a snapshot interface: `commit`, `paths()`, `blob(path)` and `read(path)`. `gitSnapshot` (a local clone) and `memorySnapshot` (fixtures) implement it. INT-031 now provides `pinnedSnapshot`, the same interface with an exclusion policy and a verifiable manifest: [repo-index.md](./repo-index.md). |
 | INT-032 (#1100), symbols and dependency graphs | unclaimed, no PR | It consumes an extractor interface, `extract(path, text)`. `ref-js-regex` is a small **stand-in** that ships with the index (see below). INT-032 replaces it. |
 | INT-029 (#1097), revocation | unclaimed | Not needed to build an index. Revocation is enforced at retrieval (INT-036). |
 
