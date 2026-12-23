@@ -17,7 +17,6 @@ import { suiteResult } from "./lib/suite-result.mjs";
 import "../assets/js/api-client.js";
 import "../assets/js/subject-search.js";
 import "../assets/js/subject-search-demo.js";
-import "../assets/js/research-trail.js";
 import "../assets/js/threshold-rule.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,6 +25,8 @@ function check(name, cond, detail) {
   if (cond) passed++; else failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600)));
 }
+// The breadcrumb's inline script (#536), run as the page runs it.
+new Function(/<script>([\s\S]*?)<\/script>/.exec(fs.readFileSync(new URL("../_includes/research-crumbs.html", import.meta.url), "utf8"))[1])();
 const { DefiApi, DefiSubjectSearch: S, DefiSearchDemo: Demo, DefiTrail: Trail, DefiThresholdRule: Rule } = globalThis;
 const ids = (r) => r.items.map((i) => i.id);
 
