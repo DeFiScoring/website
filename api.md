@@ -832,6 +832,10 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
+| `GET /api/v1/models` | Every registered model version: family, version, class, quantity, state, parameter hash, card and effective dates. |
+| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. |
+| `GET /api/v1/models/{id}/transitions` | The state history alone. Roles and reasons, no names. |
+| `GET /api/v1/models/changelog` | Promoted versions of one `family`, newest first. |
 | `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
 | `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One published item. |
@@ -1364,6 +1368,64 @@ Content-Type: application/json
 ```
 
 A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Model registry
+
+A model's state says how it is used: `draft`, `shadow`, `canary`, `active`, `retired` or `rolled_back`. Only an `active` version produces public scores. The registry lists models; it holds no scores. With nothing registered, the list is empty and `status` is `none-yet`.
+
+```http
+GET /api/v1/models/wallet-credit@2026.11
+```
+
+```json
+// 200
+{
+  "data": {
+    "version_id": "wallet-credit@2026.11",
+    "family_id": "wallet-credit",
+    "version": "2026.11",
+    "quantity": "wallet_creditworthiness",
+    "state": "active",
+    "legacy": true
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/models/wallet-credit@2026.11/transitions
+```
+
+```json
+// 200
+{
+  "data": [{ "from_state": "draft", "to_state": "active", "actor_role": "migration" }],
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/models
+```
+
+```json
+// 200
+{
+  "data": [{ "version_id": "protocol-safety@legacy-2026", "state": "active" }],
+  "status": "populated"
+}
+```
+
+No version has gone through a recorded promotion yet, so the changelog is empty:
+
+```http
+GET /api/v1/models/changelog?family=wallet-credit
+```
+
+```json
+// 200
+{ "data": [], "status": "none-yet" }
+```
 
 ### Snapshot reads
 

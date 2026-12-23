@@ -62,6 +62,11 @@
     "/api/v1/excluded",
     "/api/v1/entities/{id}",
     "/api/v1/registry/changes",
+    // Model registry reads (#176, #185): v1 envelope.
+    "/api/v1/models",
+    "/api/v1/models/changelog",
+    "/api/v1/models/{id}",
+    "/api/v1/models/{id}/transitions",
     // Snapshot reads (#179): own body shape, not the v1 envelope, until S03
     // rules; interpret() reports their 2xx bodies as "schema" today.
     "/api/v1/snapshots/latest",
@@ -285,6 +290,10 @@
       excluded: accessor("/api/v1/excluded", [], isArr),
       entity: accessor("/api/v1/entities/{id}", ["id"], isRec),
       registryChanges: accessor("/api/v1/registry/changes", [], null),
+      models: accessor("/api/v1/models", [], isArr),
+      model: accessor("/api/v1/models/{id}", ["id"], isRec),
+      modelTransitions: accessor("/api/v1/models/{id}/transitions", ["id"], isArr),
+      modelChangelog: accessor("/api/v1/models/changelog", [], isArr),
       // Pending routes: answer "unserved" until their owners ship them.
       timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], null),
       peers: accessor("/api/v1/assets/{id}/peers", ["id"], null),
