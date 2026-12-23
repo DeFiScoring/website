@@ -114,8 +114,8 @@ CREATE TABLE IF NOT EXISTS pro_issue_jobs (
   updated_at      TEXT NOT NULL,
   UNIQUE (org_id, idempotency_key)
 );
-CREATE INDEX IF NOT EXISTS idx_pro_issue_jobs_book ON pro_issue_jobs(book_id);
-CREATE INDEX IF NOT EXISTS idx_pro_issue_jobs_review ON pro_issue_jobs(review_id);
+CREATE INDEX IF NOT EXISTS idx_pro_issue_book ON pro_issue_jobs(book_id);
+CREATE INDEX IF NOT EXISTS idx_pro_issue_review ON pro_issue_jobs(review_id);
 
 CREATE TABLE IF NOT EXISTS pro_issued (
   artifact_id     TEXT PRIMARY KEY,
