@@ -213,7 +213,7 @@ async function verify(o, env = process.env) {
     requireBrowser = browserScripts(await loadYaml(wf), job).map((b) => b.id);
   }
   const problems = ev ? verifyEvidence(ev, {
-    sha: o.sha, lockSha256: o.lockfile ? lockDigest(o.lockfile) : undefined, 
+    sha: o.sha, lockSha256: o.lockfile ? lockDigest(o.lockfile) : undefined,
     // An empty --digest is a job output that got lost: compared, so refused,
     // never treated as "nothing to compare".
     digest: "digest" in o ? o.digest || "(empty)" : undefined,
