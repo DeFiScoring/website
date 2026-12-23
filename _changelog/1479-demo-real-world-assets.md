@@ -1,4 +1,4 @@
-## Unreleased — The research pages list real-world assets separately (#171)
+## Unreleased — The research pages list real-world assets separately (#1479, #171)
 
 - Real-world assets have their own list on the demo research index, ordered by
   their value at the issuer's net asset value. They no longer appear in the
