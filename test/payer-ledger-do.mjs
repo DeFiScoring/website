@@ -20,7 +20,7 @@ const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
-const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live"].map((payer) => [payer, authority]));
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow"].map((payer) => [payer, authority]));
 const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
 const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
 for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked"]) authorities[payer] = recurringAuthority();
@@ -98,6 +98,19 @@ try {
   await client.allocate("client", [{ task: "mock", max_nano: 10n * M }]);
   const expired = await client.dispatch("client", NOW + 600_000);
   check("a reserved quote remains bounded by expiry at dispatch", expired.code === "quote_expired", expired);
+  const workflow_id = `analysis-${"a".repeat(64)}`;
+  const workflow = (op, args = {}) => call(op, { key: "workflow", workflow_id, now: NOW, ...args }, "payer-workflow");
+  await workflow("reserve", { scope: scope() });
+  await workflow("allocate", { tasks: [{ task: "portfolio", max_nano: 10n * M }] });
+  const started = await workflow("dispatch");
+  const claims = await Promise.all(Array.from({ length: 10 }, () => workflow("claim_attempt", { task: "portfolio" })));
+  check("the workflow can claim each allocated task only once across concurrent requests", started.ok
+    && claims.filter((claim) => claim.ok && claim.request_id === `${started.job_id}:portfolio`).length === 1
+    && claims.filter((claim) => claim.code === "attempt_already_claimed").length === 9, claims);
+  check("a task outside the authorized allocation cannot claim inference", (await workflow("claim_attempt", { task: "editor" })).code === "task_not_allocated", null);
+  const premature = await workflow("settle", { priced: { nano: 0, delivered: false, rate_revision: scope().rate_revision, callback_id: "fixture-workflow-settle" } });
+  check("an outstanding task claim keeps the hold open even after a request to settle without delivery", premature.code === "reconciliation_required"
+    && premature.pending_tasks.join() === "portfolio", premature);
   const trusted = ["payer-permission", "payer-roll", "payer-revoked"];
   for (const payer of trusted) {
     await call("reserve", argumentsFor("dec"), payer);
@@ -129,6 +142,11 @@ try {
     "payer-review-price": recurringAuthority({ ...reviewRules, rate_revision: "synthetic-2027-01-01" }), "payer-review-revoked": recurringAuthority(reviewRules, ["m2"]) };
   delete afterRollover["payer-live"];
   mf = start(afterRollover);
+  const workflowReplay = await workflow("dispatch");
+  const otherWorkflow = await workflow("dispatch", { workflow_id: `analysis-${"b".repeat(64)}` });
+  const attemptReplay = await workflow("claim_attempt", { task: "portfolio" });
+  check("after restarting workerd only the original workflow can resume and its consumed task claim remains consumed", workflowReplay.duplicate
+    && otherWorkflow.code === "already_dispatched" && attemptReplay.code === "attempt_already_claimed", { workflowReplay, otherWorkflow, attemptReplay });
   const after = await call("state", {});
   check("after restarting workerd the object restores its holds from SQLite", BigInt(after.committed.$n) === 100n * M && after.reconcile.ok, after);
   const more = await call("reserve", { key: "late", scope: scope(), now: NOW });
