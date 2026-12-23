@@ -49,7 +49,7 @@
 .defi-breakdown-modal__panel {
   position: relative;
   background: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--tok-border);
   border-radius: 14px;
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
@@ -117,7 +117,7 @@
   margin: 0 0 14px;
   padding: 10px 12px;
   background: rgba(0, 245, 255, 0.06);
-  border-left: 3px solid #00f5ff;
+  border-left: 3px solid var(--tok-accent);
   border-radius: 6px;
   font-size: 13px;
   color: #cfd9e6;
@@ -181,7 +181,7 @@
   max-width: 180px;
   padding: 4px 10px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--tok-border);
   border-radius: 8px;
   font-size: 11px;
   color: #cfd9e6;
@@ -202,13 +202,13 @@
   font-size: 10px;
 }
 .defi-quota-widget__nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--tok-numeric);
   color: #e6edf6;
   font-weight: 600;
 }
 .defi-quota-widget__bar {
   height: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tok-surface-2);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -230,6 +230,6 @@
   line-height: 1;
 }
 .defi-wallet-item__rename:hover {
-  color: #00f5ff;
+  color: var(--tok-accent);
   background: rgba(0, 245, 255, 0.08);
 }

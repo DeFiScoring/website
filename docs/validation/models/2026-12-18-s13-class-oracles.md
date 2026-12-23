@@ -119,7 +119,7 @@ With `worker/lib/risk/synthetic-leverage.js` from `claude/s13-r12-boundaries` (#
   - network-profile inheritance;
   - `tracePtLoop`.
   See "Not covered" in the spec.
-- Card decisions on #190: whether a `valuation_at` after as-of is an error or fresh, and whether a conflicting NAV still shows `nav_total`. The oracle does not test either.
+- Card decisions on #190: whether a `valuation_at` after as-of is an error or fresh, and whether a conflicting NAV still shows `nav_total`. The oracle does not test either. (Decided 2026-12-23: insufficient, and withheld. Both are now tested.)
 - Session 01 to confirm the tolerance policy. Session 02 to decide whether the oracle result is quoted in the #527 implementation check.
 - A runner line (S03) so the oracle runs in `npm test`. Until then it is a deferred manifest entry.
 
