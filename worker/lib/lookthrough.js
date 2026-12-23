@@ -180,6 +180,21 @@ export function lookThrough(positions, graph, { maxDepth = DEFAULT_MAX_DEPTH, in
   return result;
 }
 
+/** The graph as it was known at `asOfMs`: edges dated later are marked, so lookThrough() leaves their share opaque. */
+export function graphKnownBy(graph, asOfMs) {
+  const later = [], out = {};
+  for (const [id, node] of Object.entries(graph)) {
+    if (!Array.isArray(node?.to) || !node.to.some((e) => Date.parse(e.as_of) > asOfMs)) { out[id] = node; continue; }
+    out[id] = { ...node, to: node.to.map((e) => {
+      if (!(Date.parse(e.as_of) > asOfMs)) return e;
+      later.push({ from: id, to: e.asset_id, relationship_as_of: e.as_of });
+      return { ...e, status: "not_known_yet" };
+    }) };
+  }
+  later.sort((a, b) => (`${a.from}>${a.to}` < `${b.from}>${b.to}` ? -1 : 1));
+  return { graph: out, later };
+}
+
 function expand(assetId, value, path, bridges, lineage, status, common, graph, maxDepth, legs, edges, guards) {
   const node = graph[assetId];
   const outs = node?.to;

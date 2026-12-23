@@ -36,7 +36,7 @@
 
 import { parseImportFile, validateImport, mergeConfirmedLots, exportCsv } from "./portfolio-import.js";
 import { readAddressSource, resolveWalletRef } from "./portfolio-sources.js";
-import { lookThrough, LOOKTHROUGH_CONTRACT_VERSION, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
+import { lookThrough, graphKnownBy, LOOKTHROUGH_CONTRACT_VERSION, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
 import { canonicalJson } from "./scenarios.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
@@ -291,7 +291,7 @@ export class D1PortfolioStore {
     const stored = rows.map(lookthroughInputRow).sort((a, b) => (a.position_id < b.position_id ? -1 : a.position_id > b.position_id ? 1 : 0));
     const inputs = { registry_version: graph.registry_version ?? null, price_snapshot_id };
     let result;
-    try { result = lookThrough(stored, graph.graph, { maxDepth: max_depth, inputs }); }
+    try { result = lookThrough(stored, graphKnownBy(graph.graph, Date.parse(as_of)).graph, { maxDepth: max_depth, inputs }); }
     catch (e) {
       console.error("[portfolio-store] look-through refused:", e?.message || e);
       return fail("invalid_row", 400);
@@ -366,7 +366,7 @@ export class D1PortfolioStore {
     if (!run) return NOT_FOUND;
     const g = typeof graph === "function" ? await graph(run.registry_version) : null;
     if (!g) return fail("insufficient_inputs", 422, { missing: [{ input: "registry", id: run.registry_version }] });
-    const again = lookThrough(JSON.parse(run.input_positions_json), g.graph, {
+    const again = lookThrough(JSON.parse(run.input_positions_json), graphKnownBy(g.graph, Date.parse(run.as_of)).graph, {
       maxDepth: run.max_depth, inputs: { registry_version: run.registry_version, price_snapshot_id: run.price_snapshot_id },
     });
     const stored = await this.loadLookthroughRun(userId, runId);
