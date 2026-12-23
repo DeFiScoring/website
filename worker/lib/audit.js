@@ -114,6 +114,16 @@ function redactValue(v) {
   return null;
 }
 
+/**
+ * Text a person typed (a reason, a note): each credential-shaped part becomes
+ * a reference, and the rest is kept. The log cannot be edited afterwards.
+ */
+export function redactText(text) {
+  if (typeof text !== "string") return text;
+  return SECRET_VALUE.reduce((t, re) => t.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"),
+    (m) => "redacted:" + sha256Hex(m).slice(0, 12)), text);
+}
+
 /** Allowlist, then scrub. Returns null for null/undefined input. */
 export function redact(action, snapshot) {
   if (snapshot == null) return null;
@@ -177,7 +187,7 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
     scope_env: env.AUDIT_ENV || "unspecified",
     before_json: b == null ? null : JSON.stringify(b),
     after_json: a == null ? null : JSON.stringify(a),
-    reason: reason || null,
+    reason: redactText(reason) || null,
     request_id: reqId || requestId(request),
     outcome,
     completes_id: completesId,
