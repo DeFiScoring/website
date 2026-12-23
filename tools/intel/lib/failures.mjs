@@ -64,10 +64,13 @@ export function runOutcome(attemptConclusions) {
 // replaced with [REDACTED:<label>]. Order matters: specific before generic.
 export const REDACTIONS = [
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g],
-  ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g],
+  ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
   ["aws-key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
   ["slack-token", /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g],
+  ["stripe-key", /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
+  ["google-key", /\bAIza[0-9A-Za-z_-]{35}/g],
+  ["npm-token", /\bnpm_[A-Za-z0-9]{36}\b/g],
   ["url-credentials", /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi],
   ["bearer", /\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{12,}/gi],
   ["assignment", /\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?key)[A-Za-z0-9_]*)(\s*[:=]\s*)(["']?)[^\s"',;]{4,}\3/gi],
