@@ -555,7 +555,7 @@
    "status": "main",
    "owner_issue": 779,
    "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
-   "sha256": "88260822a133c87d3c34f6dcd41f7012267633747893f5909c017eb9cfc60ba9"
+   "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
   }
  ],
  "tables": [
