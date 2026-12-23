@@ -33,8 +33,10 @@
 //      and the trust label. It is the collector's receipt.
 //   9. buildIngestBatch() turns a trusted receipt into the INT-013 request
 //      body: an INT-014 batch header from the API provenance, then the
-//      INT-007 records of the artifact's .jsonl entries, each validated and
-//      bound to the same run, attempt and commit. signIngestRequest() signs it
+//      INT-007 records of the artifact's .jsonl entries, each validated,
+//      bound to the same run, attempt and commit, and put in the INT-014
+//      envelope (ci-envelope.js). buildIngestBatches() does the same for an
+//      artifact larger than one batch. signIngestRequest() signs a body
 //      with INT-018 (Ed25519, identity "collector", audience "intel-ingest").
 //      Nothing is sent from here.
 //
@@ -50,6 +52,7 @@ import { classifyHttp, isoTimeMs } from "./http.mjs";
 import { signRequest } from "./signature.js";
 import { LIMITS as BATCH_LIMITS } from "./validate.js";
 import { validateArtifact, parseStrict } from "../ci/schema.mjs";
+import { toEnvelope } from "./ci-envelope.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/collector-upload.v1.json"), "utf8"));
@@ -392,17 +395,23 @@ export function canonicalJson(v) {
 const INGEST = CONTRACT.ingest;
 
 /**
- * The INT-013 request body for an accepted, trusted receipt: an INT-014 batch
- * header (record_type "batch"), then every record of the artifact's .jsonl
- * entries, in entry and line order. Returns { ok: true, body, header, records }
- * or { ok: false, reason, detail } with a reason from CONTRACT.ingest.refusals.
+ * The INT-013 request bodies for an accepted, trusted receipt. Each is an
+ * INT-014 batch header (record_type "batch"), then records of the artifact's
+ * .jsonl entries, in entry and line order, in the INT-014 envelope. Returns
+ * { ok: true, batches: [{ body, header, records }], records } or
+ * { ok: false, reason, detail } with a reason from CONTRACT.ingest.refusals.
+ *
+ * An artifact over INT-014's record or byte limit becomes several batches,
+ * split the same way every time, with ids "<batch_id>.<n>of<total>". A record
+ * repeated in two entries is sent once; two records with one id and different
+ * content refuse the artifact.
  *
  * The records are INT-007 records, checked with INT-007's validateArtifact()
  * and bound to the API provenance: every provenance and run record must name
  * the same repository, commit, run id and attempt (CI24-08). An untrusted
  * receipt is never turned into a batch.
  */
-export function buildIngestBatch(result, { batch_id, created_at, producer = INGEST.producer } = {}) {
+export function buildIngestBatches(result, { batch_id, created_at, producer = INGEST.producer } = {}) {
   const no = (reason, detail) => ({ ok: false, reason, detail });
   if (!result || result.state !== "accepted") return no("not-accepted", `state ${result?.state}`);
   const env = result.envelope;
@@ -410,7 +419,7 @@ export function buildIngestBatch(result, { batch_id, created_at, producer = INGE
   const p = env.provenance;
   const files = (result.entries ?? []).filter((e) => e.name.endsWith(".jsonl"));
   if (!files.length) return no("no-records", "the artifact has no .jsonl entry");
-  const lines = [];
+  const lines = [], seen = new Map();
   for (const f of files) {
     let text;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { return no("invalid-records", `${f.name}: not UTF-8`); }
@@ -426,17 +435,45 @@ export function buildIngestBatch(result, { batch_id, created_at, producer = INGE
         if (off.length) return no("records-mismatch", `${f.name} line ${i + 1}: ${kind} ${off.join(", ")} differ from the API`);
       }
       if (kind === "attempt" && r.attempt !== p.run_attempt) return no("records-mismatch", `${f.name} line ${i + 1}: attempt ${r.attempt}, the API says ${p.run_attempt}`);
-      lines.push(raw);
+      const line = JSON.stringify(toEnvelope(r)), key = canonicalJson(r);
+      if (seen.has(r.id)) {
+        if (seen.get(r.id) !== key) return no("invalid-records", `${f.name} line ${i + 1}: another record has this id and different content`);
+        continue;
+      }
+      seen.set(r.id, key);
+      lines.push(line);
     }
   }
-  const header = {
-    record_type: "batch", schema_version: INGEST.batch_schema_version, batch_id, producer, created_at, record_count: lines.length,
+  const headerFor = (id, n) => ({
+    record_type: "batch", schema_version: INGEST.batch_schema_version, batch_id: id, producer, created_at, record_count: n,
     source_repository: p.repo, source_commit: p.head_sha, source_run_id: p.run_id, source_run_attempt: p.run_attempt,
     source_workflow: p.workflow_path, source_artifact: env.artifact.name,
-  };
-  const body = new TextEncoder().encode([JSON.stringify(header), ...lines].join("\n") + "\n");
-  if (body.byteLength > BATCH_LIMITS.maxBatchBytes) return no("too-large", `${body.byteLength} bytes, more than ${BATCH_LIMITS.maxBatchBytes}`);
-  return { ok: true, body, header, records: lines.length };
+  });
+  const size = (s) => Buffer.byteLength(s) + 1;
+  // Room for the longest header any part can have, so the split never depends on its own outcome.
+  const room = BATCH_LIMITS.maxBatchBytes - size(JSON.stringify(headerFor(`${batch_id}.${lines.length}of${lines.length}`, lines.length)));
+  const parts = [[]];
+  let used = 0;
+  for (const l of lines) {
+    const n = size(l);
+    if (n > BATCH_LIMITS.maxLineBytes || n > room) return no("too-large", `one record of ${n} bytes`);
+    if (parts.at(-1).length === BATCH_LIMITS.maxRecords || used + n > room) { parts.push([]); used = 0; }
+    parts.at(-1).push(l);
+    used += n;
+  }
+  const batches = parts.map((part, i) => {
+    const header = headerFor(parts.length === 1 ? batch_id : `${batch_id}.${i + 1}of${parts.length}`, part.length);
+    return { body: new TextEncoder().encode([JSON.stringify(header), ...part].join("\n") + "\n"), header, records: part.length };
+  });
+  return { ok: true, batches, records: lines.length };
+}
+
+/** buildIngestBatches() for a caller that sends one request: more than one batch is "too-large". */
+export function buildIngestBatch(result, options) {
+  const r = buildIngestBatches(result, options);
+  if (!r.ok) return r;
+  if (r.batches.length > 1) return { ok: false, reason: "too-large", detail: `${r.records} records need ${r.batches.length} batches` };
+  return { ok: true, ...r.batches[0] };
 }
 
 /**
