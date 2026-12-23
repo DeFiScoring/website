@@ -107,8 +107,14 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       c.check("#860 ceiling: lowering below use is allowed and says accepted runs are kept", /USD 0\.01 in this sample only/.test(await P.locator("#pu-ceil-msg").innerText()) && /no new AI run will start until next month/.test(await P.locator("#pu-ceil-msg").innerText()));
       c.check("#860 lowering the ceiling blocks the quote without changing past holds", /Ceiling[\s\S]*USD 0\.01[\s\S]*USD 0\.0195125/.test(await P.locator("#pu-ceil-sum").innerText()) && await P.locator("#pu-accept-tick").isDisabled() && /USD 0\.0 of AI allowance/.test(await P.locator("#pu-quote-warn").innerText()));
       const hist = await P.locator("#pu-rec-hist").innerText();
-      c.check("#861 history: two reviews ran, the third skipped at its separate ceiling, not billable", (hist.match(/Ran within its maximum/g) || []).length === 2 && /Skipped: Your monthly AI ceiling would be exceeded/.test(hist) && /USD 0 \(not billable\)/.test(hist), hist);
-      c.check("#861 next review previewed in local time", /2026-12-28 08:00 Europe\/Zurich/.test(await P.locator("#pu-rec-sum").innerText()));
+      c.check("#861 history: two holds, a third nonbillable skip, and drafts left unissued and unsent", (hist.match(/Hold reserved/g) || []).length === 2 && /Skipped: Your monthly AI ceiling would be exceeded/.test(hist) && /USD 0 \(not billable\)/.test(hist) && (hist.match(/Unissued · unsent/g) || []).length === 3, hist);
+      const recSum = await P.locator("#pu-rec-sum").innerText();
+      c.check("#861 local schedule separates the next check from the next affordable review", /2026-12-28 08:00 Europe\/Zurich/.test(recSum) && /2027-01-04 08:00 Europe\/Zurich/.test(recSum) && /Book North · Book North owner/.test(recSum));
+      await P.locator("#pu-recurring summary").focus();
+      await P.keyboard.press("Enter");
+      c.check("#861 keyboard preview shows timezone, end date, maximum occurrences, and allowed models and data", /2027-03-31[\s\S]*Scheduled occurrences in December[\s\S]*4[\s\S]*gpt-oss-20b[\s\S]*positions, flows/.test(await P.locator("#pu-rec-preview").innerText()));
+      await P.locator("#pu-recurring").evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await shot(P, "recurring-1440-preview", false);
       await P.locator("[data-act=pause]").click();
       c.check("#861 pause: no next review; focus on Resume", /None while not active/.test(await P.locator("#pu-rec-sum").innerText()) && (await P.evaluate(() => document.activeElement.dataset.act)) === "resume");
       await P.keyboard.press("Enter");
@@ -133,12 +139,15 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       ["viewer", async (P) => /Only the payer and finance can see charges/.test(await P.locator("#pu-stm").innerText()) && !/USD 0\.0135125/.test(await P.locator("#pu-root").innerText().then((t) => t.split("Statement for")[1] || "")), "#860 report viewer: statement and ceiling show no financial detail"],
       ["revoked", async (P) => /Billing access.*withdrawn/.test(await P.locator("#pu-stm").innerText()) && await P.locator("#pu-quote-sum dt").count() === 0 && await P.locator("#pu-history").isHidden() && await P.locator("#pu-csv").count() === 0 && await P.locator("#pu-back").isVisible(), "#860 revoked grant removes quote, history and export and offers a return"],
       ["paused", async (P) => /Paused because the plan changed/.test(await P.locator("#pu-rec-status").innerText()) && (await P.locator("[data-act=reconfirm]").count()) === 1 && (await P.locator("[data-act=resume]").count()) === 0, "#861 paused by a plan change: reconfirm, not a silent resume"],
+      ["review-denied", async (P) => /Paused because permission was withdrawn/.test(await P.locator("#pu-rec-status").innerText()) && await P.locator("[data-act=resume], [data-act=reconfirm]").count() === 0 && /None while not active/.test(await P.locator("#pu-rec-sum").innerText()), "#861 withdrawn authorization removes both resume and the next eligible review"],
+      ["review-evidence", async (P) => /Paused because billing evidence is missing/.test(await P.locator("#pu-rec-status").innerText()) && await P.locator("[data-act=resume], [data-act=reconfirm]").count() === 0, "#861 missing billing evidence leaves recurring review paused"],
+      ["review-price", async (P) => /Paused because the price changed/.test(await P.locator("#pu-rec-status").innerText()) && await P.locator("[data-act=reconfirm]").count() === 1, "#861 changed price pauses the schedule until its new terms are confirmed"],
       ["unavailable", async (P) => /unknown, not zero/.test(await P.locator("#pu-stm").innerText()) && (await P.locator("#pu-stm [data-retry]").count()) === 1 && !/USD 0\.0135125/.test(await P.locator("#pu-stm").innerText()), "usage unavailable: unknown, not zero, with retry"],
     ];
     for (const [q, test, name] of states) {
       const { page: P, ctx, errors } = await open(`?scenario=${q}`, 390, 844);
       c.check(name, (await test(P)) && errors.length === 0, errors);
-      const focusOf = { tight: "#pu-hosted", none: "#pu-hosted", expired: "#pu-hosted", viewer: "#pu-root", revoked: "#pu-root", paused: "#pu-rec-h", unavailable: "#pu-statement" };
+      const focusOf = { tight: "#pu-hosted", none: "#pu-hosted", expired: "#pu-hosted", viewer: "#pu-root", revoked: "#pu-root", paused: "#pu-recurring", "review-denied": "#pu-recurring", "review-evidence": "#pu-recurring", "review-price": "#pu-recurring", unavailable: "#pu-statement" };
       await P.locator(focusOf[q]).evaluate((e) => e.scrollIntoView({ block: "start" }));
       await P.evaluate(() => window.scrollBy(0, -80));
       await shot(P, `usage-390-${q}`, false);
@@ -185,6 +194,17 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
         await P.locator("#pu-dlg-ok").click();
         c.check("#861 reconfirming restates schedule, per-review maximum and the separate ceiling, then resumes", /every Monday at 08:00/.test(body) && /USD 0\.02295/.test(body) && /separate monthly AI ceiling of USD 0\.05/.test(body) && /^Active$/.test((await P.locator("#pu-rec-status").innerText()).trim()), body);
       }
+      if (q === "review-price") {
+        await P.locator("[data-act=reconfirm]").focus();
+        await P.keyboard.press("Enter");
+        c.check("#861 new terms show the new rate revision and two caps before acceptance", /USD 0\.025 a review[\s\S]*USD 0\.055[\s\S]*synthetic-2027-01-01/.test(await P.locator("#pu-dlg-body").innerText()) && await P.evaluate(() => document.activeElement.id) === "pu-dlg-cancel");
+        await shot(P, "recurring-390-price-confirmation", false);
+        await P.keyboard.press("Escape");
+        c.check("#861 dismissing a changed price keeps the schedule paused", /Paused because the price changed/.test(await P.locator("#pu-rec-status").innerText()) && await P.locator("#pu-dlg").isHidden());
+        await P.keyboard.press("Enter");
+        await P.locator("#pu-dlg-ok").press("Enter");
+        c.check("#861 explicit acceptance shows the new limits and resumes the sample", /USD 0\.025[\s\S]*USD 0\.055/.test(await P.locator("#pu-rec-sum").innerText()) && /Active/.test(await P.locator("#pu-rec-status").innerText()));
+      }
       await ctx.close();
     }
 
@@ -214,7 +234,7 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       const o = await H.horizontalOverflow(P);
       if (o > 0) over.push(`${w}: ${o}px`);
       if (w === 320) {
-        await P.locator("#pu-hosted, #pu-history, #pu-statement").evaluateAll((sections) => {
+        await P.locator("#pu-hosted, #pu-history, #pu-statement, #pu-recurring").evaluateAll((sections) => {
           const text = sections.flatMap((section) => [...section.querySelectorAll("p, a, button, label, summary, h3, dt, dd, th, td, span")]);
           const sizes = text.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
           text.forEach((element, i) => { element.style.fontSize = `${2 * sizes[i]}px`; });
@@ -223,6 +243,14 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
         if (z > 0) over.push(`320 at 200% text: ${z}px`);
         await P.locator("#pu-quote-h").evaluate((h) => h.scrollIntoView({ block: "start" }));
         await shot(P, "usage-320-200pct", false);
+        await P.locator("#pu-recurring").evaluate((section) => section.scrollIntoView({ block: "start" }));
+        await shot(P, "recurring-320-200pct", false);
+      }
+      if (w === 390) {
+        await P.locator("#pu-recurring").evaluate((section) => section.scrollIntoView({ block: "start" }));
+        await shot(P, "recurring-390-preview", false);
+        await P.locator("#pu-rec-hist tbody tr").last().evaluate((row) => row.scrollIntoView({ block: "center" }));
+        await shot(P, "recurring-390-skipped", false);
       }
       await ctx.close();
     }

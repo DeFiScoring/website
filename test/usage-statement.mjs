@@ -82,6 +82,12 @@ const base = { consent_id: "c1", version: 1, book_id: "b1", book_version: 4, pay
   weekday: "mon", local_time: "09:00", timezone: "America/New_York", end_date: "2027-06-30", data_categories: ["positions", "flows"], rate_revision: "r1" };
 check("a valid consent", R.validateConsent(base).ok, R.validateConsent(base));
 check("per-run max above the period ceiling is refused", R.validateConsent({ ...base, max_per_run_nano: "200000000" }).code === "run_max_above_ceiling", null);
+check("invalid dates, empty scope and nonpositive or malformed caps cannot be accepted", [
+  { end_date: "2027-02-29" }, { models: [] }, { data_categories: [] }, { max_per_run_nano: "0" }, { period_ceiling_nano: "1.5" },
+].every((change) => !R.validateConsent({ ...base, ...change }).ok), null);
+check("changing the displayed scope invalidates the confirmation digest", A.acceptRecurring({ ...base, data_categories: ["positions"] }, {
+  member_id: "m1", tariff_revision: "t1", now: NOW, confirmed: true, shown_digest: A.recurringDigest(base),
+}).code === "consent_changed_since_shown", null);
 const rates = (rev) => ({ r1: 1, r2: 2 }[rev]);
 for (const [name, change, reason] of [["wider data scope", { data_categories: ["positions", "flows", "news"] }, "wider_data_scope"], ["higher cap", { max_per_run_nano: "30000000" }, "higher_run_cap"], ["price increase", { rate_revision: "r2" }, "price_increase"], ["added model", { models: [M20, M120] }, "wider_model_set"]]) {
   const r = R.changeNeedsConfirmation(base, { ...base, ...change }, rates);
@@ -100,15 +106,28 @@ const t2 = R.tick(st, base, env({ now: mon + 60_000 }));
 const t3 = R.tick({ ...st, last_tick: mon - 3_600_000 }, base, env({ now: mon + 120_000 }));
 check("one paid review in the period; a repeated clock event is a no-op", t1.action === "reserved" && t2.action === "none" && reserves === 1, { t1, t2 });
 check("a restored job (older last_tick, same claims) cannot claim the period again", t3.reason === "period_already_claimed" && reserves === 1, t3);
+const reconfirmedWeek = { ...st, last_tick: mon - 60_000 };
+const duplicateVersion = R.tick(reconfirmedWeek, { ...base, version: 2 }, env({ now: mon + 60_000 }));
+const legacy = { ...R.emptyScheduleState(), last_tick: mon - 60_000, claimed: new Map([[`c1:v1:${R.periodKey(mon, base.timezone)}`, { at: mon }]]) };
+const duplicateLegacy = R.tick(legacy, { ...base, version: 3 }, env({ now: mon + 60_000 }));
+check("a new consent version cannot reopen a claimed week, including legacy snapshot keys", duplicateVersion.reason === "period_already_claimed" && duplicateLegacy.reason === "period_already_claimed" && reserves === 1, { duplicateVersion, duplicateLegacy });
+const recovered = R.tick(R.emptyScheduleState(), base, env({ now: mon, reserve: () => ({ ok: true, replay: true, job: { job_id: "durable-job" } }) }));
+check("an existing hold recovered after a lost cursor produces no second dispatch effect", recovered.action === "none" && recovered.reason === "period_already_reserved", recovered);
 check("the generated draft is unissued and unsent", st.drafts.every((d) => !d.issued && !d.sent), st.drafts);
 const occ = R.occurrences({ ...base, weekday: "sun", local_time: "02:30" }, Date.parse("2027-03-13T00:00:00Z"), Date.parse("2027-03-16T00:00:00Z"));
-check("spring-forward: the nonexistent 02:30 runs once at 03:00 local", occ.length === 1 && occ[0].adjusted === "nonexistent_time_moved" && new Date(occ[0].utc).toISOString() === "2027-03-14T07:00:00.000Z", occ);
+check("spring-forward: the nonexistent 02:30 runs once and is displayed at 03:00 local", occ.length === 1 && occ[0].adjusted === "nonexistent_time_moved" && /03:00 America\/New_York/.test(occ[0].local) && new Date(occ[0].utc).toISOString() === "2027-03-14T07:00:00.000Z", occ);
 const fb = R.occurrences({ ...base, weekday: "sun", local_time: "01:30" }, Date.parse("2026-10-31T00:00:00Z"), Date.parse("2026-11-03T00:00:00Z"));
 check("fall-back: the repeated 01:30 runs once", fb.length === 1, fb);
+const halfHour = R.zonedToUtc(2027, 4, 4, 1, 45, "Australia/Lord_Howe");
+check("a thirty-minute fold chooses the first occurrence", halfHour.adjusted === "repeated_time_first" && new Date(halfHour.utc).toISOString() === "2027-04-03T14:45:00.000Z", halfHour);
+check("authority includes the entire local end date", new Date(R.consentEndsAt({ ...base, end_date: "2027-06-30" })).toISOString() === "2027-07-01T04:00:00.000Z", null);
 reserves = 0;
 const stMiss = R.emptyScheduleState(); stMiss.last_tick = Date.parse("2026-11-20T00:00:00Z");
 const burst = R.tick(stMiss, base, env({ now: mon + 60_000 }));
 check("after three missed weeks only one run happens (no catch-up burst)", reserves === 1 && burst.skipped.length >= 2, burst);
+const missed = R.emptyScheduleState(); missed.last_tick = mon - 60_000;
+const missedSunday = R.tick(missed, { ...base, weekday: "sun" }, env({ now: mon + 7 * 86_400_000 + 60_000 }));
+check("an elapsed week never starts a paid review in the following week", missedSunday.reason === "missed_period" && reserves === 1, missedSunday);
 
 console.log("#861 pauses and depleted budget");
 for (const [name, o, reason] of [["downgrade", { plan_ok: false }, "plan_downgraded"], ["withdrawn permission", { grants_ok: false }, "permission_withdrawn"], ["denied data", { data_ok: false }, "data_denied"], ["changed book", { book_version: 5 }, "book_changed"], ["missed billing evidence", { billing_evidence_ok: false }, "billing_evidence_missing"]]) {
