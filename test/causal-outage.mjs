@@ -168,7 +168,7 @@ async function call(path, init) {
 }
 const protocol = () => call("/api/score/" + SLUG);
 async function exposure() {
-  await env.DEFI_CACHE.delete("exposure:v2:" + W);
+  await env.DEFI_CACHE.delete("exposure:v3:" + W);
   const r = await call("/api/exposure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet: W }) });
   return { ...r, row: r.body && Array.isArray(r.body.exposures) ? r.body.exposures.find((e) => e.slug === SLUG) || null : null };
 }
