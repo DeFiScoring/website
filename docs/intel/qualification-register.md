@@ -19,7 +19,7 @@ Every row is implemented and tested with synthetic data, offline. None may read 
 | INT-056 Financial mathematics and risk specialist ([#1124](https://github.com/DeFiScoring/website/issues/1124)) | Offline calculation on synthetic inputs | Four operations; every other method is refused. No output is a published rating or a decision. | `independent_admission`, `runner_registration`, `admitted_release` |
 | INT-058 Testing and verification specialist ([#1126](https://github.com/DeFiScoring/website/issues/1126)) | Offline candidate tests, for a person to review | Two rule kinds on synthetic specifications. It compares observations the caller supplies and runs nothing. | `independent_admission`, `runner_registration` |
 | INT-059 Secure coding specialist ([#1127](https://github.com/DeFiScoring/website/issues/1127)) | Offline review of a declared synthetic configuration | It reviews declared configuration and does not read source code. It does not find vulnerabilities in running systems. | `independent_admission`, `runner_registration` |
-| INT-061 Isolated local execution ([#1129](https://github.com/DeFiScoring/website/issues/1129)) | One local command at a time, with no network | Only the linux-namespaces backend is tested; docker and podman are refused by default. Where no backend is usable, runs are refused. | `independent_admission`, `runner_registration` |
+| INT-061 Isolated local execution ([#1129](https://github.com/DeFiScoring/website/issues/1129)) | One local command at a time, with no network | Only the linux-namespaces backend passes every canary; docker passes 36 of 38 and podman was never run, so both are refused by default. Where no backend is usable, runs are refused. | `independent_admission`, `runner_registration` |
 | INT-064 Capability scoring and qualification gates ([#1132](https://github.com/DeFiScoring/website/issues/1132)) | Offline assessment; no promotion | The enforced contract is provisional, so every promotion is refused. Its levels do not match the owner's tracker. | `independent_admission`, `runner_registration`, `level_reconciliation`, `evidence_label` |
 | INT-065 Human-approved pull request submission ([#1133](https://github.com/DeFiScoring/website/issues/1133)) | A mock GitHub only | No real GitHub transport exists. It has no merge operation. | `independent_admission`, `runner_registration`, `submission_identity` |
 | INT-066 Mandatory negative tests ([#1134](https://github.com/DeFiScoring/website/issues/1134)) | Offline assurance | Covers deterministic components, not a model. The four sandbox tests are not_run where no backend is usable. | `independent_admission`, `runner_registration` |
@@ -46,30 +46,30 @@ Every row is implemented and tested with synthetic data, offline. None may read 
 
 ## Evidence
 
-Run offline on 2026-12-23 at commit `6b1ccc5b`, on Node 22.24, by the session that made the change.
+Run offline on 2026-12-23, on Node 22.24, by the session that made the change. The tree was `main` at `89ee1cf5` with pull requests #1414, #1418, #1367 and #1413 merged in.
 
 | Capability | Suite | Passed |
 |---|---|---|
-| INT-049 | `test/intel-runtime.mjs` | 131/131 |
+| INT-049 | `test/intel-runtime.mjs` | 149/149 |
 | INT-050 | `test/intel-hardware.mjs` | 96/96 |
-| INT-051 | `test/intel-model-registry.mjs` | 136/136 |
-| INT-053 | `test/intel-routing.mjs` | 93/93 |
+| INT-051 | `test/intel-model-registry.mjs` | 138/138 |
+| INT-053 | `test/intel-routing.mjs` | 99/99 |
 | INT-054 | `test/intel-bench.mjs` | 145/145 |
 | INT-055 | `test/intel-repository-comprehension.mjs` | 47/47 |
-| INT-056 | `test/intel-financial-risk-specialist.mjs` | 37/37 |
+| INT-056 | `test/intel-financial-risk-specialist.mjs` | 42/42 |
 | INT-058 | `test/intel-testing-verification-specialist.mjs` | 52/52 |
 | INT-059 | `test/intel-secure-coding-specialist.mjs` | 48/48 |
-| INT-061 | `test/intel-sandbox.mjs` | 273/273 |
-| INT-064 | `test/intel-qualification.mjs` | 83/83 |
-| INT-065 | `test/intel-pr-submit.mjs` | 87/87 |
+| INT-061 | `test/intel-sandbox.mjs` | 296/296 |
+| INT-064 | `test/intel-qualification.mjs` | 94/94 |
+| INT-065 | `test/intel-pr-submit.mjs` | 105/105 |
 | INT-066 | `test/intel-negative-suite.mjs` | 33/33 |
 | INT-067 | `test/intel-longitudinal-eval.mjs` | 88/88 |
 | INT-068 | `test/intel-research-gaps.mjs` | 63/63 |
 | INT-069 | `test/intel-curriculum.mjs` | 75/75 |
 
-The mandatory negative suite ran all 21 tests on that commit: 21 passed, 0 failed, 0 not run, with the `linux-namespaces` backend as root in one container ([details](./negative-tests.md)).
+The mandatory negative suite ran all 21 tests on that tree: 21 passed, 0 failed, 0 not run, with the `linux-namespaces` backend as root in one container ([details](./negative-tests.md)).
 
-Three other intelligence suites failed on that commit, and failed the same way on `main` before it: `intel-model-validation` (289/293; corrected in pull request #1325), `intel-negative-knowledge` (95/100) and `changelog` (128/129).
+Every other intelligence suite passes on that tree too. On `main` alone, `intel-model-validation` (289/293) and `intel-negative-knowledge` (95/100) fail; pull request #1418 fixes both.
 
 These counts show that code behaves as its tests describe. They are not capability scores, and none of them can be used as gate evidence.
 

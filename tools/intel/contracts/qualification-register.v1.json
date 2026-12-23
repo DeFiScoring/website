@@ -209,7 +209,7 @@
       "status": "implemented_not_qualified",
       "permitted": "local_execution_linux_namespaces",
       "limitations": [
-        "Only the linux-namespaces backend is tested; docker and podman are refused by default",
+        "Only the linux-namespaces backend passes every canary; docker passes 36 of 38 and podman was never run, so both are refused by default",
         "Where no backend is usable, runs are refused"
       ],
       "remaining": [
