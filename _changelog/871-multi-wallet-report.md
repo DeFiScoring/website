@@ -7,3 +7,6 @@ marked private stay out of printed output.
 
 A previously accepted explanation can be added or removed without changing a
 figure or starting a new charge. Its permission is checked again before export.
+
+A withheld report no longer prints notes, because a note can quote a figure that
+was withheld. Loan tables are readable on a phone.
