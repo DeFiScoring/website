@@ -347,7 +347,8 @@ export function diffMethodology(a, b) {
       datasets.changed.push({ name: n, fields: Object.keys({ ...d, ...e }).filter((k) => canonicalJson(d[k] ?? null) !== canonicalJson(e[k] ?? null)).sort() });
     }
   }
-  for (const k of Object.keys(datasets)) datasets[k].sort((x, y) => String(x.name ?? x).localeCompare(String(y.name ?? y)));
+  const nameOf = (x) => String(x.name ?? x); // code-unit order, so the machine's locale cannot reorder a diff
+  for (const k of Object.keys(datasets)) datasets[k].sort((x, y) => (nameOf(x) < nameOf(y) ? -1 : nameOf(x) > nameOf(y) ? 1 : 0));
   const la = new Set(a.limitations || []), lb = new Set(b.limitations || []);
   const limitations = { added: [...lb].filter((x) => !la.has(x)).sort(), removed: [...la].filter((x) => !lb.has(x)).sort() };
   let bump = "none";

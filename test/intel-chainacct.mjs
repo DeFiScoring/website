@@ -284,6 +284,76 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
   }
 }
 
+/* ---------- 6b. hostile inputs and edge states ---------- */
+{
+  const run = (ev, opts) => C.replayPool(ev, opts);
+  // A loan can outlive the last share: 1000 in, 1 out on loan, 1000 shares redeemed after a repayment.
+  const orphan = [{ type: "deposit", who: "a", amount: "1000" }, { type: "borrow", amount: "1" }, { type: "accrue", amount: "100", reserveFactorBps: 10000 }, { type: "repay", amount: "1" }, { type: "withdraw", who: "a", amount: "1000" }];
+  const po = run(orphan);
+  check("pool: a loan with no shares left is reachable", po.shares === 0n && po.borrows === 100n && po.reserves === 100n, po);
+  const pi = C.poolApply(po, { type: "accrue", amount: "50", reserveFactorBps: 1000 });
+  check("pool: interest with no depositor goes to reserves by the factor, and the rest is dust", pi.borrows === 150n && pi.reserves === 105n && C.poolDust(pi) === 45n && pi.rate === po.rate, pi);
+  const lost = [{ type: "deposit", who: "a", amount: "1000" }, { type: "borrow", amount: "1000" }, { type: "bad_debt", amount: "1000" }];
+  check("pool: after a total loss a share is worth zero", run(lost).rate === 0n);
+  check("pool: a deposit after a total loss is refused, not divided by zero", codeOf(() => run([...lost, { type: "deposit", who: "b", amount: "5000" }])) === "insolvent");
+  for (const bad of [0.5, -1, 10001, "10", NaN, true]) check(`pool: reserveFactorBps ${String(bad)} (${typeof bad}) is refused`, codeOf(() => run([...orphan.slice(0, 2), { type: "accrue", amount: "5", reserveFactorBps: bad }])) === "invalid_event");
+  const max = C.UINT256_MAX.toString();
+  check("pool: a balance past uint256 is refused", codeOf(() => run([{ type: "deposit", who: "a", amount: max }, { type: "deposit", who: "a", amount: "1" }])) === "invalid_amount");
+  check("pool: a deposit with no owner is refused", codeOf(() => run([{ type: "deposit", amount: "5000" }])) === "invalid_event");
+  const pp = run([{ type: "deposit", who: "__proto__", amount: "5000" }, { type: "deposit", who: "constructor", amount: "4000" }]);
+  check("pool: owners named like object internals keep their own shares", pp.owners["__proto__"] === 5000n && pp.owners.constructor === 4000n && Object.keys(pp.owners).length === 2);
+
+  // Whatever the sequence, a refusal is a named error and shares always belong to someone.
+  let seed = 7; const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const raw = [], drift = [], reached = { noShares: 0, zeroRate: 0 };
+  for (let s = 0; s < 400; s++) {
+    let p = C.newPool({ minShares: BigInt(rnd(3)), maxRoundingLossBps: 10000 });
+    for (let i = 0; i < 25; i++) {
+      const type = ["deposit", "withdraw", "borrow", "repay", "donate", "accrue", "bad_debt"][rnd(7)];
+      const who = ["a", "b"][rnd(2)];
+      const pick = { withdraw: p.owners[who] ?? 0n, borrow: p.cash, repay: p.borrows, bad_debt: p.borrows }[type];
+      const amount = pick !== undefined && rnd(3) ? pick : BigInt(rnd(6));
+      try { p = C.poolApply(p, { type, who, amount, reserveFactorBps: [0, 2500, 10000][rnd(3)] }); } catch (e) { if (!(e instanceof C.ChainAcctError)) raw.push([type, String(e)]); continue; }
+      if (p.shares === 0n && p.borrows > 0n) reached.noShares++;
+      if (p.rate === 0n) reached.zeroRate++;
+      if (Object.values(p.owners).reduce((a, b) => a + b, 0n) !== p.shares || C.poolDust(p) < 0n) drift.push([type, p.shares]);
+    }
+  }
+  check("pool: 10,000 random steps raise only named errors", raw.length === 0, raw.slice(0, 3));
+  check("pool: owners' shares always add up and dust is never negative", drift.length === 0, drift.slice(0, 3));
+  check("pool: that search reached both edge states", reached.noShares > 0 && reached.zeroRate > 0, reached);
+
+  check("rescaleRaw takes the same string form as parseRaw", C.rescaleRaw("100", 2, 4, "exact").raw === 10000n && C.rescaleRaw("150", 2, 0, "floor").raw === 1n);
+  check("rescaleRaw refuses a result past uint256", codeOf(() => C.rescaleRaw(C.UINT256_MAX, 0, 1, "exact")) === "invalid_amount" && C.rescaleRaw(C.UINT256_MAX, 5, 5, "exact").raw === C.UINT256_MAX);
+  check("formatUnits takes a string", C.formatUnits("1500000", 6) === "1.500000");
+
+  const tk = { T: { decimals: 0 } };
+  const led = C.replayLedger(tk, [{ type: "mint", token: "T", to: "__proto__", amount: "5" }, { type: "transfer", token: "T", from: "__proto__", to: "constructor", amount: "2" }]);
+  check("ledger: accounts named like object internals hold balances", led.balances.T["__proto__"] === 3n && led.balances.T.constructor === 2n && led.supply.T === 5n);
+  const snap = C.snapshotOf(led);
+  check("ledger: their snapshot is conserved too", C.checkSnapshotConservation(tk, snap).length === 0 && Object.keys(snap.balances.T).length === 2, snap);
+  check("ledger: a token named constructor is unknown", codeOf(() => C.replayLedger(tk, [{ type: "mint", token: "constructor", to: "a", amount: "1" }])) === "unknown_token");
+  check("ledger: a movement without an account is refused", codeOf(() => C.replayLedger(tk, [{ type: "mint", token: "T", amount: "1" }])) === "invalid_event");
+
+  const chain = [{ number: 0, hash: "g", parent: null }, { number: 1, hash: "b1", parent: "g" }, { number: 2, hash: "b2", parent: "b1" }];
+  const tags = { latest: "b2", safe: "b1", finalized: "g" };
+  const obs = ["g", "b1", "b2", "gone"].map((block) => ({ block }));
+  for (const tag of ["finalized", "safe", "latest"]) {
+    const o = C.observationsAt(chain, tags, tag, obs);
+    check(`finality: at ${tag} every observation is in exactly one list`, o.ok.length + o.pending.length + o.stale.length === obs.length && o.stale.length === 1 && o.ok.length === { finalized: 1, safe: 2, latest: 3 }[tag], o);
+  }
+  check("finality: the same block listed twice is harmless", C.canonical([...chain, { ...chain[1] }], "b2").length === 3);
+  for (const other of [{ number: 9, hash: "b1", parent: "g" }, { number: 1, hash: "b1", parent: "zz" }])
+    for (const bs of [[...chain, other], [other, ...chain]])
+      check(`finality: one hash with two contents is refused (${j(other).slice(0, 40)}, ${bs[0] === other ? "first" : "last"})`, codeOf(() => C.observationsAt(bs, tags, "latest", obs)) === "broken_chain");
+  check("finality: an unknown tag is refused", codeOf(() => C.observationsAt(chain, tags, "newest", obs)) === "unknown_block");
+
+  check("bridge: a burn the source cannot pay out exactly is refused at the burn", codeOf(() => C.bridgeReplay({ ds: 6, dd: 18 }, [{ type: "lock", id: "1", amount: "5" }, { type: "mint", id: "1" }, { type: "burn", id: "2", amount: "1" }])) === "invalid_amount");
+  check("bridge: a zero burn is refused", codeOf(() => C.bridgeReplay({ ds: 6, dd: 6 }, [{ type: "burn", id: "2", amount: "0" }])) === "invalid_event");
+  check("exposure: a token named constructor is unknown", codeOf(() => C.lookThrough({}, "constructor")) === "unknown_token" && codeOf(() => C.baseCensus({}, [{ holder: "a", token: "toString", raw: "1" }])) === "unknown_token");
+  check("exposure: a fractional ratio is a named error", codeOf(() => C.lookThrough({ B: { decimals: 0, kind: "base" }, W: { decimals: 0, kind: "wrapped", of: "B", ratio: { num: 1.5, den: 1 } } }, "W")) === "invalid_amount");
+}
+
 /* ---------- 7. contract and isolation ---------- */
 {
   const src = fs.readFileSync(path.join(root, "tools/intel/lib/chainacct.js"), "utf8");

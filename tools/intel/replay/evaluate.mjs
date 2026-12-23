@@ -248,7 +248,8 @@ export function tune() {
     const rep = evaluate({ split: "tune", params: { params }, checks: false });
     grid.push({ params, mrr10: rep.summary.system.mrr10, hit5: rep.summary.system.hit5 });
   }
-  grid.sort((a, b) => b.mrr10 - a.mrr10 || b.hit5 - a.hit5 || JSON.stringify(a.params).localeCompare(JSON.stringify(b.params)));
+  const key = (g) => JSON.stringify(g.params); // ties by code unit, not by locale
+  grid.sort((a, b) => b.mrr10 - a.mrr10 || b.hit5 - a.hit5 || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   return { schema: "intel.replay-params/1", params: grid[0].params, objective: "system MRR@10 on the tune split",
     tuning_cases_digest: tuneDigest(all), grid };
 }
