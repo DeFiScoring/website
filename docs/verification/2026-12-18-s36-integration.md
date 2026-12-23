@@ -16,7 +16,7 @@ Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
   - Manifest lane: `deferred`. Runner registration is requested from S03 on #200.
 - This record.
 
-Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. After the #1023 and #1020 follow-ups: **43 PASS, 7 GAP, 0 FAIL** of 50. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
+Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. After the #1019, #1020 and #1023 follow-ups: **47 PASS, 3 GAP, 0 FAIL** of 50. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
 
 ## 1. Dependency map
 
@@ -163,7 +163,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 | Issue | Seam | Checks |
 |---|---|---|
 | #1018 | membership snapshot ↔ sealed view ↔ report / plan | 1.4, 1.5, 1.7 |
-| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2–3.4 |
+| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2, 3.3 and 3.4 pass. Capabilities, plan rights and the pricing table read one switch, `pro_reports` (off). Turning it on stays an owner decision. |
 | #1020 | plan rights ↔ payer reservation | 3.5–3.5b PASS in follow-up |
 | #1021 | analysis plan ↔ quote ↔ price book | 4.2, 4.4 |
 | #1023 | news permission ↔ paid analysis | 5.2 |
@@ -176,7 +176,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 - private portfolio routes (#255, #745);
 - persistence (#973, #998);
 - owner landing order (#1025);
-- owner flag decision (#1019);
+- owner decision to turn `pro_reports` on (#1019);
 - price qualification (#857).
 
 ## 8. Remaining release gates (from #843 "Release dependencies by capability")
@@ -194,6 +194,8 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 
 | Date (UTC) | Session | Main | State |
 |---|---|---|---|
+| 2026-12-23 | S07N | #1344 | #1020 fixed on the current payer object: checks 3.5, 3.5a and 3.5b are PASS. |
+| 2026-12-23 | S07N | #1342 | #1019 fixed: checks 3.2, 3.3 and 3.4 are PASS. Sections 1–4 above keep the original finding. |
 | 2026-12-22 | S08 | `54f6baf1` | #1024 fixed in the follow-up PR: check 7.1 is a PASS. 48 seam checks, 41 PASS, 7 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `0696332b` | #1018 fixed in the follow-up PR: 48 seam checks, 39 PASS, 9 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `6aa93c70` | 43 seam checks: 31 PASS, 12 GAP (7 issues + 1 known), 0 FAIL. 3 of 30 child capabilities are fixture-verified independently (#849, #850, #871*). 17 are implemented but not independently verified. 9 exist only in open PRs (#863–#870, #872). #873 has no decision. *#871 subject to #1018. |

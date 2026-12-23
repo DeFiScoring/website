@@ -265,6 +265,7 @@ check("#817 report creation and personal PDF/CSV/JSON are explicit Pro benefits"
 check("#817 restricted features shown as separate permissions; full Enterprise label", row("sign").cells.enterprise === "separate" && cmp.plans.find((p) => p.id === "enterprise").label === "Enterprise");
 check("#817 local exports remain available on every plan", ["free", "pro", "plus", "enterprise"].every((p) => row("rwa_local_export").cells[p] === "included"));
 for (const [label, ctx] of [["Free", { account: { id: "u", plan: "free" } }], ["solo Pro", { account: { id: "u", plan: "pro" } }], ["Plus", { account: { id: "u", plan: "plus" } }], ["restricted enterprise", { account: { id: "u", plan: "enterprise" }, sources: [{ id: "s", permits: ["client"] }] }]]) {
+  ctx.flags = { pro_reports: true };
   const plan = ctx.account.plan;
   const tableSays = row("create").cells[plan] === "included";
   const btn = reportButton(ctx).enabled;
@@ -295,13 +296,13 @@ check("#817 no paid operation starts from a disabled capability", reportButton({
   const trial = billingState({ plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z" }, { now: NOW });
   check("#817 expiring trial warns with days left; unknown end date is said", trial.state === "trial" && trial.days_left === 2 && /ends in 2 days/.test(trial.message) && /unknown/.test(billingState({ plan: "pro", status: "trialing" }, { now: NOW }).message));
   check("#817 seats: ok, full, over and unknown", seatState({ total: 5, used: 3 }).available === 2 && seatState({ total: 5, used: 5 }).state === "full" && seatState({ total: 5, used: 7 }).state === "over" && /Nobody is removed automatically/.test(seatState({ total: 5, used: 7 }).message) && seatState({ total: "5", used: 1 }).state === "unknown" && seatState(null).state === "not_applicable");
-  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, seats: { total: 5, used: 9 } }, "create").ok === true);
+  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, flags: { pro_reports: true }, seats: { total: 5, used: 9 } }, "create").ok === true);
   check("#817 AI usage not offered on Pro, separate note that reports use no AI", aiUsage(null).state === "not_offered" && /built without AI/.test(aiUsage(null).note));
   check("#817 AI usage within allowance: remaining and no extra charge", (() => { const a = aiUsage({ included: 200, used: 57 }); return a.state === "available" && a.remaining === 143 && a.cost === "none"; })());
   check("#817 AI usage beyond allowance with no unit price: cost unknown, never zero", (() => { const a = aiUsage({ included: 200, used: 230 }); return a.state === "exhausted" && a.extra === 30 && a.cost === "unknown"; })());
   check("#817 AI usage beyond allowance with a unit price: exact integer cost", aiUsage({ included: 200, used: 230, unit_cost_nano: 2_000_000 }).cost.nano_usd === 60_000_000);
   check("#817 unreadable AI usage pauses the assistant only", (() => { const a = aiUsage({ included: 200 }); return a.state === "unknown" && /reports are unaffected/.test(a.message); })());
-  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, ai: { included: 200, used: 999 } }).enabled === true);
+  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true }, ai: { included: 200, used: 999 } }).enabled === true);
   check("#817 two-plan comparison at any pair equals the full table's cells", ["free", "pro", "plus", "enterprise"].every((a) => ["free", "pro", "plus", "enterprise"].every((b) => { const t = comparisonRows([a, b]); return t.plans.length === 2 && t.rows.every((r) => r.cells[a] === row(r.action).cells[a] && r.cells[b] === row(r.action).cells[b]); })));
   // Every screen fixture: the button and the server agree, and billing never contradicts the capability plan state.
   const mismatches = [];

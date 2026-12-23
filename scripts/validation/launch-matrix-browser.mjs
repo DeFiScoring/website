@@ -104,7 +104,7 @@ try {
       if (url.pathname === "/api/wallets") return route.fulfill({ json: { success: true, wallets: [] } });
       if (url.pathname === "/api/quota") return route.fulfill({ json: { success: true, quotas: {} } });
       if (url.pathname === "/api/v2/reports/capabilities") return route.fulfill({ json:
-        resolveCapabilities({ account: { id: "fixture-owner", plan, plan_status: "active" } }) });
+        resolveCapabilities({ account: { id: "fixture-owner", plan, plan_status: "active" }, flags: { pro_reports: true } }) });
       return route.fulfill({ status: 404 });
     });
     await context.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));

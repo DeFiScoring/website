@@ -8,6 +8,7 @@
  * membership store all count these rows.
  */
 import { TIERS, getSubscription } from "./tiers.js";
+import { planKindForTier } from "../../assets/js/pro/plan-kinds.js";
 
 export const WALLET_KEYS = Object.freeze({ linked: "wallets.linked", watched: "watchlist.size" });
 export const WALLET_COUNT_SQL = Object.freeze({
@@ -16,7 +17,7 @@ export const WALLET_COUNT_SQL = Object.freeze({
 });
 
 /** The plan as plan-rights.js names it. An ended subscription is already "free" here. */
-const kindOf = (tier) => (tier === "enterprise" ? "organization" : TIERS[tier] ? tier : "free");
+const kindOf = (tier) => planKindForTier(tier) ?? "free";
 
 /**
  * The account's wallets, oldest first, with the plan's limits:

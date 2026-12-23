@@ -74,7 +74,7 @@ try {
     && dispute.rows.every((row) => row.at) && dispute.notes.length === 1);
   const solo = { id: "synthetic_owner", plan: "pro", plan_status: "active" };
   const pay = decide("pro", "hosted_specialist_run", { flag: false, hosted_opt_in: false, reservation_ok: false });
-  const caps = resolveCapabilities({ account: solo });
+  const caps = resolveCapabilities({ account: solo, flags: { pro_reports: true } });
   check("disabled hosted analysis leaves local Pro exports entitled", !pay.allowed
     && ["export_pdf", "export_csv", "export_json"].every((action) => caps.allowed.includes(action)));
   const preview = previewModel(revision, setNotes(defaultLayout(revision.sections), false));

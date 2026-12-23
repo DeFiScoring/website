@@ -48,7 +48,7 @@ export function build() {
     ["hosted_specialist_run", "Hosted AI review"],
   ];
   const right = (kind, [action, label], flag) => {
-    const d = PR.decide(kind, action, { flag, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: false, legacy_used_today: 0 });
+    const d = PR.decide(kind, action, { flag, flags: { pro_reports: flag }, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: false, legacy_used_today: 0 });
     return { action, label, allowed: d.allowed, consumes: d.consumes, reason: d.reason, host_fees: d.host_fees ?? null };
   };
   const reports = actions.filter(([action]) => action.startsWith("report_"));

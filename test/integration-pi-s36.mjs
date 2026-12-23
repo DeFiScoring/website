@@ -148,24 +148,26 @@ section("§3 entitlement: plan rights (#856) ↔ capabilities (#774) ↔ publish
   const disagree = (flag) => {
     const d = [];
     for (const [k, [plan, st]] of Object.entries(kinds)) for (const [a, ca] of Object.entries(actions)) {
-      const pr = PR.decide(k, a, { flag });
-      const c = CAP.can({ account: { id: "u1", plan, plan_status: st }, book: { id: "b", owner_id: "u1", kind: "personal", purpose: "personal_review" } }, ca);
+      const pr = PR.decide(k, a, { flags: { pro_reports: flag } });
+      const c = CAP.can({ account: { id: "u1", plan, plan_status: st }, flags: { pro_reports: flag }, book: { id: "b", owner_id: "u1", kind: "personal", purpose: "personal_review" } }, ca);
       if (pr.allowed !== c.ok) d.push(`${k}.${a}: plan-rights=${pr.allowed} capabilities=${c.ok}`);
     }
     return d;
   };
-  pass("3.1", "with plan_rights_v2 on, both deciders agree on every personal report action", disagree(true).length === 0, disagree(true));
+  pass("3.1", "with pro_reports on, both deciders agree on every personal report action", disagree(true).length === 0, disagree(true));
   const off = disagree(false);
-  gap("3.2", "#1019", "with the flags off, capabilities allow Pro save/export while plan rights refuse them", off.some((x) => x.startsWith("pro.report_export_pdf")), off);
+  pass("3.2", "with pro_reports off, both deciders agree on every personal report action", off.length === 0, off);
   const html = readFileSync(new URL("../pricing/index.html", import.meta.url), "utf8");
   const cfg = readFileSync(new URL("../_config.yml", import.meta.url), "utf8");
   const publishedOff = /^pro_reports:\s*false/m.test(cfg);
   const legacyRow = /<th>PDF report export<\/th><td[^>]*>—<\/td><td data-tier-label="Pro">—<\/td>/.test(html);
   const capPro = CAP.can({ account: { id: "u1", plan: "pro", plan_status: "active" } }, "export_pdf").ok;
-  gap("3.3", "#1019", "the published pricing table (pro_reports: false) shows Pro without PDF export, while the server capability answer grants it",
-    publishedOff && legacyRow && capPro === true, { publishedOff, legacyRow, capPro });
-  gap("3.4", "#1019", "plan rights name the top plan `organization`; capabilities and the subscriptions row use `enterprise` (no shared mapping)",
-    PR.decide("enterprise", "report_save", { flag: true }).reason === "unknown_account" && CAP.PLAN_CATALOG.enterprise !== undefined, null);
+  pass("3.3", "the published pricing table (pro_reports: false) and the server capability answer both leave PDF export out of Pro",
+    publishedOff && legacyRow && capPro === false, { publishedOff, legacyRow, capPro });
+  pass("3.4", "both deciders recognize an enterprise subscription and plan rights still accept organization",
+    CAP.planStateOf({ id: "u1", plan: "enterprise", plan_status: "active" }) === "active"
+    && PR.decide("enterprise", "report_save", { flags: { pro_reports: true } }).allowed
+    && PR.decide("organization", "report_save", { flags: { pro_reports: true } }).allowed, null);
   const authority = { account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-s36", version: 1 };
   let current = authority;
   const ledger = new PayerLedger({ payer_id: "pay_s36", period: "2026-12", policy_version: "pol-s36",

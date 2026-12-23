@@ -334,9 +334,9 @@ console.log("I16 provider usage reconciled with customer receipts (fixtures)");
 // ── I17 hosted AI charges vs subscriptions and external assistants ──────────
 console.log("I17 subscription, hosted AI and external assistants are separate (#856)");
 {
-  const pro0 = PR.decide("pro", "report_save", { flag: true, ai_balance_nano: 0n });
+  const pro0 = PR.decide("pro", "report_save", { flags: { pro_reports: true }, ai_balance_nano: 0n });
   check("I17 Pro saves a report with zero AI balance; no tokens, no metered usage", pro0.allowed && pro0.consumes === "none" && pro0.inference_tokens === 0, pro0);
-  check("I17 every Pro report export is deterministic (PDF, CSV, JSON)", ["report_export_pdf", "report_export_csv", "report_export_json"].every((a) => { const d = PR.decide("pro", a, { flag: true, ai_balance_nano: 0n }); return d.allowed && d.consumes === "none"; }), null);
+  check("I17 every Pro report export is deterministic (PDF, CSV, JSON)", ["report_export_pdf", "report_export_csv", "report_export_json"].every((a) => { const d = PR.decide("pro", a, { flags: { pro_reports: true }, ai_balance_nano: 0n }); return d.allowed && d.consumes === "none"; }), null);
   const mcp = PR.decide("pro", "mcp_read", { flag: true });
   check("I17 a read from an external assistant (MCP) consumes no hosted tokens; any fee is the host's", mcp.consumes === "none" && /host/.test(mcp.host_fees), mcp);
   const hosted = PR.decide("pro", "hosted_specialist_run", { flag: true, hosted_opt_in: true, reservation_ok: false });
