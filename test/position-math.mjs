@@ -114,6 +114,31 @@ for (const [pct, hf, exact, buffer] of [["-15", "1.06", "17/16", "500"], ["-20",
   check("a record from another methodology version is not silently recomputed", recompute({ ...round, methodology_version: "position-math/0.9.0" }).outcome === "methodology_mismatch");
 }
 
+// ---- inputs that used to pass, or throw ----
+{
+  const lt0 = positionMeasures(base({ shocks: { lt_bps: 0 } }));
+  check("a threshold shock of 0 is a shock: refused as observed", lt0.outcome === "invalid_input" && lt0.reason === "shocked_result_must_be_hypothetical", lt0);
+  const lt0h = positionMeasures(base({ basis: "hypothetical", shocks: { lt_bps: 0 } }));
+  check("and computed as hypothetical, with HF 0", lt0h.outcome === "computed" && lt0h.health_factor.exact === "0/1" && lt0h.relation === "below", lt0h);
+  for (const lt_bps of [20000, -1, 1.5, "8000", NaN]) {
+    const r = positionMeasures(base({ basis: "hypothetical", shocks: { lt_bps } }));
+    check(`a threshold shock of ${JSON.stringify(lt_bps)} (${typeof lt_bps}) → invalid_input`, r.outcome === "invalid_input" && r.reason === "lt_bps_shock", r);
+  }
+  for (const k of ["collateral_pct", "debt_pct"]) for (const v of ["abc", 10]) {
+    const r = positionMeasures(base({ basis: "hypothetical", shocks: { [k]: v } }));
+    check(`a ${k} of ${JSON.stringify(v)} → invalid_input, not an exception`, r.outcome === "invalid_input" && r.reason === `shock_${k}`, r);
+  }
+  for (const price_status of ["retracted", undefined, null, ""]) {
+    const r = positionMeasures({ legs: [leg("c", "collateral", "100"), leg("d", "debt", "10", "1", { price_status })] });
+    check(`price status ${JSON.stringify(price_status)} is never read as observed`, r.outcome === "invalid_input" && r.reason === "price_status" && r.leg === "d", r);
+  }
+  const dust = positionMeasures({ legs: [leg("c", "collateral", "100"), leg("d", "debt", "0.000000001")] });
+  check("debt below one base unit: the exact HF stands, the protocol-rounded one is null with a reason, nothing divides by zero",
+    dust.outcome === "computed" && dust.health_factor.exact === "80000000000/1" && dust.health_factor.protocol_wad === null && dust.health_factor.protocol_reason === "debt_below_base_unit" && dust.relation === "above", dust);
+  const unit = positionMeasures({ legs: [leg("c", "collateral", "100"), leg("d", "debt", "0.00000001")] });
+  check("one base unit of debt has a protocol-rounded HF and no reason", unit.health_factor.protocol_wad === "8000000000000000000000000000" && !("protocol_reason" in unit.health_factor), unit.health_factor);
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

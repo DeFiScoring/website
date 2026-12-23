@@ -56,6 +56,8 @@ export function openMarket(config) {
 const posOf = (m, who) => (m.positions[who] ??= { supplyShares: 0n, borrowShares: 0n, collateral: 0n });
 
 export function accrue(m, t) {
+  // Going back would charge the same interval twice on the next accrual.
+  if (!Number.isSafeInteger(t) || t < m.lastUpdate) throw new RangeError("accrual_out_of_order");
   const elapsed = BigInt(t - m.lastUpdate);
   if (elapsed > 0n && m.borrowAssets > 0n) {
     const interest = mulDivDown(m.borrowAssets, wTaylorCompounded(m.rate_per_second_wad, elapsed), WAD);
@@ -126,6 +128,10 @@ export function positionState(m, who, quote) {
  * counted once, and the caps beside the actual allocations.
  */
 export function lookThrough({ markets, vault, holder }) {
+  const unknown = Object.entries(markets).find(([, m]) => m.withheld);
+  if (unknown) return { withheld: true, reason: unknown[1].reason, market: unknown[0] };
+  const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
+  if (hs < 0n || hs > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
   const times = new Set(Object.values(markets).map((m) => m.lastUpdate));
   if (times.size > 1) return { withheld: true, reason: "markets_not_accrued_to_one_time", times: [...times].sort() };
   const exposures = {};
@@ -145,7 +151,6 @@ export function lookThrough({ markets, vault, holder }) {
     const v = toAssetsDown(BigInt(shares), m.supplyAssets, m.supplyShares);
     alloc[mid] = v; vaultAssets += v;
   }
-  const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
   let viaVault = 0n;
   for (const [mid, v] of Object.entries(alloc)) { const part = ts === 0n ? 0n : mulDivDown(v, hs, ts); add(mid, "via_vault", part); viaVault += part; }
   const holderVaultValue = ts === 0n ? 0n : mulDivDown(vaultAssets, hs, ts);

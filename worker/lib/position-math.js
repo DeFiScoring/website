@@ -26,6 +26,8 @@ const WAD = 10n ** 18n;
 const BASE_DECIMALS = 8;
 const PERCENT = 10_000n;
 
+const isBps = (v) => Number.isInteger(v) && v >= 0 && v <= 10_000;
+
 // ---- exact fractions over BigInt ----
 const pow10 = (n) => 10n ** BigInt(n);
 function frac(decimal) {
@@ -69,7 +71,11 @@ export function toBase(decimal) {
 export function positionMeasures({ legs = [], shocks = {}, basis = "observed", as_of = null } = {}) {
   const base = { methodology_version: METHODOLOGY_VERSION, basis, as_of, shocks: { ...shocks } };
   if (!BASES.includes(basis)) return { ...base, outcome: "invalid_input", reason: "basis" };
-  if ((shocks.collateral_pct || shocks.debt_pct || shocks.lt_bps) && basis === "observed") return { ...base, outcome: "invalid_input", reason: "shocked_result_must_be_hypothetical" };
+  // A threshold shock of 0 is a shock: test for presence, not truth.
+  const shocked = ["collateral_pct", "debt_pct", "lt_bps"].filter((k) => shocks[k] != null && shocks[k] !== "");
+  if (shocked.length && basis === "observed") return { ...base, outcome: "invalid_input", reason: "shocked_result_must_be_hypothetical" };
+  for (const k of ["collateral_pct", "debt_pct"]) if (shocked.includes(k) && !isDecimal(shocks[k])) return { ...base, outcome: "invalid_input", reason: `shock_${k}` };
+  if (shocked.includes("lt_bps") && !isBps(shocks.lt_bps)) return { ...base, outcome: "invalid_input", reason: "lt_bps_shock" };
   const ids = new Set();
   for (const l of legs) {
     if (ids.has(l.id)) return { ...base, outcome: "duplicate_input", leg: l.id };
@@ -77,8 +83,9 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
     if (!["collateral", "debt"].includes(l.side) || !isDecimal(l.amount) || cmp(l.amount, "0") < 0) return { ...base, outcome: "invalid_input", leg: l.id };
     if (l.price_status === "unknown" || l.price == null) return { ...base, outcome: "unknown_price", leg: l.id };
     if (l.price_status === "stale") return { ...base, outcome: "stale_input", leg: l.id };
+    if (l.price_status !== "observed") return { ...base, outcome: "invalid_input", reason: "price_status", leg: l.id };
     if (!isDecimal(l.price) || cmp(l.price, "0") <= 0) return { ...base, outcome: "invalid_input", leg: l.id };
-    if (l.side === "collateral" && !(Number.isInteger(l.lt_bps) && l.lt_bps >= 0 && l.lt_bps <= 10_000)) return { ...base, outcome: "invalid_input", leg: l.id };
+    if (l.side === "collateral" && !isBps(l.lt_bps)) return { ...base, outcome: "invalid_input", leg: l.id };
   }
   if (!legs.length) return { ...base, outcome: "no_position" };
   const cShock = shocks.collateral_pct ? add("1", div(shocks.collateral_pct, "100", 18)) : "1";
@@ -120,10 +127,13 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
     const dBase = per_leg.filter((l) => l.side === "debt").reduce((a, l) => a + toBase(l.value), 0n);
     const wBase = per_leg.filter((l) => l.eligible).reduce((a, l) => a + toBase(l.value) * BigInt(l.lt_bps), 0n);
     const avgLt = cBase === 0n ? 0n : wBase / cBase;          // Aave: avgLiquidationThreshold = Σ(value×lt) / Σvalue, truncated
-    const wad = wadDiv(percentMul(cBase, avgLt), dBase);
+    // Debt under one base unit truncates to zero there. The exact value above
+    // still stands; the protocol-rounded one does not exist.
+    const wad = dBase === 0n ? null : wadDiv(percentMul(cBase, avgLt), dBase);
     out.health_factor = {
       defined: true, exact: fracString(hf),
-      protocol_wad: wad.toString(), protocol_avg_lt_bps: Number(avgLt),
+      protocol_wad: wad === null ? null : wad.toString(), protocol_avg_lt_bps: Number(avgLt),
+      ...(wad === null ? { protocol_reason: "debt_below_base_unit" } : {}),
       display: fixed(div(weighted_collateral, debt, 8), 2),
     };
     const c = cmp(weighted_collateral, debt);

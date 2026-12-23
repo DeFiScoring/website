@@ -57,6 +57,21 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 
 All 18 reads in the fixture are exact. The tests show a 1-unit residual being explained and a 1,000-unit residual failing.
 
+**Refused inputs**
+
+| Input | Reason | Effect |
+|---|---|---|
+| an oracle price of zero or below | `missing_reserve_price` | the reserve and its holders are withheld; a debt never reads as no debt |
+| one log delivered twice, by id or by block and log index | `duplicate_event` | applied once; the reserve is withheld |
+| a read that names no known event | `unanchored_read` | the reserve is withheld |
+| a block with no recorded hash on either side | `mixed_block_hash` | two missing hashes are not a match |
+
+**Coverage.** `reconciliation_coverage` counts the balances and says how many were compared with a direct read. A replay with no reads can be `complete` with `compared: 0`, so read both fields.
+
+**The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. Collateral with a zero threshold is left out of the collateral total, as in Aave V3, so it does not lower the LTV.
+
+**The independent check.** `scripts/oracle/lending_position_oracle.py` reconstructs the same positions from the same manifests, from events to LTV and health factor. It shares no code with the modules. `test/lib/lending-position-checks.mjs` compares the two on the fixture, on positions one unit below, at and above the threshold, and on 250 seeded manifests (`ORACLE_SEED`, `ORACLE_RANDOM`). All inputs are synthetic, so this checks the arithmetic, not a live position.
+
 **Failure classes.** Each emits a reason code and suppresses the aggregates it touches.
 
 | Code | Scope |
@@ -236,6 +251,8 @@ The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
 **Production use.** `productionUse` denies a market without its own admitted record. m2's record does not admit m1.
 
 **Exclusions.** No adaptive IRM curve (the fixture rate is fixed), no fee shares, no bad-debt realisation and no vault queue logic.
+
+**Refused inputs.** Accruing to an earlier time throws `accrual_out_of_order`, so no interval is charged twice. A withheld market, or a holder with more shares than the vault has issued (`vault_shares_inconsistent`), withholds the look-through.
 
 ## C12 #796: hub/spoke and hooked pools
 
