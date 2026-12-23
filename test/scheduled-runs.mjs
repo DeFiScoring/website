@@ -55,6 +55,8 @@ async function fire(env, cron) {
     check(`${cron}: one job_run log line per job with its run id`,
       JSON.stringify(lines.map((l) => l.job).sort()) === JSON.stringify([...jobs].sort()) && lines.every((l) => l.run_id != null && l.duration_ms >= 0), lines);
   }
+  const samples = (await env.HEALTH_DB.prepare("SELECT partition_key, cursor FROM job_checkpoints WHERE job = 'queue-samples'").all()).results;
+  check("each scheduled job stores one queue sample for the weekly baseline", new Set(samples.map((x) => x.partition_key.split("|")[0])).size === 5 && samples.every((x) => JSON.parse(x.cursor).samples === 1), samples);
   const all = await runs(env);
   check("healthy runs record ok/skipped outcomes (no feed configured = skipped, not failed)",
     all.every((r) => ["ok", "skipped"].includes(r.outcome)) && all.find((r) => r.job === "sanctions-refresh").outcome === "skipped",

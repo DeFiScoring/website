@@ -167,6 +167,8 @@ export async function pruneJobRuns(env, { now = Date.now(), retentionDays = DEFA
       `DELETE FROM job_runs WHERE started_at < ?
          AND id NOT IN (SELECT MAX(id) FROM job_runs WHERE outcome = 'ok' GROUP BY job)`,
     ).bind(cutoff).run();
+    // The daily queue samples of the baseline (worker/lib/health-baseline.js) go with the runs they describe.
+    await env.HEALTH_DB.prepare(`DELETE FROM job_checkpoints WHERE job = 'queue-samples' AND as_of < ?`).bind(cutoff).run();
     return { available: true, deleted: r.meta.changes };
   } catch (e) {
     return unavailable(e, "pruneJobRuns");

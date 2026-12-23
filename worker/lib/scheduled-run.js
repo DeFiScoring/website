@@ -9,6 +9,7 @@
 import { withJobRun, outcomeOf } from "./jobs.js";
 import { ingestLagQueue } from "../handlers/ingest.js";
 import { jobLag, runLogLine } from "./job-lag.js";
+import { recordQueueSample } from "./health-baseline.js";
 
 // Queue depth and oldest-due age for the log line (#148). Diagnostics only: a
 // failed read leaves both null and never changes the job's own result.
@@ -42,10 +43,12 @@ export async function runScheduledJob(env, job, fn, { scheduledTime = null, cloc
     const r = result || {};
     const outcome = thrown ? "failed" : outcomeOf(r);
     const finished = clock();
+    const lag = run && run.available ? await lagAfter(env, job, finished, queue) : null;
+    if (lag) await recordQueueSample(env, job, lag, { now: finished, runId: run.id });
     console.log(runLogLine(
       { job, id: run && run.available ? run.id : null, release: env.RELEASE_SHA || null },
       { ...r, outcome, duration_ms: finished - started },
-      run && run.available ? await lagAfter(env, job, finished, queue) : null,
+      lag,
     ));
   }
 }

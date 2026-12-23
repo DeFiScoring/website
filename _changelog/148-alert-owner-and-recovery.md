@@ -26,3 +26,12 @@ Follow-up: health wiring
   baseline. Nothing produced it before.
 - The `job_run` log line now carries `depth` and `lag_ms`, which were always
   null. A failed read leaves them null and does not affect the job.
+- The baseline also carries queue depth, lag and subrequests per job and day.
+  It treats a job paused through `DISABLED_JOBS` as disabled, so a pause no
+  longer keeps the week from being complete.
+- The 24-hour slot summary counts a skipped run and a run still in progress
+  separately. Both used to be shown as failed.
+- Freshness of prices and supply uses the newest row that has a value, and
+  says so (`basis: newest_stored`). A recorded outage used to read as fresh.
+- `GET /api/admin/health` has a `feed_monitor` section (#201): whether the
+  source monitor is on, and the state of each monitored source.

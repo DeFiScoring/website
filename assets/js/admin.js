@@ -598,7 +598,7 @@
     const c = slots && slots.counts;
     if (!c) return "—";
     const n = (k) => Number(c[k]) || 0;
-    const ended = n("satisfied") + n("failed") + n("missing");
+    const ended = n("satisfied") + n("skipped") + n("running") + n("failed") + n("missing");
     return ended ? n("missing") + " / " + n("failed") + " of " + ended : "—";
   }
   function jobQueuesHtml(rows) {

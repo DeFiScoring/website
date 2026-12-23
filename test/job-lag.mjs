@@ -226,6 +226,12 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES (?, 700, ?)").bind(addr(0xabc), Date.now() - 3 * 24 * HOUR).run();
   const aged = (await (await fetchJ("/api/admin/health", { headers: { cookie } })).json()).freshness.find((x) => x.dataset === "wallet_score");
   check("#146 a score three days old reads stale with its age", aged.freshness === "stale" && Math.abs(aged.age_ms - 3 * 24 * HOUR) < MIN, aged);
+  const px = env.HEALTH_DB.prepare("INSERT INTO price_observations (obs_id, subject_type, subject_id, price, quote_currency, source_id, source_kind, observed_at, ingested_at, clock_skew, status, reason, evidence_locator) VALUES (?,'asset','synthetic-a',?,'USD','synthetic_feed','aggregator',?,?,0,?,?,'evidence://test')");
+  await px.bind("p1", "1.00", Date.now() - 5 * 24 * HOUR, Date.now(), "observed", null).run();
+  await px.bind("p2", null, Date.now() - MIN, Date.now(), "unavailable", "timeout").run();
+  const price = (await (await fetchJ("/api/admin/health", { headers: { cookie } })).json()).freshness.find((x) => x.dataset === "price_observation");
+  check("#146 a recorded outage does not make old prices read fresh, and the row says it is the newest stored value",
+    price.freshness !== "fresh" && Math.abs(price.age_ms - 5 * 24 * HOUR) < MIN && price.basis === "newest_stored", price);
   const anonBase = await worker.fetch(new Request(ORIGIN + "/api/admin/health?view=baseline", { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
   const base = await (await fetchJ("/api/admin/health?view=baseline", { headers: { cookie } })).json();
   check("#148 the one-week baseline is exported to staff only, and an unfilled week is not complete",
@@ -285,6 +291,12 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
     const young = fresh();
     await young.HEALTH_DB.prepare("INSERT INTO job_runs (job, scheduled_at, started_at, lease_expires_at, finished_at, outcome) VALUES ('rescore',?,?,?,?,'ok')").bind(cur - Q, cur - Q, NOW, cur - Q + 1).run();
     check("#753 slotReport: slots before recording began are not missed", !(await slotReport(young, { now: NOW })).rescore.counts.missing);
+    const idle = fresh();
+    for (let i = 4; i >= 1; i--) await idle.HEALTH_DB.prepare("INSERT INTO job_runs (job, scheduled_at, started_at, lease_expires_at, finished_at, outcome) VALUES ('rescore',?,?,?,?,?)")
+      .bind(cur - i * Q, cur - i * Q, i === 1 ? NOW + HOUR : cur, i === 1 ? null : cur, i === 1 ? null : i === 2 ? "failed" : "skipped").run();
+    const calm = (await slotReport(idle, { now: NOW })).rescore;
+    check("#753 slotReport: a skipped run and a run still inside its lease are not failures; a failed one is",
+      calm.counts.skipped === 2 && calm.counts.running === 1 && calm.counts.failed === 1 && calm.oldest_due_slot === cur - 2 * Q, calm);
     const none = fresh();
     for (const t of ["work_items", "job_checkpoints", "job_runs", "jobs"]) await none.HEALTH_DB.prepare(`DROP TABLE IF EXISTS ${t}`).run();
     check("#753 slotReport: without migration 0016 → null", (await slotReport(none, { now: NOW })) === null);

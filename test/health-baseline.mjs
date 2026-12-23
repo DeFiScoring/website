@@ -8,7 +8,7 @@
  * them. Offline, synthetic data only.
  */
 import { D1 } from "./d1.mjs";
-import { weekBaseline, BASELINE_SCHEMA, COVERAGE } from "../worker/lib/health-baseline.js";
+import { weekBaseline, recordQueueSample, BASELINE_SCHEMA, COVERAGE } from "../worker/lib/health-baseline.js";
 import { JOB_CATALOG, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
 import { readFileSync } from "node:fs";
 import { attainment, validateRegister, objectiveAt, consequence, growthAllowed, costPerAsset, expansionCostReport, PUBLIC_LABELS } from "../validation/lib/objectives.js";
@@ -61,7 +61,23 @@ async function fill(env, job, from, to, outcome = "ok") {
 {
   const env = { HEALTH_DB: new D1("./migrations"), INGEST_ENABLED: "1" };
   for (const job of Object.keys(JOB_CATALOG)) await fill(env, job, FROM, TODAY);
+  const unsampled = await weekBaseline(env, { now: NOW });
+  check("runs without a queue sample → depth and lag are null, and the week is not complete",
+    unsampled.complete === false && unsampled.absent.length === 0 && unsampled.jobs.rescore.observed.max_depth === null && unsampled.jobs.rescore.days[0].queue === null, unsampled.jobs.rescore.observed);
+  for (const job of Object.keys(JOB_CATALOG)) for (let d = FROM; d < TODAY; d += DAY) await recordQueueSample(env, job, { depth: 0 }, { now: d + HOUR });
+  await recordQueueSample(env, "rescore", { depth: 7, oldest_due_age_ms: 5 * MIN }, { now: FROM + 2 * HOUR });
+  await recordQueueSample(env, "rescore", { depth: 3, oldest_due_age_ms: 9 * MIN }, { now: FROM + 3 * HOUR });
+  await env.HEALTH_DB.prepare("UPDATE job_runs SET subrequests_used = 12 WHERE id = (SELECT MIN(id) FROM job_runs WHERE job = 'rescore')").run();
   const b = await weekBaseline(env, { now: NOW });
+  check("the baseline carries depth, lag and subrequests: daily peaks from the samples, lag null when nothing was due",
+    JSON.stringify(b.jobs.rescore.days[0].queue) === JSON.stringify({ samples: 3, depth_max: 7, lag_ms_max: 9 * MIN }) && b.jobs.rescore.days[0].subrequests === 12 &&
+    b.jobs.rescore.observed.max_depth === 7 && b.jobs.rescore.observed.max_lag_ms === 9 * MIN && b.jobs.rescore.observed.max_subrequests === 12 &&
+    b.jobs.rescore.days[1].queue.lag_ms_max === null && b.jobs.ingest.observed.max_lag_ms === null, [b.jobs.rescore.days[0], b.jobs.rescore.observed]);
+  await env.HEALTH_DB.prepare("DELETE FROM job_runs WHERE job = 'rescore'").run();
+  const paused = await weekBaseline({ ...env, DISABLED_JOBS: "rescore=paused for a test" }, { now: NOW });
+  check("a job paused through DISABLED_JOBS is disabled, and does not keep the week from being complete",
+    paused.complete === true && paused.jobs.rescore.days.every((d) => d.coverage === "disabled"), paused.absent);
+  await fill(env, "rescore", FROM, TODAY);
   check("schema tag, window = the 7 whole UTC days before today",
     b.schema === BASELINE_SCHEMA && b.window.from === FROM && b.window.to === TODAY && b.window.days === 7, b.window);
   check("one entry per catalog job, seven days each, in order",

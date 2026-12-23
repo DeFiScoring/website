@@ -121,13 +121,15 @@ async function researchQueueHealth(db, now) {
   }
 }
 
-// Newest stored as-of for the datasets kept in D1 (#146). A table that is
+// Newest stored value for the datasets kept in D1 (#146): one fresh subject
+// makes the dataset read fresh, so rows are labelled `newest_stored`. A row that
+// records an outage has no value and does not count. A table that is
 // absent or empty leaves its dataset out, which reads as `unknown-age`. The
 // request-time datasets (catalog, votes, NFT floors) have no stored as-of.
 const STORED_AS_OF = {
   wallet_score: "SELECT MAX(computed_at) AS at FROM health_scores",
-  price_observation: "SELECT MAX(observed_at) AS at FROM price_observations",
-  supply_observation: "SELECT MAX(observed_at) AS at FROM supply_observations",
+  price_observation: "SELECT MAX(observed_at) AS at FROM price_observations WHERE price IS NOT NULL",
+  supply_observation: "SELECT MAX(observed_at) AS at FROM supply_observations WHERE amount_base IS NOT NULL",
 };
 async function datasetAsOf(env) {
   const out = {};
@@ -222,7 +224,9 @@ export async function handleAdminHealth(request, env) {
   // — health must never fail because of it.
   let freshnessRows = null;
   try {
-    freshnessRows = freshnessReport({ ...(await datasetAsOf(env)), sanctions_list: sanctions.updated_at ?? undefined }, now);
+    const stored = await datasetAsOf(env);
+    freshnessRows = freshnessReport({ ...stored, sanctions_list: sanctions.updated_at ?? undefined }, now)
+      .map((r) => (Object.hasOwn(stored, r.dataset) ? { ...r, basis: "newest_stored" } : r));
   } catch (e) {
     console.error("[admin/health] freshness report unavailable:", (e && e.message) || e);
   }

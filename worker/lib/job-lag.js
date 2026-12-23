@@ -220,13 +220,15 @@ export function parseDisabledJobs(value) {
  * recorded (scheduled_at, outcome), list every UTC slot in [from, to) and
  * its status:
  *   satisfied — at least one run in the slot finished 'ok'
- *   failed    — runs in the slot, none ok (still due)
+ *   skipped   — ran and had nothing to do, or nothing configured to do (not due)
+ *   running   — a run of the slot is still inside its lease at `now` (not due)
+ *   failed    — runs in the slot, none of the above (still due)
  *   missing   — no run in a slot that has ended (still due)
  *   open      — the current slot, not ended yet
  * A duplicate run fills only its own slot; it never satisfies a neighbour,
  * so a dropped run stays due however many extra runs land elsewhere.
  */
-export function slotLedger({ intervalMs, from, to, runs = [] }) {
+export function slotLedger({ intervalMs, from, to, runs = [], now = to }) {
   if (!(intervalMs > 0) || !(to > from)) throw new TypeError("slotLedger: interval and a non-empty range required");
   const first = Math.floor(from / intervalMs) * intervalMs;
   const bySlot = new Map();
@@ -244,6 +246,8 @@ export function slotLedger({ intervalMs, from, to, runs = [] }) {
     const list = bySlot.get(slot) || [];
     duplicates += Math.max(0, list.length - 1);
     const status = list.some((r) => r.outcome === "ok") ? "satisfied"
+      : list.some((r) => r.outcome === "skipped") ? "skipped"
+      : list.some((r) => r.outcome == null && Number(r.lease_expires_at) > now) ? "running"
       : list.length ? "failed"
       : slot + intervalMs > to ? "open" : "missing";
     slots.push({ slot, runs: list.length, status });
@@ -269,7 +273,7 @@ export async function slotReport(env, { now = Date.now(), windowMs = DAY } = {})
   try {
     [runs, first] = await Promise.all([
       env.HEALTH_DB.prepare(
-        `SELECT job, scheduled_at, outcome FROM job_runs WHERE started_at >= ? AND scheduled_at IS NOT NULL`,
+        `SELECT job, scheduled_at, outcome, lease_expires_at FROM job_runs WHERE started_at >= ? AND scheduled_at IS NOT NULL`,
       ).bind(now - windowMs - DAY).all().then((r) => r.results || []),
       env.HEALTH_DB.prepare(`SELECT MIN(started_at) AS at FROM job_runs`).first(),
     ]);
