@@ -10,7 +10,7 @@ One `sync()` call runs these steps, in this order:
 
 | Step | What happens | If it fails |
 |---|---|---|
-| `fetch-revocation`, `apply-revocation` | The revocation notice is applied before any new release (INT-029, #1097). Without the INT-029 module, these are no-ops. | See `docs/intel/revocation.md` (INT-029). |
+| `fetch-revocation`, `apply-revocation` | With `revocation: revocationHooks(...)` (INT-029, #1097), the signed revocation notice is fetched, verified and applied before any manifest. Without it, these steps are no-ops. | No release is activated that run; see `docs/intel/revocation.md`. |
 | `fetch-manifest` | `GET manifests/latest` with the bearer token, under a byte cap. | Offline or refused. The active generation keeps serving. |
 | `verify-manifest` | Checks, in order: the Ed25519 envelope signature, then the canonical payload, the manifest shape, channel and validity window, and finally the generation against the high-water mark. Once a newer manifest verifies, the high-water mark is raised before any object is fetched (see "Rollback, equivocation, local tampering"). | Refused. Nothing is written. |
 | `fetch-objects` | `GET objects/sha256/<hex>` for each listed object. Checks the size, then the SHA-256, then the record shape. The record must match its manifest entry. | Refused. Nothing is written. |

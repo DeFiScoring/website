@@ -41,7 +41,9 @@
  *     { ok, outcome, reason?, generation? }.
  *
  * Revocation (INT-029, #1097) is applied by tools/intel/lib/revocation.mjs
- * through the `revocation` option when that module is present.
+ * through the `revocation` option (revocationHooks): the signed notice is
+ * fetched, verified and applied before any manifest; retrieval filters
+ * revoked records and their dependents; a stale or revoked client fails closed.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -356,7 +358,7 @@ function validState(s, channel) {
  *   transport  httpTransport(...) or memoryTransport(...)
  *   now        () => epoch milliseconds
  *   faults     (step) => void; tests throw SimulatedCrash to model a crash
- *   revocation optional INT-029 hooks { fetchAndApply, filter, check }
+ *   revocation INT-029 hooks from revocationHooks(): { fetchAndApply, admitManifest, filter, check, validState }
  */
 export function createSyncClient({ root, keyring, channel, transport, policy, now = () => Date.now(), faults = null, revocation = null }) {
   if (typeof root !== "string" || !path.isAbsolute(root)) throw new TypeError("root must be an absolute path");
@@ -424,9 +426,11 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     const ls = loadState();
     if (!ls.ok) return { ok: false, reason: ls.reason };
     const s = ls.state;
+    let view = null;
     if (revocation && revocation.check) {
-      const rc = revocation.check(s, nowS());
+      const rc = await revocation.check(s, nowS());
       if (!rc.ok) return rc;
+      view = rc.view;
     }
     if (!s.active) return { ok: false, reason: s.revocation && s.revocation.failed_closed ? REASONS.REVOKED : REASONS.NO_GENERATION };
     // Re-verified on every call: expiry and key state move with the clock, and a
@@ -434,18 +438,19 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     const o = await openGeneration(s.active);
     if (!o.ok) { opened = null; return o; }
     opened = o;
-    return { ok: true, state: s, gen: opened };
+    if (revocation && revocation.activeAllowed && !revocation.activeAllowed(s.active, view)) return { ok: false, reason: REASONS.REVOKED };
+    return { ok: true, state: s, gen: opened, view };
   }
 
-  function liveRecords(gen, s) {
+  function liveRecords(gen, view) {
     const all = [...gen.records.values()];
-    return revocation && revocation.filter ? revocation.filter(all, s) : all;
+    return revocation && revocation.filter ? revocation.filter(all, view) : all;
   }
 
   async function status() {
     const c = await current();
     if (!c.ok) return { state: c.reason === REASONS.NO_GENERATION ? "none" : "unavailable", reason: c.reason };
-    return { state: "ready", generation: c.gen.generation, manifest_sha256: c.gen.manifest_sha256, records: liveRecords(c.gen, c.state).length, expires_at: c.gen.manifest.expires_at };
+    return { state: "ready", generation: c.gen.generation, manifest_sha256: c.gen.manifest_sha256, records: liveRecords(c.gen, c.view).length, expires_at: c.gen.manifest.expires_at };
   }
 
   /** Keyword retrieval over the active generation. Free text is returned as quoted, untrusted evidence only. */
@@ -455,7 +460,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     const terms = [...new Set(String(query).toLowerCase().match(/[a-z0-9]+/g) || [])];
     if (!terms.length) return { ok: true, generation: c.gen.generation, hits: [] };
     const hits = [];
-    for (const { record, digest } of liveRecords(c.gen, c.state)) {
+    for (const { record, digest } of liveRecords(c.gen, c.view)) {
       const hay = [record.kind, record.title, ...Object.values(record.data).map(String), ...record.evidence.map((e) => e.quote)].join(" ").toLowerCase();
       const words = new Set(hay.match(/[a-z0-9]+/g) || []);
       const score = terms.filter((t) => words.has(t)).length;
@@ -468,7 +473,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   async function get(recordId) {
     const c = await current();
     if (!c.ok) return { ok: false, reason: c.reason };
-    const live = liveRecords(c.gen, c.state).find((x) => x.record.record_id === recordId);
+    const live = liveRecords(c.gen, c.view).find((x) => x.record.record_id === recordId);
     if (!live) return { ok: false, reason: REASONS.NOT_FOUND };
     return { ok: true, generation: c.gen.generation, hit: toHit(live.record, live.digest, c.gen.generation) };
   }
@@ -524,6 +529,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
         if (!best || v.payload.generation > best.generation) best = { generation: v.payload.generation, manifest_sha256: v.payload_sha256 };
       }
       const s = { ...emptyState(channel), high_water: best };
+      if (revocation && revocation.recover) s.revocation = await revocation.recover(nowS());
       saveState(s);
       opened = null;
       return { ok: true, high_water: best };
@@ -545,8 +551,8 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
 
       step("fetch-revocation");
       if (revocation && revocation.fetchAndApply) {
-        const r = await revocation.fetchAndApply({ state: s, transport, keyring, nowS: nowS(), policy: pol, step, openGeneration });
-        if (r.state) { s = r.state; saveState(s); opened = null; if (revocation.prune) pruneGenerations(s); }
+        const r = await revocation.fetchAndApply({ state: s, transport, nowS: nowS(), step, openGeneration, dirs });
+        if (r.state) { s = r.state; saveState(s); opened = null; pruneGenerations(s); if (revocation.pruneNotices) revocation.pruneNotices(dirs, s); }
         if (!r.ok) return { ok: false, outcome: r.outcome || OUTCOMES.REFUSED, reason: r.reason };
       } else step("apply-revocation");
 
@@ -569,13 +575,16 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
         if (m.generation === hw.generation && v.payload_sha256 !== hw.manifest_sha256) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.EQUIVOCATION };
         if (m.previous && m.previous.generation === hw.generation && m.previous.manifest_sha256 !== hw.manifest_sha256) return { ok: false, outcome: OUTCOMES.REFUSED, reason: REASONS.CHAIN_MISMATCH };
       }
-      if (revocation && revocation.admitManifest) {
-        const a = await revocation.admitManifest(m, v.payload_sha256, s, nowS());
-        if (!a.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: a.reason };
-      }
       if (s.active && s.active.generation === m.generation && s.active.manifest_sha256 === v.payload_sha256) {
         // Only report unchanged when the active generation still verifies; otherwise re-stage it.
+        // (Revoked records inside it are filtered at retrieval, so it needs no new admission.)
         if ((await openGeneration(s.active)).ok) return { ok: true, outcome: OUTCOMES.UNCHANGED, generation: m.generation };
+      }
+      if (revocation && revocation.admitManifest) {
+        // A manifest that is not already active must not be revoked or list revoked content,
+        // so revoked bytes never reach a client that does not hold them.
+        const a = await revocation.admitManifest(m, v.payload_sha256, s, nowS());
+        if (!a.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: a.reason };
       }
       if (!hw || m.generation > hw.generation) {
         // Raise the floor as soon as the signed manifest verifies, before any object is fetched.
