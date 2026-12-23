@@ -184,24 +184,33 @@ async function states(browser, base, vp) {
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
   await o.ctx.close();
 
-  // Live mode: the page shows the API's order, whatever it is, and a stale
-  // non-demo snapshot gets the stale banner.
-  const shuffled = [FIX.rows[3], FIX.rows[0], FIX.rows[29], FIX.rows[1], FIX.rows[2]];
+  // Live mode reads the served envelope (worker/handlers/v1/rankings.js). The
+  // real handlers are driven in test/research-live.mjs and research-live-a11y.cjs;
+  // this stub only shows that order and staleness are the server's.
   const apiCalls = [];
-  o = await open(browser, base, vp, "/research/?sort=severity", { live: true, route: { api: (u, route) => {
+  const shuffled = FIX.rows.slice(0, 5).reverse();
+  const at = "2026-12-01T00:00:00.000Z";
+  const envelope = (data, status, coverage) => ({ data, meta: { schema_version: "1.0.0", as_of: at, generated_at: at, coverage: coverage || {} }, status, links: { self: "", next: null } });
+  const stub = (status) => (u, route) => {
     apiCalls.push(u.pathname + u.search);
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      snapshot: { ...FIX.snapshot, demo: false, id: "snap-live-test", as_of: "2026-12-01T00:00:00Z", freshness_budget_hours: 24, corrections: [] },
-      rows: shuffled, total: 5, unfiltered: 30, page: 1, pages: 1, latest: true, snapshots: ["2026-12-01"],
-      cohorts: [{ id: "fungible", label: "Fungible tokens" }], classes: ["native"] }) });
-  } } });
+    const body = /\/snapshots$/.test(u.pathname) ? envelope([{ snapshot_id: "snap-live-test", snapshot_at: at }], "populated")
+      : /\/assets$/.test(u.pathname) ? envelope(shuffled.map((r) => ({ id: r.asset_id, display_name: r.name, ticker: r.symbol, class: r.classes[0] })), "populated")
+      : envelope(shuffled.map((r, n) => ({ subject: { subject_id: r.asset_id }, rank: n + 1, rank_status: "ranked", tie: false, reason: null,
+        circulating_market_cap: { value: r.cap_usd || "1", unit: "USD", reason: null }, inputs: { price_observed_at: at } })), status,
+      { snapshot: { snapshot_id: "snap-live-test", cohort: "fungible", snapshot_at: at, universe: { catalogued: 5, ranked: 5 }, tie_policy: { equal_values: "distinct-ranks", tiebreak: "subject_id ascending" } } });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+  };
+  o = await open(browser, base, vp, "/research/", { live: true, route: { api: stub("stale") } });
   await settled(o.page);
   ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)));
-  ok(`${vp.name} live: sort and cohort are sent to the API`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /sort=severity/.test(c)), apiCalls);
-  ok(`${vp.name} live: an old non-demo snapshot shows the stale banner and no demo label`,
+  ok(`${vp.name} live: the cohort is asked for with its unranked rows`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /include=all/.test(c)), apiCalls);
+  ok(`${vp.name} live: a snapshot the server calls stale shows the stale banner and no demo label`,
     !!(await o.page.$('#rs-banners [data-state="stale"]')) && !(await o.page.$('#rs-banners [data-state="demo"]')));
   await o.ctx.close();
-
+  o = await open(browser, base, vp, "/research/", { live: true, route: { api: stub("populated") } });
+  await settled(o.page);
+  ok(`${vp.name} live: no stale banner is invented when the server does not say stale`, !(await o.page.$('#rs-banners [data-state="stale"]')) && (await rowIds(o.page)).length === 5);
+  await o.ctx.close();
   o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => route.fulfill({ status: 503, body: "{}" }) } });
   await settled(o.page);
   ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));

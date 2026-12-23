@@ -24,7 +24,7 @@
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
-  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable" };
+  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", unavailable: "Not available" };
   // Abstention codes (#178) in words.
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
@@ -37,6 +37,19 @@
     sources_in_conflict: "Sources disagree beyond tolerance",
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published, so there is no capitalization to rank by",
+    rating_not_in_rankings: "Not shown in this list yet; open the asset to see whether it has a rating",
+    rating_not_published: "No rating has been published for this asset",
+    not_in_ranking: "Not in a published ranking",
+    "outside-cohort-size": "Below the size limit of this ranking",
+    "cap-not-computed": "Capitalization has not been computed",
+    "conflicting-sources": "Price or supply sources disagree beyond tolerance",
+    "inclusion-pending": "Waiting for an inclusion decision",
+    "licence-restricted": "The source licence does not allow this value to be published",
+    "no-attributable-supply": "Circulating supply cannot be attributed to a source",
+    "no-price": "No price is available",
+    "stale-input": "A required input is out of date",
+    "under-correction": "A correction is under review",
+    "unreconciled-representation": "Bridged or wrapped supply is not reconciled yet",
   };
   var CONF = { high: "High", medium: "Medium", low: "Low" };
 
@@ -50,14 +63,18 @@
   function groupDigits(dec) {
     var s = String(dec), parts = s.split("."), int = parts[0], out = "";
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
+    // Trailing zeros of the fraction carry no value: "10500000.000000" reads as 10,500,000.
+    var frac = (parts[1] || "").replace(/0+$/, "");
+    return int + out + (frac ? "." + frac : "");
   }
   function pct(frac) {
-    var n = Number(frac);
+    var n = frac == null || frac === "" ? NaN : Number(frac); // unknown is not 0%
     return isFinite(n) ? (Math.round(n * 1000) / 10) + "%" : null;
   }
   function detailHref(row, snap) {
-    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) + "&as_of=" + encodeURIComponent(day(snap.as_of));
+    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) +
+      // The live current list opens the current asset: its rating can be newer than the ranking.
+      (snap.current ? "" : "&as_of=" + encodeURIComponent(day(snap.as_of)));
   }
 
   // ---- URL state ----------------------------------------------------------
@@ -87,10 +104,10 @@
     el.innerHTML =
       item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
       item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
-      item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(pct(c.cap_weighted) || "n/a") +
-        " of cohort capitalization<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
+      item("Coverage", (c.entities_total == null ? "Rated share not available" : esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(pct(c.cap_weighted) || "n/a") +
+        " of cohort capitalization") + "<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
       item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
-      item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
+      item("Model", '<span class="rs-id">' + esc(s.model_version || "Not stated for this list") + "</span>");
     el.hidden = false;
   }
 
@@ -106,9 +123,11 @@
       out.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> dated <time datetime="' + esc(s.as_of) + '">' +
         esc(day(s.as_of)) + "</time>" + (ans.requested_as_of ? ", the one in force on " + esc(ans.requested_as_of) : "") + ". Ranks and ratings are as published on that date. " +
         '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the most recent snapshot</a></div>');
-    } else if (!ans.demo && S.freshness(s.as_of, Date.now(), (s.freshness_budget_hours || 0) * 3600e3) === "stale") {
+    } else if (!ans.demo && (ans.stale || (s.freshness_budget_hours && S.freshness(s.as_of, Date.now(), s.freshness_budget_hours * 3600e3) === "stale"))) {
+      // The service says the snapshot is stale, or it publishes a budget to check.
+      // With neither, the date is shown and no freshness is claimed.
       out.push(S.block("stale", { title: "Snapshot", since: s.as_of,
-        missing: "No newer snapshot was published within " + s.freshness_budget_hours + " hours",
+        missing: s.freshness_budget_hours ? "No newer snapshot was published within " + s.freshness_budget_hours + " hours" : "No newer snapshot has been published in the expected time",
         rely: "Every figure below is as of " + day(s.as_of) + "." }));
     }
     var c = s.coverage || {};
@@ -141,6 +160,10 @@
   }
 
   function capCell(r) {
+    if (r.cap_usd == null && r.indicative_usd != null) {
+      return '<td class="num" data-label="Circulating cap">' + S.badge("unavailable", { text: "No market cap" }) +
+        '<span class="rs-sub" data-indicative>$' + esc(groupDigits(r.indicative_usd)) + " · " + esc(r.indicative_label) + "</span></td>";
+    }
     if (r.cap_usd == null) return '<td class="num" data-label="Circulating cap">' + S.badge("unavailable", { text: "No value" }) + "</td>";
     var stale = r.cap_status === "stale";
     return '<td class="num" data-label="Circulating cap">$' + esc(groupDigits(r.cap_usd)) +
@@ -157,7 +180,8 @@
   }
   function ratingCell(r, snap) {
     var g = r.rating || {};
-    var dated = cite(r.asset_id, g, r.name, snap.as_of);
+    // Nothing to cite when the list does not know the rating.
+    var dated = g.withheld_reason === "rating_not_in_rankings" ? "" : cite(r.asset_id, g, r.name, snap.as_of);
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";

@@ -30,6 +30,9 @@
  *   no_fixture    fixture mode and no fixture is registered for the request
  *   http          any other non-2xx
  *
+ * error.details is the API's own error object when it sent one (a 404 from
+ * /evidence lists the snapshots that do exist), else null or absent.
+ *
  * Fixture mode is explicit: the caller passes mode "fixture" and the fixtures.
  * There is no fallback from live to fixture, and every fixture answer carries
  * demo: true so the page labels it (DefiStatus "demo").
@@ -315,7 +318,7 @@
     // route on an old deployment) is not evidence the subject is missing.
     if (httpStatus === 404 && code !== "not_found") kind = "http";
     var ra = hdr("retry-after");
-    return fail(kind, { code: code, httpStatus: httpStatus, message: msg || "HTTP " + httpStatus,
+    return fail(kind, { code: code, httpStatus: httpStatus, details: code ? body.data.error : null, message: msg || "HTTP " + httpStatus,
       retryAfter: ra && /^\d+$/.test(ra) ? Number(ra) : null });
   }
 

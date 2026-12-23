@@ -35,9 +35,11 @@
   function groupDigits(dec) {
     var s = String(dec), parts = s.split("."), int = parts[0], out = "";
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
+    // Trailing zeros of the fraction carry no value: "10500000.000000" reads as 10,500,000.
+    var frac = (parts[1] || "").replace(/0+$/, "");
+    return int + out + (frac ? "." + frac : "");
   }
-  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  function pct(frac) { var n = frac == null || frac === "" ? NaN : Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
 
   function readQuery() {
     var p = new URLSearchParams(location.search);

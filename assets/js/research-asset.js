@@ -39,8 +39,24 @@
     sources_in_conflict: "Sources disagree beyond tolerance",
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published",
+    rating_not_in_rankings: "Not shown in this list yet; open the asset to see whether it has a rating",
+    rating_not_published: "No rating has been published for this asset",
+    not_in_ranking: "Not in a published ranking",
+    "outside-cohort-size": "Below the size limit of this ranking",
+    "cap-not-computed": "Capitalization has not been computed",
+    "conflicting-sources": "Price or supply sources disagree beyond tolerance",
+    "inclusion-pending": "Waiting for an inclusion decision",
+    "licence-restricted": "The source licence does not allow this value to be published",
+    "no-attributable-supply": "Circulating supply cannot be attributed to a source",
+    "no-price": "No price is available",
+    "stale-input": "A required input is out of date",
+    "under-correction": "A correction is under review",
+    "unreconciled-representation": "Bridged or wrapped supply is not reconciled yet",
   };
-  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note" };
+  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note",
+    curated_research: "Curated research", indexer: "Indexer" };
+  // A value its source's licence does not let us show: named, never blank or zero.
+  function HELD(x) { return S.badge("withheld", { text: "Not shown" }) + '<span class="rs-reason">Withheld under the source licence (' + esc(x.licence || "licence not recorded") + ")</span>"; }
   var TL_TYPE = {
     rating_published: "Rating published", rating_withheld: "Rating withheld", band_changed: "Band change",
     model_version_changed: "Model version change", evidence_added: "New evidence", coverage_lost: "Coverage lost",
@@ -58,12 +74,13 @@
   }
   // ISO 8601 day/hour windows in words; anything else is shown as published.
   function span(w) {
+    if (w && typeof w === "object") return day(w.start) === day(w.end) ? day(w.end) : (day(w.start) || "not recorded") + " to " + (day(w.end) || "not recorded");
     var m = /^P(?:(\d+)D)?(?:T(\d+)H)?$/.exec(w || "");
     if (!m || (!m[1] && !m[2])) return w || "not recorded";
     var u = function (n, s) { return +n + " " + s + (+n === 1 ? "" : "s"); };
     return [m[1] && u(m[1], "day"), m[2] && u(m[2], "hour")].filter(Boolean).join(" ");
   }
-  var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days", point_in_time: "point in time" };
+  function horizon(h) { return h === "point_in_time" ? "point in time" : /^P\d+D$/.test(h || "") ? span(h) : h || "n/a"; }
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -73,9 +90,13 @@
   function groupDigits(dec) {
     var s = String(dec), parts = s.split("."), int = parts[0], out = "";
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
+    // Trailing zeros of the fraction carry no value: "10500000.000000" reads as 10,500,000.
+    var frac = (parts[1] || "").replace(/0+$/, "");
+    return int + out + (frac ? "." + frac : "");
   }
-  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  function pct(frac) { var n = frac == null || frac === "" ? NaN : Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  // Content-hash identifiers are 64 characters; tables show the ends, the title all of it.
+  function shortId(id) { return String(id).length > 24 ? String(id).slice(0, 8) + "…" + String(id).slice(-4) : String(id); }
   function qs() { return new URLSearchParams(location.search); }
   function selfHref(changes) {
     var p = qs();
@@ -101,7 +122,7 @@
     var item = function (k, v) { rows.push("<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"); };
     item("Identifier", '<span class="rs-id">' + esc(a.asset_id) + "</span>");
     item("Subject type", esc(a.subject_type || "asset"));
-    item("Classes", esc((a.classes || []).join(", ")));
+    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
     if (a.deployments && a.deployments.length) {
       item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
     }
@@ -113,7 +134,7 @@
     if (snap) {
       item("Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
-        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.as_of) + "</span>");
+        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
       item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
     }
@@ -134,12 +155,12 @@
     var meta = '<dl class="ra-rating__meta">' +
       "<div><dt>Subject</dt><dd>asset</dd></div>" +
       "<div><dt>Direction</dt><dd>Higher severity means more risk</dd></div>" +
-      "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || g.horizon) + "</dd></div>" +
-      "<div><dt>Confidence</dt><dd>" + esc(g.confidence) + "</dd></div>" +
+      "<div><dt>Horizon</dt><dd>" + esc(horizon(g.horizon)) + "</dd></div>" +
+      "<div><dt>Confidence</dt><dd>" + esc(g.confidence || "n/a") + "</dd></div>" +
       "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
       // Kept when the score is withheld: the method still applies to this asset.
-      '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
-      "<div><dt>As of</dt><dd>" + when(g.as_of) + "</dd></div>" +
+      '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version || "n/a") + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
+      "<div><dt>As of</dt><dd>" + (when(g.as_of) || "n/a") + "</dd></div>" +
       '<div><dt>Snapshot</dt><dd><span class="rs-id">' + esc(snap.snapshot_id) + '</span> · <a href="' + esc(permalink) + '" data-permalink>Permalink</a></dd></div></dl>';
     var head;
     if (g.value == null) {
@@ -151,13 +172,17 @@
         '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>";
     }
     return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta +
-      '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of) + "</div></section>";
+      (g.withheld_reason === "rating_not_published" ? "" : '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of) + "</div>") + "</section>";
   }
 
   // ---- Drivers ------------------------------------------------------------------
   function drivers(snap) {
     var g = snap.rating, dims = snap.dimensions || [];
     var h = ['<section aria-labelledby="ra-drivers-h"><h2 id="ra-drivers-h">What drives this rating</h2>'];
+    if (!dims.length && g.withheld_reason !== "override_withholding") {
+      h.push(S.block("insufficient", { title: "Dimensions", detail: "No assessed dimensions are published for this asset." }));
+      return h.join("") + "</section>";
+    }
     if (g.withheld_reason === "override_withholding" || dims.every(function (d) { return stateOf(d) === "withheld"; })) {
       h.push(S.block("withheld", { title: "Dimensions", detail: "Dimensions are not shown while a reviewer withholds this rating.",
         rely: "Earlier published snapshots stay available from the snapshot selector and the timeline." }));
@@ -176,6 +201,8 @@
           tops.map(function (d) { return "<strong>" + esc(d.label) + "</strong> (" + because(d) + ")"; }).join(" and ") + ".") + "</p>");
     } else if (g.status === "partially_assessed") {
       h.push('<p class="ra-lead">Some dimensions are assessed, but no overall rating is published until every required dimension is.</p>');
+    } else if (g.value != null) {
+      h.push('<p class="ra-lead">This model does not publish a contribution per dimension, so no largest driver is named. Each dimension\'s own severity is below.</p>');
     } else {
       h.push('<p class="ra-lead">No dimension has enough evidence yet.</p>');
     }
@@ -185,7 +212,8 @@
     dimsSpec = {
       id: "ra-dims-table", className: "rs-table ra-table", complete: true,
       caption: { title: "Dimensions of the " + snap.model_version + " model as of " + day(snap.as_of) +
-        ". Aggregation: " + (snap.aggregation === "weighted_mean" ? "weighted mean" : snap.aggregation) + "; contribution = weight × severity, in severity points." },
+        ". Aggregation: " + (snap.aggregation === "weighted_mean" ? "weighted mean" : snap.aggregation === "worst_of" ? "the worst dimension" : snap.aggregation || "not recorded") +
+        (snap.aggregation === "weighted_mean" ? "; contribution = weight × severity, in severity points." : ". Dimensions have no weight or contribution where the model publishes none.") },
       rows: dims,
       rowAttrs: function (d) { return { "data-dim": d.key }; },
       columns: [
@@ -197,20 +225,22 @@
           status: function (d) { var st = stateOf(d); return !S.isUsable(st) || d.severity == null ? { state: st || "insufficient", text: "No value" } : null; } },
         // Weight and contribution are published decimal strings ("0.2", "10.0"),
         // shown exactly as published; the sort reads them as numbers.
-        { key: "weight", label: "Weight", className: "num", sort: "number", sortFirst: "descending", cell: function (d) { return esc(d.weight); } },
+        { key: "weight", label: "Weight", className: "num", sort: "number", sortFirst: "descending", cell: function (d) { return esc(d.weight == null ? "n/a" : d.weight); } },
         { key: "contribution", label: "Contribution (points)", className: "num", sort: "number", sortFirst: "descending", attrs: { "data-contribution": "" },
           value: function (d) { return !S.isUsable(stateOf(d)) ? null : d.contribution; },
           cell: function (d) {
             var st = stateOf(d);
-            return !S.isUsable(st) || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
+            return !S.isUsable(st) || d.contribution == null ? (g.value == null || S.isUsable(st) ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
         { key: "input", label: "Input", cell: function (d) {
           var f = d.features[0] || {};
           var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
             esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
+          if (f.withheld_under_licence) return esc(f.label) + ": " + HELD(f) + '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>";
           return esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
-            '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree; } },
+            '<span class="rs-sub">' + esc([].concat(f.source || []).join(", ") || "no source recorded") + " · window " + esc(span(f.window)) + " · observed " + (when(f.observed_at) || "not recorded") + "</span>" + disagree; } },
         { key: "evidence", label: "Evidence", cell: function (d) {
-          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
+          var ids = d.evidence_ids.filter(function (id, i, all) { return all.indexOf(id) === i; }); // one item can feed several inputs
+          return ids.length ? ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id" title="' + esc(id) + '">' + esc(shortId(id)) + "</a>"; }).join("<br>")
             : S.badge(stateOf(d) || "insufficient", { text: "No evidence" }); } },
       ],
     };
@@ -235,13 +265,14 @@
       rows: items,
       rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
       columns: [
-        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span>"; } },
+        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return (e.withheld_under_licence ? HELD(e) : esc(e.summary || "No summary")) + '<span class="rs-sub rs-id" title="' + esc(e.id) + '">' + esc(shortId(e.id)) + "</span>"; } },
         { key: "type", label: "Type", cell: function (e) { return esc(EV_TYPE[e.type] || e.type); } },
-        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>'; } },
+        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + (e.doc_url ? ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>' : ""); } },
         { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
         { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
         { key: "status", label: "Status", cell: function (e) {
-          return (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
+          // The status of a withheld value can give the value away (an observed zero).
+          return (e.withheld_under_licence ? "Not shown" : stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
       ],
     }));
     h.push("</section>");
@@ -261,6 +292,10 @@
     var events = (tl && tl.events) || [];
     var gaps = (tl && tl.coverage && tl.coverage.gaps) || [];
     var h = ['<section aria-labelledby="ra-tl-h"><h2 id="ra-tl-h">Timeline</h2>'];
+    if (tl && tl.unavailable) {
+      h.push(S.block("unavailable", { title: "Timeline", detail: "Not served yet. This does not mean nothing happened.", missing: tl.unavailable, rely: "The snapshot above is complete without it." }));
+      return h.join("") + "</section>";
+    }
     if (!events.length && !gaps.length) {
       h.push(S.block("empty", { title: "Timeline", detail: "Nothing has been recorded for this asset yet." }));
       return h.join("") + "</section>";
@@ -310,7 +345,7 @@
     var h = ['<section aria-labelledby="ra-peers-h" data-section="peers"><h2 id="ra-peers-h">Peers</h2>'];
     var pr = await SRC.peers(a.asset_id, asOf);
     if (!pr.ok) {
-      h.push(S.block("unavailable", { title: "Peers", missing: pr.message, rely: "The rest of this page does not depend on it." }));
+      h.push(S.block("unavailable", { title: "Peers", detail: pr.unserved ? "Not served yet. This does not mean the asset has no peers." : undefined, missing: pr.message, rely: "The rest of this page does not depend on it." }));
     } else if (pr.status === "no_peer_group") {
       h.push(S.block("empty", { title: "Peers", detail: "No peer group is published for this asset's class, so no peers are suggested. A comparison with any other asset will say it is across groups." }));
       h.push('<p><a href="' + compareHref([a.asset_id], asOf) + '" data-compare="self">Open the comparison page with ' + esc(a.name) + "</a></p>");
@@ -346,8 +381,12 @@
 
   async function symbolList(sym) {
     setTitle("Ticker " + sym);
-    var list = await SRC.bySymbol(sym);
-    var body = $("ra-body");
+    var body = $("ra-body"), list;
+    try { list = await SRC.bySymbol(sym); } catch (e) {
+      body.removeAttribute("aria-busy");
+      S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up (" + e.message + ").", view: view, action: { label: "Try again", href: location.href } });
+      return;
+    }
     body.removeAttribute("aria-busy");
     if (!list.length) {
       S.render(body, "empty", { title: "Ticker " + sym, detail: "No asset in the dataset carries this ticker.", action: { label: "Search the index", href: "/research/?q=" + encodeURIComponent(sym) }, view: view });
@@ -381,7 +420,7 @@
     }
     last = ans;
     var a = ans.asset, snap = ans.snapshot;
-    setTitle(a.name + " (" + a.symbol + ")");
+    setTitle(a.name + (a.symbol ? " (" + a.symbol + ")" : ""));
     var b = [];
     if (ans.demo) {
       b.push(S.block("demo", { title: "Asset detail", since: snap ? snap.as_of : null,
@@ -404,7 +443,9 @@
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
+      if (ans.export_unavailable) html.push('<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
+        S.block("unavailable", { title: "Export", detail: "Not offered yet.", missing: ans.export_unavailable }) + "</section>");
+      else if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");
