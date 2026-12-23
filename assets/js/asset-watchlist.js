@@ -130,7 +130,7 @@
       ? '<span data-successor>Retired ' + esc(day(it.lifecycle.date)) + (v.successor ? '. Successor: <a href="/research/asset/?id=' + esc(v.successor.id) + '">' + esc(v.successor.name) + "</a>" : "") + "</span>"
       : (g ? (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
           C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
-            as_of: g.as_of, model_version: g.model_version, horizon: g.horizon }, { name: it.name }) : "No rating published");
+            as_of: g.as_of, model_version: g.model_version, horizon: g.horizon, critical_condition: it.critical_condition }, { name: it.name }) : "No rating published");
     return '<tr data-item="' + esc(it.asset_id) + '">' +
       '<th scope="row" data-label="Asset">' + name + (it.note ? '<span class="rs-sub" data-note>Note: ' + esc(it.note) + "</span>" : "") + "</th>" +
       '<td data-label="Risk severity">' + rating + "</td>" +

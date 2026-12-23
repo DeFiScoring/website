@@ -112,6 +112,9 @@
       coverage: measure(g.coverage, "share of rating weight backed by usable inputs", derived("observed")),
       reason_codes: g.withheld_reason ? [g.withheld_reason] : g.status === "pending_review" ? ["pending_review"] : [],
     };
+    // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
+    var cc = s.critical_condition;
+    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
     if (rated) rating.value = measure(g.value, SEV, derived("observed"));
     if (!rated) rating.missing_inputs = missing;
     return {
@@ -171,6 +174,9 @@
     push("rating", "overall", "band", x.rating.band || "");
     push("rating", "overall", "coverage", x.rating.coverage);
     push("rating", "overall", "confidence", x.rating.confidence || "");
+    push("rating", "overall", "critical_condition_state", x.rating.critical_condition.state);
+    x.rating.critical_condition.codes.forEach(function (c) { push("rating", "overall", "critical_condition_code", c); });
+    push("rating", "overall", "critical_condition_text", x.rating.critical_condition.text);
     x.rating.reason_codes.forEach(function (c) { push("rating", "overall", "reason_code", c); });
     (x.rating.missing_inputs || []).forEach(function (m) { R.push(row("rating", m.dimension, "missing_input", m.input, "", m.status, m.reason, "", "")); });
     x.dimensions.forEach(function (d) {
