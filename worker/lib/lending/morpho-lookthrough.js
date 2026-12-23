@@ -47,6 +47,8 @@ export function marketId(params) {
 export function openMarket(config) {
   const id = marketId(config.params);
   if (id !== config.id) return { withheld: true, reason: "unknown_market_configuration", claimed: config.id, computed: id };
+  // A protocol fee mints shares to the fee recipient on every accrual; it is not modelled.
+  if (config.fee_wad != null && BigInt(config.fee_wad) !== 0n) return { withheld: true, reason: "unsupported_market_fee", market: id };
   return {
     id, params: { ...config.params, lltv: BigInt(config.params.lltv) },
     supplyAssets: 0n, supplyShares: 0n, borrowAssets: 0n, borrowShares: 0n, lastUpdate: config.created_at,
@@ -66,8 +68,17 @@ export function accrue(m, t) {
   m.lastUpdate = t;
 }
 
-/** Apply one action; returns the shares or assets moved. */
+/** Apply one action; returns the shares or assets moved. A refused action changes nothing, as a reverted call would. */
 export function act(m, a) {
+  if (BigInt(a.assets ?? 0) < 0n) throw new RangeError("negative_amount");
+  const { positions, ...totals } = m, held = positions[a.who] && { ...positions[a.who] };
+  try { return apply(m, a); } catch (e) {
+    Object.assign(m, totals);
+    if (held) positions[a.who] = held; else delete positions[a.who];
+    throw e;
+  }
+}
+function apply(m, a) {
   accrue(m, a.t);
   const p = posOf(m, a.who);
   const amt = BigInt(a.assets ?? 0);

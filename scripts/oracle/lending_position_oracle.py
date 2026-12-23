@@ -22,9 +22,9 @@ def nearest(num, den):
 
 
 def threshold(m, reserve):
-    """The threshold in force at the cutoff: the last executed change, else the base."""
+    """The threshold in force at the cutoff: the last executed change by block and log, else the base."""
     done = [g for g in m.get("governance", []) if g["type"] == "execution" and g["reserve"] == reserve and g["block"] <= m["cutoff"]["block"]]
-    return max(done, key=lambda g: g["block"])["lt_bps"] if done else m["reserves"][reserve]["lt_bps"]
+    return max(done, key=lambda g: (g["block"], g.get("log_index", 0)))["lt_bps"] if done else m["reserves"][reserve]["lt_bps"]
 
 
 def solve(m):
@@ -58,7 +58,8 @@ def solve(m):
             slot(e["borrower"], dr)["d"] -= nearest(int(e["debt_to_cover"]) * RAY, borrow_index[dr])
             moved = nearest(int(e["collateral_seized"]) * RAY, supply_index[cr])
             slot(e["borrower"], cr)["s"] -= moved
-            slot(e["liquidator"], cr)["s"] += moved
+            if e["receive_a_token"]:  # otherwise the asset itself leaves the pool
+                slot(e["liquidator"], cr)["s"] += moved
 
     out = {}
     for a, rs in book.items():
