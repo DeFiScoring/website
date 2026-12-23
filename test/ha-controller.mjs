@@ -392,6 +392,21 @@ check("no network request was attempted", fetched === 0, fetched);
     check("promotion: a candidate revoked during its freshness check is not promoted", w.co.route.serving === null && w.co.events.some((e) => e.type === "standby_lost"), w.co.route);
   }
   {
+    // i1 is lost. The only standby, i2, is behind and slow to say so; meanwhile i1 comes back.
+    let release, hold = false;
+    const slow = tinyAdapter({ c: HASHED(20), f: 0 }, "n2"), head = slow.getHead;
+    slow.getHead = async (q) => { if (hold) await new Promise((r) => { release = r; }); return head(q); };
+    const w = await up({ adapters: { n2: slow } });
+    hold = true;
+    const losing = w.co.disconnect("i1");
+    await Promise.resolve();
+    const back = await w.co.connect("i1");
+    const epoch = w.co.route.epoch;
+    release(); await losing;
+    check("promotion: a slow, stale standby does not remove the instance that took over meanwhile",
+      back.ok && w.co.route.serving === "i1" && w.co.route.epoch === epoch && w.co.events.some((e) => e.type === "promotion_superseded") && (await w.co.read("k")).ok, w.co.route);
+  }
+  {
     const { co } = await up(); await co.restore(co.snapshot());
     const epoch = co.route.epoch, r = await co.failback("i1");
     check("failback is refused while routing is disabled, and the route is unchanged", !r.ok && r.reason === "routing_disabled" && co.route.serving === null && co.route.epoch === epoch, r);
