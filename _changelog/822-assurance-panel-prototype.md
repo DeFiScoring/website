@@ -11,3 +11,8 @@
 
   No key material or digest is embedded.
 - Browser checks at 390, 320 and 1440 px cover keyboard use, reflow, retry, revocation and the denied role. A shared grid rule stops wide tables from widening the page.
+
+- The tenant guard, which no route uses yet, now asks for a current access
+  review before an administrator lists or counts records, not only before a
+  read. A principal with no tenant matches nothing. A restriction kind it does
+  not know restricts the record.
