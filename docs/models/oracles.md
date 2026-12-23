@@ -165,6 +165,6 @@ S07 removed the stale outage overlap register entry after reproducing #704 on ma
 
 - RWA factors other than NAV age (#190): documentary-evidence rules (legal claim kind, custody, redemption terms, source hierarchy), not arithmetic. `test/class-rwa.mjs` covers them.
 - The stablecoin evaluation (`evaluateStablecoin`) beyond its feature functions: how features become dimension states and scores. `test/class-stablecoin.mjs` covers it.
-- Network profiles (#514): `network-profile.js` inheritance (weakest dependency, withheld parent). It is rule-based and covered by `test/class-network.mjs`.
+- Network profiles (#514) have their own oracle and definitions: [`oracles-network.md`](oracles-network.md).
 - `tracePtLoop` (#771): its edge-walk rules are covered by `test/risk-synthetic-leverage.mjs`.
 - Chain-specific address spelling in `topNShare`, covered by `test/common-dimensions.mjs`.
