@@ -107,6 +107,8 @@ Confidence and abstention reasons are shown alongside.
 - `non_transferable`: soulbound or otherwise non-transferable tokens.
 - `inactive_below_minimum`: below the published lifetime minimum of executed trades.
 
+Each exclusion carries its review state. With no dated review by the evaluation time it is `unreviewed`, never confirmed.
+
 ## Known limitations and failure modes
 - The wash filters are heuristics. Circular flows through three or more addresses, and wash trading spread across many wallets, are not caught by this version. The gap is a lower bound on artificial volume.
 - Trait bids are not included in depth. A collection whose liquidity sits in trait bids reads as shallower than it is.
@@ -138,3 +140,4 @@ Implementation check, not validation: `bidDepth`, `holderConcentration` and `was
 ## Change history
 - 0.1.0-draft (2026-12-10): first slice. Raw and filtered sales, bid depth at three quantities, concentration with escrow excluded, metadata mutability, floor provenance, collection-versus-token boundary and gate artifacts. Thresholds null. No reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
+- 2026-12-23 (0.1.0-draft, behaviour fix, #192): an excluded collection carries its review state. Thresholds stay null; no output was published.

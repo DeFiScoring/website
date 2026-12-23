@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"2b7b5fe3c50971c0987ed10457602870\""
+    "etag": "\"7f412d6938c600ae4538dfe537f9b9ee\""
   },
   "body": {
     "data": {
@@ -97,6 +97,7 @@
           "source_ref": null
         }
       ],
+      "classification_url": "/methodology/#classification",
       "relationships": [
         {
           "kind": "issued_by",
@@ -138,6 +139,7 @@
       ],
       "class": "null",
       "classification_status": "string",
+      "classification_url": "string",
       "control_facets": [
         {
           "as_of": "null",

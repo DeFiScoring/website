@@ -126,14 +126,14 @@ async function run(browser, base, vp) {
   const P = r.page;
   ok(`${vp.name} computed: fixed copy shown first, visible without interaction`,
     (await P.$eval('#dx-body [data-copy="recorded"]', (e) => { const b = e.getBoundingClientRect(); return e.textContent.trim() + "|" + (b.width > 0 && b.height > 0 && b.right <= innerWidth + 1); })) === COPY + "|true");
-  ok(`${vp.name} computed: nested list and table both present`, !!(await P.$('[data-view="list"]')) && !!(await P.$('table[data-view="table"]')));
-  const tableRows = await P.$$eval('table[data-view="table"] tbody tr', (l) => l.map((tr) => [...tr.cells].map((c) => c.textContent.trim())));
+  ok(`${vp.name} computed: nested list and table both present`, !!(await P.$('[data-view="list"]')) && !!(await P.$('[data-view="table"] table')));
+  const tableRows = await P.$$eval('[data-view="table"] table tbody tr', (l) => l.map((tr) => [...tr.cells].map((c) => c.textContent.trim())));
   ok(`${vp.name} computed: table lists the three hand-listed edges with source and as-of on each`,
     tableRows.length === 3 && tableRows.every((c) => /^src:fixture-\d+$/.test(c[8]) && /^2026-11-01$/.test(c[9])), tableRows);
   ok(`${vp.name} computed: list has the same edges as the table`,
     (await P.$$eval('[data-view="list"] li[data-edge]', (l) => l.map((x) => x.dataset.edge).sort().join())) ===
-    (await P.$$eval('table[data-view="table"] tbody tr', (l) => l.map((x) => x.dataset.edge).sort().join())));
-  ok(`${vp.name} computed: table scrolls inside a labelled, focusable region`, await P.$eval(".dx-scroll", (x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && !!x.getAttribute("aria-label")));
+    (await P.$$eval('[data-view="table"] table tbody tr', (l) => l.map((x) => x.dataset.edge).sort().join())));
+  ok(`${vp.name} computed: table scrolls inside a labelled, focusable region`, await P.$eval('[data-view="table"] [role="region"]', (x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && !!(x.getAttribute("aria-label") || (document.getElementById(x.getAttribute("aria-labelledby")) || {}).textContent || "").trim()));
   ok(`${vp.name} computed: one h1, sections headed`, (await P.$$("h1")).length === 1 && (await P.$$eval("#dx-body h2", (l) => l.map((h) => h.id).join())) === "dx-list-h,dx-table-h,dx-counts-h");
   ok(`${vp.name} computed: Counts section says it is not a rating`, /not a rating, a probability or a loss/.test(await P.textContent(".dx-counts")));
   ok(`${vp.name} computed: historical as-of noted`, !!(await P.$('[data-note="historical"]')));
@@ -141,15 +141,15 @@ async function run(browser, base, vp) {
   ok(`${vp.name} signed-out read: no credentials sent, GET only`, st.calls.length === 1 && st.calls[0].cookie === null && st.calls[0].method === "GET", st.calls);
   ok(`${vp.name} computed: form reflects the query`, (await P.$eval("#dx-subject", (e) => e.value)) === "ast_c1" && (await P.$eval("#dx-depth", (e) => e.value)) === "3");
   const stacked = await P.evaluate(() => {
-    const t = document.querySelector('table[data-view="table"]');
+    const t = document.querySelector('[data-view="table"] table');
     const headVisible = getComputedStyle(t.tHead).display !== "none";
     const labels = [...t.tBodies[0].rows[0].cells].map((c) => getComputedStyle(c, "::before").content);
     return { headVisible, labels, narrow: innerWidth <= 760 };
   });
   ok(`${vp.name} computed: ${vp.width <= 760 ? "stacked rows label every cell, no empty sort bar" : "column headers shown"}`,
     stacked.narrow ? !stacked.headVisible && stacked.labels.every((x) => /^"[A-Za-z ]+"$/.test(x)) : stacked.headVisible, stacked);
-  await P.focus(".dx-scroll");
-  ok(`${vp.name} keyboard: the table region takes focus`, await P.evaluate(() => document.activeElement.classList.contains("dx-scroll")));
+  await P.focus('[data-view="table"] [role="region"]');
+  ok(`${vp.name} keyboard: the table region takes focus`, await P.evaluate(() => document.activeElement.matches('[data-view="table"] [role="region"]')));
   await common(P, vp, "computed", r.errors); await r.ctx.close();
 
   const states = [

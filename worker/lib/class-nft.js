@@ -178,6 +178,14 @@ export function holdingsFigure(count, indicative) {
 
 // ── evaluation ───────────────────────────────────────────────────────────────
 
+/** Review state of a collection's inclusion decision: recorded, or `unreviewed`. Never defaulted to confirmed. */
+function reviewOf(d, as_of) {
+  const r = d.review;
+  // A review recorded after the evaluation time is not known yet (#621).
+  if (!r || !r.state || !r.reviewed_at || Number.isNaN(ms(r.reviewed_at)) || ms(r.reviewed_at) > ms(as_of)) return { state: 'unreviewed', reviewed_at: null, reviewer_role: null };
+  return { state: r.state, reviewed_at: r.reviewed_at, reviewer_role: r.reviewer_role ?? null };
+}
+
 function exclusion(d) {
   const id = d.identity || {};
   if (!d.collection_id || id.canonical !== true) return { reason: 'identity_unresolved', reason_code: 'subject_excluded' };
@@ -195,7 +203,8 @@ function exclusion(d) {
 export function evaluateNftCollection(d, P, { as_of }) {
   const base = { subject_id: d.collection_id ?? null, scope: 'collection', statement: COLLECTION_STATEMENT, not_applicable: [...NOT_APPLICABLE] };
   const ex = exclusion(d);
-  if (ex) return { ...base, subject_state: 'excluded', ...ex, dimensions: [], factors: {}, notes: [] };
+  // An exclusion keeps its review state, so a listed exclusion shows whether a person confirmed it.
+  if (ex) return { ...base, subject_state: 'excluded', ...ex, review: reviewOf(d, as_of), dimensions: [], factors: {}, notes: [] };
   const unset = unsetThresholds(P);
   if (unset.length) return { ...base, subject_state: 'withheld', reason: 'class_model_not_ready', reason_code: 'class_model_not_ready', unset, dimensions: [], factors: {}, notes: [] };
 
