@@ -19,6 +19,7 @@
 
 import { requireSession } from "../lib/auth.js";
 import { getSubscription, TIERS } from "../lib/tiers.js";
+import { WALLET_COUNT_SQL } from "../lib/wallet-capacity.js";
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -50,10 +51,9 @@ const CARDINALITY_KEYS = new Set([
 // the previous `deleted_at IS NULL` filter failed on every call and, caught,
 // showed 0 used next to a refusal at the limit, #463).
 const CARDINALITY_SQL = {
-  "wallets.linked":  "SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?",
+  ...WALLET_COUNT_SQL,   // wallets.linked and watchlist.size, shared with the membership store (#1024)
   "alerts.rules":    "SELECT COUNT(*) AS n FROM alert_rules WHERE user_id = ?",
   "alerts.channels": "SELECT COUNT(*) AS n FROM alert_channels WHERE user_id = ?",
-  "watchlist.size":  "SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?",
 };
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
