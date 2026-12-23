@@ -46,17 +46,17 @@ Every row is implemented and tested with synthetic data, offline. None may read 
 
 ## Evidence
 
-Run offline on 2026-12-23 at commit `6427c101`, on Node 22.24, by the session that made the change.
+Run offline on 2026-12-23 at commit `6b1ccc5b`, on Node 22.24, by the session that made the change.
 
 | Capability | Suite | Passed |
 |---|---|---|
 | INT-049 | `test/intel-runtime.mjs` | 131/131 |
-| INT-050 | `test/intel-hardware.mjs` | 95/95 |
+| INT-050 | `test/intel-hardware.mjs` | 96/96 |
 | INT-051 | `test/intel-model-registry.mjs` | 136/136 |
-| INT-053 | `test/intel-routing.mjs` | 90/90 |
+| INT-053 | `test/intel-routing.mjs` | 93/93 |
 | INT-054 | `test/intel-bench.mjs` | 145/145 |
 | INT-055 | `test/intel-repository-comprehension.mjs` | 47/47 |
-| INT-056 | `test/intel-financial-risk-specialist.mjs` | 35/35 |
+| INT-056 | `test/intel-financial-risk-specialist.mjs` | 37/37 |
 | INT-058 | `test/intel-testing-verification-specialist.mjs` | 52/52 |
 | INT-059 | `test/intel-secure-coding-specialist.mjs` | 48/48 |
 | INT-061 | `test/intel-sandbox.mjs` | 273/273 |
