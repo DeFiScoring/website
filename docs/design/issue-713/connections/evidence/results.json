@@ -1,0 +1,142 @@
+{
+  "schema": "connections-fixture-evidence/1",
+  "issue": 868,
+  "release_gate": 833,
+  "engine": "Chromium 156.0.8078.79",
+  "tested_on": "2026-12-22",
+  "route": "/connections/",
+  "flag": "loopback_fixture_only",
+  "fixture": "test/fixtures/portfolio/host-connections.mjs",
+  "entry": "/",
+  "return": "/",
+  "coverage": [
+    "U087",
+    "U088",
+    "U090",
+    "U091",
+    "U092"
+  ],
+  "roles": [
+    "pro_owner",
+    "restricted_client"
+  ],
+  "entitlement": "synthetic",
+  "reviewer": null,
+  "released": false,
+  "viewports": [
+    320,
+    360,
+    375,
+    390,
+    430,
+    768,
+    1440
+  ],
+  "frames": [
+    {
+      "file": "desktop-consent-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/"
+    },
+    {
+      "file": "desktop-denied-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/"
+    },
+    {
+      "file": "phone-reflow-320.png",
+      "viewport": {
+        "width": 320,
+        "height": 568
+      },
+      "route": "/connections/"
+    },
+    {
+      "file": "phone-handoff-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "route": "/connections/"
+    },
+    {
+      "file": "desktop-strict-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/?scenario=strict"
+    },
+    {
+      "file": "desktop-stale-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/?scenario=stale"
+    },
+    {
+      "file": "desktop-interrupted-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/?scenario=interrupted"
+    }
+  ],
+  "checks": [
+    "Entry starts at a visible skip link",
+    "Public ratings are the default on first entry",
+    "The keyboard moves to approval after review and keeps a visible focus ring",
+    "Consent exposes recipient-specific paths and names the approved revision",
+    "Both consent actions fit in the desktop viewport",
+    "Keyboard cancellation restores focus and records no receipt",
+    "Fixture stress and source disagreement match the web facts for ChatGPT",
+    "Fixture stress and source disagreement match the web facts for Claude",
+    "Each recipient has distinct receipts and grant quota for two successful reads",
+    "A denied read records zero disclosure",
+    "A revoked Claude grant is denied and the independent ChatGPT grant remains active",
+    "Reconnect requires new consent and starts a fresh counter",
+    "Desktop axe WCAG A/AA scan has no violations []",
+    "Desktop actions generated no uncaught page errors",
+    "Return route leads back to the fixture entry point",
+    "No horizontal overflow at 320×568",
+    "At 320 CSS pixels, 200% text size reflows and keeps the handoff visible",
+    "No uncaught page errors at 320px",
+    "No horizontal overflow at 360×800",
+    "No uncaught page errors at 360px",
+    "No horizontal overflow at 375×812",
+    "No uncaught page errors at 375px",
+    "No horizontal overflow at 390×844",
+    "Mobile gives an eligible-device handoff without an approval path",
+    "Phone axe WCAG A/AA scan has no violations []",
+    "No uncaught page errors at 390px",
+    "No horizontal overflow at 430×932",
+    "No uncaught page errors at 430px",
+    "No horizontal overflow at 768×1024",
+    "No uncaught page errors at 768px",
+    "No horizontal overflow at 1440×900",
+    "No uncaught page errors at 1440px",
+    "strict fixture shows the correct restriction and leaves 0 review actions",
+    "workspace fixture shows the correct restriction and leaves 1 review actions",
+    "restricted fixture shows the correct restriction and leaves 2 review actions",
+    "Stale evidence withholds values and gives a recovery instruction",
+    "An interrupted authorization leaves no receipt and returns focus to review",
+    "A fresh review recovers after authorization is interrupted",
+    "Claude's desktop interface is explicitly labeled as a remote model",
+    "No external browser requests were attempted"
+  ],
+  "unrun": [
+    "Real iOS Safari",
+    "Real Android Chrome",
+    "Assistive-technology session",
+    "Real hosted accounts and workspace policy",
+    "Reviewer sign-off"
+  ]
+}
