@@ -1,6 +1,6 @@
 # Session 08 handoff: agents, distribution and assurance (overnight)
 
-Session `DFS-20261223-S08N`, 2026-12-23, from `main` at `89ee1cf5`. It continues [Session 16](S16-assurance-closure.md). Nothing was merged, deployed or switched on.
+Session `DFS-20261223-S08N`, 2026-12-23, from `main` at `89ee1cf5`, brought up to `aed0ebd7`. It continues [Session 16](S16-assurance-closure.md). Nothing was merged, deployed or switched on.
 
 **Start here:** the [closure register](../../decisions/closure-register.md) lists what each of the 49 issues still needs. The [owner packets](../../decisions/owner-packets.md) list the open decisions.
 
@@ -8,15 +8,15 @@ Session `DFS-20261223-S08N`, 2026-12-23, from `main` at `89ee1cf5`. It continues
 
 | Pull request | What it holds | Next step |
 |---|---|---|
-| DeFiScoring/website#1407 | Register, owner cards, launch matrix, the last fixes for #740 and #855 | After #1367 is on `main`: merge `main`, rerun, mark it ready |
+| DeFiScoring/website#1407 | Register, owner cards, launch matrix, the last fixes for #740 and #855 | Ready: #1367 is on `main`. Review, then merge |
 | DeFiScoring/website#1438 | One OpenAPI document and one data-rights rule for the API and assistants (#1025) | Review, then merge |
 | DeFiScoring/website#1464 | Agent plans, runs, claim checks, studio and held-out study (#860 to #866, #1021). Replaces #1318 | Merge after #1344, which it contains |
 | DeFiScoring/website#1481 | An owner for every UI check, the seven-width sweep, two page fixes, sourced-only pricing notes (#833, #542) | Review, then merge |
 | DeFiScoring/website#1455 | Design boards. The author is still working on them | Reconcile with the shipped dossier page, below |
 
-**Order:** #1342, #1344, #1438, #1464. #1407 can land at any point after #1367, and #1481 at any point.
+**Order:** #1342, #1344, #1438, #1464. #1407 and #1481 can land at any point. #1464 contains #1481, so either of those two can go first.
 
-**Expected conflicts:** #1407 and #1438 in `docs/contract-index.json`, which is generated. #1407 and #1464 in `test/manifest.json`; keep both sets of lines. #1464 and #1481 in `scripts/validation/ui-release-gate.mjs` and its JSON: keep both changes, then run the script with `--write`.
+**Expected conflict:** the four together conflict only in `docs/contract-index.json`; keep both sets of entries.
 
 ## Issues
 
@@ -39,12 +39,12 @@ Session `DFS-20261223-S08N`, 2026-12-23, from `main` at `89ee1cf5`. It continues
 
 ## Requests to other sessions
 
-- **Session 03:** `test/run.mjs` lines for `agent-orchestrator`, `agent-security`, `analysis-studio`, `ai-adapter`, `heldout-eval`, `payer-ledger-do`, `distribution-batch-events`, `claims-register`, `news-evidence-probes` and `closure-register`. CI does not run them until then.
+- **Session 03:** `test/run.mjs` lines for `agent-security`, `analysis-studio`, `heldout-evidence-eval`, `portfolio-usage-residual`, `distribution-batch-events`, `mcp-portfolio`, `mcp-hosts`, `claims-register`, `news-evidence-probes` and `closure-register`. CI does not run them until then.
 - **Session 07:** `portfolio-usage-residual` (T14) fails on `main` and passes on #1464. #860, #861 and #1021 are yours to verify and close after #1464.
 
 ## Not done
 
 - No live model, assistant host, participant, physical device or screen reader was used. No such result is claimed.
-- The full suite has not run on a tree with every pull request merged.
+- Nothing above is merged. A local tree with #1342, #1344, #1407, #1438, #1464 and #1481 on `main` at `aed0ebd7` passed 553 of 553 suites, three at a time, on Node 22. Other open pull requests were not in it.
 - #806 still needs a product screen. The prototype shows every state with fixed text. The screen should follow the human ratings of #804.
 - The parents #105, #546, #713, #715, #834 and #843 stay open.

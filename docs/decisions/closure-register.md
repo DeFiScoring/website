@@ -1,6 +1,6 @@
 # Programme closure register
 
-Generated from [`closure-register.json`](closure-register.json) by `node scripts/closure-register.mjs --write`. Do not edit by hand. States as of 2026-12-23, against `main` at `89ee1cf5` plus the pull request that adds this file.
+Generated from [`closure-register.json`](closure-register.json) by `node scripts/closure-register.mjs --write`. Do not edit by hand. States as of 2026-12-23, against `main` at `aed0ebd7` plus the pull request that adds this file.
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
@@ -207,7 +207,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 | 2 | Existing navigation and role boundaries kept; proposed and available capabilities labelled | Repository record: `docs/design/issue-713/coverage-map.md` | Nothing. Met. |
 | 3 | Every U001 to U203 entry maps to phone and desktop frames, recovery cases and a result | Repository record: `docs/design/issue-713/coverage.json` | **Unbuilt work:** 199 of 203 rows are design-complete in the release map, and no row has a test result there. *Owner: design, with #833.* Next: Reconcile the coverage list with the release map row by row. |
 | 4 | Borrower, advisor, reviewer and integration tasks are run and defects filed | Nothing | **Participants or buyers:** No participant task has been run. Scripted journeys do not count. *Owner: designated owner, then the study moderator.* Next: Decide #542, then run the protocol. |
-| 5 | The handoff, gaps and release recommendation are returned | Repository record: `docs/design/issue-713/README.md`<br>Repository record: `docs/decisions/s15-programme-review-2026-12-21.md` | **Another issue:** 17 of 27 design tasks were open at the last count. *Owner: design sessions.* Next: Issue the final recommendation after #742. |
+| 5 | The handoff, gaps and release recommendation are returned | Repository record: `docs/design/issue-713/README.md`<br>Repository record: `docs/decisions/s15-programme-review-2026-12-21.md` | **Another issue:** 15 of 27 design tasks are open. *Owner: design sessions.* Next: Issue the final recommendation after #742. |
 
 ### #715 Delivery plan: risk management and Pro reporting
 
@@ -459,7 +459,7 @@ Criterion 1 failed on `main`: a loan reachable only through a held vault share w
 
 ### #863 Agents A2: three specialists and one optional editor
 
-Its suites are not listed in the CI runner yet. Session 03 holds that file.
+CI runs `agent-orchestrator` and `payer-ledger-do` since #1367. `agent-security` is not listed yet.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
@@ -576,4 +576,4 @@ Session 08 repeated the checks on `main` at `89ee1cf5` with its own probes, then
 | 1 | The landing order and one owner per shared file are recorded on #200 | Nothing | **Owner decision:** Session 08 proposes #1342, #1344, #1438, then #1464. No owner has confirmed it. *Owner: designated owner.* Next: Confirm the order and the file owners. |
 | 2 | The agent work is rebuilt on main without undoing its ledger and price fixes | Fixture test: `test/usage-billing.mjs`<br>Fixture test: `test/usage-ledger.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` (not in `npm test` yet) | **Unbuilt work:** The rebuilt work is in DeFiScoring/website#1464 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Unbuilt work:** The single document and its drift check is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 4 | Merging everything into main gives no conflict and the full runner passes | Nothing | **Unbuilt work:** The order is #1342, #1344, #1438, #1464. The full run on the merged result has not been done. *Owner: Session 08.* Next: Run it on the merged tree before the second one lands. |
+| 4 | Merging everything into main gives no conflict and the full runner passes | Nothing | **Unbuilt work:** The order is #1342, #1344, #1438, #1464. All of them together with #1407 and #1481 passed 553 of 553 suites locally on `main` at `aed0ebd7`. They are not merged. *Owner: the integrator.* Next: Merge them in that order. Rerun if `main` changed the same files. |

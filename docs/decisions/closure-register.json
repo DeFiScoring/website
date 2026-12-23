@@ -1,7 +1,7 @@
 {
  "version": "closure-register/1",
  "as_of": "2026-12-23",
- "main": "89ee1cf5",
+ "main": "aed0ebd7",
  "assigned": [
   105,
   195,
@@ -1639,7 +1639,7 @@
      "blockers": [
       {
        "kind": "dependency",
-       "missing": "17 of 27 design tasks were open at the last count.",
+       "missing": "15 of 27 design tasks are open.",
        "owner": "design sessions",
        "next": "Issue the final recommendation after #742."
       }
@@ -4171,7 +4171,7 @@
    "issue": 863,
    "title": "Agents A2: three specialists and one optional editor",
    "github_state": "open",
-   "note": "Its suites are not listed in the CI runner yet. Session 03 holds that file.",
+   "note": "CI runs `agent-orchestrator` and `payer-ledger-do` since #1367. `agent-security` is not listed yet.",
    "criteria": [
     {
      "n": 1,
@@ -5297,9 +5297,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The order is #1342, #1344, #1438, #1464. The full run on the merged result has not been done.",
-       "owner": "Session 08",
-       "next": "Run it on the merged tree before the second one lands."
+       "missing": "The order is #1342, #1344, #1438, #1464. All of them together with #1407 and #1481 passed 553 of 553 suites locally on `main` at `aed0ebd7`. They are not merged.",
+       "owner": "the integrator",
+       "next": "Merge them in that order. Rerun if `main` changed the same files."
       }
      ]
     }
