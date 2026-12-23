@@ -325,6 +325,39 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
     await r.ctx.close();
   }
 
+  // ------------------------------------------ every board: pressed buttons keep their name
+  // aria-pressed carries the state, so the accessible name (text outside aria-hidden) must not change with it.
+  {
+    const fs = require("node:fs"), path = require("node:path");
+    const dir = path.join(__dirname, "..", "prototype", "713");
+    const todo = fs.readdirSync(dir).filter((d) => /^pass\d$/.test(d)).flatMap((d) => fs.readdirSync(path.join(dir, d)).filter((f) => f.endsWith(".html")).map((f) => `${d}/${f}`));
+    const total = todo.length, renamed = []; let clicked = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      const x = await H.newPage(browser, base, D1440);
+      for (let f; (f = todo.shift());) {
+        await x.page.goto(`${base}/prototype/713/${f}`, { waitUntil: "load" });
+        await x.page.waitForSelector("#dc-root > *");
+        const got = await x.page.evaluate(async () => {
+          const all = () => [...document.querySelectorAll("#dc-root [aria-pressed]")], bad = [];
+          const name = (el) => { const c = el.cloneNode(true); c.querySelectorAll('[aria-hidden="true"]').forEach((h) => h.remove()); return (el.getAttribute("aria-label") || c.textContent).replace(/\s+/g, " ").trim(); };
+          let n = 0;
+          for (let i = 0; i < all().length; i++) {
+            const el = all()[i];
+            if (el.disabled) continue;
+            const was = name(el), state = el.getAttribute("aria-pressed");
+            el.click(); n++;
+            await new Promise((d) => setTimeout(d, 15));
+            if (el.isConnected && el.getAttribute("aria-pressed") !== state && name(el) !== was) bad.push(`${was} → ${name(el)}`);
+          }
+          return { n, bad };
+        });
+        clicked += got.n; renamed.push(...got.bad.map((b) => `${f}: ${b}`));
+      }
+      await x.ctx.close();
+    }));
+    ok("every board: a button with aria-pressed keeps its name when it is pressed", total > 120 && clicked > 700 && !renamed.length, { total, clicked, renamed });
+  }
+
   await browser.close();
   server.close();
   const failed = results.filter((x) => !x).length;

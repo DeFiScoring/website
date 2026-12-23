@@ -170,12 +170,12 @@ const VIEWS = [
     r = await open("I20Settings", "offline");
     await r.page.getByLabel("Product analytics").check();
     await r.page.getByLabel("Show full addresses on this device").check();
-    await r.page.locator("#dc-root button", { hasText: "Offline" }).first().click();
+    await r.page.locator("#dc-root button", { hasText: "queued on this device" }).first().click();
     t = await r.text();
     ok("offline changes list: queued and device-only kept apart", /Queued offline · not sent/.test(t) && /This device only · by design/.test(t));
     ok("offline: sync is disabled with the reason", await r.btn("Sync queued changes").isDisabled() && /Sync needs a connection/.test(t));
     await shot(r.page, "I20Settings-offline-changes-390");
-    await r.btn("Back online").click();
+    await r.btn("Offline").click();
     await r.btn("Sync queued changes").click();
     t = await r.text();
     ok("back online: queued becomes synced; the device-only setting never syncs", /1 change synced/.test(t) && /This device only · by design/.test(t) && !/Queued offline · not sent/.test(t));
@@ -210,7 +210,7 @@ const VIEWS = [
     t = await r.text();
     ok("deletion: DR-07 received, not immediate, kept records named", /DR-07 received/.test(t) && /it is not immediate/.test(t) && /\[RETENTION END\]/.test(t));
     await shot(r.page, "I20Settings-deletion-390");
-    await r.btn("Go offline").click();
+    await r.btn("Offline").click();
     await r.page.locator("#dc-root textarea").fill("My display name is wrong");
     await r.btn("Send correction request").click();
     ok("offline correction is queued as CQ-12", /Queued offline as CQ-12/.test(await r.text()));

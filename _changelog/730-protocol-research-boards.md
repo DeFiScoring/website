@@ -61,3 +61,8 @@
   expanded or collapsed on eight more boards (prompts 13, 14, 23 and K4 among
   them), as the handoff board documents. They used to say "pressed" while their
   label also changed.
+- No other button on the #713 boards says "pressed" while its name changes. The
+  report preview button is a plain action button, the shock switches on the
+  prompt 16 desktop keep one name, the discovery board's public view button
+  reports expanded or collapsed, and two state chips in the settings board now
+  read "Offline" and "Client viewer".
