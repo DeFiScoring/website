@@ -1,4 +1,6 @@
-## Unreleased — What protocol and portfolio numbers mean is decided (#156)
+## Unreleased — What protocol and portfolio numbers mean is decided (#1357)
+
+Refs #156.
 
 - **Protocols** keep only the Protocol Safety Score, labelled legacy. No other
   protocol risk rating is published.
