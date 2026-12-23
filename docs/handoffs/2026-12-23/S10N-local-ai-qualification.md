@@ -1,6 +1,6 @@
 # DFS-20261223-S10N: local AI, engineering intelligence and specialist qualification
 
-**Base:** `main` @ `89ee1cf5`. **Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8012315480). **Branches:** `claude/serene-ptolemy-ptkoz0` (#1414) and `claude/inspiring-turing-x5jzab` (#1418), continued without rewriting history.
+**Base:** `main` @ `89ee1cf5`, then `35c95247`. **Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8012315480). **Branches:** `claude/serene-ptolemy-ptkoz0` (#1414) and `claude/inspiring-turing-x5jzab` (#1418), continued without rewriting history.
 
 Nothing is qualified, admitted, merged or deployed. No model was downloaded or run. All data is synthetic.
 
@@ -13,9 +13,11 @@ Nothing is qualified, admitted, merged or deployed. No model was downloaded or r
 | #1271 | Merged on 2026-12-23 as `35c95247`. #1414 has that merge and its fixes on top | Done |
 | #1274, #1275, #1282, #1325 | Nothing left to land once the two above merge | Close after that |
 
-Either can land first. They conflict only in `test/manifest.json`: keep every entry of both. Against #1367, also keep its `runner` lanes for `intel-curriculum`, `intel-longitudinal-eval`, `intel-research-gaps` and `intel-negative-suite`. #1386 edits the same invariant entries as #1418.
+Either can land first. They conflict only in `test/manifest.json`: keep every entry of both. Against #1367, also keep its `runner` lanes for `intel-curriculum`, `intel-longitudinal-eval`, `intel-research-gaps` and `intel-negative-suite`. #1386 edits the same invariant entries as #1418: for `PM-11` to `PM-13`, take "no known divergences" from #1386 and the PM-13 statement and generator from #1418. That merge was tried: 229/229, 58 of 58 mutants detected.
 
-`main` + #1414 + #1418 + #1367 + #1413, merged in a scratch tree: **78 suites run, 0 failed**. That is every `intel-*` suite plus `changelog`, `contract-index` and `test-manifest`. On `main` alone, `intel-model-validation` (289/293) and `intel-negative-knowledge` (95/100) fail; #1418 fixes both.
+After `main` moved to `35c95247`, the same tree plus the faster runner of #1468: **`npm test` 546 of 546 suites, 35,656 checks**, and the 14 deferred `intel-*` suites pass too.
+
+Before that, on `89ee1cf5`: `main` + #1414 + #1418 + #1367 + #1413, merged in a scratch tree: **78 suites run, 0 failed**. That is every `intel-*` suite plus `changelog`, `contract-index` and `test-manifest`. On `main` alone, `intel-model-validation` (289/293) and `intel-negative-knowledge` (95/100) fail; #1418 fixes both.
 
 ## Issues
 
