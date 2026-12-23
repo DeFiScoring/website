@@ -271,6 +271,8 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
   const past = await SRC.rankings({ cohort: "fungible", as_of: "2026-11-30", sort: "rank", page: 1 });
   check("cohort export of a past snapshot carries that snapshot's id and date", JSON.parse(X.cohortJSON(past, past.rows)).snapshot.snapshot_id === "ds-demo-2026-11-24" &&
     parseCSV(X.cohortCSV(past, past.rows)).slice(1).every((r) => r[col("snapshot_id")] === "ds-demo-2026-11-24"));
+  check("cohort export: every CSV row of demo data says demo, and of served data says it is not",
+    parseCSV(X.cohortCSV(a, a.rows)).slice(1).every((r) => r[col("demo")] === "true") && parseCSV(X.cohortCSV({ ...a, demo: false }, a.rows)).slice(1).every((r) => r[col("demo")] === "false"));
   check("cohort export: the demo flag and notice travel with the JSON", json.demo === true && /Demo data/.test(json.notice));
 }
 

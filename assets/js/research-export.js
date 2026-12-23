@@ -224,7 +224,7 @@
   // as-of. A rating with no value exports its status and reason, never a number.
   var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
     "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
-    "reason", "confidence", "coverage", "rating_as_of", "model_version"];
+    "reason", "confidence", "coverage", "rating_as_of", "model_version", "demo"];
   function str(v) { return v == null ? "" : String(v); }
   function cohortRows(ans, rows) {
     var s = ans.snapshot;
@@ -239,6 +239,8 @@
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
         reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+        // On every row: a filtered or re-saved sheet must still say the figures are invented.
+        demo: String(!!ans.demo),
       };
     });
   }
