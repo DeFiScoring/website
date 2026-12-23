@@ -118,6 +118,7 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
     check("citation: one line and the last line can be cited; one past the end, or backwards, cannot", verifyCitation(cite(1, 1), snap).ok === true && verifyCitation(cite(lines.length, lines.length), snap).ok === true && [cite(1, lines.length + 1), cite(2, 1), cite(0, 1)].every((x) => { const v = verifyCitation(x, snap); return v.ok === false && v.reason === "line_range"; }));
   }
   check("citation: a changed file fails verification (blob)", verifyCitation(h, tampered).reason === "blob_mismatch");
+  check("citation: a text that is not the cited lines fails", verifyCitation(h, snap).ok && verifyCitation({ ...h, text: h.text + "x" }, snap).reason === "text_mismatch");
   check("citation: a wrong commit, a wrong range and a wrong digest fail", verifyCitation(h, memorySnapshot("syn-x", CORPUS, scope)).reason === "wrong_commit" && verifyCitation({ ...h, end_line: 9999 }, snap).reason === "line_range" && verifyCitation({ ...h, digest: "0".repeat(64) }, snap).reason === "digest_mismatch");
   const g = r.search("where is percentile defined", { commit: index.commit, k: 10, modes: ["graph"] });
   check("graph: a chunk defining a named symbol is returned", g.hits.some((x) => x.symbol === "percentile" && x.path === "src/util/math.js"));
@@ -152,7 +153,7 @@ const report = {};
 // ---------------- documentation ----------------
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/retrieval.md"), "utf8");
-  check("doc names every refusal and citation failure", ["revision_mismatch", "bad_query", "bad_modes", "wrong_commit", "missing_file", "blob_mismatch", "line_range", "digest_mismatch"].every((r) => doc.includes("`" + r + "`")));
+  check("doc names every refusal and citation failure", ["revision_mismatch", "bad_query", "bad_modes", "wrong_commit", "missing_file", "blob_mismatch", "line_range", "digest_mismatch", "text_mismatch"].every((r) => doc.includes("`" + r + "`")));
   check("doc states the embedder is not a learned model", /not a learned model/i.test(doc));
   const hy = report["lexical+semantic+graph@5"];
   check("doc reports the measured hybrid recall@5 and MRR", doc.includes(String(hy.recall_at_k)) && doc.includes(String(hy.mrr)));

@@ -10,3 +10,4 @@
   from before that case's cutoff.
 - Measured on a file-overlap proxy; not a qualified capability. Internal tooling only; nothing is
   deployed or published.
+- A clone whose history is cut inside the range is refused with a reason, instead of rebuilding from no commits.

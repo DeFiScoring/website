@@ -51,7 +51,7 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
     if (!d) throw new Error(`unknown_detector:${id}`);
     return { id, re: new RegExp(d.re.source, d.re.flags.replace("g", "")), allow: d.allow };
   });
-  const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p)) }));
+  const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")) }));
   const waivers = new Set((doc.content?.waivers ?? []).map((w) => {
     if (!isSafePath(w.path) || !byId.has(w.detector) || !/^[0-9a-f]{40}$/.test(w.blob ?? "") || !w.reason || !w.reviewed_by) throw new Error("bad_waiver");
     return `${w.path}\0${w.detector}\0${w.blob}`;

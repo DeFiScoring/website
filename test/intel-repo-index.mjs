@@ -207,7 +207,9 @@ let B;
 // ---------------- policy ----------------
 {
   const heldRule = DEFAULT_POLICY.paths.find((r) => r.rule === "restricted-heldout");
-  check("policy: held-out patterns are exactly tools/intel/lib/heldout-policy.js HELDOUT_PATHS (INT-062)", eq(heldRule.patterns.map((p) => new RegExp(p).source).sort(), HELDOUT_PATHS.map((r) => r.source).sort()), { policy: heldRule.patterns, heldout: HELDOUT_PATHS.map((r) => r.source) });
+  check("policy: held-out patterns are exactly tools/intel/lib/heldout-policy.js HELDOUT_PATHS (INT-062)", eq(heldRule.patterns.map((p) => String(new RegExp(p, heldRule.ignore_case ? "i" : ""))).sort(), HELDOUT_PATHS.map((r) => (r.flags.includes("i") ? String(r) : String(new RegExp(r.source, "i")))).sort()), { policy: heldRule.patterns, heldout: HELDOUT_PATHS.map((r) => r.source) });
+  const heldRe = compilePolicy().pathRules.find((r) => r.rule === "restricted-heldout").res;
+  check("policy: held-out paths are excluded in any letter case", ["test/HeldOut/a.js", "test/Answer-Key.json", "tools/intel/bench/x.json"].every((p) => heldRe.some((r) => r.test(p))) && !heldRe.some((r) => r.test("test/a.js")));
   const ids = new Set(DETECTORS.filter((d) => d.class === "restricted").map((d) => d.id));
   check("policy: every content detector is a restricted-class detector of intel-redaction/1 (INT-015)", DEFAULT_POLICY.content.detectors.every((d) => ids.has(d)));
   check("policy: an unknown detector, a bad schema and a bad size are refused", throws(() => compilePolicy({ ...DEFAULT_POLICY, content: { detectors: ["nope"] } })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, schema: "x" })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, max_bytes: 0 })));

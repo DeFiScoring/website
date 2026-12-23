@@ -204,6 +204,16 @@ schemaCase("success response removed", (o) => { o.paths["/v2/stress"].post.respo
 schemaCase("operation opened to anonymous callers", (o) => { o.paths["/v2/stress"].post.security = []; }, [`auth-weakened ${P}`]);
 schemaCase("security scheme changed", (o) => { o.components.securitySchemes.bearer.scheme = "basic"; }, ["security-scheme-changed bearer"]);
 {
+  const props = (o) => o.components.schemas.Stress, rq = `${P} request application/json`;
+  schemaCase("a constraint this tool has no rule for is named for review, not dropped", (o) => Object.assign(props(o).properties.factor, { multipleOf: 100, contains: {}, dependentSchemas: {}, madeUp: 1 }), ["contains", "dependentSchemas", "madeUp", "multipleOf"].map(() => `schema-changed ${rq} .factor`), "review");
+  schemaCase("additional properties given a type", (o) => { o.components.parameters.kind.schema = { type: "object", additionalProperties: { type: "string" } }; }, [`type-changed ${G} path 0`, `type-changed ${G} path 0.*`]);
+  schemaCase("a required name without a property entry", (o) => { props(o).required.push("ghost"); }, [`request-property-required ${rq} .ghost`]);
+  schemaCase("a bound beside a $ref", (o) => { o.paths["/v2/stress"].post.requestBody.content["application/json"].schema.maxProperties = 1; }, [`bound-changed ${rq}`]);
+  schemaCase("the server moved", (o) => { o.servers = [{ url: "/v3" }]; }, ["server-removed servers"]);
+  schemaCase("one operation moved to another server", (o) => { o.paths["/v2/stress"].post.servers = [{ url: "/v3" }]; }, [`server-removed ${P} servers`]);
+  schemaCase("notes for readers are not changes", (o) => { props(o).description = "x"; props(o).properties.label.example = "y"; props(o)["x-note"] = 1; }, [], "review");
+}
+{
   // References: escaped names, chains, and ones that do not resolve. Both sides carry the reference; only the target changes.
   const refCase = (name, base, edit, sev, want) => {
     const a = structuredClone(OPENAPI); base(a); const b = structuredClone(a); edit(b);
@@ -220,6 +230,10 @@ schemaCase("security scheme changed", (o) => { o.components.securitySchemes.bear
   for (const [name, target] of [["dangling", "#/components/requestBodies/none"], ["external", "other.json#/body"], ["looping", "#/components/requestBodies/loop"]]) {
     refCase(`a ${name} request body is named for review, not read as empty`, () => {}, (o) => { o.components.requestBodies = { loop: { $ref: "#/components/requestBodies/loop" } }; stress(o).post.requestBody = { $ref: target }; }, "review", [`reference-unresolved ${P} request`]);
   }
+  const ok = (o) => stress(o).post.responses[200];
+  refCase("a response header removed", (o) => { ok(o).headers = { "X-Next": { schema: { type: "string" } } }; }, (o) => { ok(o).headers = {}; }, "breaking", [`response-header-removed ${P} 200 x-next`]);
+  refCase("a response header changes type", (o) => { ok(o).headers = { "X-Next": { schema: { type: "string" } } }; }, (o) => { ok(o).headers = { "x-next": { schema: { type: "integer" } } }; }, "breaking", [`type-changed ${P} 200 x-next`]);
+  refCase("a change behind an unchanged reference inside \"not\" is seen", (o) => { o.components.schemas.Bad = { type: "string" }; o.components.schemas.Stress.properties.label = { type: "string", not: { $ref: "#/components/schemas/Bad" } }; }, (o) => { o.components.schemas.Bad.type = "integer"; }, "review", [`schema-changed ${P} request application/json .label`]);
   refCase("a dangling schema is named for review", () => {}, (o) => { stress(o).post.requestBody.content["application/json"].schema = { $ref: "#/components/schemas/None" }; }, "review", [`reference-unresolved ${P} request application/json`]);
 }
 same("breaking API: the schema document removed, or no longer JSON", [of(diff({ "docs/api/v2/openapi.json": null }), "breaking"), of(diff({ "docs/api/v2/openapi.json": "{" }), "breaking")], [["schema-document-removed docs/api/v2/openapi.json"], ["schema-document-unreadable docs/api/v2/openapi.json"]]);
@@ -243,6 +257,28 @@ migCase("a rebuild that changes a type, a default and nullability", { "0004_x.sq
   ["column-now-not-null users.email", "column-default-removed users.plan", "column-type-changed users.plan"]);
 migCase("a unique index, a trigger and a rewrite on existing data", { "0004_x.sql": "CREATE UNIQUE INDEX u_email ON users (email);\nCREATE TRIGGER no_update BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'x'); END;\nUPDATE rules SET kind = 'z';\n" },
   ["trigger-on-existing-table no_update", "unique-constraint-added users", "existing-rows-rewritten 0004_x.sql", "unique-index-on-existing-table 0004_x.sql"], "review");
+migCase("rows deleted by a statement that starts with WITH", { "0004_x.sql": "WITH d AS (SELECT id FROM users) DELETE FROM users WHERE id IN (SELECT id FROM d);\n" }, ["existing-rows-deleted 0004_x.sql"]);
+migCase("rows deleted under a temporary name", { "0004_x.sql": "ALTER TABLE users RENAME TO t9;\nDELETE FROM t9;\nALTER TABLE t9 RENAME TO users;\n" }, ["existing-rows-deleted 0004_x.sql"]);
+migCase("rows of a new table that takes an old name are not existing rows", { "0004_x.sql": "ALTER TABLE users RENAME TO t9;\nCREATE TABLE tmp1 (id TEXT);\nDELETE FROM tmp1;\nDROP TABLE tmp1;\nALTER TABLE t9 RENAME TO users;\n" }, []);
+migCase("rows rewritten by WITH … UPDATE and by an upsert", { "0004_x.sql": "WITH d AS (SELECT 1 AS n) UPDATE users SET plan = 'z' WHERE 1 IN (SELECT n FROM d);\n", "0005_x.sql": "INSERT INTO users (id) VALUES ('u1') ON CONFLICT(id) DO UPDATE SET plan = 'y';\n" }, ["existing-rows-rewritten 0004_x.sql", "existing-rows-rewritten 0005_x.sql"], "review");
+{
+  const withView = { ...BASE, "migrations/0004_v.sql": "CREATE VIEW v AS SELECT id, plan FROM users;\nCREATE UNIQUE INDEX ux ON users (email);\n" };
+  const step = (sql) => compareSurfaces(surface(withView), surface({ ...withView, "migrations/0005_x.sql": sql }));
+  same("incompatible migration: a view removed", of(step("DROP VIEW v;\n"), "breaking"), ["view-removed migrations/ v"]);
+  same("migration review: a view with fewer columns; a unique index dropped", [of(step("DROP VIEW v;\nCREATE VIEW v AS SELECT id FROM users;\n"), "review"), of(step("DROP INDEX ux;\n"), "review")], [["view-changed migrations/ v"], ["unique-constraint-removed migrations/ users"]]);
+}
+{
+  // Ways to choose a route that are not a plain if, and a guard that never runs.
+  const at = '    return new Response("none", { status: 404 });';
+  const put = (line) => surface({ ...BASE, "worker/index.js": WORKER.replace(at, line + "\n" + at) });
+  const seen = [`switch (url.pathname) { case "/api/z": return handleItem(request, env); }`, `const r = url.pathname === "/api/z" ? handleItem(request, env) : null;`, `const h = TABLE[url.pathname]; if (h) return h(env);`].map((l) => compareSurfaces(A, put(l)).changes.filter((c) => c.code === "condition-not-read").length);
+  check("routes: a path used in switch, ?: or a lookup is reported as not read", seen.every((k) => k >= 1), seen);
+  const named = ["const { pathname: p } = url; if (p === \"/api/z\") return handleItem(request, env);", "const p = new URL(request.url).pathname; if (p === \"/api/z\") return handleItem(request, env);"].map((l) => of(compareSurfaces(A, put(l)), "review", "routes"));
+  same("routes: a path under another name is read", named, [["route-added-without-guard ANY /api/z"], ["route-added-without-guard ANY /api/z"]]);
+  const users = (body) => surface({ ...BASE, "worker/handlers/things.js": HANDLERS.replace("  const auth = await requireAdmin(request, env);\n  if (auth instanceof Response) return auth;\n", body) }).routes.find((r) => r.key === "GET /api/admin/users").auth.level;
+  const inner = "{ const x = await requireAdmin(request, env); if (x) return x; }";
+  same("guards: one inside a function that is never called does not count; one that is called or handed on does", [`const f = async () => ${inner};\n`, `async function f() ${inner}\n`, `const f = async () => ${inner};\n  if (request.x) await f();\n`, `const f = async () => ${inner};\n  const r = await f(); if (r) return r;\n`, `return wrap(async () => ${inner});\n`].map(users), ["conditional", "conditional", "conditional", "admin", "admin"]);
+}
 {
   const d = compareSurfaces(A, surface(Object.fromEntries(Object.entries(BASE).filter(([k]) => !k.startsWith("migrations/")))));
   same("incompatible migration: the whole directory removed", of(d, "breaking"), ["migrations-removed migrations/"]);

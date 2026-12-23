@@ -63,6 +63,7 @@ A query that only a denied file would match therefore finds nothing. Hits are re
 | `blob_mismatch` | (citation) The file's blob differs from the cited blob |
 | `line_range` | (citation) The lines are missing, not whole numbers, or outside the file |
 | `digest_mismatch` | (citation) The cited lines no longer hash to the digest |
+| `text_mismatch` | (citation) The text carried by the hit is not the cited lines |
 
 ## Held-out evaluation
 

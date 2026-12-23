@@ -92,6 +92,7 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   const i0 = build(snap("syn-0", BASE));
   check("build: valid index document", validateIndex(i0).length === 0 && i0.schema === SCHEMA, validateIndex(i0));
   check("build: edges resolved by path set, unresolved targets stay null", eq(i0.edges, [["src/a.js", "src/b.js"], ["src/b.js", "src/c.js"], ["src/d.js", "src/a.js"]]) && i0.files["src/a.js"].imports[1].resolved === null, i0.edges);
+  check("candidates: \"..\" and \".\" name the index file of a directory, also at the root", candidates("a/x.js", "..").includes("index.js") && candidates("a/b/x.js", "..").includes("a/index.js") && candidates("a/x.js", ".").includes("a/index.js") && eq(candidates("x.js", ".."), []));
   check("candidates: package specifiers never resolve; traversal above root refused", eq(candidates("src/a.js", "lodash"), []) && eq(candidates("a.js", "../x"), []));
   check("dependencies: transitive forward closure", eq(dependencies(i0, "src/d.js"), ["src/a.js", "src/b.js", "src/c.js"]));
   check("dependents: transitive reverse closure", eq(dependents(i0.edges, ["src/c.js"]), ["src/a.js", "src/b.js", "src/c.js", "src/d.js"]));

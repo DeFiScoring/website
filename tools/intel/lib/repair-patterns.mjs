@@ -70,6 +70,14 @@ const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "chang
 // Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
 const TEST_PATH = /^(?:test|tests|__tests__)\/|(?:^|\/)fixtures\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 export const isTestPath = (p) => TEST_PATH.test(p);
+// Text that ships with a change but repairs nothing by itself. A lockfile is
+// not listed: a dependency change there does change what runs.
+const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$/i;
+export const isProsePath = (p) => !isTestPath(p) && PROSE_PATH.test(p);
+const codeFiles = (files) => {
+  const rest = files.filter((f) => !isTestPath(f.path)), code = rest.filter((f) => !isProsePath(f.path));
+  return (code.length ? code : rest).map((f) => f.path); // a repair of documents only keeps them
+};
 
 function text(s, max) {
   if (typeof s !== "string" || !s.trim() || s.length > max) return "malformed";
@@ -124,7 +132,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (ch === undefined) { codes.add("changes_missing"); continue; }
     if (!changesShape(ch)) return { ok: false, code: "malformed" };
     if (ch.repository !== ev.repair.repository || ch.number !== ev.repair.number || ch.head_sha !== ev.repair.head_sha || !ch.files.length) { codes.add("changes_mismatch"); continue; }
-    if (ch.files.every((f) => isTestPath(f.path))) codes.add("test_only_repair");
+    if (ch.files.some((f) => isTestPath(f.path)) && ch.files.every((f) => isTestPath(f.path) || isProsePath(f.path))) codes.add("test_only_repair");
     cases.push({ h, entry, ev, rc, rv, ch });
   }
   if (cases.length > 1) {
@@ -138,7 +146,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
   const failures = [...new Map(cases.map((c) => [c.h.fingerprint, {
     fingerprint: c.h.fingerprint, basis: c.ev.basis,
   }])).values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1));
-  const codePaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => !isTestPath(f.path)).map((f) => f.path)))].sort();
+  const codePaths = [...new Set(cases.flatMap((c) => codeFiles(c.ch.files)))].sort();
   const testPaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => isTestPath(f.path)).map((f) => f.path)))].sort();
   const content = {
     schema: SCHEMA,

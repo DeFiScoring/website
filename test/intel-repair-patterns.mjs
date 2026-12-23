@@ -233,6 +233,9 @@ for (const [name, over, code] of reviewCases) {
 {
   const onlyTest = request(S, ["beta"]); onlyTest.changes[S.ids.beta].files = [{ path: "test/beta.mjs", status: "modified", additions: 1, deletions: 1 }];
   check("a change to the failing test only (assertion edited) → test_only_repair", deriveCandidate(onlyTest).codes?.join() === "test_only_repair", deriveCandidate(onlyTest));
+  const prose = (p) => { const r = request(S, ["beta"]); r.changes[S.ids.beta].files = [{ path: "test/beta.mjs", status: "modified", additions: 1, deletions: 1 }, { path: p, status: "added", additions: 1, deletions: 0 }]; return deriveCandidate(r); };
+  check("a test change with only a changelog note or a document beside it → test_only_repair", ["_changelog/x.md", "CHANGELOG.md", "docs/a.md"].every((p) => prose(p).codes?.join() === "test_only_repair"));
+  check("a lockfile beside a test is a dependency change, not prose", prose("package-lock.json").ok);
   const fixtures = request(S, ["beta"]); fixtures.changes[S.ids.beta].files = [
     { path: "test/fixtures/beta/expected.json", status: "modified", additions: 1, deletions: 1 },
     { path: "worker/lib/cache.test.mjs", status: "added", additions: 9, deletions: 0 }];

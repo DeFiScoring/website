@@ -170,6 +170,7 @@ export function verifyCitation(hit, snapshot) {
   const lines = text.split("\n");
   if (!Number.isInteger(hit.start_line) || !Number.isInteger(hit.end_line) || hit.start_line < 1 || hit.end_line > lines.length || hit.end_line < hit.start_line) return { ok: false, reason: "line_range" };
   if (sha256(lines.slice(hit.start_line - 1, hit.end_line).join("\n")) !== hit.digest) return { ok: false, reason: "digest_mismatch" };
+  if (hit.text !== undefined && sha256(hit.text) !== hit.digest) return { ok: false, reason: "text_mismatch" };
   return { ok: true };
 }
 

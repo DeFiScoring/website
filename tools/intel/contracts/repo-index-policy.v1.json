@@ -2,7 +2,7 @@
   "$comment": "Exclusion policy for commit-pinned repository indexing (INT-031, #1099). Applied by tools/intel/code/repo-index.mjs to every tracked entry of one commit, in the order below; the first rule that matches names the exclusion. Path patterns are JavaScript regular expressions over the repository-relative, '/'-separated path. Adding or loosening a rule is a reviewed change: the policy digest is part of every manifest, so a manifest made under another policy never verifies against this one. Checked by test/intel-repo-index.mjs.",
   "schema": "intel.repo-index-policy.v1",
   "id": "repo-index-policy",
-  "version": "2",
+  "version": "3",
   "status": "provisional",
   "issue": 1099,
   "max_bytes": 524288,
@@ -24,7 +24,7 @@
       "\\.(pem|key|p12|pfx|jks|keystore|ppk|kdbx|p8|der|csr|asc|gpg)$",
       "(^|/)[^/]*(secrets?|credentials?|service[-_]?account)[^/]*\\.(json|txt|ini|cfg|conf|ya?ml|toml|env)$"
     ], "source": "names a secret or key by convention; name rules follow scripts/publish-manifest.json forbidden_names" },
-    { "rule": "restricted-heldout", "class": "restricted", "patterns": [
+    { "rule": "restricted-heldout", "class": "restricted", "ignore_case": true, "patterns": [
       "(^|/)(heldout|held-out|eval-answers)/",
       "^tools/intel/bench/",
       "^tools/intel/replay/data/",

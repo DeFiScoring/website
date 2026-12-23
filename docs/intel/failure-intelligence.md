@@ -261,7 +261,7 @@ CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `veri
 | The link's stored evidence still passes `rc/1`. This is re-checked here, not taken from the state | `link_unverified` |
 | **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
 | **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
-| The change is not test-only: a change touching only `test/`, `fixtures/`, `*.test.*` or `*.spec.*` files fails | `test_only_repair` |
+| The change is not test-only: a change touching only `test/`, `fixtures/`, `*.test.*` or `*.spec.*` files, with or without documents and changelog notes beside them, fails | `test_only_repair` |
 | The changed files belong to the linked PR (repository, number, head commit) and are not empty | `changes_mismatch`, `changes_missing` |
 | All links share one repository and one failure kind | `scope_mismatch` |
 

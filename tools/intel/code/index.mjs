@@ -40,10 +40,12 @@ const norm = (parts) => { const out = []; for (const p of parts) { if (p === "" 
 
 /** Candidate target paths of a specifier, most specific first; [] for a package. */
 export function candidates(fromPath, specifier) {
+  if (specifier === "." || specifier === "..") specifier += "/";
   if (!specifier.startsWith("./") && !specifier.startsWith("../") && !specifier.startsWith("/")) return [];
   const clean = specifier.split(/[?#]/)[0];
   const base = clean.startsWith("/") ? clean.slice(1) : norm([...fromPath.split("/").slice(0, -1), ...clean.split("/")]);
-  if (base === null || base === "") return [];
+  if (base === null) return [];
+  if (base === "") return EXTS.filter((e) => e.startsWith("/")).map((e) => e.slice(1));
   return EXTS.map((e) => base + e);
 }
 const resolveOne = (fromPath, specifier, has) => candidates(fromPath, specifier).find(has) ?? null;

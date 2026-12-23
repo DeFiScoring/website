@@ -12,3 +12,4 @@
 - Docs: `docs/intel/repo-index.md`.
 - Local `refs/replace` entries can no longer substitute another commit's
   content for a pinned one: every git read switches object replacement off.
+- Held-out evaluation paths are excluded in any letter case (policy version 3: manifests must be rebuilt).

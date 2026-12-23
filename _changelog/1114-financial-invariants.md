@@ -9,3 +9,4 @@
 - `test/intel-financial-invariants.mjs` runs every invariant 200 times against the real `worker/lib/position-math.js`, `loan-health.js` and `decimal.js`. It also tests the harness and runs 58 mutants (17 of its own, 31 from an independent review, 6 from a second independent check, 4 from a check of LH-09 itself), all detected in their own area.
 - The properties found seven divergences in the existing modules, recorded in `docs/intel/financial-invariants.md` and the register. They include a crash when every debt leg is below 1e-8, and a threshold override that is not validated. Worker code is not changed.
 - The suite is a deferred entry in `test/manifest.json`. No workflow, runner or required check changes.
+- Mutants run up to four at a time, each in its own copy; the check no longer nears its 60-second limit.
