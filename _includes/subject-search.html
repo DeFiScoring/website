@@ -6,7 +6,7 @@
 {%- endcomment -%}
 {%- if site.research_entry %}
 <link rel="stylesheet" href="{{ '/assets/css/subject-search.css' | relative_url }}?v={{ site.time | date: '%s' }}">
-<form class="ss" role="search" aria-label="Find a subject" action="/research/" method="get" data-subject-search data-js="{{ '/assets/js/' | relative_url }}" data-state="idle">
+<form class="ss" role="search" aria-label="Find a subject" action="/research/" method="get" data-subject-search data-state="idle">
   <div class="ss-row">
     <label for="ss-q">Find an asset, issuer or address</label>
     <input id="ss-q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="ss-hint">

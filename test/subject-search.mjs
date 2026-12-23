@@ -26,7 +26,8 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600)));
 }
 // The breadcrumb's inline script (#536), run as the page runs it.
-new Function(/<script>([\s\S]*?)<\/script>/.exec(fs.readFileSync(new URL("../_includes/research-crumbs.html", import.meta.url), "utf8"))[1])();
+const crumbs = fs.readFileSync(new URL("../_includes/research-crumbs.html", import.meta.url), "utf8");
+new Function(crumbs.slice(crumbs.indexOf("<script>") + "<script>".length, crumbs.lastIndexOf("</script>")))();
 const { DefiApi, DefiSubjectSearch: S, DefiSearchDemo: Demo, DefiTrail: Trail, DefiThresholdRule: Rule } = globalThis;
 const ids = (r) => r.items.map((i) => i.id);
 
