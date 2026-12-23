@@ -43,7 +43,7 @@ Severity uses the issues' own terms. **Critical** means the acceptance text says
 | S18-F12 | #808 | high, fixed | Each fact has a reviewer, a verification state and a recheck date | Was: `null` passed the `=== undefined` check, so a fact with no reviewer showed as `verified`, `verification: null` showed a value with a `null` state, and `recheck_at: null` was never stale. **Fixed:** `null` or empty counts as missing, and observed, effective and recheck dates must parse | D06–D08 |
 | S18-F13 | #808 | medium, fixed | The PDF and the package show the same annex. Corrections are linked versions | Was: the PDF model had no `supersedes`, and `exportParity` compared only the inventory length. **Fixed:** the PDF model carries `supersedes`; parity compares it, the page count and every inventory cell | D10, D11 |
 | S18-F14 | #794 (PR #955) | medium, fixed | Never turn a missing observation into zero | Was: a liquidation with no `residual_debt` was recorded as `"0"`, so `masked_loss.visible.with_residual_debt` undercounted. **Fixed on `main`** by the owner (b579c9a5): only a non-negative integer is a residual; anything else is `null` and counted as `unknown_residual_debt`, apart from observed zero. Re-verified independently 2026-12-22 | L1, L8 (§5); `test/lending-pilot.mjs` S18-F14 checks |
-| S18-F15 | #873 | blocker | A separate release row for core portfolio, Pro report, each news permission, model and billing route, scheduled review, ChatGPT, Claude, local MCP and offline file | No such rows exist on `main` or in PR #972. #972 covers #834's products only. Draft rows: `docs/verification/s18/release-gates-873.json`, all `untested` | §6 |
+| S18-F15 | #873 | blocker, fixed (gaps remain) | A separate release row for core portfolio, Pro report, each news permission, model and billing route, scheduled review, ChatGPT, Claude, local MCP and offline file | Was: no such rows on `main` at `a0141620` or in PR #972. **Fixed on `main`** by `docs/decisions/launch-matrix.json` (PR #994, merged after this report's base; news rows reconciled in 7f9e97af). Re-verified 2026-12-22 by `test/s18-launch-matrix.mjs`. Gap that remains: one model and four billing routes in the code have no row (§6). Thirteen of the fifteen suites that nothing ran are now in the runner; `mcp-hosts` and `mcp-portfolio` still fail (§6) | §6 |
 
 None of the #821, #823 and #808 modules has a production caller on `main` (`grep` finds no `worker/` import). These defects block acceptance criteria and release gates. They do not affect live behaviour today.
 
@@ -199,7 +199,12 @@ The #794 probe first ran against a detached worktree of PR #955 (`0efd8571`). It
 
 ### #873
 
-- Separate release rows: **failed** (F15). Drafted for the owner.
+- Separate release rows: **met** on `main` (`docs/decisions/launch-matrix.json`, 15 rows, all `pending_owner`). The S18 draft `release-gates-873.json` is marked superseded.
+- Re-verification, 2026-12-22 (`test/s18-launch-matrix.mjs`, written from the issue text, not from `test/launch-matrix.mjs`):
+  - Every product and channel #873 names has its own row, and each of the five news permissions has exactly one. Every row records the seven fields. No row is approved or released. A planted empty rollback, an impossible review date and a self-approved row are each caught. The matrix as it stood before 7f9e97af fails the news-permission checks.
+  - **Gap, owner scope decision:** the worker calls `@cf/meta/llama-3.1-8b-instruct-fast` on four routes (`/api/profile`, `/api/audit`, `/api/chatbot/message`, `/api/score-explanation`), and serves Stripe subscription billing (`/api/billing/config`, `/api/billing/checkout`, `/api/billing/portal`, `/api/webhooks/stripe`). None has a row. These predate portfolio intelligence. Either add rows or record them as outside #873.
+  - **Evidence not run: 13 of 15 closed 2026-12-23.** `test/launch-matrix.mjs` and 14 of the test files the matrix cites sat in the manifest's `deferred` lane, so nothing executed them. DeFiScoring/website#1367 registers 13. The other two, `mcp-portfolio` (55/56) and `mcp-hosts` (crash), had broken unseen on `main` and still fail there. Both are evidence for the ChatGPT and Claude rows. Their shared fixture expects an oracle price and a market price to count as a dispute, which #854's grouping rule stopped doing in ed7e9cdc.
+  - The strict known-gap list makes the suite fail when a gap closes, until the list and this report are updated.
 - Studies (10/12, 5/6, 3/4): **not run**. No recruitment without approval.
 - Phone and browser compatibility: **not run**.
 
@@ -209,7 +214,7 @@ The #794 probe first ran against a detached worktree of PR #955 (`0efd8571`). It
 2. **#808 external annex.** F11–F13 are fixed. External use stays off until scope, source-rights and intended-use review and an independent sign-off pass (owner).
 3. **#821 claim publication.** F06–F08 are fixed. Owner roles, release gates and per-study mappings are still unassigned (owner).
 4. **#823 external distribution.** F09, F10 and F16 are fixed. A qualified dated review is still structural only (no check that the reviewer is qualified), and the 12 indicators are all unverified (owner).
-5. **#873.** No per-product release rows for portfolio, news, paid analysis or connectors. Every row is `untested`.
+5. **#873.** Per-product rows exist on `main`, all `pending_owner`. Remaining: scope for the existing llama and Stripe routes, the studies and real devices (owner).
 
 ## 8. Not done in this session
 
