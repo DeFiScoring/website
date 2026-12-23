@@ -72,7 +72,7 @@ const adapter = {
   },
 };
 const ADAPTERS = { fx: adapter };
-const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", ...extra });
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ENVIRONMENT: "production", INGEST_ENABLED: "1", ...extra });
 const reset = () => { served = []; tweak = () => null; throwOn = null; hangOn = null; for (const k of Object.keys(seen)) delete seen[k]; };
 const spec = (id, extra = {}) => ({ id, source_id: "hist-src", adapter: "fx", partitions: ["hist"], pages_per_invocation: 3, pages_hint: 10, gap_after: 2, rewind_pages: 2, ...extra });
 async function runToEnd(env, id, { budget = 100, start = T, max = 40 } = {}) {

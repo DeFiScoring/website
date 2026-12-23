@@ -12,6 +12,7 @@ import {
   freezeReplayManifest, verifyReplayManifest, REPLAY_MANIFEST_FORMAT,
 } from "../worker/lib/evidence-store.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
+import { createR2EvidenceBucket } from "../worker/lib/evidence-runtime.js";
 import { LICENCE_CLASSES, COMMITTABLE_LICENCE_CLASSES, licenceClassOf, isCommittable } from "../worker/lib/licence-class.js";
 import { STORAGE_CLASS_FOR_LICENCE } from "../validation/lib/pit-archive.js";
 import { createFakeEvidenceManifest } from "./lib/fake-evidence-manifest.mjs";
@@ -45,6 +46,26 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("bytes differing by one character: two objects, two rows", c.state === OBJECT_STATE.STORED && c.ref !== a.ref && s.bucket.keys().length === 2 && s.manifest.all().length === 2);
   const row = s.manifest.all().find((r) => r.ref === a.ref);
   check("manifest row carries envelope fields, request identity and status", row.evidence_type === "market_feed" && row.source_id === "synthetic_feed" && row.request_identity === "GET feed.synthetic.invalid/v1/price?asset=synthetic-usd" && row.response_status === 200 && row.size === BODY.length, row);
+}
+
+/* ---------- another writer takes the key between head() and put() (#755) ---------- */
+for (const [name, theirs, want] of [["the same bytes", BODY, "stored"], ["different bytes", BODY + " ", "write_failed"]]) {
+  // An R2 binding whose conditional put loses the race: the key exists by then, so R2 returns null.
+  const held = new Map(), enc = new TextEncoder();
+  const r2 = {
+    async head(k) { return held.has(k) ? {} : null; },
+    async get(k) { const v = held.get(k); return v ? { arrayBuffer: async () => v.slice().buffer } : null; },
+    async put(k) { held.set(k, enc.encode(theirs)); return null; },
+    async delete(k) { held.delete(k); },
+  };
+  const s = { bucket: createR2EvidenceBucket(r2), manifest: createFakeEvidenceManifest() };
+  const w = await putObject(s, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check(`lost create-only race, ${name} at the key → ${want}`, w.state === want && (want === "stored" || w.reason === "object_mismatch"), w);
+  check(`lost create-only race, ${name}: ${want === "stored" ? "one manifest row, and the bytes read back" : "no manifest row"}`,
+    want === "stored" ? s.manifest.all().length === 1 && (await readObject(s, w.ref)).state === READ_STATE.OK : s.manifest.all().length === 0, s.manifest.all());
+  const p = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check(`lost create-only race, ${name}: the value is ${want === "stored" ? "published with its reference" : "withheld as unavailable"}`,
+    want === "stored" ? p.envelope.value === ENV.value && p.envelope.raw_ref === w.ref : p.envelope.status === "unavailable" && p.envelope.value === null && p.envelope.raw_ref === null, p.envelope);
 }
 
 /* ---------- no overwrite or mutation path ---------- */
