@@ -31,7 +31,7 @@ Whichever of this PR and #987 merges second removes these four entries from `tes
 ## Not decided here (card questions on #190)
 
 - A `valuation_at` after as-of gives a negative age, currently treated as fresh.
-- A conflicting NAV still shows `nav_total`; the card withholds only when stale or undocumented.
+- A conflicting NAV still shows `nav_total`; the card withholds only when stale or undocumented. (Decided 2026-12-23: a conflicting NAV withholds it.)
 
 ## Remaining exclusions
 

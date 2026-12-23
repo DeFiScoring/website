@@ -96,6 +96,9 @@ export const SEED_STAGES = [
   // Evidence, model, ranking and coverage tables (0019-0045), so 0067's guards
   // are created over existing rows (#251).
   { after: 45, file: "populated-0045.sql" },
+  // Risk overrides (0034), so 0048 adds its condition columns to a table that
+  // holds rows (#525).
+  { after: 34, file: "populated-0034.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline
