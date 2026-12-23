@@ -294,6 +294,7 @@
           "kind": "invariant_suite",
           "ref": "inv-syn-1",
           "status": "executed",
+          "subject": "sha256:1685e06a17986a774a14f602df991204aa19d3e939a9b23dfbdc20e3e7ff7b3a",
           "artifact_hash": "sha256:e52d7e5657ce493302f82372cf8ee68878e0f5c865f730eda4dfbfc1f05cb501",
           "measured": {
             "total": 40,
@@ -318,6 +319,7 @@
           "kind": "stress_benchmark",
           "ref": "stress-syn-1",
           "status": "executed",
+          "subject": "sha256:1685e06a17986a774a14f602df991204aa19d3e939a9b23dfbdc20e3e7ff7b3a",
           "artifact_hash": "sha256:2df2c62464c75e50ee3d62d92f945245754362306b2e8c5eb8315fce18d56ffe",
           "measured": {
             "total": 40,
@@ -342,6 +344,7 @@
           "kind": "reference_comparison",
           "ref": "ref-syn-1",
           "status": "executed",
+          "subject": "sha256:1685e06a17986a774a14f602df991204aa19d3e939a9b23dfbdc20e3e7ff7b3a",
           "artifact_hash": "sha256:992d0e2fbdcb7ebd529ab4d930154e732108f53884cdbbfaf5e18612e4d0c37d",
           "measured": {
             "total": 40,
@@ -613,6 +616,7 @@
           "kind": "invariant_suite",
           "ref": "inv-syn-2",
           "status": "executed",
+          "subject": "sha256:eb235f0ec9803dedbbef501ff8241a6009c700d9c6de019c76dd197c014a69b6",
           "artifact_hash": "sha256:e28437bb413b92f75611a3b63adb1ab7acaaebdc6ab607499eea737bbf49e193",
           "measured": {
             "total": 40,

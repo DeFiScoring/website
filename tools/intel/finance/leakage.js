@@ -23,6 +23,10 @@
  *                         source.end + embargo <= eval.start.
  *   record_look_ahead     a source record with observed_at + embargo >
  *                         eval.start (high), whatever its dataset window says.
+ *   record_outside_window an evaluation record was observed outside its own
+ *                         dataset's as_of window (high): the window, embargo
+ *                         and look-ahead checks above rest on that window, so
+ *                         a wrong one would hide an overlap.
  *   answer_key_in_corpus  an evaluation answer key, normalised, is found in a
  *                         normalised train/calibration/retrieval corpus
  *                         (critical); see matching below.
@@ -30,18 +34,21 @@
  *                         timestamp is checked by round trip (isIsoTime), so
  *                         an impossible time is input_invalid, never NaN.
  *
- * Normalisation (normaliseText): remove format characters (\p{Cf}: zero-width
- * spaces and joiners, soft hyphens, bidi marks), Unicode NFKC, lower case,
- * fold CONFUSABLES (Cyrillic and Greek letters that look like Latin ones), then
- * every run of characters that is not a letter or digit becomes one space.
+ * Normalisation (normaliseText): remove format and default-ignorable
+ * characters (zero-width spaces and joiners, soft hyphens, bidi marks,
+ * variation selectors, combining grapheme joiner, Hangul fillers), Unicode
+ * NFKC, lower case, fold CONFUSABLES (Cyrillic and Greek letters that look like
+ * Latin ones), remove combining marks and accents, then every run of
+ * characters that is not a letter or digit becomes one space.
  * Matching:
  *   - an answer of at least min_answer_chars (default 24) normalised
  *     characters matches when it is a substring of the whole normalised
  *     document (so it is found across passage breaks);
- *   - a shorter answer matches when it occurs at word boundaries inside one
- *     passage (passages: split on blank lines and sentence ends). Short
- *     answers can match unrelated text; that is a false positive that blocks,
- *     never a silent pass.
+ *   - a shorter answer matches when it occurs at word boundaries anywhere in
+ *     the normalised document, sentence and passage breaks included (an answer
+ *     such as "No. It failed." has a sentence end inside it). Short answers can
+ *     match unrelated text; that is a false positive that blocks, never a
+ *     silent pass.
  * Not detectable here: paraphrase, translation, numbers written differently
  * (82.5 vs 82,5 vs eighty-two point five), confusables outside CONFUSABLES,
  * answers split by inserted words, and any leakage through data the scan is
@@ -67,6 +74,7 @@ export const LEAKAGE_CODES = Object.freeze({
   window_after_eval: "critical",
   window_embargo: "high",
   record_look_ahead: "high",
+  record_outside_window: "high",
   answer_key_in_corpus: "critical",
   input_invalid: "critical",
 });
@@ -83,15 +91,15 @@ export const CONFUSABLES = Object.freeze({
 });
 const CONF_RE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
 
-/** Cf removal, NFKC, lower case and confusable folding (no punctuation change). */
+const INVISIBLE_RE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Removes invisible characters, then NFKC, lower case, confusable folding, and removal of combining marks that did not compose (no punctuation change; é stays é). */
 export function foldText(s) {
-  return String(s ?? "").replace(/\p{Cf}/gu, "").normalize("NFKC").toLowerCase().replace(CONF_RE, (c) => CONFUSABLES[c]);
+  return String(s ?? "").replace(INVISIBLE_RE, "").normalize("NFKC").toLowerCase().replace(CONF_RE, (c) => CONFUSABLES[c]).replace(/\p{M}/gu, "");
 }
+/** Removes accents from folded text: é → e. */
+export const stripAccents = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
 export function normaliseText(s) {
-  return foldText(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-export function passages(s) {
-  return String(s ?? "").replace(/\p{Cf}/gu, "").split(/\n\s*\n|(?<=[.!?])\s+/).map(normaliseText).filter(Boolean);
+  return stripAccents(foldText(s)).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 /** Declaration hash of a set of answer keys: order-free, over normalised text. */
@@ -147,7 +155,12 @@ export function detectLeakage(input) {
   let pairs = 0;
   for (const e of evals) {
     const eKeys = new Map(), eHashes = new Set();
-    for (const r of e.records || []) { eKeys.set(r.key, r.content_hash); eHashes.add(r.content_hash); }
+    const outside = new Set();
+    for (const r of e.records || []) {
+      eKeys.set(r.key, r.content_hash); eHashes.add(r.content_hash);
+      if (r.observed_at != null && (ms(r.observed_at) < ms(e.as_of.start) || ms(r.observed_at) > ms(e.as_of.end))) outside.add(r.key);
+    }
+    for (const k of [...outside].sort()) out.push(finding("record_outside_window", e.name, null, k));
     for (const src of sources) {
       pairs++;
       if (e.content_hash === src.content_hash) out.push(finding("dataset_duplicate", e.name, src.name, e.content_hash));
@@ -168,12 +181,12 @@ export function detectLeakage(input) {
   }
 
   // Answer keys against train/calibration/retrieval corpora.
-  const corpusIndex = corpora.map((c) => ({ id: c.id ?? null, whole: normaliseText(c.text), padded: passages(c.text).map((p) => ` ${p} `) }));
+  const corpusIndex = corpora.map((c) => ({ id: c.id ?? null, whole: normaliseText(c.text) }));
   for (const a of answer_keys) {
     const n = normaliseText(a.text);
     const h = digest(n);
     for (const c of corpusIndex) {
-      const hit = n.length >= min_answer_chars ? c.whole.includes(n) : c.padded.some((p) => p.includes(` ${n} `));
+      const hit = n.length >= min_answer_chars ? c.whole.includes(n) : ` ${c.whole} `.includes(` ${n} `);
       if (hit) out.push(finding("answer_key_in_corpus", a.id ?? null, c.id, h));
     }
   }

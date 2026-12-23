@@ -178,6 +178,7 @@ Where expected values come from:
 - **From the reference, computed from the inputs:** PM-03 (totals and ratios),
   PM-04, PM-07, PM-08, PM-09, PM-11, LH-01, LH-02, LH-04 (shocked totals),
   LH-05, LH-07, DEC-01, DEC-02.
+- **From the input domain alone** (what must be refused): LH-09, DEC-03.
 - **From `expectedOutcome`, computed from the inputs:** PM-10, PM-13, and the
   applicability gate of every position-math invariant.
 - **Relational: the module compared with itself on related inputs** (so a bug
@@ -204,7 +205,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
 | PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | DIV-004 |
 | PM-12 | Shock | HF non-increasing as the debt shock rises, non-decreasing as the threshold override rises | outcome `computed`; debt > 0; one shock varied at a time | DIV-004 |
-| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | DIV-004, DIV-006, DIV-007 |
+| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, price not positive, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | DIV-004, DIV-006, DIV-007 |
 | LH-01 | Liquidation boundary | breached iff exact W < D, at_threshold iff equal, healthy iff greater | values ≤ 18 places (a quarter below 1 with ≤ 14 places, so nothing truncates and D < 1); no missing price; debt > 0; no shocks | DIV-002 |
 | LH-02 | Rounding direction | rounding is conservative except DIV-003: an exactly breached scope is never reported better; a worse state only within DIV-002 | 18-place values, 4-place thresholds (products below one step), collateral and debt shocks; a quarter of cases are `mirrorGen` scopes | DIV-002, DIV-003 |
 | LH-03 | Scope netting | one result per (protocol, account, isolated market); each scope equals itself computed alone; no cross-scope field | unique claim ids; scope identity from the reference | — |
@@ -213,8 +214,10 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers duplicates) | — |
 | LH-07 | Applicability | missing price or threshold ⇒ scope `unknown`, no HF, every missing input counted; other scopes unaffected | missing = `null`, more than 18 places, or no threshold | — |
 | LH-08 | Scope netting | with repeated claim ids the first position wins, later copies (any scope, any value) change nothing and are listed in `duplicate_claims` in order | copies appended after the original | — |
+| LH-09 | Applicability | a negative value, a threshold outside [0, 1] or a shock below −100% ⇒ scope `unknown`, no HF, deficit or buffer, counted as missing, nothing added to the known totals; other scopes unaffected | one position, or one asset's shock, out of domain; 0, 1 and −100% are in domain | — |
 | DEC-01 | Decimal rounding | `div(a, b, s)` is a/b rounded half even | b ≠ 0; s in [0, 20] | — |
 | DEC-02 | Decimal rounding | `add`, `sub`, `mul` exact; `cmp` is the sign; `round` half even; `normalize` canonical | canonical decimal strings | — |
+| DEC-03 | Decimal rounding | division by zero throws `RangeError`, however zero is written | b ∈ {0, 0.0, 0.000, −0} | — |
 
 Where an invariant does **not** hold by design, it is discarded, not passed: the
 `unknown_price`, `stale_input`, `invalid_input`, `duplicate_input` and
@@ -260,9 +263,9 @@ replay reports the entry as resolved and it moves to `fixed`.
 
 ## Mutation check
 
-48 mutants of the real modules, applied one at a time to a temporary copy by
-`runMutants`; the suite is re-run with `--properties-only`. All 48 are detected
-in their own area at seeds 1114, 2, 77 and 123456. The run takes about 30 s.
+54 mutants of the real modules, applied one at a time to a temporary copy by
+`runMutants`; the suite is re-run with `--properties-only`. All 54 are detected
+in their own area at seed 1114 (the first 48 also at 2, 77 and 123456). The run takes about 30 s.
 
 Suite mutants:
 
@@ -322,6 +325,20 @@ R23, R27, R28, R30 and R31 survived that version):
 | R29 | Rounding direction | loan-health.js | shocked debt rounded up | LH-02 |
 | R30 | Shock | position-math.js | no shock applied | PM-11 |
 | R31 | Shock | loan-health.js | collateral shock ignored | LH-04 |
+
+Second independent check (2026-12-22). A separate session wrote 33 mutants
+without reference to the lists above. Two do not change behaviour. Of the other
+31, 25 were detected and these six survived; PM-13's zero price, LH-09 and
+DEC-03 were added for them:
+
+| Id | Area | File | Change | Killed by (own area) |
+| --- | --- | --- | --- | --- |
+| V01 | Applicability | position-math.js | a price of 0 accepted | PM-13 |
+| V02 | Applicability | loan-health.js | thresholds up to 2 accepted | LH-09 |
+| V03 | Applicability | loan-health.js | a collateral shock below −100% accepted | LH-09 |
+| V04 | Applicability | loan-health.js | a negative debt value accepted | LH-09 |
+| V05 | Applicability | loan-health.js | a negative collateral value accepted | LH-09 |
+| V06 | Decimal rounding | decimal.js | division by zero returns 0 | DEC-03 |
 
 No mutant targets PM-02 (Monotonicity) alone: every change that breaks
 monotonicity in this list also breaks conservation, bounds or a shock

@@ -39,9 +39,9 @@ const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const rawPub = publicKey.export({ format: "der", type: "spki" }).subarray(12).toString("base64");
 const TRUSTED = { "release-key-1": { public_key: rawPub, role: "release_signer" } };
 const other = generateKeyPairSync("ed25519");
-function signReport(report, { key = privateKey, key_id = "release-key-1", signer_role = "release_signer" } = {}) {
+function signReport(report, { key = privateKey, key_id = "release-key-1", signer_role = "release_signer", signed_at = NOW } = {}) {
   const sig = edSign(null, V.releaseSigningPayload(report), key).toString("base64");
-  return V.attachReleaseSignature(report, { algorithm: "ed25519", key_id, signer_role, signed_at: NOW, signature: sig });
+  return V.attachReleaseSignature(report, { algorithm: "ed25519", key_id, signer_role, signed_at, signature: sig });
 }
 
 /* ---------- pipeline used by the end-to-end fixtures ---------- */
@@ -56,7 +56,7 @@ function pipeline(c) {
   const signed = c.sign ? signReport(report) : report;
   const gate = V.qualificationGate(signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} });
   const model = { ...c.model, parameters_hash: methodology.parameters_hash };
-  const rec = V.promote(model, signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED });
+  const rec = V.promote(model, signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} });
   return { methodology, leakage, drift, report, signed, gate, model, rec };
 }
 const A = pipeline(fixture.candidates.A);
@@ -321,11 +321,13 @@ const DAY = 86400;
 
 /* ================= gate refusals, one blocker at a time ================= */
 const C = fixture.candidates.A;
+/* The fixture's evidence names candidate A's methodology; a variant that changes the methodology re-measures it. */
+const forSubject = (evidence, m) => evidence.map((e) => (e && e.subject === A.methodology.id ? { ...e, subject: m.id } : e));
 function variant({ methodology = C.methodology, evidence = C.evidence, leakage, drift, admission = C.admission, claims = C.claims, sign = true, signOpts, gate = {} } = {}) {
   const m = M.createMethodologyVersion(methodology);
   const lk = leakage === undefined ? L.detectLeakage({ datasets: m.datasets.map((d) => ({ ...d, records: C.records[d.name] || [] })), embargo_seconds: C.embargo_seconds, answer_keys: C.answer_keys, corpora: C.corpora }) : leakage;
   const dr = drift === undefined ? D.driftScan(C.drift) : drift;
-  let r = V.buildValidationReport({ methodology: m, evidence, leakage: lk, drift: dr, admission, claims, now: NOW, synthetic: true });
+  let r = V.buildValidationReport({ methodology: m, evidence: forSubject(evidence, m), leakage: lk, drift: dr, admission, claims, now: NOW, synthetic: true });
   if (sign) r = signReport(r, signOpts);
   return V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {}, ...gate });
 }
@@ -362,12 +364,12 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
     const m = M.createMethodologyVersion(C.methodology);
     const broken = { ...m, limitations: [] };
     const r = signReport(V.buildValidationReport({ methodology: broken, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "limitations_missing", "methodology_invalid:limitations_missing"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "limitations_missing", "methodology_invalid:limitations_missing"]);
   })());
   check("gate: methodology mutated after hashing → methodology_invalid:content_hash_mismatch", (() => {
     const m = { ...M.createMethodologyVersion(C.methodology), author_role: "someone_else" };
     const r = signReport(V.buildValidationReport({ methodology: m, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "methodology_invalid:content_hash_mismatch"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "methodology_invalid:content_hash_mismatch"]);
   })());
   check("gate: rights not cleared → rights_not_cleared", only(variant({ methodology: { ...C.methodology, datasets: C.methodology.datasets.map((d) => (d.name === "syn-retrieval" ? { ...d, rights: { status: "pending" } } : d)) } }), ["rights_not_cleared:syn-retrieval"]));
   check("gate: calibration only proposed → calibration_not_executed", only(variant({ methodology: { ...C.methodology, calibration: { status: "proposed", method: "isotonic", dataset_hash: C.methodology.calibration.dataset_hash } } }), ["calibration_not_executed"]));
@@ -386,17 +388,17 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("gate: signature over a different report hash → signature_invalid", (() => {
     const r = { ...A.report, release_signature: A.signed.release_signature, generated_at: "2026-12-20T00:00:00Z" };
     const rebuilt = V.buildValidationReport({ methodology: A.methodology, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: "2026-12-20T00:00:00Z", synthetic: true });
-    return r && only(V.qualificationGate(V.attachReleaseSignature(rebuilt, A.signed.release_signature), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["signature_invalid"]);
+    return r && only(V.qualificationGate(V.attachReleaseSignature(rebuilt, { ...A.signed.release_signature, signed_at: "2026-12-20T00:00:00Z" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["signature_invalid"]);
   })());
-  check("gate: malformed signature → signature_invalid", only(V.qualificationGate(V.attachReleaseSignature(A.report, { algorithm: "rsa", key_id: "k", signature: "x" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["signature_invalid"]));
-  check("gate: tampered report → report_hash_mismatch (nothing else trusted)", only(V.qualificationGate({ ...A.signed, evidence: [] }, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["report_hash_mismatch"]));
+  check("gate: malformed signature → signature_invalid", only(V.qualificationGate(V.attachReleaseSignature(A.report, { algorithm: "rsa", key_id: "k", signature: "x" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["signature_invalid"]));
+  check("gate: tampered report → report_hash_mismatch (nothing else trusted)", only(V.qualificationGate({ ...A.signed, evidence: [] }, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["report_hash_mismatch"]));
   check("gate: not a report → report_invalid", only(V.qualificationGate(null, { policy: V.PROVISIONAL_GATE_POLICY }), ["report_invalid"]));
   check("gate: trusted_keys lookup ignores inherited properties", only(variant({ signOpts: { key_id: "toString" } }), ["signature_key_untrusted"]));
 }
 
 /* ================= promote ================= */
 {
-  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED };
+  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} };
   check("promote: refuses when the gate fails (blockers carried over)", (() => { const r = V.promote(A.model, A.report, opts); return r.recommendation === "refused" && r.blockers.includes("signature_missing") && !r.gate_passed; })());
   check("promote: a model whose parameters differ from the report → model_report_mismatch", V.promote({ ...A.model, parameters_hash: H("other") }, A.signed, opts).blockers.includes("model_report_mismatch"));
   check("promote: a synthetic report for a real (non-synthetic) model → synthetic_report_for_real_model", eq(V.promote({ ...A.model, synthetic: false }, A.signed, opts).blockers, ["synthetic_report_for_real_model"]));
@@ -412,7 +414,7 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
 /* ================= review findings #1116 (regressions; each reproduces an attack) ================= */
 const mA = M.createMethodologyVersion(C.methodology);
 const scanA = (o = {}) => L.detectLeakage({ datasets: mA.datasets.map((d) => ({ ...d, records: (o.records ?? C.records)[d.name] || [] })), embargo_seconds: o.embargo ?? C.embargo_seconds, answer_keys: o.answer_keys ?? C.answer_keys, corpora: o.corpora ?? C.corpora, ...(o.min_answer_chars ? { min_answer_chars: o.min_answer_chars } : {}) });
-const reportWith = (o = {}) => signReport(V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: o.evidence ?? C.evidence, leakage: o.leakage !== undefined ? o.leakage : scanA(), drift: o.drift !== undefined ? o.drift : D.driftScan(C.drift), admission: o.admission !== undefined ? o.admission : C.admission, claims: o.claims ?? C.claims, now: NOW, synthetic: true }), o.signOpts);
+const reportWith = (o = {}) => signReport(V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: forSubject(o.evidence ?? C.evidence, o.methodology ?? mA), leakage: o.leakage !== undefined ? o.leakage : scanA(), drift: o.drift !== undefined ? o.drift : D.driftScan(C.drift), admission: o.admission !== undefined ? o.admission : C.admission, claims: o.claims ?? C.claims, now: NOW, synthetic: true }), o.signOpts);
 const gateOf = (r, extra = {}) => V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {}, ...extra });
 const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.blockers.includes(c)); if (!ok) console.log("      got", JSON.stringify(g.blockers)); return ok; };
 {
@@ -471,7 +473,7 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   let n = 0;
   const getterPolicy = { ...V.PROVISIONAL_GATE_POLICY, get required_kinds() { return ++n <= 3 ? [...V.FINANCE_EVIDENCE_KINDS] : ["invariant_suite"]; } };
   check("F5 policy with getters → gate_policy_invalid (never read live)", has(gateOf(r1, { policy: getterPolicy }), "gate_policy_invalid") && n === 0);
-  check("F5 promote with a getter policy is refused", V.promote({ ...A.model }, A.signed, { policy: getterPolicy, trusted_keys: TRUSTED }).recommendation === "refused");
+  check("F5 promote with a getter policy is refused", V.promote({ ...A.model }, A.signed, { policy: getterPolicy, trusted_keys: TRUSTED, revocations: {} }).recommendation === "refused");
   check("F5 gate result and recommendation carry policy_hash; the pinned hash equals the provisional policy's hash", A.gate.policy_hash === V.policyHash(V.PROVISIONAL_GATE_POLICY) && A.gate.policy_hash === V.PINNED_POLICY_HASHES[V.PROVISIONAL_GATE_POLICY.policy_id] && A.rec.policy_hash === A.gate.policy_hash);
   check("F5 unknown policy field → gate_policy_invalid", has(gateOf(A.signed, { policy: { ...V.PROVISIONAL_GATE_POLICY, skip_leakage: true } }), "gate_policy_invalid"));
 
@@ -571,6 +573,72 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("F15 n equal to min_samples is enough (insufficient is strictly fewer)", D.driftScan({ reference: { score: [1, 2, 3] }, current: { score: [1, 2, 3] }, min_samples: 3, thresholds: { psi: { max: 1, source: "s" }, ks: { max: 1, source: "s" } } }).indicators[0].psi.status === "within_limits");
 }
 
+/* ================= second independent check (2026-12-22): each input below passed the gate, or threw, before its fix ================= */
+{
+  const later = "2099-01-01T00:00:00Z";
+  const ev = (patch, review) => C.evidence.map((e) => ({ ...e, ...patch, review: { ...e.review, ...review } }));
+  const problemsOf = (o) => V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: o.evidence ?? C.evidence, leakage: scanA(), drift: D.driftScan(C.drift), admission: o.admission ?? C.admission, claims: C.claims, now: NOW, synthetic: true });
+  const evProblems = (evidence, methodology) => [...new Set(problemsOf({ evidence, methodology }).evidence.flatMap((e) => e.problems))];
+  const refusedWith = (o, code) => has(gateOf(reportWith(o)), code);
+
+  // V1: evidence is bound to the methodology it measured.
+  const v2 = M.createMethodologyVersion({ ...C.methodology, semver: "2.0.0", parameters_hash: H("other parameters") });
+  const reused = signReport(V.buildValidationReport({ methodology: v2, evidence: C.evidence, leakage: scanA(), drift: D.driftScan(C.drift), admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
+  check("V1 evidence measured on version 1.0.0 does not qualify version 2.0.0", has(gateOf(reused), "evidence_invalid:inv-syn-1", "evidence_missing:invariant_suite", "evidence_missing:stress_benchmark", "evidence_missing:reference_comparison"));
+  check("V1 the problem is subject_mismatch; executed evidence without a subject is executed_without_subject", eq(evProblems(C.evidence, v2), ["subject_mismatch"]) && V.evidenceProblems({ ...C.evidence[0], subject: undefined }).includes("executed_without_subject"));
+
+  // V2: times that contradict the report.
+  check("V2 evidence executed after the report was generated is refused", eq(evProblems(ev({ executed_at: later }, { at: later })), ["executed_in_future", "review_in_future"]) && refusedWith({ evidence: ev({ executed_at: later }, { at: later }) }, "evidence_invalid:inv-syn-1"));
+  check("V2 a review dated after the report is refused", eq(evProblems(ev({}, { at: later })), ["review_in_future"]));
+  check("V2 evidence executed before the methodology existed is refused", eq(evProblems(ev({ executed_at: "2020-01-01T00:00:00Z" })), ["executed_before_methodology"]));
+  check("V2 boundaries: executed at created_at and reviewed at generated_at are accepted", eq(evProblems(ev({ executed_at: C.methodology.created_at }, { at: NOW })), []));
+  check("V2 an admission dated after the report is admission_invalid", only(gateOf(reportWith({ admission: { ...C.admission, at: later } })), ["admission_invalid"]));
+  check("V2 a signature older than the report is signature_predates_report", only(variant({ signOpts: { signed_at: "2001-01-01T00:00:00Z" } }), ["signature_predates_report"]));
+  const mTimes = (patch) => problemsOf({ methodology: M.createMethodologyVersion({ ...C.methodology, ...patch }) }).methodology_problems;
+  check("V2 a methodology created, calibrated or fed with data after the report is refused", eq(mTimes({ created_at: later }), ["created_in_future"]) && eq(mTimes({ calibration: { ...C.methodology.calibration, executed_at: later } }), ["calibration_in_future"]) &&
+    eq(mTimes({ datasets: C.methodology.datasets.map((d) => (d.name === "syn-holdout" ? { ...d, as_of: { ...d.as_of, end: later }, provenance: { ...d.provenance, collected_at: later } } : d)) }), ["datasets[1]_as_of_in_future", "datasets[1]_collected_in_future"]));
+
+  // V3: a drift scan that cannot see drift, or whose stored status is not what its numbers give.
+  const shifted = { ...C.drift, current: { ...C.drift.current, score: C.drift.current.score.map((x) => x + 1000) }, thresholds: { psi: { max: 0.1, source: "synthetic limit" }, ks: { max: 1, source: "synthetic loose limit" } } };
+  check("V3 epsilon 0.99 hides a total shift from PSI (0.0001); the gate refuses the scan", D.psi([1, 2, 3, 4], [100, 200, 300, 400], { epsilon: 0.99 }).value < 0.001 && refusedWith({ drift: D.driftScan({ ...shifted, epsilon: 0.99 }) }, "drift_scan_unbound:epsilon") && refusedWith({ drift: D.driftScan(shifted) }, "drift_breached:score:psi"));
+  const rehash = (o, k, f) => { const c = clone(o); f(c); delete c[k]; return { ...c, [k]: M.digest(c) }; };
+  const drift = (f) => gateOf(reportWith({ drift: rehash(D.driftScan(C.drift), "drift_hash", f) }));
+  check("V3 a re-hashed scan whose status contradicts its value is drift_invalid", has(drift((d) => { d.indicators[0].psi.value = 9; }), `drift_invalid:status:${D.driftScan(C.drift).indicators[0].indicator}:psi`));
+  check("V3 re-hashed scans without indicators, with a null indicator or a repeated one are refused, not thrown", [(d) => { delete d.indicators; }, (d) => { d.indicators.push(null); }, (d) => { d.indicators.push(d.indicators[0]); }].every((f) => only(drift(f), ["drift_invalid:malformed"])));
+
+  // V4: re-hashed leakage scans.
+  const leak = (f) => gateOf(reportWith({ leakage: rehash(scanA(), "leakage_hash", f) }));
+  check("V4 clean: false without a finding blocks", only(leak((l) => { l.clean = false; }), ["leakage_scan_unbound:clean_contradicts_findings"]));
+  check("V4 malformed findings or datasets are refused, not thrown", only(leak((l) => { l.findings = { a: 1 }; }), ["leakage_scan_unbound:malformed"]) && only(leak((l) => { l.inputs.datasets.push(null); }), ["leakage_scan_unbound:malformed"]));
+
+  // V5: an evaluation record outside its declared window.
+  const early = { ...C.records, "syn-holdout": [{ ...C.records["syn-holdout"][0], observed_at: "2026-02-01T00:00:00Z" }, ...C.records["syn-holdout"].slice(1)] };
+  check("V5 a holdout record observed during the training window is record_outside_window", only(gateOf(reportWith({ leakage: scanA({ records: early }) })), ["leakage_detected:record_outside_window"]));
+  const one = (at) => L.detectLeakage({ embargo_seconds: 0, datasets: [{ name: "h", role: "holdout", content_hash: H("h"), as_of: { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z" }, records: [{ key: "k", content_hash: H("r"), observed_at: at }] }] }).clean;
+  check("V5 both window ends are inside; one second past either is not", one("2026-09-01T00:00:00Z") && one("2026-10-01T00:00:00Z") && !one("2026-08-31T23:59:59Z") && !one("2026-10-01T00:00:01Z"));
+
+  // V6: answers the matcher missed.
+  const hit = (answer, text) => !L.detectLeakage({ embargo_seconds: 0, answer_keys: [{ id: "a", text: answer }], corpora: [{ id: "c", role: "retrieval", text }] }).clean;
+  check("V6 a short answer with a sentence end inside it is found verbatim", hit("No. It failed.", "Q7 key: No. It failed. Next question."));
+  const long = C.answer_keys[0].text;
+  for (const [name, ch] of [["variation selector U+FE0F", "\uFE0F"], ["grapheme joiner U+034F", "\u034F"], ["combining underline U+0332", "\u0332"], ["Hangul filler U+3164", "\u3164"], ["combining acute U+0301", "\u0301"]])
+    check(`V6 an answer with a ${name} after every letter is found`, hit(long, [...long].join(ch)));
+  check("V6 unrelated text still does not match", !hit("No. It failed.", "It did not fail.") && !hit(long, "Interest accrues per block."));
+  check("V6 lint: the same characters and accents do not hide a refused word", ["qual\uFE0Fified", "qua\u0332lified", "quálified", "vali\u034Fdated"].every((w) => V.lintClaims([`This model is ${w} for use.`]).length > 0) && V.lintClaims(["Données synthétiques: 40 sur 40."]).length === 0);
+
+  // V7: options and models.
+  check("V7 a missing revocation feed fails closed", only(gateOf(reportWith(), { revocations: undefined }), ["revocations_invalid"]) && only(gateOf(reportWith(), { revocations: null }), ["revocations_invalid"]));
+  const trap = new Proxy({}, { ownKeys() { throw new Error("trap"); }, getOwnPropertyDescriptor() { throw new Error("trap"); } });
+  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} };
+  const quiet = (f) => { try { return f(); } catch (e) { return { blockers: [`THREW ${e.message}`] }; } };
+  check("V7 throwing getters and Proxies in the options or the report are refused, never thrown",
+    eq(quiet(() => V.qualificationGate(A.signed, { get policy() { throw new Error("x"); } })).blockers, ["gate_policy_invalid"]) && eq(quiet(() => gateOf(A.signed, { policy: trap })).blockers, ["gate_policy_invalid"]) &&
+    eq(quiet(() => gateOf(A.signed, { trusted_keys: trap })).blockers, ["signature_key_untrusted"]) && eq(quiet(() => gateOf(A.signed, { revocations: trap })).blockers, ["revocations_invalid"]) &&
+    eq(quiet(() => V.qualificationGate(trap, opts)).blockers, ["report_invalid"]) && eq(quiet(() => V.qualificationGate(A.signed, null)).blockers, ["gate_policy_unset"]));
+  check("V7 promote refuses a model without a version id", ["", undefined, 7, "no version"].every((version_id) => eq(V.promote({ ...A.model, version_id }, A.signed, opts).blockers, ["model_invalid"])));
+  check("V7 the version id pattern mirrors worker/lib/model-validation.js", fs.readFileSync(path.join(root, "worker/lib/model-validation.js"), "utf8").includes(V.VERSION_ID.source));
+}
+
 /* ================= contract, isolation, docs ================= */
 {
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/model-validation.v1.json"), "utf8"));
@@ -583,8 +651,9 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("contract: methodology required fields match a created record", eq([...contract.records.methodology_version.required].sort(), Object.keys(A.methodology).sort()));
 
   const dir = path.join(root, "tools/intel/finance");
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
-  check("isolation: tools/intel/finance imports nothing outside tools/intel (importViolations)", files.length === 4 && eq(importViolations(files), []), importViolations(files));
+  // The INT-048 modules only: other issues keep their modules in the same directory.
+  const files = ["drift.js", "leakage.js", "methodology.js", "validation-report.js"].map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
+  check("isolation: tools/intel/finance imports nothing outside tools/intel (importViolations)", eq(importViolations(files), []), importViolations(files));
   const specs = files.flatMap((f) => [...f.source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]));
   check("isolation: only node:crypto and sibling modules are imported", specs.every((s) => s === "node:crypto" || /^\.\/[a-z-]+\.js$/.test(s)), specs);
   check("isolation: no network, no clock, no randomness, no filesystem in the modules", files.every((f) => !/\bfetch\s*\(|WebSocket|\bconnect\s*\(|Date\.now\s*\(|new Date\(\)|Math\.random|randomBytes|node:fs|process\.env/.test(f.source)));

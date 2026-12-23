@@ -115,6 +115,13 @@ const MUTANTS = [
   { id: "R29", area: "Rounding direction", file: LH_FILE, before: "debt += mul(v, S + sh);", after: "debt += v + mul(v, sh);" },
   { id: "R30", area: "Shock", file: PM_FILE, before: 'const shock = l.side === "collateral" ? cShock : dShock;', after: 'const shock = "1";' },
   { id: "R31", area: "Shock", file: LH_FILE, before: "const shocked = mul(v, S + sh);", after: "const shocked = v;" },
+  // Second independent check (2026-12-22): each survived the 23-invariant version. All accept input the modules must refuse.
+  { id: "V01", area: "Applicability", file: PM_FILE, before: 'cmp(l.price, "0") <= 0', after: 'cmp(l.price, "0") < 0' },
+  { id: "V02", area: "Applicability", file: LH_FILE, before: "t > S ||", after: "t > 2n * S ||" },
+  { id: "V03", area: "Applicability", file: LH_FILE, before: "t > S || sh === null || sh < -S", after: "t > S || sh === null" },
+  { id: "V04", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || sh === null", after: "v === null || sh === null" },
+  { id: "V05", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || t === null", after: "v === null || t === null" },
+  { id: "V06", area: "Decimal rounding", file: DEC_FILE, before: 'if (y.n === 0n) throw new RangeError("division by zero");', after: 'if (y.n === 0n) return "0";' },
 ];
 
 // ================================================================ properties
@@ -166,6 +173,25 @@ async function fullSuite() {
     const s = prng.seeded("intel-financial-invariants", 5, { TEST_SEED: "9" });
     check("harness: seeded() honours TEST_SEED and names the replay command", s.seed === 9 && s.overridden && s.reproduce() === "TEST_SEED=9 node test/intel-financial-invariants.mjs");
     check("harness: case seeds differ by index and are stable", prng.caseSeed(1, 0) !== prng.caseSeed(1, 1) && prng.caseSeed(1114, 7) === prng.caseSeed(1114, 7));
+  }
+  // ---- the provisional reference against INT-044's rationals (landed since; written separately) ----
+  {
+    const N = await import("../tools/intel/lib/numref.js");
+    const gen = I.positionGen(defaultReference, { shocks: I.shocksGen() });
+    const factor = (p) => (p == null ? N.R1 : N.radd(N.R1, N.rdiv(N.ratOfDecimalText(p), N.rint(100))));
+    let bad = null, debts = 0;
+    for (let i = 0; i < 500 && !bad; i++) {
+      const x = gen(prng.mulberry32(prng.caseSeed(seed, i)));
+      const c = factor(x.shocks.collateral_pct), d = factor(x.shocks.debt_pct);
+      const value = (l) => N.rmul(N.rmul(N.ratOfDecimalText(l.amount), N.ratOfDecimalText(l.price)), l.side === "debt" ? d : c);
+      const add = (legs, f) => legs.reduce((t, l) => N.radd(t, f(l)), N.R0);
+      const col = x.legs.filter((l) => l.side === "collateral" && l.collateral_enabled !== false), debt = x.legs.filter((l) => l.side === "debt");
+      const want = { eligible: add(col, value), weighted: add(col, (l) => N.rmul(value(l), N.rat(BigInt(x.shocks.lt_bps ?? l.lt_bps), 10_000n))), debt: add(debt, value) };
+      const got = defaultReference.positionTotals(x);
+      if (debt.length) debts++;
+      for (const k of Object.keys(want)) if (N.rcmp(want[k], got[k]) !== 0) bad = { i, k, want: `${want[k].n}/${want[k].d}`, got: `${got[k].n}/${got[k].d}` };
+    }
+    check("reference: 500 generated positions give the same exact totals through INT-044's numref rationals", !bad && debts > 100, bad ?? debts);
   }
   // ---- generators: determinism and boundary over-sampling ----
   {
