@@ -19,6 +19,8 @@ developers:
     link: /api/
   - name: Methodology
     link: /methodology/
+  - name: Service status
+    link: /trust/
   - name: Report an Issue
     link: /dashboard/report-issue/
 

@@ -4,7 +4,8 @@
 // privacy-safe: no book, account or private scope ever appears. A reachable
 // site with a stopped feed shows an interruption and the last verified time,
 // and current scores are suppressed on cards, charts, badges and embeds.
-// Missing health evidence is "unknown", never "operational".
+// Missing health evidence is "unknown", never "operational", and never
+// "paused" either: only a feed reported as stopped is described as paused.
 //
 //   publicStatus(health, { now })         → per-component state + suppress_current_scores
 //   scoreDisplay(score, status)           → what a card/chart/badge/embed may show
@@ -30,21 +31,32 @@ export function publicStatus(health = {}, { now, staleAfterMs = 15 * 60e3 } = {}
   const feed = comps.find((c) => c.component === "price_feeds");
   const scoring = comps.find((c) => c.component === "scoring");
   const suppress = feed.state !== "operational" || scoring.state !== "operational";
-  return { generated_at: now, components: comps, suppress_current_scores: suppress,
-    banner: suppress ? `Current scores are paused. Last verified ${feed.last_verified_at || "unknown"}.` : null };
+  // Why current scores are suppressed. A stop or a degraded feed is known; with
+  // no evidence the page can only say that it cannot tell.
+  const pair = [feed, scoring];
+  const cause = !suppress ? null : pair.some((c) => c.state === "interrupted") ? "interrupted" : pair.some((c) => c.state === "unknown") ? "unknown" : "degraded";
+  const verified = pair.map((c) => c.last_verified_at).filter(Boolean).sort()[0] || null;
+  const banner = {
+    interrupted: `Current scores are paused. Last verified ${verified || "unknown"}.`,
+    degraded: `Price feeds or scoring are degraded. Last verified ${verified || "unknown"}.`,
+    unknown: "We have no current health evidence for price feeds or scoring, so this page cannot say whether current scores are up to date.",
+  };
+  return { generated_at: now, components: comps, suppress_current_scores: suppress, cause, banner: cause ? banner[cause] : null };
 }
 
 export function scoreDisplay(score, status) {
   if (status.suppress_current_scores) {
-    return { show_value: false, text: "Score paused — data interrupted", dated: score?.as_of ? `Last verified score from ${score.as_of}` : null, surfaces: ["card", "chart", "badge", "embed"] };
+    return { show_value: false, text: status.cause === "interrupted" ? "Score paused — data interrupted" : status.cause === "degraded" ? "Score not shown — data degraded" : "Score not shown — data status unknown", dated: score?.as_of ? `Last verified score from ${score.as_of}` : null, surfaces: ["card", "chart", "badge", "embed"] };
   }
   if (!score || score.value == null) return { show_value: false, text: "No score" };
   return { show_value: true, text: String(score.value), as_of: score.as_of };
 }
 
+/** result = { replaced_by: snapshot id, asset_id } → the replacing rating record; without an asset_id, replaced_by is the asset. */
 export function correctionLink(result) {
   if (!result.replaced_by) return null;
-  return { replacement: `/research/?id=${encodeURIComponent(result.replaced_by)}`,
+  const e = encodeURIComponent;
+  return { replacement: result.asset_id ? `/research/rating/?id=${e(result.asset_id)}&snapshot=${e(result.replaced_by)}` : `/research/asset/?id=${e(result.replaced_by)}`,
     limitation: "Copies of the earlier result that were already shared or downloaded are not updated automatically.",
     corrected_at: result.corrected_at };
 }
