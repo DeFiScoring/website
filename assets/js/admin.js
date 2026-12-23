@@ -635,10 +635,18 @@
     const lead = "<p>The source monitor is " + (m.enabled ? "on" : "off") + ". " +
       (m.last_run_at ? "Last result " + escapeHtml(m.last_run_at) + "." : "It has no stored results.") + "</p>";
     if (!rows.length) return heading + lead + "<p>No source is monitored yet.</p>";
-    return heading + lead + '<div class="ds-admin__table-wrap"><table class="ds-admin__table" aria-labelledby="feed-monitor-title">' +
-      "<thead><tr><th>Source</th><th>State</th><th>Why</th></tr></thead><tbody>" +
-      rows.map((r) => "<tr><td>" + escapeHtml(r.source_id) + "</td><td>" + escapeHtml(r.state || "unknown") + "</td><td>" + escapeHtml((r.reasons || []).join(", ") || "—") + "</td></tr>").join("") +
-      "</tbody></table></div>";
+    return heading + lead + '<div class="ds-admin__table-wrap" role="region" tabindex="0" aria-labelledby="feed-monitor-title">' + window.DefiTable.html({
+      id: "feed-monitor",
+      className: "ds-admin__table",
+      caption: { title: "Source monitor" },
+      complete: true,
+      columns: [
+        { key: "source", label: "Source", rowHeader: true },
+        { key: "state", label: "State" },
+        { key: "why", label: "Why" },
+      ],
+      rows: rows.map((r) => ({ source: r.source_id, state: r.state || "unknown", why: (r.reasons || []).join(", ") || "—" })),
+    }) + "</div>";
   }
 
   function reviewQueueHtml(queue) {

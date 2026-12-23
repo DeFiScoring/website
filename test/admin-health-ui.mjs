@@ -92,7 +92,7 @@ try {
     check("staff health shows research counts and age in a labelled table",
       (await page.locator("#review-queue-metrics tbody tr").innerText()).trim().split(/\s*\t\s*/).join("|") ===
         "correction request|1|2|3|0|1|40 min");
-    const feed = await page.$$eval('[aria-labelledby="feed-monitor-title"] tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim()).join("|")));
+    const feed = await page.$$eval("#feed-monitor tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim()).join("|")));
     check("the source monitor lists each source with its state and reason (#201)", feed.join() === "synthetic_feed|failing|consecutive_failures:3:timeout,<b>x</b>|ok|—", feed);
     const rows = await page.$$eval("#job-queues-table tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
     const byJob = Object.fromEntries(rows.map((r) => [r[0], r]));
