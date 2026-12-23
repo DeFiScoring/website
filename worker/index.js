@@ -2502,7 +2502,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/api/score/")) {
-      return serveLegacyProtocol(await handleProtocolScore(url.pathname.slice("/api/score/".length), env)); // #180: added at serve time
+      return serveLegacyProtocol(await handleProtocolScore(url.pathname.slice("/api/score/".length), env), { slug: url.pathname.slice("/api/score/".length), db: env.HEALTH_DB }); // #180, #156: added at serve time
     }
 
     // T5 — multi-chain composite wallet score (300-850). Sibling endpoint

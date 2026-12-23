@@ -175,6 +175,23 @@ await attempt("subject passes through", async () => {
   const bare = [walletAdditive({ score: 700 }), protocolAdditive({ score: 70, band: "green" })];
   check("neither adapter adds a subject to a body that has none", bare.every((o) => !("subject" in o)), bare.map((o) => Object.keys(o)));
 });
+// The router itself passes the slug and the database (#156): a mapped slug is answered with its subject,
+// also from the cache, and the stored copy does not hold it.
+await attempt("protocol subject over HTTP", async () => {
+  const before = await get("/api/score/aave-v3", 60);
+  check("router: a slug with no registry mapping is answered without a subject", before.status === 200 && !("subject" in before.body), before.body.subject);
+  await applySeed(env.HEALTH_DB, planSeed({ protocols: [{ slug: "aave-v3", name: "Synthetic mapping", category: "Lending", contracts: [] }] }), { at: 1767225600000, sourceCommit: "fixture" });
+  const mapped = await get("/api/score/aave-v3", 61), upper = await get("/api/score/AAVE-V3", 62);
+  const { subject, ...rest } = mapped.body;
+  check("router: once mapped, GET /api/score/{slug} states subject { subject_type: \"protocol\", subject_id: \"prt_…\" }",
+    parseSubject(subject).status === "valid" && subject.subject_type === "protocol" && /^prt_/.test(subject.subject_id), subject);
+  check("router: the rest of the answer is unchanged", same(rest, { ...before.body, cached: rest.cached }), Object.keys(rest).filter((k) => !same(rest[k], before.body[k])));
+  check("router: an upper-case slug states the same subject", same(upper.body.subject, subject), upper.body.subject);
+  check("router: a replayed answer states it once and the stored copy does not", mapped.body.cached === true && ![...env.DEFI_CACHE.m.values()].some((v) => JSON.stringify(v).includes(subject.subject_id)));
+  check("router: an unknown protocol (404) and an invalid slug (400) state no subject",
+    !("subject" in (await get("/api/score/not-a-protocol", 63)).body) && !("subject" in (await get("/api/score/aave_v3", 64)).body));
+});
+
 // The protocol subject (#156): serveLegacyProtocol states it for a slug with a current registry mapping.
 await attempt("protocol subject", async () => {
   const db = new D1(path.join(root, "migrations"));
