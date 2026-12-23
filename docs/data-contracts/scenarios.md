@@ -115,6 +115,16 @@ the handler.
   when its denominator is zero: a sole zero-valued holding, or a 100% discount
   on a portfolio held wholly in the shocked asset. An undefined share is never
   compared with `thresholds.concentration_share`.
+- **Holdings with debt (peg loss and price moves, 2026-12-24):** a leg's `value` is net,
+  but a price move acts on the whole collateral. For a lending leg the change is
+  `collateral_value × fraction`, and the debt is held constant, as in oracle
+  interruption. The debt asset is not recorded, so a move in it is not modelled.
+  Such a run carries the assumption `debt_held_constant`, shows `shocked_value`
+  on the leg, and can end below zero. `affected` in the formulas above is then
+  the net value and the loss is taken on the shocked amount. A share is
+  `not_defined` when no positive net value is left. A leg whose value is not
+  collateral minus debt is excluded with `lending_fields_do_not_reconcile`.
+  Runs without debt, and their ids, are unchanged.
 - **Liquidity withdrawal:** `exit_before = min(affected, depth)`.
   `exit_after = min(affected, depth × (1 − f))`.
   `illiquid_after = affected − exit_after`. Value change is not modelled.

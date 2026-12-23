@@ -40,6 +40,10 @@ check("contributions: ranges per leg (direct -100 to -20; wrapped -50.05 to -10.
 check("contributions: value, low and high each sum exactly to the run's figure", c.status === "computed" && c.additive === true, { sums: c.sums, run: c.run_value_change });
 check("contributions: the unpriced leg is listed as excluded, not given a share", c.excluded.some((e) => e.position_id === "pos_unpriced") && !byPos.pos_unpriced);
 const tampered = structuredClone(peg.run); tampered.results.find((r) => r.metric === "value_change").value = "-75.02";
+const levered = runScenario({ template_id: "peg_loss", template_version: 1, subject: { type: "portfolio", id: "p" }, as_of: "2026-06-01T00:00:00Z", parameters: { asset_id: "ast_l", discount: "0.2" } },
+  { legs: [{ position_id: "l", path: ["ast_l"], underlying_id: "ast_l", value: "100", status: "observed", lending: { collateral_value: "1000", debt_value: "900" } }, { position_id: "s", path: ["ast_l"], underlying_id: "ast_l", value: "50", status: "observed" }] });
+check("contributions: a loan's part is the loss on its collateral, and the parts still sum exactly",
+  scenarioContributions(levered.run).status === "computed" && scenarioContributions(levered.run).contributions.map((x) => x.value_change).join() === "-200,-10", scenarioContributions(levered.run));
 check("contributions: a run whose figure does not reconcile is reported as such", scenarioContributions(tampered).status === "does_not_reconcile");
 check("contributions: other templates are not_available, with a reason", scenarioContributions({ template: { id: "liquidity_withdrawal" } }).status === "not_available");
 check("contributions: a discount of 1/3 still reconciles exactly (no float)", (() => {

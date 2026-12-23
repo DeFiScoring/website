@@ -19,7 +19,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
-import { SCENARIO_DISCLAIMER, TEMPLATES, canonicalJson, checkLegs, runScenario } from "./scenarios.js";
+import { SCENARIO_DISCLAIMER, TEMPLATES, canonicalJson, checkLegs, runScenario, shockedValue, isLeveraged, DEBT_HELD_CONSTANT } from "./scenarios.js";
 
 export const SHOCKS_CONTRACT_VERSION = "2.1.0";
 const SHARE_SCALE = 12;
@@ -300,17 +300,22 @@ function shockEffects(t, params, legs, inputs) {
     return fail("unknown_template", 404, { template_id: t.id });
   }
   const hit = legs.filter(match);
-  const hits = hit.filter(valuedLeg).map((leg) => ({ leg, effect, fraction, sign }));
+  // Without a stated value change the net value is reported as it is; with one,
+  // the amount that moves has to be known.
+  const usable = (l) => valuedLeg(l) && (fraction == null || shockedValue(l) != null);
+  const hits = hit.filter(usable).map((leg) => ({ leg, effect, fraction, sign }));
   const excluded = [
+    ...hit.filter((l) => valuedLeg(l) && !usable(l)).map((l) => ({ leg: l, reason: "lending_fields_do_not_reconcile" })),
     ...hit.filter((l) => !valuedLeg(l)).map((l) => ({ leg: l, reason: l.value == null ? "no_value" : "status_not_valued" })),
     ...excludedExtra,
   ];
   return { ok: true, hits, excluded, affected_nodes };
 }
 
-// One leg's value change at a fraction f and recovery r: sign × value × f × (1 − r).
+// One leg's value change at a fraction f and recovery r: sign × amount × f × (1 − r).
+// The amount is the leg's value, or the whole collateral of a lending position.
 const legChange = (h, f, r) => {
-  const amt = D.mul(D.mul(h.leg.value, f), D.sub("1", r));
+  const amt = D.mul(D.mul(shockedValue(h.leg), f), D.sub("1", r));
   return h.sign < 0 ? D.neg(amt) : amt;
 };
 // Low and high of a leg's change from the stated ranges. Change is monotone in
@@ -328,6 +333,10 @@ const exact = (metric, unit, value) => ({ metric, unit, value, low: value, high:
 const ranged = (metric, unit, v, basis) => ({ metric, unit, value: v.value, low: v.low, high: v.high, range_basis: basis, status: "computed" });
 const noRange = (metric, unit, reason) => ({ metric, unit, value: null, low: null, high: null, range_basis: null, status: "range_not_available", reason });
 const rowOf = (l, extra = {}) => ({ position_id: l.position_id, path: [...l.path], direct: !!l.direct, value: l.value ?? null, status: l.status, ...extra });
+const movesDebtLeg = (hits) => hits.some((h) => h.fraction != null && isLeveraged(h.leg));
+const shockedOf = (h) => (h.fraction != null && isLeveraged(h.leg) ? { shocked_value: shockedValue(h.leg) } : {});
+const debtAssumption = (hits) => (movesDebtLeg(hits) ? [{ ...DEBT_HELD_CONSTANT, class: "mechanics" }] : []);
+const debtInId = (hits) => (movesDebtLeg(hits) ? { leverage: DEBT_HELD_CONSTANT.key } : {});
 const sortRows = (rows) => rows.sort((a, b) => cmpStr(legKey(a), legKey(b)));
 const sumRange = (list) => ({ value: D.sum(list.map((x) => x.value)), low: D.sum(list.map((x) => x.low)), high: D.sum(list.map((x) => x.high)) });
 const addRange = (a, x) => ({ value: D.add(a, x.value), low: D.add(a, x.low), high: D.add(a, x.high) });
@@ -400,13 +409,13 @@ export function runShockScenario(request, inputs, { templates = SHOCK_TEMPLATES 
     template: { id: t.id, version: t.version, name: t.name },
     subject: { type: request.subject.type, id: request.subject.id }, as_of: request.as_of, horizon: res.horizon,
     status, shocks, affected_nodes: eff.affected_nodes,
-    assumptions: [...res.assumptions, ...edgeAssumptions(eff.affected_nodes)],
+    assumptions: [...res.assumptions, ...debtAssumption(eff.hits), ...edgeAssumptions(eff.affected_nodes)],
     recovery: recoveryOf(res.params),
     inputs: inputIds, results,
-    affected: sortRows(eff.hits.map((h) => rowOf(h.leg, { effect: h.effect }))),
+    affected: sortRows(eff.hits.map((h) => rowOf(h.leg, { effect: h.effect, ...shockedOf(h) }))),
     excluded, breaches: [], not_modelled: [...t.not_modelled], disclaimer: SCENARIO_DISCLAIMER,
   };
-  run.run_id = runId({ shocks, subject: run.subject, as_of: run.as_of, horizon: res.horizon, inputs: inputIds, legs, meta: inputs.asset_meta || {} });
+  run.run_id = runId({ shocks, subject: run.subject, as_of: run.as_of, horizon: res.horizon, inputs: inputIds, legs, meta: inputs.asset_meta || {}, ...debtInId(eff.hits) });
   return { ok: true, run };
 }
 
@@ -520,13 +529,13 @@ export function runComposite(request, inputs) {
   ];
   const applied = shocks.filter((s) => s.status === "applied").length;
   const status = applied === 0 ? "not_applicable" : applied < shocks.length || excluded.size ? "partially_applicable" : "computed";
-  const attribution = entries.map(([k, c]) => rowOf(c.hit.leg, { effect: c.hit.effect, affected_by: c.by, also_touched_by: touched.get(k) || [] }));
+  const attribution = entries.map(([k, c]) => rowOf(c.hit.leg, { effect: c.hit.effect, ...shockedOf(c.hit), affected_by: c.by, also_touched_by: touched.get(k) || [] }));
   const inputIds = inputIdsOf(inputs);
   const subject = { type: request.subject.type, id: request.subject.id };
   const run = {
     run_id: null, kind: "scenario", composite: true, contract_version: SHOCKS_CONTRACT_VERSION,
     subject, as_of: request.as_of, horizon, status, shocks: perShock,
-    affected_nodes: nodes, assumptions,
+    affected_nodes: nodes, assumptions: [...assumptions, ...debtAssumption(entries.map(([, c]) => c.hit))],
     inputs: inputIds, results,
     conservation: { total_before: total, affected, unaffected, holds: D.cmp(D.add(affected, unaffected), total) === 0 },
     attribution, excluded: sortRows([...excluded.values()]), breaches: [],
@@ -535,7 +544,7 @@ export function runComposite(request, inputs) {
     disclaimer: SCENARIO_DISCLAIMER,
   };
   run.run_id = runId({ composite: true, shocks: resolved.map(({ t, res }) => ({ template: { id: t.id, version: t.version }, parameters: res.params })),
-    subject, as_of: request.as_of, horizon, inputs: inputIds, legs, meta: inputs.asset_meta || {} });
+    subject, as_of: request.as_of, horizon, inputs: inputIds, legs, meta: inputs.asset_meta || {}, ...debtInId(entries.map(([, c]) => c.hit)) });
   return { ok: true, run };
 }
 

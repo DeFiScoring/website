@@ -41,7 +41,8 @@ export function scenarioContributions(run) {
   const part = (value, x) => D.neg(D.mul(value, x));
   const contributions = run.affected.map((l) => ({
     position_id: l.position_id, path: [...l.path], value: l.value,
-    value_change: part(l.value, d.value), low: part(l.value, d.high), high: part(l.value, d.low),
+    ...(l.shocked_value != null ? { shocked_value: l.shocked_value } : {}),
+    value_change: part(l.shocked_value ?? l.value, d.value), low: part(l.shocked_value ?? l.value, d.high), high: part(l.shocked_value ?? l.value, d.low),
   }));
   const sums = {
     value: D.sum(contributions.map((c) => c.value_change)),
