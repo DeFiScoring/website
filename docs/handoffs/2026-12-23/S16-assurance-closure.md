@@ -33,6 +33,13 @@ The script derives "met" from evidence. It refuses a decision whose record has n
 - **Session 03:** `test/run.mjs` lines for `claims-register`, `news-evidence-probes` and `closure-register`. All three are `deferred` in the manifest until then.
 - **#871 author:** DeFiScoring/website#1337 has conflicts with `main`.
 
+## Test problems found, not caused by this branch
+
+- `release-evidence-components` fails on any Node version except 22.23.5, because its fixture stores the version.
+- `payer-ledger-do` fails now and then, because it assumes one racing request always wins.
+
+Both are on issue #200 with a fix. Pull request for this branch: DeFiScoring/website#1407.
+
 ## Not done
 
 - No physical device, screen reader, participant, live provider or production check. None was available, and none is claimed.
