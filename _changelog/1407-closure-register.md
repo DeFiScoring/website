@@ -5,4 +5,4 @@
 - New owner cards for commercial packaging and external review, a three-team pilot framework (#830, #831), and an index of the seven owner decisions. None is decided by this change.
 - Each of the 15 launch rows is checked against `main`. Seven cite work that merged into other branches.
 - The usage and cost board shows queue growth (#740).
-- The claims lint no longer reads `_changelog/`, which is not published. 13 matches on pages and scripts are registered after review (CR-080 to CR-092). No page wording changed (#540).
+- The claims lint no longer reads `_changelog/`, which is not published. 14 matches on pages and scripts are registered after review (CR-080 to CR-093). No page wording changed (#540).

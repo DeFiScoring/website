@@ -1361,6 +1361,19 @@
       "disposition": "descriptive",
       "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
       "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-093",
+      "class": "coverage",
+      "file": "assets/js/risk-scanner.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        91
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment, not shown to users: the scanner may say \"all\" only when each requested chain answered and each row has a score (#124). It limits the wording; it does not claim coverage.",
+      "review_by": "2027-06-15"
     }
   ]
 }
