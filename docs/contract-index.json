@@ -4996,19 +4996,19 @@
   },
   {
    "file": "test/run.mjs",
-<<<<<<< HEAD
-   "entry": "report-entitlement",
-   "test": "test/report-entitlement.mjs",
-   "pr": 1342,
-   "status": "requested",
-   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
-=======
    "entry": "pro-storage",
    "test": "test/pro-storage.mjs",
    "pr": 1467,
    "status": "requested",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
->>>>>>> claude/trusting-hamilton-4qctsa-s07-pro-storage
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-e2e",
+   "test": "test/pro-e2e.mjs",
+   "pr": 1472,
+   "status": "requested",
+   "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
   }
  ]
 }
