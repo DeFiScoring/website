@@ -11,7 +11,7 @@ Status: **built, off by default.** `handleV1` serves these routes only when
 | `POST /api/v1/scenarios/run` | signed in, Pro or higher | `{ ok, run, input_run, already_stored }`, 201 when new, 200 when already stored |
 | `GET /api/v1/scenarios/runs/{run_id}` | signed in, owner | `{ ok, run, lookthrough_run_id }` |
 
-Code: `worker/handlers/portfolio-risk-v1.js`. Tables: migration 0065.
+Code: `worker/handlers/portfolio-risk-v1.js`. Tables: migration 0066.
 Test: `test/portfolio-risk-v1.mjs`.
 
 ## Where the numbers come from
@@ -56,7 +56,7 @@ Unknown fields are refused.
 
 ## Before this can be switched on
 
-1. Migration 0065 is applied (owner).
+1. Migration 0066 is applied (owner).
 2. Something writes look-through runs. That needs a stored price snapshot and a
    rule that turns `registry_relationships.ratio` (units) into a share of value.
    The rule belongs to #110 and #113; none is assumed here.

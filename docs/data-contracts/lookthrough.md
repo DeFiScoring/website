@@ -151,9 +151,9 @@ explicitly sets `historical`. A future one is clamped to now.
 Errors: `400 invalid_parameter` (field `depth` or `by`), `400 invalid_as_of`,
 and `404 not_found` for a portfolio that is missing or belongs to someone else.
 
-## Stored runs (migration 0065)
+## Stored runs (migration 0066)
 
-`migrations/0065_portfolio_risk_runs.sql` defines `portfolio_lookthrough_runs`
+`migrations/0066_portfolio_risk_runs.sql` defines `portfolio_lookthrough_runs`
 (one row per portfolio, `lookthrough_id`, `as_of`, currency and relationship
 graph) and `portfolio_exposures` (one row per leg). The routes are in
 [portfolio-risk-v1.md](portfolio-risk-v1.md). `D1PortfolioStore` methods:

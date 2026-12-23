@@ -11,7 +11,7 @@
  * Dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is "true".
  * Returns null for any other path. Contract: docs/data-contracts/portfolio-risk-v1.md.
  *
- * These routes read stored look-through runs (migration 0065). They never
+ * These routes read stored look-through runs (migration 0066). They never
  * price a holding or read the registry, and no request can supply either:
  * with no stored run the reads are `unavailable` and a scenario is
  * `422 insufficient_inputs`. The reads write nothing.

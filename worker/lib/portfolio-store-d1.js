@@ -8,7 +8,7 @@
  * Not wired: no route uses it. Its tables are migration
  * 0041_portfolios.sql (slot allocated by session 03 on #200). Stored
  * look-through runs (#230) and scenario runs (#231) use
- * 0065_portfolio_risk_runs.sql.
+ * 0066_portfolio_risk_runs.sql.
  *
  * Rules (each pinned by test/portfolio-store-d1.mjs):
  *   - Owner-scoped. Every call takes the signed-in user id. Another user's

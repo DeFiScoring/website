@@ -135,7 +135,7 @@ export const SECTIONS = {
     read: async (db, u) => (await all(db, "SELECT id, kind, name, params_json, params_schema_version, pin_mode, pinned_as_of, pinned_snapshot_id, is_default, last_opened_at, created_at, updated_at FROM saved_views WHERE user_id = ? ORDER BY created_at, id", u))
       .map(({ params_json, is_default, ...r }) => ({ ...r, params: parse(params_json), is_default: is_default === 1 })),
   },
-  // Stored look-through and scenario runs (#230, #231, migration 0065).
+  // Stored look-through and scenario runs (#230, #231, migration 0066).
   portfolio_risk_runs: {
     tables: ["portfolio_lookthrough_runs", "portfolio_exposures", "scenario_runs"],
     read: async (db, u) => {

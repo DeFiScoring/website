@@ -24,7 +24,7 @@
 // Saved views (#233, handleSavedViews, SAVED_VIEW_ROUTES) work the same way,
 // behind SAVED_VIEWS_API_ENABLED and migration 0064. So do look-through,
 // concentration and scenarios (#230, #231, handlePortfolioRiskV1,
-// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0065.
+// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to

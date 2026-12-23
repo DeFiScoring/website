@@ -1,5 +1,5 @@
 // Look-through, concentration and scenario routes (#230, #231) over HTTP on
-// migration 0065: worker/handlers/portfolio-risk-v1.js through handleV1.
+// migration 0066: worker/handlers/portfolio-risk-v1.js through handleV1.
 //
 // One frozen, invented portfolio is read through every view. Expected numbers
 // are worked out by hand here, not taken from the engines:
@@ -249,7 +249,7 @@ const saved = await save();
   const gone = await eraseAccountRiskData(db, "usr_a");
   check("account deletion removes runs, exposures and scenarios", gone.scenario_runs === n && ["scenario_runs", "portfolio_exposures", "portfolio_lookthrough_runs"].every((t) => count(t) === 0), gone);
   for (const t of ["scenario_runs", "portfolio_exposures", "portfolio_lookthrough_runs"]) db.db.exec("DROP TABLE " + t);
-  check("deletion still works where 0065 is not applied", !("scenario_runs" in await eraseAccountRiskData(db, "usr_a")));
+  check("deletion still works where 0066 is not applied", !("scenario_runs" in await eraseAccountRiskData(db, "usr_a")));
 }
 
 const failed = results.filter((x) => !x).length;

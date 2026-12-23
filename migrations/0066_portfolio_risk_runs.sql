@@ -1,4 +1,4 @@
--- 0065: stored look-through runs (#230) and scenario runs (#231).
+-- 0066: stored look-through runs (#230) and scenario runs (#231).
 -- Slot claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first
 -- free after 0064.
 --

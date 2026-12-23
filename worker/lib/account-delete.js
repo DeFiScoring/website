@@ -41,7 +41,7 @@ const RISK_RUN_DELETES = [
 ];
 
 /**
- * Delete migration 0060, 0064 and 0065 data atomically before the route revokes the
+ * Delete migration 0060, 0064 and 0066 data atomically before the route revokes the
  * session. Each migration is checked on its own, so an installation that has
  * some and still awaits the others can delete accounts.
  */

@@ -1,6 +1,6 @@
 // Look-through read shapes (#230) as /api/v1 envelopes, and stored
 // look-through runs on the D1 shim
-// (migrations/0065_portfolio_risk_runs.sql).
+// (migrations/0066_portfolio_risk_runs.sql).
 //
 // Fixtures follow #230's list, all invented: a direct holding plus its
 // wrapper; two tokens with one issuer; a bridged representation on a second
@@ -195,7 +195,7 @@ const conc = (by, result = LT, graph = GRAPH, o = {}) =>
   check("flags are words of the published vocabulary, in its order", fl.every((f, i) => FLAGS.includes(f) && (i === 0 || FLAGS.indexOf(fl[i - 1]) < FLAGS.indexOf(f))), fl);
 }
 
-/* ---------- stored runs (migration 0065) ---------- */
+/* ---------- stored runs (migration 0066) ---------- */
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
 let seed = 0;
 const random = () => { const b = new Uint8Array(16); seed++; for (let i = 0; i < 16; i++) b[i] = (seed * 41 + i * 7) & 255; return b; };
@@ -257,8 +257,8 @@ const count = (db, t, where = "1") => db.db.prepare(`SELECT COUNT(*) n FROM ${t}
 }
 {
   const r = checkPopulatedUpgrade(loadDir(MIGRATIONS));
-  const mine = r.steps.find((s) => s.name === "0065_portfolio_risk_runs.sql");
-  check("populated upgrade: 0065 applies after every earlier migration with no lost row or changed probe", mine?.ok && !r.errors.length, { mine, errors: r.errors });
+  const mine = r.steps.find((s) => s.name === "0066_portfolio_risk_runs.sql");
+  check("populated upgrade: 0066 applies after every earlier migration with no lost row or changed probe", mine?.ok && !r.errors.length, { mine, errors: r.errors });
 }
 
 const failedChecks = results.filter((r) => !r.ok);
