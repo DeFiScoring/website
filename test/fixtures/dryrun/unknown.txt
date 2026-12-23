@@ -6,7 +6,7 @@
   `cf` 1.0 is now Cloudflare's recommended default CLI.
   Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
   For Workers, `cf` offers typed configuration and reusable builds.
-  
+
   Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
   Each option requires explicit user approval before running or installing `cf` or changing the project.
   Read the docs at https://developers.cloudflare.com/cf/
@@ -22,11 +22,11 @@ There is a newer version of Wrangler available (current: 4.176.0, latest: 4.177.
 ✨ Read 2707 files from the assets directory <repo>/_site
 Total Upload: 1217.72 KiB / gzip: 311.60 KiB
 Your Worker has access to the following bindings:
-Binding                                                                            Resource                  
-env.PROFILE_CACHE (5ff718ea7c8d4df1b23b2924dec9bf91)                               KV Namespace              
-env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                                  KV Namespace              
-env.HEALTH_DB (defi_health)                                                        D1 Database               
-env.AI                                                                             AI                        
-env.ASSETS                                                                         Assets                    
+Binding                                                                            Resource
+env.PROFILE_CACHE (5ff718ea7c8d4df1b23b2924dec9bf91)                               KV Namespace
+env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                                  KV Namespace
+env.HEALTH_DB (defi_health)                                                        D1 Database
+env.AI                                                                             AI
+env.ASSETS                                                                         Assets
 
 --dry-run: exiting now.
