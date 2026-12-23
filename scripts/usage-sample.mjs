@@ -86,30 +86,51 @@ export function build() {
     expired: A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: Date.parse(quote.expires_at), confirmed: true, shown_digest: digest }).code,
   };
 
-  const L = sampleLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
-    caps: { payer: 100_000_000n, members: { m_owner: 60_000_000n }, books: { book_north: 100_000_000n } } });
+  const ledgerOptions = { payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+    caps: { payer: 100_000_000n, members: { m_owner: 60_000_000n }, books: { book_north: 100_000_000n } } };
+  const L = sampleLedger(ledgerOptions);
   L.setCeiling("member:m_owner", 50_000_000n);
   const scope = { member_id: "m_owner", book_id: "book_north", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 4,
     current_membership_version: 4, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: "plan-north", acceptance: acc.acceptance };
   const held = reserveSample(L, "run-001", scope, CLOCK);
   L.allocate("run-001", [{ task: "all", max_nano: BigInt(quote.maximum.nano) }]); L.dispatch("run-001");
-  const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: REV, task, ...extra });
+  const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, api_variant: "binding:ai.run/messages", finish_reason: "stop", status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: REV, task, ...extra });
   const receipts = [rc("r1", "portfolio", M20, 2000, 350), rc("r2", "trade_flow", M20, 2000, 350, { status: "retried" }), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 2 }), rc("r3", "source", M20, 2000, 350), rc("r4", "editor", M120, 3000, 450)];
-  const priced = P.priceRun(receipts, P.PRICE_BOOK, { qualified_override: true });
-  priced.lines.forEach((l, i) => { l.usage = receipts[i].usage; });
-  const settle = L.settle("run-001", { nano: priced.nano, accepted_digest: "sha256:report-north-7", rate_revision: REV, callback_id: "cb-001" }, CLOCK + 60_000);
-  const receipt = S.buildReceipt(quote, { lines: priced.lines, taskOf: (id) => receipts.find((r) => r.request_id === id).task, settle, price_version: REV });
+  const settleReceipt = (ledger, key, q, responses, now) => {
+    const priced = P.priceRun(responses, P.PRICE_BOOK, { qualified_override: true });
+    priced.lines.forEach((line, i) => { line.usage = responses[i].usage; });
+    const settle = ledger.settle(key, { nano: priced.nano, accepted_digest: `sha256:sample-${key}`, rate_revision: REV, callback_id: key, attempts: responses }, now);
+    if (!settle.ok) throw new Error(`Sample run did not settle: ${settle.code}`);
+    return S.buildReceipt(q, { lines: priced.lines, taskOf: (id) => responses.find((r) => r.request_id === id).task, settle, price_version: REV });
+  };
+  const receipt = settleReceipt(L, "run-001", quote, receipts, CLOCK + 60_000);
+  const replay = L.reserve({ key: "run-001", scope, now: CLOCK + 61_000 });
+
+  const simulateQuote = (key, q, now) => {
+    const ledger = sampleLedger(ledgerOptions);
+    const accepted = A.acceptQuote(q, { member_id: scope.member_id, tariff_revision: scope.tariff_revision, now, confirmed: true, shown_digest: A.quoteDigest(q) });
+    const max = BigInt(q.maximum.nano);
+    const reservation = reserveSample(ledger, key, { ...scope, acceptance: accepted.acceptance, max_nano: max, quote_expires_at: Date.parse(q.expires_at) }, now);
+    if (!reservation.ok || !ledger.allocate(key, [{ task: "all", max_nano: max }]).ok || !ledger.dispatch(key).ok) throw new Error(`Sample run could not dispatch: ${key}`);
+    const responses = receipts.filter((r) => q.lines.some((line) => line.task === r.task));
+    return { quote: q, receipt: settleReceipt(ledger, key, q, responses, now + 60_000), job_id: reservation.job.job_id };
+  };
+  const smaller = simulateQuote("run-smaller", tight.smaller_quote, CLOCK);
+  const freshTime = Date.parse(quote.expires_at);
+  const renewed = simulateQuote("run-renewed", S.buildQuote(tasks, { ...qctx, now: freshTime }).quote, freshTime);
 
   // A second accepted run that was cancelled before dispatch, and a third whose outcome is pending reconciliation.
   const small = (key, n) => ({ ...scope, max_nano: n, acceptance: { ...acc.acceptance, ref: `quote-${key}`, max_nano: String(n) } });
   reserveSample(L, "run-002", small("run-002", 4_000_000n), CLOCK + 120_000); L.cancel("run-002", CLOCK + 150_000);
   reserveSample(L, "run-003", small("run-003", 6_000_000n), CLOCK + 180_000); L.allocate("run-003", [{ task: "all", max_nano: 6_000_000n }]); L.dispatch("run-003"); L.markUncertain("run-003");
   L.refund("run-001", "rf-001", 1_000_000n, CLOCK + 240_000);
+  const history = [...L.jobs.values()].map((job) => ({ id: job.job_id, at: new Date(job.reserved_at).toISOString(), state: job.state,
+    maximum: job.max_nano, captured: job.captured_nano, refunded: job.refunded_nano, reason: job.no_charge_reason ?? null }));
 
   // ── #860 statement (payer view and a viewer who is not the payer) ────────
   const owner = { payer_id: "pay_north", role: "payer_owner" };
   const statement = S.buildStatement(L, { viewer: owner, subscription: { plan: "Pro", state: "active" }, api_quota: { used: 412, limit: 1000 },
-    credits_nano: 0n, invoices: [{ id: "INV-SIM-2026-12" }], disputes: [] });
+    credits_nano: 0n, invoices: [{ id: "INV-SIM-2026-12" }], disputes: [{ job_id: held.job.job_id, reference: "DSP-SAMPLE-01", state: "open" }] });
   const viewerStatement = S.buildStatement(L, { viewer: { payer_id: "pay_north", role: "report_viewer" }, subscription: { plan: "Pro", state: "active" }, api_quota: { used: 0, limit: 0 } });
   const csv = S.statementCsv(statement);
 
@@ -154,9 +175,9 @@ export function build() {
     price_book: { revision: REV, effective_from: P.PRICE_BOOK.effective_from, digest: P.bookDigest(P.PRICE_BOOK), note: "Synthetic list rates for arithmetic only. Not a published price." },
     accounts, capacity,
     quote, quote_digest: digest, tight, none, acceptance: acc.acceptance, acceptance_refusals: refusals, hold: { ok: held.ok, job_id: held.job?.job_id },
-    receipt,
+    receipt, smaller, renewed, history, duplicate_request: { replay: replay.replay, job_id: replay.job?.job_id },
     statement, viewer_statement: viewerStatement, statement_csv: csv,
-    ceiling: { ...ceiling, probe: { max_usd: P.usd(31_000_000n), result: probe.code ?? "ok" } },
+    ceiling: { ...ceiling, payer_limit: L.caps.payer, book_limit: L.caps.books[scope.book_id], probe: { max_usd: P.usd(31_000_000n), result: probe.code ?? "ok" } },
     recurring,
     collection: S.collect().code,
   });

@@ -38,6 +38,7 @@ const now = Date.parse(S.clock);
 check("#860 the quote shows estimate 0.0145125 and hard maximum 0.02295", S.quote.estimate.usd === "0.0145125" && S.quote.maximum.usd === "0.02295");
 const ql = V.quoteRows(S.quote);
 check("#860 each task shows model, rates, estimated and maximum tokens", ql.length === 4 && ql.every((l) => l.model && /per million tokens/.test(l.rates) && /in, .* out/.test(l.max_tokens)), ql[0]);
+check("#860 input and output rates show the customer fixture tariff", /USD 1\.0 in \/ 1\.5 out/.test(ql[0].rates) && /USD 1\.75 in \/ 3\.75 out/.test(ql.at(-1).rates));
 check("#860 a sub-cent task estimate is labelled, not shown as free", ql.some((l) => l.estimate.note === "less than one cent" && l.estimate.text !== "USD 0"), ql.map((l) => l.estimate));
 check("#860 accepting needs the explicit tick", V.acceptanceState(S.quote, { ticked: false, now }).reason === "not_confirmed" && V.acceptanceState(S.quote, { ticked: true, now }).can);
 check("#860 a truthy non-boolean is not a tick", V.acceptanceState(S.quote, { ticked: "on", now }).can === false);
@@ -54,6 +55,10 @@ const rr = V.receiptRows(S.receipt);
 check("#860 receipt: three specialists, the shared editor and a waived retry", rr.length === 5 && rr.filter((r) => /specialist$/.test(r.part)).length === 3 && rr.some((r) => r.part === "Shared editor") && rr.some((r) => /Not charged: superseded internal retry/.test(r.note)), rr);
 check("#860 receipt: charged 0.0145125, released 0.0084375, on the stated price book",
   S.receipt.billable_total.usd === "0.0145125" && S.receipt.unused_hold.usd === "0.0084375" && S.receipt.final_price_version === S.price_book.revision);
+check("#860 reported tokens distinguish each specialist, the editor and a waived attempt", rr[0].input === "2,000" && rr[0].output === "350" && rr.find((row) => row.part === "Shared editor").input === "3,000" && rr.at(-1).input === "—");
+check("#860 the smaller quote generates its own sub-cent receipt without an editor", S.smaller.receipt.billable_total.usd === "0.007575" && S.smaller.receipt.billable_total.label === "less than one cent" && S.smaller.receipt.unused_hold.usd === "0.003675" && V.receiptRows(S.smaller.receipt).every((row) => row.part !== "Shared editor"));
+check("#860 a fresh quote extends expiry and has its own job", S.renewed.quote.expires_at > S.quote.expires_at && S.renewed.job_id !== S.hold.job_id);
+check("#860 history is derived from the ledger and replays the original job", S.history.map((row) => row.state).join() === "refunded,released,uncertain" && S.duplicate_request.replay && S.duplicate_request.job_id === S.hold.job_id);
 
 // #860 statement
 const sv = V.statementView(S.statement);
@@ -65,6 +70,7 @@ check("#860 a run waiting for reconciliation is held, not charged", /waiting for
 check("#860 an invoice without an amount is Unavailable, never zero", sv.lines.find((l) => /^Invoice/.test(l.kind)).value === "Unavailable" && /unknown, not zero/.test(sv.lines.find((l) => /^Invoice/.test(l.kind)).note));
 check("#860 exact total 0.0135125, rounded once to 0.01", sv.total_exact === "USD 0.0135125" && sv.total_rounded === "USD 0.01");
 check("#860 the CSV has the exact and rounded totals", /total_exact,,0\.0135125/.test(S.statement_csv) && /total_rounded,,0\.01/.test(S.statement_csv));
+check("#860 the dispute reference is visible on the statement and exported", sv.lines.some((l) => l.kind === "Hosted AI run" && l.note.includes("DSP-SAMPLE-01 · open")) && S.statement_csv.includes("DSP-SAMPLE-01"));
 const vv = V.statementView(S.viewer_statement);
 check("#860 a report viewer sees no financial detail", vv.ok === false && /Only the payer and finance/.test(vv.message) && !JSON.stringify(S.viewer_statement).includes("nano"));
 check("#860 money: a missing amount is Unavailable, never 0", V.moneyText(null).text === "Unavailable" && V.moneyText({ usd: null }).note === "unknown, not zero");
