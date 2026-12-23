@@ -115,9 +115,9 @@ if (fs.existsSync(ev)) {
   check("no board names another token, issuer or price feed for P-01's collateral", boards.length > 60 && other.length === 0, other);
   const text = (b) => fs.readFileSync(path.join(src, `${b}.dc.html`), "utf8");
   const missing = (list, want) => list.filter((b) => !text(b).includes(want));
-  // Every amount of sSTK-A on a board that is not about the protocol's own totals has to be P-01's.
+  // Every amount of sSTK-A on a board that is not about the protocol's own totals has to be P-01's or P-02's.
   const portfolio = ["pass3/C16Desk", "pass3/F18Desk", "pass3/F18Phone", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass3/W14Desk", "pass3/W14Phone", "pass4/F18Csv"];
-  const wrong = portfolio.flatMap((b) => (text(b).match(/\d[\d,.]*(?= sSTK-A)/g) || []).filter((n) => !["10.3713", "0.8000"].includes(n)).map((n) => `${b}: ${n}`)); // 0.8000 is P-00's 2024 liquidation
+  const wrong = portfolio.flatMap((b) => (text(b).match(/\d[\d,.]*(?= sSTK-A)/g) || []).filter((n) => !["10.3713", "0.8500", "0.8000"].includes(n)).map((n) => `${b}: ${n}`)); // 0.8000 is P-00's 2024 liquidation
   const noAmount = missing([...portfolio, "pass3/P15Desk", "pass3/P15Contract"], "10.3713 sSTK-A");
   check("every board that states P-01's collateral amount says 10.3713 sSTK-A", !wrong.length && !noAmount.length, { wrong, noAmount });
   const noPrice = missing(["pass3/C16Desk", "pass3/C16Phone", "pass3/P15Desk", "pass3/P15Contract"], "1,205.25");
@@ -125,6 +125,18 @@ if (fs.existsSync(ev)) {
   const noUnder = missing(["pass3/F18Desk", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass4/F18Csv"], "10.4149");
   const oldFigures = boards.filter((f) => /USD 2,500\.00|\b6\.25(?:00)? STK-1|STK-1,? 6\.25\b|1\.2500 STK-1/.test(fs.readFileSync(path.join(src, f), "utf8")));
   check("the boards carry sSTK-A's price, redemption rate and underlying amount, and none of the old figures", ![noPrice, noRate, noUnder, oldFigures].some((x) => x.length), { noPrice, noRate, noUnder, oldFigures });
+  // P-02 holds the same token and owes sUSD-E, which has no price. No board may give it other collateral or a USD debt.
+  const book = ["pass3/F18Desk", "pass3/F18Phone", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass4/F18Csv"];
+  const oldP02 = boards.filter((f) => /[46],000(?:\.00)? sUSD-A|debt USD 2,400|P-02 · sUSD-A|collateral of P-02 ·|sUSD-A[^.<']{0,20}collateral of P-02|P-02 collateral price|USD 16,000/.test(fs.readFileSync(path.join(src, f), "utf8")));
+  const noP02 = missing([...book, "pass3/C16Desk"], "0.8500 sSTK-A");
+  const noP02Value = missing([...book, "pass5/P06"], "1,024.46").filter((b) => !text(b).includes("1024.46"));
+  const noP02Debt = missing([...book, "pass3/C16Desk", "pass3/C16Depeg", "pass5/P06"], "600 sUSD-E");
+  check("every board gives P-02 0.8500 sSTK-A and an unpriced sUSD-E debt", ![oldP02, noP02, noP02Value, noP02Debt].some((x) => x.length), { oldP02, noP02, noP02Value, noP02Debt });
+  const noDebtToken = missing(["pass3/C16Phone", "pass5/P03", "pass5/P04", "pass5/P08"], "sUSD-E");
+  const noGross = missing(["pass3/F18Desk", "pass3/S17Dossier", "pass3/S17Phone", "pass3/W14Desk", "pass3/W14Phone", "pass4/R00States"], "17,024.46");
+  check("boards that quote Book North's known gross include P-02's collateral", !noDebtToken.length && !noGross.length, { noDebtToken, noGross });
+  const px = 1205.25, p2 = 0.85 * px; // P-02's 14 Dec health factor on the V19 boards is 1.43, at an index of 1.0000 against 0.9542 now
+  check("P-02's figures agree with its price and its recorded 14 Dec health factor", p2.toFixed(2) === "1024.46" && ((p2 / 0.9542) * 0.8 / 600).toFixed(2) === "1.43" && text("pass3/V19Desk").includes("'1.43'"));
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall prototype checks passed");

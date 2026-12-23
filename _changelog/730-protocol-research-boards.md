@@ -36,3 +36,8 @@
   boards and pass 5 used other tokens. Dollar values and health factors are
   unchanged. The STK-1 market on the prompt 16 boards is now DX-7, because DX-1
   is the sSTK-A / sUSD-A pool.
+- P-02 is the same position on every board: 0.8500 sSTK-A of collateral
+  (USD 1,024.46) and 600 sUSD-E of debt, which has no price. The prompt 16 and
+  18 boards had it holding sUSD-A. Its collateral now counts in Book North's
+  known gross, USD 17,024.46, so shares and limits moved. Its health factor
+  stays unavailable.

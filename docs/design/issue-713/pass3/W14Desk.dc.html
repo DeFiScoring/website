@@ -189,7 +189,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           </tbody>
         </table>
       </div>
-      <p style="margin: 0; font-size: 14px; color: #C4C4C4">Published legacy method: Hs = 0.35·Lr + 0.25·Ph + 0.15·Lp + 0.10·Gv + 0.15·Ag, wallet credit = round(300 + Hs × 5.5). With Lr 40, Ph 80, Lp 50 and Ag 85: Gv 55 → Hs 59.75 → 629; Gv 30 → 57.25 → 615; neutral Gv 50 → 59.25 → 626. No adjustment applies (lowest HF 1.25, one chain, top position 78%). The neutral fill sits 11 points above a real zero, so strict mode withholds the number instead.</p>
+      <p style="margin: 0; font-size: 14px; color: #C4C4C4">Published legacy method: Hs = 0.35·Lr + 0.25·Ph + 0.15·Lp + 0.10·Gv + 0.15·Ag, wallet credit = round(300 + Hs × 5.5). With Lr 40, Ph 80, Lp 50 and Ag 85: Gv 55 → Hs 59.75 → 629; Gv 30 → 57.25 → 615; neutral Gv 50 → 59.25 → 626. No adjustment applies (lowest HF 1.25, one chain, top position 73%). The neutral fill sits 11 points above a real zero, so strict mode withholds the number instead.</p>
     </section>
   </div>
 
@@ -374,7 +374,7 @@ class Component extends DCLogic {
     const legacy = st.mode === 'legacy';
     let pl = [
       ['Loan Reliability', '35%', '40', sc === 'recovered' ? '12:02:24 · block 24,000,012' : '12:00:00 · block 24,000,000 · EX-104', 'Lowest HF 1.25 (P-01): band 1.25–1.50', 'Observed · provisional', 'ok'],
-      ['Portfolio Health', '25%', '80', '12:00:00 · block 24,000,000', 'USD 16,000, 1 chain, top position 78%: diversity 65, size 95', 'Observed', 'ok'],
+      ['Portfolio Health', '25%', '80', '12:00:00 · block 24,000,000', 'USD 17,024.46, 1 chain, top position 73%: diversity 65, size 95', 'Observed', 'ok'],
       ['Liquidity Provision', '15%', '50', '11:50:00 · block 23,999,950', '1 live DX-1 position counted; USD value unreadable', 'Estimated · count', 'est'],
       ['Account Age', '15%', '85', '11:45:00 · block 23,999,925', '1,017 days, Ethereum only, a lower bound', 'Observed', 'ok'],
       ['Governance', '10%', '55', '11:40:00 · GV-1', '3 votes in 2 synthetic DAOs: band 1–4', 'Observed', 'ok']

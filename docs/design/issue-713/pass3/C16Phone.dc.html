@@ -22,7 +22,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5 L8 12 L15 19"></path></svg>
     </a>
     <div style="flex: 1; min-width: 0">
-      <h1 style="margin: 0; font-size: 19px">sSTK-A · collateral of <span style="white-space: nowrap">P-01</span></h1>
+      <h1 style="margin: 0; font-size: 19px">sSTK-A · collateral of <span style="white-space: nowrap">P-01 and P-02</span></h1>
       <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · {{ clock }} UTC · read-only</div>
     </div>
     <a href="C16Desk.dc.html" style="flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 14px">Desktop</a>
@@ -135,7 +135,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ isDepeg }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="iH" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-A under peg · collateral of P-02</h2>
+        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-A under peg · not held by P-01 or P-02</h2>
         <p style="margin: 0; color: #FDE68A">Market median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: 19 minutes at 12:00:00.</p>
       </section>
       <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
@@ -143,7 +143,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Last OF-1 answer</span><span>0.9930 at 11:57:48 · historical</span></li>
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Onchain redemption</span><strong style="color: #FACC15">Paused since 11:52:00</strong></li>
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Issuer IS-2 states</span><span>1.0000 · not verified</span></li>
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>P-02 collateral</span><span>6,000.00 sUSD-A · value Unavailable</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Also priced by OF-1</span><span>sUSD-E, the debt of P-02 · Unavailable</span></li>
       </ul>
       <p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ p02 }}</p>
       <section aria-labelledby="lH" style="display: flex; flex-direction: column; gap: 6px">
@@ -195,7 +195,7 @@ class Component extends DCLogic {
       obs: ['RF-1 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. P-01 HF 1.25.', 0, 'info'],
       stale: ['12:02:00 · no observation newer than 12:00:00. Live price and HF are withheld. Shocks below run on the frozen 12:00:00 inputs and are historical.', 1, 'warn'],
       recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25 and HF 1.25, unchanged.', 0, 'check'],
-      oracle: ['P-02 cannot be shocked: OF-1 has given no valid sUSD-A price since 11:58:00. Its HF is unavailable, not zero.', 1, 'warn'],
+      oracle: ['P-02 cannot be shocked: it owes sUSD-E, and OF-1 has given no valid sUSD-E price since 11:58:00. Its HF is unavailable, not zero.', 1, 'warn'],
       depth: ['DX-2 depth read failed at 12:01:00. Its sizes show Unavailable and there is no default haircut until it answers.', 1, 'warn'],
       unsupported: ['OB-3 is an offchain venue and DX-4 is on Base: both unsupported, listed and not counted in depth.', 0, 'minus'],
       denied: ['Viewer role: you can run tests here, but saving to Book North needs the Analyst role.', 1, 'warn'],
@@ -252,7 +252,7 @@ class Component extends DCLogic {
       hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcFg: hcOk ? '#C4C4C4' : '#FDE68A', res,
       save: () => this.setState({ saveMsg: denied ? 'Denied: the Viewer role cannot save to Book North. Nothing was saved; the test stays on this screen.' : !parts.length ? 'Nothing to save: no shock is on.' : 'Saved as draft test T-16 in Book North (simulated). No position or order was changed.' }),
       saveMsg: st.saveMsg, saveFg: denied ? '#FDE68A' : '#E5E5E5', saveBg: denied ? '#1C1A0C' : '#141414', saveBd: denied ? '#6B5A0A' : '#333333',
-      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 answers: a test on a missing price would be invented.' : 'P-02 is not in the shock tester while its oracle price is missing.',
+      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 prices its sUSD-E debt: a test on a missing price would be invented.' : 'P-02 also holds sSTK-A, but it is not in the shock tester while its sUSD-E debt has no price.',
       look: [
         { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-A · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-A has no price.' },
         { name: 'sSTK-A · staking receipt', text: 'Wraps staked STK-1. 1 sSTK-A redeems for 1.0042 STK-1; DX-7 shows 0.9756.' },

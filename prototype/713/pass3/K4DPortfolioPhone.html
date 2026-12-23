@@ -53,7 +53,7 @@ class Component extends DCLogic {
       empty: ['empty.csv has a header row and no data rows. Nothing to import; Book North is unchanged.', warn],
       bad: ['holdings.csv is not readable CSV text. Book North is unchanged. Export it as CSV, UTF-8, and choose it again.', warn],
       cols: ['other-columns.csv has no Unit or As of date column. Units and dates are never assumed.', warn],
-      stale: ['12:02:00 · no observation newer than block 24,000,000 and no OF-3 price after 12:00:00 UTC. P-01 and sUSD-B current values are withheld, not 0; amounts are still imported.', warn],
+      stale: ['12:02:00 · no observation newer than block 24,000,000 and no OF-3 price after 12:00:00 UTC. P-01, P-02 and sUSD-B current values are withheld, not 0; amounts are still imported.', warn],
       denied: ['Viewing as Reviewer 1 · read-only on Book North. Adding or importing needs the Manager role (owner Manager 1). The book stays fully visible.', neu]
     };
     const b = B[sc];
@@ -108,7 +108,7 @@ class Component extends DCLogic {
     // book
     const book = [
       { id: 'P-01', name: '10.3713 sSTK-A', v: stale ? 'Withheld' : 'USD 12,500', fg: stale ? '#FACC15' : '#F5F5F5', src: stale ? 'Stale: last USD 12,500 at 12:00:00 UTC (history) · no newer block' : 'Onchain · block 24,000,000 · 12:00:00 UTC', val: stale ? null : 12500 },
-      { id: 'P-02', name: '4,000 sUSD-A', v: 'Unavailable', fg: '#FACC15', src: 'Oracle price missing since 11:58:00 UTC', val: null },
+      { id: 'P-02', name: '0.8500 sSTK-A', v: stale ? 'Withheld' : 'USD 1,024.46', fg: stale ? '#FACC15' : '#F5F5F5', src: stale ? 'Stale: last USD 1,024.46 at 12:00:00 UTC (history) · its debt, 600 sUSD-E, has no price since 11:58:00 UTC' : 'Collateral only · RF-1 at 12:00:00 UTC · its debt, 600 sUSD-E, has no price since 11:58:00 UTC', val: stale ? null : 1024.46 },
       { id: 'P-03', name: 'Position on Base', v: 'Excluded', fg: '#FACC15', src: 'Base unsupported in research mode · listed, not read', val: null }
     ];
     if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset, v: st.manVal === null ? (st.manWithheld ? 'Withheld' : 'Unknown') : 'USD ' + f(st.manVal), fg: st.manVal === null ? '#FACC15' : '#F5F5F5', src: 'Manual entry · Manager 1 · ' + st.manCust + ' · as of ' + st.manDate, val: st.manVal });
@@ -119,7 +119,7 @@ class Component extends DCLogic {
     });
     const gross = book.filter(x => x.val !== null).reduce((s, x) => s + x.val, 0);
     const unk = book.filter(x => x.val === null);
-    const unkLine = 'Not in this total: ' + unk.map(x => x.id + ' ' + x.v.toLowerCase()).join(', ') + '. Listed apart, never counted as 0.';
+    const unkLine = 'Not in this total: ' + unk.map(x => x.id + ' ' + x.v.toLowerCase()).join(', ') + '. Listed apart, never counted as 0. P-02’s debt has no price, so P-02 has no health factor.';
     const tabDef = [['manual', 'Manual'], ['map', 'Map'], ['review', 'Review'], ['result', 'Result']];
     const tabs = tabDef.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ tab: k }) }, chip(st.tab === k)));
     const tImp = stale ? '12:02:10' : '12:00:50', tUndo = stale ? '12:02:40' : '12:01:30';

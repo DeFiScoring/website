@@ -297,7 +297,7 @@ class Component extends DCLogic {
     // book
     const book = [
       { id: 'P-01', name: '10.3713 sSTK-A · Aave V3 Core', v: 'USD 12,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · 12:00:00 UTC', val: 12500 },
-      { id: 'P-02', name: '4,000 sUSD-A · Aave V3 Core', v: 'Unavailable', fg: '#FACC15', src: 'Oracle price missing since 11:58:00 UTC', val: null },
+      { id: 'P-02', name: '0.8500 sSTK-A · Aave V3 Core', v: 'USD 1,024.46', fg: '#F5F5F5', src: 'Collateral only · RF-1 at 12:00:00 UTC · its debt, 600 sUSD-E, has no price since 11:58:00 UTC', val: 1024.46 },
       { id: 'P-03', name: 'Position on Base', v: 'Excluded', fg: '#FACC15', src: 'Base unsupported in research mode · listed, not read', val: null }
     ];
     if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset + ' · ' + st.manCust, v: PRICE[st.manAsset] ? 'USD ' + f(st.manQty * PRICE[st.manAsset][0]) : 'Unknown', fg: PRICE[st.manAsset] ? '#F5F5F5' : '#FACC15', src: 'Manual entry · Manager 1 · as of ' + st.manDate, val: PRICE[st.manAsset] ? st.manQty * PRICE[st.manAsset][0] : null });
@@ -332,7 +332,7 @@ class Component extends DCLogic {
       doneText: st.undone ? 'Book North is back to exactly what it held before IMP-1. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - 2 - (st.imported || []).length) + '. Invalid, not imported: rows 5 and 6.',
       undoImport: () => this.setState({ undone: true }), restart: () => this.setState({ step: 'map', imported: null, undone: false }), undoneNow: !!st.undone,
       book: book.map(b => ({ id: b.id, name: b.name, v: b.v, fg: b.fg, src: b.src })), bookCount: book.length, gross: f(gross),
-      unkLine: nUnk + ' items with unknown or excluded value, listed above and not counted as 0'
+      unkLine: nUnk + (nUnk === 1 ? ' item' : ' items') + ' with unknown or excluded value, listed above and not counted as 0. P-02’s debt has no price, so P-02 has no health factor'
     };
   }
 }

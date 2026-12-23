@@ -235,7 +235,7 @@ class Component extends DCLogic {
     // Book North, always visible: amount, share of known value and date on every row.
     const book = [
       ['P-01', '10.3713 sSTK-A · Aave V3 Core', 12500, 'Onchain · block 24,000,000 · 15 Dec 12:00:00 UTC', 'Observed'],
-      ['P-02', '4,000 sUSD-A · Aave V3 Core', null, 'Oracle price missing since 11:58:00 UTC · not 0', 'Unavailable'],
+      ['P-02', '0.8500 sSTK-A · Aave V3 Core', 1024.46, 'Collateral only · block 24,000,000 · 15 Dec 12:00:00 UTC · its debt, 600 sUSD-E, has no price since 11:58:00 UTC, so no health factor', 'Observed'],
       ['P-03', 'Position on Base', null, 'Base unsupported in research mode · listed, not dropped', 'Excluded']
     ];
     if (s.manual) book.push(['H-1', s.manual.label, s.manual.val, 'Manual entry · as of ' + s.manual.date, s.manual.val === null ? 'Unavailable' : 'Estimated']);

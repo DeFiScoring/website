@@ -26,7 +26,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Depeg incident and look-through · Book North</h1>
     <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
       <span style="color: #C084FC; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed: depeg incident view · look-through map · bridge legs</span>
-      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">sUSD-A is the collateral of P-02 · 1 of 3 positions computable</span>
+      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">OF-1 also prices sUSD-E, the debt of P-02 · 1 of 3 positions computable</span>
     </div>
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
@@ -143,7 +143,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <thead><tr><th scope="col" style="width: 17%">State</th><th scope="col" style="width: 28%">Trigger in this fixture</th><th scope="col" style="width: 31%">What the analyst sees</th><th scope="col" style="width: 24%">Recovery</th></tr></thead>
         <tbody style="color: #C4C4C4">
           <tr><th scope="row" style="color: #F5F5F5">Under peg · observed</th><td>Two market sources below 0.9900 since 11:41:00</td><td>Median unit price, time under peg, redemption status</td><td>Both sources at or above 0.9900</td></tr>
-          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 silent since 11:58:00</td><td>Oracle row "Unavailable"; P-02 HF unavailable, not zero</td><td>OF-1 answers (12:02:30 in Recovered)</td></tr>
+          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 silent for sUSD-A and sUSD-E since 11:58:00</td><td>Oracle row "Unavailable"; P-02 owes sUSD-E, so its HF is unavailable, not zero</td><td>OF-1 answers (12:02:30 in Recovered)</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Stale</th><td>12:02:00, nothing newer than 12:00:00</td><td>Time under peg "at least 19 min"; values dated</td><td>Newer readings</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Failure</th><td>DX-6 read fails</td><td>Under peg "unconfirmed": one source is not enough</td><td>Retry the read</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Empty</th><td>sUSD-B selected</td><td>"No open incident" with the readings that show it</td><td>None needed</td></tr>
@@ -207,9 +207,9 @@ class Component extends DCLogic {
     const sc = K[st.sc], isA = st.asset === 'a';
     const ic = { info: 'M12 3 A9 9 0 1 0 12.01 3 M12 11 V16 M12 8 V8.5', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17' };
     const B = {
-      obs: ['sUSD-A under peg since 11:41:00 on two market sources. OF-1 has given no valid price since 11:58:00, so P-02 has no health factor. Onchain redemption paused since 11:52:00.', 1, 'warn'],
+      obs: ['sUSD-A under peg since 11:41:00 on two market sources. OF-1 has given no valid price since 11:58:00 for sUSD-A, or for sUSD-E, which P-02 owes, so P-02 has no health factor. Onchain redemption paused since 11:52:00.', 1, 'warn'],
       stale: ['12:02:00 · no reading newer than 12:00:00. Time under peg is at least 19 minutes; current values are withheld and shown dated.', 1, 'warn'],
-      recovered: ['New readings at 12:02:30: OF-1 answers again (0.9520). Still under peg; P-02 HF can be computed again once the evidence is recorded.', 0, 'check'],
+      recovered: ['New readings at 12:02:30: OF-1 answers again for sUSD-A (0.9520) and sUSD-E (1.0001). sUSD-A is still under peg; P-02 HF can be computed again once the evidence is recorded.', 0, 'check'],
       failed: ['DX-6 read failed at 12:01:00. With one market source the under-peg state is unconfirmed; it is not reported as at peg.', 1, 'warn'],
       empty: ['sUSD-B · no open incident. All three sources read between 0.9900 and 1.0100 at 12:00:00.', 0, 'info'],
       unsupported: ['ST-2 (15% of vSH-1) and the remote legs of BRG-1 are on Base: reported, listed and not counted. No destination balance is inferred.', 0, 'minus']
@@ -236,7 +236,8 @@ class Component extends DCLogic {
       W('Conversion rate', 'Redeem 1 sUSD-A for 1.0000 sUSD-B by contract', false),
       W('Redeemability', 'Onchain redemption paused since 11:52:00', true),
       W('Issuer IS-2 states', '1.0000 · a claim, not verified', false),
-      W('P-02 collateral', '6,000.00 sUSD-A · value ' + (rec ? 'USD 5,712.00 · pending new evidence' : 'Unavailable'), !rec)
+      W('Lending positions in Book North', 'P-01 and P-02 hold sSTK-A, not sUSD-A', false),
+      W('Also priced by OF-1', 'sUSD-E, the debt of P-02 (600 sUSD-E) · ' + (rec ? '1.0001 at 12:02:30 · pending new evidence' : 'Unavailable since 11:58:00'), !rec)
     ] : [
       W('Time under peg', 'None', false), W('Conversion rate', 'Redeemable 1:1 · open', false), W('Redeemability', 'Open · last redemption 11:31:00', false), W('Holders in Book North', 'W-1 holds 1,700.00 sUSD-B', false), W('Positions using it', 'Debt asset of P-01', false)
     ];
@@ -256,7 +257,7 @@ class Component extends DCLogic {
         { name: 'sUSD-B', share: '25%', note: 'At peg · observed', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
         { name: 'Strategy ST-2 · on Base', share: '15%', note: 'Unsupported: reported by the vault, not read, not counted', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Redemption: instant up to 50,000 shares a day, then a 7-day queue.', 'The accounting price and the look-through value are shown side by side and never merged.'] },
       wstk: { top: 'sSTK-A · staking receipt for STK-1 from issuer LS-1. Redemption rate 1.0042 STK-1; DX-7 market rate 0.9756 (−2.85%); adapter cap 1.0444.', parts: [
-        { name: 'STK-1 staked with LS-1', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01. The shock tester applies the −2.85% conversion change.'] },
+        { name: 'STK-1 staked with LS-1', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01 and P-02. The shock tester applies the −2.85% conversion change.'] },
       bast: { top: 'bAST-1 · bridged asset issued by BRG-1. Its backing is deposits held on Ethereum; the Base side is unsupported.', parts: [
         { name: 'Deposits held by BRG-1 on Ethereum', share: 'Observed', note: 'Locked balance read at block 24,000,000', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
         { name: 'Supply on Base', share: 'Not read', note: 'Unsupported in research mode; no destination balance inferred', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Each transfer leg is listed in the bridge table with its own state.'] }

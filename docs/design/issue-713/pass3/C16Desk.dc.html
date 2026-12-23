@@ -23,7 +23,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
   <header style="display: flex; flex-direction: column; gap: 10px">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: #A3A3A3"><span>Research prototype · simulated data · clock {{ clock }} UTC · {{ roleLabel }} · read-only</span><span>Proposed coverage: Ethereum / Aave V3 Core · other chains unsupported in research mode</span></div>
-    <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">sSTK-A · synthetic liquid-staking receipt · collateral of P-01</h1>
+    <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">sSTK-A · synthetic liquid-staking receipt · collateral of P-01 and P-02</h1>
     <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
       <span style="color: #C084FC; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed: asset page · executable depth · shock tester</span>
       <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Issuer LS-1 · oracle RF-1 · Book North · C-017</span>
@@ -186,7 +186,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <tbody style="color: #C4C4C4">
           <tr><th scope="row" style="color: #F5F5F5">Observed · provisional</th><td>RF-1 at block 24,000,000, read 12:00:18</td><td>Price, depth and tests from EX-104</td><td>Finalized when the block is final</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Stale</th><td>12:02:00, nothing newer than 12:00:00</td><td>Live price and LTV withheld; tests labelled historical</td><td>Newer block observed 12:02:42</td></tr>
-          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 for sUSD-A · 365-day window · USD 250,000 depth</td><td>"Unavailable" with a reason; P-02 cannot be shocked</td><td>Source answers or history grows</td></tr>
+          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 for sUSD-A and sUSD-E · 365-day window · USD 250,000 depth</td><td>"Unavailable" with a reason; P-02 cannot be shocked</td><td>Source answers or history grows</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Failure</th><td>DX-2 depth read fails</td><td>DX-2 cells Unavailable; no default haircut</td><td>Retry the read</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Unsupported</th><td>OB-3 offchain · DX-4 on Base</td><td>Listed, excluded from depth and totals</td><td>None in research mode</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Empty</th><td>No shock selected</td><td>HF 1.25 unchanged, prompt to choose a shock</td><td>Turn a shock on</td></tr>
@@ -256,7 +256,7 @@ class Component extends DCLogic {
       obs: ['RF-1 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. EX-103 was retracted at 12:00:40 and is not used. P-01 HF 1.25.', 0, 'info'],
       stale: ['12:02:00 · no observation newer than 12:00:00. Live price and LTV are withheld. Tests run on the frozen 12:00:00 inputs and are labelled historical.', 1, 'warn'],
       recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25, HF 1.25, unchanged.', 0, 'check'],
-      oracle: ['P-02 cannot be shocked: OF-1 has given no valid sUSD-A price since 11:58:00, so its HF is unavailable, not zero. Book North: 1 of 3 positions computable.', 1, 'warn'],
+      oracle: ['P-02 cannot be shocked: it owes sUSD-E, and OF-1 has given no valid sUSD-E price since 11:58:00, so its HF is unavailable, not zero. Book North: 1 of 3 positions computable.', 1, 'warn'],
       depth: ['DX-2 depth read failed at 12:01:00. Its cells show Unavailable, never 0%, and there is no default haircut until it answers.', 1, 'warn'],
       unsupported: ['OB-3 (offchain order book) and DX-4 (on Base) are unsupported: listed, not read and not counted in depth or totals.', 0, 'minus'],
       denied: ['Viewer role: tests run here, but saving to Book North needs the Analyst role.', 1, 'warn'],
@@ -298,7 +298,7 @@ class Component extends DCLogic {
       pMain: stale ? 'Withheld · stale' : 'USD 1,205.25', pFg: stale ? '#FACC15' : '#F5F5F5',
       pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24, read 12:02:42' : '12:00:00, read 12:00:18'),
       ven, gpNow: stale ? 'P-01 dated 12:00:00, not live: HF 1.25 → 1.21875' : 'P-01 HF 1.25 → 1.21875 · less room', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
-      shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 is not testable while its price is missing; P-03 is excluded (Base).',
+      shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 (0.8500 sSTK-A, debt 600 sUSD-E) is not testable while its debt has no price; P-03 is excluded (Base).',
       convs: [[-1, '−2.85%'], [0, 'Off'], [1, '+2.85%']].map(([v, label]) => Object.assign({ label, pick: () => this.setState({ conv: v, saveMsg: '' }) }, chip(st.conv === v))),
       togDep: () => this.setState({ dep: !st.dep, saveMsg: '' }), depOn: dc.on, depFg: dc.fg, depBg: dc.bg, depBd: dc.bd, depState: st.dep ? 'On' : 'Off',
       togHc: () => this.setState({ hcOn: !st.hcOn, saveMsg: '' }), hcOn: hcc.on, hcBFg: hcc.fg, hcBBg: hcc.bg, hcBBd: hcc.bd, hcState: st.hcOn ? 'On' : 'Off',
