@@ -38,7 +38,8 @@ const TRANSITIONS = Object.freeze({
   accepted: [], rejected: [], duplicate: [], withdrawn: [],
 });
 
-const SUBJECT_TYPE_BY_KIND = { asset: 'asset', collection: 'nft_collection', deployment: 'deployment', entity: 'entity', protocol: 'protocol' };
+/** Registry id kind → the subject_type of a correction (#156, docs/data-contracts/subjects.md). */
+export const SUBJECT_TYPE_BY_KIND = { asset: 'asset', collection: 'nft_collection', deployment: 'deployment', entity: 'entity', protocol: 'protocol' };
 const TABLE_BY_KIND = { asset: 'registry_assets', collection: 'registry_assets', deployment: 'registry_deployments', entity: 'registry_entities' };
 const B32 = '0123456789abcdefghjkmnpqrstvwxyz';
 
@@ -230,7 +231,10 @@ function publicEntry(row, evs) {
   const lastEv = evs && evs.length ? evs[evs.length - 1] : null;
   const after = lastEv?.after_json ? JSON.parse(lastEv.after_json) : null;
   return {
-    request_id: row.request_id, subject_id: row.subject_id, subject_type: row.subject_type, field: row.field,
+    request_id: row.request_id,
+    // The contract shape (#156). The flat pair stays for existing readers.
+    subject: { subject_type: row.subject_type, subject_id: row.subject_id },
+    subject_id: row.subject_id, subject_type: row.subject_type, field: row.field,
     state: row.state, reason_category: row.reason ?? null,
     old_value: before, new_value: after,
     effective_at: iso(after?.effective_at ?? after?.valid_from ?? ev?.observed_at ?? null),
