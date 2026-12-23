@@ -328,6 +328,20 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   check("a portfolio failure never blocks the billing change", still.status === 200 && w.all("SELECT status FROM subscriptions WHERE user_id = 'usr_a'")[0].status === "canceled");
 }
 
+/* ---------- a snapshot right after a change ---------- */
+{
+  clock = START + 9 * DAY + 5 * MIN + 20_000;
+  const w = world(), id = await w.create();
+  await w.join(id, "a1", "linked", 0);
+  clock += 5000;
+  await w.join(id, "d1", "watched", 1);
+  clock += 5000;
+  const one = await w.call("POST", `/portfolios/${id}/snapshots`, {}); clock += 2000;
+  const two = await w.call("POST", `/portfolios/${id}/snapshots`, {});
+  check("a snapshot asked for in the minute a wallet was added includes it, and a second click finds it",
+    one.status === 202 && one.body.job.required.filter((x) => x.kind === "wallet").length === 2 && two.body.job.job_id === one.body.job.job_id, [one.body, two.body]);
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
