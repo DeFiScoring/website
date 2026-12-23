@@ -8,6 +8,8 @@
   traced to their definition, cycles, and Jekyll includes and layouts.
 - `structuralExtractor` can replace the regular-expression stand-in of the
   code index (#1103); the default is unchanged.
-- Internal, offline and provisional. `test/intel-code-graph.mjs`: 50 checks,
+- Internal, offline and provisional. `test/intel-code-graph.mjs`: 51 checks,
   including a comparison with esbuild over every indexed JavaScript file.
 - Docs: `docs/intel/code-graph.md`.
+- Parser version 2: in `const { A, B } = x, C = y`, the span of `A` and `B` starts
+  at the brace. Version 1 started at the first name and cut the brace off.
