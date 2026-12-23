@@ -3,16 +3,17 @@
 // The workspace screen (/dashboard/workspace/, behind `pro_shell`):
 //   Scope and consent (#816)  scope.js
 //   Plan (#817)               plans.js, capabilities.js
-//   Admin access (#818/#819)  admin-console.js (CONTROLS_LIVE = false)
+//   Admin access (#819)       admin-roles.js, admin-roles-view.js
+//   Source controls (#818)    admin-console.js (CONTROLS_LIVE = false)
 //   Recovery (#820)           trust.js
 // Synthetic sample data, labelled. No request is made, nothing is enabled.
 // ----------------------------------------------------------------------------
 
-import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "./scope.js";
-import { seatState } from "./plans.js";
-import { comparisonRows, reportButton, billingState, requestOnce } from "./plans.js";
+import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, withdrawConsent, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "./scope.js";
+import { seatState, comparisonRows, planChange, reportButton, billingState, requestOnce } from "./plans.js";
 import { can } from "./capabilities.js";
-import { CONTROLS_LIVE, ADMIN_DESTINATIONS, destinationAccess, sourceCatalog, requestControl, incidentClosure, promoteModel, usageView, supportView } from "./admin-console.js";
+import { CONTROLS_LIVE, sourceCatalog, requestControl, incidentClosure } from "./admin-console.js";
+import { mountAdminRoles } from "./admin-roles-view.js";
 import { RECOVERY_STATES, recoveryFor } from "./trust.js";
 import { memoryStorage } from "./library.js";
 import { esc } from "./export.js";
@@ -40,7 +41,7 @@ for (const t of tabs) {
 }
 
 /* ---------------- #816 scope and consent ---------------- */
-const receipts = JSON.parse(JSON.stringify(CONSENT_RECEIPTS));
+let receipts = CONSENT_RECEIPTS;
 const LABEL = { sync: "Sync drafts to your account", client_share: "Share reports with recipients", ai: "Send book data to the assistant", archive: "Archive issued copies" };
 const SCENARIOS = {
   interrupted_login: { label: "Sign-in interrupted, then completed", ws: "w1", check: { ok: true } },
@@ -78,8 +79,7 @@ async function renderScope() {
   wireAccountCenter();
   $("#panel-scope").querySelectorAll("[data-withdraw]").forEach((b) => (b.onclick = () => {
     const scope = b.dataset.withdraw;
-    const r = receipts.find((x) => x.scope === scope && !x.revoked_at);
-    if (r) r.revoked_at = NOW;
+    receipts = withdrawConsent(receipts, scope, NOW);
     const c = consentCenter(receipts).find((x) => x.scope === scope);
     lastReceipt = { id: "wd_" + scope, scope, at: NOW, retention: c.retention };
     renderScope().then(() => { $("#ps-receipt").focus?.(); say(`${LABEL[scope]} withdrawn. ${c.retention}`); });
@@ -153,6 +153,7 @@ function renewalText(r) {
   if (r.kind === "renews") return `Renews on ${r.at}`;
   if (r.kind === "ends") return `Ends on ${r.at} (renewal cancelled)${r.days_left != null ? ` — ${r.days_left} day${r.days_left === 1 ? "" : "s"} left` : ""}`;
   if (r.kind === "ended") return "Ended";
+  if (r.kind === "overdue") return `Was due on ${r.at}; no renewal is on record`;
   if (r.kind === "none") return "No renewal (Free)";
   return "Unknown";
 }
@@ -176,6 +177,7 @@ function renderPlan() {
   const f = PLAN_FIXTURES[planState.i];
   const cmp = comparisonRows();
   const two = comparisonRows([planState.a, planState.b]);
+  const change = planChange(planState.a, planState.b);
   const btn = reportButton(f.ctx);
   const bill = billingState(f.billing, { now: NOW });
   const invoice = f.billing && f.billing.invoice_status == null ? "—" : bill.invoice === "unknown" ? "Unknown — we could not read the invoice status; nothing is charged or changed because of it" : esc(bill.invoice);
@@ -189,7 +191,7 @@ function renderPlan() {
   <dt>Renewal</dt><dd>${esc(renewalText(bill.renewal))}</dd>
   <dt>Invoice</dt><dd>${invoice}</dd>
   <dt>Seats</dt><dd>${esc(seatsText(bill.seats))}</dd>
-  <dt>Report allowance</dt><dd>${esc(String(bill.allowance || "—").replace(/_/g, " "))}</dd>
+  <dt>Signed issued copies left</dt><dd>${esc(String(bill.allowance || "—").replace(/_/g, " "))}</dd>
   <dt>Assistant (AI) usage</dt><dd id="pp-ai">${esc(aiText(bill.ai))}<br><span class="pr-muted">${esc(bill.ai.note)}</span></dd>
   <dt>Local exports</dt><dd>${bill.local_exports_available ? "Still available" : "—"}</dd></dl>
   <p><button type="button" class="pr-btn pr-btn--primary" id="pp-new"${btn.enabled ? "" : " disabled aria-describedby=\"pp-why\""}>${esc(btn.label)}</button>
@@ -202,6 +204,7 @@ function renderPlan() {
     <span><label class="pr-label" for="pp-b">Second plan</label><select id="pp-b" class="pr-input">${opt(planState.b)}</select></span>
   </div>
   <div id="pp-two">${planTable(two, `${two.plans[0].label} compared with ${two.plans[1].label}`)}</div>
+  <p id="pp-change">${planState.a === planState.b ? "" : `Moving from ${esc(two.plans[0].label)} to ${esc(two.plans[1].label)}: ${change.ends.length ? `ends ${esc(change.ends.join(", "))}` : "ends nothing"}; ${change.starts.length ? `adds ${esc(change.starts.join(", "))}` : "adds nothing"}. Kept: ${esc(change.keeps.join(", "))}.`}</p>
   <h3 class="pr-h3">What each plan includes</h3>
   ${planTable(cmp, "All plans")}
   <p class="pr-muted">${esc(cmp.note)}</p>`;
@@ -214,22 +217,18 @@ function renderPlan() {
   };
 }
 
-/* ---------------- #818/#819 admin boundary ---------------- */
+/* ---------------- #819 role workspaces, #818 source controls ---------------- */
+$("#panel-admin").innerHTML = `<p class="pr-warn">Preview of access rules only. Production controls are ${CONTROLS_LIVE ? "ON" : "off"}: nothing on this page changes a network, model, bill or support case.</p><div id="pa-roles"></div><div id="pa-sources"></div>`;
+const adminRoles = mountAdminRoles($("#pa-roles"), { say, onOpen: (id) => history.replaceState(null, "", id ? `#admin/${id}` : "#admin") });
 const adminState = { role: "operator", reauth: false, log: [] };
 const controlState = { admission: ADMISSION, requests: new Map(), audit: [] };
 function renderAdmin() {
-  const until = adminState.reauth ? "2026-12-10T11:00:00Z" : "2026-12-10T13:00:00Z";
-  const who = { role: adminState.role, authenticated_until: until };
   const cat = sourceCatalog(ADMISSION);
-  const stateText = { permitted: "Can open", denied: "No access", reauth: "Sign in again first" };
-  $("#panel-admin").innerHTML = `
-  <p class="pr-warn">Preview of access rules only. Production controls are ${CONTROLS_LIVE ? "ON" : "off"}: nothing on this page changes a network, model, bill or support case.</p>
-  <label class="pr-label" for="pa-role">View as role</label>
+  $("#pa-sources").innerHTML = `
+  <h3 class="pr-h3">Source controls</h3>
+  <label class="pr-label" for="pa-role">Try source controls as</label>
   <select id="pa-role" class="pr-input" style="max-width:260px">${ADMIN_ROLES.map((r) => `<option${r === adminState.role ? " selected" : ""}>${r}</option>`).join("")}</select>
-  <label class="pr-check" style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" id="pa-reauth"${adminState.reauth ? " checked" : ""}> Session older than the re-authentication window</label>
-  <h3 class="pr-h3">Admin destinations</h3>
-  <div class="pr-table-wrap"><table class="pr-table"><thead><tr><th scope="col">Destination</th><th scope="col">Access</th></tr></thead>
-  <tbody>${ADMIN_DESTINATIONS.map((d) => { const a = destinationAccess(d.id, who, { now: NOW }); return `<tr><th scope="row">${esc(d.id)} ${esc(d.label)}</th><td class="pr-state pr-state--${a.state === "permitted" ? "good" : a.state === "reauth" ? "warn" : "unknown"}">${stateText[a.state] || esc(a.state)}</td></tr>`; }).join("")}</tbody></table></div>
+  <label class="pr-check" style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" id="pa-reauth"${adminState.reauth ? " checked" : ""}> Elevated access has expired</label>
   <h3 class="pr-h3">Networks (from the admission file, ${esc(ADMISSION.version)})</h3>
   <p class="pr-muted">${ADMISSION.production_candidates} production candidates and ${ADMISSION.test_modes} test modes. None can be enabled here.</p>
   <div class="pr-table-wrap"><table class="pr-table"><thead><tr><th scope="col">Network</th><th scope="col">Decision</th><th scope="col">Reason</th></tr></thead>
@@ -239,9 +238,6 @@ function renderAdmin() {
     <button type="button" class="pr-btn" data-act="enable">Enable “base”</button>
     <button type="button" class="pr-btn" data-act="freeze">Freeze “ethereum”</button>
     <button type="button" class="pr-btn" data-act="replay">Replay 500 blocks on the simulator</button>
-    <button type="button" class="pr-btn" data-act="promote">Promote a model I prepared</button>
-    <button type="button" class="pr-btn" data-act="usage">Open usage</button>
-    <button type="button" class="pr-btn" data-act="support">Open a support case</button>
   </div>
   <ul class="pr-list" id="pa-log" aria-live="polite">${adminState.log.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
   <h3 class="pr-h3">Incident closure</h3>
@@ -253,18 +249,15 @@ function renderAdmin() {
   $("#pa-reauth").onchange = (e) => { adminState.reauth = e.target.checked; renderAdmin(); $("#pa-reauth").focus(); };
   const actor = { id: "you", role: adminState.role, elevated_until: adminState.reauth ? "2026-12-10T11:00:00Z" : "2026-12-10T13:00:00Z" };
   const reviewer = { id: "rv1", role: "reviewer" };
-  $("#panel-admin").querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
+  $("#pa-sources").querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
     const a = b.dataset.act;
     let r;
     if (a === "enable") r = requestControl(controlState, { id: "ui-enable", action: "enable", network: "base", actor, now: NOW });
     else if (a === "freeze") r = requestControl(controlState, { id: "ui-freeze-" + adminState.role + adminState.reauth, action: "freeze", network: "ethereum", actor, reviewer, now: NOW });
-    else if (a === "replay") r = requestControl(controlState, { id: "ui-replay-" + adminState.role + adminState.reauth, action: "replay", network: "simulator", actor, reviewer, blocks: 500, now: NOW });
-    else if (a === "promote") r = promoteModel({ id: "m", version: "2", previous: "1", prepared_by: "you", validation: { expires_at: "2027-01-01" } }, { id: "you", role: adminState.role }, { now: NOW });
-    else if (a === "usage") r = usageView([{ account_ref: "acct_1", period: "2026-12", issued_reports: 3, ai_tokens: 0, fee: null, book_id: "bk_hidden", positions: [1] }], adminState.role);
-    else r = supportView({ id: "case1", scope: ["0x1234567890abcdef"], subject: "export failed", access_until: "2026-12-10T13:00:00Z" }, { now: NOW, role: adminState.role });
-    const text = `${b.textContent} as ${adminState.role}: ${r.ok || r.status === "accepted_fixture_only" || r.status === "acknowledged" ? `allowed${r.status ? ` (${r.status.replace(/_/g, " ")})` : ""}${a === "usage" && r.rows ? ` — ${r.rows.length} synthetic row(s), fee ${r.rows[0].fee.state}, no book details` : ""}${a === "support" && r.scope ? ` — scope shown as ${r.scope.join(", ")}` : ""}` : `refused (${String(r.reason || r.status || "not permitted").replace(/_/g, " ")})`}${r.duplicate ? " — same request as before, no second action" : ""}`;
+    else r = requestControl(controlState, { id: "ui-replay-" + adminState.role + adminState.reauth, action: "replay", network: "simulator", actor, reviewer, blocks: 500, now: NOW });
+    const text = `${b.textContent} as ${adminState.role}: ${r.ok || r.status === "accepted_fixture_only" || r.status === "acknowledged" ? `allowed${r.status ? ` (${r.status.replace(/_/g, " ")})` : ""}` : `refused (${String(r.reason || r.status || "not permitted").replace(/_/g, " ")})`}${r.duplicate ? " — same request as before, no second action" : ""}`;
     adminState.log.unshift(text);
-    renderAdmin(); $(`#panel-admin [data-act="${a}"]`).focus(); say(text);
+    renderAdmin(); $(`#pa-sources [data-act="${a}"]`).focus(); say(text);
   }));
 }
 
@@ -278,5 +271,7 @@ function renderRecovery() {
 }
 
 await renderScope(); renderPlan(); renderAdmin(); renderRecovery();
-const start = tabs.find((t) => t.id === "tab-" + location.hash.slice(1));
+const [startTab, startView] = location.hash.slice(1).split("/");
+const start = tabs.find((t) => t.id === "tab-" + startTab);
 if (start) selectTab(start, false);
+if (startTab === "admin" && startView) adminRoles.open(startView, false);

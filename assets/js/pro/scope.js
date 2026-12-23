@@ -9,7 +9,7 @@
 //   saveReturn(storage, { account_id, workspace_id, path, filters, focus, now })
 //   resumeReturn(storage, { account_id, workspace_id, now, check(path) → { ok } }) → path | fallback
 //   switchWorkspace(state, to)            → state with private context purged
-//   inviteState(invite, { now, account }) → valid | expired | wrong_account | revoked
+//   inviteState(invite, { now, account, seats }) → valid | expired | used | wrong_account | revoked | waiting_for_seat
 //   consentCenter(receipts)               → per-scope state, effect on requests, retention text
 //   draftLocationLabel(draft)             local vs synced
 //   currencyOnReturn(filters, rates, now) a restored non-USD view keeps its values only with a dated rate
@@ -34,32 +34,39 @@ export async function resumeReturn(storage, { account_id, workspace_id, now, che
   let rec = null;
   try { rec = JSON.parse(storage.getItem(KEY) || "null"); } catch { rec = null; }
   try { storage.removeItem(KEY); } catch { /* ignore */ }
-  if (!rec) return { path: fallback, restored: false, reason: "none" };
+  if (!rec || typeof rec !== "object") return { path: fallback, restored: false, reason: "none" };
+  if (!account_id) return { path: fallback, restored: false, reason: "not_signed_in" };
   if (rec.account_id !== account_id || rec.workspace_id !== workspace_id) return { path: fallback, restored: false, reason: "different_account_or_workspace" };
-  if (Date.parse(now) - Date.parse(rec.at) > RETURN_TTL_MS) return { path: fallback, restored: false, reason: "expired" };
-  const ok = await check(rec.path);
+  const age = Date.parse(now) - Date.parse(rec.at); // NaN and a time after now are refused as well
+  if (!(age >= 0 && age <= RETURN_TTL_MS)) return { path: fallback, restored: false, reason: "expired" };
+  const path = safeReturn(rec.path, { fallback });  // the stored record can have been edited
+  if (path !== rec.path) return { path: fallback, restored: false, reason: "unsafe_path" };
+  let ok = null;
+  try { ok = await check(path); } catch { return { path: fallback, restored: false, reason: "access_unconfirmed" }; }
   if (!ok?.ok) return { path: fallback, restored: false, reason: ok?.reason || "access_denied" };
-  return { path: rec.path, filters: rec.filters, focus: rec.focus, restored: true };
+  return { path, filters: rec.filters, focus: rec.focus, restored: true };
 }
 
 export const PRIVATE_STATE = Object.freeze(["drafts_cache", "preview", "recipients", "notes", "ai_state", "filters", "scope_cache", "staff_notes"]);
+/** Display settings are the only state kept. Anything not listed here is private until someone decides otherwise. */
+export const KEPT_STATE = Object.freeze(["theme", "locale", "density"]);
 export function switchWorkspace(state, to) {
-  const out = { ...state, workspace_id: to };
-  for (const k of PRIVATE_STATE) delete out[k];
-  return out;
+  return { ...Object.fromEntries(KEPT_STATE.filter((k) => Object.hasOwn(state, k)).map((k) => [k, state[k]])), workspace_id: to };
 }
 
-export function inviteState(invite, { now, account }) {
+export function inviteState(invite, { now, account, seats }) {
   if (!invite) return { state: "invalid" };
   if (invite.revoked_at) return { state: "revoked" };
-  if (!(invite.expires_at > now)) return { state: "expired", message: "This invitation has expired. Ask the workspace owner for a new one." };
+  if (invite.accepted_at) return { state: "used", message: "This invitation was already used. Sign in with the account that accepted it." };
+  if (!(Date.parse(invite.expires_at) > Date.parse(now))) return { state: "expired", message: "This invitation has expired. Ask the workspace owner for a new one." };
   if (invite.for_account && invite.for_account !== account) return { state: "wrong_account" };
+  if (seats && !["ok", "not_applicable"].includes(seats.state)) return { state: "waiting_for_seat", message: "The invitation is valid, but no seat is free. Ask the workspace owner to free one, then open it again." };
   return { state: "valid", role: invite.role, scope: invite.scope };
 }
 
-/** Viewer roles never receive staff notes, whatever the route. */
-export function notesFor(role, notes) {
-  return ["owner", "analyst", "reviewer"].includes(role) ? notes : [];
+/** Viewer roles never receive staff notes, whatever the route. Nor does a member who was removed. */
+export function notesFor(role, notes, { removed_at } = {}) {
+  return !removed_at && ["owner", "analyst", "reviewer"].includes(role) ? notes : [];
 }
 
 export const RETENTION = Object.freeze({
@@ -81,6 +88,11 @@ export function consentCenter(receipts) {
   });
 }
 
+/** Withdraw one permission: every open grant of that scope ends. Returns new receipts and leaves the input alone. */
+export function withdrawConsent(receipts, scope, now) {
+  return receipts.map((r) => (r.scope === scope && !r.revoked_at ? { ...r, revoked_at: now } : r));
+}
+
 export function draftLocationLabel(draft) {
   return draft.storage === "synced" ? "Synced to your account" : "Only on this device";
 }
@@ -98,7 +110,7 @@ export function currencyOnReturn(filters = {}, rates = {}, now, { max_age_h = 24
   if (currency === "USD") return { currency, fx: "not_needed" };
   const r = rates[currency];
   const at = Date.parse(r?.as_of), n = Date.parse(now);
-  if (!r || !(Number(r.rate) > 0) || !Number.isFinite(at)) return { currency, fx: "withheld", reason: "no_dated_rate", message: `No dated ${currency} rate is available, so values are withheld. They are not shown in USD under a ${currency} label.` };
+  if (!r || !(Number(r.rate) > 0 && Number.isFinite(Number(r.rate))) || !Number.isFinite(at) || !Number.isFinite(n)) return { currency, fx: "withheld", reason: "no_dated_rate", message: `No dated ${currency} rate is available, so values are withheld. They are not shown in USD under a ${currency} label.` };
   if (at > n) return { currency, fx: "withheld", reason: "rate_after_now", message: `The ${currency} rate is dated after this view, so values are withheld.` };
   if (n - at > max_age_h * 3600e3) return { currency, fx: "withheld", reason: "rate_stale", as_of: r.as_of, message: `The latest ${currency} rate is from ${r.as_of}, older than ${max_age_h} hours, so values are withheld.` };
   return { currency, fx: "dated", rate: String(r.rate), as_of: r.as_of };
@@ -124,7 +136,8 @@ export function dataRightsReceipt(kind, { status, body, holds = [], now } = {}) 
     return { kind, state: "routed", message: "Corrections to a report figure go through a challenge on that report version, so reviewers can check the evidence.", next: { href: "/dashboard/report-issue/", label: "Challenge a figure" } };
   }
   if (kind !== "deletion") return { kind, state: "unknown", message: "Unknown request type." };
-  if (status === 503 || !body || typeof body !== "object") return { kind, state: "unavailable", message: "Deletion could not start. Nothing was deleted; your account is unchanged.", challenge: DATA_RIGHTS_CHALLENGE };
+  // The endpoint answers 200 (finished) or 207 (some records failed). Any other answer means it did not run.
+  if (![200, 207].includes(status) || !body || typeof body !== "object" || typeof body.success !== "boolean") return { kind, state: "unavailable", message: "Deletion could not start. Nothing was deleted; your account is unchanged.", challenge: DATA_RIGHTS_CHALLENGE };
   const deleted = body.deleted && typeof body.deleted === "object" ? body.deleted : {};
   const failed = Object.keys(body.errors || {});
   const kept = [
@@ -146,7 +159,7 @@ export function dataRightsReceipt(kind, { status, body, holds = [], now } = {}) 
 /** Team roles and seats. Emails are visible to the owner and admins only; others see masked addresses. */
 export function teamRoster(members = [], { viewer, seats } = {}) {
   const me = members.find((m) => m.id === viewer);
-  const canSee = me && ["owner", "admin"].includes(me.role);
+  const canSee = me && !me.removed_at && !(me.invited && !me.joined_at) && ["owner", "admin"].includes(me.role);
   const mask = (e) => { const [u, d] = String(e || "").split("@"); return d ? `${u.slice(0, 1)}•••@${d}` : "hidden"; };
   return {
     can_manage: !!canSee,

@@ -256,24 +256,86 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.selectOption("#pp-a", "free"); await P.selectOption("#pp-b", "enterprise");
       const heads = await P.locator("#pp-two thead th").allInnerTexts();
       ok("plan: two-plan picker renders the chosen pair with the full Enterprise label; focus stays on the picker", heads[1] === "Free" && heads[2] === "Enterprise" && await P.evaluate(() => document.activeElement?.id === "pp-b"));
+      await P.selectOption("#pp-a", "pro"); await P.selectOption("#pp-b", "free");
+      ok("plan: a downgrade names what ends and what is kept", /Moving from Pro to Free: ends .*Create reports.*Kept: Drafts and files already on this device/.test(await P.locator("#pp-change").innerText()));
+      await planText("Pro, issued-copy allowance exhausted");
+      ok("plan: no issued copies left, but New report still works", /Signed issued copies left\s+exhausted/i.test(await P.locator("#panel-plan").innerText()) && !(await P.locator("#pp-new").isDisabled()));
       await P.locator("#tab-admin").click();
-      const adm = await P.locator("#panel-admin").innerText();
-      ok("admin: controls are off and the operator is denied model approval", /Production controls are off/.test(adm) && /U189 Approval and rollback\s+No access/.test(adm) && /U029 Queues and dead letters\s+Can open/.test(adm));
+      ok("admin: production controls are off", /Production controls are off/.test(await P.locator("#panel-admin").innerText()));
       await P.check("#pa-reauth");
-      ok("admin: an old session must sign in again", /U029 Queues and dead letters\s+Sign in again first/.test(await P.locator("#panel-admin").innerText()));
       await P.locator('[data-act="freeze"]').click();
       ok("admin: freeze refused while elevation has expired", /refused \(elevation expired\)/.test(await P.locator("#pa-log").innerText()));
       await P.locator('[data-act="enable"]').click();
       ok("admin: enabling a network is refused for every role", /Enable “base” as operator: refused/.test(await P.locator("#pa-log").innerText()));
-      await P.selectOption("#pa-role", "research_lead");
-      await P.locator('[data-act="promote"]').click();
-      ok("admin: promoting your own model is refused", /refused \(self promotion\)/.test(await P.locator("#pa-log").innerText()));
-      await P.selectOption("#pa-role", "support");
-      await P.locator('[data-act="support"]').click();
-      ok("admin: support sees a masked scope", /scope shown as 0x12…ef/.test(await P.locator("#pa-log").innerText()));
       await P.locator("#tab-recovery").click();
       const rec = await P.locator("#panel-recovery").innerText();
       ok("recovery: nine states, trust link, outside return ignored", (await P.locator("#panel-recovery li").count()) === 9 && (await P.locator('#panel-recovery a[href="/trust/"]').count()) === 1 && /falls back to the dashboard \(\/dashboard\/\)/.test(rec));
+      await r.ctx.close();
+    }
+    // ---- Role workspaces (#819), by keyboard ----
+    for (const w of [390, 1440]) {
+      const r = await open("/dashboard/workspace/#admin", w, 900);
+      const P = r.page, txt = (q) => P.locator(q).innerText(), focused = () => P.evaluate(() => document.activeElement?.id || document.activeElement?.dataset?.open || document.activeElement?.dataset?.step);
+      const press = async (q) => { await P.locator(q).focus(); await P.keyboard.press("Enter"); };
+      const view = async (role, id) => { await P.selectOption("#ar-role", role); await press(`[data-open="${id}"]`); return P.locator("#ar-view").getAttribute("data-state"); };
+      ok(`roles ${w}: 16 destinations are listed with the access of the chosen role`, (await P.locator("#ar-table tbody tr").count()) === 16 && /U027 Users\s+Masked/.test(await txt("#ar-table")) && /U190 Release approval\s+No access/.test(await txt("#ar-table")));
+      const errors = [];
+      for (const role of ["support", "finance", "research", "publisher", "auditor", "operator", "owner", "member"]) for (const id of await P.locator("[data-open]").evaluateAll((n) => n.map((x) => x.dataset.open))) {
+        const st = await view(role, id), label = await P.locator(`#ar-table tr:has([data-open="${id}"]) td`).first().innerText();
+        if ((st === "denied") !== /No access/.test(label) || !["ready", "denied"].includes(st) || (await focused()) !== "ar-view-h" || (await H.horizontalOverflow(P)) > 0 || /undefined|NaN|\[object/.test(await txt("#ar-view"))) errors.push(`${role} ${id} ${st} ${label}`);
+      }
+      ok(`roles ${w}: all 128 role and view pairs open by keyboard, match the list, focus the heading and fit the page`, errors.length === 0, errors.slice(0, 5));
+      await P.selectOption("#ar-load", "empty"); const empty = await view("auditor", "U187"), emptyTxt = await txt("#ar-view");
+      await P.selectOption("#ar-load", "unavailable"); const un = await view("auditor", "U187"), unTxt = await txt("#ar-view");
+      await press("#ar-retry");
+      ok(`roles ${w}: empty is not a pass; unavailable is unknown and can be retried`, empty === "empty" && /not a pass/.test(emptyTxt) && un === "unavailable" && /state is unknown/.test(unTxt) && (await P.locator("#ar-view").getAttribute("data-state")) === "ready");
+      await P.check("#ar-old"); const re = await view("auditor", "U194");
+      await press("#ar-signin");
+      ok(`roles ${w}: an old session signs in again and returns to the same view`, re === "reauth" && (await txt("#ar-view-h")) === "U194 Access audit" && (await P.locator("#ar-view").getAttribute("data-state")) === "ready" && /#admin\/U194$/.test(P.url()));
+      await press("#ar-back");
+      ok(`roles ${w}: Back returns focus to the row that was opened`, (await focused()) === "U194");
+      await view("support", "U028"); await press("#ar-grant");
+      const granted = await txt("#ar-view"); await press("#ar-lapse");
+      ok(`roles ${w}: support reads one view for a case, masked, and loses it after 30 minutes`, /ends at 2026-12-15T12:32:00/.test(granted) && !/[0-9a-f]{12,}/.test(granted) && (await P.locator("#ar-view").getAttribute("data-state")) === "denied");
+      await view("support", "U027");
+      ok(`roles ${w}: support cases show a masked scope; an expired case is not shown`, /0x••••5678/.test(await txt("#ar-cases")) && !/@example|0x1234567890/.test(await txt("#ar-cases")) && /access to the case has expired/.test(await txt("#ar-cases")));
+      await view("publisher", "U190");
+      const step = async (a, who) => { if (who) await P.selectOption("#ar-person", who); await press(`[data-step="${a}"]`); return txt("#ar-msg"); };
+      const m = [await step("propose", "pub1"), await step("approve"), await step("approve", "pub2"), await step("promote")];
+      ok(`roles ${w}: release needs a second publisher; focus stays on the button`, /done/.test(m[0]) && /different publisher/.test(m[1]) && /done/.test(m[2]) && /Active version is hf-demo\.2\./.test(m[3]) && (await focused()) === "promote", m);
+      await press('[data-open="U191"]');
+      const n = [await step("rollback_propose")];
+      await P.fill("#ar-reason", "Stale results"); n.push(await step("rollback_propose"), await step("rollback_confirm"), await step("rollback_confirm", "pub1"));
+      const hist = await txt("#ar-view table");
+      ok(`roles ${w}: rollback needs a reason and a second publisher; the history keeps all 8 attempts`, /reason is required/.test(n[0]) && /done/.test(n[1]) && /cannot also approve/.test(n[2]) && /Active version is hf-demo\.1\./.test(n[3]) && (await P.locator("#ar-view tbody tr").count()) === 8 && /Stale results/.test(hist), n);
+      await view("publisher", "U190"); const blocked = [];
+      for (const c of ["hf-demo.2d", "hf-demo.2e", "hf-demo.2b"]) { await P.selectOption("#ar-cand", c); blocked.push(await step("propose")); }
+      ok(`roles ${w}: expired validation, expired override and an exception are refused with the reason`, /validation has expired/.test(blocked[0]) && /override has expired/.test(blocked[1]) && /exception blocks/.test(blocked[2]), blocked);
+      await view("finance", "U192"); const fin = await txt("#ar-view");
+      await press("#ar-try-policy");
+      ok(`roles ${w}: finance sees unknown prices as unknown, and the policy editor is off`, /Unknown: no quoted price/.test(fin) && /At least USD 9\.61/.test(fin) && !/USD 0(\.00|(?!\.))/.test(fin) && (await P.locator("#ar-limit").isDisabled()) && /editor is off/.test(await txt("#ar-policy-msg")));
+      await P.selectOption("#ar-usage", "exhausted");
+      ok(`roles ${w}: an exhausted budget is stated`, /Used up/.test(await txt("#ar-cost")));
+      await view("research", "U192");
+      ok(`roles ${w}: research sees quantities with cost hidden`, /Hidden for this role/.test(await txt("#ar-cost")) && !/USD \d/.test(await txt("#ar-cost")));
+      await r.ctx.close();
+    }
+    for (const w of [320, 360, 1440]) {
+      const r = await open("/dashboard/workspace/#admin", w, 800), split = [];
+      let hidden = 0;
+      for (const [role, id] of [["support", "U027"], ["finance", "U028"], ["publisher", "U186"], ["publisher", "U190"], ["auditor", "U192"]]) {
+        await r.page.selectOption("#ar-role", role); await r.page.click(`[data-open="${id}"]`);
+        if (id === "U190") for (const a of ["propose", "approve"]) await r.page.click(`[data-step="${a}"]`);
+        else hidden += await r.page.evaluate(() => { const h = document.getElementById("ar-view-h"), b = h.getBoundingClientRect(); return document.elementFromPoint(b.x + 4, b.y + b.height / 2) === h ? 0 : 1; });
+        // A word drawn on more than one line has more than one top edge.
+        split.push(...await r.page.evaluate(() => { const out = []; for (const c of document.querySelectorAll("#ar-view td, #ar-view tbody th")) { const t = c.firstChild; if (!t) continue; for (const m of t.data.matchAll(/[A-Za-z]{2,}/g)) { const g = document.createRange(); g.setStart(t, m.index); g.setEnd(t, m.index + m[0].length); if (new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0]); } } return out; }));
+      }
+      ok(`roles ${w}: no word in a table is split across lines, and the opened heading is not covered`, split.length === 0 && hidden === 0, { split: split.slice(0, 5), hidden });
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/workspace/#admin/U192", 390, 844);
+      ok("roles: a direct link opens its view, denied for a role without access", (await r.page.locator("#ar-view").getAttribute("data-state")) === "denied" && /U192/.test(await r.page.locator("#ar-view-h").innerText()));
       await r.ctx.close();
     }
     // ---- Attached sections into a report (#811, #813–#815) ----
@@ -488,7 +550,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok(`dossiers at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       await r.ctx.close();
     }
-    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/workspace/#admin/U027", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
       const r = await open(u, w, 900);
       await r.page.waitForTimeout(150);
       const ov = await H.horizontalOverflow(r.page);
