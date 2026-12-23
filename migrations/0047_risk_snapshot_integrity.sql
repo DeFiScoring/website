@@ -1,11 +1,9 @@
--- PROPOSAL, NOT A MIGRATION. Slot to be allocated by session 03 on #200.
--- Schema hardening for published risk snapshots (#179), on top of
--- migrations/0021_risk_snapshots.sql (on main, immutable). test/snapshot.mjs
--- applies this after every file in migrations/ and replays the #179 audit
--- probes against it; when a slot is ruled, this file moves to
--- migrations/NNNN_risk_snapshot_integrity.sql unchanged.
+-- 0047 schema hardening for published risk snapshots (#179), on top of
+-- migrations/0021_risk_snapshots.sql. Slot allocated by session 03 on #200;
+-- moved from test/fixtures/snapshots/, header rewritten, SQL unchanged.
+-- test/snapshot.mjs replays the #179 audit probes against it.
 -- ---------------------------------------------------------------------------
--- Additive only: two triggers and three nullable columns. No table rebuild,
+-- Additive only: three triggers and three nullable columns. No table rebuild,
 -- no PRAGMA, no compound SELECT. Existing rows are untouched; the library
 -- (worker/lib/snapshot.js) already writes every snapshot so that these
 -- triggers pass, and keeps working before and after this lands.

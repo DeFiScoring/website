@@ -86,7 +86,6 @@ check("pit-archive never keeps values for non-committable classes",
   const E = await import("../worker/lib/evidence.js");
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const db = new D1(path.join(root, "migrations"));
-  db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
   const REG = JSON.parse(fs.readFileSync(path.join(root, "assets/fixtures/research/licences.json"), "utf8"));
 
   const hexOf = (n) => n.toString(16).padStart(2, "0").repeat(32);

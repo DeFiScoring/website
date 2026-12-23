@@ -2,7 +2,7 @@
 
 Version: `1` (`EVIDENCE_ITEMS_VERSION` in `worker/lib/evidence.js`). The evidence taxonomy in [evidence-types.md](evidence-types.md) is unchanged and keeps its own version.
 
-Tests: `test/evidence.mjs`. Proposed storage: `test/fixtures/evidence-items/proposed-evidence-items.sql`. That file is not a migration. Its slot is requested from S03 on #200.
+Tests: `test/evidence.mjs`. Storage: `migrations/0049_evidence_items.sql`.
 
 ## What this adds, and what it does not
 
@@ -78,7 +78,7 @@ Documentation fields (`SOURCE_DOC_FIELDS`): `source_id`, `observes`, `source_cla
 
 ## Open, and owned elsewhere
 
-- **S03:** the migration slot for the proposed tables, the source-registry ruling, the routes, and the contract-index rows.
+- **S03:** the source-registry ruling, the routes, and the contract-index rows.
 - **S06 / S11:** the page consumer (`research-export.js`). The payload already matches its `role` field.
 - **S09:** class implementations applying the counterevidence effect.
 - **The first #184 bullet** (the RWA manifest imported as `curated_research` items) runs once the tables exist.

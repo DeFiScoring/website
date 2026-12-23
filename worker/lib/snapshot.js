@@ -381,11 +381,18 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
  * cohort's latest pointer is still `expected` (null: none yet); otherwise it
  * names NULL, the insert is refused, and the whole batch rolls back.
  */
-function pointerSwap(db, cohort_id, snapshot_id, at, expected) {
+function pointerSwap(db, cohort_id, snapshot_id, at, expected, why = null) {
   return db.prepare(
-    `INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at)
-     VALUES (?, CASE WHEN (SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1) IS ? THEN ? ELSE NULL END, ?)`,
-  ).bind(cohort_id, cohort_id, expected, snapshot_id, at);
+    `INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at${why ? ', kind, reason, actor_role' : ''})
+     VALUES (?, CASE WHEN (SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1) IS ? THEN ? ELSE NULL END, ?${why ? ', ?, ?, ?' : ''})`,
+  ).bind(cohort_id, cohort_id, expected, snapshot_id, at, ...(why ? [why.kind, why.reason, why.actor_role] : []));
+}
+
+/** Whether migration 0047's reason columns exist; false on a database that has not applied it. */
+async function pointerReasonColumns(db) {
+  const { results } = await db.prepare("SELECT name FROM pragma_table_info('risk_snapshot_pointer_events')").all();
+  const names = new Set(results.map((r) => r.name));
+  return ['kind', 'reason', 'actor_role'].every((c) => names.has(c));
 }
 
 async function commitSwap(db, cohort_id, cur, run) {
@@ -446,9 +453,9 @@ async function evidenceLinks(db, snapshot_id, o) {
  * an actor role; refused for a failed, unknown or other-cohort snapshot, and
  * for the snapshot that is already current. The pointer event is a
  * compare-and-swap. `commit(statements, record)` defaults to db.batch; pass
- * one that writes a durable audit row in the same batch. Until the proposed
- * pointer-event columns land (test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql),
- * the reason and actor are only in the returned record and that audit row.
+ * one that writes a durable audit row in the same batch. The pointer row
+ * carries the reason and actor role; where migration 0047 is not applied
+ * they are only in the returned record and that audit row.
  */
 export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor_role, at, commit = null } = {}) {
   if (!reason) throw new SnapshotError('reason_required');
@@ -463,7 +470,7 @@ export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor
   const cur = await currentPointer(db, cohort_id);
   if (cur && cur.snapshot_id === snapshot_id) throw new SnapshotError('already_current', snapshot_id);
   const record = { kind: 'repoint', cohort_id, from_snapshot_id: cur ? cur.snapshot_id : null, to_snapshot_id: snapshot_id, reason, actor_role, at };
-  const stmts = [pointerSwap(db, cohort_id, snapshot_id, at, cur ? cur.snapshot_id : null)];
+  const stmts = [pointerSwap(db, cohort_id, snapshot_id, at, cur ? cur.snapshot_id : null, (await pointerReasonColumns(db)) ? record : null)];
   await commitSwap(db, cohort_id, cur, () => (commit ? commit(stmts, record) : db.batch(stmts)));
   return record;
 }

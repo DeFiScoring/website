@@ -50,7 +50,6 @@ const X = sandbox.window.DefiResearchExport;
 
 // ── a published cohort over collected evidence ───────────────────────────────
 const db = new D1(path.join(root, "migrations"));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
 await setupRegistry(db, root);
 const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manifest.json"), "utf8"));
 const pt = MEMBERS.filter((m) => m.class === "protocol_token");

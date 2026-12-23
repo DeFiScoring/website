@@ -1,6 +1,6 @@
--- PROPOSED (#184, evidence half). Not a migration: S03 allocates the slot on #200.
--- Exercised by test/evidence.mjs against the node:sqlite D1 shim, after the
--- migrations on main. Additive; references evidence_objects (0032) and adds
+-- 0049 evidence items and their reviews (#184). Slot allocated by session 03 on
+-- #200; moved from test/fixtures/evidence-items/, header rewritten, SQL unchanged.
+-- Exercised by test/evidence.mjs. Additive; references evidence_objects (0032) and adds
 -- no source registry (the documentation fields wait on the #200 ruling).
 --
 -- evidence_items: one row per submitted item, never updated or deleted.

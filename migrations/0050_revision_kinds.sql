@@ -1,6 +1,6 @@
--- PROPOSED (#252). Not a migration: S03 allocates the slot on #200 (0021 is
--- on main, so the S05-098 in-place edit is no longer possible).
--- Exercised by test/model-history.mjs against the node:sqlite D1 shim.
+-- 0050 revision kinds (#252). Slot allocated by session 03 on #200; moved from
+-- test/fixtures/model-history/, header rewritten, SQL unchanged.
+-- Exercised by test/model-history.mjs.
 --
 -- Why a revision was published, as a code (S10's REVISION_REASONS). A
 -- separate append-only table, not a column on risk_snapshots: snapshots are

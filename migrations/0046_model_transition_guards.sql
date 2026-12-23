@@ -1,4 +1,6 @@
--- PROPOSED migration (#176, #185) — not applied. Needs an S03 slot after 0039 (requested on #200).
+-- 0046 model transition guards (#176, #185). Slot allocated by session 03 on
+-- #200; moved from test/fixtures/models/proposed-transition-guards.sql, header
+-- rewritten, SQL unchanged.
 -- Exercised against the node:sqlite D1 shim by test/model-registry.mjs and test/model-change.mjs.
 --
 -- Recreates the edge check last recreated by 0025 and closes two gaps the

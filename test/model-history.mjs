@@ -5,6 +5,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels, LEGACY_MODELS } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
@@ -167,7 +168,6 @@ check("the rendering is deterministic", renderHistory({ periods, coverage, revis
 
 // ── #252 residual gaps: revision kinds, report links, canonical payload ─────
 check("REVISION_KINDS are S10's REVISION_REASONS", JSON.stringify(REVISION_KINDS) === JSON.stringify(REVISION_REASONS));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-history/proposed-revision-kinds.sql"), "utf8"));
 const hashesBefore = JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots ORDER BY snapshot_id").all());
 check("with the table present but no kind recorded, the gap is unchanged (no code guessed)", (await revisionRecords(db, { cohort_id: COHORT })).every((r) => r.reason === null && r.reason_status === "not_recorded"));
 await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(2, 19) });
@@ -265,7 +265,8 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
     legacy.some((l) => l.target === "active") && legacy.some((l) => l.target === "retired") &&
     legacy.every((l) => JSON.stringify(l.periods) === JSON.stringify(l.target === "active" ? [["active", "2026-12-01", null]] : [])), legacy);
   // A gap with no active version is reported, not filled.
-  const gdb = new D1(path.join(root, "migrations"));
+  // Rows from before 0046, which lets only the first legacy version skip change control.
+  const gdb = new D1(migrationsWithout(root, "0046_model_transition_guards.sql"));
   const LP = LEGACY_MODELS[0];
   await registerFamily(gdb, { ...LP.family, family_id: "gap-fam" }, T(0));
   const reg = async (version) => (await registerVersion(gdb, { family_id: "gap-fam", version, class_label: "gap", subject_types: LP.subject_types, params: LP.params, author_role: "maintainer" }, T(0))).version_id;

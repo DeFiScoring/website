@@ -16,9 +16,8 @@
 //   - A snapshot revision with no recorded kind has `reason` null with
 //     reason_status "not_recorded", and checkRevisions reports bad_reason.
 //     The code is never guessed from the prose (S05-098, #252). A kind is
-//     recorded with recordRevisionKind() in the proposed table
-//     risk_snapshot_revision_kinds (test/fixtures/model-history/
-//     proposed-revision-kinds.sql); risk_snapshots stays immutable and its
+//     recorded with recordRevisionKind() in risk_snapshot_revision_kinds
+//     (migration 0050); risk_snapshots stays immutable and its
 //     hashes do not change.
 //
 // historyPayload() is the canonical payload for the S11 page and the planned
@@ -236,7 +235,7 @@ export async function revisionRecords(db, { cohort_id }) {
   return out;
 }
 
-// ── revision kinds (proposed table) ───────────────────────────────────────────
+// ── revision kinds (migration 0050) ───────────────────────────────────────────
 
 /**
  * Record why a published revision was made: one row per revision snapshot,
