@@ -47,6 +47,9 @@
       subscription: state.subscription,
       tier: state.subscription ? state.subscription.tier : "free",
       wallets: state.wallets.slice(),
+      // HTTP status of a failed wallet read (0: no answer), else null. With it
+      // set, an empty `wallets` is not "no linked wallets" (#1043).
+      walletsError: state.walletsError == null ? null : state.walletsError,
       primaryWallet: state.user ? state.user.primary_wallet : null,
       error: state.error,
       sessionExpired: state.expired,
@@ -159,9 +162,13 @@
   }
 
   async function fetchWallets() {
+    state.walletsError = null;
     if (!state.user) { state.wallets = []; return; }
-    var r = await api("/api/wallets");
-    state.wallets = (r && r.success) ? (r.wallets || []) : [];
+    var r = null;
+    try { r = await api("/api/wallets"); } catch (e) { state.wallets = []; state.walletsError = 0; throw e; }
+    var ok = !!(r && r.success);
+    state.wallets = ok ? (r.wallets || []) : [];
+    if (!ok) state.walletsError = (r && r.__status) || 0;
   }
 
   async function init() {
