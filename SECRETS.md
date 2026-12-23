@@ -189,7 +189,7 @@ Copy `.env.example` to `.env` and edit. `.env` is gitignored.
 To execute the destination changes documented above:
 
 1. **Set `CLOUDFLARE_API_TOKEN` in GitHub Actions Secrets** so the new workflow can deploy.
-2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently a `0x0000…0000` placeholder). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
+2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (it already holds a value; check that it is the intended one). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
 3. **Deploy once** (manually or via a push) so the new var is live.
 4. **Remove the old secret** so it can't drift:
    ```sh
