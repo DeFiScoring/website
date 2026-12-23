@@ -45,6 +45,12 @@ const headers = (bs) => bs.map(({ number, hash, parentHash }) => ({ number, hash
   const deep = makeChain(101, { forkAt: 10 });
   const unk = classifyFork({ stored: headers(ours).slice(50), incoming: deep[100], source: src(deep), finalized: 0 });
   check("a fork older than the held ancestry → unknown_ancestor (quarantine)", unk.kind === "unknown_ancestor" && unk.reason === "beyond_held_ancestry", unk);
+  // A header can be announced by number and parent only. At a height not held it
+  // must not pass for a block already held (undefined === undefined).
+  const bare = ({ number, parentHash }) => ({ number, parentHash });
+  const noHash = classifyFork({ stored: headers(ours), incoming: bare(theirs[100]), source: src(theirs), finalized: 90 });
+  check("a new header announced without a hash still finds the reorg below it", noHash.kind === "shallow_reorg" && noHash.ancestor === 96 && noHash.replaced.length === 3, noHash);
+  check("and still finds a conflict with finality", classifyFork({ stored: headers(ours), incoming: bare(theirs[100]), source: src(theirs), finalized: 98 }).kind === "finalized_conflict");
   const holes = { header: (n) => (n < 99 ? null : theirs[n]) };
   check("a source that cannot answer the ancestry walk → unknown_ancestor", classifyFork({ stored: headers(ours), incoming: theirs[100], source: holes, finalized: 0 }).kind === "unknown_ancestor");
   check("no new header for 3 polls → source_stall", classifyFork({ stored: headers(ours), incoming: null, source: src(ours), finalized: 0, stalledFor: 3 }).kind === "source_stall");
