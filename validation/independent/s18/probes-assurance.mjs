@@ -85,6 +85,18 @@ function puProbes() {
   o = d([base], { ...req, redistribution: true }, "2026-12-15T00:00:00Z");
   p("U08", "Blocked redistribution use.", "blocked redistribution_not_permitted", `${o.decision} ${o.reason ?? ""}`, o.decision === "blocked");
 
+  o = d([base], { ...req, kind: "automated credit decision" }, "2026-12-15T00:00:00Z");
+  p("U10", "Prohibited automated credit decisions are refused whatever the separators or invisible characters in the request kind.", "prohibited", `${o.decision} ${o.reason ?? ""}`, o.decision === "prohibited");
+
+  o = d([{ ...base, disallowed_claims: ["guaranteed returns"] }], { ...req, claims: ["Guaranteed\u00a0returns"] }, "2026-12-15T00:00:00Z");
+  p("U11", "Disallowed claim matching ignores non-breaking spaces, repeated spaces, invisible characters and full-width letters.", "blocked disallowed_claim", `${o.decision} ${o.reason ?? ""}`, o.decision === "blocked");
+
+  o = d([{ ...base, review_ref: null }], { ...req, distribution: ["external"] }, "2026-12-15T00:00:00Z");
+  p("U12", "Fail closed when the distribution field is not text.", "blocked", `${o.decision} ${o.reason ?? ""}`, o.decision === "blocked");
+
+  o = d([base, { ...base, state: "prohibited" }], req, "2026-12-15T00:00:00Z");
+  p("U13", "Two matrix rows for one gate do not let row order decide.", "blocked (ambiguous gate)", `${o.decision} ${o.reason ?? ""}`, o.decision !== "permitted");
+
   const s = PU.indicatorSummary(PU.reconcileIndicators(PU.CANDIDATE_INDICATORS, { class: "token", evidence: {} }));
   p("U09", "A count is never a legal determination or quantitative score.", "score null, legal_determination null, 12 unverified",
     `score ${s.score}, legal ${s.legal_determination}, unverified ${s.by_state.unverified.length}`, s.score === null && s.legal_determination === null && s.by_state.unverified.length === 12);

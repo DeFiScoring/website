@@ -32,7 +32,9 @@ check("billing trace is content-free (kind, job, amount only)", r.billing_trace.
 
 console.log("mid-session withdrawal and correction");
 check("withdrawn Claude grant: the next read fails", r.midSession.claude_after_withdrawal === "revoked", r.midSession);
-check("ChatGPT and local grants stay independent and show the corrected revision", r.midSession.chatgpt_revision === "pr-north-3" && r.midSession.local_revision === "pr-north-3", r.midSession);
+check("ChatGPT and local grants stay independent and show their original revision as superseded", r.midSession.chatgpt_revision === "pr-north-2"
+  && r.midSession.local_revision === "pr-north-2" && r.midSession.chatgpt_correction === "superseded" && r.midSession.local_correction === "superseded", r.midSession);
+check("fresh consent gives ChatGPT the corrected revision", r.midSession.chatgpt_consented_revision === "pr-north-3" && r.midSession.chatgpt_revision_after_consent === "pr-north-3", r.midSession);
 check("offline file keeps its revision and states it lacks current status", r.midSession.offline.revision === "pr-north-2" && r.midSession.offline.freshness === "historical" && /not known offline/.test(r.midSession.offline.notice), r.midSession.offline);
 check("restricted fields still absent after the change", r.midSession.restricted_after === false, null);
 check("restore from a pre-withdrawal backup keeps the Claude grant revoked", r.restore.backup_had_claude_active && r.restore.reapplied === 1 && r.restore.claude_after_restore === "revoked", r.restore);

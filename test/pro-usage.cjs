@@ -23,7 +23,7 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     const r = await H.newPage(browser, base, { width, height, deviceScaleFactor: SHOTS ? 2 : 1, ...opts });
     await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     await r.page.goto(base + "/dashboard/usage/" + q);
-    await r.page.waitForSelector("#pu-rights tbody tr");
+    await r.page.waitForSelector("#pu-rights tbody tr", { state: "attached" });
     return r;
   };
   const shot = async (page, name, full = true) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage: full }); } };
@@ -34,13 +34,18 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       const { page, ctx, errors } = await open("", 390, 844);
       const P = page;
       c.check("labelled Sample and simulated; no page errors", /sample/i.test(await P.locator("#pu-h").innerText()) && /simulated data/.test(await P.locator("#pu-notice").innerText()) && errors.length === 0, errors);
+      await P.locator("#pu-rights-details summary").click();
       const rights = await P.locator("#pu-rights").innerText();
       c.check("#856 plan: reports and exports use nothing metered; only the hosted review is metered",
-        (rights.match(/Nothing metered/g) || []).length === 8 && (rights.match(/Hosted AI \(metered\)/g) || []).length === 1, rights.slice(0, 300));
+        (rights.match(/Nothing metered/g) || []).length === 10 && (rights.match(/Hosted AI \(metered\)/g) || []).length === 1, rights.slice(0, 300));
       c.check("#856 assistants you bring: billed by their provider, never on this statement", /billed by its provider, not by DeFi Scoring/.test(await P.locator("#pu-ext").innerText()));
       const sum = await P.locator("#pu-quote-sum").innerText();
       c.check("#860 quote: estimate, hard maximum, validity, allowance, price book", /USD 0\.0145125/.test(sum) && /USD 0\.02295/.test(sum) && /10 min 00 s/.test(sum) && /USD 0\.04/.test(sum) && /synthetic-2026-12-15/.test(sum), sum);
-      c.check("#860 accept is announced as unavailable until ticked", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "true" && /Tick the box/.test(await P.locator("#pu-accept-why").innerText()));
+      c.check("#856 accept is unavailable until separate opt-in", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "true" && /Turn on hosted AI first/.test(await P.locator("#pu-accept-why").innerText()));
+      await P.locator("#pu-accept").click({ force: true });
+      c.check("#856 pressing accept before opt-in moves focus to the opt-in", (await P.evaluate(() => document.activeElement.id)) === "pu-hosted-opt-in" && await P.locator("#pu-accept-tick").isDisabled());
+      await P.keyboard.press("Space");
+      c.check("#860 opt-in alone cannot accept the charge", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "true" && /Tick the box/.test(await P.locator("#pu-accept-why").innerText()));
       // aria-disabled keeps the button focusable and pressable (it explains why); force the press a person can make.
       await P.locator("#pu-accept").click({ force: true });
       c.check("#860 pressing accept unticked starts nothing and moves focus to the tick box", await P.locator("#pu-rcpt").isHidden() && (await P.evaluate(() => document.activeElement.id)) === "pu-accept-tick");
@@ -115,8 +120,9 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       if (q === "tight") {
         await P.locator("#pu-smaller").click();
         const sum = await P.locator("#pu-quote-sum").innerText();
-        c.check("#860 taking the smaller price shows it, not yet accepted, focus on the tick box", /USD 0\.01125/.test(sum) && !(await P.locator("#pu-accept-tick").isChecked()) && (await P.evaluate(() => document.activeElement.id)) === "pu-accept-tick" && await P.locator("#pu-smaller").isHidden(), sum);
-        await P.keyboard.press("Space");
+        c.check("#860 taking the smaller price shows it, not yet accepted, focus on opt-in", /USD 0\.01125/.test(sum) && !(await P.locator("#pu-accept-tick").isChecked()) && (await P.evaluate(() => document.activeElement.id)) === "pu-hosted-opt-in" && await P.locator("#pu-smaller").isHidden(), sum);
+        await P.locator("#pu-hosted-opt-in").check();
+        await P.locator("#pu-accept-tick").press("Space");
         c.check("#860 the smaller price can be accepted explicitly", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "false" && /up to USD 0\.01125/.test(await P.locator("#pu-accept-label").innerText()));
         await P.locator("#pu-accept").click();
         c.check("#860 accepting the smaller price never shows the full run's receipt", await P.locator("#pu-rcpt").isHidden() && /up to USD 0\.01125 would be held/.test(await P.locator("#pu-quote-status").innerText()));
@@ -151,6 +157,7 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     // ── accessibility basics by script ──
     {
       const { page: P, ctx } = await open("", 390, 844);
+      await P.locator("#pu-rights-details summary").click();
       const a11y = await P.evaluate(() => {
         const out = { unnamed: [], small: [], lowContrast: [] };
         const name = (e) => (e.getAttribute("aria-label") || e.innerText || (e.labels && e.labels[0] && e.labels[0].innerText) || "").trim();

@@ -1,7 +1,7 @@
 # Intelligence redaction and data classification
 
 INT-015 (#1083). Module: `tools/intel/lib/redaction.js`.
-Contract: `intel-redaction/1`, pinned by `tools/intel/contracts/redaction.v1.json`
+Contract: `intel-redaction/2`, pinned by `tools/intel/contracts/redaction.v1.json`
 (`intel.redaction.v1` in the INT-001 interface contract). Tests:
 `test/intel-redaction.mjs`.
 
@@ -101,8 +101,12 @@ line, even by mistake.
 
 **Quarantined records** (`restricted`):
 
-1. The raw bytes stay in the quarantine store (INT-016, #1084) until they
-   expire under INT-006's retention. They are never released.
+1. The record is stored in redacted form in the quarantine store (INT-016,
+   #1084) until it expires under INT-006's retention. It is never released.
+   The original is not kept (owner decision of 2026-12-22, CI24-05), so a
+   reviewer works from the source artifact, the finding's detector and path.
+   A credential marker already in the input keeps a record `restricted`, with
+   action `none`, so the stored copy cannot be released later.
 2. A reviewer authorised under INT-026 (#1094) inspects them there. The
    original is never copied into an issue, a PR or a log; a finding names a
    detector and a field path only.
@@ -112,8 +116,10 @@ line, even by mistake.
    paths, kept as narrow as possible. Rules are reviewed like code, and the
    classifier receives them through `opts.allow`. It reads `detector` and
    `path` today; storing the other fields belongs to the review tooling.
-4. The record is classified again under the new rule. If it is now `accept`,
-   it can go on to admission.
+4. The stored copy stays `restricted`: its original text is gone. The source
+   artifact is collected and ingested again under the new rule, while the
+   artifact still exists. If the record is now `accept`, it can go on to
+   admission.
 
 **Refused batches** (`customer-data`) are never stored, so there is nothing
 to inspect in quarantine:

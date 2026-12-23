@@ -141,6 +141,23 @@ check(`decision table covers 2 specimens × ${CH.length} channels (${cells} fiel
   check("data rights do not grant a plan feature", !g3.ok && g3.reason === "plan_not_entitled", g3);
   const g4 = F.distributionGate({ entitlement: proPlan, tenant: { authorized: true }, rights: rendered.pro_review.csv.decisions });
   check("all three pass: proceed and list the withheld fields", g4.ok && g4.withheld.join() === "oracle_spread,venue_depth", g4);
+  // Rights fail closed (S33-F06): no decision, or one the evaluator never returns, is not permission.
+  const gate = (rights) => F.distributionGate({ entitlement: proPlan, tenant: { authorized: true }, rights });
+  for (const [label, rights] of [["omitted", undefined], ["null", null], ["empty", {}], ["an array", [{ decision: "allow" }]], ["a string", "allow"]]) {
+    const g = gate(rights);
+    check(`rights ${label}: denied as rights_missing`, !g.ok && g.decision === "deny" && g.reason === "rights_missing", g);
+  }
+  for (const [label, d] of [["an unknown decision", { decision: "maybe" }], ["no decision", {}], ["a null entry", null], ["\"Deny\" in another case", { decision: "Deny" }], ["\"allow \" with a space", { decision: "allow " }]]) {
+    const g = gate({ ok_field: { decision: "allow" }, bad_field: d });
+    check(`one field with ${label}: the whole request is denied and only that field is named`, !g.ok && g.reason === "field_decision_unknown" && g.fields.join() === "bad_field", g);
+  }
+  const gd = gate({ a: { decision: "allow" }, b: { decision: "deny" } });
+  check("an explicit deny still blocks as field_denied", !gd.ok && gd.reason === "field_denied" && gd.fields.join() === "b", gd);
+  const gp = gate({ a: { decision: "allow" }, b: { decision: "redact" }, c: { decision: "withhold" } });
+  check("allow, redact and withhold still proceed, listing only the withheld field", gp.ok && gp.withheld.join() === "c", gp);
+  const gt = F.distributionGate({ entitlement: proPlan, tenant: { authorized: false }, rights: { secret_field: { decision: "maybe" } } });
+  check("an unauthorized tenant learns nothing about malformed rights", gt.reason === "tenant_not_authorized" && !("fields" in gt), gt);
+  check("called with nothing, the gate denies instead of throwing", F.distributionGate().ok === false);
 }
 
 // ── 3. Display-only input: no forbidden raw value on any surface or format ──

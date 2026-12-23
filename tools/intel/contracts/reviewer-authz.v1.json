@@ -1,0 +1,74 @@
+{
+ "$comment": "Reviewer authorization and separation of duties (INT-026, DeFiScoring/website#1094). Internal engineering-intelligence system only. tools/intel/lib/reviewer-authz.mjs implements it; test/intel-reviewer-authz.mjs fails when the two disagree. Names and scopes only: no person, token or secret appears here. Real reviewer grants are an owner action, kept outside the repository.",
+ "contract": "intel.reviewer-authz.v1",
+ "version": 1,
+ "status": "proposed",
+ "issue": "#1094 (INT-026)",
+ "consumes": ["intel.identities.v1 (reviewer service identity, admission.decide)", "intel.admission-state.v1 (authorizeDecision hook)"],
+ "service": { "identity": "reviewer", "action": "admission.decide", "resource": "intel-admission" },
+ "knowledge_kinds": [
+  "repair-pattern",
+  "rejected-solution",
+  "regression-fixture",
+  "failure-fingerprint",
+  "test-mapping",
+  "finmath-method",
+  "risk-methodology",
+  "chain-accounting-rule",
+  "security-finding"
+ ],
+ "data_classes": ["ci-public", "ci-internal", "knowledge-candidate"],
+ "roles": {
+  "engineering-reviewer": {
+   "purpose": "Repository and CI knowledge: repair patterns, rejected solutions, regression fixtures, failure fingerprints, test mappings.",
+   "commands": ["open_review", "approve", "reject"],
+   "kinds": ["repair-pattern", "rejected-solution", "regression-fixture", "failure-fingerprint", "test-mapping"],
+   "data_classes": ["ci-public", "ci-internal", "knowledge-candidate"]
+  },
+  "financial-reviewer": {
+   "purpose": "Financial mathematics, risk methodology and chain accounting rules.",
+   "commands": ["open_review", "approve", "reject"],
+   "kinds": ["finmath-method", "risk-methodology", "chain-accounting-rule"],
+   "data_classes": ["ci-public", "knowledge-candidate"]
+  },
+  "security-reviewer": {
+   "purpose": "Security findings; may also revoke them.",
+   "commands": ["open_review", "approve", "reject", "revoke"],
+   "kinds": ["security-finding"],
+   "data_classes": ["ci-internal", "knowledge-candidate"]
+  },
+  "revocation-reviewer": {
+   "purpose": "Revokes admitted knowledge of any kind; never admits.",
+   "commands": ["revoke"],
+   "kinds": ["repair-pattern", "rejected-solution", "regression-fixture", "failure-fingerprint", "test-mapping", "finmath-method", "risk-methodology", "chain-accounting-rule", "security-finding"],
+   "data_classes": ["ci-public", "ci-internal", "knowledge-candidate"]
+  }
+ },
+ "duties": ["release-signer", "collector-operator", "processor-operator", "rights-steward"],
+ "conflicting_duties": ["release-signer", "collector-operator", "processor-operator"],
+ "max_grant_days": 90,
+ "registry": {
+  "shape": "{ version: 1, grants: [{ id, roles, duties?, granted_by, granted_at, expires_at, revoked_at? }] }",
+  "rules": [
+   "no self-grant; the grantor holds no reviewer role (the owner's designate)",
+   "a reviewer never also holds release-signer, collector-operator or processor-operator",
+   "every grant expires within max_grant_days; revoked_at ends it early",
+   "ids compare case-insensitively"
+  ],
+  "location": "Owner-held configuration outside the repository; tests use synthetic registries only."
+ },
+ "decision_order": [
+  "request shape (malformed-request)",
+  "actor role is reviewer (not-a-reviewer)",
+  "INT-004 authorize(reviewer, admission.decide, intel-admission, environment, credential) (service-identity-denied)",
+  "registry grant exists, not revoked, inside its window, no conflicting duty",
+  "actor is not the submitter (self-approval), not a processor of the item and not excluded (separation-of-duties)",
+  "item kind is listed (unknown-kind) and a held role covers command, kind and data class (out-of-scope)"
+ ],
+ "audit_entry": {
+  "fields": ["seq", "prev", "at", "command", "item_id", "digest", "actor_id", "key_id", "allow", "reason", "role", "detail", "hash"],
+  "hash": "sha256 hex of canonicalJson(entry without hash); prev chains to the previous entry, 64 zeros first",
+  "rule": "Every decision, allowed or refused, is recorded. No credential value, rationale or item content is logged."
+ },
+ "reasons": ["allowed", "malformed-request", "not-a-reviewer", "service-identity-denied", "unknown-reviewer", "grant-not-yet-valid", "grant-expired", "grant-revoked", "conflicting-duties", "self-approval", "separation-of-duties", "out-of-scope", "unknown-kind"]
+}

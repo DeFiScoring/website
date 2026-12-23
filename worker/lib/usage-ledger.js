@@ -28,10 +28,35 @@
 // The full list, each with the test that holds it, is in
 // docs/data-contracts/usage-ledger-invariants.md.
 
-import { hashOf } from './pi-hash.js';
+import { canonical, hashOf } from './pi-hash.js';
 import { acceptanceProblem } from './price-acceptance.js';
 
 export const JOB_STATES = Object.freeze(['reserved', 'dispatched', 'uncertain', 'settled', 'released', 'refunded', 'expired']);
+const OPEN_STATES = new Set(['reserved', 'dispatched', 'uncertain']);
+const STATEMENT_KINDS = new Set(['capture', 'reversal', 'adjustment']);
+const JOURNAL_SIGNS = { hold: 1, usage: 0, capture: 1, release: -1, reversal: -1, adjustment: -1 };
+const encodeNano = (_, v) => typeof v === 'bigint' ? { $n: v.toString() } : v;
+const comparable = (v) => canonical(JSON.parse(JSON.stringify(v, encodeNano)));
+
+/** Retain provider evidence without persisting outputs or letting redeliveries add wholesale usage. */
+function recordAttempts(attempts) {
+  const unique = new Map();
+  for (const a of attempts) {
+    if (typeof a?.request_id !== 'string' || !a.request_id.trim() || !Number.isSafeInteger(a.attempt) || a.attempt < 1) return null;
+    const key = JSON.stringify([a.request_id, a.attempt]);
+    const u = a.usage;
+    const hasCounts = u?.source === 'provider' && Number.isSafeInteger(u.prompt_tokens) && u.prompt_tokens >= 0
+      && Number.isSafeInteger(u.completion_tokens) && u.completion_tokens >= 0;
+    const receipt = { request_id: a.request_id, attempt: a.attempt, model: a.model ?? null, api_variant: a.api_variant ?? null,
+      status: a.status ?? null, finish_reason: a.finish_reason ?? null, rate_revision: a.rate_revision ?? null,
+      usage: hasCounts ? { prompt_tokens: u.prompt_tokens, completion_tokens: u.completion_tokens, source: 'provider' } : null,
+      vendor_neurons: hasCounts && Number.isSafeInteger(a.neurons) && a.neurons >= 0 ? a.neurons : null };
+    const previous = unique.get(key);
+    if (previous && comparable(previous) !== comparable(receipt)) return null;
+    unique.set(key, receipt);
+  }
+  return [...unique.values()];
+}
 
 export class PayerLedger {
   constructor({ payer_id, period, caps, policy_version, tariff_multiplier = 1n, invoice_capacity_nano }) {
@@ -109,17 +134,27 @@ export class PayerLedger {
     let t = 0n;
     for (const j of this.jobs.values()) {
       if (!filter(j)) continue;
-      if (['reserved', 'dispatched', 'uncertain'].includes(j.state)) t += j.max_nano;
-      else if (j.state === 'settled') t += j.captured_nano;
-      else if (j.state === 'refunded') t += j.captured_nano - j.refunded_nano;
+      if (OPEN_STATES.has(j.state)) t += j.max_nano;
+      else t += j.captured_nano - j.refunded_nano - (j.adjusted_nano ?? 0n);
     }
     return t;
   }
 
   reserve({ key, scope, now }) {
-    const fp = hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, max: String(scope.max_nano), plan: scope.plan_hash });
+    const fp = hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, rate: scope.rate_revision,
+      period: scope.period, policy: scope.policy_version, membership: scope.membership_version, ceiling: scope.ceiling_id ?? null,
+      acceptance: scope.acceptance?.ref ?? null, max: String(scope.max_nano), plan: scope.plan_hash });
     const prior = this.jobs.get(key);
-    if (prior) return prior.fingerprint === fp ? { ok: true, job: prior, replay: true } : { ok: false, code: 'idempotency_conflict' };
+    if (prior) {
+      // Snapshots written before the additional scope fields retain their original replay contract.
+      const legacy = prior.quote_expires_at === undefined;
+      if (legacy && (scope.period !== this.period || scope.rate_revision !== prior.rate_revision || scope.policy_version !== prior.policy_version)) {
+        return { ok: false, code: 'idempotency_conflict' };
+      }
+      const expected = legacy
+        ? hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, max: String(scope.max_nano), plan: scope.plan_hash }) : fp;
+      return prior.fingerprint === expected ? { ok: true, job: prior, replay: true } : { ok: false, code: 'idempotency_conflict' };
+    }
     if (this.frozen) return { ok: false, code: 'frozen', reason: this.frozen };
     if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (scope.policy_version !== this.policy_version) return { ok: false, code: 'stale_policy' };
@@ -148,10 +183,11 @@ export class PayerLedger {
     }
     // Hold, run state and pending dispatch are written together (one DO transaction).
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
-      tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version, max_nano: max,
+      tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version,
+      membership_version: scope.membership_version, quote_expires_at: scope.quote_expires_at, max_nano: max,
       tariff_multiplier: this.tariff_multiplier, // fixed at quote time (#856)
       ceiling_ids, acceptance_ref: scope.acceptance?.ref ?? null, acceptance_kind: scope.acceptance?.kind ?? null,
-      allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, attempts: [], reserved_at: now };
+      allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, adjusted_nano: 0n, attempts: [], reserved_at: now };
     this.jobs.set(key, job);
     this.post('hold', job, max, now);
     return { ok: true, job };
@@ -160,6 +196,7 @@ export class PayerLedger {
   allocate(key, tasks) {
     const j = this.jobs.get(key);
     if (!j || j.state !== 'reserved') return { ok: false, code: 'not_reserved' };
+    if (!Array.isArray(tasks) || tasks.length === 0) return { ok: false, code: 'invalid_allocation' };
     // Each fanned-out task has a positive ceiling of its own; a negative or zero
     // entry cannot offset another task above the signed maximum (#860).
     const names = new Set();
@@ -179,6 +216,7 @@ export class PayerLedger {
   dispatch(key) {
     const j = this.jobs.get(key);
     if (this.frozen) return { ok: false, code: 'frozen' };
+    if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (!j) return { ok: false, code: 'no_reservation' };
     if (j.state === 'uncertain') return { ok: false, code: 'outcome_unknown' };
     if (j.state === 'released') return { ok: false, code: 'released', reason: j.no_charge_reason ?? null };
@@ -214,6 +252,8 @@ export class PayerLedger {
         this.post('release', j, -j.max_nano, now);
         expired.push(j.job_id);
       } else if (['dispatched', 'uncertain'].includes(j.state) && now - j.reserved_at > reconcile_deadline_ms) {
+        j.state = 'uncertain';
+        j.reconciliation_deadline_at ??= j.reserved_at + reconcile_deadline_ms;
         overdue.push(j.job_id);
       }
     }
@@ -224,14 +264,17 @@ export class PayerLedger {
   markUncertain(key) { const j = this.jobs.get(key); if (j && j.state === 'dispatched') j.state = 'uncertain'; return j?.state; }
 
   /**
-   * Settle once. priced: { nano (vendor-tariff nano from usage-pricebook), complete: bool, accepted_digest|null, permission_ok, callback_id }
+   * Settle once using the pre-tariff amount from the reserved price book.
+   * Attempt receipts carry wholesale evidence independently of the capture.
    */
   settle(key, priced, now) {
     const j = this.jobs.get(key);
     if (!j) return { ok: false, code: 'no_reservation' };
     if (priced.callback_id && this.callbacks.has(priced.callback_id)) {
       // A callback id belongs to one job; replaying it against another is a conflict, not a duplicate (#859).
-      return this.callbacks.get(priced.callback_id) === key ? { ok: true, duplicate: true, job: j } : { ok: false, code: 'callback_conflict' };
+      return this.callbacks.get(priced.callback_id) === key
+        ? { ok: true, duplicate: true, job: j, charged_nano: j.captured_nano, released_nano: j.max_nano - j.captured_nano, reason: j.no_charge_reason }
+        : { ok: false, code: 'callback_conflict' };
     }
     if (!['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: `cannot_settle_${j.state}` };
     // Usage must name the price-book revision it was priced on, and it must be the one the job
@@ -240,79 +283,162 @@ export class PayerLedger {
     // id stays free, so a correctly priced settlement can follow.
     if (priced.rate_revision == null) return { ok: false, code: 'rate_revision_missing' };
     if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
-    // Recorded only once the job can settle, so an early callback cannot consume the id of the real one.
+    const attempts = Array.isArray(priced.attempts ?? []) ? recordAttempts(priced.attempts ?? []) : null;
+    if (!attempts) return { ok: false, code: 'invalid_attempt_evidence' };
+    let charge = null;
+    try {
+      if (priced.nano != null) charge = BigInt(priced.nano) * j.tariff_multiplier;
+    } catch { return { ok: false, code: 'invalid_usage_amount' }; }
+    if (charge !== null && charge < 0n) return { ok: false, code: 'invalid_usage_amount' };
+    // Only a valid settlement can consume its callback id.
     if (priced.callback_id) this.callbacks.set(priced.callback_id, key);
-    const charge = priced.nano === null || priced.nano === undefined ? null : BigInt(priced.nano) * j.tariff_multiplier;
     let reason = null;
-    if (charge === null) reason = 'missing counters';
+    if (priced.permission_ok === false) reason = 'permission lost';
+    else if (priced.delivered === false) reason = 'output not delivered';
+    else if (charge === null || (charge > 0n && priced.attempts != null && !attempts.some((a) => a.usage && ['complete', 'truncated'].includes(a.status)))) reason = 'missing counters';
     else if (charge > j.max_nano) reason = 'calculation above the cap';
-    else if (!priced.accepted_digest) reason = 'no accepted output';
-    else if (priced.permission_ok === false) reason = 'permission lost';
+    else if (typeof priced.accepted_digest !== 'string' || !priced.accepted_digest.trim()) reason = 'no accepted output';
+    j.attempts = attempts;
+    j.settlement_outcome = reason ? 'failed' : priced.partial === true ? 'partial' : 'complete';
+    const usage = { price_book_revision: priced.rate_revision, callback_id: priced.callback_id ?? null, attempts,
+      rated_nano_before_tariff: priced.nano == null ? null : BigInt(priced.nano), accepted_digest: reason ? null : priced.accepted_digest,
+      outcome: j.settlement_outcome };
+    // Preserve the historical field for callers that still send a single aggregate.
+    if (priced.attempts == null) usage.vendor_nano = priced.nano ?? null;
+    this.post('usage', j, 0n, now, { ...usage, reason });
     if (reason) {
       j.state = 'released'; j.no_charge_reason = reason;
-      this.post('usage', j, 0n, now, { vendor_nano: priced.nano ?? null, reason, price_book_revision: priced.rate_revision ?? null, callback_id: priced.callback_id ?? null });
       this.post('release', j, -j.max_nano, now);
       return { ok: true, charged_nano: 0n, released_nano: j.max_nano, reason };
     }
     j.state = 'settled'; j.captured_nano = charge; j.accepted_digest = priced.accepted_digest;
-    this.post('usage', j, 0n, now, { vendor_nano: priced.nano, price_book_revision: priced.rate_revision, callback_id: priced.callback_id ?? null });
-    this.post('capture', j, charge, now);
+    this.post('capture', j, charge, now, { callback_id: priced.callback_id ?? null, accepted_digest: priced.accepted_digest });
     this.post('release', j, -(j.max_nano - charge), now);
     return { ok: true, charged_nano: charge, released_nano: j.max_nano - charge };
   }
 
   /** Agreed refund: one compensating entry, applied once per refund id. */
   refund(key, refund_id, nano, now) {
+    return this.compensate(key, refund_id, nano, now, 'reversal');
+  }
+
+  /** Record an approved downward correction to a posted charge. */
+  adjust(key, adjustment_id, nano, now, reason) {
+    if (typeof reason !== 'string' || !reason.trim()) return { ok: false, code: 'adjustment_reason_required' };
+    return this.compensate(key, adjustment_id, nano, now, 'adjustment', reason);
+  }
+
+  compensate(key, id, nano, now, kind, reason) {
     const j = this.jobs.get(key);
-    const amt = BigInt(nano);
-    if (this.refunds.has(refund_id)) {
-      // A refund id is one reversal of one job for one amount (#859).
-      const r = this.refunds.get(refund_id);
-      return r.key === key && r.nano === amt ? { ok: true, duplicate: true } : { ok: false, code: 'refund_id_conflict' };
+    const prefix = kind === 'adjustment' ? 'adjustment' : 'refund';
+    let amt;
+    try { amt = BigInt(nano); } catch { return { ok: false, code: 'invalid_credit_amount' }; }
+    if (typeof id !== 'string' || !id.trim()) return { ok: false, code: `invalid_${prefix}_id` };
+    if (this.refunds.has(id)) {
+      const r = this.refunds.get(id);
+      const same = r?.key === key && r.nano === amt && (r.kind ?? 'reversal') === kind && r.reason === reason;
+      return same ? { ok: true, duplicate: true } : { ok: false, code: `${prefix}_id_conflict` };
     }
     if (!j || !['settled', 'refunded'].includes(j.state)) return { ok: false, code: 'not_settled' };
-    if (amt <= 0n || j.refunded_nano + amt > j.captured_nano) return { ok: false, code: 'refund_exceeds_capture' };
-    this.refunds.set(refund_id, { key, nano: amt });
-    j.refunded_nano += amt; j.state = 'refunded';
-    this.post('reversal', j, -amt, now, { refund_id });
+    if (amt <= 0n || j.refunded_nano + (j.adjusted_nano ?? 0n) + amt > j.captured_nano) return { ok: false, code: `${prefix}_exceeds_capture` };
+    this.refunds.set(id, { key, nano: amt, kind, reason });
+    if (kind === 'adjustment') {
+      j.adjusted_nano = (j.adjusted_nano ?? 0n) + amt;
+      this.post(kind, j, -amt, now, { adjustment_id: id, reason });
+    } else {
+      j.refunded_nano += amt;
+      j.state = 'refunded';
+      this.post(kind, j, -amt, now, { refund_id: id });
+    }
     return { ok: true };
   }
 
   post(kind, j, nano, at, extra = {}) {
-    this.journal.push({ seq: this.journal.length + 1, kind, job_id: j.job_id, payer_id: this.payer_id, member_id: j.member_id, book_id: j.book_id,
+    this.journal.push({ seq: this.journal.length + 1, kind, job_id: j.job_id, payer_id: this.payer_id, period: this.period, member_id: j.member_id, book_id: j.book_id,
       policy_version: j.policy_version, rate_revision: j.rate_revision, tariff_revision: j.tariff_revision, nano, at, ...extra });
   }
 
   /** Journal vs job state. A difference freezes further paid dispatch. */
   reconcile() {
-    const net = new Map();
-    for (const e of this.journal) {
-      if (!net.has(e.job_id)) net.set(e.job_id, { hold: 0n, capture: 0n, release: 0n, reversal: 0n });
-      if (e.kind in net.get(e.job_id)) net.get(e.job_id)[e.kind] += e.nano;
-    }
     const diffs = [];
-    for (const j of this.jobs.values()) {
-      const n = net.get(j.job_id) || { hold: 0n, capture: 0n, release: 0n, reversal: 0n };
-      const open = ['reserved', 'dispatched', 'uncertain'].includes(j.state);
-      const heldNow = n.hold + n.release - n.capture;
-      if (open && (heldNow !== j.max_nano || n.capture !== 0n)) diffs.push(`${j.job_id}: open hold mismatch`);
-      if (!open && heldNow !== 0n) diffs.push(`${j.job_id}: closed job still holds ${heldNow}`);
-      if (n.capture !== j.captured_nano) diffs.push(`${j.job_id}: capture mismatch`);
-      if (-n.reversal !== j.refunded_nano) diffs.push(`${j.job_id}: reversal mismatch`);
+    const jobs = new Map([...this.jobs.values()].map((job) => [job.job_id, job]));
+    const net = new Map();
+    const callbacks = new Set();
+    const credits = new Set();
+    for (const [i, e] of this.journal.entries()) {
+      const j = jobs.get(e.job_id);
+      const sign = Object.hasOwn(JOURNAL_SIGNS, e.kind) ? JOURNAL_SIGNS[e.kind] : null;
+      if (e.seq !== i + 1 || !j || !this.entryMatchesJob(e, j) || sign === null || typeof e.nano !== 'bigint'
+        || (sign === 0 && e.nano !== 0n) || (sign > 0 && e.nano < 0n) || (sign < 0 && e.nano > 0n)) {
+        diffs.push(`journal row ${i + 1}: invalid identity, sequence or amount`);
+        continue;
+      }
+      if (!net.has(e.job_id)) net.set(e.job_id, { hold: 0n, capture: 0n, release: 0n, reversal: 0n, adjustment: 0n, counts: {} });
+      const n = net.get(e.job_id);
+      n[e.kind] = (n[e.kind] ?? 0n) + e.nano;
+      n.counts[e.kind] = (n.counts[e.kind] ?? 0) + 1;
+      if (e.kind === 'usage') {
+        n.usageDigest = e.accepted_digest;
+        n.attempts = e.attempts;
+        if (e.callback_id) {
+          const key = this.callbacks.get(e.callback_id);
+          if (callbacks.has(e.callback_id) || (key !== null && key !== j.key)) diffs.push(`${j.job_id}: callback mismatch`);
+          callbacks.add(e.callback_id);
+        }
+      }
+      if (e.kind === 'capture') {
+        n.captureDigest = e.accepted_digest;
+        n.requiresDigest = e.period !== undefined;
+      }
+      const creditId = e.adjustment_id ?? e.refund_id;
+      if (creditId) {
+        const credit = this.refunds.get(creditId);
+        if (credits.has(creditId) || (credit && (credit.key !== j.key || credit.nano !== -e.nano)) || !this.refunds.has(creditId)) diffs.push(`${j.job_id}: credit mismatch`);
+        credits.add(creditId);
+      }
     }
-    if (diffs.length) this.frozen = 'reconciliation difference';
-    return { ok: diffs.length === 0, diffs };
+    let held_nano = 0n, statement_nano = 0n;
+    for (const j of this.jobs.values()) {
+      const n = net.get(j.job_id) ?? { hold: 0n, capture: 0n, release: 0n, reversal: 0n, adjustment: 0n, counts: {} };
+      const open = OPEN_STATES.has(j.state);
+      const heldNow = n.hold + n.release - n.capture;
+      held_nano += heldNow;
+      statement_nano += n.capture + n.reversal + n.adjustment;
+      if (n.hold !== j.max_nano || n.counts.hold !== 1 || (n.counts.release ?? 0) > 1 || (n.counts.capture ?? 0) > 1 || (n.counts.usage ?? 0) > 1) {
+        diffs.push(`${j.job_id}: invalid hold or repeated posting`);
+      }
+      if (open && (heldNow !== j.max_nano || n.counts.capture || n.counts.usage || n.counts.release)) diffs.push(`${j.job_id}: open hold mismatch`);
+      if (!open && (heldNow !== 0n || n.counts.release !== 1)) diffs.push(`${j.job_id}: release mismatch`);
+      if (['settled', 'refunded'].includes(j.state) && n.counts.capture !== 1) diffs.push(`${j.job_id}: missing capture`);
+      if (n.capture !== j.captured_nano || n.capture > j.max_nano) diffs.push(`${j.job_id}: capture mismatch`);
+      if (-n.reversal !== j.refunded_nano) diffs.push(`${j.job_id}: reversal mismatch`);
+      if (-n.adjustment !== (j.adjusted_nano ?? 0n) || n.capture + n.reversal + n.adjustment < 0n) diffs.push(`${j.job_id}: adjustment or net credit mismatch`);
+      if (n.counts.capture && (!j.accepted_digest || (n.requiresDigest && n.usageDigest !== j.accepted_digest)
+        || ((n.requiresDigest || n.captureDigest !== undefined) && n.captureDigest !== j.accepted_digest)
+        || (n.usageDigest !== undefined && n.usageDigest !== j.accepted_digest))) diffs.push(`${j.job_id}: accepted output digest mismatch`);
+      if (n.attempts && comparable(n.attempts) !== comparable(j.attempts ?? [])) diffs.push(`${j.job_id}: attempt evidence mismatch`);
+    }
+    const committed_nano = held_nano + statement_nano;
+    if (committed_nano !== this.committed() || statement_nano !== this.statementNano()) diffs.push('payer limits or statement mismatch');
+    if (diffs.length) this.frozen ??= 'reconciliation difference';
+    return { ok: diffs.length === 0, diffs, balances: { held_nano, statement_nano, committed_nano,
+      payer_remaining_nano: this.caps.payer == null ? null : BigInt(this.caps.payer) - committed_nano,
+      invoice_remaining_nano: this.invoice_capacity == null ? null : BigInt(this.invoice_capacity) - committed_nano } };
+  }
+
+  entryMatchesJob(e, j) {
+    return e.payer_id === this.payer_id && (e.period === undefined || e.period === this.period)
+      && ['book_id', 'member_id', 'policy_version', 'tariff_revision', 'rate_revision'].every((field) => e[field] === j[field]);
   }
 
   // ── persistence (one Durable Object's SQLite row) and restore (S15, #859) ──
   snapshot() {
-    const big = (_, v) => (typeof v === 'bigint' ? { $n: v.toString() } : v);
     return JSON.parse(JSON.stringify({
       payer_id: this.payer_id, period: this.period, caps: this.caps, policy_version: this.policy_version,
       tariff_multiplier: this.tariff_multiplier, invoice_capacity: this.invoice_capacity, frozen: this.frozen,
       authority_available: this.authority_available, withdrawn: [...this.withdrawn], plan_history: this.plan_history,
       jobs: [...this.jobs.entries()], journal: this.journal, refunds: [...this.refunds.entries()], callbacks: [...this.callbacks.entries()],
-    }, big));
+    }, encodeNano));
   }
 
   /**
@@ -336,34 +462,62 @@ export class PayerLedger {
     // Older snapshots stored refund and callback ids as bare lists; they keep working but bind no job.
     const pairs = (xs) => (xs || []).map((x) => (Array.isArray(x) ? x : [x, null]));
     L.refunds = new Map(pairs(s.refunds)); L.callbacks = new Map(pairs(s.callbacks));
-    if (projection) {
+    if (projection == null) return L;
+    const freeze = () => { L.frozen = 'restore disagrees with projection'; return L; };
+    try {
       const p = unbig(projection);
+      if (!Array.isArray(p)) return freeze();
+      const restored = PayerLedger.restore(snap);
+      let priorSeq = null;
       for (const e of p) {
-        const mine = L.journal[e.seq - 1];
+        if (!Number.isSafeInteger(e?.seq) || e.seq < 1 || (priorSeq !== null && e.seq !== priorSeq + 1)) return freeze();
+        priorSeq = e.seq;
+        const mine = restored.journal[e.seq - 1];
         if (mine) {
-          if (mine.kind !== e.kind || mine.job_id !== e.job_id || mine.nano !== e.nano) { L.frozen = 'restore disagrees with projection'; return L; }
-          continue;
-        }
-        L.replayEntry(e);
+          if (comparable(mine) !== comparable(e)) return freeze();
+        } else if (e.seq !== restored.journal.length + 1 || !restored.replayEntry(e)) return freeze();
       }
-    }
-    return L;
+      return restored.reconcile().ok ? restored : freeze();
+    } catch { return freeze(); }
   }
 
   replayEntry(e) {
     const j = [...this.jobs.values()].find((x) => x.job_id === e.job_id);
-    if (!j) { this.frozen = 'projection names an unknown job'; return; }
+    if (!j || !this.entryMatchesJob(e, j) || typeof e.nano !== 'bigint' || e.kind === 'hold') return false;
     this.journal.push(e);
-    if (e.callback_id) this.callbacks.set(e.callback_id, j.key);
-    if (e.kind === 'capture') { j.captured_nano = e.nano; j.state = 'settled'; j.pending_dispatch = false; }
-    if (e.kind === 'usage' && e.reason) { j.state = j.state === 'reserved' && e.reason === 'hold expired' ? 'expired' : 'released'; j.no_charge_reason = e.reason; j.pending_dispatch = false; }
-    if (e.kind === 'reversal') { j.refunded_nano += -e.nano; j.state = 'refunded'; if (e.refund_id) this.refunds.set(e.refund_id, { key: j.key, nano: -e.nano }); }
+    if (e.kind === 'usage') {
+      if (e.callback_id) this.callbacks.set(e.callback_id, j.key);
+      if (e.attempts) j.attempts = e.attempts;
+      if (e.outcome) j.settlement_outcome = e.outcome;
+      if (e.reason) {
+        j.state = j.state === 'reserved' && e.reason === 'hold expired' ? 'expired' : 'released';
+        j.no_charge_reason = e.reason;
+        j.pending_dispatch = false;
+      }
+    }
+    if (e.kind === 'capture') {
+      j.captured_nano = e.nano; j.accepted_digest = e.accepted_digest; j.state = 'settled'; j.pending_dispatch = false;
+    }
+    if (e.kind === 'reversal' || e.kind === 'adjustment') {
+      const id = e.refund_id ?? e.adjustment_id;
+      if (!id || this.refunds.has(id)) return false;
+      this.refunds.set(id, { key: j.key, nano: -e.nano, kind: e.kind, reason: e.reason });
+      if (e.kind === 'reversal') { j.refunded_nano += -e.nano; j.state = 'refunded'; }
+      else j.adjusted_nano = (j.adjusted_nano ?? 0n) - e.nano;
+    }
+    if (e.kind === 'release' && j.state === 'reserved' && e.reason === 'consent_withdrawn') {
+      j.state = 'released'; j.no_charge_reason = e.reason; j.pending_dispatch = false;
+    }
+    return true;
+  }
+
+  statementNano() {
+    return this.journal.reduce((total, e) => STATEMENT_KINDS.has(e.kind) && typeof e.nano === 'bigint' ? total + e.nano : total, 0n);
   }
 
   /** Monthly statement. Rounding happens here only, half-up to `dp` USD places. */
   statement(dp = 2) {
-    let charged = 0n;
-    for (const e of this.journal) if (e.kind === 'capture' || e.kind === 'reversal') charged += e.nano;
+    const charged = this.statementNano();
     const unit = 10n ** BigInt(9 - dp);
     const rounded = ((charged + unit / 2n) / unit);
     const s = rounded.toString().padStart(dp + 1, '0');

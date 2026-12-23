@@ -17,6 +17,7 @@
 //
 //   token_mismatch                 receipt counts differ from the provider's
 //   charged_without_provider_row   a captured job has a billable receipt the provider never reported
+//   unusable_provider_row          a billable receipt refers to a conflicting, invalid or wrong-model row
 //   charge_mismatch                captured amount differs from the recomputation
 //   unknown_revision               the job names a revision no book holds
 //
@@ -27,47 +28,48 @@
 // Amounts are integer nano-USD. Nothing here calls a provider or moves money.
 // ----------------------------------------------------------------------------
 
-import { priceRun } from './usage-pricebook.js';
-import { NEURONS_PER_M } from './ai-adapter.js';
+import { priceRun, validTokenCount } from './usage-pricebook.js';
+import { expectedNeurons } from './ai-adapter.js';
+export { expectedNeurons } from './ai-adapter.js';
 
-const FREEZING = new Set(['token_mismatch', 'charged_without_provider_row', 'charge_mismatch', 'unknown_revision']);
+const FREEZING = new Set(['token_mismatch', 'charged_without_provider_row', 'unusable_provider_row', 'charge_mismatch', 'unknown_revision']);
 const k = (r) => `${r.request_id}#${r.attempt ?? 1}`;
-
-/** Neurons a request should cost from its token counts (rounded up, per model). Null for an unlisted model. */
-export function expectedNeurons(model, pin, pout) {
-  const n = NEURONS_PER_M[model];
-  if (!n) return null;
-  const micro = BigInt(pin) * BigInt(n.input) + BigInt(pout) * BigInt(n.output);
-  return Number((micro + 999_999n) / 1_000_000n);
-}
 
 export function reconcileProvider({ provider_rows, receipts, ledger, books, qualified_override = false, apply = false }) {
   const byRevision = new Map(books.map((b) => [b.revision, b]));
   const prov = new Map();
+  const conflicting = new Set();
   const findings = [];
   for (const p of provider_rows) {
-    if (prov.has(k(p))) { findings.push({ kind: 'duplicate_provider_row', request: k(p) }); continue; }
-    prov.set(k(p), p);
+    const key = k(p);
+    const prior = prov.get(key);
+    if (!prior) { prov.set(key, p); continue; }
+    const conflict = ['model', 'prompt_tokens', 'completion_tokens', 'neurons'].some((field) => prior[field] !== p[field]);
+    if (conflict) conflicting.add(key);
+    findings.push({ kind: conflict ? 'conflicting_provider_rows' : 'duplicate_provider_row', request: key });
   }
-  const seenReceipt = new Set();
-  let vendor_neurons = 0;
 
-  // Receipts against provider rows, one request attempt at a time.
+  const seenReceipt = new Set(receipts.map(k));
   for (const r of receipts) {
-    const p = prov.get(k(r));
-    if (!p) continue;
-    seenReceipt.add(k(r));
-    vendor_neurons += p.neurons ?? 0;
-    if (r.usage && (r.usage.prompt_tokens !== p.prompt_tokens || r.usage.completion_tokens !== p.completion_tokens)) {
-      findings.push({ kind: 'token_mismatch', job_key: r.job_key, request: k(r), receipt: r.usage, provider: { prompt_tokens: p.prompt_tokens, completion_tokens: p.completion_tokens } });
-    }
-    const exp = expectedNeurons(p.model, p.prompt_tokens, p.completion_tokens);
-    if (exp !== null && p.neurons != null && Math.abs(p.neurons - exp) > exp * 0.01) {
-      findings.push({ kind: 'neuron_difference', request: k(r), provider: p.neurons, expected: exp });
+    const key = k(r);
+    const p = prov.get(key);
+    if (!p || conflicting.has(key) || r.model !== p.model || !validTokenCount(p.prompt_tokens) || !validTokenCount(p.completion_tokens)) continue;
+    if (r.usage?.source === 'provider' && (r.usage.prompt_tokens !== p.prompt_tokens || r.usage.completion_tokens !== p.completion_tokens)) {
+      findings.push({ kind: 'token_mismatch', job_key: r.job_key, request: key, receipt: r.usage, provider: { prompt_tokens: p.prompt_tokens, completion_tokens: p.completion_tokens } });
     }
   }
+
+  // Wholesale is summed independently from the unique, unambiguous provider rows.
+  let vendor_neurons = 0;
   for (const [key, p] of prov) {
-    if (!seenReceipt.has(key)) { vendor_neurons += p.neurons ?? 0; findings.push({ kind: 'provider_row_without_receipt', request: key, neurons: p.neurons ?? null }); }
+    if (conflicting.has(key)) continue;
+    if (validTokenCount(p.neurons)) vendor_neurons += p.neurons;
+    else if (p.neurons != null) findings.push({ kind: 'invalid_provider_neurons', request: key });
+    if (!seenReceipt.has(key)) findings.push({ kind: 'provider_row_without_receipt', request: key, neurons: p.neurons ?? null });
+    const exp = expectedNeurons(p.model, p.prompt_tokens, p.completion_tokens);
+    if (exp !== null && validTokenCount(p.neurons) && Math.abs(p.neurons - exp) > exp * 0.01) {
+      findings.push({ kind: 'neuron_difference', request: key, provider: p.neurons, expected: exp });
+    }
   }
 
   // Each settled or refunded job: recompute from the provider's counts.
@@ -78,20 +80,31 @@ export function reconcileProvider({ provider_rows, receipts, ledger, books, qual
     const mine = receipts.filter((r) => r.job_key === j.key);
     const book = byRevision.get(j.rate_revision);
     if (!book) { findings.push({ kind: 'unknown_revision', job_key: j.key, rate_revision: j.rate_revision }); continue; }
+    const eligible = priceRun(mine, book, { qualified_override }).lines;
     const fromProvider = [];
-    for (const r of mine) {
-      const p = prov.get(k(r));
+    for (const [index, r] of mine.entries()) {
+      // Provider exports can verify eligible receipt evidence, but cannot turn an
+      // estimate, missing-usage receipt or superseded attempt into a debit.
+      if (!eligible[index].billable) continue;
+      const key = k(r);
+      const p = prov.get(key);
       if (!p) {
-        // Not reported by the provider: never priced. If the receipt would have been billable, the capture has no evidence.
-        const alone = priceRun([r], book, { qualified_override });
-        if (alone.nano > 0n) findings.push({ kind: 'charged_without_provider_row', job_key: j.key, request: k(r) });
+        findings.push({ kind: 'charged_without_provider_row', job_key: j.key, request: key });
         continue;
       }
-      fromProvider.push({ ...r, usage: { prompt_tokens: p.prompt_tokens, completion_tokens: p.completion_tokens, source: 'provider' } });
+      if (conflicting.has(key) || r.model !== p.model || !validTokenCount(p.prompt_tokens) || !validTokenCount(p.completion_tokens)) {
+        findings.push({ kind: 'unusable_provider_row', job_key: j.key, request: key });
+        continue;
+      }
+      const usage = { prompt_tokens: p.prompt_tokens, completion_tokens: p.completion_tokens, source: 'provider' };
+      const reconciliation = { request_id: p.request_id, attempt: p.attempt ?? 1, model: p.model, usage, neurons: p.neurons ?? null,
+        counts_match: r.usage.prompt_tokens === p.prompt_tokens && r.usage.completion_tokens === p.completion_tokens };
+      fromProvider.push({ ...r, usage, reconciliation });
     }
     const recomputed = priceRun(fromProvider, book, { qualified_override }).nano * BigInt(j.tariff_multiplier ?? ledger.tariff_multiplier);
     captured_total += j.captured_nano; recomputed_total += recomputed;
-    const line = { job_key: j.key, job_id: j.job_id, rate_revision: j.rate_revision, captured_nano: j.captured_nano, recomputed_nano: recomputed, refunded_nano: j.refunded_nano };
+    const line = { job_key: j.key, job_id: j.job_id, rate_revision: j.rate_revision, captured_nano: j.captured_nano,
+      recomputed_nano: recomputed, refunded_nano: j.refunded_nano, provider_evidence: fromProvider.map((r) => r.reconciliation) };
     jobs.push(line);
     if (recomputed !== j.captured_nano) findings.push({ kind: 'charge_mismatch', job_key: j.key, captured: j.captured_nano, recomputed });
   }
