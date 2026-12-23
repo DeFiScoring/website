@@ -16,7 +16,7 @@ python3 -I scripts/oracle/exit_mandate_oracle.py
 
 ## Observed
 
-- `risk-exit-depth` 55/55 (31 before), `risk-mandate` 47/47 (27 before).
+- `risk-exit-depth` 55/55 (31 before), `risk-mandate` 47/47 (28 before).
 - The Python oracle agrees on 60 sets of competing exits and 120 portfolios.
 - The versions on `main` also agree with the oracle on all of these. Their arithmetic on valid inputs was right. This change is about inputs that should be refused, the missing grid, and rules that were documented but not applied.
 
