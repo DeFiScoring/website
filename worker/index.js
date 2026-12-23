@@ -50,6 +50,7 @@
 import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { serveLegacyProtocol } from "./lib/legacy-additive.js";
 import { currentCondition } from "./lib/overrides.js";
+import { exposureScanStatus } from "./lib/exposure-status.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -885,10 +886,10 @@ async function handleExposure(request, env) {
   const walletLower = wallet.toLowerCase();
 
   // Per-wallet exposure cache (10 min) so rescans don't re-hit Etherscan/DeFiLlama.
-  const exposureKey = "exposure:v2:" + walletLower; // v1 rows carried no status
+  const exposureKey = "exposure:v3:" + walletLower; // v2 did not say when a chain scan failed
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(exposureKey, "json");
-    if (hit) return json({ ...hit, cached: true });
+    if (isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
 
   let catalog, index;
@@ -986,17 +987,16 @@ async function handleExposure(request, env) {
     catalog_size: catalog.protocols.length,
     chain_errors: Object.keys(chainErrors).length ? chainErrors : null,
   };
-
+  const now = new Date().toISOString();
   const payload = {
     success: true,
     wallet: walletLower,
     exposures,
     summary,
-    cached: false,
-    timestamp: new Date().toISOString(),
+    ...exposureScanStatus(Object.values(CHAIN_IDS), chainErrors, now),
+    cached: false, timestamp: now,
   };
-
-  if (env.DEFI_CACHE) {
+  if (env.DEFI_CACHE && payload.status === STATUS.OBSERVED) { // #124: a scan with a failed chain is not replayed
     const ttl = Number(env.EXPOSURE_CACHE_TTL_SECONDS || "600");
     await env.DEFI_CACHE.put(exposureKey, JSON.stringify(payload), { expirationTtl: ttl });
   }
