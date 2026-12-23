@@ -250,11 +250,12 @@ export function reconcileSnapshot({ header, rows, observations }) {
 /**
  * Shadow comparison: every rank difference between snapshot N and N+1 must
  * be explained by input changes. A subject whose own inputs did not change
- * is explained only by subjects with changed inputs that crossed it.
+ * is explained only by subjects with changed inputs that crossed it. The
+ * cited netting legs (#164) are inputs too: a cap can move with only a leg.
  *   a, b = { rows } (rank_snapshot_rows-shaped, inputs JSON or object)
  */
 export function explainShadowDiff(a, b) {
-  const key = (r) => { const i = typeof r.inputs === 'string' ? JSON.parse(r.inputs) : (r.inputs || {}); return `${i?.price_obs_id ?? ''}|${i?.supply_obs_id ?? ''}|${i?.fx_obs_id ?? ''}`; };
+  const key = (r) => { const i = typeof r.inputs === 'string' ? JSON.parse(r.inputs) : (r.inputs || {}); const legs = (Array.isArray(i?.netted) ? i.netted : []).map((e) => e?.supply_obs_id).filter(Boolean).sort().join(','); return `${i?.price_obs_id ?? ''}|${i?.supply_obs_id ?? ''}|${i?.fx_obs_id ?? ''}|${legs}`; };
   const A = new Map(a.rows.map((r) => [r.subject_id, r])), B = new Map(b.rows.map((r) => [r.subject_id, r]));
   const changed = new Set();
   for (const [id, rb] of B) { const ra = A.get(id); if (!ra || key(ra) !== key(rb) || ra.row_status !== rb.row_status) changed.add(id); }

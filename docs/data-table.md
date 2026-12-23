@@ -1,6 +1,7 @@
 # Shared accessible table (#535)
 
-`assets/js/data-table.js` exposes `window.DefiTable`, the one table module for research and workflow screens.
+`assets/js/data-table.js` exposes `window.DefiTable`, the one table module for research and workflow screens: markup, formatting, status cells, ordering rules and paging.
+`assets/js/data-table-controls.js` adds `mount()`, `download()` and the URL state for tables with sort buttons, density, a column chooser or a download. Load it after the first file, and only on a page that mounts a table (today the asset page).
 Chart data equivalents stay in `assets/js/chart-table.js` (#137). Styles are in `assets/css/research.css` under `.dt*`.
 
 ## Use
@@ -28,6 +29,56 @@ var t = DefiTable.mount(host, {
 `DefiTable.html(spec, state)` returns the same markup as a string, for tables with no controls. The asset evidence table uses it this way. A static string cannot wire buttons, so a table with sortable columns or features is mounted: the asset page writes `html()` into a placeholder (so the page is complete at once) and calls `mount()` on it right after `innerHTML`, which is how the dimensions table gets working sort buttons.
 
 A column can put attributes on every body cell with `attrs` (the dimensions table keeps its `data-contribution` hook this way).
+
+## Spec reference
+
+```text
+spec = {
+  id: "rs-table",                    table id (controls derive ids from it)
+  className: "rs-table",             extra table class
+  plain: true,                       only className on the table, no dt styling (a screen with its own layout)
+  region: { className, label },      the scroll region's class and accessible name (default: dt-scroll,
+                                     named by the caption); false = no scroll region
+  tableAttrs: { name: value },       extra attributes on the table
+  labelledBy: "heading-id",          name the table by a heading; no caption is written
+  caption: { title, asOf, denominator, note },   or { text } for a caption the screen words itself
+  columns: [{
+    key, label,
+    quantity: "usd"|"percent"|"severity"|"count"|"number",  (formatted by fmt)
+    unit,                            shown after "number" values
+    value(row) -> raw value          defaults to row[key]; null = missing
+    status(row) -> null | { state, text, reason }   a status cell instead of a value
+    cell(row) -> html                custom cell body (escaped by the caller)
+    rowHeader: true,                 <th scope="row">; always visible
+    sort: "number"|"text",           sortable (client when complete, else server)
+    serverSort: "rank",              API sort key; on a paged table only these sort
+    optional: true,                  may be hidden by the column chooser
+    hidden: true,                    hidden by default
+    className,                       extra cell class ("num" is added for quantities)
+    attrs: { name: value },          extra attributes on every body cell; or a function(row)
+    head: html,                      header cell content, for a header with links or buttons
+    headAttrs: { name: value },      extra attributes on the header cell
+    dataLabel: "Cap",                the cell's data-label when it differs from label
+  }],
+  rows: [...],                       in API order
+  rowKey(row) -> string,             data-row attribute
+  rowAttrs(row) -> { name: value },  extra <tr> attributes
+  span(row) -> html | null,          one cell across all columns after the row header
+  foot: [row | { note: html, attrs }],   footer rows through the same columns, or a full-width note
+  sortClass: "rs-sort",              class of the sort buttons when plain
+  complete: true,                    every row of the answer is loaded
+  sort: { key, dir, onSort(key, dir) },   current (server) sort
+  paging: { page, pages, total, href(page)? , onPage(page)? },
+  features: { stickyHeader, pinFirst (pins the row-header column), density, chooser, download },
+  empty: "No assets yet.",  zeroMatch: "No asset matches these filters.",
+  filtered: true,                    zero rows means zero-match, not empty
+  download: { name, meta: { as_of, filters, model_version, snapshot_id, demo } },
+  onState(state)                     called after density/columns change
+}
+state = { cols: [keys] | null, density: "comfortable"|"compact", sortKey, sortDir }
+```
+
+The `html` values above are written as given: the screen escapes them. Every other value is escaped by the module.
 
 ## Rules
 
@@ -61,14 +112,17 @@ On this runner a client sort stays at or under about 100 ms up to 1,000 rows, an
 
 ## Migration status
 
-| Screen | Owner | Status |
-|---|---|---|
-| Asset detail, evidence table (`research-asset.js`) | S11 | **through the module** (`research-asset-a11y` 141/141) |
-| Asset detail, dimensions table | S11 | **through the module, mounted**: client sort on severity, weight and contribution (complete list, opens in published order); weight and contribution shown exactly as published. No row download here: the asset page's export goes through S14's licence register (`research-export.js`). (`research-asset-a11y` 171/171) |
-| Public index (`research-index.js`) | S11 | not yet. It needs a server sort contract first (#217, see `docs/research-route-map.md`). Its 390px card layout must be kept or replaced deliberately. |
-| Comparison (`research-compare.js`) | S11 | not yet. The table is transposed (dimensions × assets), so it needs a `transpose` option or stays a documented exception. |
-| Watchlist (`asset-watchlist.js`) | S12/S13 | adoption patch to the owner. Its cap is formatted with `toLocaleString` and must use `DefiTable.fmt(v, "usd")`. |
-| Saved views (`views-list.js`) | S12/S13 | adoption patch to the owner |
-| Portfolio (`portfolio-analysis.js`, `portfolio-import.js`) | S12 | adoption patch to the owner |
-| Incident (`reviewer-incident.js`, `reviewer-report.js`) | S13 | adoption patch to the owner |
-| Admin and dashboard tables | their owners | counted in the baseline; not in #535's six screens |
+All six screens of #535 render through the module.
+
+| Screen | Status |
+|---|---|
+| Asset detail (`research-asset.js`) | evidence and dimensions tables; dimensions is mounted, with client sort |
+| Public index (`research-index.js`) | `plain`, `complete: false`. Rank, asset and severity are server sorts (`?sort=`); nothing is ordered in the browser. Keeps its card layout at 390px. The live API's sort parameter is still #217. |
+| Comparison (`research-compare.js`) | `plain`, transposed: a row per measure and a column per asset, with `head` for the asset links and buttons |
+| Watchlist (`asset-watchlist.js`), saved views (`views-list.js`) | `plain`, in the API's order, not sortable |
+| Portfolio (`portfolio-analysis.js`) | positions, four concentration tables, assumptions and results; `foot` carries each denominator |
+| Incident (`reviewer-incident.js`) | attribution (`foot` total) and by dimension (`span` for a dimension that could not be attributed) |
+
+`plain` keeps a screen's existing layout and classes. Density, column choice and download stay off on these six: each is optional per table, and turning one on means mounting the table and loading the controls file.
+
+Still counted in the baseline, and outside #535's six screens: `portfolio-import.js`, `reviewer-report.js`, and the admin and dashboard tables.

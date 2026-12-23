@@ -19,6 +19,9 @@ import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker
 // writer's clock at R (#587: the stored recorded_at is the writer's clock).
 const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
+import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
+import { assertLabel } from "../worker/lib/classification.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -663,6 +666,42 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("?known_at= reproduces history as it was public then", kat.body.data.length === 12 && kat.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === ids[3]);
   check("history: bad limit and bad cursor are typed 400s",
     (await g(`/api/v1/assets/${P}/capitalization/history?limit=0`)).status === 400 && (await g(`/api/v1/assets/${P}/capitalization/history?cursor=zzz`)).status === 400);
+}
+
+/* ---------- row filters: class, backing, chain (#166, #170) ---------- */
+{
+  const { db } = await seeded();
+  const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t, recordedBy: "steward:fixture", evidenceLocator: `fixture:filters#${k}`, evidenceHash: null });
+  const ev = (k) => ({ reason: "fixture", eventKey: `flt:${k}` });
+  const t0 = T1 - DAY;
+  for (const [k, x] of Object.entries({ A, B, C, D })) await createAsset(db, { id: x, validFrom: t0 }, prov(t0, k), ev(k));
+  const label = (x, l, sub, t, k) => assertLabel(db, { subjectId: x, label: l, subLabel: sub, primary: true, effectiveAt: t }, prov(t, k), ev(k));
+  await label(A, "stablecoin", "fiat_backed", t0, "la"); await label(B, "stablecoin", "crypto_collateralized", t0, "lb");
+  await label(D, "stablecoin", "fiat_backed", t0, "ld"); await label(C, "protocol_token", null, t0, "lc");
+  const dep = (x, chain, k) => addDeployment(db, { id: mintId("deployment"), assetId: x, chainNamespace: "eip155", chainReference: chain, assetNamespace: "erc20", assetReference: "0x" + k.repeat(40), tokenStandard: "erc20", decimals: 18, validFrom: t0 }, prov(t0, `d${k}`), ev(`d${k}`));
+  await dep(A, "1", "1"); await dep(B, "10", "2"); await dep(C, "1", "3");
+  const g = (q) => get(db, `/api/v1/rankings/fungible?${q}`);
+  const ids = (r) => r.body.data.map((x) => x.subject.subject_id).sort().join(), set = (...x) => x.sort().join();
+  const whole = await g(""), fiat = await g("backing=fiat_backed");
+  check("snapshot metadata links the counting rules, and the page states the version in force (#164)", whole.body.meta.coverage.snapshot.counting_rules_url === "/methodology/#counting-once"
+    && fs.readFileSync(path.join(root, "methodology.md"), "utf8").includes(`Rules version ${NETTING_RULES_VERSION}`));
+  check("backing filter: only the fiat-backed stablecoin, with its rank in the whole cohort", ids(fiat) === A && fiat.body.data[0].rank === whole.body.data.find((x) => x.subject.subject_id === A).rank && fiat.body.data[0].rank > 1, fiat.body.data);
+  check("…the filter and its match count are stated; cohort counts are unchanged", fiat.body.meta.coverage.snapshot.filter.matched === 1 && fiat.body.meta.coverage.ranked === whole.body.meta.coverage.ranked && !("filter" in whole.body.meta.coverage.snapshot), fiat.body.meta.coverage);
+  check("…with include=withheld the unranked peer is listed too", ids(await g("backing=fiat_backed&include=withheld")) === set(A, D));
+  check("class filter: every stablecoin whatever its backing", ids(await g("class=stablecoin")) === set(A, B));
+  check("chain filter, alone and with a class", ids(await g("chain=eip155:1")) === set(A, C) && ids(await g("chain=eip155:1&class=stablecoin")) === A);
+  const none = await g("backing=algorithmic");
+  check("no match is an empty page of a published snapshot, not none-yet", none.status === 200 && none.body.data.length === 0 && none.body.status !== "none-yet", none.body.status);
+  const codes = await Promise.all(["class=nope", "class=constructor", "backing=gold", "backing=fiat_backed&class=receipt", "chain=mainnet"].map(async (q) => (await g(q)).status));
+  check("unknown class, backing or chain form, and backing with another class → 400", codes.every((c) => c === 400), codes);
+  const p1 = await g("class=stablecoin&limit=1"), p2 = await get(db, p1.body.links.next);
+  check("pages keep the filter: each match once", set(ids(p1), ids(p2)) === set(A, B) && p2.body.links.next === null, [p1.body.links, p2.body.links]);
+  // A label recorded after publication, dated back before it.
+  const url = `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(whole.body.meta.coverage.snapshot.snapshot_id)}&class=receipt&include=all`;
+  const before = await get(db, url);
+  await assertLabel(db, { subjectId: E, label: "receipt", subLabel: null, primary: true, effectiveAt: t0 }, prov(T2 + 2 * H, "late"), ev("late"));
+  const after = await get(db, url);
+  check("a label recorded after publication does not change a snapshot-addressed page", before.body.data.length === 0 && before.text === after.text && before.headers.get("etag") === after.headers.get("etag"), after.body.data);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -29,8 +29,8 @@ adapter's `batch_size`:
 2. **Evidence.** The raw body is stored at `market/<source_id>/<sha256>.json`
    before any row is written. Each row then carries
    `evidence_locator = evidence://market/...` and `evidence_hash`. Without an
-   evidence store (#114/#196) the hash is still recorded, and the run counts
-   `raw_pending`.
+   evidence store (#114/#196) the run fails as `evidence_unavailable`: nothing
+   is requested and no row is written.
 3. **Parse.** The adapter turns the body into one record or outcome per
    subject. Numbers are read as their exact source text (`parseExactJson`),
    never through a float.
@@ -101,8 +101,8 @@ requested.
   subjects, and the next run resumes there.
 - **Metrics for #114.** Each run records:
   - in `job_runs`: `subrequests_used`;
-  - in `job_runs.detail` (JSON): `rows_read`, `rows_written`, `wall_ms`,
-    `raw_stored` and `raw_pending`.
+  - in `job_runs.detail` (JSON): `rows_read`, `rows_written`, `wall_ms`
+    and `raw_stored`.
 - **Separate failure domain.** `scheduledMarketIngest()` never throws. A
   programming error inside the run is recorded as a `failed` run and logged,
   and the caller continues with re-scoring and alert scanning.

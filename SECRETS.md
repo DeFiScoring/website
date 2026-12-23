@@ -44,7 +44,7 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `SESSION_HMAC_KEY` | `lib/auth.js` cookie signing | 32+ random hex chars | Rotating logs out everyone |
 | `IP_HASH_PEPPER` | rate-limit hashing | 32+ random hex chars | |
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
-| `ADMIN_TOKEN` | `/api/intel/{summary,export}`, `/api/account/retention/run` | 32+ random chars | Bearer auth |
+| `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
 | `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
 | `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | |
@@ -189,7 +189,7 @@ Copy `.env.example` to `.env` and edit. `.env` is gitignored.
 To execute the destination changes documented above:
 
 1. **Set `CLOUDFLARE_API_TOKEN` in GitHub Actions Secrets** so the new workflow can deploy.
-2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently a `0x0000…0000` placeholder). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
+2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (it already holds a value; check that it is the intended one). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
 3. **Deploy once** (manually or via a push) so the new var is live.
 4. **Remove the old secret** so it can't drift:
    ```sh
