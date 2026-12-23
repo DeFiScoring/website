@@ -257,6 +257,41 @@ export function slotLedger({ intervalMs, from, to, runs = [] }) {
   };
 }
 
+/**
+ * Expected-slot summary per catalogued job over the last 24 hours (#753), so
+ * a run that never happened is visible even when the next one succeeded.
+ * Slots before the first run ever recorded are left out (nothing was being
+ * recorded). A run still in progress leaves the current slot `open`.
+ * Returns null when job_runs is absent or empty.
+ */
+export async function slotReport(env, { now = Date.now(), windowMs = DAY } = {}) {
+  let runs, first;
+  try {
+    [runs, first] = await Promise.all([
+      env.HEALTH_DB.prepare(
+        `SELECT job, scheduled_at, outcome FROM job_runs WHERE started_at >= ? AND scheduled_at IS NOT NULL`,
+      ).bind(now - windowMs - DAY).all().then((r) => r.results || []),
+      env.HEALTH_DB.prepare(`SELECT MIN(started_at) AS at FROM job_runs`).first(),
+    ]);
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null;
+    throw e;
+  }
+  if (first?.at == null) return null;
+  const out = {};
+  for (const [job, { interval_ms: intervalMs }] of Object.entries(JOB_CATALOG)) {
+    // Back to the slot the window opens in, so a daily job always has one ended
+    // slot; but only slots that began after recording did.
+    const from = Math.max(Math.floor((now - windowMs) / intervalMs), Math.ceil(Number(first.at) / intervalMs)) * intervalMs;
+    const current = Math.floor(now / intervalMs) * intervalMs;
+    if (!(now > from)) { out[job] = { window: { from, to: now }, counts: {}, duplicates: 0, oldest_due_slot: null }; continue; }
+    const mine = runs.filter((r) => r.job === job && !(r.outcome == null && Number(r.scheduled_at) >= current));
+    const { counts, duplicates, oldest_due_slot } = slotLedger({ intervalMs, from, to: now, runs: mine });
+    out[job] = { window: { from, to: now }, counts, duplicates, oldest_due_slot };
+  }
+  return out;
+}
+
 // One structured log line per run, for Workers logs queries. No subject ids.
 export function runLogLine(run, result = {}, lag = null) {
   return JSON.stringify({

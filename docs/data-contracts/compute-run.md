@@ -93,6 +93,8 @@ The importer checks the result **before writing anything**:
 
 If the bucket fails part way, the run stays `succeeded` and nothing is imported. Delivering the same result again finishes the import, and objects already stored are reused. On the push path this needs a new completion credential, because the first delivery used the old one.
 
+Two declared reasons are not recorded by these checks. `run_id_mismatch` is the import route's 400 when the path and the envelope name different runs; it is answered before any run is read. `result_not_succeeded` is reserved: a result that did not succeed is recorded as the `failed` transition in step 6, not as a rejection.
+
 Every rejection of a known run is recorded with its reason and envelope hash.
 
 **An import publishes nothing.** It changes no active model version and no published snapshot. The result enters model change control (#185) and lineage (#175). `compute-run.js` imports only the hashing library and issues no SQL, and the test checks this statically.

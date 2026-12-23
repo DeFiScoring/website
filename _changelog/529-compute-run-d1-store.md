@@ -13,3 +13,6 @@ Nothing runs in production from this change alone: the handler is not routed.
 - Two deliveries that race for one completion credential can no longer both
   use it. A repeated or malformed output path is now refused.
 - An import still changes no active model version and no published snapshot.
+
+The contract page now explains `run_id_mismatch` and `result_not_succeeded`,
+and a test checks that it names every declared rejection reason.

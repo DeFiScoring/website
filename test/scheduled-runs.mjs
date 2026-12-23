@@ -137,6 +137,15 @@ async function fire(env, cron) {
     left.length === 1 && left[0].outcome === "ok", left);
 }
 
+/* ---------- #148: the log line carries the queue lag ---------- */
+{
+  const env = freshEnv(), now = Date.now(), wallet = "0x" + "b1".padStart(40, "0");
+  await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1',?,?,?)").bind(wallet, now, now).run();
+  await env.HEALTH_DB.prepare("INSERT INTO watched_wallets (id,user_id,wallet,created_at) VALUES ('w1','u1',?,?)").bind(wallet, now).run();
+  const lines = [...await fire(env, "*/15 * * * *"), ...await fire(env, "*/30 * * * *")];
+  check("#148 every recorded run logs its queue depth as a number", lines.length >= 2 && lines.every((l) => l.run_id !== null && Number.isInteger(l.depth)), lines);
+}
+
 /* ---------- rollback: with the job-state tables dropped, every cron still runs (#142) ---------- */
 {
   const env = freshEnv();

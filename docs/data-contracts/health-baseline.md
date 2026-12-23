@@ -98,3 +98,10 @@ Each refusal names its constraint, with one of these reasons:
 `expansionCostReport(before, after, prices)` reports cost per asset for queue, database and storage on both sides of an expansion, and the change. It follows the same price-sheet rules as `costPerThousand`: the sheet needs a source and a capture date, and a component without a price makes the report `incomplete`, never zero.
 
 All of these run on synthetic figures. The register itself stays `not_yet_set` until the owner approves a measured baseline.
+
+## Reading it
+
+`GET /api/admin/health?view=baseline` returns `{ success, baseline }` for a staff
+session with `health.read`. It is computed on request from `job_runs` and is not
+stored. The baseline #148 asks for is this body, saved after seven full days of
+recorded runs in the deployed Worker (`complete: true`).

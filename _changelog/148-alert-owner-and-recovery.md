@@ -19,3 +19,10 @@
 - The local restore drill (#531) reports verification time for each data
   class it exercises, and names the classes it does not exercise as
   unmeasured. These are fixture timings, not recovery-time objectives.
+
+Follow-up: health wiring
+
+- `GET /api/admin/health?view=baseline` (`health.read`) exports the one-week job
+  baseline. Nothing produced it before.
+- The `job_run` log line now carries `depth` and `lag_ms`, which were always
+  null. A failed read leaves them null and does not affect the job.

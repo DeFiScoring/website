@@ -31,3 +31,7 @@ Owner decision 2026-12-16; all three changes.
     through `/api/wallet-score`.
   - Mutations caught: serving undated or stale entries (4 FAIL), no outage rule
     (6 FAIL), unpriced back to 0 (2 FAIL).
+
+**Stored datasets show their age in admin health.** The freshness table now
+reads the newest wallet score, price and supply as-of from D1. Before, only the
+sanctions list had an age. An empty table still reads `unknown-age`.
