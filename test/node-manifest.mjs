@@ -69,7 +69,7 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
   check("preview with a dispatch binding fails preflight", codes(preflight(p2)).includes("dispatch_binding_in_isolated_env"), preflight(p2).errors);
   const p3 = clone(preview); p3.credential_refs.push({ ref: "cred:STAGING_CONNECTOR_A", state: "active" });
   check("preview with a live credential reference fails preflight", codes(preflight(p3)).includes("live_credential_in_isolated_env"), preflight(p3).errors);
-  const p5 = clone(preview); p5.credential_refs[0].value = "plainlookingword";
+  const p5 = clone(preview); p5.credential_refs.push({ ref: "cred:SIM_A", state: "retired", value: "plainlookingword" });
   const e5 = preflight(p5).errors, r5 = reconcile(clone(preview), p5);
   check("a credential reference with any extra field fails preflight, and neither the field nor its value is echoed",
     codes(preflight(p5)).includes("unknown_credential_field") && !/plainlookingword|"value"/.test(JSON.stringify(e5)), e5);
