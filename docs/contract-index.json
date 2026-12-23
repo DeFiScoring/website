@@ -555,7 +555,7 @@
    "status": "main",
    "owner_issue": 185,
    "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
-   "sha256": "e59b71529655d5d620c66fa2832cceae10335ab652b507054d7c72bbb1656739"
+   "sha256": "9b3b72a32039bc713563505e7fa4a702e08f73b3bd84ab99db14c35f580b3e46"
   }
  ],
  "tables": [

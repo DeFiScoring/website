@@ -178,6 +178,9 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   let upd = null, del = null;
   try { db.db.prepare("UPDATE model_validations SET outcome = 'failed'").run(); } catch (x) { upd = x; }
   try { db.db.prepare("DELETE FROM model_validations").run(); } catch (x) { del = x; }
+  let rep = null;
+  try { db.db.exec("CREATE TEMP TABLE failed_copy AS SELECT * FROM model_validations; UPDATE failed_copy SET outcome = 'passed'; INSERT OR REPLACE INTO model_validations SELECT * FROM failed_copy"); } catch (x) { rep = x; }
+  check("INSERT OR REPLACE cannot turn a failed validation into a passed one", /append-only/.test(String(rep?.message)), rep?.message);
   check("validation rows are append-only (no update, no delete)", /append-only/.test(String(upd?.message)) && /append-only/.test(String(del?.message)));
 }
 

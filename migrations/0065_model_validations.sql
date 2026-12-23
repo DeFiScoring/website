@@ -35,6 +35,10 @@ CREATE TRIGGER IF NOT EXISTS model_validations_no_update BEFORE UPDATE ON model_
   BEGIN SELECT RAISE(ABORT, 'model_validations is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS model_validations_no_delete BEFORE DELETE ON model_validations
   BEGIN SELECT RAISE(ABORT, 'model_validations is append-only'); END;
+-- INSERT OR REPLACE deletes the stored row without firing the delete trigger.
+CREATE TRIGGER IF NOT EXISTS model_validations_no_replace BEFORE INSERT ON model_validations
+WHEN EXISTS (SELECT 1 FROM model_validations WHERE validation_id = NEW.validation_id)
+BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: model_validations (append-only, this row is already recorded)'); END;
 
 -- Backstop for any path into active that does not go through promote():
 -- once the governance cutover (0045) is recorded, a version created at or after
