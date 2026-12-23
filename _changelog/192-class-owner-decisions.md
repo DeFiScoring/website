@@ -1,4 +1,4 @@
-## Unreleased — Three class-model rules decided (#187, #190, #192)
+## Unreleased — Three class-model rules decided (#192)
 
 The owner decided three open method questions. Every class stays withheld:
 thresholds are unset and no gate is signed, so no published number changes.
