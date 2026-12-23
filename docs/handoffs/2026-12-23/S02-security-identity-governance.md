@@ -1,14 +1,14 @@
 # S02 handoff: security, identity and governance
 
-Session `DFS-20261223-S02`, 2026-12-23. Audited against `main` at `266da9dd`.
-Nothing here was merged, deployed or approved by the session, and no issue was
-closed. Open findings about current access control are not listed here; they go
+Session `DFS-20261223-S02`, 2026-12-23. Audited against `main` at `266da9dd`,
+updated at `89ee1cf5`. The session deployed and approved nothing and closed no
+issue. The owner merged the pull requests below or told the session to. Open findings about current access control are not listed here; they go
 through private vulnerability reporting.
 
 ## Pull requests
 
-`main` is red on a changelog check. PR #1362 fixes it and every branch below
-contains that commit, so **#1362 should merge first**.
+Every row below is on `main` except the last. Production has none of them until
+the deploy of `89ee1cf5` finishes. Merges to `main` are on hold until then (#200).
 
 | Issue | Change | PR | Local result |
 |---|---|---|---|
@@ -23,26 +23,28 @@ contains that commit, so **#1362 should merge first**.
 | #822 | Tenant guard fails closed on lists, missing tenants, unknown restrictions | #1435 | `risk-tenant-assurance` 34/34 |
 | #237 | Identity checklist in the PR template; private reporting link | #1442 | `identity-hygiene` 44/44 |
 | #816 | Consent routes: give, list, withdraw; off behind `consent_center` | #1452 | `reports-v2-route` 64/64 |
+| #1043 | The page keeps the signed-in wallet whichever script loads first | #1459, **open** | `s38-ui-fixes` 107/107 |
 
-Also open from this session: #1398 (#760), #1400 (#532), #1401 (#536) and
-#1402 (#535, after #1401).
+Also merged from this session: #1398 (#760), #1401 (#536) and #1402 (#535).
 
-The branches for #243, #127, #236, #240, #238, #255, #818 and #822 merge
-together without conflict. The #255 branch contains the #243 one, so merge
-#243 first. #1400 conflicts with them in `worker/index.js` and
-`docs/owner-lifecycle.md`, because it moves the handlers #243 changes. Merge
-#1400 last and reconcile it by merging `main` into it.
+Still open: #1459 above, and #1400 (#532), which moves handlers out of
+`worker/index.js`. Merge #1400 last. If `main` changes a moved handler first,
+make the same change in `worker/handlers/`, and record
+`test/fixtures/entry-parity.json` again from `main`'s own entry file.
+
+#1459 fixes a load-order fault that is older than these changes. The My Score
+checks from #1397 catch it now and then, so "Route-sweep UI fixes" can fail on
+`main` until #1459 merges. #1415 makes deploys wait for that job, so it should
+merge after #1459.
 
 `browser-env` and `risk-pro-prototype` fail in the session's container with or
 without these changes (a Playwright version and a path in generated output).
-Every other required Node suite passes on the combination of all the branches
-above except #1043 and #1400.
 
 ## Where each issue stands
 
 | Issue | State | What is missing | Who |
 |---|---|---|---|
-| #1043 | Complete in #1397 | Review, merge, check on `main` | Reviewer |
+| #1043 | #1397 merged; #1459 open | Merge #1459, then check on `main` | Reviewer |
 | #127 | Partly | Private advisory decisions; delete the unused secret after deploy | Owner |
 | #236 | Partly | A migration to store an absent wallet as null | Engineering, number from #200 |
 | #237 | Partly | Private owner record and attestation; the check in CI | Owner, CI session |
@@ -56,8 +58,8 @@ above except #1043 and #1400.
 | #735 | Prototype met | Research participants and devices | Owner |
 | #745 | Partly | `decide()` has no caller because there is no grant store; #544 and #545 | Owner, then engineering |
 | #751 | Partly | A live writer for the revocation ledger; bucket, holds and deadlines | Owner |
-| #816 | Fixtures met; consent routes in #1452 | Storage migration for the `pro_*` tables, then connect the workspace screens | Engineering, number from #200 |
-| #818 | Fixtures met with this change | Production controls stay off until sources are admitted | Owner |
+| #816 | Fixtures met; consent routes merged, off | Storage migration for the `pro_*` tables, then connect the workspace screens | Engineering, number from #200 |
+| #818 | Fixtures met | Production controls stay off until sources are admitted | Owner |
 | #819 | Fixtures met | Who holds the finance role | Owner |
 | #822 | Reference only | Tenant model, single sign-on, region, named reviewer | Owner |
 | #106 | Open epic | #119, #124, #126, #127, #131, #132 and its owner gates | Several |
@@ -67,8 +69,9 @@ Unset policies stay unset and fail closed. No default was guessed.
 
 ## Next actions
 
-1. Merge #1362, then the branches above in that order, then #1400.
-2. After each merge, check the behaviour on `main` before closing anything.
+1. When #200 says the hold is over: merge #1459, then #1400.
+2. Check #1043 on `main` before closing it. The other merged changes were
+   checked there with their own suites on 2026-12-23.
 3. Engineering work that needs no owner decision: record who reviewed a model
    change, so that `worker/lib/model-change.js` can compare people (needs a
    migration number from #200).
