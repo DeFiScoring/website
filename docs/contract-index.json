@@ -4800,6 +4800,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-repo-index",
+   "test": "test/intel-repo-index.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1334
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-code-graph",
+   "test": "test/intel-code-graph.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1335
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-api-surface",
+   "test": "test/intel-api-surface.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1336
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-hardware",
    "test": "test/intel-hardware.mjs",
    "status": "main",
