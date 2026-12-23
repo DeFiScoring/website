@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { buildAnalysisStudio } from '../scripts/analysis-studio-preview.mjs';
-import { pinToDraft, insertNarrative } from '../worker/lib/analysis-studio-view.js';
+import { pinToDraft, insertNarrative, renderStudio } from '../worker/lib/analysis-studio-view.js';
 
 const { chromiumLaunchOptions } = createRequire(import.meta.url)('./browser-harness.cjs');
 const dir = await mkdtemp(join(tmpdir(), 'analysis-studio-'));
@@ -166,6 +166,16 @@ try {
     await visible(page, 'Disagreement');
     await visible(page, '0.95');
     await page.getByRole('heading', { name: 'Disagreement', exact: true }).scrollIntoViewIfNeeded();
+    // No task name or status is split mid-word, and the table stays inside its card.
+    assert.deepEqual(await page.locator('.as-table').evaluate((table) => [...table.querySelectorAll('tbody th, tbody td')].flatMap((cell) => {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), split = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const m of node.data.matchAll(/\w+/g)) {
+        const range = document.createRange(); range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+        if (range.getClientRects().length > 1) split.push(m[0]);
+      }
+      return split;
+    })), []);
+    assert.ok(await bounds(page));
     await snap(page, '865-phone-review');
     assert.equal((await data(page)).stats.starts, 1);
   }));
@@ -250,7 +260,8 @@ try {
     await snap(page, '865-phone-zoom');
   }));
 
-  await check('body labels, the primary action and the focus indicator meet their contrast thresholds', () => exercise('entry=book', phone, async (page) => {
+  for (const theme of ['dark', 'light']) await check(`${theme} theme: body labels, the primary action and the focus indicator meet their contrast thresholds`, () => exercise('entry=book', phone, async (page) => {
+    await page.evaluate((name) => { document.documentElement.dataset.theme = name; }, theme);
     await page.locator('[data-action="run-included"]').focus();
     const ratios = await page.evaluate(() => {
       const luminance = (color) => {
@@ -281,6 +292,17 @@ try {
       assert.ok(await bounds(page));
     }));
   }
+
+  await check('hidden model reasoning is never rendered, wherever the host puts it', () => {
+    const secret = 'private-chain-of-thought';
+    const claim = { task: 'portfolio', claim_id: 'p1', kind: 'health_factor', value: '0.8', sources: [], proof: { evidence_refs: ['ledger-one'] }, reasoning: secret };
+    const result = { status: 'complete', scope_revision: 'r2', deterministic: 'Fixture result', narrative: 'Checked text', narrative_digest: 'sha256:x', reasoning: secret,
+      tasks: [{ task: 'portfolio', state: 'accepted', fields: ['positions'], reasoning: secret }],
+      verification: { supported: [claim], disagreements: [], critical: [{ claim_id: 'p2', critical: 'invented_price', reasoning: secret }], inserted: [] } };
+    const html = renderStudio({ role: 'member', scope: { book: 'Book North', revision: 'View 07', revision_id: 'r2', cutoff: 1797336000000, disclosed: [] }, result });
+    assert.ok(html.includes('Checked text') && html.includes('p2') && html.includes('health factor'));
+    assert.ok(!html.includes(secret) && !/reasoning/i.test(html));
+  });
 
   await check('pinning checks the task identity, current revision and retained evidence', () => {
     const draft = { revision_id: 'r2' };

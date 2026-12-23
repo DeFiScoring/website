@@ -9,19 +9,19 @@
   <link rel="stylesheet" href="studio.css">
   <style>
     :root { color-scheme: dark; }
-    body { min-height: 100vh; margin: 0; background: radial-gradient(ellipse at 65% -30%, #153e49 0, #0b1117 47%, #0a0e13 72%); color: var(--tok-text); font: 1rem/1.5 var(--tok-font-sans); }
-    .studio-head { border-block-end: 1px solid #33424d; }
+    body { min-height: 100vh; margin: 0; background: var(--tok-bg); color: var(--tok-text); font: 1rem/1.5 var(--tok-font-sans); }
+    .studio-head { border-block-end: 1px solid var(--tok-hairline); }
     .studio-head-inner { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; max-width: 76rem; margin: auto; padding: .65rem clamp(1rem, 2.8vw, 2rem); }
     .studio-brand { display: flex; align-items: center; gap: .6rem; margin-right: auto; font-weight: 650; }
-    .studio-brand b { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; background: #8bf2f5; color: #05191e; border-radius: .35rem; }
-    .studio-note { color: #a5afba; margin: 0; font-size: .8125rem; }
-    .studio-controls { max-width: 76rem; box-sizing: border-box; margin: 0 auto 1.5rem; padding: 0 clamp(1rem, 2.8vw, 2rem); color: #a5afba; }
+    .studio-brand b { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; background: var(--tok-accent); color: var(--tok-bg); border-radius: .35rem; }
+    .studio-note { color: var(--tok-text-dim); margin: 0; font-size: .8125rem; }
+    .studio-controls { max-width: 76rem; box-sizing: border-box; margin: 0 auto 1.5rem; padding: 0 clamp(1rem, 2.8vw, 2rem); color: var(--tok-text-dim); }
     .studio-controls summary { width: fit-content; align-content: center; min-height: 44px; cursor: pointer; }
     .studio-controls form { display: flex; flex-wrap: wrap; gap: .75rem; }
     .studio-controls label { display: grid; gap: .3rem; }
-    .studio-controls select, .studio-controls button { color: #e8e8f0; background: #17232b; border: 1px solid #657884; min-height: 44px; max-width: 100%; border-radius: .5rem; padding: .4rem .55rem; font: inherit; }
-    .studio-controls :is(summary, button, select):focus-visible, .studio-skip:focus-visible { outline: 3px solid #8bf8fc; outline-offset: 3px; }
-    .studio-skip { position: absolute; top: .35rem; left: .35rem; z-index: 2; padding: .5rem; color: #05191e; background: #8bf2f5; transform: translateY(-130%); }
+    .studio-controls select, .studio-controls button { color: var(--tok-text); background: var(--tok-bg-2); border: 1px solid var(--tok-text-muted); min-height: 44px; max-width: 100%; border-radius: .5rem; padding: .4rem .55rem; font: inherit; }
+    .studio-controls :is(summary, button, select):focus-visible, .studio-skip:focus-visible { outline: 3px solid var(--tok-accent); outline-offset: 3px; }
+    .studio-skip { position: absolute; top: .35rem; left: .35rem; z-index: 2; padding: .5rem; color: var(--tok-bg); background: var(--tok-accent); transform: translateY(-130%); }
     .studio-skip:focus { transform: none; }
   </style>
 </head>
