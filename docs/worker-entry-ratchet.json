@@ -67,6 +67,13 @@
       "ref": "#1059"
     },
     {
+      "lines": 2969,
+      "functions": 61,
+      "date": "2026-12-23",
+      "reason": "/api/score/{slug} passes its slug, the database and the condition reader to the serve-time wrapper: one import and one local, no new top-level function",
+      "ref": "#525"
+    },
+    {
       "lines": 2489,
       "functions": 47,
       "date": "2026-12-23",

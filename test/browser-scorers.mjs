@@ -279,7 +279,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
     const box = { console: { warn() {}, log() {}, info() {}, error() {} }, URL, Date, Math, JSON, Promise, Error, Array, Object, String, Number, setTimeout, clearTimeout, encodeURIComponent };
     box.window = box;
     box.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-    box.document = { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], readyState: "complete" };
+    box.document = { addEventListener() {}, dispatchEvent: () => true, getElementById: () => null, querySelectorAll: () => [], readyState: "complete" };
     box.addEventListener = () => {};
     box.dispatchEvent = () => {};
     box.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o?.detail; } };

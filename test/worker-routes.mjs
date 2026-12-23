@@ -65,7 +65,7 @@ async function drive(body, method, sample) {
     authenticateApiKey: async () => null, corsHeadersFor: () => ({}), isInternalPath: () => false,
     json: (data, status = 200) => ({ inline: true, status, data }),
     authOrigins: () => null, emailConfigured: () => false, googleConfigured: () => false,
-    serveLegacyProtocol: (r) => r, applySecurityHeaders: (r) => r, withAssetCaching: (r) => r,
+    serveLegacyProtocol: (r) => r, currentCondition: async () => null, applySecurityHeaders: (r) => r, withAssetCaching: (r) => r,
     runRetentionPrune: async () => ({ ok: true }), CORS_HEADERS: {}, requireSession: null,
   };
   const scope = new Proxy({}, {
