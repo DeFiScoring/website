@@ -80,7 +80,8 @@ const LEAK = /\[object Object\]|\bundefined\b|\bnull\b|\bNaN\b/;
       ok(`${vp.name} rated asset: the timeline and peers say they are not available, not empty`, /timeline is not available/.test(s.text) && /Peer groups are not available/.test(s.text) && !/Nothing has been recorded/.test(s.text));
       ok(`${vp.name} rated asset: the driver text fits a model with no weights`, /does not publish a contribution per dimension/.test(s.text) && !/No dimension has enough evidence/.test(s.text) && !/weight × severity/.test(s.text));
       ok(`${vp.name} rated asset: a value withheld by licence is named and its zero status is not shown`, /Withheld under the source licence/.test(s.text) && !/Observed zero/.test(s.text));
-      ok(`${vp.name} rated asset: nothing on the page credits demo fixtures or offers an export that cannot run`, !/fixtures/.test(s.text) && !(await s.page.$("[data-export]")));
+      ok(`${vp.name} rated asset: nothing on the page credits demo fixtures`, !/fixtures/.test(s.text));
+      ok(`${vp.name} rated asset: both exports are named links, reachable by keyboard, at least 24px high`, (await s.page.$$eval("[data-export-link]", (a) => a.map((x) => [x.tabIndex, x.getBoundingClientRect().height >= 24, /^Download (JSON|CSV) evidence for /.test(x.textContent)].join()))).join(";") === "0,true,true;0,true,true");
       const links = await s.page.$$eval("#ra-dims-table tbody tr", (r) => r.map((x) => [...x.querySelectorAll("a.rs-id")].map((l) => l.hash)));
       ok(`${vp.name} rated asset: evidence links are unique per dimension and all resolve`, links.flat().length > 0 && links.every((l) => new Set(l).size === l.length) &&
         await s.page.evaluate((l) => l.every((h) => document.getElementById(h.slice(1))), links.flat()));

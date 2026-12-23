@@ -46,7 +46,7 @@ demo data. `test/research-live.mjs` runs it against the real handlers, and
 | rating permalink | `/assets/{id}/evidence?snapshot=` | The final permalink route (#220) is undecided. |
 | compare / peers | none | Not served. The pages say so and send no request. |
 | changelog | none (`/registry/changes` is registry lifecycle, not methodology) | Not served. |
-| licences | none | Not served (#195), so live mode offers no asset export: restricted values could not be left out. |
+| licences | none | Not served (#195). The asset page therefore links the files the server builds (`/evidence?format=json` and `csv`), which apply the register themselves. |
 | symbol search | `/resolve?ticker=` | None; every match is listed. |
 
 `assets/js/api-client.js` (#538) records the served routes as `ROUTES`

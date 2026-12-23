@@ -279,6 +279,18 @@
     return h.join("");
   }
 
+  // ---- Export of a served snapshot (#222) ------------------------------------------
+  // The files come from the API as published; a snapshot without a rating has none.
+  function exportLinks(ans) {
+    var l = ans.export_links;
+    if (!l.json) return "";
+    var name = '<span class="defi-sr-only"> evidence for ' + esc(ans.asset.name) + "</span></a>";
+    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
+      '<p class="ra-lead">The rating, drivers and evidence of ' + esc(day(ans.snapshot.as_of)) + ", as published. Values a source licence restricts are left out and named. Capitalization and rank are not in the file.</p>" +
+      '<p class="rc-picker"><a class="rs-btn" download href="' + esc(l.json) + '" data-export-link="json">Download JSON' + name +
+      ' <a class="rs-btn rs-btn--ghost" download href="' + esc(l.csv) + '" data-export-link="csv">Download CSV' + name + "</p></section>";
+  }
+
   // ---- Timeline -----------------------------------------------------------------
   function attributionLabel(a) {
     if (!a) return "";
@@ -443,8 +455,7 @@
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (ans.export_unavailable) html.push('<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
-        S.block("unavailable", { title: "Export", detail: "Not offered yet.", missing: ans.export_unavailable }) + "</section>");
+      if (ans.export_links) html.push(exportLinks(ans));
       else if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));

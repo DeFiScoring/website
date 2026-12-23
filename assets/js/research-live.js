@@ -210,6 +210,10 @@
     return Object.assign({}, s, { rating: Object.assign({}, s.rating, { model_version: s.model_version, snapshot_id: s.snapshot_id }) });
   }
 
+  function exportHref(id, ev, format) {
+    return (root.DEFI_API_BASE || "").replace(/\/$/, "") + PREFIX + "/assets/" + enc(id) + "/evidence?snapshot=" + enc(ev.snapshot.snapshot_id) + "&format=" + format;
+  }
+
   // A typed not-found resolves to null; an outage still throws.
   async function orNull(p) { try { return (await p).data; } catch (e) { if (e.kind === "not_found") return null; throw e; } }
 
@@ -260,7 +264,8 @@
       var shown = c ? day(c.effective_at) : snap ? day(snap.as_of) : null;
       return { ok: true, demo: false, asset: parts[2], snapshot: snap, snapshots: dates, latest: !asOf || !dates.length || shown === dates[0],
         timeline: NO_TIMELINE, superseded_by: ev ? ev.superseded_by : null,
-        export_unavailable: "An export has to leave out values whose licence forbids redistribution, and the licence register is not available from the live service yet." };
+        // The server builds the files and leaves out what a licence restricts (#222).
+        export_links: ev ? { json: exportHref(d.id, ev, "json"), csv: exportHref(d.id, ev, "csv") } : {} };
     } catch (e) {
       return fail("unavailable", "The asset service did not answer (" + e.message + ").");
     }

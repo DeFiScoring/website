@@ -142,13 +142,18 @@ for (const [name, fault] of Object.entries(FAULTS)) {
     a.snapshot.dimensions.length === ev.snapshot.dimensions.length && a.snapshot.dimensions.every((d, i) => d.severity === ev.snapshot.dimensions[i].severity && d.contribution === null && d.features.length > 0), a.snapshot.dimensions);
   check("asset: dimensions and evidence are passed on exactly as served, so the export reads the same record",
     JSON.stringify(a.snapshot.dimensions) === JSON.stringify(ev.snapshot.dimensions) && JSON.stringify(a.snapshot.evidence) === JSON.stringify(ev.snapshot.evidence));
+  for (const f of ["json", "csv"]) {
+    const r = await handleV1(new Request("https://live.invalid" + a.export_links[f]), { HEALTH_DB: w.db }, { now: () => CLOCK });
+    const text = await r.text();
+    check(`asset: the ${f} download is served as a file for the snapshot on the page`, r.status === 200 && /attachment/.test(r.headers.get("content-disposition")) && text.includes(pub.snapshot_id) && /withheld_under_licence/.test(text), text.slice(0, 200));
+  }
   check("asset: the issuer is the registry entity", a.asset.issuer.entity_id === w.E && a.asset.issuer.name.length > 0, a.asset.issuer);
   check("asset: the timeline says it is not available rather than empty", /not available/.test(a.timeline.unavailable), a.timeline);
   check("asset: only served routes are requested", calls.filter((c) => !c.startsWith("script:")).every((c) => {
     const p = c.split("?")[0]; return V1_ROUTES.some((r) => new RegExp("^" + r.path.replace(/\{[^}]+\}/g, "[^/]+") + "$").test(p)); }), calls);
 
   const un = plain(await SRC.asset(served.data[1].subject.subject_id));
-  check("asset: a ranked asset with no published rating shows its cap and no score", un.ok && un.snapshot.cap_usd && un.snapshot.rating.value === null && un.snapshot.rating.withheld_reason === "rating_not_published" && !un.snapshot.dimensions.length, un.snapshot);
+  check("asset: a ranked asset with no published rating shows its cap and no score", un.ok && un.snapshot.cap_usd && un.snapshot.rating.value === null && un.snapshot.rating.withheld_reason === "rating_not_published" && !un.export_links.json && !un.snapshot.dimensions.length, un.snapshot);
   const held = plain(await SRC.asset(w.withheld));
   check("asset: a withheld asset has no rank or cap and keeps the reason", held.ok && held.snapshot.rank === null && held.snapshot.cap_usd === null && held.snapshot.rank_reason === "conflicting-sources", held.snapshot);
   const tomb = plain(await SRC.asset(w.tomb));
