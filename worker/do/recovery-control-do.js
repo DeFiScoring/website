@@ -38,7 +38,9 @@ export class RecoveryControlDO {
       const value = this.ctx.storage.transactionSync(() => this.ops[body.op](...(body.args ?? [])));
       return Response.json({ value });
     } catch (e) {
-      return Response.json({ error: String(e?.message || e) }, { status: 503 });
+      // Any failure means the authority is unknown. The detail stays in the log.
+      console.error("recovery control refused", body.op, e?.message);
+      return Response.json({ error: "recovery_control_unavailable" }, { status: 503 });
     }
   }
 }
