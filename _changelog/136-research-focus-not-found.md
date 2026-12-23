@@ -8,3 +8,6 @@
 - The display-currency select on the audit and dashboard pages shows a focus
   ring again, and the methodology score table scrolls inside its box on narrow
   screens instead of widening the page.
+- Each row of the asset index CSV now ends with a `demo` column, `true` while
+  the index shows invented figures. The JSON export and the asset export
+  already said so.
