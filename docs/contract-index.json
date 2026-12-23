@@ -5070,6 +5070,14 @@
    "pr": 1467,
    "status": "requested",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-records-route",
+   "test": "test/report-records-route.mjs",
+   "pr": 1482,
+   "status": "requested",
+   "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
   }
  ]
 }
