@@ -31,7 +31,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
       <a href="C16Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone triage</a>
-      <a href="C16Depeg.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">sUSD-A depeg and look-through</a>
+      <a href="C16Depeg.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">sUSD-G depeg and look-through</a>
       <a href="W14Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Wallet W-1 · prompt 14</a>
     </nav>
     <div role="group" aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
@@ -116,7 +116,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           </tbody>
         </table>
       </div>
-      <p style="margin: 0; font-size: 14px; color: #C4C4C4">Excluded exposure, listed separately: DX-1 pays out in sUSD-A, which is under peg, and DX-4 on Base holds sSTK-A liquidity that is not read in research mode. Neither is added to any total. USD 250,000 is beyond the depth either supported pool can show.</p>
+      <p style="margin: 0; font-size: 14px; color: #C4C4C4">Excluded exposure, listed separately: DX-1 (sSTK-A/sUSD-A) is research only, because its model dex-demo.0 is not approved, and DX-4 on Base holds sSTK-A liquidity that is not read in research mode. Neither is added to any total. USD 250,000 is beyond the depth either supported pool can show.</p>
     </section>
     <section aria-labelledby="cH" style="flex: 2 1 400px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
       <h2 id="cH" style="margin: 0; font-size: 18px">Collateral parameters · Aave V3 Core</h2>
@@ -186,7 +186,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <tbody style="color: #C4C4C4">
           <tr><th scope="row" style="color: #F5F5F5">Observed · provisional</th><td>RF-1 at block 24,000,000, read 12:00:18</td><td>Price, depth and tests from EX-104</td><td>Finalized when the block is final</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Stale</th><td>12:02:00, nothing newer than 12:00:00</td><td>Live price and LTV withheld; tests labelled historical</td><td>Newer block observed 12:02:42</td></tr>
-          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 for sUSD-A and sUSD-E · 365-day window · USD 250,000 depth</td><td>"Unavailable" with a reason; P-02 cannot be shocked</td><td>Source answers or history grows</td></tr>
+          <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 for sUSD-G and sUSD-E · 365-day window · USD 250,000 depth</td><td>"Unavailable" with a reason; P-02 cannot be shocked</td><td>Source answers or history grows</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Failure</th><td>DX-2 depth read fails</td><td>DX-2 cells Unavailable; no default haircut</td><td>Retry the read</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Unsupported</th><td>OB-3 offchain · DX-4 on Base</td><td>Listed, excluded from depth and totals</td><td>None in research mode</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Empty</th><td>No shock selected</td><td>HF 1.25 unchanged, prompt to choose a shock</td><td>Turn a shock on</td></tr>
@@ -268,7 +268,7 @@ class Component extends DCLogic {
     const ven = [
       V('DX-7 · sSTK-A/STK-1', '0.2%', '1.6%', '5.9%', 'Unavailable', 'Supported', 'ok'),
       depthFail ? V('DX-2 · sSTK-A/sUSD-B', 'Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'Read failed 12:01:00', 'warn', '#FDE68A') : V('DX-2 · sSTK-A/sUSD-B', '0.4%', '2.4%', '8.7%', 'Unavailable', 'Supported', 'ok'),
-      V('DX-1 · sSTK-A/sUSD-A', 'Not counted', 'Not counted', 'Not counted', 'Not counted', 'Excluded · sUSD-A under peg', 'ok', '#C4C4C4'),
+      V('DX-1 · sSTK-A/sUSD-A', 'Not counted', 'Not counted', 'Not counted', 'Not counted', 'Excluded · research only', 'ok', '#C4C4C4'),
       V('OB-3 · offchain order book', 'Not read', 'Not read', 'Not read', 'Not read', 'Unsupported', 'ok', '#C4C4C4'),
       V('DX-4 · on Base', 'Not read', 'Not read', 'Not read', 'Not read', 'Excluded · Base', 'ok', '#C4C4C4')
     ];

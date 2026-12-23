@@ -127,7 +127,7 @@ if (fs.existsSync(ev)) {
   check("the boards carry sSTK-A's price, redemption rate and underlying amount, and none of the old figures", ![noPrice, noRate, noUnder, oldFigures].some((x) => x.length), { noPrice, noRate, noUnder, oldFigures });
   // P-02 holds the same token and owes sUSD-E, which has no price. No board may give it other collateral or a USD debt.
   const book = ["pass3/F18Desk", "pass3/F18Phone", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass4/F18Csv"];
-  const oldP02 = boards.filter((f) => /[46],000(?:\.00)? sUSD-A|debt USD 2,400|P-02 · sUSD-A|collateral of P-02 ·|sUSD-A[^.<']{0,20}collateral of P-02|P-02 collateral price|USD 16,000/.test(fs.readFileSync(path.join(src, f), "utf8")));
+  const oldP02 = boards.filter((f) => /[46],000(?:\.00)? sUSD-A|debt USD 2,400|P-02 · sUSD-A|collateral of P-02 ·|sUSD-[AG][^.<']{0,20}collateral of P-02|P-02 collateral price|USD 16,000/.test(fs.readFileSync(path.join(src, f), "utf8")));
   const noP02 = missing([...book, "pass3/C16Desk"], "0.8500 sSTK-A");
   const noP02Value = missing([...book, "pass5/P06"], "1,024.46").filter((b) => !text(b).includes("1024.46"));
   const noP02Debt = missing([...book, "pass3/C16Desk", "pass3/C16Depeg", "pass5/P06"], "600 sUSD-E");
@@ -135,6 +135,11 @@ if (fs.existsSync(ev)) {
   const noDebtToken = missing(["pass3/C16Phone", "pass5/P03", "pass5/P04", "pass5/P08"], "sUSD-E");
   const noGross = missing(["pass3/F18Desk", "pass3/S17Dossier", "pass3/S17Phone", "pass3/W14Desk", "pass3/W14Phone", "pass4/R00States"], "17,024.46");
   check("boards that quote Book North's known gross include P-02's collateral", !noDebtToken.length && !noGross.length, { noDebtToken, noGross });
+  // sUSD-G is the coin that loses its peg (prompt 16). sUSD-A holds its peg, so prompt 16 names it only as the other side of DX-1.
+  const depegA = ["pass3/C16Desk", "pass3/C16Phone", "pass3/C16Depeg", "pass3/M25Registry", "pass3/M25Review", "pass3/K4DOpsPhone", "pass4/R00States"].filter((b) => /sUSD-A/.test(text(b).replace(/sSTK-A\/sUSD-A/g, "")));
+  const noDepegG = missing(["pass3/C16Desk", "pass3/C16Phone", "pass3/C16Depeg", "pass4/R00States"], "sUSD-G");
+  const pegG = boards.filter((f) => /^pass3\/[PR]1[35]/.test(f) && /sUSD-G/.test(fs.readFileSync(path.join(src, f), "utf8")));
+  check("the depegged coin is sUSD-G, and sUSD-A is never shown under peg", ![depegA, noDepegG, pegG].some((x) => x.length), { depegA, noDepegG, pegG });
   const px = 1205.25, p2 = 0.85 * px; // P-02's 14 Dec health factor on the V19 boards is 1.43, at an index of 1.0000 against 0.9542 now
   check("P-02's figures agree with its price and its recorded 14 Dec health factor", p2.toFixed(2) === "1024.46" && ((p2 / 0.9542) * 0.8 / 600).toFixed(2) === "1.43" && text("pass3/V19Desk").includes("'1.43'"));
 }

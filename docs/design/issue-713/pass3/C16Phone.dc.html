@@ -135,7 +135,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ isDepeg }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="iH" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-A under peg · not held by P-01 or P-02</h2>
+        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-G under peg · not held by P-01 or P-02</h2>
         <p style="margin: 0; color: #FDE68A">Market median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: 19 minutes at 12:00:00.</p>
       </section>
       <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
@@ -214,7 +214,7 @@ class Component extends DCLogic {
     const ven = [
       { name: 'DX-7 · sSTK-A/STK-1', status: 'Supported', sFg: '#C4C4C4', depth: '0.2% / 1.6% / 5.9% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
       depthFail ? { name: 'DX-2 · sSTK-A/sUSD-B', status: 'Read failed', sFg: '#FACC15', depth: 'Unavailable at every size · not counted as 0%', fg: '#FDE68A', bd: '#6B5A0A' } : { name: 'DX-2 · sSTK-A/sUSD-B', status: 'Supported', sFg: '#C4C4C4', depth: '0.4% / 2.4% / 8.7% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
-      { name: 'DX-1 · sSTK-A/sUSD-A', status: 'Excluded', sFg: '#C4C4C4', depth: 'Not counted: it pays out in sUSD-A, which is under peg', fg: '#C4C4C4', bd: '#262626' },
+      { name: 'DX-1 · sSTK-A/sUSD-A', status: 'Excluded', sFg: '#C4C4C4', depth: 'Not counted: research only, model dex-demo.0 is not approved', fg: '#C4C4C4', bd: '#262626' },
       { name: 'OB-3 · offchain order book', status: 'Unsupported', sFg: '#C4C4C4', depth: 'Not read and not counted', fg: '#C4C4C4', bd: sc === 'unsupported' ? '#A3A3A3' : '#262626' },
       { name: 'DX-4 · on Base', status: 'Excluded · Base', sFg: '#C4C4C4', depth: 'Listed separately; not in totals', fg: '#C4C4C4', bd: sc === 'unsupported' ? '#A3A3A3' : '#262626' }
     ];
@@ -254,7 +254,7 @@ class Component extends DCLogic {
       saveMsg: st.saveMsg, saveFg: denied ? '#FDE68A' : '#E5E5E5', saveBg: denied ? '#1C1A0C' : '#141414', saveBd: denied ? '#6B5A0A' : '#333333',
       p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 prices its sUSD-E debt: a test on a missing price would be invented.' : 'P-02 also holds sSTK-A, but it is not in the shock tester while its sUSD-E debt has no price.',
       look: [
-        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-A · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-A has no price.' },
+        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-G · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-G has no price.' },
         { name: 'sSTK-A · staking receipt', text: 'Wraps staked STK-1. 1 sSTK-A redeems for 1.0042 STK-1; DX-7 shows 0.9756.' },
         { name: 'bAST-1 · bridged asset', text: 'Backed by deposits held by BRG-1 on Ethereum; the Base side is not read.' }
       ]

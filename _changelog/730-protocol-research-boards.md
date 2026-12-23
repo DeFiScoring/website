@@ -41,3 +41,7 @@
   18 boards had it holding sUSD-A. Its collateral now counts in Book North's
   known gross, USD 17,024.46, so shares and limits moved. Its health factor
   stays unavailable.
+- The coin that loses its peg on the prompt 16 boards is now sUSD-G. It was
+  sUSD-A, which the prompt 13 and 15 boards price at USD 1.0002. The DX-1 pool
+  still pays out in sUSD-A, so prompt 16 leaves it out as research only, not as
+  under peg.

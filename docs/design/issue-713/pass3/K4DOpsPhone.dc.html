@@ -238,7 +238,7 @@ class Component extends DCLogic {
       { id: 'ME-2', st: 'Enforced', rule: 'Unsupported chain → exclude, keep as a separate line', ex: 'P-03 on Base · 31 positions' },
       { id: 'ME-3', st: 'Enforced', rule: 'Retracted evidence → mark corrected, link replacement', ex: 'EX-103 → EX-104 at 12:00:40' },
       { id: 'ME-4', st: stale ? 'Applied now' : 'Enforced', rule: 'Stale input past freshness limit → suppress live result', ex: stale ? 'EX-104 suppressed since 12:02:00' : 'EX-104 at 12:02:00 if nothing newer' },
-      { id: 'OV-4', st: 'Expired 11 Dec 2026', rule: 'Withhold results for Synthetic stablecoin sUSD-A during peg review', ex: 'Analyst 2, approved by Publisher 2' }
+      { id: 'OV-4', st: 'Expired 11 Dec 2026', rule: 'Withhold results for Synthetic stablecoin sUSD-G during peg review', ex: 'Analyst 2, approved by Publisher 2' }
     ];
     const clock = rec ? '12:00:31' : stale ? '12:02:00' : '12:00:20';
     return {
