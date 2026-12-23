@@ -469,7 +469,11 @@ check("#820 healthy site, stopped feed → interruption with last verified time"
 const sd = scoreDisplay({ value: 72, as_of: "2026-12-10T10:00:00Z" }, ps);
 check("#820 current scores suppressed on cards, charts, badges and embeds", !sd.show_value && sd.surfaces.join() === "card,chart,badge,embed");
 check("#820 missing health evidence is unknown, never operational", ps.components.find((c) => c.component === "issued_reports").state === "unknown" && publicStatus({}, { now: NOW }).components.every((c) => c.state === "unknown"));
-check("#820 corrected public result links its replacement and states the limitation", /replacement|research/.test(correctionLink({ replaced_by: "asset-1@v2", corrected_at: NOW }).replacement) && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+check("#820 corrected public result links its replacement and states the limitation", correctionLink({ replaced_by: "asset-1", corrected_at: NOW }).replacement === "/research/asset/?id=asset-1" && correctionLink({ asset_id: "asset-1", replaced_by: "snap 2" }).replacement === "/research/rating/?id=asset-1&snapshot=snap%202" && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+const none = publicStatus({ site: ok }, { now: NOW }), slow = publicStatus({ price_feeds: { ...ok, state: "degraded" }, scoring: ok }, { now: NOW });
+check("#820 no evidence is not called a pause: the banner says it cannot tell, and scores stay suppressed", none.cause === "unknown" && none.suppress_current_scores && !/paused/i.test(none.banner) && !/paused/i.test(scoreDisplay({ value: 72 }, none).text) && !scoreDisplay({ value: 72 }, none).show_value);
+check("#820 a degraded feed is not called a pause either", slow.cause === "degraded" && !/paused/i.test(slow.banner) && /Last verified 2026-12-10T11:55:00Z/.test(slow.banner));
+check("#820 all evidence current: no banner", publicStatus({ price_feeds: ok, scoring: ok }, { now: NOW }).banner === null);
 check("#820 public status never reveals a private scope", !JSON.stringify(ps).match(/book|wallet|0x[0-9a-f]{6}/i));
 check("#820 reusable recovery states with safe return", ["403", "404", "offline", "stale", "rate_limited", "unsupported", "unavailable", "superseded"].every((c) => RECOVERY_STATES[c]) && recoveryFor(404, { returnTo: "https://evil.test" }).return_to === "/dashboard/" && recoveryFor("weird").code === "unknown");
 

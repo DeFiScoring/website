@@ -784,6 +784,8 @@ The score endpoints on this page are a frozen legacy surface. Their paths, field
 
 There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
 
+The [trust center](/trust/) shows whether the website answers its health check. It has no health evidence for price feeds, chain reads, scoring or reports yet, so it lists those as unknown.
+
 ## 9. Directory and capitalization reads (`/api/v1`, beta)
 
 The `/api/v1` namespace serves the asset directory (#157), corrections (#158), capitalization, rankings and snapshot history (#166), and coverage (#167). It is marked **beta** until the M1 release gate. After that gate, a breaking change needs `/api/v2`. The routes in §3 are unchanged.
