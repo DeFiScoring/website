@@ -5001,6 +5001,14 @@
    "pr": 1467,
    "status": "requested",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "client-books",
+   "test": "test/client-books.mjs",
+   "pr": 1478,
+   "status": "requested",
+   "note": "needs node:sqlite; the client report workflow through the real router (#779)"
   }
  ]
 }

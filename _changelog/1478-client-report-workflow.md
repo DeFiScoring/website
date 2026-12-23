@@ -1,4 +1,4 @@
-## Unreleased — Run a client report from book to correction (#779, #780, #781, #782)
+## Unreleased — Run a client report from book to correction (#1478)
 
 New routes let an owner open a client book, add people with a role and an end
 date, send a revision for review, share an issued copy by an expiring link and
