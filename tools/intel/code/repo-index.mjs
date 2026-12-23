@@ -26,10 +26,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { canonical, sha256 } from "./index.mjs";
-import { resolveCommit } from "./snapshot.mjs";
+import { git, readBlobs, resolveCommit } from "./snapshot.mjs";
 import { DETECTORS } from "../lib/redaction.js";
 
 export const SCHEMA = "intel.repo-index.v1";
@@ -64,7 +63,6 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
   };
 }
 
-const git = (repo, args, input) => execFileSync("git", ["-C", repo, ...args], { input, maxBuffer: 1 << 30, encoding: "buffer", stdio: ["pipe", "pipe", "pipe"] });
 
 /** Every tracked entry of a commit: {path, mode, type, oid, size}. */
 export function listCommit(repo, commit) {
@@ -77,26 +75,6 @@ export function listCommit(repo, commit) {
     entries.push({ path: rec.slice(tab + 1), mode, type, oid, size: size === "-" ? null : Number(size) });
   }
   return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-}
-
-/** Reads blobs by id in one `git cat-file --batch`; returns Map oid -> Buffer. */
-export function readBlobs(repo, oids) {
-  const uniq = [...new Set(oids)];
-  const out = new Map();
-  if (!uniq.length) return out;
-  const r = spawnSync("git", ["-C", repo, "cat-file", "--batch"], { input: uniq.join("\n") + "\n", maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error("cat_file_failed");
-  const buf = r.stdout;
-  let i = 0;
-  for (const oid of uniq) {
-    const nl = buf.indexOf(10, i);
-    const header = buf.subarray(i, nl).toString("utf8").split(" ");
-    if (header[0] !== oid || header[1] !== "blob") throw new Error("cat_file_mismatch");
-    const n = Number(header[2]);
-    out.set(oid, buf.subarray(nl + 1, nl + 1 + n));
-    i = nl + 1 + n + 1;
-  }
-  return out;
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });

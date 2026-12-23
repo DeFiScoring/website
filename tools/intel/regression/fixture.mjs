@@ -151,7 +151,8 @@ export function validateFixture(f) {
   else {
     onlyKeys(pv, ["recorded_by", "recorded_at", "audited_commit", "source_refs"], "provenance", p);
     if (!str(pv.recorded_by, 80)) p.push("provenance.recorded_by: malformed");
-    if (typeof pv.recorded_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(pv.recorded_at)) p.push("provenance.recorded_at: must be an ISO UTC second");
+    const t = typeof pv.recorded_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(pv.recorded_at) ? Date.parse(pv.recorded_at) : NaN;
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 19) + "Z" !== pv.recorded_at) p.push("provenance.recorded_at: must be an ISO UTC second");
     if (typeof pv.audited_commit !== "string" || !SHA40.test(pv.audited_commit)) p.push("provenance.audited_commit: must be a full commit");
     if (!Array.isArray(pv.source_refs) || !pv.source_refs.every((x) => str(x, 300))) p.push("provenance.source_refs: malformed");
   }

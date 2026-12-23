@@ -239,6 +239,53 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   check("cli: refuses a store inside the repository", throws(() => cli(["index", "--repo", repo, "--store", path.join(repo, "idx")], { out: () => {} }), "store_inside_repository"));
 }
 
+// ---------------- names, locale and clone settings that must not change an index ----------------
+{
+  const files = (o) => Object.defineProperty({ ...o }, "__proto__", { value: "export const p = 1;\n", enumerable: true, configurable: true, writable: true });
+  const before = memorySnapshot("syn-n0", { "src/use.js": 'import "./constructor";\nimport "../__proto__";\n' }, makeScope());
+  const after = memorySnapshot("syn-n1", files({ "src/use.js": 'import "./constructor";\nimport "../__proto__";\n', "src/constructor": "x\n", constructor: "y\n", toString: "z\n" }), makeScope());
+  const i0 = build(before), i1 = update(i0, after);
+  check("names: files called constructor, toString and __proto__ are added, not changed or lost", eq([...i1.delta.added].sort(), ["__proto__", "constructor", "src/constructor", "toString"]) && i1.delta.changed.length === 0, i1.delta);
+  check("names: imports of such files resolve, and incremental equals clean", eq(i1.edges, [["src/use.js", "__proto__"], ["src/use.js", "src/constructor"]]) && digest(i1) === digest(build(after)), i1.edges);
+  const back = update(i1, before);
+  check("names: deleting them equals a clean build of the earlier tree", digest(back) === digest(i0) && back.delta.deleted.length === 4, back.delta);
+  const dir = path.join(tmp, "names"); const st = openStore(dir); st.publish(i1);
+  check("names: such an index survives the store", digest(st.load()) === digest(i1) && digest(update(st.load(), before)) === digest(i0));
+  check("names: a stored index that resolves to an inherited name is dangling", validateIndex({ ...i0, files: { "src/use.js": { ...i0.files["src/use.js"], imports: [{ specifier: "x", line: 1, kind: "static", resolved: "constructor" }] } } }).includes("dangling:src/use.js"));
+
+  const probe = `import { memorySnapshot } from ${JSON.stringify(path.join(root, "tools/intel/code/snapshot.mjs"))}; import { build, digest } from ${JSON.stringify(path.join(root, "tools/intel/code/index.mjs"))};
+    const names = ["aa", "ab", "Z", "a", "a-b", "a_b", "B", "\u007a"]; const f = {}; for (const n of names) f["src/" + n + ".js"] = "export const x = 1;\\n";
+    f["src/m.js"] = names.map((n) => 'import "./' + n + '.js";').join(" ") + "\\n"; console.log(new Intl.Collator().resolvedOptions().locale, digest(build(memorySnapshot("syn-l", f))));`;
+  const inLocale = (l) => execFileSync(process.execPath, ["--input-type=module", "-e", probe], { env: { ...process.env, LC_ALL: l, LANG: l } }).toString().trim().split(" ");
+  const en = inLocale("en_US.UTF-8"), da = inLocale("da_DK.UTF-8");
+  check("locale: the digest is the same under a locale that sorts differently", en[0] !== da[0] && en[1] === da[1], { en, da });
+}
+{
+  const repo = path.join(tmp, "settings");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  g("init", "-q", "-b", "main");
+  const secret = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
+  fs.writeFileSync(path.join(repo, "src/a.js"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(repo, "src/s.js"), "export const s = 1;\n");
+  g("add", "-A"); g("commit", "-q", "-m", "c0");
+  const c0 = g("rev-parse", "HEAD"), want = digest(build(gitSnapshot(repo, c0)));
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "*.js binary\n");
+  check("settings: an uncommitted .gitattributes does not change a pinned commit's index", digest(build(gitSnapshot(repo, c0))) === want);
+  check("settings: a snapshot from a subdirectory of the clone lists the whole commit", eq(gitSnapshot(path.join(repo, "src"), c0).paths(), ["src/a.js", "src/s.js"]));
+  fs.rmSync(path.join(repo, ".gitattributes"));
+  fs.writeFileSync(path.join(repo, "src/a.js"), "export const a = 2;\n");
+  fs.writeFileSync(path.join(repo, "src/s.js"), `export const s = "${secret}";\n`);
+  g("add", "-A"); g("commit", "-q", "-m", "c1");
+  const c1 = g("rev-parse", "HEAD");
+  const lines = [], store = path.join(tmp, "settings-store"), run = (rev) => cli(["index", "--repo", repo, "--rev", rev, "--store", store, "--verify-clean"], { out: (s) => lines.push(s) });
+  const codes = [run(c0), run(c1)], idx = openStore(store).load();
+  check("cli: applies the INT-031 policy, so a file that gains a credential format leaves the index", eq(codes, [0, 0]) && !Object.keys(idx.files).includes("src/s.js") && !JSON.stringify(idx).includes(secret) && JSON.parse(lines[1]).deleted === 1 && JSON.parse(lines[1]).git_agrees === true, { codes, lines });
+  check("cli: parses with the INT-032 structural extractor", idx.extractor.name !== referenceExtractor.name, idx.extractor);
+  g("replace", c0, c1);
+  check("settings: refs/replace does not substitute another commit's content", digest(build(gitSnapshot(repo, c0))) === want);
+}
+
 // ---------------- documentation ----------------
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/code-index.md"), "utf8");

@@ -16,6 +16,7 @@ flowchart LR
 |---|---|---|---|---|
 | Failure fingerprints | INT-037, #1105 | `tools/intel/lib/failure-fingerprint.mjs`, CLI `fingerprint-cli.mjs` | `failure-fingerprint.v1.json` (`intel.failure-fingerprint.v1`) | `test/intel-failure-fingerprint.mjs` |
 | Root causes | INT-038, #1106 | `tools/intel/lib/root-causes.mjs`, CLI `root-causes-cli.mjs` | `root-causes.v1.json` (`intel.root-causes.v1`) | `test/intel-root-causes.mjs` |
+| Failure dossier | #1106 to #1109 | `tools/intel/lib/failure-dossier.mjs` | none (`intel.failure-dossier.v1`, below) | `test/intel-failure-dossier.mjs` |
 | Repair patterns | INT-039, #1107 | `tools/intel/lib/repair-patterns.mjs`, CLI `repair-patterns-cli.mjs` | `repair-pattern.v1.json` (`intel.repair-pattern.v1`) | `test/intel-repair-patterns.mjs` |
 
 Where the stages sit in the INT-001 architecture:
@@ -336,3 +337,32 @@ The suite makes 89 checks (90 once INT-025's validator is on main) over syntheti
 - the contract drift check and the CLI.
 
 I ran the suite against 18 hand-made mutants of the module, and later 10 of the admission handoff; every one was caught.
+
+## Failure dossier: the joined story
+
+`dossier({ fingerprint, entries, patterns, fixtures, verdicts, rejected, admissions, context })` joins one INT-037 fingerprint to its confirmed cause, reviewed repair, regression fixture and rejected solutions. It joins only through keys the stores verify:
+
+| From | To | Key |
+|---|---|---|
+| Fingerprint | Confirmed cause and repair | The INT-038 ledger, replayed; one that does not replay is refused (`ledger_invalid`) |
+| Cause | INT-039 repair pattern | Same hypothesis, same `confirm` entry, same merge commit |
+| Repair | INT-040 regression fixture | The repair's merge commit is the fixture's `revisions.fixing` |
+| Fixture | INT-041 rejected solution | The record's `problem.regression_fixture` |
+
+It never joins on an issue number, a path, wording or an `fp1:` value (INT-010's fingerprint, a different hash). Hypotheses that are not confirmed are listed apart. A pattern is `admitted` only with an INT-025 record for its digest from a reviewer who is neither the submitter nor anyone who wrote, approved or confirmed the repair. A fixture has `guards_repair: true` only when a replay returned `reproduced`.
+
+**`gaps`** says what the story lacks: `no_confirmed_cause`, `no_repair_pattern`, `no_admitted_pattern`, `no_regression_fixture`, `fixture_not_replayed`, `fixture_not_reproduced`.
+
+**`unresolved`** lists records that name this failure but do not join:
+
+| Reason | When |
+|---|---|
+| `pattern_invalid` | The candidate was edited or is malformed |
+| `cause_not_confirmed_now` | The pattern's cause is not confirmed in this ledger, for example after a recurrence |
+| `confirmation_differs` | The cause was confirmed again since the pattern was derived |
+| `repair_differs` | The pattern names another merge commit |
+| `fixture_invalid`, `rejection_invalid` | The record fails its own validation |
+| `rejection_not_admitted` | No independent admission |
+| `rejection_retired` | The decision behind the rejection was reversed |
+
+**Limits.** No confirmed root cause exists for this repository yet, so every dossier so far is synthetic. A fixture whose fixing revision is a commit inside the pull request, rather than its merge commit, does not join.

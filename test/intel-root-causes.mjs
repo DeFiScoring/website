@@ -172,6 +172,14 @@ for (const [name, mk, want] of cases) {
     { reviewer: "rev-b", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) },
     { reviewer: "rev-b", state: "COMMENTED", commit_id: HEAD, submitted_at: T(3) }] });
   check("review: the latest non-comment review counts (changes requested, then approved, then a comment)", codesOf(latest).length === 0, codesOf(latest));
+  // "00Z" sorts after "00.900Z" as text, but it is the earlier instant.
+  const sub = (first, second) => ({ ...REPAIR(), reviews: [{ reviewer: "rev-b", state: first, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00Z" }, { reviewer: "rev-b", state: second, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00.900Z" }] });
+  check("review: fractions of a second are compared as time, not as text", reviewStatus(sub("APPROVED", "CHANGES_REQUESTED")).code === "repair_changes_requested" && reviewStatus(sub("CHANGES_REQUESTED", "APPROVED")).ok === true);
+  check("review: a review time that does not exist is malformed", reviewStatus({ ...REPAIR(), reviews: [{ ...REPAIR().reviews[1], submitted_at: "2026-02-30T00:00:00Z" }] }).code === "malformed");
+  {
+    const l = new RootCauseLedger(), mk = (t, n) => l.propose({ at: t, actor: "dev-c", fingerprint: FP, statement: `time ${n}`, suspects: [] });
+    check("ledger: time is compared as time: half a second later is accepted, earlier is refused", mk("2026-12-19T09:00:00Z", 1).ok && mk("2026-12-19T09:00:00.500Z", 2).ok && mk("2026-12-19T09:00:00Z", 3).code === "time_regressed" && mk("2026-13-01T00:00:00Z", 4).code === "malformed");
+  }
   const order = evidence(obs, { ...REPAIR(), reviews: [REPAIR().reviews[1], { reviewer: "rev-b", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(0) }] });
   check("review: ordered by submitted_at, not by array position", codesOf(order).length === 0, codesOf(order));
 }

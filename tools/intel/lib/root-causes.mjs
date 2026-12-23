@@ -87,6 +87,12 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+/** Milliseconds of a UTC timestamp, or NaN when it is not one or names no real date. Text order is not time order: "00Z" sorts after "00.900Z". */
+export const instant = (s) => {
+  if (typeof s !== "string" || !ISO.test(s)) return NaN;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === s.slice(0, 19) ? ms : NaN;
+};
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ACTOR = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
@@ -165,7 +171,7 @@ function repairShape(r) {
   if (!Array.isArray(r.reviews) || r.reviews.length > 200) return "malformed";
   for (const v of r.reviews) {
     if (!exactKeys(v, ["reviewer", "state", "commit_id", "submitted_at"])) return "malformed";
-    if (!ACTOR.test(v.reviewer) || !REVIEW_STATES.includes(v.state) || !HEX40.test(v.commit_id) || !ISO.test(v.submitted_at)) return "malformed";
+    if (!ACTOR.test(v.reviewer) || !REVIEW_STATES.includes(v.state) || !HEX40.test(v.commit_id) || Number.isNaN(instant(v.submitted_at))) return "malformed";
   }
   return null;
 }
@@ -178,7 +184,7 @@ function repairShape(r) {
 export function reviewStatus(repair) {
   if (repairShape(repair)) return { ok: false, code: "malformed", approvers: [] };
   const latest = new Map();
-  const ordered = repair.reviews.map((v, i) => ({ v, i })).sort((a, b) => (a.v.submitted_at === b.v.submitted_at ? a.i - b.i : a.v.submitted_at < b.v.submitted_at ? -1 : 1));
+  const ordered = repair.reviews.map((v, i) => ({ v, i, t: instant(v.submitted_at) })).sort((a, b) => a.t - b.t || a.i - b.i);
   for (const { v } of ordered) if (v.state !== "COMMENTED") latest.set(v.reviewer.toLowerCase(), v);
   const finals = [...latest.values()];
   if (finals.some((v) => v.state === "CHANGES_REQUESTED")) return { ok: false, code: "repair_changes_requested", approvers: [] };
@@ -358,9 +364,9 @@ export class RootCauseLedger {
     const reject = (code) => ({ ok: false, logged: false, code });
     const inputs = given.type === "refused" ? { ...given, type, body: given.body.request } : given;
     if (!TYPES.includes(type) || type === "refused") return reject("malformed");
-    if (!isStr(inputs.at, 30) || !ISO.test(inputs.at) || !isStr(inputs.actor, 50) || !ACTOR.test(inputs.actor)) return reject("malformed");
+    if (Number.isNaN(instant(inputs.at)) || !isStr(inputs.actor, 50) || !ACTOR.test(inputs.actor)) return reject("malformed");
     const last = this.log[this.log.length - 1];
-    if (last && inputs.at < last.at) return reject("time_regressed");
+    if (last && instant(inputs.at) < instant(last.at)) return reject("time_regressed");
     const body = inputs.body;
     const keys = { propose: ["fingerprint", "statement", "suspects"], begin_test: [], confirm: ["evidence"], refute: ["reason"], withdraw: [], reopen: ["history", "occurrences"] }[type];
     if (!exactKeys(body, keys)) return reject(isObj(body) ? "unknown_field" : "malformed");

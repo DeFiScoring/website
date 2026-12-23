@@ -4,3 +4,5 @@
 - Each item carries a citation with file, line range and commit, and a trust label (`admitted-knowledge` or `quoted-evidence`). It sits inside a nonce fence that its text cannot close or forge, and instruction-like text is flagged as quoted data.
 - The whole context respects the supplied tokenizer's budget. Invalid tokenizer results refuse assembly. Items are cut at whole normalized lines with their citation adjusted.
 - Ambiguous record IDs and malformed revocation fields are refused. The offline suite in `test/intel-context.mjs` includes an INT-023 ledger revocation check and 300 budget fuzz cases.
+- Instruction-like text split by control, zero-width or full-width characters, or by a line break, is now flagged. A record id that could break the fence is refused.
+- New options drop hits under a relevance floor and records whose cited lines have changed at the target revision. `checkClaims()` withholds claims with no verbatim quote from an included item. It checks the evidence, not whether the claim follows from it.

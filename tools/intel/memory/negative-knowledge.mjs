@@ -42,6 +42,8 @@ export const KNOWLEDGE_STATE = "knowledge-candidate";
 
 const SHA40 = /^[0-9a-f]{40}$/, SHA256 = /^[0-9a-f]{64}$/, FP = /^fp1:[0-9a-f]{64}$/, RF = /^rf1:[0-9a-f]{64}$/;
 const ISSUE = /^#[0-9]{1,6}$/, REL = /^(?!\/)(?!.*\.\.)[A-Za-z0-9_./-]{1,200}$/, ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+/** A UTC second that exists: a date like 2026-13-01 would parse to nothing and never come due. */
+const isTime = (s) => { if (typeof s !== "string" || !ISO.test(s)) return false; const ms = Date.parse(s); return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) + "Z" === s; };
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 
 export function canonicalJson(v) {
@@ -141,10 +143,10 @@ export function validateRejected(r) {
     const bad = () => p.push(`invalidation.criteria[${i}]: malformed ${plain(c) && INVALIDATION_KINDS.includes(c.kind) ? c.kind : "criterion"}`);
     if (!plain(c) || !INVALIDATION_KINDS.includes(c.kind)) return bad();
     if (c.kind === "file_changed" && !(typeof c.path === "string" && REL.test(c.path) && plain(cx) && Array.isArray(cx.files) && cx.files.some((f) => f.path === c.path))) bad();
-    if (c.kind === "dependency_changed" && !(str(c.name, 120) && plain(cx) && plain(cx.dependencies) && c.name in cx.dependencies)) bad();
+    if (c.kind === "dependency_changed" && !(str(c.name, 120) && plain(cx) && plain(cx.dependencies) && Object.hasOwn(cx.dependencies, c.name))) bad();
     if (c.kind === "decision_reversed" && !str(c.ref, 300)) bad();
     if (c.kind === "fixture_verdict_changed" && !(typeof c.fixture === "string" && RF.test(c.fixture) && str(c.verdict, 40))) bad();
-    if (c.kind === "review_after" && !(typeof c.at === "string" && ISO.test(c.at))) bad();
+    if (c.kind === "review_after" && !isTime(c.at)) bad();
   });
   // Optional; absent is the only way to say "not recorded" (null is refused).
   if ("alternative" in r) {
@@ -162,7 +164,7 @@ export function validateRejected(r) {
   else {
     keys(pv, ["recorded_by", "recorded_at", "audited_commit", "source_refs"], "provenance", p);
     if (!str(pv.recorded_by, 80)) p.push("provenance.recorded_by: malformed");
-    if (typeof pv.recorded_at !== "string" || !ISO.test(pv.recorded_at)) p.push("provenance.recorded_at: ISO UTC second");
+    if (!isTime(pv.recorded_at)) p.push("provenance.recorded_at: ISO UTC second");
     if (typeof pv.audited_commit !== "string" || !SHA40.test(pv.audited_commit)) p.push("provenance.audited_commit: full commit");
     if (!Array.isArray(pv.source_refs) || !pv.source_refs.every((x) => str(x, 300))) p.push("provenance.source_refs: malformed");
   }
@@ -248,7 +250,7 @@ export function evaluateRejection(r, ctx = {}) {
     if (now === undefined) { worse(STATES.STALE); reasons.push({ kind: "context_dependency", name, outcome: "unknown" }); }
     else if (now !== ver) { worse(STATES.STALE); reasons.push({ kind: "context_dependency", name, outcome: "changed" }); }
   }
-  const nowMs = typeof ctx.now === "string" && ISO.test(ctx.now) ? Date.parse(ctx.now) : NaN;
+  const nowMs = isTime(ctx.now) ? Date.parse(ctx.now) : NaN;
   for (const c of r.invalidation.criteria) {
     if (c.kind === "decision_reversed") {
       if ((ctx.reversed || []).includes(c.ref)) { worse(STATES.INVALIDATED); reasons.push({ kind: c.kind, ref: c.ref, outcome: "reversed" }); }

@@ -11,7 +11,7 @@
 // the same snapshot: digest(update(prev, s)) === digest(build(s)).
 
 import crypto from "node:crypto";
-import { referenceExtractor } from "./extract.mjs";
+import { referenceExtractor, byCodeUnit } from "./extract.mjs";
 import { isHeldoutPath } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.code-index.v1";
@@ -27,6 +27,11 @@ export function canonical(v) {
   return JSON.stringify(v ?? null);
 }
 export const digest = (index) => sha256(canonical({ ...index, delta: undefined, parent: undefined }));
+
+// A repository may hold files named "constructor" or "__proto__", so path maps
+// have no prototype, and maps read back from JSON are read through own().
+const pathMap = () => Object.create(null);
+const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 
 // ---------- import resolution (depends on the set of paths only) ----------
 
@@ -88,8 +93,8 @@ const extractorId = (e) => ({ name: e.name, version: e.version });
 function finish(commit, extractor, files) {
   const edges = [];
   for (const p of Object.keys(files).sort()) for (const i of files[p].imports) if (i.resolved) edges.push([p, i.resolved]);
-  const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-  const sorted = {};
+  const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => byCodeUnit(a[0], b[0]) || byCodeUnit(a[1], b[1]));
+  const sorted = pathMap();
   for (const p of Object.keys(files).sort()) sorted[p] = files[p];
   return { schema: SCHEMA, commit, extractor: extractorId(extractor), files: sorted, edges: uniq };
 }
@@ -101,7 +106,7 @@ function resolveAll(files, paths) {
 
 /** Clean build of one snapshot. */
 export function build(snapshot, { extractor = referenceExtractor } = {}) {
-  const files = {};
+  const files = pathMap();
   for (const p of snapshot.paths()) if (!isHeldoutPath(p)) files[p] = extractFile(snapshot, p, extractor);
   resolveAll(files, Object.keys(files));
   return finish(snapshot.commit, extractor, files);
@@ -128,16 +133,16 @@ export function update(prev, snapshot, { extractor = referenceExtractor, base = 
     const idx = build(snapshot, { extractor });
     const all = Object.keys(idx.files);
     const gone = Object.keys(prev.files).filter((p) => !idx.files[p]);
-    return { ...idx, parent: prev.commit, delta: { added: all.filter((p) => !prev.files[p]), changed: all.filter((p) => prev.files[p]), deleted: gone, reresolved: all, affected: [...new Set([...all, ...gone])].sort(), full_rebuild: true } };
+    return { ...idx, parent: prev.commit, delta: { added: all.filter((p) => !own(prev.files, p)), changed: all.filter((p) => own(prev.files, p)), deleted: gone, reresolved: all, affected: [...new Set([...all, ...gone])].sort(), full_rebuild: true } };
   }
   const now = snapshot.paths().filter((p) => !isHeldoutPath(p));
   const nowSet = new Set(now);
   const added = [], changed = [], unchanged = [];
-  for (const p of now) { const old = prev.files[p]; if (!old) added.push(p); else if (old.blob !== snapshot.blob(p)) changed.push(p); else unchanged.push(p); }
+  for (const p of now) { const old = own(prev.files, p); if (!old) added.push(p); else if (old.blob !== snapshot.blob(p)) changed.push(p); else unchanged.push(p); }
   const deleted = Object.keys(prev.files).filter((p) => !nowSet.has(p)).sort();
 
-  const files = {};
-  for (const p of unchanged) files[p] = clone(prev.files[p]);
+  const files = pathMap();
+  for (const p of unchanged) files[p] = clone(own(prev.files, p));
   for (const p of [...added, ...changed]) files[p] = extractFile(snapshot, p, extractor);
 
   // A file keeps its resolution unless one of its candidate targets appeared or vanished.
@@ -195,7 +200,7 @@ export function validateIndex(x) {
   else for (const [p, f] of Object.entries(x.files)) {
     if (!/^[0-9a-f]{40}$/.test(f.blob)) errs.push("blob:" + p);
     for (const c of f.chunks || []) if (sha256(c.text) !== c.digest || c.start_line < 1 || c.end_line < c.start_line) errs.push("chunk:" + p);
-    for (const i of f.imports || []) if (i.resolved !== null && !x.files[i.resolved]) errs.push("dangling:" + p);
+    for (const i of f.imports || []) if (i.resolved !== null && !own(x.files, i.resolved)) errs.push("dangling:" + p);
   }
   if (!Array.isArray(x?.edges)) errs.push("edges");
   return errs;

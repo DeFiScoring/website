@@ -18,7 +18,7 @@
 // for every revision in which the file's blob is unchanged.
 
 export const NAME = "ref-js-regex";
-export const VERSION = "1";
+export const VERSION = "2";
 
 const JS = /\.(?:m?js|cjs)$/;
 export const languageOf = (p) => JS.test(p) ? "js" : /\.md$/.test(p) ? "markdown" : /\.json$/.test(p) ? "json" : "text";
@@ -112,7 +112,9 @@ function closeSymbols(symbols, lines) {
   }
 }
 
-const sortImports = (a) => a.sort((x, y) => x.line - y.line || x.specifier.localeCompare(y.specifier) || x.kind.localeCompare(y.kind));
+/** Order by UTF-16 code unit. localeCompare would make the index depend on the machine's locale. */
+export const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const sortImports = (a) => a.sort((x, y) => x.line - y.line || byCodeUnit(x.specifier, y.specifier) || byCodeUnit(x.kind, y.kind));
 
 export function extract(path, text) {
   const language = languageOf(path);

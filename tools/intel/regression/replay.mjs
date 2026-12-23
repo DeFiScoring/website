@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateFixture, verdictFor, VERDICTS, sha256Hex } from "./fixture.mjs";
+import { GIT_ENV } from "../code/snapshot.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
@@ -32,7 +33,7 @@ const NET_GUARD = path.join(REPO_ROOT, "test/lib/net-guard.mjs");
 const OK_VERDICTS = new Set([VERDICTS.REPRODUCED, VERDICTS.OPEN, VERDICTS.PENDING]);
 
 function git(args, opts = {}) {
-  return spawnSync("git", ["-C", opts.repo || REPO_ROOT, ...args], { encoding: opts.encoding ?? "utf8", maxBuffer: 256 << 20, input: opts.input });
+  return spawnSync("git", ["-C", opts.repo || REPO_ROOT, ...args], { encoding: opts.encoding ?? "utf8", maxBuffer: 256 << 20, input: opts.input, env: { ...process.env, ...GIT_ENV } });
 }
 
 export function resolveCommit(rev, repo = REPO_ROOT) {

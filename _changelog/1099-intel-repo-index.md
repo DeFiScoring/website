@@ -10,3 +10,5 @@
 - Internal, offline and provisional: no production resource, no deployment,
   no change to the site. `test/intel-repo-index.mjs`: 55 checks.
 - Docs: `docs/intel/repo-index.md`.
+- Local `refs/replace` entries can no longer substitute another commit's
+  content for a pinned one: every git read switches object replacement off.

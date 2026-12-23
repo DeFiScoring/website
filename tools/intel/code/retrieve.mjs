@@ -86,15 +86,18 @@ export function revocationList({ paths = [], blobs = [], digests = [] } = {}) {
  * createRetriever({ index, embedder, rights, revoked, heldout, at })
  *   rights   (ref, use, at) -> { permitted, reason }; default deny
  *   revoked  (chunk) -> boolean; checked at build and on every hit
+ *   at       a fixed time for rights checks. Without it each check uses the
+ *            time it runs at, so rights that expire later stop being served.
  *   heldout  Set of restricted record identifiers and digests
- * Returns { commit, excluded, search(query, { commit, k, modes }) }.
+ * Returns { commit, excluded, search(query, { commit, k, modes, at }) }.
  */
-export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = new Date().toISOString() }) {
+export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = null }) {
+  const builtAt = at ?? new Date().toISOString();
   const excluded = { rights: 0, revoked: 0, heldout: 0 };
   const admitted = [];
   for (const c of allChunks(index)) {
     if (isHeldoutRecord(c, heldout)) { excluded.heldout++; continue; }
-    const r = rights("code:" + c.path, "rag", at);
+    const r = rights("code:" + c.path, "rag", builtAt);
     if (!r || r.permitted !== true) { excluded.rights++; continue; }
     if (revoked(c)) { excluded.revoked++; continue; }
     admitted.push(c);
@@ -131,7 +134,7 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
 
   return {
     commit: index.commit, excluded, size: admitted.length, embedder: { name: embedder.name, version: embedder.version, learned: !!embedder.learned },
-    search(query, { commit, k = 5, modes = MODES } = {}) {
+    search(query, { commit, k = 5, modes = MODES, at: when = at ?? new Date().toISOString() } = {}) {
       if (commit !== index.commit) throw new Error("revision_mismatch");
       if (typeof query !== "string" || !query.trim() || query.length > 2000) throw new Error("bad_query");
       if (!modes.length || modes.some((m) => !MODES.includes(m))) throw new Error("bad_modes");
@@ -142,9 +145,9 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
       const hits = [];
       for (const [i, e] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0])) {
         const c = admitted[i];
-        // Defence in depth: a revocation recorded after the retriever was built still applies.
+        // A revocation recorded, or a right that ended, after the retriever was built still applies.
         if (isHeldoutRecord(c, heldout) || revoked(c)) continue;
-        const r = rights("code:" + c.path, "rag", at);
+        const r = rights("code:" + c.path, "rag", when);
         if (!r || r.permitted !== true) continue;
         hits.push({ chunk_id: c.id, path: c.path, start_line: c.start_line, end_line: c.end_line, commit: c.commit, blob: c.blob, digest: c.digest, symbol: c.symbol, score: Number(e.score.toFixed(6)), ranks: e.ranks, text: c.text });
         if (hits.length >= k) break;
@@ -165,7 +168,7 @@ export function verifyCitation(hit, snapshot) {
   if (text === undefined) return { ok: false, reason: "missing_file" };
   if (snapshot.blob(hit.path) !== hit.blob) return { ok: false, reason: "blob_mismatch" };
   const lines = text.split("\n");
-  if (hit.start_line < 1 || hit.end_line > lines.length || hit.end_line < hit.start_line) return { ok: false, reason: "line_range" };
+  if (!Number.isInteger(hit.start_line) || !Number.isInteger(hit.end_line) || hit.start_line < 1 || hit.end_line > lines.length || hit.end_line < hit.start_line) return { ok: false, reason: "line_range" };
   if (sha256(lines.slice(hit.start_line - 1, hit.end_line).join("\n")) !== hit.digest) return { ok: false, reason: "digest_mismatch" };
   return { ok: true };
 }
