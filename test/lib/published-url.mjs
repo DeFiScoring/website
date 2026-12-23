@@ -3,8 +3,7 @@
 // API hands out (policy and methodology URLs) point at a published page and an
 // existing heading (#151, #153, #158).
 //
-// A page publishes `permalink:` from its front matter; an index file without
-// one publishes its own directory. Directories excluded
+// A page publishes `permalink:` from its front matter. Directories excluded
 // from the build (`exclude:` in _config.yml, plus `_`-prefixed ones) publish
 // nothing, so a file under docs/ never satisfies a URL.
 import fs from "node:fs";
@@ -61,8 +60,7 @@ export function resolvePublished(root, url) {
   for (const rel of sources(root, excluded(root))) {
     const text = fs.readFileSync(path.join(root, rel), "utf8");
     const fm = /^---\n([\s\S]*?)\n---/.exec(text);
-    const permalink = (fm && (/^permalink:\s*(\S+)/m.exec(fm[1]) || [])[1])
-      || (/(^|\/)index\.(md|html)$/.test(rel) ? `/${rel.replace(/index\.(md|html)$/, "")}` : null);
+    const permalink = fm && (/^permalink:\s*["']?([^\s"']+)/m.exec(fm[1]) || [])[1];
     if (permalink === want) return { file: rel, text, anchorOk: !anchor || anchorsOf(text).has(anchor) };
   }
   return null;
