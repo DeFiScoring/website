@@ -2,6 +2,10 @@
 export const HELDOUT_PATHS = Object.freeze([
   /(^|\/)(heldout|held-out|eval-answers)\//i,
   /^tools\/intel\/bench\//,
+  // INT-042 replay: held-out tasks, their fixing commits and the answer key.
+  /^tools\/intel\/replay\/data\//,
+  // Scorer files by name, wherever they are kept.
+  /(^|\/)answer-keys?\.[^\/]+$/i,
 ]);
 
 export function isHeldoutPath(path) {

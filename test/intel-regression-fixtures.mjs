@@ -72,6 +72,7 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
   rejects("a control character in the title", mut((f) => { f.title = "x\u0007y"; }), /title: malformed/);
   rejects("an admitted knowledge state", mut((f) => { f.knowledge_state = "admitted-knowledge"; }), /knowledge_state/);
   rejects("a fingerprint in the wrong format", mut((f) => { f.failure.fingerprint = "sha256:abc"; }), /fingerprint: must be/);
+  for (const at of ["2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z", "2026-12-19", 20261219, ["2026-12-19T00:00:00Z"], null]) rejects(`a record time of ${JSON.stringify(at)}`, mut((f) => { f.provenance.recorded_at = at; }), /recorded_at/);
   const msgs = validateFixture(mut((f) => { f.title = "SECRET-VALUE-\u0001"; f.slug = "SECRET"; })).join(" ");
   check("validator messages never echo record values", !/SECRET/.test(msgs), msgs);
 }

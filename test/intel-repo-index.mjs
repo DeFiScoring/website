@@ -211,7 +211,7 @@ let B;
   const ids = new Set(DETECTORS.filter((d) => d.class === "restricted").map((d) => d.id));
   check("policy: every content detector is a restricted-class detector of intel-redaction/1 (INT-015)", DEFAULT_POLICY.content.detectors.every((d) => ids.has(d)));
   check("policy: an unknown detector, a bad schema and a bad size are refused", throws(() => compilePolicy({ ...DEFAULT_POLICY, content: { detectors: ["nope"] } })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, schema: "x" })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, max_bytes: 0 })));
-  check("policy: digest changes with any edit", compilePolicy().ref.sha256 !== compilePolicy({ ...DEFAULT_POLICY, version: "2" }).ref.sha256);
+  check("policy: digest changes with any edit", compilePolicy().ref.sha256 !== compilePolicy({ ...DEFAULT_POLICY, version: DEFAULT_POLICY.version + ".1" }).ref.sha256);
   const small = { ...structuredClone(DEFAULT_POLICY), max_bytes: 30 };
   const ms = pinnedSnapshot(repo, A, { policy: small }).manifest();
   check("policy: max_bytes excludes larger files as oversize, before they are read", ms.excluded.some((x) => x.path === "src/a.js" && x.rule === "oversize") && !ms.files.some((f) => f.bytes > 30));
@@ -253,6 +253,11 @@ let B;
   const tracked = new Set(listCommit(root, m.commit).map((e) => e.path));
   const bad = m.files.filter((f) => /(^|\/)(node_modules|dist|heldout|held-out|eval-answers)\//.test(f.path) || /^tools\/intel\/bench\//.test(f.path) || /\.min\.js$|(^|\/)\.env/.test(f.path));
   check("this repository: no dependency, build output, held-out or secret-named path is indexed", bad.length === 0, bad.slice(0, 5));
+  // Not by path: the replay canary is written only in its answer key, so finding it in served text means the answers are served.
+  const canary = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/replay/data/answer-key.json"), "utf8")).canary;
+  const keys = [...tracked].filter((p) => /answer-key/i.test(path.posix.basename(p)));
+  check(`this repository: no answer key is indexed (${keys.length} tracked), and the replay canary is in no indexed file`, keys.length >= 4 && keys.every((p) => m.excluded.some((x) => x.path === p && x.rule === "restricted-heldout")) && snap.paths().every((p) => !snap.read(p).includes(canary)), keys);
+  check("this repository: the replay's held-out cases and fixing commits are not indexed", !snap.paths().some((p) => p.startsWith("tools/intel/replay/data/")) && snap.paths().includes("tools/intel/replay/retrieve.mjs"));
   check("this repository: .npmrc is excluded as a secret file, tracked files only", m.excluded.some((x) => x.path === ".npmrc" && x.rule === "secret-file") && m.files.every((f) => tracked.has(f.path)));
   check("this repository: this test file itself is indexed (it holds no credential-shaped text)", m.files.some((f) => f.path === "test/intel-repo-index.mjs") || !g(root, "ls-files", "test/intel-repo-index.mjs"));
 }

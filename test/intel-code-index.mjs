@@ -70,6 +70,7 @@ const throws = (f, msg) => { try { f(); return false; } catch (e) { return msg ?
   const sc = makeScope({ include: ["src/"] });
   check("scope: include prefix", sc.accepts("src/a.js") && !sc.accepts("other/a.js") && !sc.accepts("srcx/a.js"));
   check("scope: held-out evaluation directories are never indexed", !sc.accepts("src/heldout/q.js") && !sc.accepts("src/x/held-out/a.md") && !sc.accepts("src/eval-answers/a.json"));
+  { const all = makeScope(); check("scope: replay data and answer-key files are never indexed, ordinary files with similar names are", ["tools/intel/replay/data/cases.json", "validation/explanation/answer-key.json", "x/Answer-Keys.v2.jsonl"].every((p) => !all.accepts(p)) && ["tools/intel/replay/evaluate.mjs", "test/answer-key-format.mjs", "docs/answers.md"].every((p) => all.accepts(p))); }
   check("scope: traversal, absolute, empty segments and node_modules refused", ["src/../x.js", "/src/a.js", "src//a.js", "src/./a.js", "src/node_modules/p/i.js", "src/a\u0000.js"].every((p) => !sc.accepts(p)));
   const ms = memorySnapshot("syn-1", { "src/a.js": "x", "src/bin.dat": "a\u0000b", "src/heldout/ans.md": "secret answer", "lib/z.js": "y" }, sc);
   check("memorySnapshot: binary, held-out and out-of-scope files dropped", eq(ms.paths(), ["src/a.js"]));
@@ -121,6 +122,10 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   check("update refuses something that is not an index", throws(() => update({ files: {} }, snap("x", next2)), "bad_previous_index"));
   const other = { name: "other-extractor", version: "2", extract: referenceExtractor.extract };
   const i3 = update(i2, snap("syn-3", next2), { extractor: other });
+  {
+    const f = update(i0, snap("syn-f", next), { extractor: other }).delta;
+    check("delta after a full rebuild still says what was added, changed and deleted", eq(f.added, ["docs/b2.md", "src/ghost.js"]) && f.changed.includes("src/c.js") && !f.changed.includes("src/ghost.js") && eq(f.deleted, ["docs/b.md", "src/e.js"]) && f.deleted.every((p) => f.affected.includes(p)), f);
+  }
   check("a different extractor forces a full rebuild", i3.delta.full_rebuild === true && i3.extractor.name === "other-extractor" && digest(i3) === digest(build(snap("syn-3", next2), { extractor: other })));
   check("no-op update: empty delta, same content digest apart from commit", eq([i2.delta.added, i2.delta.changed].map((x) => x.length), [0, 1]) && update(i2, snap("syn-2", next2)).delta.affected.length === 0);
 }
