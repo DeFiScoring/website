@@ -1,6 +1,6 @@
 # Critical conditions
 
-Status: draft vocabulary, pending review (#525). Vocabulary version: `1-draft`. Code: `CRITICAL_CONDITIONS`, `CONDITION_CODES` and `CONDITIONS_VERSION` in [`worker/lib/overrides.js`](../../worker/lib/overrides.js). Schema: `migrations/0066_override_conditions.sql`. Tests: [`test/overrides.mjs`](../../test/overrides.mjs), [`test/asset-bands.mjs`](../../test/asset-bands.mjs).
+Status: draft vocabulary, pending review (#525). Vocabulary version: `1-draft`. Code: `CRITICAL_CONDITIONS`, `CONDITION_CODES` and `CONDITIONS_VERSION` in [`worker/lib/overrides.js`](../../worker/lib/overrides.js). Schema: `migrations/0048_override_conditions.sql`. Tests: [`test/overrides.mjs`](../../test/overrides.mjs), [`test/asset-bands.mjs`](../../test/asset-bands.mjs).
 
 A critical condition names **what happened** to a subject: a confirmed exploit, broken backing, halted redemption. An override reason code (`material_incident`, `source_dispute`, …) says why a reviewer acted. A condition is optional on an override and is recorded only on reviewed evidence. A model, a scorer or a language model never records one.
 
@@ -30,9 +30,9 @@ A condition is part of an override record ([overrides.md](overrides.md)), not a 
 - `condition_evidence_ref`, which must be one of the override's own `evidence_refs`;
 - `conditions_version`, written by the library.
 
-The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. The schema (migration 0066) refuses the same with one trigger for the code and type, and one that requires all four fields together and a cited reference.
+The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. The schema (migration 0048) refuses the same with one trigger for the code and type, and one that requires all four fields together and a cited reference.
 
-Where migration 0066 is not applied, `createOverride` refuses an override that names a condition with `condition_storage_unavailable` and writes nothing. It never stores the override without its condition. An override without a condition keeps the id and record hash it had before conditions existed.
+Where migration 0048 is not applied, `createOverride` refuses an override that names a condition with `condition_storage_unavailable` and writes nothing. It never stores the override without its condition. An override without a condition keeps the id and record hash it had before conditions existed.
 
 Who may confirm a condition is decided under #239 and #242.
 
@@ -67,4 +67,4 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 - The ranking and watchlist payloads, and the ranking export, do not carry the field, so those citations say nothing about conditions.
 - Automatic detection is out of scope (#188–#191, #201).
 
-History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time. 2026-12-23, storage (migration 0066), citation, research export and the legacy protocol score.
+History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time. 2026-12-23, storage (migration 0048), citation, research export and the legacy protocol score.

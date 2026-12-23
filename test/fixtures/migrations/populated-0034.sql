@@ -1,5 +1,5 @@
 -- Populated-upgrade seed (#525, #82), applied once 0034 has run: risk
--- overrides with their audit rows and one revocation, so 0066 adds its columns
+-- overrides with their audit rows and one revocation, so 0048 adds its columns
 -- to a table that holds rows and those rows are compared after every later
 -- migration. One withholding, one revoked cap. Synthetic values only.
 

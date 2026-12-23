@@ -414,10 +414,10 @@
   {
    "slot": "0048",
    "file": "0048_override_conditions.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 525,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; critical-condition columns on risk_overrides with the vocabulary as a trigger, and a trigger that refuses unreadable dates (#184)",
+   "sha256": "d20e522a51a046566998e79cc17668f407119af4e4fc747f62172ae1e689e979"
   },
   {
    "slot": "0049",
@@ -548,14 +548,6 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
-  },
-  {
-   "slot": "0066",
-   "file": "0066_override_conditions.sql",
-   "status": "main",
-   "owner_issue": 525,
-   "note": "claimed by DFS-20261223-S05 on #200 (0065 is the same session's model_validations); critical-condition columns and triggers on risk_overrides; additive",
-   "sha256": "431556b552be608d7493f3e118f0bf9a7c00ca014a9ab2c07889dccdfe2b255f"
   }
  ],
  "tables": [

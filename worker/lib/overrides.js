@@ -10,7 +10,7 @@
  * Critical conditions (#525): an override may name what happened, as a code
  * from CRITICAL_CONDITIONS, confirmed by a stated evidence type and one of its
  * evidence references. The code travels on the override marker; recording it
- * changes no severity, band or legacy value. Storage is migration 0066;
+ * changes no severity, band or legacy value. Storage is migration 0048;
  * without its columns a condition is refused, never dropped.
  */
 import { canonicalJson } from './model-registry.js';
@@ -50,7 +50,7 @@ export const CRITICAL_CONDITIONS = Object.freeze([
 ].map(Object.freeze));
 export const CONDITION_CODES = Object.freeze(CRITICAL_CONDITIONS.map((c) => c.code));
 export const CONDITION_STATES = Object.freeze(['none_recorded', 'active', 'review_overdue', 'ended']);
-/** Columns migration 0066 adds to risk_overrides. */
+/** Columns migration 0048 adds to risk_overrides. */
 export const CONDITION_COLUMNS = Object.freeze(['condition_code', 'condition_evidence_type', 'condition_evidence_ref', 'conditions_version']);
 
 /** The only wording for absence: never "none" or "safe". */
@@ -216,7 +216,7 @@ export async function createOverride(db, o, { max_seconds, at = new Date().toISO
   // overrides without one are exactly what they were before #525.
   const condition = o.condition_code != null;
   if (condition) {
-    if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (migration 0066 not applied)');
+    if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (migration 0048 not applied)');
     Object.assign(record, { condition_code: o.condition_code, condition_evidence_type: o.condition_evidence_type, condition_evidence_ref: o.condition_evidence_ref, conditions_version: CONDITIONS_VERSION });
   }
   const record_hash = hex(canonicalJson(record));
