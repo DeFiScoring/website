@@ -286,17 +286,13 @@ export function checkChangelog(notes, text, { requireCurrent = false, landed = n
 }
 
 // Lost entries: a note at the base that is not a note now (by heading, so a
-// rename is fine, and so is a new number with the text kept) and whose heading is not in CHANGELOG.md either.
+// rename is fine) and whose heading is not in CHANGELOG.md either.
 export function lostEntries(baseEntries, notes, text) {
   const now = new Set(notes.map((n) => n.heading));
-  // A note moved to another number (the fix for duplicate-id) is not lost when
-  // its title is unchanged and its whole text is still there.
-  const title = (h) => HEADING.exec(h)[1];
-  const renumbered = (b) => notes.some((n) => title(n.heading) === title(b.heading) && n.body.includes(b.body));
   const inLog = new Set(sections(norm(text)).map((s) => s.heading));
   const out = [];
   for (const b of validate(baseEntries).notes) {
-    if (now.has(b.heading) || inLog.has(b.heading) || renumbered(b)) continue;
+    if (now.has(b.heading) || inLog.has(b.heading)) continue;
     out.push({ code: "lost-entry", file: b.file, message: `${b.file} exists at the base; it is neither a note now nor a section of CHANGELOG.md` });
   }
   return out;
