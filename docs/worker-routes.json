@@ -96,7 +96,6 @@
     {"method": "GET", "route": "/api/intel/summary", "sample": "/api/intel/summary", "handler": "handleIntelSummary", "module": "worker/handlers/intel-telemetry.js"},
     {"method": "GET", "route": "/api/intel/export", "sample": "/api/intel/export", "handler": "handleIntelExport", "module": "worker/handlers/intel-telemetry.js"},
     {"method": "GET", "route": "/api/account/export", "sample": "/api/account/export", "handler": "handleAccountExport", "module": "worker/handlers/account-data.js"},
-    {"method": "POST", "route": "/api/account/delete", "sample": "/api/account/delete", "handler": "handleAccountDelete", "module": "worker/handlers/account-data.js"},
-    {"method": "POST", "route": "/api/account/retention/run", "sample": "/api/account/retention/run", "handler": null, "module": "worker/index.js", "note": "shared-secret operations trigger; the entry file checks the token"}
+    {"method": "POST", "route": "/api/account/delete", "sample": "/api/account/delete", "handler": "handleAccountDelete", "module": "worker/handlers/account-data.js"}
   ]
 }

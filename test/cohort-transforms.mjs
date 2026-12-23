@@ -37,7 +37,8 @@ const rwa = {
   untyped: A("UNTYPED"), // no tokenization type declared
   noev: A("NOEVTYPE"),   // type declared without steward evidence
 };
-const typeEv = { steward_role: "rwa-steward", document_ref: "fixture://doc/transfer-restrictions", review_date: AS_OF - 7 * DAY };
+// Reviewed before every replay date below: a type reviewed after a snapshot does not place the asset in it.
+const typeEv = { steward_role: "rwa-steward", document_ref: "fixture://doc/transfer-restrictions", review_date: AS_OF - 120 * DAY };
 const T = (id, type, extra = {}) => ({ id, tokenizationType: type, typeEvidence: typeEv, ...extra });
 const rwaAssets = [
   T(rwa.fund, "distributed"), T(rwa.tbill, "distributed"), T(rwa.credit, "represented"),
@@ -128,6 +129,15 @@ check("a represented asset may carry platform-reported supply with steward evide
 check("no declared type → unclassified, in neither cohort or denominator",
   R.unclassified.some((u) => u.id === rwa.untyped && u.reason === "type-not-declared") && ![dist, rep].some((c) => find(c, rwa.untyped)));
 check("a type without steward evidence → unclassified type-without-evidence", R.unclassified.some((u) => u.id === rwa.noev && u.reason === "type-without-evidence"));
+{
+  // Reconstruction as of a snapshot (#167): evidence reviewed after it is not read.
+  const late = { ...typeEv, review_date: AS_OF + DAY };
+  check("type evidence reviewed after the snapshot → type-reviewed-after-snapshot, not placed",
+    rwaRow({ id: rwa.fund, tokenizationType: "distributed", typeEvidence: late }, rwaObs, { asOf: AS_OF }).reason === "type-reviewed-after-snapshot");
+  const lateObs = rwaObs.map((o) => (o.curated ? { ...o, curated: { ...o.curated, review_date: AS_OF + DAY } } : o));
+  check("steward evidence on an observation reviewed after the snapshot is not read",
+    rwaCohorts(rwaAssets, lateObs, { asOf: AS_OF, navBudgetMs: NAV_BUDGET }).cohorts["rwa-represented"].withheld.some((r) => /curated-reviewed-after-snapshot/.test(r.reason)));
+}
 check("a type outside distributed/represented → type-unknown", rwaRow({ id: rwa.noev, tokenizationType: "native", typeEvidence: typeEv }, [], {}).reason === "type-unknown");
 check("missing evidence on a supply observation → withheld supply:no-evidence",
   rwaRow(T(rwa.fund, "distributed"), [{ ...rwaObs[0], evidence: undefined }, rwaObs[1]], { asOf: AS_OF }).reason === "supply:no-evidence");
@@ -194,6 +204,13 @@ check("an NFT row cannot be ranked in a fungible/RWA cohort", throwsType(() => r
 check("stale floor → stale-floor withheld, dated history kept", nf(nft.stale).status === ROW_STATUS.staleFloor && nf(nft.stale).history.amount === "9" && nf(nft.stale).history.observedAt === AS_OF - 10 * DAY);
 check("spam collection → excluded with reason; absent from ranking and total; present in excluded queue",
   nf(nft.spam).status === ROW_STATUS.excludedSpam && N.excluded.some((r) => r.id === nft.spam) && !N.ranked.some((r) => r.id === nft.spam));
+check("an excluded collection keeps its review state; none recorded → unreviewed, never confirmed", nf(nft.spam).review?.state === "unreviewed" && nf(nft.spam).review.reviewedAt === null);
+{
+  const ex = (inc) => nftRow({ id: "nft_x", inclusion: { status: "excluded", reason: "spam", ...inc } }, [], { asOf: AS_OF }).review;
+  check("a dated review of an exclusion is kept; an undated one, or one after the snapshot, reads unreviewed",
+    ex({ review_state: "confirmed", reviewed_at: AS_OF - DAY }).state === "confirmed" && ex({ review_state: "confirmed" }).state === "unreviewed" && ex({ review_state: "confirmed", reviewed_at: AS_OF + DAY }).state === "unreviewed",
+    ex({ review_state: "confirmed", reviewed_at: AS_OF + DAY }));
+}
 check("unresolved identity → identity-unresolved, excluded", nf(nft.unres).status === ROW_STATUS.identityUnresolved);
 check("provider exhaustion for floor → unavailable, never a zero floor or count", nf(nft.down).status === ROW_STATUS.unavailable && !nf(nft.down).value);
 {

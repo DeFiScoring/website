@@ -661,19 +661,16 @@ async function c15() {
 
 async function c16() {
   const odd = await siweLogin(0x91, { chainId: 424242 });
-  const sess = odd.cookie && await db.prepare("SELECT * FROM sessions WHERE id=?").bind(sessionIdOf(odd.cookie)).first();
   for (const [cid, label] of [["0", "zero"], ["abc", "non-numeric"]]) {
     const r = await siweLogin(0x92, { mutate: (m) => m.replace("Chain ID: 1", "Chain ID: " + cid) });
     check(16, `Chain ID must be a positive integer (${label} refused)`, r.res.status === 401 && r.res.json?.error === "malformed_siwe_message", r.res.json);
   }
   const tam = await siweLogin(0x93, { mutate: (m) => m.replace("Chain ID: 1", "Chain ID: 10") });
   check(16, "Chain ID is covered by the signature (changing it after signing is refused)", tam.res.status === 401, tam.res.json);
-  if (odd.res.status === 200) {
-    gap(16, `no expected-chain check: an EOA login with Chain ID 424242 (no such supported chain) is accepted (status ${odd.res.status})`,
-      "worker/lib/auth.js:349 verifySiwe parses chainId (:147) but never compares it to an expected set; would live beside the domain check at worker/lib/auth.js:367");
-  } else {
-    check(16, "unexpected Chain ID refused", true);
-  }
+  check(16, "an EOA login naming a chain the service does not know is refused, with no session", odd.res.status === 401 && odd.res.json?.error === "unsupported_chain" && !odd.cookie, odd.res);
+  const known = await siweLogin(0x91, { chainId: 10 });
+  check(16, "control: the same login naming a supported chain (10) is accepted", known.res.status === 200 && !!known.cookie, known.res);
+  const sess = await db.prepare("SELECT * FROM sessions WHERE id=?").bind(sessionIdOf(known.cookie)).first();
   if (sess && !("chain_id" in sess)) {
     gap(16, "the session and wallet_connections rows record no chain: the principal is the bare address on every chain",
       "migrations/0015_account_identities.sql sessions/wallet_connections; worker/lib/auth.js createSession, worker/handlers/wallets.js handleWalletLink");
@@ -691,12 +688,9 @@ async function c16() {
   const k = await contractVerify(10);
   check(16, "EIP-1271 verification for a supported chain (10) queries that chain", k.r.ok && k.chainIds[0] === "10", k);
   const u = await contractVerify(424242);
-  if (u.r.ok && u.chainIds[0] === "1") {
-    gap(16, "EIP-1271 for an unknown Chain ID (424242) is verified against chain 1 and accepted: the claimed chain is not the chain checked",
-      "worker/lib/auth.js:294 verifyErc1271Signature: `CHAINS_BY_CHAINID[chainId] || CHAINS_BY_CHAINID[1]`; should refuse unknown chain ids");
-  } else {
-    check(16, "EIP-1271 refuses an unknown Chain ID", !u.r.ok, u);
-  }
+  check(16, "EIP-1271 refuses an unknown Chain ID without asking any chain", u.r.error === "unsupported_chain" && u.chainIds.length === 0, u);
+  const kept = (await e2.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM siwe_nonces").first()).n;
+  check(16, "an unknown Chain ID is refused before the nonce is spent", kept === 1, kept);
   erc1271 = { result: "0x", chainIds: [] };
 }
 

@@ -172,8 +172,8 @@ const COMBOS = [
 // here fails; when the fix lands, the note below asks for this list to shrink.
 // worker/lib/account-delete.js is the complete list (checked below with
 // foreign keys off); the handler calls it once S03 wires it in.
-const FK_OFF_KNOWN = new Set(["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "admin_notes",
-  "alert_events", "alert_observations", "alert_rule_state", "portfolio_positions", "portfolio_import_runs"]);
+// Empty since the route uses the complete list: a table left behind fails.
+const FK_OFF_KNOWN = new Set();
 const built = { linking: new Set(), export: new Set(), delete: new Set() };
 const misses = { fkOn: {}, fkOff: {} };
 
@@ -253,7 +253,7 @@ for (const fkOn of [true, false]) {
     if (fkOn) check(`${label} [FK on]: no row tied to the account remains (every user_id table, wallet tables, FK children)`, !Object.keys(left).length, left);
     else {
       const fresh = Object.keys(left).filter((t) => !FK_OFF_KNOWN.has(t.split(".")[0]));
-      check(`${label} [FK off]: no row remains outside the known handler gap (${[...FK_OFF_KNOWN].join(", ")})`, !fresh.length, fresh);
+      check(`${label} [FK off]: the route leaves no row behind without cascades`, !fresh.length, fresh);
     }
     check(`${label} [FK ${fkOn ? "on" : "off"}]: the bystander account and its data are untouched`,
       (await h.me(bystander)) === byId && h.one("SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?", byId).n === 1 && h.one("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ?", byId).n === 1, null);
@@ -325,6 +325,25 @@ for (const [ci, combo] of COMBOS.entries()) {
     h.one("SELECT COUNT(*) AS n FROM alert_rule_state s JOIN alert_rules r ON r.id = s.rule_id WHERE r.user_id = ?", byId).n === 1 &&
     h.one("SELECT COUNT(*) AS n FROM intel_events WHERE id = ?", "ie-by-" + ci).n === 1, null);
   check(`${label} [helper, FK off]: the old session no longer resolves`, (await h.me(cookie)) === null, null);
+}
+
+// ── The route when something is missing or unreadable ──
+{
+  const h = harness(true);
+  h.db.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE saved_views; DROP TABLE wallet_proofs;");
+  const c = await h.walletSignIn(90);
+  const del = await h.call("POST", "/api/account/delete", c);
+  check("delete on a database that awaits a migration: 200, the absent tables are not reported as failures", del.status === 200 && !del.json.errors && (await h.me(c)) === null, del.json);
+}
+{
+  const h = harness(true);
+  const c = await h.walletSignIn(91);
+  const uid = await h.me(c);
+  const prepare = h.db.prepare;
+  h.db.prepare = function (sql) { if (/^SELECT wallet_address FROM wallet_connections WHERE user_id/.test(sql)) throw new Error("D1_ERROR: fixture"); return prepare.call(this, sql); };
+  const del = await h.call("POST", "/api/account/delete", c);
+  h.db.prepare = prepare;
+  check("delete when the linked wallets cannot be read: 503, nothing erased, the session still works", del.status === 503 && del.json.error === "wallets_unavailable" && (await h.me(c)) === uid && h.one("SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?", uid).n === 1, del);
 }
 
 // ── Unlink (email, Google) and sign out everywhere ──

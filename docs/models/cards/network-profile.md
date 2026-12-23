@@ -90,7 +90,7 @@ The frame has five dimensions: `consensus_security`, `decentralisation_control`,
 - `not_applicable`, with a reason
 - `insufficient`
 - `stale`, past the age budget, which is a model-version parameter. An unset budget withholds the profile.
-- `conflicting`, when sources disagree, in any order
+- `conflicting`, when sources disagree, or one source gives two values for one date, in any order. A difference anywhere inside a value counts, and the order of its keys does not
 - `later_first_party`, for external data on a factor that needs first-party data. It means reduced confidence.
 
 **Dimension state.** The weakest state of its required factors, or of all its factors when none is required.
@@ -144,3 +144,4 @@ Not yet validated against outcomes. Profiles carry no prediction, so there is no
 
 ## Change history
 - 0.1.0-draft (2026-12-15): first frame, applicability matrix, factor inventory, classification of the 11 supported networks, and the inheritance rule (#514).
+- 2026-12-23: two evidence rules corrected (#514). A disagreement inside a nested value, such as an upgrade delay, read as agreement and now reads `conflicting`. One source giving two values for one date took the last to arrive and now reads `conflicting`. An independent oracle checks the states and the inheritance rule (`docs/models/oracles-network.md`). No factor, threshold or classification changed.

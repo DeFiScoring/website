@@ -325,6 +325,9 @@ const SUITES = [
   ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
   ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
   ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
+  ["security-authz-sharing", "two accounts: export and deletion stay separate in every table, usage ledger and plan tenant checks, revoked key replay (#240)"],
+  ["pro-revocation-restore", "a withdrawn Pro consent stays closed after replay and after restoring an older copy (#751)"],
+  ["revocation-ledger", "revocation ledger: append-only, verified on read, idempotent re-apply, restore rehearsal (#531, #751)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
   ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],
