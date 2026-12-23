@@ -474,6 +474,7 @@ const SUITES = [
   ["trust-register", "trust page statements confirmed against code; every Worker call site and CSP origin maps to a processor (#541)"],
   ["report-issue", "in-app issue report: caller controls only title and body; labels allowlisted, mentions defused (#541)"],
   ["error-exposure", "no new exception text in responses; billing and errorBody routes keep driver text in logs only (CWE-209)"],
+  ["log-redaction", "no wallet address in Worker logs: console calls name wallets by reference and redact addresses in exception text (#822)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
