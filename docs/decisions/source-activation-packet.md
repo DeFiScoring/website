@@ -60,7 +60,9 @@ The evidence each network needs to move is below. The packet's `networks` table 
 |---|---|---|
 | reachability | measured or `unverified` | reporting only |
 | permission | licence register (#195) per channel, and the Gateway rights gate per use (#786) | whether a use or channel may rely on the data |
-| activation | admission decision, every gate passed and unexpired, and the open owner decisions | whether live ingestion may start |
+| activation | admission decision, every gate the use needs (passed, reviewed and unexpired), and the six owner decisions D02, D03, D05, D07, D10 and D11 | whether live ingestion may start |
+
+Nothing passes by being absent. A missing packet, decision or gate blocks, and so does a decision dated in the future or not by a real day, a gate without a reviewer, review date or expiry, and two records of one gate.
 
 The suite shows the following:
 - With every condition met, permission and activation come out the same whether the source is `reachable`, `unreachable` or `unverified`.

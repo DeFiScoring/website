@@ -147,6 +147,9 @@
     "credential stored as an environment secret, never in the repository"
    ],
    "effect": "permits",
+   "networks": [
+    "sepolia"
+   ],
    "outstanding": [
     "test_access gate pass (D05)",
     "the owner creates the endpoint and stores its credential as an environment secret"

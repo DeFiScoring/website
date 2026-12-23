@@ -9,6 +9,7 @@
     "methods": "docs/decisions/gateway-method-matrix.json",
     "fixture": "docs/decisions/gateway-qualification-fixture.json",
     "registry": "migrations/0017_provider_registry.sql",
+    "packet": "docs/decisions/source-activation-packet.json",
     "admission_revision": "2026-12-23.1"
   },
   "summary": {

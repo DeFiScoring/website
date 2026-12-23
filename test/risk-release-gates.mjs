@@ -28,6 +28,11 @@ const codes = (ps) => ps.map((p) => p.code);
     ['aptos', 'xrp-ledger', 'solana'].every((x) => at(rec, x).adapter === null && at(rec, x).registry_chain === null && at(rec, x).missing.includes('adapter')));
   check('network qualification: Ethereum still needs its finality policy row, the other 24 an approved policy', rec.networks.every((n) => n.missing.includes(n.slug === 'ethereum' ? 'finality_policy_row' : 'approved_finality_policy')));
   check('network qualification: a finality approval without a date does not count', (() => { const i = clone(input); delete i.admission.production[0].finality.approved_on; return at(NQ.build(i), 'ethereum').missing.includes('approved_finality_policy'); })());
+  check('network qualification: a dated refusal, another date or a rule for another network is not a finality approval', [{ effect: 'withholds' }, { effect: null }, { decided_on: '2026-12-22' }, { decided_on: null }, { networks: ['base'] }, { networks: undefined }].every((over) => {
+    const i = clone(input); Object.assign(i.packet.decisions.find((d) => d.id === 'D07-finality-policy'), over);
+    return at(NQ.build(i), 'ethereum').missing.includes('approved_finality_policy');
+  }) && at(rec, 'ethereum').missing.includes('finality_policy_row'));
+  check('network qualification: an approval written on a network the owner did not name does not count', (() => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === 'base').finality, { approved_by: 'role:owner', approved_on: '2026-12-23' }); return at(NQ.build(i), 'base').missing.includes('approved_finality_policy'); })());
   check('network qualification: a decision without a reviewer or a date still needs one', ['reviewer', 'reviewed_on'].every((k) => { const i = clone(input); i.admission.production[0][k] = null; return at(NQ.build(i), 'ethereum').missing.includes('reviewer'); }));
   const edit = (slug, patch) => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === slug), patch); return codes(NQ.problems(NQ.build(i))); };
   check('network qualification: admitting a network without its evidence is a problem', edit('ethereum', { decision: 'admitted' }).includes('admitted_with_missing_evidence'));

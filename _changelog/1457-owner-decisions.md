@@ -3,5 +3,6 @@
 No network is admitted, no source is enabled and nothing is provisioned.
 
 - Recorded on 2026-12-23: the strict Cloudflare-only policy for the pilot (opt-in), the 25 network decisions as they stood, Sepolia test access, the finalized-tag rule for Ethereum only, receipts without `eth_getProof`, a spending ceiling of zero, and synthetic data only for cohorts and deployments.
-- The activation gate used to clear a decision once it had a date. It now blocks when the answer withholds permission, when its effect is missing, or when a finality rule belongs to another network.
+- The activation gate used to clear a decision once it had a date. It now blocks when the answer withholds permission, when its effect is missing, or when a finality rule belongs to another network. It also blocks when the packet, one of its six required decisions or a gate is missing, when a date is in the future or not a real day, and when a gate has no reviewer, review date or expiry. All of these used to pass.
+- The qualification record counts a finality rule as approved only when the owner's answer permits it for that network. A date alone used to be enough.
 - `eth_getTransactionReceipt` is on the RPC read list. No operation sends it yet.

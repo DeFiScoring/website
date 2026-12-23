@@ -22,6 +22,7 @@ export const INPUTS = Object.freeze({
   methods: 'docs/decisions/gateway-method-matrix.json',
   fixture: 'docs/decisions/gateway-qualification-fixture.json',
   registry: 'migrations/0017_provider_registry.sql',
+  packet: 'docs/decisions/source-activation-packet.json',
 });
 export const JSON_PATH = 'docs/decisions/network-qualification.json';
 export const VIEW_PATH = 'docs/decisions/network-qualification.md';
@@ -35,7 +36,13 @@ export function registryChains(sql) {
 const recorded = (f) => !!f && f.status === 'recorded' && f.value != null && f.value !== '';
 const state = (f) => ({ value: recorded(f) ? f.value : null, status: recorded(f) ? 'recorded' : 'unverified', ...(f?.note ? { note: f.note } : {}) });
 
-function row(entry, { gates, methods, chains, fixture }) {
+/** Whether the owner's finality answer (D07) says yes for this network. A dated refusal is an answer, not an approval. */
+function finalityPermitted(entry, packet) {
+  const d = (packet?.decisions ?? []).filter((x) => x.id === 'D07-finality-policy');
+  return d.length === 1 && d[0].effect === 'permits' && !!d[0].decided_on && d[0].decided_on === entry.finality?.approved_on && (d[0].networks ?? []).includes(entry.slug);
+}
+
+function row(entry, { gates, methods, chains, fixture, packet }) {
   const evm = EVM_FAMILIES.includes(entry.family);
   const networkId = evm && recorded(entry.chain_id) ? `eip155:${entry.chain_id.value}` : null;
   const reg = networkId ? chains.find((c) => c.network_id === networkId) ?? null : null;
@@ -49,7 +56,7 @@ function row(entry, { gates, methods, chains, fixture }) {
   else if (!recorded(entry.genesis)) missing.push('genesis_or_equivalent');
   // The owner approves the rule per chain (D07); the registry holds no policy row for any chain yet.
   if (!recorded(entry.finality)) missing.push('finality_rule');
-  const approved = !!(entry.finality?.approved_by && entry.finality?.approved_on);
+  const approved = !!(entry.finality?.approved_by && entry.finality?.approved_on) && finalityPermitted(entry, packet);
   missing.push(approved ? 'finality_policy_row' : 'approved_finality_policy');
   if (!evm) missing.push('adapter');
   if (openGates.length) missing.push('gateway_gates');
@@ -73,9 +80,9 @@ function row(entry, { gates, methods, chains, fixture }) {
   };
 }
 
-export function build({ admission, gates, methods, fixture, registry }) {
+export function build({ admission, gates, methods, fixture, registry, packet }) {
   const chains = registryChains(registry);
-  const networks = admission.production.map((e) => row(e, { gates, methods, fixture, chains }));
+  const networks = admission.production.map((e) => row(e, { gates, methods, fixture, chains, packet }));
   const used = new Set(networks.map((n) => n.registry_chain).filter(Boolean));
   const count = (f) => networks.filter(f).length;
   return {
@@ -138,7 +145,7 @@ export function render(record) {
 
 export function load(read = (p) => readFileSync(ROOT + p, 'utf8')) {
   const j = (k) => JSON.parse(read(INPUTS[k]));
-  return { admission: j('admission'), gates: j('gates'), methods: j('methods'), fixture: j('fixture'), registry: read(INPUTS.registry) };
+  return { admission: j('admission'), gates: j('gates'), methods: j('methods'), fixture: j('fixture'), packet: j('packet'), registry: read(INPUTS.registry) };
 }
 export const files = (record) => ({ [JSON_PATH]: JSON.stringify(record, null, 2) + '\n', [VIEW_PATH]: render(record) });
 
