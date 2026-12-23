@@ -8,3 +8,4 @@
 - `tools/intel/lib/signed-envelope.mjs` signs and verifies the envelope. `tools/intel/lib/release-read.mjs` is a GET-only, token-hash-checked handler for the three release paths; it is not wired into the intel Worker yet.
 - The accepted manifest shape is in `tools/intel/contracts/sync-client.v1.json`, proposed for INT-027 (#1095) to adopt or amend. The suites use a test double for the INT-027 publisher.
 - Nothing is published, deployed or provisioned, and no key or token is stored.
+- `test/intel-channel-store.mjs` runs the client over the read handler and a local R2 bucket: interruption, damaged objects, rolled-back pointers, bad signatures and competing publishers.
