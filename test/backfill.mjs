@@ -415,6 +415,34 @@ check("dryRun is pure and needs no database", dryRun(spec("x")).estimated_calls 
   await run(envR, "reorg2", { from: T + DAY });
   check("8: replaying the re-read chain changes nothing", await dump(envR) === once);
 
+  // The chain leaves the original branch at 1003 and then returns to it.
+  let phase = 0;
+  body = (n) => {
+    if (n === 5 && phase === 0) { phase = 1; return page(n, [chainRow(n, "f")], "f"); }
+    if (n === 5 && phase === 1) { phase = 2; return clean(n); }
+    if (phase === 1 && (n === 3 || n === 4)) return page(n, [chainRow(n, "f", String(500 + n)), marketRow(n)], "f", n === 3 ? "" : "f");
+    return clean(n);
+  };
+  const states = async (env, n) => JSON.parse(await dump(env)).filter((r) => r.unit === "wei" && JSON.parse(r.envelope_json).block_number === 1000 + n).map((r) => `${r.value_text}:${r.state}`).sort().join();
+  const envB = envOf();
+  await start(envB, "flip");
+  const fl = await run(envB, "flip");
+  check("8: a chain that returns to its first branch has those rows current again, and the fork's orphaned",
+    fl.status === "completed" && fl.partitions[0].rewinds === 2 && await states(envB, 3) === "103:current,103:orphaned,503:orphaned" && await states(envB, 4) === "104:current,104:orphaned,504:orphaned", { fl, at: [await states(envB, 3), await states(envB, 4)] });
+
+  // The replacement of block 1004 carries no chain observation at all.
+  let gone = false;
+  body = (n) => {
+    if (n === 5 && !gone) { gone = true; return page(n, [chainRow(n)], "", "f"); }
+    if (gone && n === 4) return page(n, [], "f", "");
+    if (n === 5) return page(n, [chainRow(n)], "", "f");
+    return clean(n);
+  };
+  const envE = envOf();
+  await start(envE, "empty");
+  const em = await run(envE, "empty");
+  check("8: a replaced block with no observations still retires the old row", em.status === "completed" && await states(envE, 4) === "104:orphaned" && await states(envE, 3) === "103:current", { em, at: await states(envE, 4) });
+
   check("8: an unknown sink is refused when planning", ["nope", "constructor", ""].every((sink) => specProblems(spec("x", { sink }), { adapters: ADAPTERS }).includes("unknown_sink")));
   body = clean;
   const envU = envOf();

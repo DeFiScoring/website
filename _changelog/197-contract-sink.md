@@ -14,3 +14,10 @@
   replaced rows are kept and marked orphaned, and a backfill with a record it
   could not store ends as `completed_with_gaps`. The default is still the
   staging table.
+- A chain that returns to a block it had left has that block current again. A
+  replacement block with no observations still retires the old rows. Live
+  ingestion checks for replaced blocks too, not only backfill.
+- A value restated back to an earlier one (5, 6, 5) is stored as a third
+  revision. It used to be taken for a replay, which left 6 current.
+- A row that names a source other than its own is a dead letter
+  (`source_mismatch`).

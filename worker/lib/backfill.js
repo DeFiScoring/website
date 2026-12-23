@@ -355,7 +355,7 @@ async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLef
     let next;
     // The same block delivered again is a duplicate page, not a reorganisation.
     if (page.block && st.block && page.block.hash !== st.block.hash && page.block.parent_hash && page.block.parent_hash !== st.block.hash && plan.rewind_pages > 0) {
-      next = { ...st, page: String(Math.max(1, n - plan.rewind_pages)), state: "rewound", rewinds: st.rewinds + 1, block: null, attempts: 0 };
+      next = { ...st, page: String(Math.max(1, n - plan.rewind_pages)), state: "rewound", rewinds: st.rewinds + 1, reread_to: Math.max(n, st.reread_to || 0), block: null, attempts: 0 };
     } else if (page.status === "unavailable") {
       const attempts = st.attempts + 1;
       if (attempts >= plan.gap_after) {
@@ -372,8 +372,9 @@ async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLef
         source: plan.source_id, partition: `backfill:${plan.id}:${item.subject_id}`, observations, runId, now,
         page: { cursor: st.page, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
       });
-      // After a rewind the page is the re-read chain: rows of the replaced blocks are marked, not left current.
-      if (st.rewinds > 0 && sink.reconcile) await sink.reconcile(env, { observations, runId, now });
+      // After a rewind, pages up to the one that no longer fitted are the re-read chain: rows of the
+      // replaced blocks are marked, not left current. Later pages hold blocks not stored before.
+      if (st.rewinds > 0 && n <= (st.reread_to ?? Infinity) && sink.reconcile) await sink.reconcile(env, { source: plan.source_id, observations, block: page.block, runId, now });
       const end = page.nextCursor == null || (plan.pages_hint && n >= plan.pages_hint);
       next = {
         ...st, attempts: 0, pages_done: st.pages_done + 1, rows: st.rows + w, ...(dead ? { dead_letters: (st.dead_letters || 0) + dead } : {}),

@@ -218,26 +218,52 @@ export async function applyBatch(store, items, ctx) {
   });
 }
 
+/** Does the store's latest revision of every fact in the batch still say what the batch says? */
+export async function holdsBatch(store, items) {
+  return store.batch(async (tx) => {
+    for (const { envelope: e } of items) {
+      if (!e) continue;
+      let key;
+      try { key = observationKey(e); } catch { continue; } // a dead letter, already recorded
+      const last = (await tx.revisions(key)).at(-1);
+      if (last && last.content_hash !== await contentHash(e)) return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Reorg reconciliation. canonical: { [block_number]: block_hash } for the
  * re-read range on `chain_id`. Every current or superseded chain_state row in
  * [from_block, to_block] whose hash differs is marked orphaned (kept, with
- * the run and the canonical hash as reason). Returns { orphaned }.
- * Idempotent: an already-orphaned row is not counted again.
+ * the run and the canonical hash as reason). When a chain returns to a block
+ * it had left, that block's last revision is appended again as current: row
+ * states only move forward, so the orphaned row stays as it was. That needs
+ * `ingested_at`. Returns { orphaned, restored }.
+ * Idempotent: a row already in its right state is not counted again.
  */
-export async function reconcileReorg(store, { chain_id, canonical: canon, from_block, to_block, run_id }) {
+export async function reconcileReorg(store, { chain_id, canonical: canon, from_block, to_block, run_id, ingested_at = null }) {
   return store.batch(async (tx) => {
-    let orphaned = 0;
+    let orphaned = 0, restored = 0;
     const rows = await tx.scan((r) => r.envelope.evidence_type === "chain_state" && r.envelope.chain_id === chain_id &&
-      r.envelope.block_number >= from_block && r.envelope.block_number <= to_block);
+      r.envelope.block_number >= from_block && r.envelope.block_number <= to_block, { chain_id, from_block, to_block });
+    const latest = new Map();
+    for (const r of rows) if (!(latest.get(r.key)?.revision > r.revision)) latest.set(r.key, r);
     for (const r of rows) {
       const want = canon[r.envelope.block_number];
       if (want && want !== r.envelope.block_hash && r.state !== OBS_STATE.ORPHANED) {
         await tx.setState(r.key, r.revision, OBS_STATE.ORPHANED, `reorg:${run_id}:${want}`);
         orphaned++;
+      } else if (want && want === r.envelope.block_hash && r.state === OBS_STATE.ORPHANED && latest.get(r.key) === r) {
+        if (!ingested_at) throw new TypeError("reconcileReorg: ingested_at required to restore a block");
+        await tx.append({
+          key: r.key, series: r.series, revision: r.revision + 1, content_hash: r.content_hash, supersedes: r.content_hash,
+          state: OBS_STATE.CURRENT, late: r.late, ingested_at, run_id, reason: "canonical_again", envelope: r.envelope,
+        });
+        restored++;
       }
     }
-    return { orphaned };
+    return { orphaned, restored };
   });
 }
 

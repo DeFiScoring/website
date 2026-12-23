@@ -132,7 +132,7 @@ A sink may also return `dead_letters: <count>`. A page with dead letters makes i
 
 ### The contract sink
 
-`"sink": "contract"` (`worker/lib/ingest-contract-sink.js`) writes each page through `applyBatch()` (#197) into `observations`. The adapter must supply a #194 envelope per observation (`envelope`), or name an unreadable record (`malformed`). A row with neither is a `missing_envelope` dead letter. A page costs one D1 read per observation plus one, and one atomic batch. No source uses it yet; the fixture adapter supplies no envelopes.
+`"sink": "contract"` (`worker/lib/ingest-contract-sink.js`) writes each page through `applyBatch()` (#197) into `observations`. The adapter must supply a #194 envelope per observation (`envelope`), or name an unreadable record (`malformed`). A row with neither is a `missing_envelope` dead letter, and one whose envelope names another source is `source_mismatch`. A page of chain rows also retires rows of the blocks it replaces, which costs one more read of the table per chain. A page costs one D1 read per observation plus one, and one atomic batch. No source uses it yet; the fixture adapter supplies no envelopes.
 
 ### The market sink
 

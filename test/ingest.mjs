@@ -112,6 +112,28 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
   const p2 = await tick(bad, T + 1000);
   check("contract sink: replaying it adds no second dead letter and still reads partial", p2.outcome === "partial" && p2.written === 0 && (await dead(bad)).length === 1, p2);
 
+  // 5, then 6, then 5 again, with an unchanged as-of each time.
+  const back = mk(), took = [];
+  for (const [i, v] of ["5.00", "6.00", "5.00", "5.00"].entries()) { pages = [[row(1, v)]]; took.push((await tick(back, T + i * 1000)).written); }
+  const backRows = JSON.parse(await dump(back)).map((r) => `${r.revision}:${r.value_text}:${r.state}`).join();
+  check("contract sink: a value restated back to an earlier one is a third revision, and reading it again adds nothing", took.join() === "1,1,1,0" && backRows === "1:5.00:superseded,2:6.00:superseded,3:5.00:current", { took, backRows });
+
+  const other = row(1, "1.00"); other.envelope.source_id = "another_source";
+  pages = [[other]];
+  const mix = mk(), rm = await tick(mix);
+  check("contract sink: a row that names another source is a dead letter, not stored under it", rm.written === 0 && (await dead(mix))[0].reason === "source_mismatch" && await dump(mix) === "[]", rm);
+
+  const hash = (c) => "0x" + c.repeat(64), chainAt = (c, value) => ({ envelope: { licence_id: "synthetic-v1", raw_ref: null, status: "observed", unit: "wei", evidence_type: "chain_state",
+    sub_kind: "account_balance", source_id: "synthetic_feed", subject_id: "synthetic-a", dataset: "native_balance", chain_id: 1, block_number: 1000, block_hash: hash(c), finality: "latest",
+    observed_at: iso(T - 60_000), value, locator: "fixture:contract-sink" } });
+  const live = mk(), seen = [];
+  for (const [i, c] of ["a", "b", "a"].entries()) {
+    pages = [[chainAt(c, c === "a" ? "1" : "2")]];
+    await tick(live, T + i * 1000);
+    seen.push(JSON.parse(await dump(live)).filter((r) => r.state === "current").map((r) => r.value_text).join());
+  }
+  check("contract sink: live ingestion keeps one current row per height through a fork and back", seen.join("|") === "1|2|1", seen);
+
   pages = [[{ subject_id: "synthetic-1", quantity: "spot_price_usd", value: "1.25", unit: "USD", status: "observed", observed_at: T }]];
   const raw = mk(), r3 = await tick(raw);
   check("contract sink: a row without an envelope is a dead letter; no evidence type or licence is invented", r3.outcome === "partial" && r3.written === 0 && (await dead(raw))[0].reason === "missing_envelope" && await dump(raw) === "[]", r3);

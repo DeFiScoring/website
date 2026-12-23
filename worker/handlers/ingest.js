@@ -235,6 +235,8 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
             // can key an idempotent attempt to it (#197).
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
           }));
+          // A block read now under a new hash replaces the one stored at that height (#197).
+          if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
           // Storage failed after a good page: the source is not at fault, so no
           // backoff; the checkpoint stays put and the page is read again.
