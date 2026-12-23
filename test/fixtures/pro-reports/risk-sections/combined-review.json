@@ -1,7 +1,7 @@
 {
   "schema": "report-export/1",
-  "revision_id": "rev_44ac8b1cd8355a11c690478c",
-  "revision_digest": "sha256:44ac8b1cd8355a11c690478c4b82eaea95fb706e25929a3526544f7cde9c72de",
+  "revision_id": "rev_846824ff2b80e5934d6ccfcf",
+  "revision_digest": "sha256:846824ff2b80e5934d6ccfcf6aae67159581e0f1fc1b76fe209db714e5f0dd0b",
   "parent_revision": null,
   "output_mode": "exceptions_only",
   "output_label": "Exceptions-only report — not a complete book",
@@ -74,7 +74,7 @@
   "attachments": [
     {
       "as_of": "2026-12-01T00:00:00Z",
-      "id": "att_performance_b45424fc18dff7ad",
+      "id": "att_performance_905566ed21f213dc",
       "kind": "performance_attribution",
       "notes": [
         "Past results; no return is guaranteed and no investment action is taken.",
@@ -173,7 +173,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:7671c782a25e6cdc94297e8472322dbdbec75ce8a79df29af37159ad945389ff",
+          "reason": "sha256:b546b3af7e74a80a683921bc0ed5d40cfd7357de9cd7255a5c52b74d1da1536f",
           "state": "original",
           "value": null
         }
@@ -184,7 +184,7 @@
     },
     {
       "as_of": "2026-12-10T12:00:00Z",
-      "id": "att_treasury_abed373da8a56a01",
+      "id": "att_treasury_b4873c96aa1587e8",
       "kind": "treasury_schedule",
       "notes": [
         "Read-only schedule. No payment, withdrawal or transfer is initiated from this report.",
@@ -275,7 +275,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:d9cea77a3970944c1d4e847e830000fa4417ac5acf20f8da16e59303b1ac0352",
+          "reason": "sha256:2d5e475e6767f95e92ef04b4b67c71b31cd8bad1b0451be1bfea082ee0154a96",
           "state": "original",
           "value": null
         }
@@ -297,6 +297,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:c664a2c21e6a8cb29af80b7fbaf944d3816cb5e4caa36ccf74b1d567e2fcbb4a"
+    "content_digest": "sha256:214dc72cec04bc38f8e204da135c8a15565291019557dfe373529b89fc6a8038"
   }
 }

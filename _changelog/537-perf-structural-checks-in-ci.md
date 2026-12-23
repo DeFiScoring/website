@@ -26,3 +26,10 @@
   sooner (largest paint 6.3 s → 3.9 s). The page no longer waits for the Peers
   section, which fills in on its own, and Peers fetch their data in parallel
   and once.
+- Faster: on an emulated phone, the asset detail page starts downloading the
+  asset's data at once instead of after all its scripts, and no longer waits
+  for the watchlist scripts before drawing. Largest paint 3.8 s → 3.25 s;
+  Peers finish 1.2 s sooner.
+- Faster: on an emulated phone, a new visitor to the dashboard sees the welcome
+  dialog 1.6 s sooner (largest paint 4.7 s → 3.1 s). It no longer waits for
+  scripts it does not use; its buttons wait only if they need one.

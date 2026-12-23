@@ -15,7 +15,7 @@
 // `client_version` names the real host build tested, or 'not tested'.
 // ----------------------------------------------------------------------------
 
-import { preview } from './mcp-grants.js';
+import { PORTFOLIO_SCOPES, preview, validPortfolioPins } from './mcp-grants.js';
 
 export const QUAL_STATES = Object.freeze(['mock_verified', 'unverified', 'unsupported']);
 export const NOT_TESTED = 'not tested';
@@ -48,7 +48,7 @@ export function qualification(host, platform) {
  * Data for one setup card. A strict tenant gets no enable path at all.
  * Mobile without a verified record gets a hand-off, not a setup flow.
  */
-export function setupCard({ host, platform, tenant, books, scopes, expires_at, purpose = 'portfolio_review', revision = 'latest' }) {
+export function setupCard({ host, platform, tenant, books, scopes, expires_at, purpose = 'portfolio_review', revision = 'latest', book_revisions }) {
   const q = qualification(host, platform);
   const base = { host, platform, qualification: q.state, host_verified: q.host_verified === true, client_version: q.client_version ?? NOT_TESTED, tested_at: q.tested_at ?? null,
     disclaimers: ['Not an endorsement by or listing with the host.', 'Host plan and workspace rules decide availability; not every plan is supported.'],
@@ -56,6 +56,9 @@ export function setupCard({ host, platform, tenant, books, scopes, expires_at, p
     api_key_in_chat: false };
   if (tenant.strict) return { ...base, enable: null, reason: 'Your organization does not allow external assistants.' };
   if (q.state !== 'mock_verified') return { ...base, enable: null, handoff: q.handoff ?? null, reason: q.reason ?? 'not verified' };
-  const pv = preview({ host: { id: `host_${host}`, name: q.name, external: true }, books, scopes, expires_at, purpose, revision });
+  if (scopes.some((s) => Object.hasOwn(PORTFOLIO_SCOPES, s)) && (purpose !== 'portfolio_review' || !validPortfolioPins(books, revision, book_revisions))) {
+    return { ...base, enable: null, reason: 'Select a frozen revision for each book.' };
+  }
+  const pv = preview({ host: { id: `host_${host}`, name: q.name, external: true }, books, scopes, expires_at, purpose, revision, book_revisions });
   return { ...base, enable: { method: 'oauth', preview: pv }, model_location: q.model_location };
 }

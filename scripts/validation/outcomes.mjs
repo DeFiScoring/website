@@ -11,7 +11,7 @@
  * Times are ISO strings or epoch milliseconds; durations are seconds.
  */
 
-export const OUTCOMES_VERSION = '0.1.0-draft';
+export const OUTCOMES_VERSION = '0.1.1-draft';
 
 export const OUTCOME_DEFINITIONS = Object.freeze({
   peg_loss: {
@@ -79,6 +79,11 @@ export function labelPegLoss(series, { deviation, min_duration_seconds, referenc
     start = null;
   };
   for (const p of series) {
+    if (p.status === 'unavailable' || !Number.isFinite(p.price)) {
+      if (last) close(last.t);
+      last = null;
+      continue;
+    }
     if (last && (ms(p.t) - ms(last.t)) / 1000 > max_gap_seconds) close(last.t);
     const breach = Math.abs(p.price - reference) / reference > deviation;
     if (breach && start == null) start = p.t;
@@ -91,6 +96,7 @@ export function labelPegLoss(series, { deviation, min_duration_seconds, referenc
 
 /** Severe drawdown: decline from the running peak in the trailing window ≥ `decline`. One event per breach run. */
 export function labelDrawdown(series, { decline, window_seconds }) {
+  series = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.price));
   const events = [];
   let inEvent = null;
   for (let i = 0; i < series.length; i++) {
@@ -122,7 +128,7 @@ export function labelRedemptionSuspension(evidence) {
 
 /** Liquidity shock: depth falls ≥ `drop` relative to its trailing-window maximum. Unavailable points are skipped, not zero. */
 export function labelLiquidityShock(series, { drop, window_seconds }) {
-  const pts = series.filter((p) => p.status !== 'unavailable' && typeof p.depth === 'number');
+  const pts = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.depth));
   const events = [];
   let inEvent = null;
   for (let i = 0; i < pts.length; i++) {
@@ -176,11 +182,13 @@ function quantile(sorted, q) {
 export function warningMetrics({ warnings, events, abstentions = [], horizon_seconds, dedupe_seconds = 0, data_range, min_events }) {
   const W = dedupeWarnings(warnings, dedupe_seconds);
   const H = horizon_seconds * 1000;
+  const start = ms(data_range.start);
   const end = ms(data_range.end);
+  const coveredEvents = events.filter((e) => ms(e.start) >= start);
   const leads = [];
   const missed = [];
   const used = new Set();
-  for (const e of events) {
+  for (const e of coveredEvents) {
     const s = ms(e.start);
     const prior = W.filter((w) => w.subject === e.subject && ms(w.t) < s && s - ms(w.t) <= H);
     if (!prior.length) { missed.push({ subject: e.subject, start: e.start, late_warning: W.some((w) => w.subject === e.subject && ms(w.t) >= s && ms(w.t) - s <= H) }); continue; }
@@ -198,7 +206,7 @@ export function warningMetrics({ warnings, events, abstentions = [], horizon_sec
     if (t + H > end) censored++; else false_alarms++;
   }
   const sorted = leads.slice().sort((a, b) => a - b);
-  const counts = { events: events.length, warned: leads.length, missed: missed.length, warnings: W.length, false_alarms, censored_warnings: censored, abstentions: abstentions.length };
+  const counts = { events: coveredEvents.length, censored_events: events.length - coveredEvents.length, warned: leads.length, missed: missed.length, warnings: W.length, false_alarms, censored_warnings: censored, abstentions: abstentions.length };
   // Each rate names its numerator and denominator (counts keys), so a reader
   // never has to guess what a share is of. The false-alarm denominator is
   // every warning issued in the range, censored ones included.
@@ -207,13 +215,13 @@ export function warningMetrics({ warnings, events, abstentions = [], horizon_sec
     false_alarm_share: { numerator: 'false_alarms', denominator: 'warnings', denominator_count: counts.warnings },
   };
   const base = { outcomes_version: OUTCOMES_VERSION, horizon_seconds, data_range: { start: iso(data_range.start), end: iso(data_range.end) }, counts, denominators };
-  if (!(Number.isInteger(min_events)) || events.length < min_events) {
+  if (!(Number.isInteger(min_events)) || coveredEvents.length === 0 || coveredEvents.length < min_events) {
     return { ...base, status: 'insufficient_events', rates: null, lead_time_seconds: null, missed, note: 'Counts only: below the minimum event count, no rate is reported.' };
   }
   return {
     ...base, status: 'complete',
     lead_time_seconds: { n: sorted.length, min: sorted[0] ?? null, p25: quantile(sorted, 0.25), median: quantile(sorted, 0.5), p75: quantile(sorted, 0.75), max: sorted[sorted.length - 1] ?? null },
-    rates: { missed_share: missed.length / events.length, false_alarm_share: W.length ? false_alarms / W.length : null },
+    rates: { missed_share: missed.length / coveredEvents.length, false_alarm_share: W.length ? false_alarms / W.length : null },
     missed,
   };
 }

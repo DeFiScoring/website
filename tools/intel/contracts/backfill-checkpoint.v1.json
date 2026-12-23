@@ -1,10 +1,10 @@
 {
   "schema": "intel.backfill-checkpoint",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "status": "provisional",
   "issue": 1080,
   "doc": "docs/intel/backfill.md",
-  "note": "Provisional until INT-007 (#1075) publishes the shared record schemas. Consumes intel.collector-upload (INT-011, #1079).",
+  "note": "Consumes intel.collector-upload (INT-011, #1079). Since 1.1.0, ci.backfill-run and ci.backfill-attempt carry ci_run and ci_attempt, the ids of the matching INT-007 (#1075) run and attempt records (tools/intel/lib/ci-join.mjs). Since 1.2.0 a retryable failure of one item stops the backfill as failed with its cursor unmoved (CI24-06), and artifact bytes per call are capped (CI24-03).",
   "checkpoint": {
     "fields": [
       "schema_version",
@@ -67,13 +67,19 @@
     "default_rate_limit_wait_s": 60,
     "max_jobs_pages": 10,
     "max_artifact_pages": 10,
-    "max_artifact_age_days": 90
+    "max_artifact_age_days": 90,
+    "max_bytes_per_call": 524288000
   },
+  "blocking_causes": [
+    "fetch-failed",
+    "permission-denied"
+  ],
   "record_kinds": {
     "ci.backfill-run": [
       "kind",
       "schema_version",
       "id",
+      "ci_run",
       "repo",
       "run_id",
       "run_attempt",
@@ -92,6 +98,7 @@
       "kind",
       "schema_version",
       "id",
+      "ci_attempt",
       "repo",
       "run_id",
       "attempt",
@@ -141,16 +148,14 @@
   "gap_reasons": {
     "run-wrong-workflow": "the listing returned a run of another workflow; it is not read",
     "run-not-completed": "the run was still running when listed",
-    "attempt-unreadable": "GET attempts/{n} failed; cause is the HTTP class",
-    "jobs-unreadable": "GET attempts/{n}/jobs failed; cause is the HTTP class",
+    "attempt-unreadable": "GET attempts/{n} answered 404 or 410",
+    "jobs-unreadable": "GET attempts/{n}/jobs answered 404 or 410",
     "jobs-truncated": "more job pages than max_jobs_pages",
-    "artifacts-unreadable": "GET runs/{id}/artifacts failed; cause is the HTTP class",
+    "artifacts-unreadable": "GET runs/{id}/artifacts answered 404 or 410",
     "artifacts-truncated": "more artifact pages than max_artifact_pages",
     "absent": "no artifact with an expected name",
     "expired": "the artifact expired (listing or 410)",
     "not-found": "404",
-    "permission-denied": "401 or 403 without a rate limit",
-    "fetch-failed": "network error or 5xx after retries",
     "window-truncated": "a window at min_window_hours still lists more than list_cap runs",
     "rejected:<code>": "the collector refused the artifact; <code> is an intel.collector-upload refusal"
   },

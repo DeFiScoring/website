@@ -2,7 +2,7 @@
 
 Issue #137 · parent #108 · helper `assets/js/chart-table.js` (`window.DefiChartTable`) · styles in `assets/css/states.css`
 
-A chart canvas is never the only presentation of its data. Every chart is drawn through `DefiChartTable.attach(canvas, spec)`, which builds three things from the **same data object** the chart plots:
+A chart canvas is never the only presentation of its data. Every chart goes through `DefiChartTable.attach(canvas, spec)` (`DefiCharts.draw` and `DefiCharts.series` call it first), which builds three things from the **same data object** the chart plots:
 
 1. **A summary.** One sentence: range, latest value, extremes, and gaps. It is the canvas's `aria-describedby`, and the canvas gets `role="img"` plus an `aria-label`.
 2. **A "View data" disclosure.** A native `<button>` with `aria-expanded` and `aria-controls`, and a visible focus ring.
@@ -24,4 +24,4 @@ Rules:
 
 ## Inventory
 
-`test/canvas-inventory.mjs` (in `npm test`) fails when a `<canvas>` appears in a template or script without being wrapped, listed as non-data, or listed as pending. The pending list is the follow-up checklist of script-injected RWA charts; it may only shrink.
+`test/canvas-inventory.mjs` (in `npm test`) fails when a `<canvas>` appears in a template or script without a row in [chart-catalogue.md](chart-catalogue.md), or without being listed as non-data. It also fails when a chart is constructed outside `assets/js/charts.js`, or when a page draws charts without loading the helpers.

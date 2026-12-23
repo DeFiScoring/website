@@ -15,10 +15,11 @@
 // can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, RATING_KINDS } from '../lib/ratings-v2.js';
+import { getRating, getEvidence, postStress, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
 import { grantFor, MCP_SCOPES, TOOL_SCOPE } from '../lib/mcp-grants.js';
-import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioText } from './portfolio-tools.js';
+import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
+import { readBoundedJson } from '../lib/bounded-json.js';
 
 export const SERVER_VERSION = '0.1.0-proposed';
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26']);
@@ -28,20 +29,19 @@ export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '202
 export const MASKED = Object.freeze(['not_found', 'denied_book', 'cross_book_evidence', 'unsupported_kind']);
 // A read-only connector can never start paid work: these dependencies are refused at construction.
 export const REFUSED_DEPS = Object.freeze(['AI', 'ai', 'inference', 'ledger', 'payments', 'billing']);
-const SUBJECT = { type: 'string', pattern: '^subj_[0-9a-f]{16}$', description: 'Opaque subject id' };
 
 export const TOOLS = Object.freeze([
   { name: 'get_rating', title: 'Get rating',
     description: 'Deterministic DeFi Scoring rating for one subject, current or at a UTC time. Null values come with a reason; never treat them as zero.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['kind', 'subject'],
-      properties: { kind: { type: 'string', enum: [...RATING_KINDS] }, subject: SUBJECT, as_of: { type: 'string', format: 'date-time' } } } },
+      properties: { kind: INPUT_SCHEMA.kind, subject: INPUT_SCHEMA.subject, as_of: INPUT_SCHEMA.asOf } } },
   { name: 'get_evidence', title: 'Get evidence',
     description: 'Evidence record (block, inputs, exclusions, digest) behind a rating revision.',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', pattern: '^ev_[0-9a-f]{16}$' } } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: INPUT_SCHEMA.evidence } } },
   { name: 'stress_position', title: 'Stress one position',
     description: 'Health factor after one collateral price shock between -95 and 0 percent, with assumptions. Read-only; no transaction.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['position', 'shock_pct'],
-      properties: { position: SUBJECT, shock_pct: { type: 'string', pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$' } } } },
+      properties: { position: INPUT_SCHEMA.subject, shock_pct: INPUT_SCHEMA.shock, as_of: INPUT_SCHEMA.asOf } } },
   { name: 'get_report_status', title: 'Report status',
     description: 'Status and version of a report. The report content and files are never returned.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['report_id'], properties: { report_id: { type: 'string', pattern: '^rpt_[a-z0-9_]{1,40}$' } } } },
@@ -56,7 +56,7 @@ const rpcResult = (id, result, headers = {}) => json(200, { jsonrpc: '2.0', id, 
 function checkArgs(tool, args) {
   const s = tool.inputSchema;
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
-  for (const k of Object.keys(args)) if (!(k in s.properties)) return false;
+  for (const k of Object.keys(args)) if (!Object.hasOwn(s.properties, k)) return false;
   for (const k of s.required) if (typeof args[k] !== 'string') return false;
   for (const [k, p] of Object.entries(s.properties)) {
     if (args[k] === undefined) continue;
@@ -75,6 +75,11 @@ function checkArgs(tool, args) {
  */
 export function createMcpServer(deps) {
   for (const k of REFUSED_DEPS) if (deps && deps[k] !== undefined) throw new TypeError(`MCP server refuses a ${k} dependency: read-only tools cannot start paid inference or billing`);
+  if (deps.portfolio && (typeof deps.portfolio.pstore?.accountKindFor !== 'function'
+      || typeof deps.portfolio.pstore?.canShareSource !== 'function' || typeof deps.portfolio.dataQuota?.consume !== 'function'
+      || !Number.isFinite(deps.portfolio.pstore.max_age_ms) || deps.portfolio.pstore.max_age_ms <= 0)) {
+    throw new TypeError('Portfolio MCP requires current account and source policy, a freshness limit and a data quota');
+  }
   const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
@@ -84,21 +89,20 @@ export function createMcpServer(deps) {
   // that returns no account data, including every refusal, logs 0. Never values, ids or tokens.
   const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), fields: 0, ...e });
 
-  function reportStatus(grant, report_id) {
+  function reportStatus(grant, ctx, report_id) {
     for (const r of deps.store.reports.values()) {
       if (r.report_id !== report_id) continue;
       const book = deps.store.books.get(r.book);
       if (!book || book.tenant !== grant.tenant) return { ok: false, code: 'not_found' };
       if (!grant.books.includes(r.book)) return { ok: false, code: 'denied_book' };
+      const quota = chargeQuota(ctx, 'report_status');
+      if (!quota.ok) return quota;
       return { ok: true, body: { report_id: r.report_id, status: r.status, version: r.version } };
     }
     return { ok: false, code: 'not_found' };
   }
 
   function callTool(grant, name, args) {
-    if (PORTFOLIO_TOOL_NAMES.includes(name)) {
-      return callPortfolioTool(grant, name, args, { pstore: deps.portfolio.pstore, dataQuota: deps.portfolio.dataQuota, cursors, now: deps.now() });
-    }
     const ctx = {
       auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
         scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
@@ -106,8 +110,8 @@ export function createMcpServer(deps) {
     };
     if (name === 'get_rating') return getRating(ctx, deps.store, args);
     if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
-    if (name === 'stress_position') return postStress(ctx, deps.store, { position: args.position, shock_pct: args.shock_pct });
-    return reportStatus(grant, args.report_id);
+    if (name === 'stress_position') return postStress(ctx, deps.store, args);
+    return reportStatus(grant, ctx, args.report_id);
   }
 
   function toolResult(grant, name, r) {
@@ -143,21 +147,27 @@ export function createMcpServer(deps) {
     const pv = request.headers.get('mcp-protocol-version');
     if (pv && !PROTOCOL_VERSIONS.includes(pv)) return json(400, { error: 'unsupported_protocol_version', supported: PROTOCOL_VERSIONS });
 
-    const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-    const g = grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
-    if (!g.ok) {
-      log({ grant_id: null, method: null, tool: null, outcome: g.code });
-      const extra = g.code === 'strict_tenant_blocks_external_host' ? '' : `, error="invalid_token"`;
-      return json(g.code === 'strict_tenant_blocks_external_host' ? 403 : 401, { error: g.code }, { 'www-authenticate': challenge(extra) });
-    }
-    const grant = g.grant;
+    const auth = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
+    const current = () => grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
+    const rejectGrant = ({ code }) => {
+      log({ grant_id: null, method: null, tool: null, outcome: code });
+      const strict = code === 'strict_tenant_blocks_external_host';
+      return json(strict ? 403 : 401, { error: code }, { 'www-authenticate': challenge(strict ? '' : ', error="invalid_token"') });
+    };
+    const initial = current();
+    if (!initial.ok) return rejectGrant(initial);
 
-    const text = await request.text();
-    if (text.length > 8192) return rpcError(null, -32600, 'request too large');
-    let msg;
-    try { msg = JSON.parse(text); } catch { return rpcError(null, -32700, 'parse error'); }
+    const input = await readBoundedJson(request, 8192);
+    if (!input.ok) return input.reason === 'too_large'
+      ? rpcError(null, -32600, 'request too large')
+      : rpcError(null, -32700, 'parse error');
+    const live = current();
+    if (!live.ok) return rejectGrant(live);
+    const grant = live.grant;
+    const msg = input.body;
     if (Array.isArray(msg) || !msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(msg?.id, -32600, 'invalid request');
     const { id, method, params = {} } = msg;
+    if (!params || typeof params !== 'object' || Array.isArray(params)) return rpcError(id, -32602, 'invalid params');
 
     if (id === undefined) return new Response(null, { status: 202 });   // notifications (e.g. notifications/initialized)
     if (method === 'initialize') {
@@ -177,7 +187,10 @@ export function createMcpServer(deps) {
     }
     if (method === 'tools/call') {
       const tool = tools.find((t) => t.name === params.name);
-      if (!tool) { log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: String(params.name).slice(0, 40), outcome: 'unknown_tool' }); return rpcError(id, -32602, 'unknown tool'); }
+      if (!tool) {
+        log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: null, outcome: 'unknown_tool' });
+        return rpcError(id, -32602, 'unknown tool');
+      }
       const scope = TOOL_SCOPE[tool.name];
       if (!grant.scopes.includes(scope)) {
         log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: 'insufficient_scope' });
@@ -186,11 +199,34 @@ export function createMcpServer(deps) {
       }
       const args = params.arguments || {};
       if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
-      const r = callTool(grant, tool.name, args);
+      let r;
+      if (PORTFOLIO_TOOL_NAMES.includes(tool.name)) {
+        const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now() });
+        r = read(grant);
+        if (r.ok && r.body.status === 'ok') {
+          let quota;
+          try {
+            quota = await deps.portfolio.dataQuota.consume({ grant_id: grant.grant_id, units: tool._meta.data_budget.units });
+          } catch {
+            quota = null;
+          }
+          const latest = current();
+          if (!latest.ok) return rejectGrant(latest);
+          if (latest.grant.grant_id !== grant.grant_id) return rejectGrant({ code: 'invalid_token' });
+          r = read(latest.grant);
+          if (r.ok && r.body.status === 'ok') {
+            if (quota?.ok === true) r.remember?.();
+            else r = portfolioQuotaResult(tool, quota?.ok === false ? quota : null);
+          }
+        }
+      } else {
+        r = callTool(grant, tool.name, args);
+      }
       const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
       const result = toolResult(grant, tool.name, r);
       const fields = r.ok ? Object.keys(result.structuredContent || {}).length : 0;
-      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, fields, ref: opaqueRef('ref', ref) });
+      const outcome = r.ok ? (PORTFOLIO_TOOL_NAMES.includes(tool.name) ? r.body.status : 'ok') : r.code;
+      log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome, fields, ref: opaqueRef('ref', ref) });
       return rpcResult(id, result);
     }
     return rpcError(id, -32601, 'method not found');

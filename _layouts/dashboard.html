@@ -123,14 +123,14 @@
   </script>
   {%- comment -%}
     Chart.js was loaded render-blocking on every dashboard page. Only these
-    sections actually construct a chart: home (dashboard-home.js), risk
-    (charts.js + dashboard-risk.js) and rwa-custody / rwa-chatbot /
-    audit-toolkit (custody-por.js). /dashboard/score/ draws its trend as
+    sections actually construct a chart: home, risk, every RWA research page,
+    rwa-chatbot and audit-toolkit. All draw through charts.js; a section left
+    off this list shows tables only (test/canvas-inventory.mjs checks it). /dashboard/score/ draws its trend as
     hand-rolled inline SVG and never touches Chart. Deferred, so it no longer
     blocks the parser; deferred scripts still execute in document order, so
     Chart is defined before the section script below that uses it.
   {%- endcomment -%}
-  {%- assign chart_sections = "home,risk,rwa-custody,rwa-chatbot,audit-toolkit" | split: "," -%}
+  {%- assign chart_sections = "home,risk,rwa-asset,rwa-custody,rwa-issuer,rwa-legal,rwa-liquidity,rwa-oracle,rwa-portfolio,rwa-yield,rwa-chatbot,audit-toolkit" | split: "," -%}
   {%- if chart_sections contains page.dashboard_section %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"
           integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4"

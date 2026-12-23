@@ -54,7 +54,9 @@ On replay, attempts and artifacts already in the store are not fetched again, so
 | 403 with `x-ratelimit-remaining: 0`, or 429 | Wait `retry-after`, or until `x-ratelimit-reset`, if that is at most `max_wait_s` (60). Up to 3 times. |
 | The wait is longer | Stop: state `paused`, `resume_after` is the reset time. The cursor stays on the run in progress. Calling again before `resume_after` makes no request. |
 | Rate limited while downloading an artifact | `paused`, not a gap |
-| 5xx or network error | Retry twice (1 s, 2 s), then the sub-read becomes a gap with `cause: fetch-failed` |
+| 5xx or network error on a read or artifact download | Retry reads twice (1 s, 2 s; a download is not retried within the call), then stop: state `failed`, with `last_error` naming the run. The cursor stays on that run, and calling again retries it (CI24-06). |
+| 401, or 403 without a rate limit | The same stop: `failed`, cursor unmoved. |
+| `max_bytes_per_call` (500 MiB) of artifacts read | Stop: state `running`. Call again (CI24-03). One artifact is always allowed, so every call makes progress. |
 | Run listing fails after retries | Stop: state `failed`, with `last_error`. The cursor is kept, and calling again resumes. |
 | `maxRequests` budget used | Stop: state `running`. Call again. |
 | Range finished | `done`. Calling again does nothing. |
@@ -71,10 +73,10 @@ Nothing is skipped silently. Each case gives a `ci.evidence-gap` with `scope`, `
 |---|---|
 | `run-wrong-workflow` | The listing returned a run of another workflow. It is not read. |
 | `run-not-completed` | The run was still running. |
-| `attempt-unreadable`, `jobs-unreadable`, `artifacts-unreadable` | That read failed. `cause` is `not-found`, `permission-denied`, `expired` or `fetch-failed`. |
+| `attempt-unreadable`, `jobs-unreadable`, `artifacts-unreadable` | That read failed. `cause` is `not-found` or `expired`. Other failures stop the backfill. |
 | `jobs-truncated`, `artifacts-truncated` | More pages than `max_jobs_pages` / `max_artifact_pages` (10). The attempt is stored with `jobs_complete: false`. |
 | `absent` | No artifact with an expected name. |
-| `expired`, `not-found`, `permission-denied`, `fetch-failed` | The collector could not fetch the artifact. |
+| `expired`, `not-found` | The artifact is gone. |
 | `rejected:<code>` | The collector refused the artifact, for example `rejected:tampered`, `rejected:mismatched` or `rejected:stale`. |
 | `window-truncated` | More than `list_cap` runs in a minimum-size window. |
 
@@ -94,7 +96,7 @@ Artifact age: the collector's 30-day freshness limit is meant for live collectio
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-backfill.mjs
 ```
 
-Result on this branch: **83/83 passed**, offline. The fake API serves a synthetic three-day history of `example-org/example-repo`:
+Result on this branch: **102/102 passed**, offline. The fake API serves a synthetic three-day history of `example-org/example-repo`:
 - an ordinary day with a retried run and a run with five jobs (two pages at `per_page` 3);
 - a day of evidence problems: expired, absent and tampered artifacts, a fork pull request, a run still in progress, a run of another workflow, an unrelated artifact;
 - a dense hour over the list cap (test limits: `per_page` 3, `list_cap` 6).
@@ -112,7 +114,9 @@ What the test covers:
 - **Replay:** running the whole backfill again adds nothing.
 - **Interruption:** request budgets of 4, 5, 7, 11 and 16, and crashes after 1, 9, 23 and 40 store writes, all resume to the reference store. There are no duplicates or conflicts, and a crash re-reads at most the run in progress.
 - **Rate limits:** waited out; paused with `resume_after`; no request before `resume_after`; pausing on an artifact download.
-- **Failures:** transient errors are retried; persistent 500, 404 and 403 become gaps with their cause; a failed listing resumes.
+- **Failures:** transient errors are retried; a 404 becomes a gap with its cause; a failed listing resumes.
+- **CI24-06:** a persistent 503, 500, 401 or 403 on a read or download stops as `failed` with the cursor unmoved, and resumes to the reference records once it recovers.
+- **CI24-03:** the byte cap per call.
 - **Refusals:** 14 checkpoint refusals, all with zero requests.
 - **Store:** duplicate, conflict and key-order semantics.
 - **Artifact age:** 40-day-old artifacts are collected; 100-day-old ones become `rejected:stale` gaps.
@@ -121,7 +125,9 @@ The test is listed in `test/manifest.json` in lane `deferred`. Adding it to `tes
 
 ## Limits and open points
 
-- **Provisional contract.** Field names may change when INT-007 (#1075) publishes the shared record schemas. The backfill's run and attempt records are raw API facts; turning them into failure records is INT-010 (#1078, `captureRun`), and wiring the two together waits for INT-007.
+- **One item can hold up the range.** An item that keeps failing blocks everything after it, by design (CI24-06). There is no skip: an operator has to fix the cause.
+- **`failed` still saves the checkpoint.** The cursor does not move, but `state`, `last_error`, `stats` and `updated_at` do. CI24-06 asks for the prior checkpoint to stay byte-identical.
+- **Provisional contract, 1.2.0.** A 1.1.0 checkpoint is refused; none exists outside tests. `ci.backfill-run` carries `ci_run` and `ci.backfill-attempt` carries `ci_attempt`: the ids of the matching INT-007 (#1075) `run` and `attempt` records (`tools/intel/lib/ci-join.mjs`). The backfill's records are raw API facts; turning them into failure records is INT-010 (#1078, `captureRun`).
 - **Stacked on INT-011.** This branch is based on #1159 (the collector) and needs it merged first.
 - **Runs that change after listing.** A run re-run after its window was read gets a new attempt. That attempt is not seen unless the window is backfilled again. A second pass adds only the new records (new ids), and the earlier ones are duplicates.
 - **Deleted runs.** If runs are deleted between page reads, a page can shift and a run can be missed. The store prevents duplicates but cannot detect such a miss.

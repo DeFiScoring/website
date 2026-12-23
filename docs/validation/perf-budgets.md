@@ -154,8 +154,12 @@ Measured on `main` @ `8eb12c59`, five runs, Chromium 158 headless, 4-vCPU contai
 
    The page is now written when the asset answer arrives, with Peers busy in place until they land. A failure there shows as "unavailable" in that section only. Peers fetch the peer groups and the rankings at once, and read the rankings file once per lookup (a memo scoped to one call, so a later failure is still reported). "Ready", which includes Peers, went 6.29 → 5.09 s. Requests 25 → 24. Layout shift is unchanged at 0.091.
 
-   About 3 s still passes before the asset request starts: the page's 12 deferred scripts download over the slow network first. Starting that request earlier, or loading fewer scripts before it, is the next step.
-2. **Dashboard home: LCP 4.5 s**, whatever the data state, also "poor".
+   About 3 s still passed before the asset request started: the page's 12 deferred scripts downloaded over the slow network first, and the request is made by the last of them. **Fixed on 2026-12-20: LCP 3.84 → 3.25 s** (A/B against `main` @ `22892167`, five runs each, same container; range 3.18–3.31 s). Two changes:
+   - `assets/js/research-asset-preload.js` (1.5 KB, `async`, first on the page) adds `<link rel="preload" as="fetch">` hints for the asset record, the manifest and the peer groups as soon as it arrives. `research-source.js` still makes its own requests, and the browser answers them from the preloaded responses. The asset record now lands at about 2.1 s instead of 3.8 s. The hints are added in fixture mode only, for a well-formed `?id=`.
+   - Deferred scripts run in order, so `research-asset.js` could run only after every script above it had arrived. `access-state.js` and `asset-watchlist.js` (31 KB) are used only when the Watch control is opened, so they now load after it. `watch-action.js` waits for `DOMContentLoaded` before it uses them, in case the control is opened first.
+
+   Ready (with Peers) 5.09 → 3.88 s, median of three. FCP is unchanged (2.55–2.65 s for both builds that day). Giving the trailing scripts `fetchpriority="low"` gained nothing measurable, so it is not used. The page now waits on its render-critical scripts (about 120 KB uncompressed) and CSS; reducing those is the remaining step.
+2. **Dashboard home: LCP 4.5 s**, whatever the data state, also "poor". **Fixed on 2026-12-22: 4.7 → 3.1 s** ("needs improvement"; A/B on one container, five runs each: 3.06–3.09 s, against 4.70–4.73 s with the script from `main` @ `f5479804`). The element is the first-run onboarding dialog's text, so this was a new visitor's cost: a returning visitor's largest paint is the first paint (2.8 s that day). `onboarding.js` had arrived by about 3.0 s but waited for `DOMContentLoaded`, which waits for every deferred script on the page. Step 1 needs only `auth.js`, so it now opens as soon as the sign-in state is known. Connect, Continue and resuming at a later step still wait for the other scripts. The lab answers `/api/auth/me` at once; a real phone adds that round trip, before and after the change. "Ready" is unchanged (4.7 s): it waits for the dashboard's own scripts.
 3. **First paint is about 1.75 s everywhere**, just under the 1.8 s "good" FCP threshold. That is mostly the slow-4G round trips for the HTML and render-blocking CSS.
 4. **The research index and comparison become usable at 4.2–4.7 s**, against 2.9 s when the data is unavailable. The difference is the fixture requests.
 5. **CPU is not the bottleneck.** Blocking time stays under 100 ms in median at 4× slowdown; the worst single run was 301 ms on asset detail. The cost is in request chains.
@@ -169,6 +173,8 @@ Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.
 | 2026-12-18 | asset-detail, every profile and state | script 179 → 195 KiB, total 339/282 → 355/297 KiB (complete/unavailable), requests +1 | #994 (S15, #538) added the shared browser API client `api-client.js` (14.3 KiB) to the asset page; the registry panel reads through `DefiApi` instead of a direct `fetch`. It merged after enforcement but its checks ran before, so `main` measured 189,286 script bytes against 183,296. Same rule: measured max × 1.05. |
 | 2026-12-18 | asset-detail, 390px-slow4g-cpu4x, complete | LCP 8.4 → 4.9 s, ready 8.3 → 6.4 s (lowered) | Peers no longer block the page (finding 1 under the throttled profile). Same rule (max × 1.25), so a slide back toward 6.3 s is reported. |
 | 2026-12-18 | research-index: complete total at 1280px and 390px; script and totals at 390px-slow4g-cpu4x | total 313 → 338 KiB (complete); throttled cells brought level | #934 (S11, #222) added `research-export.js` (CSV and JSON download) to the index. It raised the index's script and unavailable-state budgets but not the complete-state total, which grows by the same script, and #1055 added the throttled cells at the same time with the old weight. `main` measured 329,044 total bytes against 320,512. Same rule: measured × 1.05. |
+| 2026-12-20 | asset-detail: script bytes, every profile and state; unavailable requests and total; 390px-slow4g-cpu4x complete LCP and ready | script 195 → 205 KiB; unavailable requests 23 → 27, total 297 → 315 KiB; LCP 4.9 → 4.1 s and ready 6.4 → 5.0 s (lowered) | The preload script (1.5 KB) and the reordered scripts above (finding 1). With unavailable data the three hints fail with the rest: 25 requests, 306,825 bytes. Same rules: requests max + 2, bytes × 1.05, throttled timings max × 1.25. |
+| 2026-12-22 | dashboard-home, 390px-slow4g-cpu4x, both states | LCP 5.7 → 3.9 s (lowered) | The onboarding dialog no longer waits for every script (finding 2 under the throttled profile). Same rule: max × 1.25. |
 
 ## Updating a budget
 
@@ -194,7 +200,9 @@ SITE_DIR=dist node test/perf-baseline.cjs --runs 5 --json report.json --md table
 - [x] A throttled mobile profile, with measured timing budgets (2026-12-18). It is report-only until the owner enforces it.
 - [~] A CI-runner record for the throttled profile, before it is enforced. First record: PR #1055, every throttled cell within budget, no `WARN` (one run).
 - [x] Asset detail's mobile LCP: 6.3 → 3.86 s (finding 1 above).
-- [ ] Asset detail's remaining ~3 s of script download before the asset request, and dashboard home's 4.5 s mobile LCP.
+- [x] Asset detail's script download before the asset request: the request now starts at about 1.3 s, LCP 3.25 s (2026-12-20).
+- [x] Dashboard home's mobile LCP for a new visitor: 4.7 → 3.1 s (2026-12-22).
+- [ ] Dashboard home's "ready" time on mobile (4.7 s): its cards wait for all of the page's scripts.
 - [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads jsDelivr, unpkg, CoinGecko and DefiLlama.
 - [ ] An inventory of scripts loaded on routes that do not use them, beyond the chart library.
 - [ ] Field (real visitor) measurement. This stays the owner's decision, and nothing here collects it.

@@ -12,7 +12,8 @@
     "defaults": { "repetitions": 3, "warmup_runs": 1, "seed": 1122, "max_prompt_bytes": 65536, "max_output_bytes": 4096, "settle_grace_ms": 1000 },
     "task_order": "dataset order, fixed; recorded as task_order and hashed into protocol_sha256",
     "warmup": "warmup_runs calls on the first task before measurement; excluded from every metric",
-    "params": "passed to the runtime unchanged as request.params (seed added) and recorded as given",
+    "params": "immutable JSON snapshot shared by requests and the protocol record; params.seed must agree with the protocol seed when supplied",
+    "byte_limits": "max_prompt_bytes and max_output_bytes must be positive safe integers",
     "execution": "sequential, one request at a time; timeout and output limit enforced by the harness per trial; after a timeout the runtime must settle within settle_grace_ms or the whole run is refused (runtime_ignored_cancel), so an abandoned request never overlaps the next trial",
     "hash": "protocol_sha256 = sha256 of the canonical JSON (sorted keys, no whitespace) of the protocol object"
   },
@@ -45,21 +46,23 @@
   },
   "provenance": {
     "fields": ["measured", "runtime_kind", "authorization", "authorization_verified", "clock", "generated_at", "qualification_eligible", "evidence_status", "notice"],
-    "measured": "true only for a non-mock runtime on the real monotonic clock with real hardware metadata",
+    "measured": "requires the built-in monotonic clock, collected hardware metadata and a runtime kind outside the non-evidence kinds and unknown",
+    "clock": "monotonic for the built-in clock, fake for an injected clock marked fake, otherwise injected",
     "non_evidence_runtime_kinds": ["mock", "test-double", "replay"],
-    "qualification_eligible": "measured AND runtime_kind not in non_evidence_runtime_kinds (and not unknown) AND authorization_verified; runtime_kind is self-declared and can only remove eligibility",
+    "qualification_eligible": "measured AND authorization_verified; runtime_kind is self-declared and can only remove eligibility",
     "evidence_status": ["not_capability_evidence", "candidate_pending_independent_review"],
     "never": "the harness never sets qualified, never writes a model registry and never creates an evidence_ref"
   },
   "authorization": {
     "rule": "a runtime whose kind is not 'mock' is refused (authorization_required) unless an authorization reference is supplied, and refused (authorization_unverified) unless the injected verifier confirms it BEFORE any runtime call, warm-up included; the CLI has no trusted verifier (INT-049/051) and refuses every non-mock runtime before importing its module",
     "format": "^[A-Za-z0-9#._:/-]{3,200}$",
-    "verification": "the format is checked by the library, and by the CLI before any runtime module is imported; the caller's injected verifyAuthorization(ref, {runtime_kind, model_id}) is called once before the first runtime call and must return exactly true, or a non-mock run is refused with nothing executed (fail closed: no verifier, false, a throw or a truthy non-boolean all refuse). There is no default verifier. authorization_verified records the result. runtime_kind is self-declared, so a fake non-mock adapter with a verified authorization is recorded as measured: the record is only a candidate for independent review (INT-051), never qualification."
+    "verification": "the format is checked by the library, and by the CLI before any runtime module is imported; the caller's injected verifyAuthorization(ref, {runtime_kind, model_id}) is called once before the first runtime call and must return exactly true, or a non-mock run is refused with nothing executed (fail closed: no verifier, false, a throw or a truthy non-boolean all refuse). There is no default verifier. authorization_verified records the result. runtime_kind is self-declared; a record meeting the provenance requirements is only a candidate for independent review (INT-051), never qualification."
   },
   "isolation": {
     "heldout_flags": { "split": "heldout", "may_train": false, "may_index": false, "may_retrieve": false },
     "flags_required_on": ["tasks.metadata", "answers.metadata"],
     "synthetic_only": true,
+    "snapshot": "validated tasks, metadata and answer values are copied and frozen; reads of the answer map return a separate copy",
     "forbidden_task_keys": ["answer", "answers", "expected", "solution", "canary", "gold", "label"],
     "leak_rule": "no answer canary in any rendered prompt; no answer literal (exact value, citation path:line, the whole expected set, a regex example) of any task anywhere in any task's prompt, context or choice descriptions (only choice ids are exempt); choice ids must be opaque single-line labels matching ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$, unique within a task (case-insensitive), may equal a closed-set answer only exactly (a shared label vocabulary), and may not contain any other answer literal or embed a closed-set answer in a longer label; checked at load (refuses the dataset) and again on every runtime request (refuses the run)",
     "answer_key_rule": "every answer carries a canary of at least 16 characters; a regex answer carries an example; the canonical rendering of each answer must score correct under its own scorer; a closed-set (choices) task uses the exact scorer and its answer is one of the declared choices",

@@ -1,0 +1,80 @@
+{
+ "schema": "intel.rejected-solution/1",
+ "id": "rs1:b6afe7cae769505d9e3c6b2209ecd560ae5c35173ccd6dce937a9b85607534ff",
+ "polarity": "rejected",
+ "knowledge_state": "knowledge-candidate",
+ "problem": {
+  "summary": "Record the new freshness boundary (exactly stale_after is fresh) in the pinned score-boundary fixture.",
+  "issues": [
+   "#759",
+   "#592"
+  ],
+  "fingerprint": null,
+  "regression_fixture": null
+ },
+ "approach": {
+  "summary": "Edit the rows of the existing version-1 freshness_registry table in place instead of adding a version-2 table.",
+  "change": "test/fixtures/score-boundaries.json: version 1 wallet_score row [172800000, \"stale\"] changed to \"fresh\"",
+  "status": "tried"
+ },
+ "context": {
+  "revision": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "files": [
+   {
+    "path": "test/fixtures/score-boundaries.json",
+    "sha256": "33c30444e3c3d7b684311deb56d9914061be5d97d7a51e5f78d0a8f03ed2dd28"
+   },
+   {
+    "path": "test/score-boundaries.mjs",
+    "sha256": "ddeee4de32ffd908de25435362094639d191ad77571eafea2236c256eaa7b221"
+   }
+  ],
+  "environment": "Node 22, offline"
+ },
+ "reason": {
+  "code": "violates_policy",
+  "detail": "Boundary tables are frozen records of a model version: a threshold change is a new table version, and the old table stays as evidence of what earlier releases did.",
+  "evidence": [
+   {
+    "kind": "test_run",
+    "ref": "node test/score-boundaries.mjs at 681edb54 with the version-1 row edited",
+    "observed": "421/422; 'Frozen table: freshness_registry 1 matches its recorded sha256' fails: a changed table is a new version",
+    "verification": "re_run"
+   },
+   {
+    "kind": "commit",
+    "ref": "10440bcdbbd853a74d4546b963bd1786d0b6c8d7",
+    "observed": "commit message: 'the pinned boundary fixture gains a version-2 table. Version 1 stays as the record.'",
+    "verification": "recorded"
+   }
+  ]
+ },
+ "invalidation": {
+  "criteria": [
+   {
+    "kind": "file_changed",
+    "path": "test/score-boundaries.mjs"
+   },
+   {
+    "kind": "decision_reversed",
+    "ref": "#592 boundary tables are versioned, never edited"
+   }
+  ]
+ },
+ "alternative": {
+  "summary": "Add a version-2 table and leave the version-1 table unchanged.",
+  "ref": "commit 10440bcdbbd853a74d4546b963bd1786d0b6c8d7 (PR #906)"
+ },
+ "applicability_limits": "Covers boundary tables whose digest is frozen by test/score-boundaries.mjs. Does not cover adding a new table version.",
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-22T14:39:45Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#592",
+   "#759",
+   "experiment re-run 2026-12-19 by DFS-20261219-INT-S14",
+   "supersedes rs1:f6677a79aeb6ecc8c346ba25920da6caf14bebaa13a162e0e310adc7d405e4aa (recorded 2026-12-19; alternative and applicability limits added)"
+  ]
+ }
+}

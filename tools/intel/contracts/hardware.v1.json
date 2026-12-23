@@ -79,7 +79,7 @@
       "memory.total",
       "memory.free"
     ],
-    "any_other_shape": "rejected; CPU only"
+    "any_other_shape": "the entire report is rejected if any row has malformed fields or inconsistent VRAM; CPU only"
   },
   "policy": {
     "version": 1,
@@ -96,7 +96,7 @@
     "max_gpus": 16
   },
   "budget_rules": {
-    "cpu": "floor(max(0, min(available - headroom, total - max(os_reserve_min, total * os_reserve_fraction))) * safety_factor), total lowered to a cgroup limit",
+    "cpu": "floor(max(0, min(available - headroom, total - max(os_reserve_min, total * os_reserve_fraction))) * safety_factor), total lowered to a reported cgroup limit. On Linux, collector availability is capped by available process memory.",
     "metal": "min(cpu, floor(total * unified_gpu_fraction * safety_factor)); darwin/arm64 only",
     "cuda": "per device floor(max(0, min(vram_free, vram_total - max(vram_reserve_min, vram_total * vram_reserve_fraction))) * safety_factor)",
     "minimum": "a backend below min_viable_bytes is not offered; no backend left means refused",

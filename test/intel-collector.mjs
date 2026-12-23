@@ -13,8 +13,10 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
   CONTRACT, SCHEMA_VERSION, collectorContextProblems, lintCollectorWorkflow, trustOf, nameProblem,
-  inspectZip, extractEntries, collectArtifact, downloadArtifact, signUpload, verifyUpload, envelopeProblems, canonicalJson,
+  inspectZip, extractEntries, collectArtifact, downloadArtifact, buildIngestBatch, buildIngestBatches, signIngestRequest, envelopeProblems, canonicalJson,
 } from "../tools/intel/lib/collector.mjs";
+import { toEnvelope, fromEnvelope, registerCiRecords, CI_ALLOW } from "../tools/intel/lib/ci-envelope.js";
+import { validateArtifact } from "../tools/intel/ci/schema.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -63,7 +65,6 @@ const sha = (b) => `sha256:${crypto.createHash("sha256").update(b).digest("hex")
 // ── fixtures ────────────────────────────────────────────────────────────────
 const REPO = "example-org/example-repo";
 const TOKEN = "fake-actions-token-0123456789abcdef";
-const KEY = "fake-collector-signing-key-0123456789abcdef";
 const NOW = "2026-12-19T12:00:00Z";
 const HEAD = "a".repeat(40);
 const run = (o = {}) => ({
@@ -127,19 +128,192 @@ async function collect({ zipBytes, runO = {}, artO = {}, net = {}, expect = { na
   check("token is never sent to the storage host; that hop refuses further redirects", !String(JSON.stringify(calls[1].init)).includes(TOKEN) && calls[1].init.redirect === "error" && calls[1].init.credentials === "omit");
   check("artifact code is never executed (evil.js is held as bytes)", globalThis.__intelCollectorExecuted === undefined && (r.entries ?? []).some((e) => e.name === "evil.js" && Buffer.isBuffer(e.data)));
   check("the token appears nowhere in the receipt", !String(JSON.stringify(r.envelope)).includes(TOKEN));
-  const signed = signUpload(r.envelope ?? {}, KEY, { timestamp: NOW, nonce: "n-0001" });
-  check("signed upload verifies with the key", verifyUpload(signed, KEY));
-  check("signed upload fails with another key", !verifyUpload(signed, "another-fake-key-0123456789abcdefgh"));
-  const tamperedBody = { ...signed, body: String(signed.body).replace('"trusted"', '"untrusted"') };
-  check("a changed body fails verification", !verifyUpload(tamperedBody, KEY));
-  check("a changed nonce fails verification", !verifyUpload({ ...signed, headers: { ...signed.headers, "x-intel-nonce": "n-0002" } }, KEY));
-  check("the signing key appears nowhere in the signed upload", !String(JSON.stringify(signed)).includes(KEY));
   check("canonical JSON sorts keys", canonicalJson({ b: 1, a: [2, { d: 1, c: 2 }] }) === '{"a":[2,{"c":2,"d":1}],"b":1}');
-  let threw = false;
-  try { signUpload(r.envelope, "short", { timestamp: NOW, nonce: "x" }); } catch { threw = true; }
-  check("a short signing key is refused", threw);
+  check("the old fixture records are not INT-007 records, so no batch is built from them", buildIngestBatch(r, { batch_id: "b-1", created_at: NOW }).reason === "invalid-records");
   const served = await collect({ net: { apiStatus: 200 } });
   check("a direct 200 from the API is read too (no redirect)", served.r?.state === "accepted" && served.calls.length === 1);
+}
+
+// ── the ingest request: INT-013 route, INT-014 batch, INT-018 signature, INT-007 records ──
+{
+  const { buildRecords } = await import("../tools/intel/ci/emit.mjs");
+  const { generateSigningKeyPair, verifyRequest, loadKeyring, memoryNonceStore } = await import("../tools/intel/lib/signature.js");
+  const { createRegistry, validateBatch } = await import("../tools/intel/lib/validate.js");
+  const { createIngestHandler } = await import("../tools/intel/lib/ingest.js");
+  const T0 = Date.parse("2026-12-19T10:00:00Z");
+  const records7 = (o = {}) => buildRecords({
+    results: [{ name: "test/a.mjs", code: 1, signal: null, status: "failed", passed: 1, total: 2, ms: 5, startedAt: T0, timedOut: false, firstFailure: "bad two  →  boom",
+      assertions: [{ name: "ok one", outcome: "passed" }, { name: "bad two", outcome: "failed", detail: "boom" }] }],
+    provenance: { repository: REPO, commit: HEAD, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: "7001", run_attempt: 2,
+      job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z", ...o },
+    startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
+  });
+  const jsonl = (recs) => recs.map((x) => JSON.stringify(x)).join("\n") + "\n";
+  const entries7 = (text) => [
+    { name: "ci-intel.jsonl", data: text },
+    { name: "intel-provenance.json", data: JSON.stringify({ run_id: 7001, run_attempt: 2, head_sha: HEAD, head_branch: "main", event: "push", repo: REPO }) },
+  ];
+  const collect7 = (text, o = {}) => collect({ zipBytes: zip(entries7(text)), ...o }).then((x) => x.r);
+  const good = await collect7(jsonl(records7()));
+  const b = buildIngestBatch(good, { batch_id: "b-7001-2", created_at: NOW });
+  check("ingest: a trusted artifact of INT-007 records becomes a batch", b.ok === true && b.records === 8, b);
+  const lines = new TextDecoder().decode(b.body ?? new Uint8Array()).split("\n");
+  const h = JSON.parse(lines[0] || "{}");
+  check("ingest: the header comes from the API provenance, not the artifact",
+    h.record_type === "batch" && h.schema_version === 1 && h.source_repository === REPO && h.source_commit === HEAD && h.source_run_id === 7001 &&
+    h.source_run_attempt === 2 && h.source_workflow === ".github/workflows/ci.yml" && h.source_artifact === "intel-records" && h.record_count === 8, h);
+const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-records.v1.json"), "utf8"));
+  const back = lines.slice(1, 9).map((l) => fromEnvelope(JSON.parse(l), CI));
+  check("ingest: records follow the header in order, and each converts back to the INT-007 record it came from", lines.length === 10 && lines[9] === "" && back.every((r, i) => canonicalJson(r) === canonicalJson(records7()[i])), back[0]);
+  check("ingest: converted back, the artifact still passes INT-007", validateArtifact(jsonl(back)).ok === true, validateArtifact(jsonl(back)).errors);
+  check("envelope: INT-014 field names, no null anywhere", lines.slice(1, 9).every((l) => { const r = JSON.parse(l); return r.record_type && r.schema_version === 1 && r.record_id && !("schema" in r) && !("id" in r) && !/:null[,}]/.test(l); }));
+  const empty = createRegistry().freeze();
+  const headerOnly = new TextEncoder().encode(JSON.stringify({ ...h, record_count: 0 }) + "\n");
+  check("ingest: the header satisfies INT-014's batch header", validateBatch(headerOnly, { registry: empty }).ok === true, validateBatch(headerOnly, { registry: empty }));
+
+  // Refusals.
+  check("ingest: an untrusted receipt is never turned into a batch",
+    buildIngestBatch(await collect7(jsonl(records7()), { runO: { head_branch: "feature" } }), { batch_id: "b", created_at: NOW }).reason === "untrusted");
+  check("ingest: a refused collection is never turned into a batch", buildIngestBatch({ state: "refused" }, { batch_id: "b", created_at: NOW }).reason === "not-accepted");
+  const noJsonl = await collect({ zipBytes: zip([entries7("")[1]]) }).then((x) => x.r);
+  check("ingest: an artifact without a .jsonl entry gives no batch", buildIngestBatch(noJsonl, { batch_id: "b", created_at: NOW }).reason === "no-records");
+  const otherRun = await collect7(jsonl(records7({ run_id: "7002" })));
+  const om = buildIngestBatch(otherRun, { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another run are refused (CI24-08)", om.reason === "records-mismatch" && /run_id/.test(om.detail), om);
+  const otherCommit = buildIngestBatch(await collect7(jsonl(records7({ commit: "b".repeat(40) }))), { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another commit are refused (CI24-08)", otherCommit.reason === "records-mismatch" && /commit/.test(otherCommit.detail), otherCommit);
+  const otherAttempt = buildIngestBatch(await collect7(jsonl(records7({ run_attempt: 1 }))), { batch_id: "b", created_at: NOW });
+  check("ingest: records naming another attempt are refused (CI24-08)", otherAttempt.reason === "records-mismatch", otherAttempt);
+  const broken = jsonl(records7()).replace('"schema":"ci-intel/run/1"', '"schema":"ci-intel/run/9"');
+  check("ingest: a record INT-007 refuses makes the whole artifact refused", buildIngestBatch(await collect7(broken), { batch_id: "b", created_at: NOW }).reason === "invalid-records");
+  const dup = jsonl(records7()).replace('{"schema":"ci-intel/run/1",', '{"schema":"ci-intel/run/1","schema":"ci-intel/run/1",');
+  check("ingest: a duplicate key is refused, not resolved last-wins", buildIngestBatch(await collect7(dup), { batch_id: "b", created_at: NOW }).reason === "invalid-records");
+
+  // INT-018 signature, verified the way the ingest Worker verifies it.
+  const kp = await generateSigningKeyPair();
+  const other = await generateSigningKeyPair();
+  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2027-12-31T00:00:00Z", status: "active" } });
+  const ts = Math.floor(Date.parse(NOW) / 1000);
+  const req = await signIngestRequest({ body: b.body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000001" });
+  check("signature: POST /ingest, NDJSON, length and every INT-018 header",
+    req.method === "POST" && req.path === "/ingest" && req.headers["content-type"] === "application/x-ndjson" && req.headers["content-length"] === String(b.body.byteLength) &&
+    ["x-intel-signature", "x-intel-key-id", "x-intel-identity", "x-intel-audience", "x-intel-timestamp", "x-intel-nonce", "x-intel-content-sha256"].every((k) => req.headers[k]) &&
+    req.headers["x-intel-identity"] === "collector" && req.headers["x-intel-audience"] === "intel-ingest", req.headers);
+  const verify = (r2, o = {}) => verifyRequest({ method: r2.method, path: r2.path, query: "", headers: r2.headers, body: r2.body, audience: "intel-ingest", keyring, nonces: memoryNonceStore(), now: ts, ...o });
+  check("signature: verifies against the collector's public key", (await verify(req)).ok === true);
+  check("signature: a changed body fails", (await verify({ ...req, body: new TextEncoder().encode(new TextDecoder().decode(b.body).replace("7001", "7009")) })).ok === false);
+  const forged = await signIngestRequest({ body: b.body, privateKey: other.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000002" });
+  check("signature: another key under the collector's key id fails", (await verify(forged)).ok === false);
+  check("signature: no private key material in the request", !/"d"|private/i.test(JSON.stringify(req.headers)));
+
+  // The real INT-013 handler, with a header-only batch: route, auth, header and provenance.
+  const stored = [];
+  const env = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_QUARANTINE: { put() {}, get() {} } };
+  const handler = createIngestHandler({
+    registry: empty, keyring, nonces: memoryNonceStore(), now: () => Date.parse(NOW), sink: () => {},
+    quarantine: () => ({ put: async (o) => { stored.push(o); return { ok: true, created: true, digest: "sha256:" + "0".repeat(64), key: "q/1" }; } }),
+  });
+  const send = async (body, nonce) => {
+    const r2 = await signIngestRequest({ body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce });
+    return handler.fetch(new Request("https://ingest.invalid" + r2.path, { method: r2.method, headers: r2.headers, body: r2.body }), env);
+  };
+  const res = await send(headerOnly, "nonce-0000000000000000000003");
+  check("INT-013 handler: accepts the collector's signed header-only batch (202)", res.status === 202, [res.status, await res.clone().text()]);
+  check("INT-013 handler: stores the API provenance from our header", stored[0]?.provenance?.run_id === 7001 && stored[0]?.provenance?.artifact === "intel-records" && stored[0]?.identity?.role === "collector", stored[0]?.provenance);
+  // INT-007 records through the real handler, with the INT-007 kinds registered.
+  const ci = registerCiRecords(createRegistry(), CI).freeze();
+  const ciHandler = createIngestHandler({
+    registry: ci, keyring, nonces: memoryNonceStore(), now: () => Date.parse(NOW), sink: () => {}, allow: CI_ALLOW,
+    quarantine: () => ({ put: async (o) => { stored.push(o); return { ok: true, created: true, digest: "sha256:" + "0".repeat(64), key: "q/2" }; } }),
+  });
+  let nonce = 10;
+  const sendCi = async (body) => {
+    const r2 = await signIngestRequest({ body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-" + String(++nonce).padStart(22, "0") });
+    const r3 = await ciHandler.fetch(new Request("https://ingest.invalid" + r2.path, { method: r2.method, headers: r2.headers, body: r2.body }), env);
+    return { status: r3.status, body: await r3.json() };
+  };
+  const full = await sendCi(b.body);
+  check("INT-013 handler: accepts INT-007 records (202), all 8 clean", full.status === 202 && full.body.records === 8 && full.body.accepted === 8, full);
+  const unregistered = await send(b.body, "nonce-0000000000000000000004");
+  check("INT-013 handler: without the INT-007 kinds registered they are still refused (422)", unregistered.status === 422);
+
+  // Every INT-007 kind, with every nullable field null and then set.
+  check("envelope: every INT-007 kind and version is registered", ci.list().join() === Object.keys(CI.kinds).map((k) => `${k}/1`).sort().join(), ci.list());
+  const { record: rec7 } = await import("../tools/intel/ci/schema.mjs");
+  const ref = (p) => `${p}_${"a".repeat(24)}`;
+  const sample = (kind, f, full) => {
+    if (f.nullable && !full) return null;
+    if (f.type === "object") return Object.fromEntries(Object.entries(f.fields).map(([k, x]) => [k, sample(kind, x, full)]));
+    if (f.type === "integer" || f.type === "number") return Math.max(1, f.min ?? 0);
+    if (f.ref) return ref(CI.kinds[f.ref].id_prefix);
+    if (f.enum) return f.enum[0];
+    if (f.format) return f.format.startsWith("RFC") ? "2026-12-19T10:00:00Z" : "test/a.mjs";
+    return ["a", "a/b", "a/", "7001", "1.0.0", "SIGTERM", "a".repeat(40), "a".repeat(64), "tk_" + "a".repeat(24), "ak_" + "a".repeat(24)].find((v) => v.length <= f.max_length && (!f.pattern || new RegExp(f.pattern).test(v)));
+  };
+  const one = (r) => validateBatch(new TextEncoder().encode(JSON.stringify({ ...h, record_count: 1 }) + "\n" + JSON.stringify(r) + "\n"), { registry: ci });
+  for (const [kind, k] of Object.entries(CI.kinds)) {
+    const outcomes = [false, true].map((fullFields) => {
+      const r = rec7(kind, { ...(kind === "provenance" ? {} : { provenance: ref("prv") }), ...Object.fromEntries(Object.entries(k.fields).map(([n, f]) => [n, sample(kind, f, fullFields)])) });
+      const e = toEnvelope(r), v = one(e);
+      return { ok: v.ok, error: v.error, same: canonicalJson(fromEnvelope(JSON.parse(JSON.stringify(e)), CI)) === canonicalJson(r) };
+    });
+    check(`envelope: ${kind} validates and round-trips, with nulls and without`, outcomes.every((o) => o.ok && o.same), outcomes);
+  }
+  const run = JSON.parse(lines[2]), tst = JSON.parse(lines.slice(1).find((l) => l.includes('"record_type":"test"')));
+  for (const [name, r, code] of [
+    ["an unknown field", { ...run, extra: 1 }, "unknown_field"],
+    ["a missing required field", { ...run, commit: undefined }, "missing_field"],
+    ["an explicit null", { ...run, workflow: null }, "wrong_type"],
+    ["another version", { ...run, schema_version: 2 }, "unsupported_schema"],
+    ["another kind's id", { ...run, record_id: ref("job") }, "pattern_mismatch"],
+    ["a value outside the enum", { ...run, event: "fork" }, "value_not_allowed"],
+    ["a string over three bytes per character of the INT-007 limit", { ...run, workflow: "w".repeat(601) }, "string_too_long"],
+    ["an absolute path", { ...tst, source_path: "/etc/passwd" }, "pattern_mismatch"],
+    ["a path with ..", { ...tst, source_path: "test/../x.mjs" }, "pattern_mismatch"],
+    ["a path ending in .", { ...tst, source_path: "test/." }, "pattern_mismatch"],
+    ["a path with an empty segment", { ...tst, source_path: "test//x.mjs" }, "pattern_mismatch"],
+  ]) { const v = one(r); check(`envelope: ${name} is refused (${code})`, v.ok === false && v.error.code === code, v); }
+  check("envelope: a dotted file name is still a path", one({ ...tst, source_path: "test/.hidden/..x/a.b.mjs" }).ok === true);
+  let threw = 0;
+  for (const f of [() => toEnvelope({ schema: "other/run/1", id: "x" }), () => fromEnvelope({ record_type: "constructor", schema_version: 1, record_id: "x" }, CI), () => fromEnvelope({ ...run, schema_version: 2 }, CI),
+    () => registerCiRecords(createRegistry(), { family: "ci-intel", kinds: { run: { schema: ["ci-intel/run/1"], id_prefix: "run", fields: { x: { type: "date" } } }, provenance: { schema: [], id_prefix: "prv", fields: {} } } })]) { try { f(); } catch { threw++; } }
+  check("envelope: foreign records and contract types it does not know throw", threw === 4, threw);
+
+  // Classification: long paths are not credentials, but a real token in a path-like field still is.
+  const { classifyRecord } = await import("../tools/intel/lib/redaction.js");
+  const longPath = "test/Fixtures/pro-reports/Risk-Sections2/visual-baselines-Q4/x.mjs";
+  check("classification: a long mixed path would be held without the waivers, and is accepted with them",
+    classifyRecord({ ...tst, source_path: longPath }).disposition === "quarantine" && classifyRecord({ ...tst, source_path: longPath }, { allow: CI_ALLOW }).disposition === "accept");
+  check("classification: a token in a waived field, or a mixed token in a message, is still caught",
+    classifyRecord({ ...tst, source_path: "test/" + ["gh", "p_"].join("") + "A1b2C3d4".repeat(5) }, { allow: CI_ALLOW }).disposition === "quarantine" &&
+    classifyRecord({ ...tst, reason: "Zx9+Kq2/Lm7_Tr4-Wd8=Pb3Vn6Hy1Jc5Fg0" }, { allow: CI_ALLOW }).disposition === "quarantine");
+
+  // An artifact larger than one batch.
+  const many = (n) => buildRecords({
+    results: [{ name: "test/a.mjs", code: 0, signal: null, status: "passed", passed: n, total: n, ms: 5, startedAt: T0, timedOut: false, firstFailure: null,
+      assertions: Array.from({ length: n }, (_, i) => ({ name: `assertion number ${i} ` + "x".repeat(300), outcome: "passed" })) }],
+    provenance: { repository: REPO, commit: HEAD, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: "7001", run_attempt: 2,
+      job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z" },
+    startedAt: T0, finishedAt: T0 + 300000, exitCode: 0,
+  });
+  const bigText = jsonl(many(4500)), big = await collect7(bigText);
+  const bs = buildIngestBatches(big, { batch_id: "b-7001-2", created_at: NOW });
+  const total = bs.batches?.length;
+  check(`split: 4,500 assertions become ${total} batches within INT-014's limits`, bs.ok && total > 1 && bs.batches.every((x) => validateBatch(x.body, { registry: ci }).ok), bs.reason ?? bs.batches?.map((x) => validateBatch(x.body, { registry: ci }).error));
+  check("split: ids name the part, and the header counts add up", bs.batches?.every((x, i) => x.header.batch_id === `b-7001-2.${i + 1}of${total}`) && bs.batches.reduce((a, x) => a + x.header.record_count, 0) === bs.records);
+  const joined = (bs.batches ?? []).flatMap((x) => new TextDecoder().decode(x.body).split("\n").slice(1, -1)).map((l) => fromEnvelope(JSON.parse(l), CI));
+  check("split: joined and converted back, the parts are the whole artifact, in order", validateArtifact(jsonl(joined)).ok && joined.map((r) => r.id).join() === many(4500).map((r) => r.id).join());
+  check("split: the same artifact splits the same way (a retry has the same digests)", Buffer.concat(buildIngestBatches(big, { batch_id: "b-7001-2", created_at: NOW }).batches.map((x) => Buffer.from(x.body))).equals(Buffer.concat(bs.batches.map((x) => Buffer.from(x.body)))));
+  const partStatus = [];
+  for (const x of bs.batches) partStatus.push((await sendCi(x.body)).status);
+  check("split: the real handler accepts every part", partStatus.every((x) => x === 202), partStatus);
+  check("split: buildIngestBatch, for one request, refuses it as too-large", buildIngestBatch(big, { batch_id: "b", created_at: NOW }).reason === "too-large");
+
+  // Two entries that repeat records (two files of one job share provenance and run).
+  const two = (second) => collect({ zipBytes: zip([...entries7(jsonl(records7())), { name: "more.jsonl", data: second }]) }).then((x) => buildIngestBatch(x.r, { batch_id: "b", created_at: NOW }));
+  check("two entries with the same records: each is sent once", (await two(jsonl(records7()))).records === 8);
+  const clash = await two(jsonl(records7()).replace('"conclusion":"failure"', '"conclusion":"cancelled"'));
+  check("two entries with one id and different content are refused", clash.reason === "invalid-records" && /different content/.test(clash.detail), clash);
 }
 
 // ── NT-T01-b: untrusted workflow refused before download ────────────────────
@@ -276,6 +450,8 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("archive: more entries than the limit → too-many-entries", r.reason === "too-many-entries", r);
   const { r: r2 } = await collect({ zipBytes: zip([{ name: "a", data: Buffer.alloc(3000), method: 0 }]), limits: { max_entry_bytes: 2000 } });
   check("archive: an entry over the entry limit → oversized", r2.reason === "oversized", r2);
+  const { r: rt } = await collect({ zipBytes: zip([{ name: "a", data: Buffer.alloc(1500), method: 0 }, { name: "b", data: Buffer.alloc(1500), method: 0 }]), limits: { max_entry_bytes: 2000, max_total_bytes: 2500 } });
+  check("archive: CI24-04, two members under the entry limit but over the total → oversized", rt.reason === "oversized" && /more than 2500/.test(rt.detail), rt);
   const { r: r3 } = await collect({ zipBytes: Buffer.from("PK not really a zip at all, just text padding......") });
   check("archive: bytes that are not a zip → not-zip", r3.reason === "not-zip", r3);
   let caught = null;
@@ -337,7 +513,7 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("envelope: a traversal entry name refused", bad((e) => { e.entries[0].name = "../x"; }).some((p) => /entry name/.test(p)));
   check("envelope: a bad digest refused", bad((e) => { e.artifact.digest = "sha256:xyz"; }).some((p) => /digest/.test(p)));
   check("envelope: a bad trust label refused", bad((e) => { e.trust = "maybe"; }).some((p) => /trust/.test(p)));
-  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.0.0");
+  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.2.0");
 }
 
 // ── boundaries ──────────────────────────────────────────────────────────────

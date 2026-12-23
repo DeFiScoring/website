@@ -8,6 +8,8 @@
  */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createStore, ingest } from '../tools/intel/lib/crosswalk.js';
+import { createLedger, evaluate, recordRight, revoke } from '../tools/intel/lib/rights.js';
 import {
   CONTEXT_VERSION, TRUST_LABELS, CLASS_TRUST, EXCLUSIONS, REFUSALS, assembleContext, resolveCitation, estimateTokens,
   escapeItemText, injectionSuspect, sha256Hex, digestOf,
@@ -74,6 +76,12 @@ check('unverified generation refused', run({ generation: { ...GEN, verified: fal
 check('verified flag must be exactly true', run({ generation: { ...GEN, verified: 'yes' } }).code === 'generation_unverified');
 check('revoked generation refused', run({ generation: { ...GEN, revoked: true } }).code === 'generation_revoked');
 check('malformed generation refused', run({ generation: { ...GEN, manifest_sha256: 'nope' } }).code === 'invalid_generation' && run({ generation: null }).code === 'invalid_generation');
+check('duplicate record identities make the generation ambiguous',
+  run({ generation: { ...GEN, records: [...GEN.records, { ...R.a }] } }).code === 'invalid_generation');
+check('generation revocations must be a list of identities or digests',
+  run({ generation: { ...GEN, revocations: R.revoked.record_id } }).code === 'invalid_generation');
+check('generation revoked flag must be a boolean when present',
+  run({ generation: { ...GEN, revoked: 'true' } }).code === 'invalid_generation');
 check('empty query refused', run({ query: '' }).code === 'invalid_query');
 check('invalid budget refused', run({ budget_tokens: 0 }).code === 'invalid_budget' && run({ budget_tokens: 1.5 }).code === 'invalid_budget');
 check('budget below the frame refused', run({ budget_tokens: 20 }).code === 'budget_too_small');
@@ -89,6 +97,10 @@ const expectEx = {
 };
 for (const [k, reason] of Object.entries(expectEx)) check(`excluded ${k} → ${reason}`, reasonOf(k) === reason, String(reasonOf(k)));
 check('duplicate content excluded', res.excluded.some((e) => e.record_id === 'rec-dup' && e.reason === 'duplicate_content'));
+const withdrawn = run({
+  hits: hitsFor(['tampered']), generation: { ...GEN, revocations: [R.tampered.record_id] },
+});
+check('a revoked record is excluded before processing its contents', withdrawn.excluded[0]?.reason === 'revoked');
 const inc = new Set(res.citations.map((c) => c.record_id));
 check('included exactly the admitted, permitted, valid records', ['a', 'b', 'c', 'inject', 'fence'].every((k) => inc.has(R[k].record_id)) && inc.size === 5, [...inc].join());
 for (const k of Object.keys(expectEx)) check(`excluded text never appears: ${k}`, !res.text.includes(R[k].text.split('\n')[0]));
@@ -97,6 +109,44 @@ check('unknown record ids are excluded, not invented', run({ hits: [{ record_id:
 check('malformed hits are excluded', run({ hits: [null, { score: 2 }] }).excluded.every((e) => e.reason === 'malformed_hit'));
 check('default rights deny everything', assembleContext({ query: 'q', hits: hitsFor(['a']), generation: GEN, budget_tokens: 2000 }).excluded[0].reason === 'rights_denied');
 check('a throwing rights check denies', assembleContext({ query: 'q', hits: hitsFor(['a']), generation: GEN, budget_tokens: 2000, rights: () => { throw new Error('x'); } }).excluded[0].reason === 'rights_denied');
+
+// ── INT-023: the live rights ledger controls assembly ───────────────────────────
+{
+  const crosswalk = createStore(), ledger = createLedger();
+  const start = '2026-12-19T10:00:00Z', revokedAt = '2026-12-19T11:00:00Z';
+  const approved = [R.a, R.b].map((record) => {
+    const observation = ingest(crosswalk, {
+      kind: record.kind, agent_id: 'fixture-context', agent_ref: record.record_id,
+      source: { system: 'fixture-repo', uri: record.provenance.path }, source_revision: COMMIT,
+      content_digest: record.digest, observed_at: start,
+    });
+    return { ...record, record_id: observation.canonical_id };
+  });
+  const [allowed, storageOnly] = approved;
+  const steward = { authorize: (actor) => actor === 'fixture-steward' };
+  const grant = (subject, use) => recordRight(ledger, crosswalk, {
+    subject, use, state: 'granted', source: 'licence', licence_ref: 'FIXTURE-LICENCE', grantor: 'fixture-owner',
+    valid_from: start, recorded_by: 'fixture-steward', recorded_at: start,
+  }, steward).ok;
+  const grants = ['storage', 'indexing', 'rag'].map((use) => grant(allowed.record_id, use));
+  check('rights ledger: synthetic grants recorded', grants.every(Boolean) && grant(storageOnly.record_id, 'storage'));
+  const assemble = (at) => run({
+    generation: { ...GEN, records: approved },
+    hits: approved.map((record) => ({ record_id: record.record_id, score: 1 })),
+    rights: (record, use) => evaluate(ledger, crosswalk, record.record_id, use, at).permitted,
+  });
+  const before = assemble(start);
+  check('rights ledger: only the fully licensed record is cited',
+    before.citations.length === 1 && before.citations[0].record_id === allowed.record_id
+    && before.excluded.some((item) => item.record_id === storageOnly.record_id && item.reason === 'rights_denied'));
+  check('rights ledger: synthetic indexing revocation recorded', revoke(ledger, crosswalk, {
+    subject: allowed.record_id, uses: ['indexing'], reason: 'fixture withdrawal', revoked_by: 'fixture-steward', at: revokedAt,
+  }, steward).ok);
+  const after = assemble(revokedAt);
+  check('rights ledger: revocation removes both the citation and excerpt at its effective time',
+    after.citations.length === 0 && after.excluded.some((item) => item.record_id === allowed.record_id && item.reason === 'rights_denied')
+    && !after.text.includes(allowed.text) && assemble(start).citations.length === 1);
+}
 
 // ── Citations and provenance ─────────────────────────────────────────────────
 const cA = res.citations.find((c) => c.record_id === R.a.record_id);
@@ -108,6 +158,21 @@ check('each item is fenced with its citation id', res.citations.every((c) => res
 check('resolveCitation finds included ids and rejects invented ones', resolveCitation(res, 'C2')?.record_id === res.citations[1].record_id && resolveCitation(res, 'C99') === null);
 check('the result names the generation and manifest', res.generation_id === 'gen-0007' && res.manifest_sha256 === GEN.manifest_sha256 && res.text.startsWith(`<<CONTEXT ${res.nonce} generation=gen-0007`));
 check('the query is not copied into the context', !res.text.includes('which test covers scoreAsset'));
+{
+  const text = 'first line\rsecond line';
+  const record = rec(text);
+  const assemble = (provenance) => run({ hits: [{ record_id: record.record_id, score: 1 }],
+    generation: { ...GEN, records: [{ ...record, provenance }] } });
+  const valid = assemble({ ...record.provenance, line_end: 11 });
+  check('normalized line endings preserve the exact citation range',
+    valid.citations[0]?.line_end === 11 && valid.text.includes('first line\nsecond line'));
+  const invalid = assemble(record.provenance);
+  check('a citation must cover every line of the normalized excerpt', invalid.excluded[0]?.reason === 'provenance_invalid');
+  const noncanonical = run({ hits: hitsFor(['a']), generation: {
+    ...GEN, records: [{ ...R.a, provenance: { ...R.a.provenance, path: 'src\\module.js' } }],
+  } });
+  check('backslash paths are refused as noncanonical repository provenance', noncanonical.excluded[0]?.reason === 'provenance_invalid');
+}
 
 // ── Injection isolation (T06) ────────────────────────────────────────────────
 const cI = res.citations.find((c) => c.record_id === R.inject.record_id);
@@ -173,6 +238,15 @@ check('within budget', res.tokens_used <= res.budget_tokens && res.tokens_used =
   const strict = (s) => s.length; // 1 token per character: far stricter than the default
   const out = run({ count_tokens: strict, budget_tokens: 700 });
   check('injected tokenizer: budget measured with it', out.ok && out.text.length <= 700);
+}
+for (const [label, count_tokens] of [
+  ['non-finite count', () => NaN],
+  ['negative count', () => -1],
+  ['fractional count', () => 1.5],
+  ['throwing tokenizer', () => { throw new Error('fixture tokenizer failure'); }],
+  ['failure after the frame', (text) => text.includes('<<ITEM ') ? NaN : estimateTokens(text)],
+]) {
+  check(`injected tokenizer: ${label} refuses the assembly`, run({ count_tokens }).code === 'invalid_tokenizer');
 }
 check('hit order ties break by record id (deterministic)', JSON.stringify(run({ hits: hitsFor(['b', 'a']).map((h) => ({ ...h, score: 1 })) }).citations.map((c) => c.record_id)) === JSON.stringify([R.a.record_id, R.b.record_id].sort()));
 check('the same hit twice is used once', run({ hits: [...hitsFor(['a']), ...hitsFor(['a'])] }).citations.length === 1);

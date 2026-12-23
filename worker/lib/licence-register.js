@@ -26,19 +26,10 @@
 // `withheldFields` (worker/handlers/v1/assets.js); withheldFieldsFor() returns
 // that set.
 
-export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated']);
-export const CHANNELS = Object.freeze(['page', 'export', 'api']);
-// Redistribution class → channels it covers.
-export const REDISTRIBUTION = Object.freeze({
-  none: Object.freeze([]),
-  display_only: Object.freeze(['page']),
-  display_and_export: Object.freeze(['page', 'export']),
-  api: Object.freeze(['page', 'export', 'api']),
-});
-export const EXPIRING_WINDOW_MS = 30 * 24 * 3600 * 1000;
+import { CHANNELS, REDISTRIBUTION, licenceDate, fieldDecision } from '../../assets/js/pro/source-licence.js';
+export { CHANNELS, REDISTRIBUTION, EXPIRING_WINDOW_MS, effectiveState, fieldDecision } from '../../assets/js/pro/source-licence.js';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const ms = (d) => (typeof d === 'string' && DAY.test(d) ? Date.parse(d + 'T00:00:00Z') : null);
+export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated']);
 
 /** Problems with the register document itself (strings; [] when valid). */
 export function registerProblems(reg) {
@@ -54,38 +45,11 @@ export function registerProblems(reg) {
     if (!Object.hasOwn(REDISTRIBUTION, l.redistribution)) p.push(`${w}: redistribution class ${l.redistribution}`);
     if (!Array.isArray(l.upstreams) || !l.upstreams.length) p.push(`${w}: no upstream lineage`);
     if ((l.state === 'active' || l.state === 'expiring') && !l.decision_ref) p.push(`${w}: ${l.state} without an owner decision_ref (no grant is assumed)`);
-    if ((l.state === 'active' || l.state === 'expiring') && ms(l.effective) === null) p.push(`${w}: ${l.state} without an effective date`);
-    if (l.expires != null && ms(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
+    if ((l.state === 'active' || l.state === 'expiring') && licenceDate(l.effective) === null) p.push(`${w}: ${l.state} without an effective date`);
+    if (l.expires != null && licenceDate(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
     for (const k of ['contract', 'quote', 'account_id', 'api_key', 'price']) if (k in l) p.push(`${w}: private field ${k} must not be in the public register`);
   }
   return p;
-}
-
-/** The licence's state at `now`, after applying its dates. */
-export function effectiveState(l, now) {
-  if (!l) return 'unknown';
-  if (l.state === 'terminated' || l.state === 'proposed' || l.state === 'under_review') return l.state;
-  const exp = ms(l.expires);
-  if (exp !== null && now >= exp) return 'expired';
-  const eff = ms(l.effective);
-  if (eff === null || now < eff) return 'under_review';
-  if (l.state === 'expired') return 'expired';
-  if (exp !== null && exp - now <= EXPIRING_WINDOW_MS) return 'expiring';
-  return 'active';
-}
-
-/** Decision for one field (by its licence id) on one channel at `now`. */
-export function fieldDecision(reg, licenceId, channel, now) {
-  if (!CHANNELS.includes(channel)) return { decision: 'withheld', reason: `unknown channel ${channel}` };
-  const l = (reg?.licences || []).find((x) => x.licence_id === licenceId);
-  if (!l) return { decision: 'withheld', reason: 'licence_unknown' };
-  const st = effectiveState(l, now);
-  if (st !== 'active' && st !== 'expiring') return { decision: 'withheld', reason: `licence_${st}`, licence_id: licenceId };
-  if (!REDISTRIBUTION[l.redistribution].includes(channel)) {
-    return { decision: 'withheld', reason: `licence_${l.redistribution}_excludes_${channel}`, licence_id: licenceId };
-  }
-  if (l.attribution) return { decision: 'permitted_with_attribution', attribution: l.attribution, licence_id: licenceId, state: st };
-  return { decision: 'permitted', licence_id: licenceId, state: st };
 }
 
 /**

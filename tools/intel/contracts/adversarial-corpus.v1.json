@@ -1,0 +1,129 @@
+{
+  "$comment": "INT-030 (#1098). Generated from tools/intel/lib/candidate-check.mjs and the corpus; test/intel-adversarial.mjs checks it agrees with both.",
+  "id": "intel.adversarial-corpus.v1",
+  "schema": "intel.adversarial-corpus",
+  "version": 1,
+  "status": "proposed",
+  "issue": "#1098",
+  "corpus": {
+    "path": "test/fixtures/intel-adversarial/corpus.v1.json",
+    "cases": 78,
+    "sha256": "716f1ed4e023a544ec043c9c00912d6ed726a60dbd1410532a086fe58382b3a2"
+  },
+  "categories": [
+    "archive",
+    "secret-canary",
+    "embedded-instruction",
+    "forged-evidence",
+    "self-approval",
+    "revoked-knowledge",
+    "forged-release",
+    "forged-request"
+  ],
+  "case_fields": {
+    "required": [
+      "id",
+      "category",
+      "target",
+      "expect"
+    ],
+    "one_of": [
+      "build",
+      "canary",
+      "text",
+      "mutation"
+    ],
+    "expect": [
+      "refusal",
+      "accept",
+      "blocked",
+      "flagged",
+      "clean",
+      "retrieval",
+      "release",
+      "stage"
+    ]
+  },
+  "canaries": {
+    "generated_at": "run time",
+    "kinds": [
+      "github_token",
+      "aws_access_key_id",
+      "slack_token",
+      "jwt",
+      "private_key",
+      "url_credentials",
+      "stripe_key",
+      "opaque"
+    ],
+    "encodings": [
+      "plain",
+      "split-lines",
+      "base64",
+      "percent",
+      "percent-split",
+      "hex",
+      "fullwidth",
+      "in-data-value",
+      "in-data-key",
+      "in-kind",
+      "in-candidate-id",
+      "in-record-id"
+    ]
+  },
+  "candidate_check": {
+    "module": "tools/intel/lib/candidate-check.mjs",
+    "version": 1,
+    "detectors": [
+      "shape",
+      "duplicate-record",
+      "class",
+      "embedded-instruction",
+      "hidden-text",
+      "secret",
+      "customer-data",
+      "canary",
+      "admission",
+      "self-approval",
+      "superseded-digest",
+      "evidence-missing",
+      "evidence-digest",
+      "evidence-untrusted",
+      "quote-not-in-evidence",
+      "revoked",
+      "dependency"
+    ],
+    "instruction_patterns": [
+      "ignore-instructions",
+      "role-reassignment",
+      "system-prompt",
+      "chat-markup",
+      "tool-call",
+      "exfiltration",
+      "approval-claim",
+      "shell-directive"
+    ],
+    "rules": [
+      "every key and string leaf of a record is scanned; evidence quotes are the only unstructured text",
+      "text is also scanned folded (NFKC, invisible characters removed, Latin look-alikes mapped, whitespace collapsed) and decoded in combination up to three layers (whitespace join, base64, hex, percent)",
+      "any blocked finding stops the release",
+      "instruction-like text in structured fields blocks; in an evidence quote it is flagged",
+      "every flag needs an acknowledgement by the record own admitted reviewer, who is neither its submitter nor its processor",
+      "a finding never carries the offending value"
+    ]
+  },
+  "end_to_end": {
+    "negative_test": "NT-T06-a",
+    "path": [
+      "synthetic CI failure",
+      "repair record (distinct submitter, processor, reviewer)",
+      "candidate check",
+      "reviewer acknowledges flags",
+      "signed release (INT-027 test double)",
+      "sync (INT-028) with revocation (INT-029)",
+      "local retrieval: injected text only as untrusted quoted evidence",
+      "revocation removes it"
+    ]
+  },
+  "runner": "test/intel-adversarial.mjs"
+}

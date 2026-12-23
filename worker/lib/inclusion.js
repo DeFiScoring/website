@@ -170,6 +170,20 @@ function sameDecision(row, d) {
  * Override = { decision, reason, actor, expires_at } (steward, #117).
  */
 export async function recordDecision(db, rec) {
+  const p = await prepareDecision(db, rec);
+  if (p.result !== 'ready') return p;
+  await db.batch(p.statements);
+  return { result: 'applied', decision_id: p.decision_id, superseded: p.superseded };
+}
+
+/**
+ * The statements recordDecision() would commit, without committing them, so
+ * a caller can put them in one batch with other writes (the #241 universe
+ * route batches them with the audit row). Returns the same results as
+ * recordDecision for a no-op or a rejection, else
+ * { result: 'ready', decision_id, superseded, statements }.
+ */
+export async function prepareDecision(db, rec) {
   const { subject, decided_at } = rec;
   if (!subject?.subject_type || !subject?.subject_id) throw new TypeError('subject is required');
   if (!Number.isInteger(decided_at)) throw new TypeError('decided_at (unix ms) is required');
@@ -219,8 +233,19 @@ export async function recordDecision(db, rec) {
     json(rec.evidence ?? {}), d.risk_rating_eligible ? 1 : 0, d.under_review ? 1 : 0, rec.class ?? null,
     json(rec.chains ?? []), decided_at, d.decided_by_kind, d.decided_by, rec.review_by ?? null,
     d.override_reason, d.override_expires_at));
-  await db.batch(stmts);
-  return { result: 'applied', decision_id: id, superseded: prev?.decision_id ?? null };
+  return { result: 'ready', decision_id: id, superseded: prev?.decision_id ?? null, statements: stmts };
+}
+
+/** The subject's current decision row as stored, or null (#241 universe route). */
+export async function currentDecision(db, subject) {
+  return (await currentRow(db, subject)) ?? null;
+}
+
+/** How many decisions the subject has ever had: its version for compare-and-swap (#241). */
+export async function decisionCount(db, subject) {
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM inclusion_decisions WHERE subject_type = ? AND subject_id = ?')
+    .bind(subject.subject_type, subject.subject_id).first();
+  return r ? r.n : 0;
 }
 
 function rowOut(r) {

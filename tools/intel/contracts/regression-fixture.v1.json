@@ -1,0 +1,47 @@
+{
+  "$comment": "Regression fixture contract (INT-040, DeFiScoring/website#1108). Internal engineering-intelligence tooling only. tools/intel/regression/fixture.mjs implements it; test/intel-regression-fixtures.mjs fails when the two disagree. Breaking changes add regression-fixture.v2.json. Status provisional: INT-025 (admission), INT-034, INT-038 and INT-010 are not merged at the audited commit.",
+  "contract": "intel.regression-fixture",
+  "contract_version": "1",
+  "status": "provisional",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "schema_name": "intel.regression-fixture/1",
+  "id": "rf1:<sha256 hex of canonical JSON of {schema, slug, revisions, reproducibility, subject (incl. probe_sha256), input, expected_output}>; unkeyed: detects accidental edits, not deliberate re-hashing",
+  "provides": ["intel.regression-fixture.v1", "intel.regression-replay.v1"],
+  "consumes": [
+    { "interface": "intel.failure-records", "from": "INT-010", "issue": 1078, "status": "provisional", "use": "failure.fingerprint holds an fp1: fingerprint when a CI failure record exists; null with a note otherwise" },
+    { "interface": "intel.root-cause-links", "from": "INT-038", "issue": 1106, "status": "provisional", "use": "revisions.failing / revisions.fixing are the fields a confirmed root-cause link would provide" },
+    { "interface": "intel.test-map", "from": "INT-034", "issue": 1102, "status": "provisional", "use": "subject.paths names the source the probe exercises; a test-to-source map would populate it" },
+    { "interface": "intel.admission-state.v1", "from": "INT-025", "issue": 1093, "status": "provisional", "use": "knowledge_state is always knowledge-candidate; only INT-025 admission may change it" }
+  ],
+  "fields": {
+    "schema": "exactly intel.regression-fixture/1",
+    "id": "content-derived; recomputed and compared on every validation",
+    "slug": "^[a-z0-9][a-z0-9-]{2,63}$; equals the file name",
+    "title": "1-200 characters, no control characters",
+    "knowledge_state": "knowledge-candidate",
+    "failure": "{ summary, issues: [#n...], fingerprint: fp1:<64 hex>|null, fingerprint_note (required when fingerprint is null) }",
+    "revisions": "{ failing: 40-hex commit, fixing: 40-hex commit|null, failing_basis }",
+    "reproducibility": "{ declared, pending_reason (pending only), note? }",
+    "subject": "{ paths, tree_paths (cover every path; archived with package.json), probe: tools/intel/regression/probes/<name>.mjs }",
+    "input": "any JSON; synthetic and minimal",
+    "expected": "{ output, derived_from, source_refs, rationale, derived_by }",
+    "provenance": "{ recorded_by, recorded_at (ISO UTC second), audited_commit (40 hex), source_refs }",
+    "sanitization": "{ production_data: false, secrets: false, personal_data: false, note }"
+  },
+  "reproducibility": ["reproducible", "pending", "open"],
+  "pending_reasons": ["requires_external_service", "requires_production", "revision_unavailable", "nondeterministic"],
+  "expected_sources": ["issue_text", "owner_decision", "contract_doc", "specification"],
+  "verdicts": ["reproduced", "open", "pending", "not_reproduced", "fix_not_verified", "regressed_at_head", "invalid"],
+  "passing_verdicts": ["reproduced", "open", "pending"],
+  "probe": {
+    "signature": "export default async function probe({ load, input, treeDir }) -> JSON",
+    "load": "imports a module from the materialised tree only; a path outside it throws",
+    "errors": "the probe catches subject-code errors and reports them in its output; a probe that throws is probe_crash"
+  },
+  "replay": {
+    "materialise": "git archive <commit> -- package.json <tree_paths> into a fresh scratch directory; node_modules linked (current checkout, not the revision's lock); tree and runner-created scratch removed afterwards",
+    "isolation": "one fresh Node process per revision under --permission (reads limited to the tree, node_modules, probe and host files; no writes, child processes or workers); net-guard preloaded; environment PATH only; result line carries a stdin nonce; timeout 30 s",
+    "network": "never; a socket attempt makes the observation network_attempt",
+    "history": "offline: an unknown commit is revision_unavailable; the runner never fetches"
+  }
+}

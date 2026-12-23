@@ -1,6 +1,6 @@
 // Connector read boundary (#843 "never invoke a paid fallback through MCP", #867, #869).
-// No MCP service exists yet; this pins the property on the modules a connector
-// read would go through. Static import graph plus behaviour on fixtures; no network.
+// Static import graph of the proposed MCP entry and frozen read modules, plus
+// behaviour on fixtures. No network.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import * as V from "../worker/lib/portfolio-cutoff.js";
@@ -13,6 +13,7 @@ const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" 
 
 // Modules a connector read is allowed to call (pure projections over sealed state).
 const READ_MODULES = ["portfolio-cutoff.js", "portfolio-membership.js", "loan-health.js", "model-compare.js", "flow-reconcile.js"].map((f) => resolve("worker/lib", f));
+READ_MODULES.push(resolve("worker/mcp/server.js"));
 // Anything that can spend, quote, plan inference or reach the network.
 const PAID = [/usage-ledger\.js$/, /usage-pricebook\.js$/, /agent-plan\.js$/];
 const graph = (entry, seen = new Set()) => {

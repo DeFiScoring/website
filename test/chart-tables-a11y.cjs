@@ -43,11 +43,11 @@ function apiFor(history) { return function api(u, route) {
   if (p === "/api/wallet-score") return json({ success: true, wallet: WALLET, scored: true, score: 701, factors: {}, coverage: 0.9 });
   if (p === "/api/portfolio") {
     return json({
-      wallet: WALLET, total_value_usd: 3000,
+      wallet: WALLET, total_value_usd: 3000, pricingStatus: "complete", unpricedCount: 0,
       positions: [
-        { name: "Aave V3", chain: "ethereum", value_usd: 1500, risk: 20 },
-        { name: "Uniswap V3", chain: "base", value_usd: 900, risk: 40 },
-        { name: "Unknown Farm", chain: "base", value_usd: 600, risk: 80 },
+        { name: "Aave V3", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
+        { name: "Uniswap V3", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
+        { name: "Unknown Farm", chain: "base", value_usd: 600, price_status: "priced", risk: 80 },
       ],
       chains: [{ chainName: "Ethereum", tokens: [{}] }, { chainName: "Base", tokens: [{}] }],
     });
@@ -249,6 +249,73 @@ async function risk(browser, base, vp) {
   await ctx.close();
 }
 
+// #137: the S38 route sweep identified two script-injected canvases still
+// missing alternatives. Exercise the actual signed-out sample route (no
+// wallet or auth fixture), with and without the chart library.
+async function portfolio(browser, base, vp) {
+  const ids = ["portfolio-diversification-chart", "portfolio-correlation-chart"];
+  for (const mode of ["drawn", "blocked", "throw"]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, vp);
+    try {
+      await ctx.addInitScript((mode) => {
+        localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+        if (mode === "blocked") return;
+        window.__portfolioCharts = {};
+        window.Chart = function (target, config) {
+          if (mode === "throw") throw new Error("stand-in: chart init failed");
+          const canvas = target.canvas || target;
+          window.__portfolioCharts[canvas.id] = { labels: config.data.labels, values: config.data.datasets[0].data };
+          this.destroy = function () {};
+        };
+        window.Chart.register = function () {};
+      }, mode);
+      await page.goto(base + "/dashboard/portfolio-rwa-exposure/");
+      for (const id of ids) {
+        await waitTable(page, id);
+        const t = await readTable(page, id);
+        ok(`${vp.name} portfolio ${mode} ${id}: named, described, native table with five sample rows`,
+          t.canvasRole === "img" && t.canvasLabel && t.canvasDescribedBy === id + "-summary" &&
+          t.rows.length === 5 && t.rows.every((r) => r[0].tag === "TH") &&
+          t.headers.every((h) => h.scope === "col") && /Sample data, not your wallet/.test(t.summary), t);
+        ok(`${vp.name} portfolio ${mode} ${id}: caption has units and does not invent a date`,
+          (id.includes("diversification") ? /USD/.test(t.caption) : /coefficient/.test(t.caption)) &&
+          /date unavailable/.test(t.caption), t.caption);
+        if (mode === "drawn") {
+          const plotted = await page.evaluate((id) => window.__portfolioCharts[id], id);
+          ok(`${vp.name} portfolio ${id}: exact plotted labels and values match the table`,
+            JSON.stringify(t.rows.map((r) => r[0].value)) === JSON.stringify(plotted.labels) &&
+            JSON.stringify(t.rows.map((r) => Number(r[1].value))) === JSON.stringify(plotted.values), { t, plotted });
+          const btn = page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__toggle`);
+          ok(`${vp.name} portfolio ${id}: initially collapsed`, t.expanded === "false" && t.panelHidden);
+          // Focus via Tab, not a click (focus-visible should be active).
+          await btn.focus();
+          await page.keyboard.press("Shift+Tab");
+          await page.keyboard.press("Tab");
+          const focus = await btn.evaluate((el) => ({
+            active: document.activeElement === el,
+            outlined: getComputedStyle(el).outlineStyle !== "none" && parseFloat(getComputedStyle(el).outlineWidth) > 0,
+          }));
+          ok(`${vp.name} portfolio ${id}: keyboard focus visible`, focus.active && focus.outlined, focus);
+          await page.keyboard.press("Enter");
+          const expanded = await readTable(page, id);
+          ok(`${vp.name} portfolio ${id}: Enter opens and announces disclosure`, expanded.expanded === "true" && !expanded.panelHidden);
+          const bounds = await page.locator(`[data-chart-table-for="${id}"]`).evaluate((el) => {
+            const card = el.closest(".defi-card");
+            return { host: el.getBoundingClientRect().right, card: card.getBoundingClientRect().right };
+          });
+          ok(`${vp.name} portfolio ${id}: table region contained in card`, bounds.host <= bounds.card + 1, bounds);
+          await page.keyboard.press("Space");
+          ok(`${vp.name} portfolio ${id}: Space closes disclosure`, (await readTable(page, id)).panelHidden);
+        } else {
+          ok(`${vp.name} portfolio ${mode} ${id}: hidden canvas, expanded table`,
+            !t.canvasShown && t.expanded === "true" && !t.panelHidden, t);
+        }
+      }
+      ok(`${vp.name} portfolio ${mode}: no uncaught page errors`, errors.length === 0, errors);
+    } finally { await ctx.close(); }
+  }
+}
+
 // Every canvas on these pages has an accessible name (acceptance 3).
 async function allNamed(browser, base, vp) {
   for (const p of ["/dashboard/", "/dashboard/risk-profiler/"]) {
@@ -265,6 +332,136 @@ async function allNamed(browser, base, vp) {
   }
 }
 
+// The RWA research charts (#137, #534). Curated records are withdrawn until
+// they carry a date and a source, so the test adds a dated synthetic one.
+const RESEARCH = [
+  ["custody-por", "DefiCustodyPoR", ["custody-metrics-chart", "custody-history-chart"]],
+  ["issuer-due-diligence", "DefiIssuerDD", ["issuer-trend-chart"]],
+  ["legal-compliance", "DefiLegalCompliance", ["legal-heatmap", "legal-trend"]],
+  ["liquidity-redemption", "DefiLiquidityRedemption", ["liquidity-onchain-chart", "liquidity-redemption-chart"]],
+  ["oracle-integrity", "DefiOracleIntegrity", ["oracle-failures-chart", "oracle-freshness-chart"]],
+  ["yield-risk-adjusted", "DefiYieldRiskAdjusted", ["yield-stress-chart", "yield-history-chart", "yield-correlation-chart"]],
+  ["rwa-asset-score", null, ["rwa-market-chart"]],
+];
+const RECORDER = (mode) => {
+  localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+  window.addEventListener("defi:rwa:issuer", () => { window.__issuerAnnounced = true; });
+  if (mode === "blocked") return;
+  window.__charts = {};
+  window.Chart = function (target, config) {
+    if (mode === "throw") throw new Error("stand-in: chart init failed");
+    const canvas = target.canvas || target;
+    window.__charts[canvas.id] = { type: config.type, labels: config.data.labels, scales: Object.keys((config.options || {}).scales || {}),
+      skipLabels: (((config.options || {}).scales || {}).x || {}).ticks?.autoSkip,
+      datasets: config.data.datasets.map((d) => ({ label: d.label, data: d.data, spanGaps: d.spanGaps, dash: d.borderDash })) };
+    this.destroy = function () {};
+  };
+  window.Chart.register = function () {};
+};
+// What the chart shows at each position, whichever dataset (observed or stale) holds it.
+const shown = (c, i) => c.datasets.map((d) => d.data[i]).find((v) => v != null) ?? null;
+const labelLine = (page, id) => page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__labels`).textContent();
+
+async function research(browser, base, vp, [slug, api, ids], mode) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const at = `${vp.name} ${slug} ${mode}`;
+  try {
+    await ctx.addInitScript(RECORDER, mode);
+    if (!api) await page.route("**/api.llama.fi/**", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify([{ name: "Fixture A", slug: "a", category: "RWA", tvl: 5e8 }, { name: "Fixture B", slug: "b", category: "RWA", tvl: 2e8 }, { name: "Fixture C", slug: "c", category: "RWA" }]) }));
+    await page.goto(`${base}/dashboard/${slug}/`);
+    const load = (review_by) => page.evaluate(async ([api, review_by]) => {
+      const m = window[api], first = Object.values(m.records)[0];
+      m.records["Fixture Issuer"] = Object.assign({}, first, { as_of: "2026-10-01", review_by, source: "fixture://research" });
+      await m.setIssuer("Fixture Issuer");
+    }, [api, review_by]);
+    if (api) {
+      // The asset-score module on the same page announces "no issuer" once its
+      // feed settles, which clears this one by design. Choose after that.
+      await page.waitForFunction(() => window.__issuerAnnounced, null, { timeout: 10000 });
+      await load("2099-01-01");
+    }
+    for (const id of ids) {
+      await waitTable(page, id);
+      const t = await readTable(page, id), line = await labelLine(page, id);
+      ok(`${at} ${id}: named, described, native table`, t.canvasRole === "img" && t.canvasLabel && t.canvasDescribedBy === id + "-summary" && t.rows.length > 0 &&
+        t.rows.every((r) => r[0].tag === "TH") && t.headers.every((h) => h.scope === "col") && t.summary, t);
+      ok(`${at} ${id}: unit, period, source and as-of are stated`, /Unit: .+ · Period: .+ · Source: .+ · As of: .+/.test(line) && !/not stated/.test(line) &&
+        (!api || /Source: fixture:\/\/research · As of: 2026-10-01$/.test(line)), line);
+      if (mode === "drawn") {
+        const c = await page.evaluate((id) => window.__charts[id], id);
+        ok(`${at} ${id}: table equals the plotted labels and values`, c && JSON.stringify(t.rows.map((r) => r[0].value)) === JSON.stringify(c.labels) &&
+          t.rows.every((r, i) => Number(r[1].value) === shown(c, i)), { t: t.rows, c });
+        ok(`${at} ${id}: a bar never loses its label`, c && (c.type !== "bar" || c.skipLabels === false), c);
+        const btn = page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__toggle`);
+        ok(`${at} ${id}: the disclosure is styled`, (await btn.evaluate((b) => getComputedStyle(b).borderRadius)) === "6px");
+        ok(`${at} ${id}: one value axis`, c && c.scales.length === 2, c && c.scales);
+        ok(`${at} ${id}: canvas shown, table closed`, t.canvasShown && t.panelHidden, t);
+      } else {
+        ok(`${at} ${id}: canvas hidden, table open`, !t.canvasShown && t.expanded === "true" && !t.panelHidden, t);
+      }
+    }
+    if (mode === "drawn") {
+      ok(`${at}: no horizontal scrolling`, (await H.horizontalOverflow(page)) <= 0);
+      if (api) {
+        await load("2026-10-02");
+        const t = await readTable(page, ids[0]);
+        const c = await page.evaluate((id) => window.__charts[id], ids[0]);
+        ok(`${at}: a record past its review date is dashed and marked stale`, /are stale/.test(t.summary) && t.rows.every((r) => r[r.length - 1].text === "Stale") &&
+          c.datasets.length === 1 && / \(stale\)$/.test(c.datasets[0].label) && c.datasets[0].dash.length > 0, { t, c });
+      }
+    }
+    ok(`${at}: no uncaught page errors`, errors.length === 0, errors);
+  } finally { await ctx.close(); }
+}
+
+// Each form drawn by DefiCharts.series, with a gap and a stale tail.
+async function gallery(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  try {
+    await ctx.addInitScript(RECORDER, "drawn");
+    await page.goto(base + "/dashboard/custody-por/");
+    await page.waitForFunction(() => window.DefiCharts && window.DefiChartTable);
+    await page.evaluate(() => {
+      const host = document.getElementById("custody-por-container");
+      host.innerHTML = ["line", "bar"].map((f) => `<div class="defi-card"><div style="height:200px"><canvas id="g-${f}"></canvas></div></div>`).join("");
+      for (const form of ["line", "bar"]) window.DefiCharts.series(document.getElementById("g-" + form), {
+        entry: "trend", form, title: "Synthetic " + form, unit: "units", period: "6 points", source: "synthetic", asOf: "2026-10-01",
+        labels: ["a", "b", "c", "d", "e", "f"], series: [{ label: "S", data: [3, 0, null, 5, 6, 7] }], staleFrom: 4 });
+    });
+    for (const form of ["line", "bar"]) {
+      const id = "g-" + form, t = await readTable(page, id), c = await page.evaluate((id) => window.__charts[id], id);
+      ok(`${vp.name} gallery ${form}: the gap is null in the chart, never zero, and never bridged`,
+        JSON.stringify(c.datasets[0].data) === "[3,0,null,5,null,null]" && (form === "bar" || c.datasets[0].spanGaps === false), c);
+      ok(`${vp.name} gallery ${form}: the stale tail is its own dashed dataset`, JSON.stringify(c.datasets[1].data) === "[null,null,null,null,6,7]" && c.datasets[1].dash.length > 0, c);
+      ok(`${vp.name} gallery ${form}: the table marks the gap and the stale rows, and keeps the observed zero`,
+        t.rows[2][1].state === "unavailable" && t.rows[1][1].text === "0" && t.rows.map((r) => r[2].text).join() === "Observed,Observed,Observed,Observed,Stale,Stale", t.rows);
+      ok(`${vp.name} gallery ${form}: the summary names the gap and the stale points`, /1 point has no value, shown as a gap/.test(t.summary) && /2 of 6 points are stale/.test(t.summary), t.summary);
+    }
+    ok(`${vp.name} gallery: no page errors`, errors.length === 0, errors);
+  } finally { await ctx.close(); }
+}
+
+// The score page draws its trend as SVG; a missing score is a break, not a 0.
+async function scorePage(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, "/dashboard/score/", { fakeChart: false, vp });
+  try {
+    await page.waitForSelector('[data-chart-table-for="score-trend"] table', { state: "attached", timeout: 10000 });
+    const t = await readTable(page, "score-trend");
+    const lines = await page.$$eval("#score-trend polyline", (n) => n.map((p) => p.getAttribute("points").trim().split(/\s+/).length));
+    ok(`${vp.name} score page: the line breaks at the snapshot with no score`, JSON.stringify(lines) === "[3,2]", lines);
+    ok(`${vp.name} score page: five rows, the missing score is a status`, t.rows.length === 5 && t.rows[3][1].state === "unavailable" && /1 with no score, shown as a gap/.test(t.summary), t);
+    ok(`${vp.name} score page: labels stated`, /Period: 2026-11-26 to 2026-11-30 · Source: DeFiScoring snapshots/.test(await labelLine(page, "score-trend")));
+    ok(`${vp.name} score page: no page errors`, errors.length === 0, errors);
+  } finally { await ctx.close(); }
+}
+
+// Run up to n page checks at a time.
+async function pool(n, jobs) {
+  const queue = jobs.slice();
+  await Promise.all(Array.from({ length: n }, async () => { while (queue.length) await queue.shift()(); }));
+}
+
 (async () => {
   H.requireBuilt("dashboard/index.html");
   const server = await H.serve();
@@ -277,7 +474,15 @@ async function allNamed(browser, base, vp) {
       await timeGap(browser, base, vp);
       await risk(browser, base, vp);
       await allNamed(browser, base, vp);
+      await portfolio(browser, base, vp);
     }
+    const sizes = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
+    await pool(3, sizes.flatMap((vp) => [
+      ...RESEARCH.flatMap((r) => ["drawn", "blocked", "throw"].map((mode) => () => research(browser, base, vp, r, mode))),
+      () => gallery(browser, base, vp), () => scorePage(browser, base, vp),
+    ]));
+    // 1280px desktop at 200% browser zoom has a 640 CSS-pixel viewport.
+    await portfolio(browser, base, { name: "200% effective zoom", width: 640, height: 450 });
   } finally {
     await browser.close();
     server.close();

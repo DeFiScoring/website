@@ -82,6 +82,7 @@
 /* ---- Chart text and table equivalents (#137, assets/js/chart-table.js) ---- */
 .defi-chart-data { margin-top: 10px; font-size: 13px; }
 .defi-chart-data__summary { margin: 0 0 6px; color: var(--defi-text); overflow-wrap: anywhere; }
+.defi-chart-data__labels { margin: 0 0 6px; color: var(--defi-text-dim); font-size: 12px; overflow-wrap: anywhere; }
 .defi-chart-data__toggle,
 .defi-sort {
   font: inherit; color: var(--defi-accent);

@@ -1,7 +1,7 @@
 {
   "schema": "report-export/1",
-  "revision_id": "rev_01bf154e19500fa1c4d74eee",
-  "revision_digest": "sha256:01bf154e19500fa1c4d74eeef78ba5176c74ffa1ea412f2b5b180a4e33e2459b",
+  "revision_id": "rev_eb91bed7b8eca619f8315b2b",
+  "revision_digest": "sha256:eb91bed7b8eca619f8315b2b96d17e2c0f1c6e58afd3cdc8e85be0e414073445",
   "parent_revision": null,
   "output_mode": "exceptions_only",
   "output_label": "Exceptions-only report — not a complete book",
@@ -74,7 +74,7 @@
   "attachments": [
     {
       "as_of": "2026-12-01T00:00:00Z",
-      "id": "att_performance_b45424fc18dff7ad",
+      "id": "att_performance_905566ed21f213dc",
       "kind": "performance_attribution",
       "notes": [
         "Past results; no return is guaranteed and no investment action is taken.",
@@ -173,7 +173,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:7671c782a25e6cdc94297e8472322dbdbec75ce8a79df29af37159ad945389ff",
+          "reason": "sha256:b546b3af7e74a80a683921bc0ed5d40cfd7357de9cd7255a5c52b74d1da1536f",
           "state": "original",
           "value": null
         }
@@ -195,6 +195,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:4d9ec90eb510992c31c08882dd4cb7c6932f4da4d12bae2bf4a1bc001eda42e4"
+    "content_digest": "sha256:3eb6f766dcf50426a5752e4d682d84989c474cfaa8de9f5ccc6d7a7314376d19"
   }
 }
