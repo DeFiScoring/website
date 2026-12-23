@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CRASH_POINTS, Crash, REF_FIELDS, Refused, SETTINGS, advanceRelease, consumeBatch, createCoordinator, createQueue,
-  createStores, ingestWindow, markFinalized, reconcile, replayDeadLetter, watermarks,
+  createStores, ingestWindow, markFinalized, reconcile, replayDeadLetter, rewindWindows, watermarks,
 } from "../worker/lib/chain/ingest-outbox.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -125,6 +125,49 @@ for (const point of CRASH_POINTS) {
     await throwsCode(() => advanceRelease({ stores: w.stores, coord: w.coord, partition: "p0", fence: b.token, generation, pointer: p2 }), "stale_generation"));
   const p3 = advanceRelease({ stores: w.stores, coord: w.coord, partition: "p0", fence: b.token, generation: b.generation, pointer: p2 });
   check("the current generation with nothing new leaves the pointer where it was", !p3.moved && p3.height === 39);
+}
+
+// ---- rewind: a replaced branch leaves, its work never lands, the new branch can be written ----
+{
+  const w = world();
+  const { token } = w.coord.acquire("a");
+  const base = { coord: w.coord, stores: w.stores, queue: w.queue, fence: token, partition: "p0" };
+  const alt = (from) => ({ ...win(from), block_hash: "0x" + "b" + from.toString(16).padStart(63, "0") });
+  for (const f of [0, 10]) await ingestWindow({ ...base, window: win(f) });
+  consumeBatch({ ...base, apply: w.apply });
+  await ingestWindow({ ...base, window: win(20) });                       // queued, not applied
+  await ingestWindow({ ...base, window: win(30), crashAt: "before_enqueue" }).catch(() => {}); // recorded, not sent
+  check("rewind: without one, the new branch is refused as a fork", await throwsCode(() => ingestWindow({ ...base, window: alt(10) }), "conflicting_duplicate"));
+  const r = rewindWindows({ ...base, ancestor: 14 });
+  check("rewind: every window above the ancestor is taken back whole, and reading resumes at the first of them", r.retracted === 3 && r.resume_from === 10 && r.undo.length === 1, r);
+  check("rewind: the watermarks fall back to the window below", watermarks(w.stores, "p0").received === 9 && watermarks(w.stores, "p0").reconciled === 9, watermarks(w.stores, "p0"));
+  check("rewind: work never sent for the old branch is not sent by a repair, and its objects are not orphans", (() => { const x = reconcile({ stores: w.stores, queue: w.queue }); return x.requeued === 0 && x.orphans.length === 0; })());
+  const before = w.effects.length;
+  const late = consumeBatch({ ...base, apply: w.apply });
+  check("rewind: work already queued for the old branch is refused, in the same generation", late.refused_stale === 1 && late.applied === 0 && w.effects.length === before, late);
+  for (const f of [10, 20, 30]) await ingestWindow({ ...base, window: alt(f) });
+  check("rewind: the new branch is written and applied once", consumeBatch({ ...base, apply: w.apply }).applied === 3 && watermarks(w.stores, "p0").reconciled === 39);
+  // the chain comes back to the first branch
+  rewindWindows({ ...base, ancestor: 9 });
+  await ingestWindow({ ...base, window: win(10) });
+  const back = consumeBatch({ ...base, apply: w.apply });
+  check("rewind: when the chain returns to the first branch, that work runs again and is not taken for a duplicate", back.applied === 1 && back.duplicates === 0 && watermarks(w.stores, "p0").reconciled === 19, back);
+  markFinalized(w.stores, "p0", 9);
+  const held = w.stores.d1.manifests.size;
+  check("rewind: a finalized window is not taken back, and nothing else is either", await throwsCode(() => rewindWindows({ ...base, ancestor: 4 }), "finalized_conflict") && w.stores.d1.manifests.size === held);
+  check("rewind: a missing ancestor is refused", await throwsCode(() => rewindWindows({ ...base }), "invalid_ancestor"));
+  w.tick(SETTINGS.lease_ms + 1);
+  check("rewind: an expired writer cannot rewind", await throwsCode(() => rewindWindows({ ...base, ancestor: 9 }), "expired_writer"));
+}
+{
+  const w = world();
+  const { token } = w.coord.acquire("a");
+  const base = { coord: w.coord, stores: w.stores, queue: w.queue, fence: token, partition: "p0" };
+  await ingestWindow({ ...base, window: win(0) });
+  for (let i = 0; i <= SETTINGS.max_retries; i++) consumeBatch({ ...base, apply: w.apply, fail: () => true });
+  rewindWindows({ ...base, ancestor: -1 });
+  const receipt = replayDeadLetter({ ...base, index: 0, actor: "role:operator", reason: "test", apply: w.apply, clock: w.clock });
+  check("rewind: replaying a dead letter of a retracted window applies nothing and says so", receipt.outcome === "retracted" && w.effects.length === 0, receipt);
 }
 
 // ---- queue: batches of 10, 5 retries, dead letters with replay receipts, metrics ----
