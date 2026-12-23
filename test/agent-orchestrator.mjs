@@ -6,7 +6,10 @@ import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
-import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
+import { createBookRegistry, PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
+import { quoteAnalysisPlan } from "../worker/lib/agent-quote.js";
+import { acceptQuote, quoteDigest } from "../worker/lib/price-acceptance.js";
+import { hashOf } from "../worker/lib/pi-hash.js";
 
 let pass = 0, fail = 0;
 const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
@@ -15,7 +18,7 @@ const NOW = Date.parse("2026-12-15T12:00:00Z");
 const DAY = 86_400_000;
 const M20 = "@cf/openai/gpt-oss-20b", M120 = "@cf/openai/gpt-oss-120b";
 const view = { book_id: "book_north", view_hash: "sha256:view-7", membership_version: 7, cutoff: NOW, policy_revision: "pol-3", status: "complete" };
-const pin = { book_id: "book_north", view_hash: "sha256:view-7", cutoff: NOW, scenario: "collateral −15%" };
+const pin = { book_id: "book_north", view_hash: "sha256:view-7", cutoff: NOW, scenario: "collateral −15%", membership_version: 7, policy_revision: "pol-3", consent_version: 3 };
 const facts = {
   book_id: "book_north", cutoff: NOW,
   loans: { "acct-A": { hf: "1.25" }, "acct-B": { hf: "0.8" } },
@@ -56,24 +59,54 @@ const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tar
   permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
 const news = reviewedNews(view, inputs.dated_claims);
-const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
+const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", ...o }, context, { trace: { ...pin, digest: hashOf(inputs.reconciled_ledger) } }).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
 const single = planFor({ mode: "single", specialists: ["portfolio"] });
-const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
-  current_view: view, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 30, qualified_override: true, ...o });
+const base = (o = {}) => {
+  const ctx = { plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
+    current_view: view, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 30, qualified_override: true, ...o };
+  ctx.scope = { ...ctx.scope, plan_hash: ctx.plan.plan_hash,
+    acceptance: ctx.scope.acceptance && { ...ctx.scope.acceptance, plan_hash: ctx.plan.plan_hash } };
+  return ctx;
+};
 
 console.log("#862 one book and one revision for every task");
 check("every task carries the same book, revision, cutoff and scenario pin", panel.tasks.every((t) => t.pin.book_id === "book_north" && t.pin.view_hash === "sha256:view-7" && t.pin.cutoff === NOW && t.pin.scenario === "collateral −15%"), panel.tasks.map((t) => t.pin));
 check("a task input from another revision is refused", A.checkTaskPin(panel, "portfolio", { pin: { ...pin, view_hash: "sha256:view-8" } }).code === "pin_mismatch", null);
 check("a task input for another book is refused", A.checkTaskPin(panel, "portfolio", { pin: { ...pin, book_id: "book_south" } }).field === "book_id", null);
+check("a task input with a different membership, policy or consent is refused", Object.entries({ membership_version: 8, policy_revision: "pol-4", consent_version: 4 })
+  .every(([field, value]) => A.checkTaskPin(panel, "portfolio", { pin: { ...pin, [field]: value } }).field === field), null);
 check("a different book makes the plan invalid", A.planStillValid(panel, { ...view, book_id: "book_south", consent_version: 3 }).changed.includes("book changed"), null);
 const swapped = await O.runPlan(O.emptyRunStore(), base({ current_view: { ...view, view_hash: "sha256:view-8", consent_version: 3 } }));
 check("replaced evidence halts the run before any reservation or call", swapped.status === "halted" && swapped.reason === "plan_invalid" && swapped.deterministic, swapped);
+const bound = base({ current_view: { ...view, consent_version: 3 } });
+bound.scope.acceptance.plan_hash = single.plan_hash;
+const wrongQuote = await O.runPlan(O.emptyRunStore(), bound);
+check("an acceptance from a different plan cannot start a hold or inference", wrongQuote.reason === "quote_for_different_plan" && bound.ledger.jobs.size === 0 && bound.binding.calls.length === 0, wrongQuote);
+const changedTrace = base({ current_view: { ...view, consent_version: 3 }, inputs: { ...inputs, reconciled_ledger: { net: "18.0" } } });
+const traceResult = await O.runPlan(O.emptyRunStore(), changedTrace);
+check("replacing the pinned trade trace requires a new plan before reservation", traceResult.reason === "trace_changed" && changedTrace.ledger.jobs.size === 0 && changedTrace.binding.calls.length === 0, traceResult);
 const pinRun = await O.runPlan(O.emptyRunStore(), base({ current_view: { ...view, consent_version: 3 }, inputs: { ...inputs, pin: { ...pin, scenario: "collateral −20%" } } }));
 check("inputs pinned to a different scenario make every task unavailable; nothing is charged", pinRun.tasks.every((t) => t.state === "unavailable" && t.reason === "pin_mismatch") && pinRun.charge.charged_nano === 0n, pinRun.tasks);
 
 console.log("#863 one specialist and the 3 + 1 panel");
 const cv = { ...view, consent_version: 3 };
+{
+  const now = NOW + 2 * DAY;
+  const later = { ...PRICE_BOOK, revision: "synthetic-agents-later", effective_from: new Date(NOW + DAY).toISOString(),
+    models: { ...PRICE_BOOK.models, [M20]: { input_usd_per_m: "0.40", output_usd_per_m: "0.60", qualified: false } } };
+  const registry = createBookRegistry([PRICE_BOOK, later]);
+  const { plan } = A.compilePlan({ view, mode: "single", specialists: ["portfolio"], model: M20, consent_version: 3, scenario: pin.scenario }, null, { registry, now });
+  const { quote } = quoteAnalysisPlan(plan, { payer_id: "pay_1", current_view: cv, registry, now, tariff_multiplier: 5n, remaining_allowance_nano: 60_000_000n });
+  const { acceptance } = acceptQuote(quote, { member_id: "m1", tariff_revision: "t5", now, confirmed: true, shown_digest: quoteDigest(quote) });
+  const booked = scope({ acceptance, rate_revision: plan.rate_revision, max_nano: BigInt(quote.maximum.nano), quote_expires_at: Date.parse(quote.expires_at) });
+  const ledger = mkLedger();
+  const run = await O.runPlan(O.emptyRunStore(), base({ plan, ledger, current_view: cv, registry, now, scope: booked }));
+  const usage = ledger.journal.find((event) => event.kind === "usage");
+  check("a later registry revision is quoted, accepted, recorded on the attempt, and charged at those rates", run.calls === 1
+    && quote.maximum.nano === "14400000" && run.charge?.charged_nano === 5_050_000n
+    && usage?.attempts[0].rate_revision === later.revision && ledger.reconcile().ok, { run, usage });
+}
 const b1 = mock();
 const s1 = await O.runPlan(O.emptyRunStore(), base({ plan: single, binding: b1, current_view: cv }));
 check("single specialist: one call on the selected model", s1.calls === 1 && b1.calls.length === 1 && b1.calls[0].model === M20, b1.calls.map((c) => c.task));

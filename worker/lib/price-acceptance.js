@@ -24,6 +24,7 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 export function quoteDigest(q) {
   return hashOf({
     payer_id: q.payer_id, book_id: q.book_id, rate_revision: q.rate_revision, tariff_multiplier: String(q.tariff_multiplier),
+    plan_hash: q.plan_hash,
     lines: (q.lines || []).map((l) => ({ task: l.task, model: l.model, rates: l.rates_usd_per_m, max: l.maximum?.nano, est: l.estimate?.nano })),
     estimate: q.estimate?.nano, maximum: q.maximum?.nano, expires_at: q.expires_at,
   });
@@ -46,6 +47,7 @@ export function acceptQuote(quote, { member_id, tariff_revision, now, confirmed,
     ok: true,
     acceptance: Object.freeze({
       kind: 'quote', ref: digest, member_id, payer_id: quote.payer_id, book_id: quote.book_id,
+      ...(quote.plan_hash && { plan_hash: quote.plan_hash }),
       max_nano: String(quote.maximum.nano), rate_revision: quote.rate_revision, tariff_revision,
       accepted_at: now, expires_at: exp,
     }),
@@ -92,6 +94,7 @@ export function acceptanceProblem(a, scope, now) {
   if (a.payer_id !== undefined && scope.payer_id !== undefined && a.payer_id !== scope.payer_id) return 'acceptance_other_payer';
   if (a.rate_revision !== scope.rate_revision) return 'acceptance_other_revision';
   if (a.tariff_revision !== undefined && a.tariff_revision !== scope.tariff_revision) return 'acceptance_other_tariff';
+  if (a.plan_hash !== undefined && a.plan_hash !== scope.plan_hash) return 'acceptance_other_plan';
   let max;
   try { max = BigInt(scope.max_nano); } catch { return 'invalid_max'; }
   if (max > BigInt(a.max_nano)) return 'above_accepted_maximum';
