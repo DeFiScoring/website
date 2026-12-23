@@ -81,6 +81,9 @@ export function proofAssurance({ proofSource, anchorSource, anchorIndependent = 
 
 /**
  * createStrictReader({ adapter, network, sleep, maxRetries, baseDelayMs, maxDelayMs, maxPages })
+ * An ok answer is pinned to a block hash; it is not a claim that the block is
+ * finalized. Only an adapter built with readClass "published" refuses reads
+ * above the finalized block, so published data needs one of those.
  * `adapter` is one #212 adapter; `sleep(ms)` is injected (tests pass a recorder).
  */
 export function createStrictReader(opts = {}) {

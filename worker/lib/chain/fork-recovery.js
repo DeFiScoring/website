@@ -167,13 +167,16 @@ export function admitJob(state, job) {
  * Backfill range runner. fetchRange(from, to, filter) → {ok, blocks} or
  * {ok:false, error: "range_too_large" | "block_too_large" | "gap" | "incomplete_history" | "unavailable"}.
  * headLag() → blocks forward ingestion is behind the head. checkpoint is
- * this runner's own ({next}), never the forward one. Resumes from it.
+ * this runner's own ({next, hash}: the next height and the hash of the block
+ * before it), never the forward one. Resumes from it. Every block must link to
+ * the one before it, across pages and a resume, so the range is one branch.
  */
 export async function runRange({ from, to, fetchRange, filters = ["all"], checkpoint = { next: from }, headLag = () => 0, maxCalls = 10_000, clock = () => 0, settings = RUNNER, sink = () => {} }) {
   const t0 = clock();
   let size = settings.start, calls = 0, recovered = 0;
   const pages = [];
   let splitAt = null;
+  if (checkpoint.next !== from && !checkpoint.hash) return { status: "stopped", reason: "checkpoint_without_hash", at: checkpoint.next, checkpoint, calls, recovered, pages };
   while (checkpoint.next <= to) {
     if (headLag() > settings.head_pressure_blocks) return { status: "suspended", reason: "head_pressure", checkpoint, calls, recovered, pages };
     if (calls >= maxCalls) return { status: "suspended", reason: "call_budget", checkpoint, calls, recovered, pages };
@@ -193,14 +196,24 @@ export async function runRange({ from, to, fetchRange, filters = ["all"], checkp
       splitAt = a; continue;
     }
     if (failed) { if (size > settings.min) { size = Math.max(settings.min, Math.floor(size / 2)); continue; } return { status: "stopped", reason: failed, at: a, checkpoint, calls, recovered, pages }; }
-    if (splitAt === a) got = mergeSplit(got);
+    if (splitAt === a) {
+      if (got.some((x) => x.hash !== got[0].hash || x.parentHash !== got[0].parentHash)) return { status: "stopped", reason: "unlinked_branch", at: a, checkpoint, calls, recovered, pages };
+      got = mergeSplit(got);
+    }
     // An answer that leaves out a block is a gap, whatever its status says.
     const hole = firstHole(got, a, b);
     if (hole != null) return { status: "stopped", reason: "unresolved_gap", at: hole, checkpoint, calls, recovered, pages };
+    got.sort((x, y) => x.number - y.number);
+    let prev = checkpoint.hash ?? null;
+    for (const x of got) {
+      if (!x.hash || !x.parentHash || (prev && x.parentHash !== prev)) return { status: "stopped", reason: "unlinked_branch", at: x.number, checkpoint, calls, recovered, pages };
+      prev = x.hash;
+    }
     sink(got);
     pages.push({ from: a, to: b, size });
     recovered += b - a + 1;
     checkpoint.next = b + 1;
+    checkpoint.hash = prev;
   }
   const ms = clock() - t0;
   return { status: "complete", checkpoint, calls, recovered, pages, replay_ms: ms, calls_per_block: recovered ? calls / recovered : null };
