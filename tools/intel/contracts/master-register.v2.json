@@ -33,7 +33,22 @@
     "issue-ref": "#123, owner/repo#123 or https://github.com/<owner>/<repo>/(issues|pull)/123",
     "enum": "one of values (exact)"
   },
-  "sheets": {
+  "crosswalk": {
+  "module": "tools/intel/lib/register-crosswalk.mjs",
+  "source": "system = register_id; uri = register://<register_id>/<sheet>/<row id>, both percent-encoded",
+  "agent_ref": "<sheet>/<row id>, reported by agent master-register",
+  "revision": "sha256 of the row's non-blank cells without its id, so an unchanged row is an exact replay",
+  "duplicates": "two rows of one kind with the same content become a pending candidate; only a reviewer merges, and a merge can be split",
+  "kinds": {
+   "Evidence Log": "evidence",
+   "Test Inventory": "resource",
+   "Regression Library": "knowledge",
+   "Verification Oracles": "knowledge",
+   "Research Gaps": "knowledge",
+   "Agent Evaluations": "evidence"
+  }
+ },
+ "sheets": {
     "Evidence Log": {
       "id_column": "Entry ID",
       "columns": [
