@@ -112,7 +112,7 @@ export function assertLocal(args) {
   return true;
 }
 
-/** The child's environment: no Cloudflare credentials, no stored login, no telemetry, no cf.json download. */
+/** The child's environment: no Cloudflare credentials, no stored login, no telemetry, no cf.json download, no npm update check. */
 export function childEnv(env, home) {
   const out = {};
   for (const [k, v] of Object.entries(env)) if (!/^(CLOUDFLARE_|CF_|WRANGLER_)/i.test(k)) out[k] = v;
@@ -120,6 +120,8 @@ export function childEnv(env, home) {
     ...out,
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, "config"),
     WRANGLER_SEND_METRICS: "false", CLOUDFLARE_CF_FETCH_ENABLED: "false", CI: "1",
+    // Wrangler asks npm for its latest version before it prints its banner.
+    WRANGLER_HIDE_BANNER: "true",
   };
 }
 

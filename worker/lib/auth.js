@@ -370,6 +370,11 @@ export async function verifySiwe(env, { message, signature, expectedDomains, lin
     return { ok: false, error: "domain_mismatch" };
   }
 
+  // Chain (#238): a message for a chain this service does not know proves
+  // nothing here. The site always signs with chain 1. Refused before the
+  // nonce is claimed, like the domain.
+  if (!Object.hasOwn(CHAINS_BY_CHAINID, parsed.chainId)) return { ok: false, error: "unsupported_chain" };
+
   // Time bounds
   const now = Date.now();
   if (parsed.expirationTime) {

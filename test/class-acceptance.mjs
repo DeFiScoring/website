@@ -125,8 +125,8 @@ const H = 3600000, DAY = 86400000;
   check("legal: seniority orders severity (senior secured < senior unsecured < subordinated < equity-like)",
     sev.senior_secured < sev.senior_unsecured && sev.senior_unsecured < sev.subordinated && sev.subordinated < sev.equity_like, sev);
   const two = legal(complete("rwa_l7", {}, (l) => [...l.filter((e) => e.factor !== "legal_claim"),
-    { ...l.find((e) => e.factor === "legal_claim"), id: "e_old", document_date: daysBefore(200), finding: { position: "senior_secured" } },
-    { ...l.find((e) => e.factor === "legal_claim"), id: "e_new", document_date: daysBefore(3), finding: { position: "subordinated" } }]));
+    { ...l.find((e) => e.factor === "legal_claim"), id: "e_old", document_date: daysBefore(200), finding: { instrument: "fund_share", position: "senior_secured" } },
+    { ...l.find((e) => e.factor === "legal_claim"), id: "e_new", document_date: daysBefore(3), finding: { instrument: "fund_share", position: "subordinated" } }]));
   check("legal: the latest dated document sets the claim position, and both remain cited", two.dim.severity === RWA.legal_claim.position_severity.subordinated
     && two.dim.evidence_date === daysBefore(3) && two.dim.evidence_ids.includes("e_old") && two.dim.evidence_ids.includes("e_new"), two.dim);
   check("legal: output carries no legal-advice wording", !/legal advice|you (should|must)|eligible|suitab/i.test(JSON.stringify(base.ev)));

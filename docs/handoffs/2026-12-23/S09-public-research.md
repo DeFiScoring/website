@@ -7,8 +7,9 @@ Session `DFS-20261223-S09`. Audited `main` at `266da9dd`. Every issue has a note
 | Branch | What it does | Issues |
 |---|---|---|
 | `claude/focused-rubin-fpskyo-s09` (PR 1405) | Live mode reads the served API; the index fits tablet widths | #217, #218, #220, #222 |
-| `claude/focused-rubin-fpskyo-s09-audits` | Public audit pages open without the wallet dialog | #108 |
-| `claude/focused-rubin-fpskyo-s09-trust` | Trust page lists corrections and drops an unproved claim | #820, #741 |
+| `claude/focused-rubin-fpskyo-s09-audits` (PR 1424) | Public audit pages open without the wallet dialog | #108 |
+| `claude/focused-rubin-fpskyo-s09-trust` (PR 1425) | Trust page lists corrections and drops an unproved claim | #820, #741 |
+| `claude/focused-rubin-fpskyo-s09-palette` (PR 1453) | Palette B, approved by the owner on 2026-12-23 | #533 |
 
 None is merged. Merging needs the owner.
 
@@ -16,7 +17,7 @@ None is merged. Merging needs the owner.
 
 | Issue | State | Waiting for |
 |---|---|---|
-| #534 | Every criterion verified on `main` | Nothing |
+| #534 | Every criterion verified on `main`; closed | Nothing |
 | #137 | Met in emulated Chromium | A screen-reader run (#140) |
 | #136 | Built, off for visitors | Owner: `research_entry` |
 | #139 | Met in Chromium | PR 1405; live 404 check (#80) by an operator |
@@ -24,8 +25,8 @@ None is merged. Merging needs the owner.
 | #216 | Document done | Five-person walkthrough; three sign-offs |
 | #217, #218, #219, #220 | Demo pages work; live is partial | Ratings in ranking rows; timeline, compare, peers and changelog routes (S04, S15) |
 | #222 | Served | S15: a licence-withheld zero still says `observed_zero` |
-| #533 | Code done | Owner: palette A, B or C |
-| #535, #536 | S02's branches, no PR | Owner; for #536 also the ten report areas |
+| #533 | Palette B approved | PR 1453 |
+| #535, #536 | S02's PRs 1402 and 1401 merged | For #536, the owner names the ten report areas |
 | #716, #717, #718, #722, #728 | Boards done | Tests with people; product work |
 | #741, #820 | Partly met | Trust branch; page text and footer link (#541); health evidence |
 | #809 | Built | Design frames (#833); device runs |
@@ -55,7 +56,7 @@ Emulated Chromium only. No physical device, assistive technology, Firefox or Web
 
 ## Next tasks
 
-1. Get the three branches reviewed and merged.
-2. When S02's branches open as PRs, resolve the overlap with PR 1405 in `research-rating.js`, `research-compare.js` and `research-index.js`.
+1. Get the four branches reviewed and merged.
+2. Check #535 and #536 against `main` now that S02's work is merged.
 3. When rating fields reach the ranking rows, show them in `assets/js/research-live.js` (`rowOut`).
 4. When a health source exists, call `scoreDisplay()` from the score cards, charts, badge and embed (#820).
