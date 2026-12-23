@@ -62,6 +62,51 @@ function contrastOf(sel) {
     return { ctx, page, errors };
   };
 
+  // A script listed twice runs twice: every Alerts button was bound twice, so
+  // "+ Add rule" opened the form and closed it again.
+  {
+    const twice = [];
+    const fs = require("fs"), path = require("path");
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) return walk(f);
+      if (!f.endsWith(".html")) return;
+      const srcs = [...fs.readFileSync(f, "utf8").matchAll(/<script\b[^>]*\bsrc="([^"?]+)/g)].map((m) => m[1]);
+      const dup = srcs.filter((s, i) => srcs.indexOf(s) !== i);
+      if (dup.length) twice.push([path.relative(H.SITE, f), ...dup]);
+    });
+    walk(H.SITE);
+    ok("no built page loads the same script twice", twice.length === 0, twice);
+    for (const kind of ["rule", "channel"]) {
+      const posts = [];
+      const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => {
+        if (r.request().method() === "POST") posts.push(u.pathname);
+        return json(r, 200, { success: true, channels: [], rules: [], deliveries: [] });
+      } });
+      await page.click(`#${kind}-new-btn`);
+      ok(`alerts: "+ Add ${kind}" opens its form`, await page.locator(`#${kind}-form`).isVisible());
+      if (kind === "channel") {
+        await page.fill("#channel-destination", "someone@example.test");
+        await page.click("#channel-form button[type=submit]");
+        await page.waitForTimeout(400);
+        ok("alerts: one submit sends one request", posts.length === 1, posts);
+      }
+      await ctx.close();
+    }
+  }
+
+  {
+    // The saved wallet is still restored on the scanner, whose scripts load
+    // around the layout's single wallet-connect.js.
+    const { ctx, page } = await open("/account/privacy/", { me: ME.member });
+    await page.evaluate((w) => localStorage.setItem("defi.wallet", w), WALLET);
+    await page.goto(base + "/dashboard/scanner/");
+    await page.waitForTimeout(1200);
+    const ui = await page.evaluate(() => ({ text: document.getElementById("defi-scanner-wallet").textContent, connect: document.getElementById("defi-scanner-connect").hidden, module: !!window.DefiWallet }));
+    ok("scanner: a saved wallet is restored", ui.text.includes(WALLET) && ui.connect && ui.module, ui);
+    await ctx.close();
+  }
+
   // #1032 admin console
   for (const width of [390, 1440]) {
     let { ctx, page } = await open("/admin/", { me: ME.admin, width });
@@ -347,6 +392,91 @@ function contrastOf(sel) {
       ok(`#1043 late dashboard.js, ${label}: the session did answer first`, early === true, early);
       ok(`#1043 late dashboard.js, ${label}: the page follows the session`, want.test(t) && !never.test(t), t.slice(0, 600));
       ok(`#1043 late dashboard.js, ${label}: active wallet`, (await page.evaluate(() => window.DefiState.wallet)) === (me ? WALLET : null));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // A rule half typed when the session ended is still there after signing in.
+      let status = 200;
+      const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "webhook", destination: "https://hooks.example.test", is_verified: 1 }] } };
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (status !== 200) return json(r, status, { success: false, error: "unauthenticated" });
+        if (u.pathname === "/api/auth/me") return json(r, 200, ME.member);
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
+        return LISTS[u.pathname] ? json(r, 200, LISTS[u.pathname]) : json(r, 404, { success: false });
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const form = () => page.evaluate(() => ({ shown: getComputedStyle(document.getElementById("rule-form")).display !== "none", kind: document.getElementById("rule-kind").value,
+        threshold: document.getElementById("rule-threshold").value, wallet: document.getElementById("rule-wallet").value,
+        channels: [...document.querySelectorAll("#rule-channels input")].map((c) => c.checked) }));
+      await page.goto(base + "/dashboard/alerts/");
+      await page.waitForTimeout(1500);
+      await page.click("#rule-new-btn");
+      await page.selectOption("#rule-kind", "health_factor");
+      await page.fill("#rule-threshold", "1.37");
+      await page.locator("#rule-channels input").nth(1).setChecked(true);
+      await page.locator("#rule-channels input").nth(0).setChecked(false);
+      const typed = await form();
+      status = 401;
+      await page.click("#rule-form button[type=submit]");
+      await page.waitForTimeout(600);
+      ok("#1043 half-typed rule: a refused save keeps the form", JSON.stringify(await form()) === JSON.stringify(typed) && (await bar(page)).notice, [typed, await form()]);
+      status = 200;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForTimeout(1200);
+      ok("#1043 half-typed rule: signing in elsewhere keeps the form", JSON.stringify(await form()) === JSON.stringify(typed) && !(await bar(page)).notice, [typed, await form()]);
+      await ctx.close();
+    });
+    // Signed in again without a reload (another tab, or Back to a kept page):
+    // the page must drop "session ended" and reload, for this account only.
+    for (const [route, at] of [["/dashboard/", "#defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
+      let status = 200, who = ME.member, down = false;
+      const reads = [];
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (u.pathname === "/api/auth/me" && down) return json(r, 503, { success: false });
+        if (u.pathname === "/api/auth/me") return who && status === 200 ? json(r, 200, who) : json(r, 401, { success: false });
+        if (u.pathname === "/api/wallets") return status === 200 ? json(r, 200, { success: true, wallets: [] }) : json(r, status, { success: false });
+        if (/portfolio|wallet-score|snapshot|health-score/.test(u.pathname)) reads.push(u.href);
+        return answer(status)(u, r);
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const text = () => page.locator(at).first().innerText();
+      const show = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const back = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      const end = async () => {
+        status = 401;
+        await page.evaluate(() => fetch("/api/quota").catch(() => {}));
+        await page.evaluate(() => document.dispatchEvent(new CustomEvent("defi:scan", { detail: { wallet: window.DefiState.wallet } })));
+        await page.waitForTimeout(700);
+      };
+      const name = `#1043 recovery ${route}`;
+      await page.goto(base + route);
+      await page.waitForTimeout(1500);
+      await end();
+      ok(`${name}: the page said the session ended`, /session (has )?ended/i.test(await text()));
+      const before = reads.length;
+      await show();
+      await page.waitForTimeout(500);
+      ok(`${name}: still signed out: nothing is redrawn or read`, reads.length === before && /session (has )?ended/i.test(await text()) && (await bar(page)).notice, reads.slice(before));
+      status = 200;
+      await show();
+      await page.waitForTimeout(1500);
+      const t = await text();
+      ok(`${name}: signed in again: the page reloads and stops saying it`, !/session (has )?ended|sign in again/i.test(t) && reads.length > before && !(await bar(page)).notice, t.slice(0, 400));
+      await end();
+      status = 200; who = { ...ME.member, user: { ...ME.member.user, id: "other", primary_wallet: OTHER } };
+      const from = reads.length;
+      await back();
+      await page.waitForTimeout(1500);
+      ok(`${name}: another account: only its wallet is read`, (await page.evaluate(() => window.DefiState.wallet)) === OTHER && reads.length > from && !reads.slice(from).some((h) => h.toLowerCase().includes(WALLET)), reads.slice(from));
+      down = true;
+      await back();
+      await page.waitForTimeout(700);
+      ok(`${name}: Back while the server is failing: still signed in`, (await bar(page)).tier && (await page.evaluate(() => window.DefiState.wallet)) === OTHER, await bar(page));
+      down = false; who = null;
+      await back();
+      await page.waitForTimeout(700);
+      const gone = await bar(page);
+      ok(`${name}: Back after signing out: not shown as signed in`, !gone.tier && /Session ended|Not signed in/.test(gone.status), gone);
       await ctx.close();
     });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
