@@ -60,7 +60,9 @@ An adapter for a real runtime is a provider. Examples are llama.cpp's server on 
 | `require` | Extra features from `FEATURES`. |
 | `deadline_ms` | 1 ms to 1 h. Default 120 s. |
 
-Unknown fields are refused. Each field is read once, from own data properties. A getter counts as missing, and later mutation of the caller's object has no effect.
+Unknown fields are refused. Each field is read once, from own data properties. A getter is refused as `invalid-request` rather than ignored, because an ignored `provider` or `signal` would change what runs. Later mutation of the caller's object has no effect.
+
+`runtime.capabilities(id, { signal, deadline_ms })` returns what a provider declares. It has the same cancellation and default deadline as `generate()`.
 
 ### Capability negotiation
 
@@ -77,12 +79,12 @@ Nothing is sent to the provider until negotiation passes.
   - An `in-process` provider has no endpoint.
   - A `loopback` endpoint must be on `127.0.0.1`, `[::1]` or `localhost`, or be a `unix:/…` socket. Refused: `0.0.0.0`, LAN addresses, look-alike host names (`localhost.example.com`, `127.0.0.1.example.com`) and endpoints with userinfo (a user name or password before the host).
 - **No remote fallback.**
-  - A `remote` provider is refused at registration unless an approval record names it. The record has `provider_id`, `approved_by` (a GitHub login), `issue` (`#n`), `scope: "explicit-only"` and a future `expires_at`.
+  - A `remote` provider is refused at registration unless an approval record names it. The record has `provider_id`, `approved_by` (a GitHub login), `issue` (`#n`), `scope: "explicit-only"` and a future `expires_at` in UTC (`YYYY-MM-DDTHH:MM:SSZ`; other formats and impossible dates are refused).
   - Even then, it is used only when a request names it. Approval must still be valid immediately before the provider is called for capabilities or generation.
   - An unnamed request only ever goes to a local provider.
   - No request is retried on another provider. A failure goes back to the caller.
 - **Default-deny model gate.** `authorizeModel` must return the literal `true`. A missing or throwing gate denies. INT-051 (#1119) supplies the registry-backed gate.
-- **Cancellation.** The caller's `AbortSignal` and the deadline apply while model authorization, capability lookup and generation are pending. The provider receives the internal signal during capability lookup and generation. The runtime returns `cancelled` or `timeout` promptly and discards any late result. If the request ends while authorization is pending, a late approval cannot start a provider call.
+- **Cancellation.** The caller's `AbortSignal` and the deadline apply while model authorization, capability lookup and generation are pending. The provider receives the internal signal during capability lookup and generation. The runtime returns `cancelled` or `timeout` promptly and discards any late result, including one from a provider that blocked the event loop past the deadline. If the request ends while authorization is pending, a late approval cannot start a provider call.
 - **No leaks.** Provider error text is never returned, because a local model's error can echo the prompt. It goes only to the injected `log`. A provider may raise `RuntimeError` with one of `provider-unavailable`, `provider-error`, `malformed-output` or `context-exceeded`. Any other code, including the policy codes, is mapped to `provider-error`, so a provider cannot forge a refusal.
 - **Output validation.** These all fail as `malformed-output`:
   - a wrong shape or an unknown finish reason;
@@ -138,6 +140,7 @@ Every mock passes all ten. The deliberately broken mocks each fail the check aim
 |---|---|
 | Provider hangs | The deadline aborts it and the caller gets `timeout`. |
 | Provider ignores abort | The caller gets `cancelled` at once and the late result is discarded. The contract suite fails such a provider. |
+| Provider returns or throws objects with throwing getters or Proxy traps | A structured error. `generate()` does not throw, and neither a throwing `log` nor the provider's text reaches the caller. |
 | Provider crashes | `provider-error`. No fallback, and no prompt text in the error. |
 | Provider claims features it lacks | The contract suite catches it before use. At run time, output validation catches bad JSON or usage. |
 | Provider misreports locality | Not detectable from inside the process. The locality is checked against the endpoint, and INT-061 (#1129, isolated execution) is where network isolation is enforced. |

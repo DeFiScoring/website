@@ -9,3 +9,7 @@
 - `tools/intel/runtime/contract-suite.mjs` holds ten provider contract checks. The mock runtimes pass all of them, and the deliberately broken mocks each fail the check aimed at them.
 - Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The mock runtime tests in `test/intel-runtime.mjs` run offline.
 - No model or runtime is acquired, installed or run.
+- Fixes from a second independent check, before merge:
+  - Hostile provider objects (throwing getters, Proxies, changing error codes) and a throwing log sink give a structured error with no provider text.
+  - Results that arrive after a blocked deadline are discarded, and `capabilities()` has a deadline.
+  - Request fields behind a getter are refused, and an approval expiry must be a real UTC time.
