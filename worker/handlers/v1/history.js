@@ -16,7 +16,7 @@ import { envelope, respond, errorBody, ERROR_CODES } from '../../lib/read-envelo
 import { HISTORY_ROUTES, HISTORY_PAGE, historyPage } from '../../lib/model-history.js';
 
 export const HISTORY_READ_VERSION = '1';
-const METHODOLOGY_URL = '/docs/data-contracts/model-history-api/';
+const METHODOLOGY_URL = '/methodology/models/';
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const BEFORE = { '/api/v1/coverage/history': /^\d{4}-\d{2}-\d{2}$/, '/api/v1/revisions': /^[0-9a-f]{64}$/ };
 

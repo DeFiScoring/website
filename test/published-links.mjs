@@ -17,14 +17,7 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-// Owner of each: S07's directory and ranking lane (publish the contract pages
-// or point these at /methodology/ sections), recorded on #200.
-const KNOWN_DEAD = new Set([
-  "/docs/data-contracts/capitalization/",
-  "/docs/data-contracts/capitalization/#coverage",
-  "/docs/models/registry/",
-  "/docs/methodology/first-cohort-selection/",
-]);
+const KNOWN_DEAD = new Set([]);
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
@@ -38,7 +31,7 @@ function walk(dir, out = []) {
 const URL_RE = /['"`](\/(?:methodology|docs|research|privacy|terms|disclaimer|pricing)\/[A-Za-z0-9/_.-]*(?:#[A-Za-z0-9_-]*)?)['"`]/g;
 const found = new Map();
 for (const f of [...walk("worker"), ...walk("assets/js")]) {
-  const src = fs.readFileSync(path.join(root, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const src = fs.readFileSync(path.join(root, f), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/(["'])\s*\+\s*\1/g, ""); // joined literals
   for (const m of src.matchAll(URL_RE)) if (!found.has(m[1])) found.set(m[1], f);
 }
 check(`found site URLs in worker/ and assets/js (${found.size})`, found.size >= 5, [...found.keys()]);
@@ -58,6 +51,7 @@ for (const url of KNOWN_DEAD) {
 for (const [url, want] of [
   ["/methodology/inclusion-policy/", "policies/inclusion.md"],
   ["/methodology/corrections/", "policies/corrections.md"],
+  ["/methodology/capitalization/", "policies/capitalization.md"],
   ["/methodology/#classification", "methodology.md"],
 ]) {
   const r = resolvePublished(root, url);

@@ -452,6 +452,8 @@ Anyone can report an error in the asset directory or in capitalization data unde
 
 Capitalization is circulating supply × observed market price (× an FX rate when the price is not in US dollars), computed exactly in decimal fixed point, with no floating-point step. The result is rounded once, at the end, to 6 decimal places of a US dollar, using half-even rounding. A value below one millionth of a dollar is shown as 0.000000 but keeps its exact value, so it is never treated as a zero. A missing input, a zero price or a missing FX rate produces a stated reason, never a number; there is no assumed 1:1 exchange rate and no assumed peg.
 
+[How capitalization is ranked](/methodology/capitalization/) says which prices and supplies are used, when no figure is shown, and which assets are ranked first.
+
 ### 7.8 Counting each asset once {#counting-once}
 
 The same value can appear as several tokens. A ranked cohort counts it once:

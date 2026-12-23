@@ -43,7 +43,7 @@ export const NFT_MEASURE_KEY = 'indicative_value';
 export const NFT_LABEL = 'Indicative (floor × eligible supply), not market cap';
 export function measureKeyFor(cohort) { return cohort === 'nft' ? NFT_MEASURE_KEY : MEASURE_KEY; }
 function measureTag(cohort) { return cohort === 'nft' ? { measure: 'indicative', label: NFT_LABEL } : {}; }
-const METHODOLOGY_URL = '/docs/data-contracts/capitalization/';
+const METHODOLOGY_URL = '/methodology/capitalization/';
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 const ms = (s) => (s == null ? null : Date.parse(s));

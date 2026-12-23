@@ -17,7 +17,7 @@
 import { circulatingCapUsd, parseDecimal, CAP_STATUS } from './cap-math.js';
 
 export const SELECTION_VERSION = '1.0.0';
-export const SELECTION_URL = '/docs/methodology/first-cohort-selection/';
+export const SELECTION_URL = '/methodology/capitalization/#selection';
 export const WORKSHEET_VERSION = '1.0.0';
 
 // Flags that make an included candidate a withheld row (#165 FLAG_REASONS).
