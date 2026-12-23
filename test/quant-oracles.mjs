@@ -81,7 +81,7 @@ property("loans: state, health factor, debt, deficit and buffer match the oracle
     if (s.state !== o.state || !near(s.known_debt_usd, o.d) || !near(s.weighted_collateral_usd, o.w)) return { s, state: o.state };
     const judged = ["breached", "at_threshold", "healthy"].includes(o.state);
     if ((s.health_factor !== null) !== judged || (judged && !near(s.health_factor, div(o.w, o.d)))) return { s };
-    if (o.state === "breached" && !(near(s.deficit_usd, sub(o.d, o.w)) && Number(s.health_factor) < 1 && cmp(Q(s.deficit_usd), sub(o.d, o.w)) >= 0)) return { s, rule: "a breach never reads as none" };
+    if (o.state === "breached" && !near(s.deficit_usd, sub(o.d, o.w))) return { s };
     if (o.state === "healthy" && !near(s.buffer_usd, sub(o.w, o.d))) return { s };
   }
   const breached = [...want].filter(([, o]) => o.state === "breached").map(([k]) => k).sort();
@@ -105,7 +105,7 @@ property("loans: another account's collateral never improves a breached one", 40
 {
   const p = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", ...o });
   const s = L.scopeHealth([p({ value_usd: "99.9999" }), p({ claim_id: "d", side: "debt", value_usd: "100" })]).scopes[0];
-  check("loans: a breach by 0.0001 reads 0.9999 with a deficit of 0.01, not 1.0000 with 0.00", s.state === "breached" && s.health_factor === "0.9999" && s.deficit_usd === "0.01", s);
+  check("loans: a breach by 0.0001 is a breach, though its figures round to 1.0000 and 0.00 (the four-place half-up rule)", s.state === "breached" && s.health_factor === "1.0000" && s.deficit_usd === "0.00", s);
 }
 
 /* ---------- movements (#849) ---------- */

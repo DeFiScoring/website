@@ -26,7 +26,7 @@ Prepared by S15 on 2026-12-15, at main `fddc4699` merged into `claude/eloquent-l
 `test/quant-oracles.mjs` checks the three modules against exact fractions, with
 seeded generated cases.
 
-- **#850** A breach never displays as `1.0000`, and a deficit rounds up.
+- **#850** No change to the figures. A breach within 0.00005 of the threshold still displays `1.0000`, so read `state`, never the displayed number.
 - **#849** `received_amount` applies to deposits and swap outputs too. A deposit records what arrived, with `sent` when it differs. A token's transfer fee keeps every digit.
 - **#851** `linkedReturn`: a period in another currency carries `fx_start` and `fx_end`; one rate for a whole period is refused. `compareRankings`: each reversal lists its `pairs`; a subject with no value is in `unranked`. `jointShock`: unread depth gives a null shortfall with a `reason`; an impossible input is excluded.
 

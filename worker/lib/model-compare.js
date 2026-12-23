@@ -5,7 +5,7 @@
 // names. No inference: every run records zero model tokens, and nothing here
 // can call an AI binding.
 
-import { dec, str, strUp } from './loan-health.js';
+import { dec, str } from './loan-health.js';
 import { canonical, hashOf } from './pi-hash.js';
 
 const S = 10n ** 18n;
@@ -173,7 +173,7 @@ export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth
       }
     }
     rows.push({ id: p.id, driver: needs ? (dShock > 0n && weighted >= dec(p.debt_usd) ? 'debt shock pushed debt above weighted collateral' : 'collateral below threshold after shock') : 'none', denominator: 'debt_usd', debt_shock: str(dShock, 4), collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2),
-      liquidated_usd: sold === null ? null : str(sold, 2), shortfall_usd: shortfall === null ? null : strUp(shortfall, 2), ...(sold === null ? { reason: `market depth unknown for ${p.asset_id}` } : {}) });
+      liquidated_usd: sold === null ? null : str(sold, 2), shortfall_usd: shortfall === null ? null : str(shortfall, 2), ...(sold === null ? { reason: `market depth unknown for ${p.asset_id}` } : {}) });
   }
   return { rows, exclusions, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, v === null ? null : str(v, 2)])) };
 }
