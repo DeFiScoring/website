@@ -23,13 +23,6 @@ const parse = (s) => (s == null ? null : JSON.parse(s));
 const text = (v) => (v == null ? null : JSON.stringify(v));
 const asText = (b) => (typeof b === 'string' ? b : new TextDecoder('utf-8', { fatal: false }).decode(b));
 
-/**
- * containsCredential() over the text and over each token of it. One of its URL
- * patterns must end at a slash or the end of the string, so a key inside a JSON
- * string or a sentence is only seen once the text is split.
- */
-export const holdsCredential = (s) => containsCredential(s) || s.split(/["'`<>()\s,\\]+/).some(containsCredential);
-
 function splitKey(key) {
   const m = KEY.exec(key);
   if (!m) throw new ComputeRunError('bad_output_key', key);
@@ -96,7 +89,7 @@ export function d1ComputeRunStore(db, { evidence = null, now = () => new Date().
     /** Why the evidence store would refuse these bytes, or null. Asked for every output before the first write. */
     async refuseObject(ref, bytes) {
       if (!evidence) throw new ComputeRunError('artifact_store_unavailable');
-      if (holdsCredential(asText(bytes))) return 'credential_in_body';
+      if (containsCredential(asText(bytes))) return 'credential_in_body';
       return (await evidence.manifest.get(ref))?.state === OBJECT_STATE.EXPIRED ? 'expired_hash_not_rewritten' : null;
     },
     async putObjectCreateOnly(key, { sha256, bytes }) {

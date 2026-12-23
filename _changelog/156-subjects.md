@@ -9,7 +9,7 @@
   to a `GET /api/score/{slug}` answer when the slug has a current registry
   mapping. A slug without one, or a failed lookup, leaves the answer unchanged.
 - The `/api/score/{slug}` route now passes the slug and the database, so this is
-  served. It costs one extra D1 read per answer and is not stored in the cache.
+  served..
 - **Added:** `subject { subject_type, subject_id }` on each entry of
   `GET /api/v1/corrections` and `GET /api/v1/assets/{id}/corrections`, on the
   per-asset corrections answer itself, and on `GET /api/v1/assets/{id}/evidence`.

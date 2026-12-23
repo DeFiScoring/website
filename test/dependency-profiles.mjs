@@ -170,6 +170,28 @@ const oObs = (feed, fallback) => [
   check("criticalFindings with nothing critical is empty", eq(criticalFindings({}), []));
 }
 
+// Order, missing values and disagreement (#521): nothing is decided by arrival order.
+{
+  const o = (value, source = "doc-a", evidence_id = "ev-a") => ({ key: "k", value, as_of: T, source, evidence_id });
+  const fs = (...obs) => factState(obs, "k", { as_of: T });
+  check("an observation with no value records nothing: unknown, and it does not hide one that has a value",
+    fs(o(undefined)).state === "unknown" && fs(o(undefined), o(3, "doc-b", "ev-b")).value === 3);
+  check("the same nested value with its keys in another order agrees", fs(o({ holder: "multisig", delay: { s: 0, by: "x" } }), o({ delay: { by: "x", s: 0 }, holder: "multisig" }, "doc-b", "ev-b")).state === "value");
+  check("a difference inside a nested value conflicts", fs(o({ holder: "multisig", delay: { s: 0 } }), o({ holder: "multisig", delay: { s: 172800 } }, "doc-b", "ev-b")).state === "conflicting");
+  const view = { edges: ["r1", "r2"].map((from) => ({ state: "current", kind: "depends_on", dependency_type: "bridge", to: "B", from })) };
+  const cap = (asset_id, value, source = "s1", as_of = T) => ({ asset_id, value, source, as_of });
+  const both = (...caps) => [caps, [...caps].reverse()].map((c) => bridgeExposure(view, "B", c, { as_of: T }));
+  const tie = both(cap("r1", "5"), cap("r1", "9", "s2"), cap("r2", "100"));
+  check("two values for one date: neither is picked, whatever the order, and the total is partial", eq(tie[0], tie[1]) && tie[0].total_priced_value === "100" && tie[0].state === "partial"
+    && eq(tie[0].representations[0].values, ["5", "9"]) && tie[0].representations[0].status === "conflicting" && eq(tie[0].unpriced, ["r1"]) && tie[0].unpriced_share_by_count === "0.5", tie);
+  const agree = both(cap("r1", "5.0"), cap("r1", "5", "s2"), cap("r2", "1"));
+  check("the same value from two sources counts once, in either order", eq(agree[0], agree[1]) && agree[0].total_priced_value === "6" && agree[0].state === "complete", agree);
+  const later = both(cap("r1", "5", "s1", T - DAY), cap("r1", "9", "s2"), cap("r2", "1"));
+  check("a later value replaces an earlier one", later.every((x) => x.total_priced_value === "10" && x.state === "complete"));
+  check("a negative value is not a price, and a zero is", both(cap("r1", "-5"), cap("r2", "0")).every((x) => eq(x.unpriced, ["r1"]) && x.total_priced_value === "0" && x.state === "partial"));
+  check("a negative supply is unknown, never reconciled; both zero is reconciled", reconcileBacking({ escrowed: "-1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "-1", minted: "0" }).state === "unknown" && reconcileBacking({ escrowed: "0", minted: "0" }).state === "reconciled");
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

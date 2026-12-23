@@ -452,5 +452,16 @@ Anyone can report an error in the asset directory or in capitalization data unde
 
 Capitalization is circulating supply × observed market price (× an FX rate when the price is not in US dollars), computed exactly in decimal fixed point, with no floating-point step. The result is rounded once, at the end, to 6 decimal places of a US dollar, using half-even rounding. A value below one millionth of a dollar is shown as 0.000000 but keeps its exact value, so it is never treated as a zero. A missing input, a zero price or a missing FX rate produces a stated reason, never a number; there is no assumed 1:1 exchange rate and no assumed peg.
 
+### 7.8 Counting each asset once {#counting-once}
+
+The same value can appear as several tokens. A ranked cohort counts it once:
+
+- Tokens an issuer mints natively on several chains are added together.
+- A bridged token is not added when its original is locked on another chain. The amount locked must match the amount bridged; if it does not, or is not known, the asset is listed without a rank.
+- A wrapped token, or a receipt for a deposit, is listed as a representation of the asset behind it and gets no rank of its own.
+- None of this is assumed. It needs a recorded relationship with evidence; without it the asset is listed without a rank.
+
+If the supply on any one chain is missing, no total is shown. Rules version 1.1.0; every published snapshot states the version it used.
+
 </div>
 

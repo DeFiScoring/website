@@ -206,6 +206,9 @@ function withheld(register, source) {
   return { withheld_under_licence: true, source, licence: e ? e.licence : 'not in the licence register' };
 }
 
+/** The status shown beside a withheld value. `observed_zero` would state the value (#222). */
+const withheldStatus = (status) => (status === 'observed_zero' ? 'observed' : status);
+
 /**
  * The response body. Shape: the research answer the browser export reads
  * ({ asset, snapshot, superseded_by }) so build() needs no adapter, plus the
@@ -223,7 +226,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
   const obsOut = (o, unit) => {
     const base = { observation_id: o.observation_id, metric_key: o.metric_key, unit, status: o.status, source: o.source_id, source_class: o.source_class,
       observed_at: o.observed_at, ingested_at: o.ingested_at, age_seconds: ageSeconds(o.observed_at, asOf), raw_ref: o.raw_hash ?? null };
-    if (o.value_text != null && !redistributable(register, o.source_id)) return { ...base, value: null, ...withheld(register, o.source_id) };
+    if (o.value_text != null && !redistributable(register, o.source_id)) return { ...base, status: withheldStatus(o.status), value: null, ...withheld(register, o.source_id) };
     return { ...base, value: o.value_text ?? null };
   };
   const byDim = new Map();
@@ -241,7 +244,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
       observed_at: f.window_end, computed_at: f.computed_at, age_seconds: ageSeconds(f.window_end, asOf),
       source: sources, sources, window: { start: f.window_start, end: f.window_end }, definition_version: f.definition_version,
       missingness: f.missingness || [], observations: f.observations.map((o) => obsOut(o, f.unit)),
-      ...(restrictedBy ? { value: null, ...withheld(register, restrictedBy) } : { value: f.value_text ?? null }),
+      ...(restrictedBy ? { status: withheldStatus(status), feature_status: withheldStatus(f.status), value: null, ...withheld(register, restrictedBy) } : { value: f.value_text ?? null }),
     };
     const dim = FEATURE_CONTRACTS[f.feature_key]?.factor;
     if (dim) { if (!byDim.has(dim)) byDim.set(dim, []); byDim.get(dim).push(out); } else unattributed.push(out);

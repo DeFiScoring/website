@@ -17,7 +17,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="threshold-rule">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> <a href="/research/watchlists/">Asset watchlists</a> <span aria-hidden="true">›</span> Threshold alert</p>
+  {% include research-crumbs.html current="Threshold alert" parent="Asset watchlists" parent_href="/research/watchlists/" %}
   <h1>Threshold alert</h1>
   <p class="rs-lede">Get told when a published value crosses a level you choose, and again only after it has come back. Alerts report published values; they are not advice or forecasts.</p>
   <div id="tr-banners"></div>
