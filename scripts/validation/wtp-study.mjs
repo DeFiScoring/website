@@ -16,7 +16,7 @@
  */
 import { sha256, lintReportText } from './walk-forward.mjs';
 
-export const WTP_VERSION = '0.1.0';
+export const WTP_VERSION = '0.2.0';
 export const CRITERIA = Object.freeze(['recent_artifact', 'recurring_pain', 'accountable_decision_maker', 'budget_route']);
 export const CAPABILITIES = Object.freeze(['pro_report', 'team_workflow', 'machine_feed']);
 export const STAGES = Object.freeze(['stated_willingness', 'accepted_scope', 'payment', 'renewal']);
@@ -37,7 +37,7 @@ export function freezeProtocol({ target = TARGET, questions, exclusions, frozen_
   if (!questions?.length) throw new Error('questions are required before recruitment');
   if (!Array.isArray(exclusions)) throw new Error('exclusions must be declared (may be empty)');
   if (!frozen_at) throw new Error('frozen_at is required');
-  const body = { target, questions, exclusions, frozen_at };
+  const body = { target: Object.freeze({ ...target }), questions: Object.freeze([...questions]), exclusions: Object.freeze([...exclusions]), frozen_at };
   return Object.freeze({ ...body, hash: sha256(body) });
 }
 
@@ -75,7 +75,16 @@ export function tally(interviews) {
 
 /** Organization-level evidence per criterion: 'yes' | 'no' | 'unknown'. */
 export function gate(orgs) {
-  const eligible = orgs.filter((o) => o.eligible).sort((a, b) => a.recruited_seq - b.recruited_seq).slice(0, TARGET.gate_sample);
+  const candidates = orgs.filter((o) => o.eligible === true);
+  // One row per organization, with a unique preregistered recruitment order.
+  // Do not select a favorable duplicate or silently substitute a later buyer.
+  const ids = new Set(candidates.map((o) => o.org));
+  const order = new Set(candidates.map((o) => o.recruited_seq));
+  if (ids.size !== candidates.length || order.size !== candidates.length ||
+      candidates.some((o) => typeof o.org !== 'string' || !o.org.trim() || !Number.isSafeInteger(o.recruited_seq) || o.recruited_seq < 0)) {
+    return { counted: 0, passing: 0, required: TARGET.gate_pass, result: 'inconclusive', rows: [], reason: 'invalid_organization_or_recruitment_order', later_orgs_ignored: 0 };
+  }
+  const eligible = candidates.sort((a, b) => a.recruited_seq - b.recruited_seq).slice(0, TARGET.gate_sample);
   const rows = eligible.map((o) => {
     const per = Object.fromEntries(CRITERIA.map((c) => [c, o.evidence?.[c] ?? 'unknown']));
     return { org: o.org, per_criterion: per, meets_all: CRITERIA.every((c) => per[c] === 'yes'), unknowns: CRITERIA.filter((c) => per[c] === 'unknown') };

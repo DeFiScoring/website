@@ -9,8 +9,8 @@
 // replay unavailable, save, save failed (entries kept), duplicate, pause,
 // delete in two presses. The metric options must equal the catalogue.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/threshold-rule-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/threshold-rule-a11y.cjs
 "use strict";
 
 const path = require("node:path");

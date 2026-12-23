@@ -212,6 +212,38 @@ check("#777 evidence older than the limit is stale at preview time", previewMode
   check("check 5: notes switched off are named as omitted (notes_turned_off)", off.omitted_sections.some((x) => x.id === "notes" && x.reason === "notes_turned_off"));
   check("check 5: a complete layout omits nothing and prints no omission line", m1.omitted_sections.length === 0 && !/Sections omitted/.test(toPrintHTML(m1)));
 }
+// A complete frozen book is not a complete *report* if the owner chose the
+// Exceptions-only template. Keep the evidence state and financial facts intact.
+{
+  const complete = buildRevision({ ...clone(EX), positions: EX.positions.filter((p) => p.status === "assessed") }).revision;
+  const draft = draftFromView(view, { template: "exceptions" });
+  const resumed = createLibrary({ storage: memoryStorage(), accountId: "test-exceptions" });
+  const saved = resumed.save(draft);
+  const stored = resumed.get(saved.draft.id);
+  const layout = normalizeLayout(stored.layout);
+  const options = { output_mode: stored.output_mode };
+  const ordinary = previewModel(complete, layout);
+  const selected = previewModel(complete, layout, options);
+  check("#777 exceptions template remains exceptions-only through save and reopen on a complete book",
+    complete.state === "complete" && selected.output_mode === "exceptions_only" && /not a complete book/.test(selected.output_label));
+  check("#775 template output selection does not change frozen digest or computed data",
+    ordinary.revision_digest === selected.revision_digest && computedFacts(ordinary) === computedFacts(selected));
+  const j = JSON.parse(toJSON(selected));
+  const csv = parseCSV(toCSV(selected));
+  check("#778 complete-book exceptions selection uses the same label, scope and filename across formats",
+    j.output_mode === "exceptions_only" && csv.some((r) => r.id === "output_mode" && r.status === j.output_mode && r.detail === j.output_label)
+    && toPrintHTML(selected).includes(j.output_label) && filenameFor(selected, "json").startsWith("defiscoring-exceptions-only-")
+    && j.positions.length === 0 && j.subtotals.length === 0 && j.scenarios.length === 0);
+  const historical = buildRevision({ ...clone(EX), mode: "historical" }).revision;
+  const hm = previewModel(historical, layout, options);
+  check("#777 historical exceptions selection keeps the historical state and both limitations in the label",
+    hm.output_mode === "historical" && /historical/i.test(hm.output_label) && /exceptions-only/i.test(hm.output_label) && /not a complete book/.test(hm.output_label));
+  const withheld = buildRevision({ ...clone(EX), evidence: EX.evidence.map((e, i) => i === 0 ? { ...e, status: "retracted" } : e) }).revision;
+  check("#777 selected template cannot override a withheld revision",
+    previewModel(withheld, layout, options).output_mode === "withheld");
+  check("#777 selected template cannot upgrade a partial revision to standard",
+    previewModel(R, layout, { output_mode: "standard" }).output_mode === "exceptions_only");
+}
 const recip = previewModel(R, defaultLayout(R.sections), { audience: "recipient", restricted_fields: ["quantity"] });
 check("#777 preview-as-recipient removes owner notes and restricted values before render", recip.notes.length === 1 && recip.notes[0].id === "n2" && recip.positions.every((p) => p.quantity === null) && recip.redactions.length > 0);
 check("#777 mandatory disclosures locked", m1.disclosures.length === MANDATORY_DISCLOSURES.length && m1.disclosures.every((d) => d.locked));
@@ -265,8 +297,10 @@ const outcomes = await Promise.all([
   deliver({ download: async () => { throw new Error("blocked"); } }, { name: "a", mime: "text/csv", text: "x" }),
   deliver(null, { name: "a", mime: "text/csv", text: "x" }),
   printReport({}, html),
+  deliver({ download: async () => "requested" }, { name: "a", mime: "text/csv", text: "x" }),
 ]);
 check("#778 only a saved download records delivery; cancel/blocked/unsupported offer an alternative", outcomes[0].delivered && outcomes.slice(1).every((o) => !o.delivered && o.alternative));
+check("#778 browser download request is not a confirmed delivery", outcomes.at(-1).outcome === "requested" && !outcomes.at(-1).delivered && outcomes.at(-1).alternative === "on_screen");
 // Local mode: the modules make no network request at all.
 const realFetch = globalThis.fetch; let fetched = 0;
 globalThis.fetch = () => { fetched++; throw new Error("network in local mode"); };

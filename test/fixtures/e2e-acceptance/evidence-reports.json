@@ -1,0 +1,132 @@
+{
+  "schema": "e2e-acceptance/evidence-reports/1",
+  "note": "Frozen synthetic fixture for test/e2e-evidence-reports.mjs. Every address, user, source, issuer and amount is invented. Times are fixed. Webhook hosts are hooks.example.com (stubbed; nothing leaves the process).",
+  "portfolio": {
+    "tenant_id": "tnt_e2e_syn",
+    "book_id": "book_e2e_syn",
+    "accounts": {
+      "A": { "chain": "ethereum", "address": "0x00000000000000000000000000000000000e2ea1", "source": "linked", "proof": true, "alias": "Main wallet" },
+      "B": { "chain": "ethereum", "address": "0x00000000000000000000000000000000000e2eb2", "source": "linked", "proof": false, "alias": "Loan wallet" },
+      "C": { "chain": "ethereum", "address": "0x00000000000000000000000000000000000e2ec3", "source": "watched", "proof": false, "alias": "Watched vault" },
+      "D": { "chain": "ethereum", "address": "0x00000000000000000000000000000000000e2ed4", "source": "imported", "proof": false, "alias": "Late import" }
+    },
+    "joins": [
+      { "account": "A", "effective_at": "2026-11-01T00:00:00Z", "known_at": "2026-11-01T00:00:00Z" },
+      { "account": "B", "effective_at": "2026-11-01T00:00:00Z", "known_at": "2026-11-01T00:00:00Z" },
+      { "account": "C", "effective_at": "2026-11-10T00:00:00Z", "known_at": "2026-11-10T00:00:00Z" }
+    ],
+    "late_join": { "account": "D", "effective_at": "2026-12-05T00:00:00Z", "known_at": "2026-12-05T00:00:00Z" },
+    "cutoff": "2026-12-01T00:00:00Z",
+    "policy": { "revision": "pol_e2e_1", "market": ["mkt_syn_lending"], "token": [], "fx": ["USD"], "supported_chains": ["eip155:1"] },
+    "observed_at": "2026-11-30T23:55:00Z",
+    "positions": {
+      "A": [
+        { "claim_id": "clm_a_col", "protocol": "syn-lend", "scope": "account", "side": "collateral", "asset_id": "ast_syn_eth", "issuer": "native", "oracle": "orc_syn_eth", "value_usd": "10000.00", "threshold": "0.80" },
+        { "claim_id": "clm_a_debt", "protocol": "syn-lend", "scope": "account", "side": "debt", "asset_id": "ast_syn_usd", "issuer": "iss_syn_stable", "oracle": "orc_syn_usd", "value_usd": "5000.00" }
+      ],
+      "B": [
+        { "claim_id": "clm_b_col", "protocol": "syn-lend", "scope": "account", "side": "collateral", "asset_id": "ast_syn_btc", "issuer": "iss_syn_wrapper", "oracle": "orc_syn_btc", "value_usd": "2300.00", "threshold": "0.80" },
+        { "claim_id": "clm_b_debt", "protocol": "syn-lend", "scope": "account", "side": "debt", "asset_id": "ast_syn_usd", "issuer": "iss_syn_stable", "oracle": "orc_syn_usd", "value_usd": "2000.00" }
+      ],
+      "C": [
+        { "claim_id": "clm_c_vault", "protocol": "syn-vault", "scope": "account", "side": "collateral", "asset_id": "ast_syn_vault_usd", "issuer": "iss_syn_stable", "oracle": "orc_syn_usd", "value_usd": "1500.00", "threshold": "0" }
+      ]
+    },
+    "expected": {
+      "gross_collateral_usd": "13800.00",
+      "known_debt_usd": "7000.00",
+      "breached_scope_account": "B",
+      "breached_deficit_usd": "160.00",
+      "per_account_collateral_usd": { "A": "10000.00", "B": "2300.00", "C": "1500.00" }
+    }
+  },
+  "flows": {
+    "external": "0x00000000000000000000000000000000000e2eee",
+    "router": "0x00000000000000000000000000000000000e2ef0",
+    "pool1": "0x00000000000000000000000000000000000e2ef1",
+    "pool2": "0x00000000000000000000000000000000000e2ef2",
+    "movements": [
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d001", "event_index": 0, "kind": "transfer", "from": "@external", "to": "@A", "asset_id": "ast_syn_usd", "amount": "500", "purpose": "deposit" },
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d002", "event_index": 0, "kind": "transfer", "from": "@A", "to": "@B", "asset_id": "ast_syn_usd", "amount": "300" },
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d003", "event_index": 1, "kind": "swap_leg", "route_id": "rte_e2e_swap", "from": "@A", "to": "@pool1", "asset_id": "ast_syn_usd", "amount": "200" },
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d003", "event_index": 2, "kind": "swap_leg", "route_id": "rte_e2e_swap", "from": "@router", "to": "@pool2", "asset_id": "ast_syn_dai", "amount": "199.50" },
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d003", "event_index": 3, "kind": "swap_leg", "route_id": "rte_e2e_swap", "from": "@pool2", "to": "@A", "asset_id": "ast_syn_eth", "amount": "0.0655" },
+      { "chain": "eip155:1", "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000d003", "event_index": 4, "kind": "fee", "from": "@A", "to": "@router", "asset_id": "ast_syn_eth", "amount": "0.0004" }
+    ],
+    "swap_evidence": {
+      "evidence_type": "chain_state",
+      "sub_kind": "event_log",
+      "source_id": "src_syn_node_1",
+      "licence_id": "lic_syn_node",
+      "licence_class": "synthetic",
+      "observed_at": "2026-11-30T23:50:00Z",
+      "unit": "token_units",
+      "locator": "POST rpc.example.com/eth_getLogs",
+      "status": "observed",
+      "chain_id": 1,
+      "block_number": 21000003,
+      "block_hash": "0x00000000000000000000000000000000000000000000000000000000000b1003",
+      "finality": "finalized",
+      "subject_id": "eip155:1:0x000000000000000000000000000000000000000000000000000000000000d003",
+      "ingested_at": "2026-11-30T23:51:00Z"
+    },
+    "evidence_ingested_at": "2026-11-30T23:51:00Z"
+  },
+  "news": {
+    "at_display": "2026-12-02T09:00:00Z",
+    "at_after_expiry": "2027-01-02T00:00:00Z",
+    "register": {
+      "schema": "source-licences/1",
+      "licences": [
+        { "licence_id": "lic_syn_wire", "source": "src_syn_wire", "state": "active", "decision_ref": "dec_e2e_1", "effective": "2026-11-01", "expires": "2026-12-31", "redistribution": "display_only", "attribution": "Synthetic Wire", "upstreams": ["src_syn_wire"] },
+        { "licence_id": "lic_syn_outlet_1", "source": "src_syn_outlet_1", "state": "active", "decision_ref": "dec_e2e_2", "effective": "2026-11-01", "redistribution": "display_only", "upstreams": ["src_syn_wire"] },
+        { "licence_id": "lic_syn_outlet_2", "source": "src_syn_outlet_2", "state": "active", "decision_ref": "dec_e2e_3", "effective": "2026-11-01", "redistribution": "display_only", "upstreams": ["src_syn_wire"] },
+        { "licence_id": "lic_syn_monitor", "source": "src_syn_monitor", "state": "active", "decision_ref": "dec_e2e_4", "effective": "2026-11-01", "redistribution": "api", "upstreams": ["src_syn_chain_obs"] }
+      ]
+    },
+    "evidence_register": {
+      "register_version": "e2e-1",
+      "sources": {
+        "src_syn_wire": { "redistribution": "restricted", "licence": "Synthetic Wire terms (display only)" },
+        "src_syn_monitor": { "redistribution": "allowed", "licence": "synthetic" }
+      }
+    },
+    "root_source": "src_syn_wire",
+    "syndicated_copies": ["src_syn_outlet_1", "src_syn_outlet_2", "src_syn_outlet_3", "src_syn_outlet_4", "src_syn_outlet_5"],
+    "independent_source": "src_syn_monitor",
+    "independent_lineage": ["src_syn_chain_obs"],
+    "story": {
+      "published_at": "2026-12-01T08:00:00Z",
+      "retrieved_at": "2026-12-01T08:05:00Z",
+      "summary": "Synthetic report: reserve notice from a synthetic stablecoin issuer."
+    }
+  },
+  "dispute": {
+    "subject_type": "asset",
+    "subject_id": "asset:synthetic/e2e-stable",
+    "dimension": "reserves"
+  },
+  "alerts": {
+    "owner": { "user_id": "usr_e2e_owner", "wallet": "@B" },
+    "other_user": { "user_id": "usr_e2e_other" },
+    "reviewer_a": { "user_id": "usr_e2e_rev_a", "role": "reviewer" },
+    "reviewer_b": { "user_id": "usr_e2e_rev_b", "role": "reviewer" },
+    "rule_id": "rul_e2e_hf_b",
+    "params": { "threshold": 1.0, "trigger": 1.0, "direction": "below" },
+    "channel": { "id": "chn_e2e_hook", "kind": "webhook", "destination": "https://hooks.example.com/e2e", "secret": "whsec_e2e_synthetic_fixture" },
+    "t0": "2026-12-01T00:00:00Z",
+    "observations": [
+      { "offset_min": 0, "status": "observed", "value": 1.6 },
+      { "offset_min": 5, "status": "observed", "value": 0.92 }
+    ],
+    "replacement_observation": { "offset_min": 10, "status": "observed", "value": 1.12, "reason": "reorg_replacement" },
+    "snapshot_health_factor": 0.92
+  },
+  "report": {
+    "created_at": "2026-12-01T12:00:00.000Z",
+    "corrected_at": "2026-12-03T12:00:00.000Z",
+    "model_versions": ["loan-health/1"],
+    "registry_version": "reg_e2e_1",
+    "correction": { "claim_id": "clm_b_col", "value_usd": "2250.00", "reason": "oracle evidence correction" }
+  }
+}

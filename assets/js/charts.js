@@ -1,29 +1,35 @@
 /* DeFi Scoring – charts.js
  *
- * Chart.js helpers and the canvas-based risk heatmap renderer used on
- * the Portfolio and Risk Profiler pages. All functions are pure: they
- * take data + a target element and return the created instance.
+ * The chart core: colours from the design tokens, the only `new Chart` call on
+ * the site (#534), and drawing with the table attached first (#137). Every
+ * chart names an entry of docs/chart-catalogue.md; test/canvas-inventory.mjs
+ * fails on one constructed elsewhere or naming no entry. The ready-made forms
+ * are in charts-forms.js, so a page that needs only the core stays light (#537).
  *
- * Requires: Chart.js v4 (loaded globally as `Chart` from CDN).
+ * Requires Chart.js v4 (global `Chart`) to draw, and chart-table.js.
  *
- * Public API:
- *   DefiCharts.scoreTrend(canvas, history)
- *   DefiCharts.allocationDoughnut(canvas, weights, opts)
- *   DefiCharts.targetVsActualBars(canvas, target, actual)
- *   DefiCharts.heatmap(container, positions, opts)
+ *   DefiCharts.construct(canvas, entry, config)  Chart.js instance (throws if it cannot draw)
+ *   DefiCharts.draw(canvas, { entry, spec, config, canDraw })  table first, then the chart
+ *   DefiCharts.theme()  chart colours and font
  */
 (function () {
-  const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-  const COLOR_TEXT = "#e8e8f0";
-  const COLOR_DIM = "#8b8b99";
-  const COLOR_GRID = "rgba(255, 255, 255, 0.08)";
-
-  function ensureChart() {
-    if (typeof window.Chart === "undefined") {
-      console.error("Chart.js is not loaded. Include the CDN script before charts.js.");
-      return false;
-    }
-    return true;
+  // Colours and the font family come from design tokens (#533,
+  // assets/css/tokens.css), read at draw time so a chart drawn after the theme
+  // changes uses that theme. No colour literal lives here: if the token sheet
+  // is missing, tok() returns undefined and Chart.js falls back to its defaults.
+  function tok(name) {
+    if (typeof document === "undefined" || !window.getComputedStyle) return undefined;
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--tok-" + name).trim();
+    return v || undefined;
+  }
+  function theme() {
+    return {
+      font: tok("font-sans"),
+      text: tok("chart-text"), dim: tok("chart-dim"), grid: tok("chart-grid"),
+      line: tok("chart-line"), areaTop: tok("chart-area-top"), areaBottom: tok("chart-area-bottom"),
+      target: tok("chart-target"), actual: tok("chart-actual"), separator: tok("chart-separator"),
+      series: [1, 2, 3, 4, 5, 6].map((i) => tok("chart-series-" + i)).filter(Boolean),
+    };
   }
 
   function destroyExisting(canvas) {
@@ -33,119 +39,33 @@
     }
   }
 
-  function scoreTrend(canvas, history) {
-    if (!ensureChart() || !canvas) return null;
+  function construct(canvas, entry, config) {
+    if (!entry) throw new Error("chart has no catalogue entry (docs/chart-catalogue.md)");
     destroyExisting(canvas);
-    const labels = history.map((h) => h.month);
-    const data = history.map((h) => h.score);
-    const ctx = canvas.getContext("2d");
-    const grad = ctx.createLinearGradient(0, 0, 0, canvas.clientHeight || 280);
-    grad.addColorStop(0, "rgba(91, 140, 255, 0.45)");
-    grad.addColorStop(1, "rgba(91, 140, 255, 0.02)");
-    const chart = new Chart(ctx, {
-      type: "line",
-      data: { labels, datasets: [{
-        label: "Score", data,
-        borderColor: "#00f5ff", backgroundColor: grad,
-        tension: 0.35, fill: true, pointRadius: 3, pointHoverRadius: 5,
-      }] },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { grid: { color: COLOR_GRID }, ticks: { color: COLOR_DIM, font: { family: FONT } } },
-          y: { suggestedMin: 300, suggestedMax: 850, grid: { color: COLOR_GRID }, ticks: { color: COLOR_DIM, font: { family: FONT } } },
-        },
-      },
-    });
-    canvas._defiChart = chart;
-    return chart;
+    canvas._defiChart = new window.Chart(canvas, config);
+    if (canvas.dataset) canvas.dataset.chartEntry = entry;
+    return canvas._defiChart;
   }
 
-  function allocationDoughnut(canvas, weights, opts) {
-    if (!ensureChart() || !canvas) return null;
+  // The table is attached before Chart.js is tried, so a blocked library, a
+  // failed init or nothing to plot leaves the data, not an empty box.
+  function draw(canvas, opts) {
+    if (!canvas) return null;
+    const tables = window.DefiChartTable;
+    const wrap = canvas.parentElement;
+    const sized = wrap && (!wrap.children || wrap.children.length === 1);
     destroyExisting(canvas);
-    opts = opts || {};
-    const labels = Object.keys(weights);
-    const data = labels.map((k) => Math.round(weights[k] * 100));
-    const palette = opts.palette || ["#00f5ff", "#a855f7", "#2bd4a4", "#facc15", "#ff5d6c", "#33b5ff"];
-    const chart = new Chart(canvas, {
-      type: "doughnut",
-      data: { labels, datasets: [{ data, backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderColor: "#0a0a0a", borderWidth: 2 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: "62%",
-        plugins: {
-          legend: { position: "bottom", labels: { color: COLOR_TEXT, font: { family: FONT, size: 11 }, boxWidth: 10, padding: 10 } },
-          tooltip: { callbacks: { label: (c) => `${c.label}: ${c.parsed}%` } },
-        },
-      },
-    });
-    canvas._defiChart = chart;
-    return chart;
+    if (canvas.style) canvas.style.display = "";
+    if (sized) wrap.style.display = "";
+    if (tables) tables.attach(canvas, Object.assign({ entry: opts.entry }, opts.spec));
+    if (opts.canDraw !== false && typeof window.Chart !== "undefined") {
+      try { return construct(canvas, opts.entry, opts.config); }
+      catch (err) { console.warn("[charts] " + canvas.id + " could not be drawn:", err); }
+    }
+    if (tables) tables.fallback(canvas);
+    if (sized) wrap.style.display = "none";
+    return null;
   }
 
-  function targetVsActualBars(canvas, target, actual) {
-    if (!ensureChart() || !canvas) return null;
-    destroyExisting(canvas);
-    const labels = Object.keys(target);
-    const t = labels.map((k) => Math.round((target[k] || 0) * 100));
-    // A class with no actual value (no priced positions) is a gap in the
-    // series, not a bar at 0% (#137): "could not measure" is never zero.
-    const a = labels.map((k) => (actual[k] == null || !isFinite(actual[k]) ? null : Math.round(actual[k] * 100)));
-    const chart = new Chart(canvas, {
-      type: "bar",
-      data: { labels, datasets: [
-        { label: "Target", data: t, backgroundColor: "rgba(91,140,255,0.55)", borderRadius: 4 },
-        { label: "Actual", data: a, backgroundColor: "rgba(138,92,255,0.85)", borderRadius: 4 },
-      ] },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: COLOR_TEXT, font: { family: FONT } } } },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: COLOR_DIM, font: { family: FONT } } },
-          y: { suggestedMax: 100, grid: { color: COLOR_GRID }, ticks: { color: COLOR_DIM, callback: (v) => v + "%", font: { family: FONT } } },
-        },
-      },
-    });
-    canvas._defiChart = chart;
-    return chart;
-  }
-
-  /* ---------- Heatmap (DOM-based, no canvas) ---------- */
-  function riskColor(risk) {
-    // 0 -> green, 50 -> amber, 100 -> red
-    const r = Math.max(0, Math.min(100, risk));
-    let h, l = 55;
-    if (r < 50) { h = 140 - (r / 50) * 100; }       // 140 (green) -> 40 (amber)
-    else        { h = 40  - ((r - 50) / 50) * 40; } // 40 -> 0 (red)
-    return `hsl(${Math.round(h)}, 70%, ${l}%)`;
-  }
-
-  function heatmap(container, positions, opts) {
-    if (!container) return null;
-    opts = opts || {};
-    container.innerHTML = "";
-    container.classList.add("defi-heatmap");
-    positions.forEach((p) => {
-      const cell = document.createElement("div");
-      cell.className = "defi-heat-cell";
-      cell.style.background = riskColor(p.risk);
-      cell.title = `${p.name} (${p.chain}) – risk ${p.risk}/100, $${(p.value_usd || 0).toLocaleString()}`;
-      cell.innerHTML = `
-        <div class="defi-heat-cell__name">${p.name}</div>
-        <div class="defi-heat-cell__val">${p.chain} · $${(p.value_usd || 0).toLocaleString()}</div>
-        <div class="defi-heat-cell__val">risk ${p.risk}/100</div>
-      `;
-      container.appendChild(cell);
-    });
-    return container;
-  }
-
-  window.DefiCharts = {
-    scoreTrend,
-    allocationDoughnut,
-    targetVsActualBars,
-    heatmap,
-    riskColor,
-  };
+  window.DefiCharts = { construct, draw, theme };
 })();

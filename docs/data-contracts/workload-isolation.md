@@ -178,6 +178,21 @@ Proposed alerts (operational, owner-configured):
 - Any replay decision that is not `ok`, `duplicate_op` or `replay_disabled`.
 - Any `ledger_unavailable`. A customer call admitted while degraded is not counted against the window.
 
+## Job loops (opt-in)
+
+`runScheduledIngest` (`worker/handlers/ingest.js`) and `runBackfillTick` (`worker/lib/backfill.js`) take an optional `opts.admission = { store, policy }`. Forward ingestion passes it on to the backfill it runs.
+
+- **Before each provider page:** `admitCall()` reserves `costPerPage` in the `ingest` or `backfill` lane, origin `scheduled`.
+  - The op id is `opId(lane, partition, cursor, now)`: one id per page per tick.
+- **Refused page:**
+  - It is not fetched and is not an attempt. No backoff, no `failing_since`, the cursor is kept, and no backfill gap is recorded.
+  - The partition yields, and the page is read again on the next tick.
+  - The report shows the refusal: `reason: "lane:<reason>"` for ingest, `lane_refused: "<reason>"` for a backfill partition.
+- **After the page:** `settleCall()` commits what the page reports in `subrequests`. An adapter that throws is charged `costPerPage`, because the call may have been spent. The commit never leaves a hold open.
+- **Admission off:** without `opts.admission` both loops behave exactly as before.
+  - The scheduler (`worker/index.js`) does not pass it yet. Passing a `d1LedgerStore` there is the S03 wiring below.
+- **Data is never changed.** Admission only delays pages. `test/lane-admission-jobs.mjs` checks that staging rows after a throttled pass are byte-identical to an unthrottled pass, with no page fetched twice.
+
 ## Dependencies (not in this change)
 
 - **Ledger behaviour when unavailable.** The owner confirms the fail-open (customer) and fail-closed (background, replay) default above.

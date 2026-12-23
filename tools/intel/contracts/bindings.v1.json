@@ -1,0 +1,99 @@
+{
+  "$comment": "Binding inventory of the internal intelligence Worker (INT-002, #1070). The intelligence Wrangler config (tools/intel/infra/wrangler.jsonc) must declare exactly these bindings, with these resource names, and nothing else; INT-003 (tools/intel/isolation.mjs) enforces it. Resource identifiers stay UNPROVISIONED- placeholders until the designated owner approves provisioning; a placeholder can run under local emulation and can never be deployed. No production identifier belongs here.",
+  "schema": "intel.bindings.v1",
+  "status": "provisional",
+  "placeholder_prefix": "UNPROVISIONED-",
+  "worker": {
+    "name": "intel-engine",
+    "main": "../worker/index.js",
+    "workers_dev": false,
+    "preview_urls": false,
+    "routes": [],
+    "crons": []
+  },
+  "account": {
+    "mode": "separate",
+    "account_id": "UNPROVISIONED-intel-account",
+    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account. On 2026-12-20 the owner instead provisioned five intel resources in the existing Default account (#1073); INT-005 refuses every deploy to that account (deployment_hold and the account-boundary denial) until a separately reviewed decision. account_id stays a placeholder."
+  },
+  "environments": ["intel-production", "intel-staging"],
+  "local_environment": "intel-local",
+  "environment_resources": {
+    "$comment": "intel-production is the top level of the Wrangler config and is deployed without --env. Every other environment is an env block whose bindings use these renamed resources and ids (Wrangler inherits neither bindings nor vars). Names follow INT-004: resource_prefix intel-.",
+    "intel-staging": {
+      "vars": { "INTEL_ENVIRONMENT": "intel-staging" },
+      "resources": {
+        "intel-metadata-db": "intel-metadata-db-staging",
+        "intel-quarantine": "intel-quarantine-staging",
+        "intel-artifact-store": "intel-artifact-store-staging",
+        "intel-release-channel": "intel-release-channel-staging",
+        "intel-work-queue": "intel-work-queue-staging",
+        "intel-work-queue-dlq": "intel-work-queue-staging-dlq"
+      },
+      "ids": { "intel-metadata-db": "UNPROVISIONED-d1-intel-metadata-db-staging" }
+    }
+  },
+  "vars": {
+    "INTEL_ENVIRONMENT": "intel-production",
+    "INTEL_INGEST_ENABLED": "0",
+    "INTEL_INGEST_STATE": "stopped"
+  },
+  "bindings": [
+    {
+      "binding": "INTEL_DB",
+      "type": "d1",
+      "resource": "intel-metadata-db",
+      "resource_class": "metadata-db",
+      "id": "5f8fa64e-5d86-4162-8680-f03bcae79160",
+      "purpose": "Metadata, admission state and evidence manifest (schema: INT-019). Own migrations directory; never the root migrations/.",
+      "data_classes": ["ci-public", "knowledge-candidate", "admitted-knowledge"]
+    },
+    {
+      "binding": "INTEL_QUARANTINE",
+      "type": "r2",
+      "resource": "intel-quarantine",
+      "resource_class": "quarantine",
+      "purpose": "Create-only landing zone for authenticated but unvalidated uploads (INT-016). Short retention (INT-006).",
+      "data_classes": ["ci-public", "ci-internal", "restricted"],
+      "public": false
+    },
+    {
+      "binding": "INTEL_EVIDENCE",
+      "type": "r2",
+      "resource": "intel-artifact-store",
+      "resource_class": "artifact-store",
+      "purpose": "Validated, redacted, content-addressed evidence (INT-020).",
+      "data_classes": ["ci-public", "ci-internal"],
+      "public": false
+    },
+    {
+      "binding": "INTEL_RELEASES",
+      "type": "r2",
+      "resource": "intel-release-channel",
+      "resource_class": "release-channel",
+      "purpose": "Signed release manifests and released objects (INT-027), read by the sync identity only.",
+      "data_classes": ["admitted-knowledge"],
+      "public": false
+    },
+    {
+      "binding": "INTEL_PROCESSING",
+      "type": "queue-producer",
+      "resource": "intel-work-queue",
+      "resource_class": "work-queue",
+      "purpose": "Work messages from ingest to the processor (INT-017).",
+      "data_classes": []
+    },
+    {
+      "binding": null,
+      "type": "queue-consumer",
+      "resource": "intel-work-queue",
+      "resource_class": "work-queue",
+      "dead_letter_queue": "intel-work-queue-dlq",
+      "max_retries": 3,
+      "max_batch_size": 10,
+      "purpose": "The processor consumes its own queue; exhausted messages go to the DLQ (INT-017).",
+      "data_classes": []
+    }
+  ],
+  "forbidden_binding_types": ["kv", "ai", "services", "durable_objects", "analytics_engine", "browser", "vectorize", "hyperdrive", "dispatch_namespaces", "mtls_certificates", "send_email", "assets"]
+}

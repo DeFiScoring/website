@@ -224,19 +224,6 @@
       "expires": "2027-01-31"
     },
     {
-      "id": "ai-driven-disclaimer",
-      "class": "ai_quality",
-      "phrase": "AI-driven",
-      "surfaces": [
-        "disclaimer/index.html"
-      ],
-      "status": "exception",
-      "reason": "Disclaimer says scores come from 'AI-driven analysis'; the published scores are rule-based. Legal-text change needs owner review (#544 legal review list).",
-      "owner_issue": "#544",
-      "review_by": "2027-02-15",
-      "expires": "2027-02-15"
-    },
-    {
       "id": "audited-by-third-party-report",
       "class": "grade_audit",
       "phrase": "audited",
@@ -293,20 +280,6 @@
       "owner_issue": "#544",
       "review_by": "2027-02-15",
       "expires": "2027-02-15"
-    },
-    {
-      "id": "legal-compliance-grade",
-      "class": "compliance",
-      "phrase": "compliance (grade|score)",
-      "surfaces": [
-        "assets/js/legal-compliance.js",
-        "dashboard/legal-compliance/index.html"
-      ],
-      "status": "exception",
-      "reason": "The legal-compliance dashboard renders a 'compliance grade' / 'Compliance score'. #544 rule: control facets are evidence, never a compliance score. Highest-priority remediation in this register.",
-      "owner_issue": "#544",
-      "review_by": "2027-01-31",
-      "expires": "2027-01-31"
     },
     {
       "id": "third-party-soc2-source",
@@ -433,17 +406,20 @@
       "phrase": "probability of default",
       "surfaces": [
         "assets/js/dashboard-score.js",
-        "assets/js/risk-badge.js"
+        "assets/js/risk-badge.js",
+        "api/index.html",
+        "methodology/index.html"
       ],
       "contexts": [
-        "script"
+        "script",
+        "page"
       ],
       "status": "registered",
       "evidence": {
         "kind": "disclosure",
         "ref": "docs/models/cards/legacy/ validation-status sentence; test/legacy-model-cards.mjs STATUS_SENTENCES (#524)"
       },
-      "reason": "Negated disclosure, not a claim: the #524 status sentence 'It does not state a probability of default, loss or exploit.' shown beside legacy wallet and protocol scores.",
+      "reason": "Negated disclosure, not a claim: the #524 status sentence 'It does not state a probability of default, loss or exploit.' shown beside legacy wallet and protocol scores, and on the methodology and API pages.",
       "owner_issue": "#524",
       "review_by": "2027-03-31"
     },

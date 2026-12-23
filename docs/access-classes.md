@@ -65,6 +65,9 @@ Rules:
 | `feature.stress-lab` | stress lab scenarios | #231 | paid (from pro) | `simulator.runs.day` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `feature.saved-views` | saved views (live or pinned) | #233 | signed_in | `saved_views.count` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.report-history` | export history and reproducible report | #234 | paid (from plus) | `reports.stored` (proposed) | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
+| `page.dependencies` | /research/dependencies/ | #518 | public | — | `rate_limited` |
+| `api.subject-dependencies` | GET /api/v1/subjects/{type}/{id}/dependencies (proposed, not served) | #518 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.shared-dependencies` | GET /api/v1/dependencies/shared (proposed, not served) | #518 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 
 ## Refusals
 Each refusal returns a typed `error` and renders distinctly through

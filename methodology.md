@@ -10,7 +10,7 @@ description: "How DeFi Scoring computes the 300–850 wallet score from five on-
 
 # DeFi Scoring Methodology
 
-<div class="legal-meta">Version 2.0 · Last Updated: August 20, 2026</div>
+<div class="legal-meta">Wallet score model {{ site.defi.model_version }} · <a href="#model-versioning">version history</a></div>
 
 DeFi Scoring publishes **two separate scores**. They answer different questions, run on different data, and are never mixed:
 
@@ -24,6 +24,8 @@ Most of this page documents the **wallet score**, which is what the dashboard, t
 ---
 
 ## 1. Wallet Score (300–850)
+
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
 
 The wallet score is a FICO-style index computed from on-chain activity only. There is no off-chain data, no KYC, no self-reported input, and no manual override.
 
@@ -289,6 +291,8 @@ A wallet score is an analytical signal, **not a creditworthiness guarantee and n
 
 ## 3. Protocol Safety Score (0–100)
 
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
+
 A separate, coarser score covering **protocols** rather than wallets, served from `GET /api/score/{slug}` and cached for six hours. **Higher means safer.** It is a point-in-time reading, not a forecast, and it is not on the wallet scale: a protocol at 80 and a wallet at 800 say nothing about each other. Coverage (the share of inputs observed) is a separate quantity again and is not model confidence.
 
 <div class="formula">
@@ -428,6 +432,25 @@ A peer group is a set of assets that meet one written definition, for example "n
 ### 7.3 Sources {#sources}
 
 Each rating lists the evidence behind it: the kind of source (a market feed, a chain read, an issuer filing or a reviewer note), when it was observed and when it was ingested. In the demo data every source is synthetic and is named "Demo …"; none is a real provider. The data sources in [section 4](#data-sources) feed the wallet score and the Protocol Safety Score, not these demo ratings.
+
+
+### 7.4 Classification {#classification}
+
+Each asset can carry more than one class: `nft_collection`, `receipt` (a claim on an asset held elsewhere, such as a wrapped or bridged token), `stablecoin`, `rwa` (a claim on an off-chain asset), `protocol_token` and `native_crypto`. An asset with no class assigned is `unclassified`; a class is never guessed from a name. When an asset carries several classes, one is primary, in this order: `nft_collection`, `receipt`, `stablecoin`, `rwa`, `protocol_token`, `native_crypto`.
+
+Four control facets describe who can act on an asset: **issuer control** (who can mint or burn), **freeze** (whether any party can freeze or blacklist holders), **upgrade** (who can change the contract logic) and **custody** (who holds the backing assets or keys). Each facet is recorded with its source and observation time, and "unknown" is kept apart from "none". Vocabulary version 1.0.0.
+
+### 7.5 Inclusion {#inclusion}
+
+Which subjects are listed, ranked or eligible for a risk rating is set by the [inclusion policy](/methodology/inclusion-policy/) (version 1.0.0, effective 2026-12-01). Every criterion is a test on recorded evidence, such as a resolved identity, an assigned class, two independent sources, an attributable supply and data no older than 48 hours. A subject that fails one is listed as unranked or excluded, with the reason, and never silently dropped. Inclusion is not an endorsement.
+
+### 7.6 Corrections {#corrections}
+
+Anyone can report an error in the asset directory or in capitalization data under the [corrections policy](/methodology/corrections/). An accepted correction is appended to the record's history, never edited in place, and a published rank snapshot is restated rather than changed. The log of decided requests and the median handling time are published; the reporter's contact details are not.
+
+### 7.7 Capitalization arithmetic {#cap-arithmetic}
+
+Capitalization is circulating supply × observed market price (× an FX rate when the price is not in US dollars), computed exactly in decimal fixed point, with no floating-point step. The result is rounded once, at the end, to 6 decimal places of a US dollar, using half-even rounding. A value below one millionth of a dollar is shown as 0.000000 but keeps its exact value, so it is never treated as a zero. A missing input, a zero price or a missing FX rate produces a stated reason, never a number; there is no assumed 1:1 exchange rate and no assumed peg.
 
 </div>
 

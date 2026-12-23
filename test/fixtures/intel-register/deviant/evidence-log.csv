@@ -1,0 +1,10 @@
+entry id,Agent ID,UTC date,CLAIM / FIELD,Official URL,Quote / locator,Revision,Result,Rights / restrictions,Notes
+EL-001,synthetic agent id 1,2026-12-11,synthetic claim / field 1,synthetic official url 1,synthetic quote / locator 1,synthetic revision 1,synthetic result 1,synthetic rights / restrictions 1,synthetic next action 1
+EL-002,synthetic agent id 2,2026-12-12,synthetic claim / field 2,synthetic official url 2,synthetic quote / locator 2,synthetic revision 2,synthetic result 2,synthetic rights / restrictions 2,synthetic next action 2
+EL-003,synthetic agent id 3,2026-12-13,synthetic claim / field 3,synthetic official url 3,synthetic quote / locator 3,synthetic revision 3,synthetic result 3,synthetic rights / restrictions 3,synthetic next action 3
+EL-001,a,2026-12-01,dup of 1,u,q,r,open,n,x
+,a,2026-12-01,blank id,u,q,r,open,n,x
+EL-009,ragged,2026-12-01
+EL-010,a,2026-13-40,"=HYPERLINK(""http://x"")",u,q,r,open,n,x
+EL-011,,,,,,,open,,
+,,,,,,,,,

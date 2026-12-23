@@ -11,12 +11,8 @@
 //     number.
 //   - The issue's three failing fixtures fail.
 //
-// Strict expected failures, owned elsewhere:
-//   - `card_ref` on the registry entries (S08, worker/lib/model-registry.js);
-//   - the status sentence on the shared surfaces (methodology.md, api.md, the
-//     wallet breakdown and the protocol score view).
-// Each fails this suite, asking for its entry to be removed, once it starts
-// passing.
+// All four documentation surfaces and both browser surfaces must carry
+// the model-card validation-status sentences. No expected failures.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,20 +28,6 @@ function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
-const KNOWN_GAPS = {
-  "registry:card_ref": "S08: set card_ref on the legacy entries (#524)",
-  "surface:methodology-wallet": "shared methodology.md §1 hunk (#524)",
-  "surface:methodology-protocol": "shared methodology.md §3 hunk (#524)",
-  "surface:api-protocol": "shared api.md §3A hunk (#524)",
-  "surface:api-wallet": "shared api.md §3B hunk (#524)",
-};
-function knownGap(id, name, cond, detail) {
-  const owner = KNOWN_GAPS[id];
-  if (!owner) return check(name, cond, detail);
-  if (cond) check(name + ` — listed as expected failure (${owner}) but now passes; remove it from KNOWN_GAPS`, false, detail);
-  else console.log(`XFAIL ${name}  [${owner}]`);
-}
-
 // The sentence every surface that shows the number must carry, taken from the cards.
 export const STATUS_SENTENCES = Object.freeze(["Not yet validated against outcomes.", "It does not state a probability of default, loss or exploit."]);
 const carriesStatus = (text) => STATUS_SENTENCES.every((s) => text.includes(s));
@@ -89,7 +71,7 @@ for (const c of CARDS) {
   check(`${c.family}: "Validation status" carries the status sentences`, carriesStatus(section(md, "Validation status")), section(md, "Validation status").slice(0, 200));
   check(`${c.family}: weights table equals the registry parameter document`, same(asMap(table(md, "Dimensions and features", "Pillar")), m.params.pillar_weights),
     { card: asMap(table(md, "Dimensions and features", "Pillar")), registry: m.params.pillar_weights });
-  knownGap("registry:card_ref", `${c.family}: registry entry carries card_ref = ${c.file}`, m.card_ref === c.file || m.family.card_ref === c.file, { card_ref: m.card_ref ?? null });
+  check(`${c.family}: registry entry carries card_ref = ${c.file}`, m.card_ref === c.file || m.family.card_ref === c.file, { card_ref: m.card_ref ?? null });
 }
 
 // Wallet credit: the card, the registry and the engine agree.
@@ -139,7 +121,7 @@ for (const c of CARDS) {
   check("the cards' headings are exactly the template's", CARD_HEADINGS.length === 12);
 }
 
-// Surfaces that explain the number (shared files: hunks proposed, not edited here).
+// Surfaces that explain the number (including the public documentation).
 {
   const meth = read("methodology.md");
   const wSec = meth.slice(meth.indexOf("## 1. Wallet Score"), meth.indexOf("## 3. Protocol Safety Score"));
@@ -147,12 +129,12 @@ for (const c of CARDS) {
   const api = read("api.md");
   const aP = api.slice(api.indexOf("### A. Protocol Safety Score"), api.indexOf("### B. Wallet credit score"));
   const aW = api.slice(api.indexOf("### B. Wallet credit score"), api.indexOf("### C. NFT collections"));
-  knownGap("surface:methodology-wallet", "methodology.md §1–2 (wallet) carries the status sentences", carriesStatus(wSec));
-  knownGap("surface:methodology-protocol", "methodology.md §3 (protocol) carries the status sentences", carriesStatus(pSec));
-  knownGap("surface:api-protocol", "api.md §3A carries the status sentences", carriesStatus(aP));
-  knownGap("surface:api-wallet", "api.md §3B carries the status sentences", carriesStatus(aW));
-  knownGap("surface:dashboard-score", "the wallet score breakdown (assets/js/dashboard-score.js) carries the status sentences", carriesStatus(read("assets/js/dashboard-score.js")));
-  knownGap("surface:risk-badge", "the protocol score view (assets/js/risk-badge.js) carries the status sentences", carriesStatus(read("assets/js/risk-badge.js")));
+  check("methodology.md §1–2 (wallet) carries the status sentences", carriesStatus(wSec));
+  check("methodology.md §3 (protocol) carries the status sentences", carriesStatus(pSec));
+  check("api.md §3A carries the status sentences", carriesStatus(aP));
+  check("api.md §3B carries the status sentences", carriesStatus(aW));
+  check("the wallet score breakdown (assets/js/dashboard-score.js) carries the status sentences", carriesStatus(read("assets/js/dashboard-score.js")));
+  check("the protocol score view (assets/js/risk-badge.js) carries the status sentences", carriesStatus(read("assets/js/risk-badge.js")));
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -1,0 +1,122 @@
+{
+  "$comment": "Local hardware and memory discovery contract (INT-050, #1118). Profile and budget schemas, the probe and profile field allowlists, the budget policy and the refusal codes. Checked against tools/intel/runtime/hardware.mjs by test/intel-hardware.mjs. Provisional until independently reviewed.",
+  "schema": "intel.hardware.v1",
+  "issue": "#1118",
+  "status": "provisional",
+  "module": "tools/intel/runtime/hardware.mjs",
+  "collector": "tools/intel/runtime/hardware-node.mjs",
+  "profile_schema": "intel.hardware-profile.v1",
+  "budget_schema": "intel.hardware-budget.v1",
+  "platforms": [
+    "darwin",
+    "linux"
+  ],
+  "arches": [
+    "arm64",
+    "x64"
+  ],
+  "backends": [
+    "cpu",
+    "metal",
+    "cuda"
+  ],
+  "cpu_families": [
+    "apple-silicon",
+    "x86-64",
+    "arm64",
+    "unknown"
+  ],
+  "probe_fields": [
+    "platform",
+    "arch",
+    "os_release",
+    "cpus",
+    "total_memory_bytes",
+    "available_memory_bytes",
+    "cgroup_memory_limit_bytes",
+    "gpu_report"
+  ],
+  "profile_fields": [
+    "schema",
+    "platform",
+    "arch",
+    "os_major",
+    "cpu",
+    "memory",
+    "gpus",
+    "backends",
+    "unknowns"
+  ],
+  "never_collected": [
+    "host name",
+    "user name",
+    "network interfaces and MAC addresses",
+    "IP addresses",
+    "serial numbers",
+    "platform or device UUIDs",
+    "GPU UUIDs and PCI bus ids",
+    "file paths"
+  ],
+  "model_name_vendors": [
+    "Apple",
+    "Intel",
+    "AMD",
+    "NVIDIA",
+    "Ampere",
+    "Qualcomm",
+    "Neoverse",
+    "Cortex",
+    "ARM",
+    "Tesla",
+    "Quadro"
+  ],
+  "gpu_report": {
+    "kind": "nvidia-smi-csv",
+    "command_run_by_operator": "nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits",
+    "units": "MiB",
+    "fields": [
+      "name",
+      "memory.total",
+      "memory.free"
+    ],
+    "any_other_shape": "the entire report is rejected if any row has malformed fields or inconsistent VRAM; CPU only"
+  },
+  "policy": {
+    "version": 1,
+    "os_reserve_fraction": 0.25,
+    "os_reserve_min_bytes": 4294967296,
+    "headroom_bytes": 2147483648,
+    "safety_factor": 0.85,
+    "unified_gpu_fraction": 0.6,
+    "vram_reserve_fraction": 0.1,
+    "vram_reserve_min_bytes": 1073741824,
+    "min_viable_bytes": 1073741824,
+    "reserved_threads": 2,
+    "max_memory_bytes": 70368744177664,
+    "max_gpus": 16
+  },
+  "budget_rules": {
+    "cpu": "floor(max(0, min(available - headroom, total - max(os_reserve_min, total * os_reserve_fraction))) * safety_factor), total lowered to a reported cgroup limit. On Linux, collector availability is capped by available process memory.",
+    "metal": "min(cpu, floor(total * unified_gpu_fraction * safety_factor)); darwin/arm64 only",
+    "cuda": "per device floor(max(0, min(vram_free, vram_total - max(vram_reserve_min, vram_total * vram_reserve_fraction))) * safety_factor)",
+    "minimum": "a backend below min_viable_bytes is not offered; no backend left means refused",
+    "threads": "max(1, logical_cores - reserved_threads)"
+  },
+  "refusal_reasons": [
+    "platform-unknown",
+    "arch-unknown",
+    "cpu-unknown",
+    "memory-missing",
+    "memory-inconsistent",
+    "memory-below-minimum"
+  ],
+  "unknown_codes": [
+    "os-release-unparsed",
+    "cpu-model-withheld",
+    "gpu-report-unparseable",
+    "gpu-report-kind-unknown",
+    "gpu-inconsistent",
+    "gpu-limit-exceeded",
+    "cgroup-limit-invalid"
+  ]
+}

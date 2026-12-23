@@ -1,6 +1,7 @@
 // #856 plan rights vs legacy allowances vs metered AI vs Pro reports. Fixtures only.
 import * as P from "../worker/lib/plan-rights.js";
 import { TIERS } from "../worker/lib/tiers.js";
+import { resolveCapabilities } from "../assets/js/pro/capabilities.js";
 import { readFileSync } from "node:fs";
 
 let pass = 0, fail = 0;
@@ -19,6 +20,15 @@ check("flag off: no new CSV/JSON report export appears", !P.decide("plus", "repo
 check("existing local and anonymous exports stay available on every plan, flag on or off", ["free", "pro", "plus", "organization", "expired"].every((k) => P.decide(k, "local_file_export", {}).allowed && P.decide(k, "anonymous_export", on).allowed), null);
 check("expired: saved reports stay exportable, no new report", P.decide("expired", "report_export_json", { ...on, existing_report: true }).allowed && !P.decide("expired", "report_save", on).allowed, null);
 check("restricted: no report export", !P.decide("restricted", "report_export_pdf", on).allowed, null);
+check("anonymous public exports remain available to a restricted account", P.decide("restricted", "anonymous_export", on).allowed && resolveCapabilities({}).allowed.includes("rwa_local_export"));
+const reportActions = { report_save: "local_save", report_export_pdf: "export_pdf", report_export_csv: "export_csv", report_export_json: "export_json" };
+for (const kind of P.ACCOUNT_KINDS) {
+  const flags = { account: { id: "member", plan: kind === "organization" ? "enterprise" : ["expired", "restricted"].includes(kind) ? "pro" : kind,
+    plan_status: kind === "expired" ? "expired" : "active" }, book: { owner_id: "member", kind: "personal", membership: { revoked: kind === "restricted" } } };
+  const caps = resolveCapabilities(flags);
+  check(`${kind}: plan preview and the Worker capability resolver agree on new personal report actions`,
+    Object.entries(reportActions).every(([action, capability]) => P.decide(kind, action, on).allowed === caps.allowed.includes(capability)), caps);
+}
 
 console.log("hosted run is a separate opt-in; nothing deterministic consumes tokens");
 check("hosted run without opt-in is refused", P.decide("plus", "hosted_specialist_run", { ...on, reservation_ok: true }).reason === "separate_opt_in_required", null);
@@ -35,6 +45,8 @@ check("legacy explanation uses the existing daily allowance (Pro 20/day), not me
 const spent = P.decide("pro", "legacy_explanation", { legacy_used_today: 20, ...on, hosted_opt_in: true, reservation_ok: true });
 check("an exhausted allowance is refused, never silently rebilled as metered", !spent.allowed && spent.consumes === "legacy_allowance" && /never/.test(Object.keys(spent).join()) , spent);
 check("Free has no legacy explanations", P.decide("free", "legacy_explanation", {}).reason === "plan_has_no_explanations", null);
+check("an unavailable daily counter cannot spend a legacy explanation or fall through to metered usage",
+  P.decide("pro", "legacy_explanation", { ...on, legacy_used_today: null, hosted_opt_in: true, reservation_ok: true }).reason === "daily_allowance_unknown");
 
 console.log("compatibility matrix");
 const m = P.compatibilityMatrix();
@@ -56,6 +68,12 @@ const dg = P.capacityChange({ linked, watched, scheduled }, "pro", { selection: 
 check("with a selection, three stay active and seven keep their history inactive", dg.ok && dg.linked.active.join() === "w0,w3,w5" && dg.linked.inactive_history_kept.length === 7 && dg.deleted.length === 0, dg.linked);
 check("watched capacity is separate (Pro 50): ten watched pause, history kept", dg.watched.active.length === 50 && dg.watched.paused_history_kept.length === 10, null);
 check("scheduled work for excess wallets pauses; retained work continues", dg.scheduled.find((s) => s.id === "s1").state === "active" && dg.scheduled.find((s) => s.id === "s2").state === "paused_over_capacity" && dg.scheduled.find((s) => s.id === "s3").state === "paused_over_capacity", dg.scheduled);
+const overlap = P.capacityChange({ linked, watched: ["w7", ...watched], scheduled: [
+  { wallet: "w7", scope: "linked", state: "active" }, { wallet: "w7", scope: "watched", state: "active" },
+  { wallet: "w7", state: "active" }, { wallet: "w7", scope: "linked", state: "canceled" },
+] }, "pro", { selection: ["w0", "w3", "w5"] });
+check("overlapping watch access cannot keep an excess linked schedule running or rewrite a canceled one",
+  overlap.scheduled.map((entry) => entry.state).join() === "paused_over_capacity,active,paused_over_capacity,canceled", overlap.scheduled);
 const cancel = P.capacityChange({ linked: ["w0", "w1"], watched: [], scheduled: [] }, "expired", { selection: ["w1"] });
 check("cancellation (expired) keeps one linked active, the other's history kept", cancel.ok && cancel.linked.active.join() === "w1" && cancel.linked.inactive_history_kept.join() === "w0", cancel);
 

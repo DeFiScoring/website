@@ -12,6 +12,7 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
+import os from "node:os";
 import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,7 @@ const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
+  ["production-schema-inventory", "production D1 schema inventory and the owner's 0014 runbook: columns, indexes, triggers, no ledger write (#550, #82)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
   ["migration-ledger", "D1 migration ledger on local D1 (wrangler): exact ledger, rerun changes nothing, failed file leaves nothing, unrecorded replay refused or replayed per file; 0017 listed (#595)"],
   ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
@@ -51,6 +53,9 @@ const SUITES = [
   ["dsar",  "wallet-proved account erasure"],
   ["account-matrix", "account linking, unlink, sign-out-all, export and deletion across sign-in combinations (#255)"],
   ["account-export", "signed-in account export with personal-feature data (#255)"],
+  ["account-risk-v1", "signed-in risk routes and tenant-scoped erasure (#226, #227, #228)"],
+  ["asset-watchlist-store-d1", "asset watchlist persistence, quotas and import (#226)"],
+  ["alert-store-workerd", "bounded alert and watchlist batches on local workerd D1 (#226, #228)"],
   ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["read-api-v1-caps", "/api/v1 capitalization, rank and history reads over frozen snapshots; a pinned read keeps its FDV, bytes and day cache (#166, #587)"],
@@ -196,6 +201,8 @@ const SUITES = [
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
   ["control-plane-adversarial", "S12 control-plane defects closed: own-key node operations, revoked secret reuse, routing.publish + bound step-up, terminal retirement and restore guard (#258, #242, #257, #259)"],
   ["restore-rehearsal", "offline restore rehearsal: corrective ledger, immutable hashes, triggers, snapshot evidence, refusals; recovery table (#531)"],
+  ["restore-rehearsal-d1", "restore rehearsal through Wrangler's local D1: seed, export, import, round-trip and post-restore checks; local-only guard (#531)"],
+  ["restore-rehearsal-dump", "restore checks on a D1 export file: manifest match, post-restore checks, refusal of statements a D1 export does not write (#531)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],
@@ -207,6 +214,8 @@ const SUITES = [
   // Sources, ingestion and observability.
   ["source-monitor", "read-only feed monitor over replay datasets: state, status, licence, retries, dedupe, no writer (#201)"],
   ["admin-sources-view", "read-only sources and coverage view from the real aggregate and the /api/v1/coverage mapping (#241)"],
+  ["universe-change", "universe configuration gate: permission, reason, step-up, recorded basis names the missing field (#241)"],
+  ["universe-change-route", "universe change route: audited one-batch write, version guard aborts change and audit row together, analyst and auditor cannot mutate (#241)"],
   ["ingest-retry", "ingestion retry, empty and resume: an exhausted provider is not a verified empty (#144, #145, #148)"],
   ["ingest-market-sink", "market sources on the ingestion scheduler match the market ingest row for row; replay, 429, gating (#162, #144)"],
   ["source-trace", "per-source trace through market ingestion: gated, healthy and degraded runs (S07-N39)"],
@@ -279,6 +288,7 @@ const SUITES = [
   // /api/v1 and research clients.
   ["read-api-v1", "public directory read projection /api/v1 over a synthetic registry (#157)"],
   ["v1-dispatch", "/api/v1 dispatcher: one owning handler per route, typed 404s, public reads, submissions fail closed (#157, #158, #166, #167)"],
+  ["v1-evidence", "signed-out published-snapshot evidence and JSON/CSV export parity (#222)"],
   ["v1-payloads", "pinned /api/v1 example payloads for every route in V1_ROUTES (#157, #158, #166, #167)"],
   ["registry-record", "registry record panel renders recorded Read API v1 responses: null never 0, withheld labelled, FDV apart (#157, #166)"],
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
@@ -361,14 +371,25 @@ const SUITES = [
   ["risk-pro-prototype", "#783/#784/#805–#808/#822/#827/#829 research prototypes: prototype/risk-pro/ is generated by"],
   ["risk-pro-report-sections", "Risk R15/R16 (#783, #784): Pro report sections for the treasury schedule and performance attribution."],
   ["risk-rank-stability", "Assurance X8 (#828): historical membership and rank stability. Synthetic cohort."],
+  ["evidence-oracles", "independent oracles: stated figures recomputed in exact rationals; plugged ledgers, sign errors, unknown provenance and invalid supply abstain (#747, #749, #750, #772, #773, #826, #828; synthetic)"],
+  ["purpose-policy", "wallet-feature purpose binding: deny-by-default grants, link states, typed denials on four channels, fail-closed on malformed grants and inherited names (#745; synthetic)"],
+  ["outcome-cohort", "outcome cohort: balanced eligibility ledger, blind dual review, label vintages, rate withheld before review, reviewer finals reconciled (#748; synthetic)"],
+  ["economic-admission", "lending deployment and redemption-route admission: candidate/admitted/suspended/withdrawn/unsupported, no inheritance, exact native-unit reconciliation (#747; synthetic)"],
+  ["lookthrough-graph", "economic look-through graph: no double principal, finite facility capacity, scenario-only hypothetical edges, replayable revisions (#749; synthetic)"],
+  ["correction-cases", "correction cases: classes, sealed dual review, recusal, stale-approval refusal, version-specific notices; HF 1.2500 to 1.1364 (#750; synthetic)"],
+  ["history-selectors", "historical selectors: point-in-time reads, first-known times, replay command (#746; synthetic)"],
+  ["residual-validation", "residual validation probes for #507, #748, #772, #801-#808 and #824: each property PASS, FAIL or NOT RUN, never a silent pass (synthetic)"],
   ["risk-rare-event", "Risk R13 (#772): rare-event validation harness. Synthetic frozen cohort."],
   ["risk-rating-stability", "Assurance X4 (#824): rating stability and cutoff sensitivity. Synthetic blinded pairs."],
   ["risk-reconstruction", "Validation S3 (#803): two independent consumers reconstruct the same review and corrections."],
   ["s18-pro-report-oracle", "Independent oracle (#871, S18): exact-rational HF, buffer, LTV, subtotals, look-through and flows against JSON, CSV and print; transformed-leak probes."],
   ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
   ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
+  ["risk-release-gates", "Release decisions (#832, #833, #834): Ethereum pilot record, UI release gate and per-product matrix on fixtures."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
+  ["risk-review-telemetry-d1", "D1 store over migration 0055: tenant-scoped validated events, projection rebuilt by the pure fold, retention and deletion (#802)"],
+  ["lane-admission-jobs", "opt-in lane admission inside the scheduled ingest and backfill loops: caps, shedding, resume without gaps, identical rows, throws charged, ledger unavailable refuses background (#144, #145)"],
   ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
   ["risk-scan-scope", "Risk R1 (#760): a filtered or interrupted wallet scan must not replace the"],
   ["risk-scenario-inputs", "Risk R2 (#761): typed scenario-input validation, exact breach tests and"],
@@ -392,12 +413,16 @@ const SUITES = [
   ["test-manifest", "test manifest: every test/ script classified once; runner and workflow steps agree (#556)"],
   ["known-failures", "known-failures register: exact signatures, expiry, mutated registers fail the suites (#568)"],
   ["ci-verdict", "one CI verdict: rule table, prerequisite outcomes, merge-queue evidence, workflow shape (#572)"],
+  ["ci-intel-schema", "CI intelligence artifact schemas: valid fixtures accepted; malformed, unknown version, missing provenance, forged ids rejected (#1075)"],
+  ["ci-intel-emit", "CI intelligence records from the real runner on synthetic suites: same exit code and output, valid artifact, adversarial paths (#1076)"],
+  ["ci-intel-coverage", "CI intelligence coverage from real V8 output (hand-counted), not_loaded files, reconciled totals, assertion source lines, rename candidates, execution metadata (#1077)"],
   ["preview-consent", "post-approval consent re-check: eight codes against the commit the build merged onto (#569)"],
   ["pages-outcome", "one Pages end state from the workflow needs (#78, #582)"],
   ["workflow-guards", "workflow guard steps run offline through stand-ins; known gaps listed with their issues (#78, #569, #582)"],
   ["internal-paths", "paths the Worker never serves against the publish manifest (#555)"],
   ["worker-internal-paths", "reserved paths answer 404 before ASSETS.fetch on the real Worker (#555)"],
   ["worker-entry-ratchet", "worker/index.js may not grow in lines or top-level functions (#532)"],
+  ["gas-route", "gas route golden bytes, provider faults and cache operation counts (#532)"],
   ["publishers", "publisher inventory against workflows, scripts and package.json (#548)"],
   ["ci-baseline", "CI baseline: release ledger by publication, verified releases, production step names (#576)"],
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
@@ -433,6 +458,22 @@ const SUITES = [
   ["connector-boundary", "connector reads cannot reach the ledger, price book, plan compiler, fetch or an AI binding; assistant sees the browser projection (#843, #867, #869)"],
   ["proof-binding", "proof of control bound to account, network, purpose and membership generation; one use; withdrawal and relink invalidate (#846)"],
   ["pro-acceptance", "Pro acceptance over one frozen two-wallet fixture: reports, reconciliation, review and issuance end to end (#743-#782)"],
+  ["risk-cohort-oracle", "independent cohort oracle reproduces published states and withholds blanked inputs (#183)"],
+  ["read-api-v1-lineage", "ranked rows walk from the list read to the detail read to the observation row (#166)"],
+  ["admin-evidence", "admin evidence lookup and replay-dataset manifests (#196)"],
+  ["archive-retention", "archive hash coverage and retention checks (#245)"],
+  ["risk-workflow-walkthrough", "one synthetic portfolio walked through the risk workflow libraries (#224)"],
+  ["migration-seed-keys", "seeds in migrations after 0042 name their table keys literally (#595)"],
+  ["dependency-explorer", "dependency explorer renderer on library answers, no claim-class wording (#518)"],
+  ["dependency-view", "dependency queries over the as-of graph (#518)"],
+  ["preview-isolation", "preview isolation: Pages binds only ASSETS/API; each Worker binding has a non-production counterpart or a recorded gap (#80)"],
+  ["design-tokens", "design tokens: one source, four semantic groups, contrast and the literal ratchet (#533)"],
+  ["alert-claim-cron", "scheduled alert scan sends nothing without a durable claim (#757)"],
+  ["recovery-fence", "fenced recovery drill: write authority survives a restore (#755)"],
+  ["field-permissions", "field permissions from preview through distribution and source exit (#744)"],
+  ["trust-register", "trust page statements confirmed against code; every Worker call site and CSP origin maps to a processor (#541)"],
+  ["report-issue", "in-app issue report: caller controls only title and body; labels allowlisted, mentions defused (#541)"],
+  ["error-exposure", "no new exception text in responses; billing and errorBody routes keep driver text in logs only (CWE-209)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
@@ -452,12 +493,20 @@ if (maj < 22 || (maj === 22 && min < 5)) {
 // Each suite's output is streamed as before; test/lib/run-summary.mjs also
 // keeps its check count and first failing check for the summary below.
 const results = [];
+// CI intelligence records (INT-008, #1076): only when CI_INTEL_JSONL names a
+// file. Assertion names are then kept for the artifact; nothing else changes.
+const ciIntel = process.env.CI_INTEL_JSONL || null;
+const runStarted = Date.now();
+// Coverage (INT-009, #1077): only with CI_INTEL_COVERAGE=1 as well. Every
+// suite then writes V8 coverage to a temporary directory, read once at the end.
+const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")) : null;
 for (const [name, desc] of SUITES) {
   console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
-    env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce", ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}) },
     timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
+    collectAssertions: !!ciIntel,
   });
   results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
 }
@@ -465,5 +514,14 @@ for (const [name, desc] of SUITES) {
 const failed = report(results);
 // Totals for the validation evidence record (#571); written only when asked.
 if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
+// Written after the verdict is known and never able to change it.
+if (ciIntel) {
+  try {
+    const { emitFromRunner } = await import("../tools/intel/ci/emit.mjs");
+    const scope = (process.env.CI_INTEL_COVERAGE_SCOPE || "").split(",").map((s) => s.trim()).filter(Boolean);
+    emitFromRunner({ file: ciIntel, results, startedAt: runStarted, exitCode: failed ? 1 : 0, cwd: repoRoot, coverageDir, ...(scope.length ? { coverageScope: scope } : {}) });
+  } catch { console.error("ci-intel: adapter could not load; the test result is unaffected"); }
+  if (coverageDir) { try { fs.rmSync(coverageDir, { recursive: true, force: true }); } catch { /* best effort */ } }
+}
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);

@@ -380,10 +380,19 @@ for (const c of contracts) {
   check(`${label} → every documented field is in the real response`, miss.length === 0, miss);
   if (v1) {
     v1Results.push({ c, res, body });
-    check(`${label} → is the v1 envelope (data, meta, status, links)`, ["data", "meta", "status", "links"].every((k) => k in body), Object.keys(body));
+    // Snapshot reads (#179) keep the handler's own body until the envelope
+    // ruling. They are still replayed, and a documented status or error matches.
+    const pathOnly = c.target.split("?")[0];
+    const ownShape = pathOnly === "/api/v1/snapshots" || pathOnly.startsWith("/api/v1/snapshots/");
+    if (ownShape) {
+      check(`${label} → snapshot read keeps the handler body (string status or error)`,
+        (typeof body.status === "string" || typeof body.error === "string") && !("data" in body) && !("meta" in body), body);
+    } else {
+      check(`${label} → is the v1 envelope (data, meta, status, links)`, ["data", "meta", "status", "links"].every((k) => k in body), Object.keys(body));
+    }
     const exact = exactMismatches(c.response, body);
     check(`${label} → every documented status, code, value and null an integrator branches on matches exactly`, exact.length === 0, exact);
-    if (c.status >= 400) check(`${label} → the error is typed (data.error.code)`, typeof body.data?.error?.code === "string", body.data);
+    if (c.status >= 400 && !ownShape) check(`${label} → the error is typed (data.error.code)`, typeof body.data?.error?.code === "string", body.data);
   }
 }
 check("no documented request reached an unstubbed third party", unexpected.length === 0, unexpected);

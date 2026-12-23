@@ -212,8 +212,16 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("an unlisted band table fails", table.some((p) => p.startsWith("unlisted band table in assets/js/new-module.js")), table);
   const moved = inventoryProblems({ ...scan, tables: scan.tables.map((t) => t.file === "assets/js/rwa-grade-bands.js" ? { ...t, floors: [800, 740, 700, 650, 600, 550, 500] } : t) }, inv);
   check("a changed shared-table floor fails", moved.some((p) => p.startsWith("floors differ for table assets/js/rwa-grade-bands.js")), moved);
-  const comment = scanSource("assets/js/x.js", "// score >= 700 is Low Risk\n * score < 60\nconst a = 1;\n");
-  check("comment lines are not scorers or labels", comment.sites.length === 0 && comment.severity.length === 0, comment);
+  const comment = scanSource("assets/js/x.js", "// score >= 700 is Low Risk\n/**\n * score < 60\n */\nconst a = 1; /* score >= 9 High risk */\n");
+  check("comments are not scorers or labels: line, block, JSDoc and trailing block", comment.sites.length === 0 && comment.severity.length === 0, comment);
+  const lead = scanSource("assets/js/x.js", "function gradeFor(score) {\n  /* rationale */ return score >= 700 ? 'A' : 'B';\n}\n");
+  check("code after a leading block comment on the same line is scanned", lead.sites.length === 1 && lead.sites[0].function === "gradeFor" && lead.sites[0].cutoffs[0] === 700, lead.sites);
+  const leadUnlisted = inventoryProblems(merged({ file: "assets/js/new-module.js", text: "function gradeFor(score) {\n  /* rationale */ return score >= 700 ? 'A' : 'B';\n}\n" }), inv);
+  check("a scorer after a leading block comment is reported unlisted", leadUnlisted.some((p) => p.startsWith("unlisted scorer assets/js/new-module.js#gradeFor")), leadUnlisted);
+  const multi = scanSource("assets/js/x.js", "function tierFor(score) {\n  /* starts here\n     score >= 1 inside */ return score >= 750 ? 'x' : 'y';\n}\n");
+  check("a multi-line block comment hides only its own text", multi.sites.length === 1 && JSON.stringify(multi.sites[0].cutoffs) === "[750]", multi.sites);
+  const url = scanSource("assets/js/x.js", "const u = 'https://example.test'; if (score >= 640) go();\n");
+  check("a // inside a string does not hide the rest of the line", url.sites.length === 1 && url.sites[0].cutoffs[0] === 640, url.sites);
   const arrow = scanSource("assets/js/x.js", "const tier = (score) =>\n  score >= 750 ? 'x' : 'y';\n");
   check("an arrow-function scorer is keyed by its name", arrow.sites.length === 1 && arrow.sites[0].function === "tier", arrow.sites);
 }
@@ -297,6 +305,68 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
     /score\.unavailable\s*\n?\s*\? "Score unavailable — our sources did not answer\. This is not a zero\."/.test(home));
 }
 
+// The unregistered alignment diagnostic must not turn missing evidence
+// into a 50/100 score or make an AI request from a fabricated distribution.
+{
+  let requests = 0, ended = false;
+  const box = { window: { DEFI_PROTOCOL_CLASSES: { Aave: "defi" }, DefiAuth: { isSessionExpired: () => ended } },
+    fetch: async () => { requests++; return { ok: false, status: 503 }; }, console: { warn() {} } };
+  vm.runInNewContext(read("assets/js/profiler.js"), box);
+  const target = { name: "Synthetic", weights: { defi: 1 } };
+  const base = { pricingStatus: "complete", unpricedCount: 0, chains: [{ chainName: "Ethereum" }],
+    positions: [{ name: "Aave", price_status: "priced", value_usd: 100 }] };
+  const run = (portfolio) => box.window.DefiProfiler.profile({ wallet: "synthetic", target, target_profile_id: "test", portfolio });
+  const invalid = [null, {}, { ...base, positions: [] }, { ...base, partial: true }, { ...base, stale: true },
+    { ...base, chains: [{ error: "timeout" }] }, { ...base, pricingStatus: "partial", unpricedCount: 1 },
+    { ...base, positions: [{ name: "Aave", price_status: "unpriced", value_usd: null }] },
+    { ...base, positions: [{ name: "Aave", price_status: "priced", value_usd: NaN }] },
+    { ...base, positions: [{ name: "Aave", price_status: "priced", value_usd: 0 }] }];
+  for (const [i, portfolio] of invalid.entries()) {
+    const result = await run(portfolio);
+    check(`alignment: unusable portfolio fixture ${i} abstains and makes no AI request`,
+      result.score === null && result.unavailable && !result.recommendations.length && requests === 0);
+  }
+  ended = true;
+  const refused = await run(base);
+  check("alignment: expired session abstains on otherwise valid data", refused.score === null && refused.reason === "session_ended" && requests === 0);
+  ended = false;
+  const good = await run(base);
+  check("alignment: eligible allocation preserves the existing local formula and AI fallback", good.score === 100 && good.source === "local" && requests === 1);
+  const src = functionSource(read("assets/js/dashboard-risk.js"), "bandFor");
+  const bandFor = new Function(`${src}; return bandFor;`)();
+  check("alignment: all 101 values keep the target labels without wallet-credit classes",
+    Array.from({ length: 101 }, (_, i) => i).every(i => {
+      const b = bandFor(i);
+      return b.label === (i >= 85 ? "On target" : i >= 65 ? "Slight drift" : i >= 40 ? "Drifting" : "Off target") &&
+        b.cls.startsWith("defi-alignment--");
+    }));
+
+  // Trigger the controller's real expiry listener with a previously rendered
+  // result. A refusal must clear old figures instead of just adding a warning.
+  const elements = new Map(), events = new Map(), clearedTables = [];
+  const el = id => {
+    if (!elements.has(id)) elements.set(id, {
+      textContent: "701", className: "old result", style: {}, attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+    });
+    return elements.get(id);
+  };
+  const controller = {
+    document: { readyState: "loading", addEventListener() {}, getElementById: el },
+    window: {
+      addEventListener: (name, fn) => events.set(name, fn),
+      DefiChartTable: { attach: (canvas, spec) => clearedTables.push(spec) },
+    },
+  };
+  vm.runInNewContext(read("assets/js/dashboard-risk.js"), controller);
+  events.get("defi:session-expired")();
+  check("alignment controller: expiry replaces previously rendered score and counts and clears history/heatmap",
+    ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"].every(id =>
+      el(id).textContent === "Session ended" && el(id).attrs["data-state"] === "signed-out") &&
+    el("risk-heatmap").textContent === "" && el("risk-recs").textContent === "" &&
+    clearedTables.length === 2 && clearedTables.every(spec => spec.rows.length === 0));
+}
+
 // ── open acceptance (#523 "count 0"), pinned ───────────────────────────────
 {
   const count = (state) => inv.scorers.filter((s) => s.state === state).length;
@@ -316,7 +386,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
   // scale map, one composite); it was removed on the owner's decision of
   // 2026-12-18, so both counts are 0.
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 1, unregistered_scale_maps: 0, unregistered_composites: 0 };
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);

@@ -1,9 +1,10 @@
 /* DeFi Scoring – legal-compliance.js
  *
  * Module 3 — Legal & Regulatory Compliance.
- * Scores the detected RWA issuer on KYC/AML, jurisdiction, MiCA/SEC posture,
- * and transfer-restriction profile. Renders compliance grade, jurisdiction
- * risk map, regulatory exposure heatmap, and 8-month compliance trend.
+ * Summarises public filings and registers for the detected RWA issuer on
+ * KYC/AML, jurisdiction, MiCA/SEC posture and transfer restrictions. Renders a
+ * research score and band (not a compliance determination), jurisdiction risk
+ * map, regulatory exposure heatmap and an 8-month research review trend.
  *
  * Public API:
  *   window.DefiLegalCompliance.render()        -> Promise<void>
@@ -21,7 +22,7 @@
   // -------- Curated issuer regulatory dossier ---------------------------
   // Each entry is auditable and easy to extend. Numbers are 0–100 strength
   // ratings per pillar (KYC, AML, SEC, MiCA, Transfer Restrictions). Trend
-  // is the last 8 monthly compliance scores on the 300–850 scale.
+  // is the last 8 monthly research scores on the 300–850 scale.
   const REGULATORY_DATA = {
     "BlackRock / Securitize": {
       jurisdiction: "United States",
@@ -135,8 +136,6 @@
     },
   };
 
-  let chartHeatmap = null;
-  let chartTrend = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -260,7 +259,7 @@
 
       <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-bottom:18px">
         <div class="defi-card">
-          <div class="defi-card__title">Regulatory exposure heatmap</div>
+          <div class="defi-card__title">Regulatory exposure by pillar</div>
           <div style="height:240px;margin-top:10px"><canvas id="legal-heatmap"></canvas></div>
         </div>
 
@@ -286,67 +285,23 @@
       </div>`;
   }
 
-  function renderHeatmap(pillars) {
-    const canvas = document.getElementById("legal-heatmap");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartHeatmap) { try { chartHeatmap.destroy(); } catch (_) {} chartHeatmap = null; }
-    chartHeatmap = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels: ["KYC", "AML", "SEC", "MiCA", "Transfer"],
-        datasets: [{
-          label: "Strength %",
-          data: [pillars.kyc, pillars.aml, pillars.sec, pillars.mica, pillars.transfer],
-          backgroundColor: ["#2bd4a4", "#5b8cff", "#8a5cff", "#f5b042", "#fc6464"],
-          borderRadius: 6,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, max: 100, beginAtZero: true },
-        },
-      },
+  function renderHeatmap(pillars, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("legal-heatmap"), {
+      entry: "ranking", form: "bar", title: "Regulatory exposure by pillar", unit: "score, 0–100",
+      period: "one review", pointLabel: "Pillar",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: ["KYC", "AML", "SEC", "MiCA", "Transfer"], series: [{ label: "Strength", data: [pillars.kyc, pillars.aml, pillars.sec, pillars.mica, pillars.transfer] }], max: 100,
     });
   }
 
-  function renderTrend(trend) {
-    const canvas = document.getElementById("legal-trend");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartTrend) { try { chartTrend.destroy(); } catch (_) {} chartTrend = null; }
-    const now = new Date();
-    const labels = [];
-    for (let i = trend.length - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      labels.push(d.toLocaleString("default", { month: "short" }));
-    }
-    chartTrend = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label: "Compliance score",
-          data: trend,
-          borderColor: "#5b8cff",
-          backgroundColor: "rgba(91,140,255,.15)",
-          tension: 0.3,
-          borderWidth: 2,
-          pointRadius: 3,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, suggestedMin: 300, suggestedMax: 850 },
-        },
-      },
+  function renderTrend(trend, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("legal-trend"), {
+      entry: "trend", form: "line", title: "Research review trend", unit: "score, 300–850",
+      period: "8 monthly values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(trend.length, "mo"), series: [{ label: "Research score (public filings)", data: trend }], suggestedMin: 300, suggestedMax: 850, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -373,8 +328,8 @@
 
         const btn = document.getElementById("legal-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderHeatmap(result.pillars);
-        renderTrend(result.trendData);
+        renderHeatmap(result.pillars, g);
+        renderTrend(result.trendData, g);
       } catch (err) {
         console.warn("[legal-compliance] render failed:", err);
         container.innerHTML = `

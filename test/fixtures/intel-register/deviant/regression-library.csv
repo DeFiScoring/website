@@ -1,0 +1,4 @@
+Fixture ID,Source,Inputs,Expected,Oracle,Failing commit,Fixing commit,Status
+RL-001,synthetic source 1,synthetic inputs 1,synthetic expected 1,synthetic oracle 1,synthetic failing commit 1,synthetic fixing commit 1,open
+RL-002,synthetic source 2,synthetic inputs 2,synthetic expected 2,synthetic oracle 2,synthetic failing commit 2,synthetic fixing commit 2,verified
+RL-003,synthetic source 3,synthetic inputs 3,synthetic expected 3,synthetic oracle 3,synthetic failing commit 3,synthetic fixing commit 3,closed

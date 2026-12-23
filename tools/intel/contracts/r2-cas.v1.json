@@ -1,0 +1,50 @@
+{
+  "$comment": "Content-addressed R2 artifact storage (INT-020, #1088). Implemented by tools/intel/lib/cas.mjs; checked by test/intel-r2-cas.mjs. Provisional until independent review and until INT-002 (#1070) fixes binding names.",
+  "schema": "intel.cas-store",
+  "interface": "intel.cas-store",
+  "version": 1,
+  "status": "provisional",
+  "issue": "#1088",
+  "consumes": ["intel.d1-schema"],
+  "buckets": {
+    "quarantine": {"binding": "INTEL_QUARANTINE", "owner": "INT-016 (#1084); listed so reconciliation can cover it"},
+    "evidence": {"binding": "INTEL_EVIDENCE", "owner": "INT-020"},
+    "releases": {"binding": "INTEL_RELEASES", "owner": "INT-020 storage; INT-027 signing"}
+  },
+  "access": {
+    "visibility": "private",
+    "public_bucket": false,
+    "r2_dev_subdomain": false,
+    "custom_domain": false,
+    "presigned_urls": false,
+    "readers": "Worker bindings of the intelligence Worker only (INT-004 identities: processor writes; reviewer and release read through the Worker)"
+  },
+  "key": {
+    "format": "sha256/<digest>",
+    "pattern": "^sha256/[0-9a-f]{64}$",
+    "digest": "lowercase hex SHA-256 of the exact stored bytes",
+    "chosen_by": "derived from the bytes; callers never supply a key"
+  },
+  "write": {
+    "r2_checksum": "sha256 passed on put; R2 rejects a mismatching upload",
+    "condition": "onlyIf etagDoesNotMatch '*': never overwrites an existing key",
+    "readback": "object is read back and re-hashed after every put",
+    "dedup": "identical bytes return status 'deduplicated' and write nothing",
+    "max_bytes_default": 67108864,
+    "order": "R2 object first, then the ei_artifacts row (recordArtifact), so D1 never names a missing object"
+  },
+  "read": {
+    "verification": "bytes re-hashed on every get; R2-recorded sha256 and size compared",
+    "on_corruption": "CasError corrupt-object; bytes are never returned"
+  },
+  "delete": "none: the store has no delete or overwrite operation; removal is a manual, owner-authorized operation outside this module",
+  "operations": ["put", "get", "has", "verify", "recordArtifact", "storeArtifact", "reconcile"],
+  "errors": ["invalid-digest", "invalid-bytes", "invalid-media-type", "invalid-bucket", "too-large", "corrupt-object", "checksum-mismatch", "size-mismatch", "readback-mismatch", "readback-missing", "existing-corrupt", "metadata-conflict", "list-incomplete"],
+  "reconciliation": {
+    "schema": "intel.cas-reconciliation",
+    "mode": "report-only: writes nothing to R2 or D1",
+    "codes": ["orphan-object", "missing-object", "invalid-key", "size-mismatch", "content-mismatch", "checksum-mismatch"],
+    "severity": {"critical": "admitted evidence (ei_evidence.state='admitted') or a release manifest (ei_releases.manifest_digest)", "warning": "everything else"},
+    "ordering": "findings sorted by code then key; identical state gives an identical report apart from generated_at"
+  }
+}

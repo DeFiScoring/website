@@ -38,11 +38,17 @@ console.log("consent: public-only default, preview, cancel");
 const pub = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, scopes: ["rating:read"], expires_at: clock + 30 * DAY, now: clock, random, ownedBooks: ["book_north"] });
 check("default grant is public-only (no book)", pub.ok && pub.preview.mode === "public_only" && pub.preview.books.length === 0, pub.preview);
 check("the preview lists exactly what may leave and what never does", pub.preview.tools.join() === "get_rating" && pub.preview.outgoing_fields.get_rating.includes("rating.value") && pub.preview.never_shared.includes("wallet address"), pub.preview);
-G.cancelProposal(gs, pub.proposal_id);
+check("only the proposal owner may manage consent", !G.cancelProposal(gs, pub.proposal_id, { user: "usr_other" }).cancelled
+  && G.confirmGrant(gs, pub.proposal_id, { user: "usr_other", now: clock, random }).code === "not_proposal_owner", null);
+G.cancelProposal(gs, pub.proposal_id, { user: "usr_a" });
 check("cancelling the proposal issues nothing", G.confirmGrant(gs, pub.proposal_id, { user: "usr_a", now: clock, random }).code === "no_proposal" && gs.grants.size === 0, null);
 check("a book the user does not hold cannot be granted", G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: ["book_south"], scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: ["book_north"] }).code === "book_not_permitted", null);
 check("a strict tenant cannot grant an external host", G.proposeGrant(gs, { tenant: tenants.get("ten_strict"), user: "usr_s", host: claude, scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: [] }).code === "strict_tenant_blocks_external_host", null);
 check("expiry above 90 days is refused", G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, scopes: ["rating:read"], expires_at: clock + 91 * DAY, now: clock, random, ownedBooks: [] }).code === "invalid_expiry", null);
+const shortProposal = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude,
+  scopes: ["rating:read"], expires_at: clock + 1000, now: clock, random, ownedBooks: [] });
+check("an expired grant cannot be issued by confirming its proposal",
+  G.confirmGrant(gs, shortProposal.proposal_id, { user: "usr_a", now: clock + 1000, random }).code === "proposal_expired", null);
 
 console.log("mock connect → ask → inspect → revoke → retry");
 const p1 = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: ["book_north"], scopes: ["rating:read", "evidence:read", "stress:run", "report:status"], expires_at: clock + 30 * DAY, now: clock, random, ownedBooks: ["book_north"] });
@@ -58,6 +64,12 @@ const ask = await call(tok, "stress_position", { position: S.position, shock_pct
 const rest = V.postStress(restCtx(["book_north"]), store, { position: S.position, shock_pct: "-15" });
 check("ask: −15% on EX-104 → 1.0625", ask.body.result.structuredContent.health_factor.value === "1.0625", ask.body);
 check("structured content equals the REST result (same digest, assumptions, evidence)", ask.body.result.structuredContent.digest === rest.body.digest && JSON.stringify(ask.body.result.structuredContent.assumptions) === JSON.stringify(rest.body.assumptions), null);
+const historicalStress = { position: S.position, shock_pct: "-15", as_of: new Date(clock - 1000).toISOString() };
+const restHistorical = await V.routeV2(new Request("https://sandbox.invalid/v2/stress", { method: "POST", body: JSON.stringify(historicalStress) }),
+  { store, ctxFor: () => restCtx(["book_north"]) });
+const mcpHistorical = await call(tok, "stress_position", historicalStress);
+check("historical stress has the same response through both adapters", restHistorical.ok
+  && JSON.stringify(await restHistorical.json()) === JSON.stringify(mcpHistorical.body.result.structuredContent), null);
 check("the text separates the deterministic number from any model explanation", /Deterministic health factor/.test(ask.body.result.content[0].text) && /not part of the DeFi Scoring result/.test(ask.body.result.content[0].text), ask.body.result.content[0].text);
 const rr = await call(tok, "get_rating", { kind: "asset", subject: S.asset });
 const restR = V.getRating(restCtx(["book_north"]), store, { kind: "asset", subject: S.asset });
@@ -68,6 +80,19 @@ const inspect = await call(tok, "get_evidence", { id: EX104 });
 check("inspect: evidence EX-104 via MCP equals REST", inspect.body.result.structuredContent.digest === V.getEvidence(restCtx(["book_north"]), store, { id: EX104 }).body.digest, null);
 const rep = await call(tok, "get_report_status", { report_id: "rpt_fixture_north_1" });
 check("report status returns only id, status and version", JSON.stringify(Object.keys(rep.body.result.structuredContent).sort()) === '["report_id","status","version"]', rep.body.result.structuredContent);
+const limited = createMcpServer({
+  resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"],
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1 }), now: () => clock,
+});
+const statusRequest = () => new Request("https://mcp.invalid/mcp", { method: "POST",
+  headers: { authorization: `Bearer ${tok}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "get_report_status", arguments: { report_id: "rpt_fixture_north_1" } } }),
+});
+const firstStatus = await (await limited.fetch(statusRequest())).json();
+const nextStatus = await (await limited.fetch(statusRequest())).json();
+check("report status observes the read quota", firstStatus.result.structuredContent.status
+  && nextStatus.result.structuredContent.error.code === "quota_exhausted"
+  && !("report_id" in nextStatus.result.structuredContent), null);
 G.revokeGrant(gs, c1.grant_id, { user: "usr_a", now: clock });
 const retry = await call(tok, "get_rating", { kind: "asset", subject: S.asset });
 check("revoke: the next call is refused with 401 and no payload", retry.status === 401 && !JSON.stringify(retry.body).includes("68.25"), retry);
@@ -77,7 +102,7 @@ console.log("refusals carry no private payload");
 const mk = (o) => { const p = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: [], scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: ["book_north"], ...o }); return G.confirmGrant(gs, p.proposal_id, { user: "usr_a", now: clock, random }).token_for_oauth_layer; };
 const pubTok = mk({});
 const priv = await call(pubTok, "get_rating", { kind: "wallet", subject: S.wallet });
-check("public-only grant: book rating → isError denied_book, no value", priv.body.result.isError && priv.body.result.structuredContent.error.code === "denied_book" && !JSON.stringify(priv.body).includes('"55"'), priv.body);
+check("public-only grant: book rating → isError, masked as not_available for an external host, no value", priv.body.result.isError && priv.body.result.structuredContent.error.code === "not_available" && !JSON.stringify(priv.body).includes('"55"'), priv.body);
 check("public-only grant still reads public ratings", (await call(pubTok, "get_rating", { kind: "asset", subject: S.asset })).body.result.structuredContent.rating.value === "68.25", null);
 const scopeless = await call(pubTok, "stress_position", { position: S.position, shock_pct: "-15" });
 check("missing tool scope → 403 insufficient_scope challenge, no payload", scopeless.status === 403 && /insufficient_scope/.test(scopeless.headers.get("www-authenticate")) && !JSON.stringify(scopeless.body).includes("1.0625"), scopeless);
@@ -90,7 +115,12 @@ check("expired grant → 401, no payload", exp.status === 401 && exp.body.error 
 clock -= 2 * H;
 check("a made-up token → 401", (await call("mcp_" + "0".repeat(48), "get_rating", { kind: "asset", subject: S.asset })).status === 401, null);
 const otherTenant = await call(mk({ books: [] }), "get_rating", { kind: "wallet", subject: S.otherTenantWallet });
-check("tenant mismatch → not_found, no payload", otherTenant.body.result.isError && otherTenant.body.result.structuredContent.error.code === "not_found", otherTenant.body);
+check("tenant mismatch → masked not_available, no payload", otherTenant.body.result.isError && otherTenant.body.result.structuredContent.error.code === "not_available", otherTenant.body);
+const ghostR = await call(mk({ books: [] }), "get_rating", { kind: "wallet", subject: "subj_" + "0".repeat(16) });
+check("another tenant's subject and a nonexistent one answer byte-identically (no existence oracle)", JSON.stringify(ghostR.body.result) === JSON.stringify(otherTenant.body.result), { foreign: otherTenant.body.result, missing: ghostR.body.result });
+check("the activity log keeps the real refusal code for the operator", gs.log.some((e) => e.tool === "get_rating" && e.outcome === "not_found"), gs.log.slice(-3));
+check("a Workers AI, ledger, payment or billing dependency is refused at construction",
+  ["AI", "ai", "inference", "ledger", "payments", "billing"].every((k) => { try { createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: [], [k]: {} }); return false; } catch (e) { return /refuses/.test(e.message); } }), null);
 tenants.set("ten_fixture_a", { id: "ten_fixture_a", strict: true });
 const strictNow = await call(pubTok, "get_rating", { kind: "asset", subject: S.asset });
 check("a tenant that turns strict blocks an existing external grant at once", strictNow.status === 403 && strictNow.body.error === "strict_tenant_blocks_external_host", strictNow);
@@ -122,11 +152,44 @@ check("every structured key is listed in the consent preview", [["stress_positio
 const logText = JSON.stringify(gs.log);
 check("the activity log has tool, outcome and opaque refs only (no token, no subject id, no values)", gs.log.some((l) => l.tool === "stress_position" && l.outcome === "ok" && /^ref_/.test(l.ref)) && !logText.includes(tok) && !logText.includes(S.position) && !logText.includes("1.0625"), gs.log.slice(-3));
 
+console.log("activity log field count (S06-2)");
+const okCalls = [["stress_position", ask], ["get_rating", rr], ["get_evidence", inspect], ["get_report_status", rep]];
+const okLogs = gs.log.filter((l) => l.outcome === "ok" && l.tool);
+check("every successful tool call logs how many fields left, equal to the structured keys returned",
+  okCalls.every(([t, r]) => okLogs.some((l) => l.tool === t && l.fields === top(r.body.result.structuredContent).length && l.fields > 0)), okLogs.map((l) => [l.tool, l.fields]));
+check("every refusal and non-tool entry logs 0 fields", gs.log.filter((l) => l.outcome !== "ok" || !l.tool).every((l) => l.fields === 0) && gs.log.some((l) => l.outcome !== "ok"), gs.log.filter((l) => l.outcome !== "ok").map((l) => [l.tool, l.outcome, l.fields]));
+check("every entry carries an integer field count", gs.log.every((l) => Number.isInteger(l.fields) && l.fields >= 0), null);
+
 console.log("compatibility table");
 const compat = readFileSync(new URL("../docs/api/v2/mcp.md", import.meta.url), "utf8");
 check("ChatGPT, Claude and a generic client are listed", /ChatGPT/.test(compat) && /Claude/.test(compat) && /[Gg]eneric/.test(compat), null);
 check("every compatibility row is marked unverified (nothing was run against a real host)", (compat.match(/^\| (ChatGPT|Claude|Generic)[^\n]*$/gm) || []).every((r) => /unverified/.test(r)) && (compat.match(/^\| (ChatGPT|Claude|Generic)/gm) || []).length >= 3, null);
 check("the doc never asks for an API key in chat", !/paste (your|the) (api )?key/i.test(compat), null);
+
+console.log("versioned MCP contract");
+const { mcpSchema, SCHEMA_PATH } = await import("../scripts/mcp-schema.mjs");
+const committed = JSON.parse(readFileSync(new URL("../" + SCHEMA_PATH, import.meta.url), "utf8"));
+check("docs/api/v2/mcp-tools.schema.json matches the code (regenerate with node scripts/mcp-schema.mjs --write)", JSON.stringify(committed) === JSON.stringify(mcpSchema()), null);
+const openapi = JSON.parse(readFileSync(new URL("../docs/api/v2/openapi.json", import.meta.url), "utf8"));
+const operations = Object.values(openapi.paths).flatMap(Object.values);
+const byName = new Map(committed.tools.map((tool) => [tool.name, tool]));
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check("all three REST operations link to their read-only MCP contract", equal(operations.map((op) => op["x-mcp-tool"]),
+  ["get_rating", "get_evidence", "stress_position"]), null);
+for (const op of operations) {
+  const schema = byName.get(op["x-mcp-tool"])?.inputSchema;
+  const params = op.parameters?.map((p) => p.$ref ? openapi.components.parameters[p.$ref.split("/").at(-1)] : p);
+  const restInput = params ? {
+    required: params.filter((p) => p.required).map((p) => p.name),
+    properties: Object.fromEntries(params.map((p) => [p.name, p.schema])),
+  } : openapi.components.schemas.StressRequest;
+  const shapes = (input) => Object.fromEntries(Object.entries(input.properties).map(([k, { description, ...s }]) => [k, s]));
+  check(`${op.operationId}: REST and MCP agree on argument types and required fields`,
+    schema && equal(restInput.required, schema.required) && equal(shapes(restInput), shapes(schema)), null);
+}
+check("every tool in the contract has a scope, a closed input schema, listed outgoing fields and a read-only annotation",
+  committed.tools.length === 10 && committed.tools.every((t) => t.scope && t.inputSchema.additionalProperties === false && t.outgoing_fields?.length && t.annotations.readOnlyHint === true), committed.tools.map((t) => t.name));
+check("the contract records the masked refusals and that paid inference is refused", committed.masked_refusals.answer === "not_available" && committed.masked_refusals.codes.includes("not_found") && /refuses/.test(committed.paid_inference), null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

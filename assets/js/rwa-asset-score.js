@@ -307,7 +307,6 @@
   // ---------------- data fetch ------------------------------------------
   let cache = null;        // { fetchedAt, rows }
   let evidenceCache = null;
-  let chartInstance = null;
   const CACHE_MS = 5 * 60 * 1000;
 
   async function fetchFeed() {
@@ -383,7 +382,19 @@
       <div style="font-size:64px;font-weight:800;line-height:1;color:${color};margin-top:18px" data-status="observed">${scored.score}</div>
       <div style="font-size:28px;font-weight:700;margin-top:4px">${scored.grade}</div>
       <div style="display:inline-block;margin-top:14px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;background:${color}22;color:${color}">${scored.tier}</div>
-      ${who}`;
+      ${who}
+      ${citeHtml(scored)}`;
+  }
+
+  // #220: the headline number states its as-of date (the oldest evidence it
+  // rests on) and links to the methodology. A date the score does not carry
+  // reads "date unavailable", never the time of the page load.
+  const METHODOLOGY_URL = "/methodology/";
+  function citeHtml(scored) {
+    const ok = typeof scored.as_of === "string" && /^\d{4}-\d{2}-\d{2}/.test(scored.as_of) && !isNaN(Date.parse(scored.as_of));
+    return `<div style="margin-top:8px;font-size:11px;color:var(--defi-text-dim)" data-citation data-as-of="${ok ? esc(scored.as_of) : ""}">` +
+      (ok ? `As of <time datetime="${esc(scored.as_of)}">${esc(scored.as_of.slice(0, 10))}</time>` : "As of: date unavailable") +
+      ` · model ${esc(scored.model_version || MODEL_VERSION)} · <a href="${METHODOLOGY_URL}" data-methodology>Methodology</a></div>`;
   }
 
   function factorsHtml(scored) {
@@ -484,21 +495,16 @@
       </div>`;
   }
 
-  function renderMarketChart(rows) {
-    const canvas = document.getElementById("rwa-market-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartInstance) { try { chartInstance.destroy(); } catch (_) {} chartInstance = null; }
-    const top = rows.filter((r) => r.tvl != null).slice(0, 6);
-    chartInstance = new Chart(canvas, {
-      type: "bar",
-      data: { labels: top.map((p) => p.name), datasets: [{ label: "TVL (USD)", data: top.map((p) => p.tvl), backgroundColor: "#5b8cff", borderRadius: 6 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8", font: { size: 10 }, maxRotation: 35, minRotation: 0 }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8", font: { size: 10 }, callback: (v) => fmtUsd(v) }, grid: { color: "rgba(148,163,184,.08)" } },
-        },
-      },
+  function renderMarketChart(feed) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    const known = feed.rows.filter((r) => r.tvl != null);
+    const top = known.slice(0, 6);
+    window.DefiCharts.series(document.getElementById("rwa-market-chart"), {
+      entry: "ranking", form: "bar", title: "Largest RWA protocols by TVL", unit: "TVL, USD",
+      period: "one reading", source: "DeFiLlama", asOf: feed.as_of, pointLabel: "Protocol", format: fmtUsd,
+      labels: top.map((p) => p.name), series: [{ label: "TVL", data: top.map((p) => p.tvl) }],
+      note: "Top " + top.length + " of " + known.length + " protocols with a reported TVL.",
+      empty: "No protocol reported a TVL.",
     });
   }
 
@@ -552,7 +558,7 @@
         container.innerHTML = buildHtml({ wallet, scan, primary, scored, feed });
         const refreshBtn = document.getElementById("rwa-refresh-btn");
         if (refreshBtn) refreshBtn.addEventListener("click", () => render(true));
-        renderMarketChart(feed.rows);
+        renderMarketChart(feed);
         const list = document.getElementById("rwa-protocols-list");
         if (list) list.innerHTML = protocolsListHtml(feed.rows, evidence, now);
       } catch (err) {

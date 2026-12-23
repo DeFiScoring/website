@@ -6,7 +6,8 @@
 import { runProbes } from "../validation/independent/s18/probes-assurance.mjs";
 
 // #808 D01–D03, D05–D08, D10, D11 fixed (S18-F11, F12, F13).
-const KNOWN = new Set(["E01", "E04", "E05", "E06", "E07", "E08", "U02", "U03", "U05", "U06"]);
+// #821 E01, E04–E08 fixed (S18-F06, F07, F08).
+const KNOWN = new Set([]);
 let pass = 0, fail = 0;
 for (const x of runProbes()) {
   const label = `${x.id} #${x.issue} ${x.criterion}`;

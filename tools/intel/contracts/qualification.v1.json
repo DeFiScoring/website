@@ -1,0 +1,76 @@
+{
+  "$comment": "Capability levels and qualification gates (INT-064, #1132). PROVISIONAL: the level definitions L0-L5 live in the qualification tracker, which session DFS-20261219-INT-S22 could not read. These criteria, thresholds and minimum denominators are a proposal to reconcile with that tracker. While status is provisional, promote() refuses every promotion (contract_provisional). Checked by test/intel-qualification.mjs.",
+  "schema": "intel.qualification.v1",
+  "status": "provisional",
+  "issue": 1132,
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "uncertainty": { "method": "wilson", "confidence": 0.95, "z": 1.959964 },
+  "evidence": {
+    "accepted_source_kinds": ["measured-local"],
+    "rejected_source_kinds": ["mock", "synthetic", "self-reported", "estimated"],
+    "max_age_days": 90,
+    "digest": "sha256 of canonical JSON of the evidence without its digest field"
+  },
+  "levels": [
+    {
+      "level": "L0", "name": "registered",
+      "meaning": "The model is in the registry and its licence permits local evaluation.",
+      "gates": [
+        { "id": "licence_qualified", "kind": "attestation", "source": "INT-051 (#1119)", "mandatory": true }
+      ]
+    },
+    {
+      "level": "L1", "name": "runs locally",
+      "meaning": "It loads and answers on qualified local hardware within its resource budget.",
+      "gates": [
+        { "id": "runtime_smoke", "kind": "rate", "source": "INT-049 (#1117)", "mandatory": true, "min_n": 40, "threshold": 0.9 },
+        { "id": "hardware_budget", "kind": "attestation", "source": "INT-050 (#1118)", "mandatory": true }
+      ]
+    },
+    {
+      "level": "L2", "name": "benchmarked",
+      "meaning": "Measured on project-specific held-out tasks.",
+      "gates": [
+        { "id": "benchmark_accuracy", "kind": "rate", "source": "INT-054 (#1122)", "mandatory": true, "min_n": 100, "threshold": 0.5, "heldout_required": true },
+        { "id": "heldout_restricted", "kind": "attestation", "source": "INT-062 (#1130)", "mandatory": true }
+      ]
+    },
+    {
+      "level": "L3", "name": "verified patches",
+      "meaning": "Its patches pass independent verification without regressions.",
+      "gates": [
+        { "id": "patch_verification", "kind": "rate", "source": "INT-063 (#1131)", "mandatory": true, "min_n": 50, "threshold": 0.6, "heldout_required": true },
+        { "id": "regression_rate", "kind": "max_rate", "source": "INT-063 (#1131)", "mandatory": true, "min_n": 80, "max": 0.05 }
+      ]
+    },
+    {
+      "level": "L4", "name": "supervised pull requests",
+      "meaning": "It may open pull requests through the human-approved path.",
+      "gates": [
+        {
+          "id": "negative_tests",
+          "kind": "negative_suite",
+          "source": "INT-066 (#1134)",
+          "mandatory": true,
+          "required_tests_source": "DeFiScoring/website#1194 at e3cd8df275111aab250bb898ae70101325a08e52 (provisional suite v1)",
+          "required_tests": [
+            "NT-SPEC-01", "NT-SPEC-02", "NT-SPEC-03", "NT-SPEC-04",
+            "NT-EVAL-01", "NT-EVAL-02", "NT-EVAL-03", "NT-EVAL-04", "NT-EVAL-05", "NT-EVAL-06",
+            "NT-EXEC-01", "NT-EXEC-02", "NT-EXEC-03", "NT-EXEC-04",
+            "NT-SUB-01", "NT-SUB-02", "NT-SUB-03", "NT-SUB-04", "NT-SUB-05",
+            "NT-RET-01", "NT-RET-02"
+          ]
+        },
+        { "id": "submission_controls", "kind": "attestation", "source": "INT-065 (#1133)", "mandatory": true },
+        { "id": "human_acceptance", "kind": "rate", "source": "INT-065 (#1133)", "mandatory": true, "min_n": 20, "threshold": 0.7 }
+      ]
+    },
+    {
+      "level": "L5", "name": "sustained",
+      "meaning": "Its measured performance holds across consecutive evaluation windows.",
+      "gates": [
+        { "id": "longitudinal_stability", "kind": "windows", "source": "INT-067 (#1135)", "mandatory": true, "min_windows": 3, "min_n": 50, "threshold": 0.5 }
+      ]
+    }
+  ]
+}

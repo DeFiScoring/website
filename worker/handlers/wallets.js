@@ -10,7 +10,7 @@
  * frontend wallet picker.
  */
 
-import { requireSession, verifySiwe } from "../lib/auth.js";
+import { requireSession, verifySiwe, siweDomainsFor } from "../lib/auth.js";
 import { RECENT_FACTOR_MS, RECENT_FACTOR_SESSION_SQL } from "../lib/identity-session.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
 
@@ -111,9 +111,12 @@ export async function handleWalletLink(request, env) {
   catch { return json({ success: false, error: "invalid_json" }, 400); }
 
   const { message, signature, label } = body || {};
+  // The message must name the host the page was on (#80, siweDomainsFor).
+  const expectedDomains = siweDomainsFor(request, allowedDomains(env));
+  if (!expectedDomains) return json({ success: false, error: "domain_mismatch" }, 401);
   const result = await verifySiwe(env, {
     message, signature,
-    expectedDomains: allowedDomains(env), linkSessionId: auth.session.id,
+    expectedDomains, linkSessionId: auth.session.id,
   });
   if (!result.ok) return json({ success: false, error: result.error }, 401);
 

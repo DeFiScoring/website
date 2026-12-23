@@ -9,8 +9,8 @@
 //   - /research/views/: list, modes, changes badge, set default, rename,
 //     duplicate, delete in two presses, signed-out, empty, unavailable.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/saved-views-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/saved-views-a11y.cjs
 "use strict";
 
 const path = require("node:path");
@@ -257,6 +257,18 @@ async function listPage(browser, base, vp) {
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+
+  const brokenPin = clone(F.answer);
+  const broken = brokenPin.views.find((v) => v.id === "vw_pinned");
+  broken.pinned_as_of = "invalid";
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/views/", stub({ answer: brokenPin })));
+  await settledList(page);
+  const brokenRow = page.locator('[data-view-id="vw_pinned"]');
+  ok(`${vp.name} invalid pin: the list renders other views without a live substitute`,
+    /no valid snapshot date/.test(await brokenRow.innerText()) &&
+    await brokenRow.locator("th a").count() === 0 &&
+    await page.locator('[data-view-id="vw_low"] th a').count() === 1 && !errors.length);
   await ctx.close();
 
   // N38: signed in but refused (403): "Not permitted", no outage wording, no rename/delete/duplicate controls.

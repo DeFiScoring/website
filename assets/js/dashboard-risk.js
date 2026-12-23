@@ -18,10 +18,10 @@
   }
 
   function bandFor(score) {
-    if (score >= 85) return { label: "On target", cls: "defi-band--Excellent" };
-    if (score >= 65) return { label: "Slight drift", cls: "defi-band--Good" };
-    if (score >= 40) return { label: "Drifting", cls: "defi-band--Fair" };
-    return { label: "Off target", cls: "defi-band--Poor" };
+    if (score >= 85) return { label: "On target", cls: "defi-alignment--on-target" };
+    if (score >= 65) return { label: "Slight drift", cls: "defi-alignment--slight-drift" };
+    if (score >= 40) return { label: "Drifting", cls: "defi-alignment--drifting" };
+    return { label: "Off target", cls: "defi-alignment--off-target" };
   }
 
   function setStatus(msg, kind) {
@@ -77,7 +77,6 @@
     if (!lastPortfolio || typeof lastPortfolio !== "object") {
       throw new Error("Portfolio fetch returned no data");
     }
-    if (!Array.isArray(lastPortfolio.positions)) lastPortfolio.positions = [];
     return lastPortfolio;
   }
 
@@ -107,6 +106,16 @@
         target_profile_id: selectedId,
         target,
       });
+      if (window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired()) {
+        renderUnavailable("Session ended. Sign in again to see your allocation.", "signed-out"); return;
+      }
+      if (window.DefiState.wallet !== wallet) {
+        renderUnavailable("Wallet changed; run the profile again.", "unavailable"); return;
+      }
+      if (result.unavailable || result.score == null) {
+        renderUnavailable(result.summary, result.reason === "session_ended" ? "signed-out" : "unavailable");
+        return;
+      }
       lastResult = result;
       render(result, target);
       // Anonymized telemetry — risk profile name comes from the selected target.
@@ -117,23 +126,58 @@
         });
       }
 
-      const empty = !lastPortfolio.positions.length;
       const srcMsg = result.source === "ai"
         ? "Source: AI Worker"
         : "Source: local computation (AI Worker unreachable)";
-      const emptyNote = empty
-        ? " · No native ETH/MATIC detected on Ethereum, Arbitrum, or Polygon — alignment computed against an empty portfolio. ERC-20 / protocol positions need a data-provider integration."
-        : "";
-      setStatus(srcMsg + emptyNote, "ok");
+      setStatus(srcMsg, "ok");
     } catch (e) {
       console.error("[risk-profiler] run failed:", e);
-      setStatus("Run failed: " + (e && e.message ? e.message : String(e)), "error");
+      const ended = e && e.status === 401 || (window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired());
+      renderUnavailable(ended ? "Session ended. Sign in again to see your allocation."
+        : "Portfolio or profile unavailable. Retry the profile.", ended ? "signed-out" : "unavailable");
     } finally {
       setRunning(false);
     }
   }
 
+  function renderUnavailable(message, state) {
+    lastResult = null;
+    lastPortfolio = null;
+    const label = state === "signed-out" ? "Session ended" : "Unavailable";
+    ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"].forEach((id) => {
+      const node = $(id);
+      if (!node) return;
+      node.setAttribute("data-state", state);
+      node.textContent = label;
+    });
+    const band = $("risk-band");
+    if (band) band.className = "defi-card__delta";
+    const summary = $("risk-summary");
+    if (summary) summary.textContent = message;
+    const recs = $("risk-recs");
+    if (recs) recs.textContent = "";
+    const heatmap = $("risk-heatmap");
+    if (heatmap) heatmap.textContent = "";
+    ["risk-target-chart", "risk-bars-chart"].forEach(id => {
+      const canvas = $(id);
+      if (!canvas) return;
+      if (window.Chart && typeof window.Chart.getChart === "function") {
+        const chart = window.Chart.getChart(canvas); if (chart) chart.destroy();
+      }
+      canvas.style.display = "none";
+      if (window.DefiChartTable) window.DefiChartTable.attach(canvas, {
+        title: "Allocation", summary: message, empty: message, expanded: false,
+        columns: [{ key: "cls", label: "Asset class" }, { key: "actual", label: "Actual" }], rows: [],
+      });
+    });
+    fxNotice(null);
+    setStatus(message, "error");
+  }
+
   function render(result, target) {
+    ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"].forEach((id) => {
+      const el = $(id); if (el) el.removeAttribute("data-state");
+    });
     const band = bandFor(result.score);
     $("risk-score").textContent = result.score + "/100";
     const bandEl = $("risk-band");
@@ -183,8 +227,29 @@
       };
       draw("risk-target-chart", (c) => window.DefiCharts.allocationDoughnut(c, target.weights), true);
       draw("risk-bars-chart", (c) => window.DefiCharts.targetVsActualBars(c, target.weights, positions.length ? actual : {}), true);
-      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions));
+      // #73: format in the currency the figures are in. A response without
+      // `fiat` is dollar-denominated, so it falls back to USD, never to the
+      // preferred currency.
+      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions, { currency: portfolioCurrency(lastPortfolio) }));
     }
+    fxNotice(lastPortfolio);
+  }
+
+  function portfolioCurrency(p) {
+    const f = String((p && p.fiat) || "USD").toUpperCase();
+    return /^[A-Z]{3}$/.test(f) ? f : "USD";
+  }
+
+  // Same wording as the portfolio page: when the requested currency's rate is
+  // unavailable the worker prices in USD and says so.
+  function fxNotice(p) {
+    const el = $("risk-fx-note");
+    if (!el) return;
+    const fiat = portfolioCurrency(p);
+    const req = p && p.requested_fiat ? String(p.requested_fiat).toUpperCase() : "";
+    const text = req && req !== fiat ? "Shown in " + fiat + ": the USD→" + req + " rate is unavailable right now." : "";
+    el.textContent = text;
+    el.hidden = !text;
   }
 
   // Text and table equivalents of the two allocation charts (#137). Values
@@ -208,6 +273,7 @@
     if (tCanvas) {
       tCanvas.style.display = hasChart ? "" : "none";
       T.attach(tCanvas, {
+        entry: "composition", period: "current profile", source: "selected risk profile",
         title: "Target allocation", unit: "% of portfolio, " + profile + " profile", asOf: asOf, expanded: !hasChart,
         summary: keys.length
           ? "The " + profile + " profile targets " + keys.length + " asset classes; the largest is " + top.cls + " at " + top.target + "%."
@@ -227,6 +293,7 @@
     if (bCanvas) {
       bCanvas.style.display = hasChart ? "" : "none";
       T.attach(bCanvas, {
+        entry: "limit", period: "current positions", source: "selected risk profile and wallet scan",
         title: "Target vs actual by class", unit: "% of portfolio value", asOf: asOf, expanded: !hasChart,
         summary: !hasPositions
           ? "No priced positions were found, so actual allocation is not available."
@@ -274,7 +341,13 @@
     lastPortfolio = null;
     const connected = !!(window.DefiState && window.DefiState.wallet);
     show(connected);
-    if (connected) run({ force: true });
+    if (connected) {
+      renderUnavailable("Wallet changed; loading allocation.", "unavailable");
+      run({ force: true });
+    }
   });
   document.addEventListener("defi:scan", () => { lastPortfolio = null; run({ force: true }); });
+  window.addEventListener("defi:session-expired", () => {
+    renderUnavailable("Session ended. Sign in again to see your allocation.", "signed-out");
+  });
 })();

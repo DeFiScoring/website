@@ -1,0 +1,4 @@
+Evaluation ID,Model revision,Task,Configuration,Result,Evidence,Status
+AE-001,synthetic model revision 1,synthetic task 1,synthetic configuration 1,synthetic result 1,synthetic evidence 1,open
+AE-002,synthetic model revision 2,synthetic task 2,synthetic configuration 2,synthetic result 2,synthetic evidence 2,verified
+AE-003,synthetic model revision 3,synthetic task 3,synthetic configuration 3,synthetic result 3,synthetic evidence 3,closed

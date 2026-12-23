@@ -29,9 +29,10 @@ const isAddress = (a) => ADDR_RE.test(a || '');
 // ---------------------------------------------------------------------------
 // Price status per holding (#155). A holding is `priced` only when a
 // contract-keyed source returned a positive price; otherwise it is `unpriced`
-// with a reason and contributes nothing to any total. `priceFiat`/`valueFiat`
-// stay numeric (0) for the current dashboard, so read `priceStatus` — not a
-// zero — to tell "worth nothing" from "not priced".
+// with a reason and contributes nothing to any total. An unpriced holding's
+// `priceFiat`/`valueFiat` (and the legacy `price_usd`/`value_usd`) are null,
+// never 0 (#73, owner decision 2026-12-16): a missing price is not a price of
+// zero. Read `priceStatus` for the reason.
 // ---------------------------------------------------------------------------
 export const UNPRICED_NO_CONTRACT_PRICE = 'no_contract_keyed_price';
 export const UNPRICED_NO_NATIVE_PRICE = 'native_price_unavailable';
@@ -77,7 +78,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
   const tokenRows = tokens.map((t) => {
     const raw = Number(tokenPxs[t.contract.toLowerCase()]?.[fiatLow]);
     const priced = Number.isFinite(raw) && raw > 0;
-    const px = priced ? raw : 0;
+    const px = priced ? raw : null;
     return {
       contract: t.contract,
       symbol: t.symbol,
@@ -87,13 +88,15 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
       chain: chain.id,
       amount: t.amount,
       priceFiat: px,
-      valueFiat: px * t.amount,
+      valueFiat: priced ? px * t.amount : null,
       ...pricingFields(priced, UNPRICED_NO_CONTRACT_PRICE),
       source: t.source,
     };
   });
 
-  const nativePx = nativePxMap[chain.nativeCoingeckoId]?.[fiatLow] ?? 0;
+  const nativeRaw = Number(nativePxMap[chain.nativeCoingeckoId]?.[fiatLow]);
+  const nativePriced = Number.isFinite(nativeRaw) && nativeRaw > 0;
+  const nativePx = nativePriced ? nativeRaw : null;
   const nativeRow = native > 0 ? [{
     contract: 'native',
     symbol: chain.nativeSymbol,
@@ -103,8 +106,8 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     chain: chain.id,
     amount: native,
     priceFiat: nativePx,
-    valueFiat: nativePx * native,
-    ...pricingFields(Number(nativePx) > 0, UNPRICED_NO_NATIVE_PRICE),
+    valueFiat: nativePriced ? nativePx * native : null,
+    ...pricingFields(nativePriced, UNPRICED_NO_NATIVE_PRICE),
     source: 'native',
   }] : [];
 

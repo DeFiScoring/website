@@ -1,0 +1,61 @@
+{
+  "$comment": "Synthetic hardware probe for test/intel-hardware.mjs (INT-050, #1118). Not a real machine; identifying fields, where present, are fabricated so the test can prove they are dropped.",
+  "note": "synthetic Linux arm64 server",
+  "probe": {
+    "platform": "linux",
+    "arch": "arm64",
+    "os_release": "6.5.0",
+    "cpus": [
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      },
+      {
+        "model": "Neoverse-N1"
+      }
+    ],
+    "total_memory_bytes": 34359738368,
+    "available_memory_bytes": 30064771072
+  }
+}

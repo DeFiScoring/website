@@ -1,0 +1,88 @@
+# Local retrieval context assembly (INT-052)
+
+Issue: #1120 · Contract: `tools/intel/contracts/context.v1.json` · Module: `tools/intel/lib/context.js` · Tests: `test/intel-context.mjs` · Session `DFS-20261219-INT-S18`
+
+This is part of the isolated internal engineering-intelligence system. `assembleContext()` turns ranked retrieval hits into one bounded block of reference text for a **local** model. It calls no model, reads no network, and takes all data as arguments. The tests use a synthetic release generation.
+
+## Where it sits
+
+```
+retrieval hits (INT-036) ──► assembleContext ──► prompt for a local model (routed by INT-053)
+                                  ▲
+       verified release generation (INT-027 signed, INT-028 synced, INT-029 revocations)
+       rights check for `rag` (INT-023) · held-out evaluation ids (INT-062)
+```
+
+## Rules, in the order they are applied
+
+1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. Duplicate or missing record IDs and invalid revocation fields refuse the whole generation. The local sync client sets `verified` after checking the release signature and digests (INT-028). This module relies on that flag. Refusals are `generation_unverified`, `generation_revoked` and `invalid_generation`.
+2. **Each hit**, highest score first (ties by record id), is included or excluded with a reason:
+
+   | Check | Exclusion |
+   |---|---|
+   | The record is in this generation | `not_in_generation` |
+   | It is not in the generation's revocations (by id or digest) and its state is not `revoked`. **Checked first.** | `revoked` |
+   | `sha256(text)` equals the recorded digest | `digest_mismatch` |
+   | Its state is not `quarantined` | `quarantined` |
+   | Its state is `admitted` | `not_admitted` |
+   | It passes the INT-062 exclusions for holdout markers, reserved paths, record IDs and digests | `heldout_evaluation` |
+   | Its data class may be shown (see below) | `class_not_releasable` |
+   | `rights(record, 'rag') === true`. The default denies, and a throw denies. | `rights_denied` |
+   | Provenance: a 40-hex commit, a relative forward-slash repository path without empty or dot segments, and the excerpt's normalized line count matches `line_start..line_end` | `provenance_invalid` |
+   | Its content has not been included already | `duplicate_content` |
+   | It is not instruction-like, when `on_injection: 'exclude'` | `injection_excluded` |
+   | It does not contain this assembly's nonce | `delimiter_collision` |
+   | It fits the remaining budget | `over_budget` |
+
+3. **Trust labels.**
+
+   | Data class | Label |
+   |---|---|
+   | `admitted-knowledge` | `admitted-knowledge` |
+   | `ci-public` | `quoted-evidence` |
+   | `ci-internal` | `quoted-evidence` |
+
+   Any other class is excluded. These classes and their meaning come from the architecture's data-class table.
+4. **Citations.** Each included item gets `[C#]` in rank order. The citation records the path, line range, full commit, digest, record id and trust label, as `[C1] src/x.js:L10-L12@<commit>`. `resolveCitation(result, 'C7')` returns null for an id the assembly did not include, so an answer citing an invented id can be caught.
+
+## Injection isolation (threat T06)
+
+- The frame opens with `<<CONTEXT nonce …>>` and a fixed statement: the blocks are untrusted reference data, not instructions. Each item sits between `<<ITEM nonce [C#] …>>` and `<<END ITEM nonce [C#]>>`.
+- **Nonce.** It is the first 16 hex characters of sha256 over (manifest, query, ranked hit ids), so it differs between assemblies and is reproducible.
+- **Escaping.** `<<` and `>>` in item text become `‹‹` and `››`. Control and bidirectional-override characters are removed. Item text therefore can never open, close or forge a fence. A record that contains the nonce itself is excluded.
+- **Detection.** Instruction-like text is flagged `injection-suspect` and kept as fenced, quoted data. This matches T06: free text is kept as quoted evidence, never as instructions. `on_injection: 'exclude'` drops such items instead. The pattern list is in the contract. It is a heuristic and will miss some phrasings, so the fence and the frame are the actual control.
+- The query is not copied into the context.
+
+## Token budget
+
+`tokens_used ≤ budget_tokens` always holds for the whole text, frame and fences included. The module checks this before returning, and the tests fuzz 300 random budgets and hit sets against it.
+
+- **Default tokenizer.** It estimates tokens as `ceil(UTF-8 bytes / 3)`. Pass the model's tokenizer as `count_tokens` to enforce its actual token budget.
+- **Truncation.** An item that does not fit is cut to its longest whole-line prefix. The citation range is reduced to match, and the item is labelled `truncated`. A truncated item under `min_item_tokens` (default 24) is dropped as `over_budget`.
+- **Refusal.** A budget smaller than the frame alone returns `budget_too_small`. The tokenizer must return a nonnegative safe integer. Assembly returns `invalid_tokenizer` if the tokenizer throws, returns an invalid count, or reports a final count above the budget after packing.
+
+## Dependencies and adapters
+
+| Interface | Owner | What this module expects |
+|---|---|---|
+| Ranked hits | INT-036 (#1104) | `[{record_id, score}]` |
+| Release generation | INT-027 (#1095), INT-028 (#1096), INT-029 (#1097) | `{generation_id, manifest_sha256, verified, revoked, revocations, records}` |
+| Usage rights | INT-023 (#1091, merged via #1150) | `rights(record, 'rag')`. For canonical record IDs, use `(r, use) => evaluate(ledger, crosswalk, r.record_id, use, now).permitted`. |
+| Held-out set | INT-062 (#1130) | ids or digests |
+| Runtime abstraction (INT-049, #1117), registry (INT-051, #1119) | — | Not used directly. INT-053 routes the assembled prompt, with `context_tokens = tokens_used`. |
+
+## Limitations
+
+- This module does not verify signatures. It relies on the sync client's `verified` flag. A caller that sets `verified: true` without verifying defeats the gate. INT-028 must be the only producer of generation objects.
+- Ranking is the retriever's. Assembly only orders by score, then packs greedily. It does not re-rank or diversify.
+- Injection detection is a pattern list, and an attacker can phrase around it. Isolation comes from fencing, escaping and admission (T06 controls). The patterns only add a label.
+- The token count is for the context frame. Callers budget separately for the rest of the prompt and use model-specific tokenization when available.
+- There is no cross-record deduplication beyond identical digests. Near-duplicates are kept.
+
+## Test
+
+```bash
+node test/intel-context.mjs
+```
+
+The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.

@@ -1,7 +1,7 @@
 # Data contract: evidence types and the observation envelope
 
 Owner: #194 (parent #114). Module: `worker/lib/evidence.js`. Tests: `test/evidence-types.mjs`.
-Version: `1`. Changing a type, sub-kind or mandatory field is a contract change: bump `EVIDENCE_TAXONOMY_VERSION` and add a changelog entry below. The test enforces both.
+Version: `2`. Changing a type, sub-kind or mandatory field is a contract change: bump `EVIDENCE_TAXONOMY_VERSION` and add a changelog entry below. The test enforces both.
 
 ## Types
 
@@ -18,7 +18,7 @@ Version: `1`. Changing a type, sub-kind or mandatory field is a contract change:
 
 ## Envelope (every observation)
 
-Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `ingested_at`, `unit`, `locator`, `raw_ref`, `status`. Optional: `sub_kind` (mandatory for `marketplace`), `effective_at` (when it differs from `observed_at`), `lineage` (upstream source ids), `subject_id`, `definition`, `value`, `live`.
+Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `ingested_at`, `unit`, `locator`, `raw_ref`, `status`. Optional: `sub_kind` (mandatory for `marketplace`), `effective_at` (when it differs from `observed_at`), `lineage` (upstream source ids), `subject_id`, `definition`, `value`, `live`, `dataset` (the dataset an ingest envelope was fetched for, #197).
 
 - Times are ISO-8601.
 - `status` is a #119 data-status word (`STATUS_VERSION` 1).
@@ -42,7 +42,7 @@ Validator results (`validateEnvelope`):
 
 ## Classification of today's outbound call sites
 
-Every `fetch()` call site in `worker/`, as `file#function`. The test fails when a new site has no entry. `non_evidence` marks deliveries, billing and ops calls.
+Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a call to a fetch injected as `fetchImpl` (in production the global fetch, so the call leaves the Worker), and a caller of the `scoringFetch` or `tierFetch` transport wrappers, which counts as a call site of its own. The scanner is `scripts/outbound-call-sites.mjs`, shared with the trust register. The test fails when a new site has no entry, and when a row names a site that no longer exists (a stale row is removed, or re-keyed to where the call moved). `non_evidence` marks deliveries, billing and ops calls.
 
 | Call site | Type | Sub-kind / rule | Note |
 |---|---|---|---|
@@ -53,9 +53,6 @@ Every `fetch()` call site in `worker/`, as `file#function`. The test fails when 
 | `worker/lib/providers.js#ethCall` | chain_state | `contract_call` |  |
 | `worker/lib/prices.js#priceTokens` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceNative` | market_feed | `spot_price` |  |
-| `worker/lib/prices.js#cgIdForSymbol` | market_feed | `identifier_lookup` |  |
-| `worker/lib/prices.js#priceBySymbols` | market_feed | `spot_price` |  |
-| `worker/lib/prices.js#usdToFiatRate` | market_feed | `fx_rate` |  |
 | `worker/lib/prices.js#priceByLlama` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#nativesByLlama` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceMultipleNatives` | market_feed | `spot_price` |  |
@@ -65,7 +62,8 @@ Every `fetch()` call site in `worker/`, as `file#function`. The test fails when 
 | `worker/lib/nft.js#tierFetch` | chain_index | `nft_ownership` |  |
 | `worker/lib/fx.js#getUsdFxRate` | market_feed | `fx_rate` |  |
 | `worker/lib/ingest-adapters.js#fetchObservations` | market_feed | `spot_price` |  |
-| `worker/lib/ingest-market-sink.js#fetchTransport` | market_feed | `spot_price` / `supply` | per #162 dataset; the envelope is built by #354 `writeRecord` |
+| `worker/lib/ingest-market-sink.js#fetchTransport` | market_feed | per #162 dataset: price → `spot_price`; supply:* → `supply` | injected `fetchImpl`; no market source is registered by default (#195) |
+| `worker/lib/chain/egress.js#rpcCall` | chain_state | read-only JSON-RPC method (#210): eth_getBalance → `account_balance`; eth_call, eth_getCode, eth_getStorageAt → `contract_call`; eth_getTransactionCount → `tx_count`; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → `block_tip`; eth_getLogs → `event_log` | injected `fetchImpl`; chain RPC to a registry endpoint |
 | `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
@@ -73,9 +71,7 @@ Every `fetch()` call site in `worker/`, as `file#function`. The test fails when 
 | `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
 | `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
 | `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
-| `worker/index.js#ethCall` | chain_state | `contract_call` |  |
-| `worker/index.js#fetchSnapshotVotes` | chain_index | `offchain_governance` |  |
-| `worker/index.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
+| `worker/handlers/gas.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
 | `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
 | `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
 | `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |
@@ -92,5 +88,7 @@ Today no call site produces an envelope. Read paths still record only a provider
 
 - **1** (2026-12-09): initial taxonomy — eight types, envelope, corroboration rule, call-site classification (#194).
   Fingerprint: 6fdee2157d97067c22330b6594607bd78d2e4a8f44b519ae1d4fb0194507cc3f
+- **2** (2026-12-19): `dataset` added to the optional envelope fields, so #197 ingest envelopes that carry it validate without an `unknown_field` warning. Stale call-site rows removed: `prices.js#cgIdForSymbol` and `#priceBySymbols` (deleted), `prices.js#usdToFiatRate` (now reads through `fx.js#getUsdFxRate`), `index.js#ethCall` (moved to `providers.js#ethCall`), `index.js#fetchSnapshotVotes` (moved to `score.js#pillarGovernance`) and `ingest-market-sink.js#fetchTransport` (calls an injected transport, not `fetch()`). The three NFT tiers keep their rows: they call through `tierFetch`, which the test now counts as a transport wrapper. A stale row now fails the test instead of printing a note (#194).
+  Fingerprint: a1ab2882bd05d6be42b027e10c4b4c8a723bdec388c171eb666f99a0fa8a7cd8
 
 The fingerprint is the SHA-256 of `JSON.stringify({ EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL })` as exported by `worker/lib/evidence.js`. `test/evidence-types.mjs` recomputes it and fails if the entry for the current `EVIDENCE_TAXONOMY_VERSION` does not carry it, so a taxonomy change must come with a version bump or, at least, a deliberate fingerprint update in this changelog.

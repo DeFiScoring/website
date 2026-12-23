@@ -18,7 +18,7 @@ Machine-readable record: `docs/verification/s18/evidence-records.json`. It is re
 |---|---|---|---|
 | `test/s18-independent-reconstruction.mjs` | #803 | 116/116 | C against the answer key (59 items, all 120 delivery orders); A, B and C on 20 differential cases; strict known-defect list |
 | `test/s18-pro-report-oracle.mjs` | #871 | 79/79 | Oracle against JSON, CSV and print for every HF, buffer, LTV, breach flag, subtotal, look-through leaf and flow count; boundary probes; transformed-leak probes; cross-surface rounding |
-| `test/s18-assurance-probes.mjs` | #821, #823, #808 | 30/30 | 32 probes: 10 controls hold, 19 defects pinned as known, 3 owner decisions printed; evidence-record staleness |
+| `test/s18-assurance-probes.mjs` | #821, #823, #808 | 34/34 | 36 probes (U10–U13 added 2026-12-22): owner decisions printed, defects pinned as known until fixed; evidence-record staleness |
 
 **How the known-defect lists work.** A defect pinned in a `KNOWN` list makes its suite **pass while the defect is present**. When someone fixes it, the suite fails until the entry is removed. CI stays green, and a fix cannot go unrecorded.
 
@@ -33,15 +33,16 @@ Severity uses the issues' own terms. **Critical** means the acceptance text says
 | S18-F03 | #803 | high, fixed | Every revision withdrawn leaves no current revision | Was: B set current to `-Infinity` (`Math.max()` of an empty set), which the existing suite could not see because `JSON.stringify(-Infinity)` is `"null"`. **Fixed:** B now sets `null` | N02 |
 | S18-F04 | #803 | high, fixed | Exact decimals, integer blocks, and ISO 8601 instants with offsets | Was: A accepted `"1e3"`; A and B accepted block `"100.5"` (B truncated it to 100); A ordered `at` as strings and lost an acknowledgement. **Fixed:** A flags non-decimal amounts (`not_decimal`, as B already did); A and B withhold a non-integer block (`null`, `block_error: not_integer`); A orders by instant and reports an unparseable `at` in `ignored` | R04, R05, N03 |
 | S18-F05 | #871 | medium | The same position shows the same displayed HF on every surface | At HF = 1.00005 exactly, `worker/lib/loan-health.js` (half-up) shows `1.0001` and the Pro report (`canon.js`, half-even) shows `1.0000`. Breach flags use the exact value and are correct | cross-surface |
-| S18-F06 | #821 | high | Reject a measured claim without fixture, version, population, uncertainty, reviewer and result | `reproduced` with only a reviewer, plus the claim "Reduces missed liquidations by 40%", is **accepted**. Detection relies on the literal word "measured" or `claim_kind` | E01 (E02 holds) |
-| S18-F07 | #821 | high | Conflicted reviewer refused | The check only runs when the event carries an `authors` list (E05 accepted without one). It is case- and whitespace-sensitive (`"Session-X "` against `session-x` accepted) | E04, E05 |
-| S18-F08 | #821 | high | Reopening removes the claim. A superseded row permits no claim and stays superseded | After `source_revision` the row is `planned` but keeps `"measured: 40% fewer misses"`. After `supersede` it is `withdrawn` and keeps the claim. A later evidence event revives it to `reproduced` | E06, E07, E08 |
-| S18-F09 | #823 | high | Fail closed when time is unknown | A missing `now` or an unparseable `expires_at` gives **permitted**: `NaN` comparisons are false, so expiry never triggers | U02, U03 |
-| S18-F10 | #823 | medium | Matching does not depend on letter case | A matrix entry `"Guaranteed"` never matches. A request kind `"Automated_Credit_Decision"` skips the prohibition and is permitted by the matrix | U05, U06 |
+| S18-F06 | #821 | high, fixed | Reject a measured claim without fixture, version, population, uncertainty, reviewer and result | Was: `reproduced` with only a reviewer and the claim "Reduces missed liquidations by 40%" was accepted, because detection relied on the word "measured". **Fixed:** a claim stating a number or a percentage, or sitting on a measured status, is a measured claim (`isMeasuredClaim`) | E01 (E02 holds) |
+| S18-F07 | #821 | high, fixed | Conflicted reviewer refused | Was: the check ran only when the event carried `authors`, and compared names exactly. **Fixed:** `independently_checked` requires an author list, and names are compared trimmed and without case | E04, E05 |
+| S18-F08 | #821 | high, fixed | Reopening removes the claim. A superseded row permits no claim and stays superseded | Was: reopening and supersession kept `permitted_claim`, and a superseded row could be revived to `reproduced`. **Fixed:** both set `permitted_claim` to `none` (the old claim is kept in `reopened.claim` or `withdrawn_claim`), and a superseded row refuses new evidence (`row_superseded`) | E06, E07, E08 |
+| S18-F09 | #823 | high, fixed | Fail closed when time is unknown | Was: a missing `now` or an unparseable `expires_at` gave **permitted**, because `NaN` comparisons are false. **Fixed on `main`** by the owner (deaa02be): times must be zoned ISO strings with real calendar days, or the decision is blocked. Residual fixed 2026-12-22: a request kind or distribution that is present but not text is blocked | U02, U03, U12 |
+| S18-F10 | #823 | medium, fixed | Matching does not depend on letter case | Was: a matrix entry `"Guaranteed"` never matched, and the kind `"Automated_Credit_Decision"` skipped the prohibition. **Fixed on `main`** by the owner (deaa02be) for case and outer whitespace. Residual fixed 2026-12-22: `"automated credit decision"`, hyphens, zero-width characters and full-width letters still reached **permitted**, and so did claims with a non-breaking space, a double space, a zero-width character or full-width letters. Text is now NFKC-folded with invisible characters dropped and spaces collapsed; kinds treat space, hyphen and underscore alike | U05, U06, U10, U11 |
+| S18-F16 | #823 | medium, fixed | Fail closed when the policy cannot decide | Found 2026-12-22 while re-verifying F09 and F10. Was: two matrix rows for one gate let row order decide, so a `permitted` row listed before a `prohibited` row permitted the use. **Fixed:** two rows for one gate block with `gate_ambiguous` | U13 |
 | S18-F11 | #808 | high, fixed | A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity | Was: "Investor-protected Trust", "Off-balance-sheet vehicle" and "Cash-equivalent note" were shown as `verified`, and an object value bypassed the filter. **Fixed:** the filter reads every string in a value, however nested, and covers more phrasings of each category. A word list still cannot be complete; the annex keeps "Classification remains with the reviewer" | D01–D03, D05 (D04 holds) |
 | S18-F12 | #808 | high, fixed | Each fact has a reviewer, a verification state and a recheck date | Was: `null` passed the `=== undefined` check, so a fact with no reviewer showed as `verified`, `verification: null` showed a value with a `null` state, and `recheck_at: null` was never stale. **Fixed:** `null` or empty counts as missing, and observed, effective and recheck dates must parse | D06–D08 |
 | S18-F13 | #808 | medium, fixed | The PDF and the package show the same annex. Corrections are linked versions | Was: the PDF model had no `supersedes`, and `exportParity` compared only the inventory length. **Fixed:** the PDF model carries `supersedes`; parity compares it, the page count and every inventory cell | D10, D11 |
-| S18-F14 | #794 (PR #955) | medium | Never turn a missing observation into zero | A liquidation with no `residual_debt` is recorded as `"0"`. `masked_loss.visible.with_residual_debt` then undercounts (0 where the true answer is unknown) | `/tmp` probe L1, L8 (§5) |
+| S18-F14 | #794 (PR #955) | medium, fixed | Never turn a missing observation into zero | Was: a liquidation with no `residual_debt` was recorded as `"0"`, so `masked_loss.visible.with_residual_debt` undercounted. **Fixed on `main`** by the owner (b579c9a5): only a non-negative integer is a residual; anything else is `null` and counted as `unknown_residual_debt`, apart from observed zero. Re-verified independently 2026-12-22 | L1, L8 (§5); `test/lending-pilot.mjs` S18-F14 checks |
 | S18-F15 | #873 | blocker | A separate release row for core portfolio, Pro report, each news permission, model and billing route, scheduled review, ChatGPT, Claude, local MCP and offline file | No such rows exist on `main` or in PR #972. #972 covers #834's products only. Draft rows: `docs/verification/s18/release-gates-873.json`, all `untested` | §6 |
 
 None of the #821, #823 and #808 modules has a production caller on `main` (`grep` finds no `worker/` import). These defects block acceptance criteria and release gates. They do not affect live behaviour today.
@@ -90,7 +91,7 @@ None of the #821, #823 and #808 modules has a production caller on `main` (`grep
 | V05 | Is version `"1"` (no minor) valid? | A and C accept it. B refuses it |
 | N06 | The same event id redelivered with different content | A and B apply the first in sorted order. C reports a conflict and applies neither |
 | E03 | Is the row's owner role a conflicted reviewer for `independently_checked`? | Accepted. The module's definition is "an author" |
-| U04 | May a permitted use with no expiry be distributed externally indefinitely? | Permitted |
+| U04 | May a permitted use with no expiry be distributed externally indefinitely? | Blocked (`assessment_expiry_invalid`) since deaa02be; was permitted. The owner's fix answers this as "no"; confirm it is intended |
 | D09 | Is a recheck date equal to the as-of day stale? Dates and datetimes are compared as strings | Suppressed |
 | L6 | A mature position with no event at the cutoff: `unresolved` or right-censored? | `unresolved / no_terminal_event` |
 | — | The scenario row `status` is `computed` in JSON and CSV for a breached account, while the print says `Breach` | The breach is carried in `breach=true`. The column naming may mislead CSV readers |
@@ -106,13 +107,18 @@ node validation/independent/s18/probes-assurance.mjs
 node validation/independent/s18/record.mjs --check
 ```
 
-The #794 probe ran against a detached worktree of PR #955 (`0efd8571`). It calls `classify()` and `maskedLossLimits()` with these cases:
-- L1: a liquidation without `residual_debt` gives `residual_debt: "0"`;
+The #794 probe first ran against a detached worktree of PR #955 (`0efd8571`). It calls `classify()` and `maskedLossLimits()`:
+- L1: a liquidation without `residual_debt` gave `residual_debt: "0"`;
 - L2 and L3: a liquidation after the cutoff, or known only after it, gives `unresolved`;
 - L4: a position opened 10 days before the cutoff gives `censored`;
-- L8: two liquidations, one with unknown residual, give `with_residual_debt: 0`.
+- L8: two liquidations, one with unknown residual, gave `with_residual_debt: 0`.
 
-The probe is not committed, because that module is not on `main`. Run it again once #955 merges.
+**Re-verification, 2026-12-22 (#794, F14).**
+- **The fix.** b579c9a5 (not written by this session) was probed with 24 residual forms through `classify()`. Every missing or malformed form becomes `null`: absent, `null`, empty, padded, hex, `"-0"`, decimal, exponent, a thousands separator, a fraction, a negative, unsafe, `NaN`, a boolean, an array or an object. Observed integers keep their exact value, including `0`, `"007"` → `"7"` and a 23-digit string. L1 and L8 now hold: missing is `null`, and it is counted in `unknown_residual_debt` and the upper bound only.
+- **Regression checks.** Three S18-F14 checks were added to `test/lending-pilot.mjs`. They fail on the module before b579c9a5 (115/122, with the owner's four new checks also failing) and pass now (122/122). The module itself is unchanged by this session.
+- **Owner questions** (cautious, not defects):
+  - A BigInt residual (`5n`) is `null`. JSON sources cannot send one.
+  - With two liquidation events, only the earliest is read. If it carries no residual, the result is `null` even when a later partial liquidation reports one. Partial-liquidation semantics are not defined.
 
 ### Fix record, 2026-12-18 (F01, F02)
 
@@ -131,6 +137,19 @@ The probe is not committed, because that module is not on `main`. Run it again o
 - **Evidence.** Nine new checks in `test/risk-diligence-annex.mjs`. Seven fail on the module at `659c88da` (28/35) and pass with the fix (35/35). The other two are controls that pass both ways: a plain name is still shown, and untouched renderings are still at parity. `test/s18-assurance-probes.mjs` reported all nine #808 probes fixed, and its known list is updated. `residual-validation` (130/130) and `risk-pro-prototype` (64/64), which also use the module, still pass.
 - **Behaviour change to note.** The filter now also rejects "insured", "guaranteed", "cash equivalent" and similar wording anywhere in a fact value unless the fact carries `reviewed_legal_statement`. A legitimate fact using such words (for example a reserve held at an insured depository) is withheld until reviewed. That is the conservative reading of the criterion.
 - **Independence.** Written by the session that found the defects. Not independently reviewed.
+
+### Fix record, 2026-12-18 (#821: F06, F07, F08)
+
+- **Evidence.** Seven new checks in `test/risk-evidence-register.mjs` fail on the module at `12e853ac` (20/27) and pass with the fix (27/27). The existing 20 checks still pass. `register.json` regenerates byte-identical, so no seeded row changes. `test/s18-assurance-probes.mjs` reported all six #821 probes fixed, and its known list is updated.
+- **Behaviour change to note.** Any claim containing a digit or `%` is now treated as measured, even if it also says "no measured claim". Free text such as "see 2026 study" would need full evidence too. That is the conservative reading.
+- **Independence.** Written by the session that found the defects. Not independently reviewed.
+
+### Fix record, 2026-12-22 (#823: F09, F10 re-verified; residuals and F16)
+
+- **Independent review of the owner's fix.** deaa02be (not written by this session) was probed with 30 cases outside its own tests. It holds for every case in U02, U03, U05 and U06, and for clocks given as `Date` objects or numbers (blocked, which is fail-closed). Four gaps reached **permitted**: kind separators and invisible characters, claim spacing and compatibility forms, a non-text distribution, and duplicate gate rows.
+- **Evidence.** Twelve new checks in `test/risk-permitted-use.mjs` fail on the module at `9c3cfcd4` (41/53) and pass with the fix (53/53). One further check guards against over-blocking: an absent kind and distribution still permit a reviewed use. Probes U10–U13 fail on the old module and hold now. Version 0.1.2.
+- **Not covered.** Substring matching is still literal: `"Insurance-backed"` does not match a disallowed `"insured"`. Choosing the disallowed phrases is an owner task.
+- **Independence.** The residual fixes were written by the session that found them. Not independently reviewed.
 
 ## 6. Acceptance status by issue
 
@@ -152,14 +171,15 @@ The probe is not committed, because that module is not on `main`. Run it again o
 
 ### #821
 
-- "Reject a measured claim without …": **failed** (F06).
-- Conflicted reviewer: **partially met** (F07).
-- Superseded measure and reopening: **failed** (F08).
+- "Reject a measured claim without …": **met** after the F06 fix.
+- Conflicted reviewer: **met** after the F07 fix, for authors. Whether the owner role is conflicted is owner decision E03.
+- Superseded measure and reopening: **met** after the F08 fix.
 - Per-study mapping and named owners: **open (owner)**.
 
 ### #823
 
-- Policy fixtures: expired, prohibited automated credit, redistribution and gate reset **met**. Fail-closed behaviour **failed** (F09, F10).
+- Policy fixtures: expired, prohibited automated credit, redistribution and gate reset **met**. Fail-closed behaviour **met** after the owner's F09 and F10 fix and the 2026-12-22 residual fixes (F10 spellings, F16).
+- Unknown request kinds (for example `credit_decision`) still go to the matrix rather than being refused: **open (owner)**. Only the two named kinds are special.
 - Indicators individually reconciled: the module does this, but **all 12 are unverified**. The R21 text is not in the repository.
 - Qualified dated review: **open (owner)**.
 - No legal conclusion is drawn here.
@@ -174,7 +194,7 @@ The probe is not committed, because that module is not on `main`. Run it again o
 ### #794
 
 - Look-ahead exclusion and censoring: **met** on PR #955.
-- Missing as zero: **failed** (F14).
+- Missing as zero: **met** after the owner's F14 fix (b579c9a5), re-verified 2026-12-22.
 - Real 180-day run: **blocked**, as the issue intends: no source or budget clearance.
 
 ### #873
@@ -187,8 +207,8 @@ The probe is not committed, because that module is not on `main`. Run it again o
 
 1. **#803 integration.** F01–F04 are fixed. The blocker that remains is independent human sign-off, plus the owner decisions on the contract-silent cases in §4.
 2. **#808 external annex.** F11–F13 are fixed. External use stays off until scope, source-rights and intended-use review and an independent sign-off pass (owner).
-3. **#821 claim publication.** F06 and F08. A quantitative claim can be registered without evidence and can survive reopening and supersession.
-4. **#823 external distribution.** F09. The decision fails open when time is unknown.
+3. **#821 claim publication.** F06–F08 are fixed. Owner roles, release gates and per-study mappings are still unassigned (owner).
+4. **#823 external distribution.** F09, F10 and F16 are fixed. A qualified dated review is still structural only (no check that the reviewer is qualified), and the 12 indicators are all unverified (owner).
 5. **#873.** No per-product release rows for portfolio, news, paid analysis or connectors. Every row is `untested`.
 
 ## 8. Not done in this session

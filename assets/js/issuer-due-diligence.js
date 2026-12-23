@@ -91,7 +91,6 @@
     },
   };
 
-  let chartTrend = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -191,41 +190,13 @@
       </div>`;
   }
 
-  function renderTrendChart(values, scoreColor) {
-    const canvas = document.getElementById("issuer-trend-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartTrend) { try { chartTrend.destroy(); } catch (_) {} chartTrend = null; }
-    const labels = [];
-    const now = new Date();
-    for (let i = values.length - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      labels.push(d.toLocaleString("default", { month: "short" }));
-    }
-    chartTrend = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label: "Issuer score",
-          data: values,
-          borderColor: scoreColor,
-          backgroundColor: scoreColor + "26",
-          tension: 0.35,
-          borderWidth: 2.5,
-          pointRadius: 3,
-          pointBackgroundColor: scoreColor,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, suggestedMin: 300, suggestedMax: 850 },
-        },
-      },
+  function renderTrendChart(values, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("issuer-trend-chart"), {
+      entry: "trend", form: "line", title: "Issuer score trend", unit: "score, 300–850",
+      period: "12 monthly values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(values.length, "mo"), series: [{ label: "Issuer score", data: values }], suggestedMin: 300, suggestedMax: 850, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -251,7 +222,7 @@
         lastResult = R().publish("issuerDueDiligence", R().result(g, result.score));
         const btn = document.getElementById("issuer-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderTrendChart(result.trend12m, color(result.score));
+        renderTrendChart(result.trend12m, g);
       } catch (err) {
         console.warn("[issuer-due-diligence] render failed:", err);
         container.innerHTML = `

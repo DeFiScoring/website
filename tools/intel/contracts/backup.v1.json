@@ -1,0 +1,156 @@
+{
+  "$comment": "INT-024 (#1092) backup, restoration and integrity verification contract for the isolated internal Local AI Engineering Intelligence system. Implemented by tools/intel/lib/backup.js; runbook docs/intel/backup-restore.md; checked by test/intel-backup.mjs. Status provisional: the table list is an argument; the rehearsal uses every ei_* table in tools/intel/infra/migrations (INT-019 #1087, INT-021 #1089) and the INT-020 (#1088) layout (buckets quarantine, evidence, releases; keys sha256/<hex>).",
+  "id": "intel-backup",
+  "version": 1,
+  "status": "provisional",
+  "issue": "#1092",
+  "depends_on": [
+    "#1069",
+    "#1087",
+    "#1088",
+    "#1143"
+  ],
+  "hash": {
+    "algorithm": "sha256",
+    "encoding": "lowercase hex, 64 characters"
+  },
+  "canonical_json": {
+    "rules": [
+      "object keys sorted by Unicode code point (equivalently UTF-8 byte order), locale independent",
+      "no insignificant whitespace",
+      "numbers as JavaScript JSON.stringify writes them; non-finite numbers are refused (value_unsupported)",
+      "members whose value is undefined are omitted; null is kept"
+    ]
+  },
+  "table_spec": {
+    "$comment": "Passed in by the caller; names are SQL identifiers ^[A-Za-z_][A-Za-z0-9_]*$ and never start with sqlite_.",
+    "fields": {
+      "name": "table name",
+      "primary_key": "non-empty list of columns that orders the export and must be unique",
+      "references": "optional list of {column, kind, bucket_column?, digest_column?, size_column?}. kind r2_key: the value is an object key; with bucket_column the object must be in the bucket that column names; with digest_column its bytes must hash to that column (reference_digest_mismatch); with size_column its length must equal that column (reference_size_mismatch). kind r2_digest: the value is a sha256 hex, optionally prefixed sha256: or sha256/, and some object (in bucket_column's bucket, if given) must have that digest; digest_column and size_column are refused on it. NULL values are not references"
+    }
+  },
+  "table_export": {
+    "path": "d1/<table>.jsonl",
+    "format": "one canonical JSON object per row, each line terminated by a newline; an empty table is an empty file",
+    "row_order": "ascending by primary_key columns: NULL < numbers (numeric) < text (code point) < blob (byte order); ties broken by the canonical row text",
+    "values": {
+      "null": "null",
+      "integer": "JSON number when within Number.MAX_SAFE_INTEGER, otherwise {\"$int\": \"<decimal>\"}",
+      "real": "JSON number",
+      "text": "JSON string",
+      "blob": "{\"$b64\": \"<base64>\"}"
+    },
+    "digest": "sha256 of the exact file bytes",
+    "ddl": "the table's CREATE TABLE plus its CREATE INDEX and CREATE TRIGGER statements from sqlite_master (automatic indexes excluded), in order table, index, trigger, then name; ddl_sha256 is sha256 of each statement followed by \";\\n\", concatenated",
+    "sequence": "the table's sqlite_sequence value when it has one (AUTOINCREMENT), else null"
+  },
+  "object_snapshot": {
+    "path": "r2/objects/<sha256> (one file per distinct digest; the same bytes in two buckets share it)",
+    "entry": {
+      "bucket": "logical bucket name",
+      "key": "object key, any string",
+      "size": "byte length",
+      "sha256": "recomputed from the bytes read"
+    },
+    "order": "ascending by bucket, then key (code point)",
+    "stored_checksum": "when the store reports a sha256 checksum for an object it must equal the recomputed digest (object_checksum_mismatch otherwise)",
+    "buckets": "r2 is one R2-shaped store (logical bucket \"default\") or a map of logical bucket name ([a-z0-9][a-z0-9_-]{0,62}) to store; every bucket is snapshotted"
+  },
+  "manifest": {
+    "path": "manifest.json",
+    "schema_id": "intel-backup-manifest/1",
+    "encoding": "canonical JSON followed by one newline",
+    "fields": {
+      "schema": "intel-backup-manifest/1",
+      "created_at": "ISO-8601 string passed in by the caller (never read from the clock, so the same input gives the same bytes)",
+      "source": "{environment, d1, r2}: names of the source environment and its resources",
+      "policy": "{orphans}: error, warn or ignore for objects no declared reference points at",
+      "d1.tables[]": "{name, primary_key, references, file, row_count, bytes, sha256, ddl[], ddl_sha256, sequence}, sorted by name",
+      "r2": "{buckets[], object_count, bytes, objects[]}; every object's bucket is in buckets",
+      "manifest_sha256": "sha256 of the canonical JSON of the manifest without this field"
+    },
+    "signing": "not signed (owner decision 2026-12-19): record manifest_sha256 outside the bundle (e.g. the Master Register, #1089) and pass it as the pin on restore (manifest_pin_mismatch). A bundle without a recorded pin is not trusted for recovery."
+  },
+  "isolation_rule": {
+    "$comment": "A restore target {environment, d1: {name, id?}, r2: {name, buckets?: {logical: physical name}}} is refused (target_production_refused) when any rule below matches; every name, including each physical bucket name, is checked. Production identifiers are read from the top level of the root wrangler.jsonc at call time.",
+    "production_identifiers": {
+      "worker": "name (exact match only)",
+      "id": "d1_databases[].database_id and preview_database_id, kv_namespaces[].id and preview_id (exact, or contained with dashes ignored)",
+      "name": "d1_databases[].database_name, r2_buckets[].bucket_name and preview_bucket_name, queues.producers[].queue (exact, or contained as a run of tokens)"
+    },
+    "production_tokens": [
+      "prod",
+      "production",
+      "live"
+    ],
+    "isolation_markers": [
+      "intel",
+      "rehearsal",
+      "local"
+    ],
+    "tokens": "lower-cased runs of [a-z0-9]; every name (environment, d1.name, r2.name) needs at least one isolation marker token and no production token",
+    "empty_target": "the target D1 has no user table and no target bucket lists an object (target_not_empty otherwise); the target has a store for every bucket in the manifest (bucket_missing otherwise)"
+  },
+  "report": {
+    "schema_id": "intel-backup-verification/1",
+    "fields": {
+      "ok": "true when there is no finding of severity error",
+      "manifest_sha256": "as recorded in the manifest checked",
+      "summary": "{errors, warnings, tables, rows, objects, restored?}",
+      "findings[]": "{code, severity, subject, ...detail}, sorted by code then subject; every finding is kept"
+    }
+  },
+  "codes": {
+    "manifest_malformed": "error: manifest missing, not an object, or a required field has the wrong shape",
+    "manifest_schema_unsupported": "error: schema is not intel-backup-manifest/1",
+    "manifest_hash_mismatch": "error: manifest_sha256 does not match the recomputed hash",
+    "manifest_not_pinned": "warning: the bundle was restored without the hash recorded out of band, so it was checked only against itself",
+    "manifest_pin_mismatch": "error: manifest_sha256 differs from the hash recorded out of band",
+    "identifier_invalid": "error: a table, column or primary-key name is not a plain SQL identifier",
+    "tables_invalid": "error: the table list is empty, repeats a table or names an unknown reference kind",
+    "primary_key_unknown": "error: a primary-key column does not exist",
+    "primary_key_not_unique": "error: two rows share a declared primary key",
+    "value_unsupported": "error: a value cannot be encoded (non-finite number, unknown type)",
+    "backup_incomplete": "error: the backup was refused because the source had error findings",
+    "table_missing": "error: a declared table is absent (source, bundle or restored target)",
+    "table_unexpected": "error: a table or table file that the manifest does not name",
+    "table_not_in_spec": "warning: a source table that the table list does not cover, so it is not backed up",
+    "table_malformed": "error: a table file is not newline-terminated canonical JSONL",
+    "table_row_count_mismatch": "error: row count differs from the manifest",
+    "table_hash_mismatch": "error: digest of the (re-derived) export differs from the manifest",
+    "table_ddl_mismatch": "error: DDL digest differs from the manifest",
+    "table_sequence_mismatch": "error: AUTOINCREMENT counter differs from the manifest",
+    "fk_violation": "error: PRAGMA foreign_key_check reports a row whose parent is missing",
+    "fk_check_unavailable": "warning: the foreign-key check could not run",
+    "object_missing": "error: an object in the manifest is absent",
+    "object_unexpected": "error: an object or bundle file that the manifest does not name",
+    "object_digest_mismatch": "error: recomputed sha256 differs from the manifest",
+    "object_size_mismatch": "error: byte length differs from the manifest or the listing",
+    "object_checksum_mismatch": "error: the store's recorded checksum differs from the recomputed digest (source corruption)",
+    "r2_list_incomplete": "error: a bucket reported a truncated listing without a new cursor",
+    "bucket_missing": "error: the target (or restored store map) has no store for a bucket the manifest lists",
+    "r2_invalid": "error: r2 is neither an R2-shaped store nor a map of bucket name to R2-shaped store",
+    "object_orphan": "error or warning per policy.orphans: an object no declared reference points at",
+    "reference_unresolved": "error: a declared reference column holds a key or digest with no object",
+    "reference_digest_mismatch": "error: an r2_key reference resolves, but the object's bytes do not hash to the row's digest_column",
+    "reference_size_mismatch": "error: an r2_key reference resolves, but the object's length differs from the row's size_column",
+    "reference_column_unknown": "error: a declared reference column does not exist",
+    "references_checked": "info: how many reference values were checked",
+    "target_unidentified": "error: the restore target is not described",
+    "target_production_refused": "error: the restore target matches the isolation rule's production test",
+    "target_not_empty": "error: the restore target already holds tables or objects",
+    "restore_failed": "error: the restore transaction failed and was rolled back"
+  },
+  "out_of_scope": [
+    "restoration into production or any non-isolated environment",
+    "a live or scheduled backup job, and any Cloudflare resource, binding or deployment",
+    "a scheduled job that meets the RPO, and a timed rehearsal at realistic volume for the RTO"
+  ],
+  "objectives": {
+    "decided": "2026-12-19, owner",
+    "rpo_hours": 24,
+    "rto_hours": 4,
+    "status": "targets; no scheduled job yet (separate, owner-authorised work)"
+  }
+}

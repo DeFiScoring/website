@@ -14,7 +14,7 @@
 // ----------------------------------------------------------------------------
 
 
-export const EVIDENCE_TAXONOMY_VERSION = "1";
+export const EVIDENCE_TAXONOMY_VERSION = "2";
 
 export const EVIDENCE_TYPES = Object.freeze({
   chain_state: {
@@ -77,7 +77,7 @@ export const TYPE_NAMES = Object.freeze(Object.keys(EVIDENCE_TYPES));
 export const COMMON_REQUIRED = Object.freeze([
   "evidence_type", "source_id", "licence_id", "observed_at", "ingested_at", "unit", "locator", "raw_ref", "status",
 ]);
-export const COMMON_OPTIONAL = Object.freeze(["sub_kind", "effective_at", "lineage", "live", "value", "subject_id", "definition"]);
+export const COMMON_OPTIONAL = Object.freeze(["sub_kind", "effective_at", "lineage", "live", "value", "subject_id", "definition", "dataset"]);
 
 // #119 data-status words, STATUS_VERSION "1" (docs/data-status.md).
 export const DATA_STATUSES = Object.freeze([
@@ -189,8 +189,9 @@ export function independent(a, b) {
 
 // ---------------------------------------------------------------------------
 // Classification of every outbound call site in worker/ (file#function).
-// test/evidence-types.mjs fails when a fetch() call site appears that is not
-// here. `non_evidence` marks deliveries, billing and ops calls.
+// test/evidence-types.mjs fails when an outbound call site appears that is not
+// here: fetch(), an injected fetchImpl(), or a caller of a transport wrapper
+// (scripts/outbound-call-sites.mjs). `non_evidence` marks deliveries, billing and ops calls.
 // A site whose type depends on the request names the rule in `by`.
 // ---------------------------------------------------------------------------
 export const CALL_SITES = Object.freeze({
@@ -201,20 +202,17 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/providers.js#ethCall": { type: "chain_state", sub_kind: "contract_call" },
   "worker/lib/prices.js#priceTokens": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceNative": { type: "market_feed", sub_kind: "spot_price" },
-  "worker/lib/prices.js#cgIdForSymbol": { type: "market_feed", sub_kind: "identifier_lookup" },
-  "worker/lib/prices.js#priceBySymbols": { type: "market_feed", sub_kind: "spot_price" },
-  "worker/lib/prices.js#usdToFiatRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/prices.js#priceByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#nativesByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceMultipleNatives": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/nft.js#alchemyNftCollections": { type: "chain_index", sub_kind: "nft_ownership", mixed: "floorEth is a marketplace listed_ask riding in an ownership row" },
   "worker/lib/nft.js#moralisNftCollections": { type: "chain_index", sub_kind: "nft_ownership" },
   "worker/lib/nft.js#reservoirNftCollections": { type: "marketplace", sub_kind: "listed_ask", mixed: "ownership counts ride in a marketplace row" },
-  // Pre-classified for open PRs so their merge does not trip the coverage test.
-  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above" },
+  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above; each tier is a call site of its own" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
-  "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", sub_kind: "spot_price", by: "per dataset (#162): price → spot_price, supply:* → supply; the envelope is built by #354 writeRecord" },
+  "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", by: "per #162 dataset: price → spot_price; supply:* → supply" },
+  "worker/lib/chain/egress.js#rpcCall": { type: "chain_state", by: "read-only JSON-RPC to a registry endpoint (#210): eth_getBalance → account_balance; eth_call, eth_getCode, eth_getStorageAt → contract_call; eth_getTransactionCount → tx_count; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → block_tip; eth_getLogs → event_log; eth_getTransactionByHash, eth_getTransactionReceipt → chain_state with no sub-kind of their own" },
   "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },
@@ -222,9 +220,7 @@ export const CALL_SITES = Object.freeze({
   "worker/index.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
   "worker/index.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
   "worker/index.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
-  "worker/index.js#ethCall": { type: "chain_state", sub_kind: "contract_call" },
-  "worker/index.js#fetchSnapshotVotes": { type: "chain_index", sub_kind: "offchain_governance" },
-  "worker/index.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
+  "worker/handlers/gas.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
   "worker/index.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
   "worker/handlers/auth-google.js#googleSubject": { type: "non_evidence", note: "Google OAuth signing keys" },
   "worker/handlers/auth-google.js#handleGoogleCallback": { type: "non_evidence", note: "Google OAuth token exchange" },

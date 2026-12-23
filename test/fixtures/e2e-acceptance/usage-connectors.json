@@ -1,0 +1,76 @@
+{
+  "name": "e2e-acceptance/usage-connectors",
+  "note": "Frozen synthetic fixture for test/e2e-usage-connectors.mjs (C27-C40, C45-C49 of the portfolio-intelligence acceptance run, #843). Synthetic payer, members, book and wallets only; no real person, wallet, price or bill. Amounts are integer nano-USD on the synthetic #857 list rates and a synthetic fivefold tariff (#859). Timestamps are fixed.",
+  "clock": {
+    "now_ms": 1797292800000,
+    "quote_expires_ms": 1797296400000,
+    "period": "2026-12",
+    "next_period": "2027-01"
+  },
+  "payer": {
+    "payer_id": "payer_synthetic_01",
+    "policy_version": "pol-e2e-1",
+    "tariff_multiplier": "5",
+    "tariff_revision": "tariff-x5-synthetic",
+    "caps_nano": {
+      "payer": "50000000",
+      "members": { "member_alpha": "40000000", "member_beta": "40000000" },
+      "books": { "book_e2e": "50000000" }
+    }
+  },
+  "book": {
+    "book_id": "book_e2e",
+    "tenant_id": "tenant_e2e",
+    "other_tenant_id": "tenant_other",
+    "membership_version": 3,
+    "accounts": [
+      { "chain": "ethereum", "address": "0x1111111111111111111111111111111111111111", "source": "linked", "role": "primary_login", "proof": true },
+      { "chain": "base", "address": "0x2222222222222222222222222222222222222222", "source": "watched", "role": "member" },
+      { "chain": "arbitrum", "address": "0x3333333333333333333333333333333333333333", "source": "imported", "role": "member" }
+    ]
+  },
+  "view": {
+    "cutoff_ms": 1797289200000,
+    "policy": { "revision": "view-pol-1", "supported_chains": ["eip155:1", "eip155:8453", "eip155:42161"], "market": ["usdc-usd"], "token": [], "fx": [] }
+  },
+  "run": {
+    "reserve_nano": "22950000",
+    "receipts": [
+      { "request_id": "rq-1", "model": "@cf/openai/gpt-oss-20b", "prompt_tokens": 2000, "completion_tokens": 350 },
+      { "request_id": "rq-2", "model": "@cf/openai/gpt-oss-20b", "prompt_tokens": 2000, "completion_tokens": 350 },
+      { "request_id": "rq-3", "model": "@cf/openai/gpt-oss-20b", "prompt_tokens": 2000, "completion_tokens": 350 },
+      { "request_id": "rq-4", "model": "@cf/openai/gpt-oss-120b", "prompt_tokens": 3000, "completion_tokens": 450 }
+    ],
+    "expected_list_nano": "2902500",
+    "expected_capture_nano": "14512500",
+    "expected_release_nano": "8437500"
+  },
+  "concurrency": {
+    "requests": 12,
+    "max_nano_each": "9000000",
+    "expected_winners": 5
+  },
+  "accounts": {
+    "user_paid": { "id": "user_e2e_paid", "wallet": "0x4444444444444444444444444444444444444444", "tier": "plus" },
+    "user_lapsed": { "id": "user_e2e_lapsed", "wallet": "0x5555555555555555555555555555555555555555", "legacy_ai_explain_used": 150 },
+    "user_other": { "id": "user_e2e_other", "wallet": "0x6666666666666666666666666666666666666666" }
+  },
+  "stripe": {
+    "webhook_secret": "whsec_e2e_synthetic",
+    "price_pro": "price_e2e_pro",
+    "price_plus": "price_e2e_plus",
+    "customer": "cus_e2e_synthetic",
+    "subscription": "sub_e2e_synthetic",
+    "period_end_s": 1799971200
+  },
+  "score_row": {
+    "wallet": "0x4444444444444444444444444444444444444444",
+    "score": 712,
+    "loan_reliability": 70,
+    "liquidity_provision": 55,
+    "governance": 40,
+    "account_age": 80,
+    "computed_at": 1797200000000,
+    "source_json": { "model": "wallet-score-synthetic", "score_band": "good", "coverage": 0.8 }
+  }
+}

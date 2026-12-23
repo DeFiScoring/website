@@ -75,6 +75,8 @@
         scenario: { values: ["peg_loss", "liquidity_withdrawal", "oracle_interruption"] },
         asset_id: { pattern: ID },
         discount: { pattern: /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/ },
+        as_of: { pattern: DATE },
+        depth: { pattern: /^[1-9]\d{0,2}$/ },
       },
       transient: ["view"],
       migrations: {},
@@ -99,6 +101,8 @@
         scenario: { values: ["peg_loss", "liquidity_withdrawal", "oracle_interruption"] },
         asset_id: { pattern: ID },
         discount: { pattern: /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/ },
+        as_of: { pattern: DATE },
+        depth: { pattern: /^[1-9]\d{0,2}$/ },
       },
       transient: ["view"],
       migrations: {},
@@ -243,14 +247,14 @@
       if (view.pin_mode === "pinned") notes.push("This screen has no snapshot to pin, so the view opens on current data.");
     } else if (view.pin_mode === "live") delete p.as_of;
     else if (view.pinned_as_of) p.as_of = view.pinned_as_of;
-    else if (!p.as_of) {
-      // A pinned view that lost its snapshot date never opens on current data
-      // without the user choosing to (#233).
-      notes.push("This view is pinned but has no snapshot date. Open it on current data or choose a snapshot.");
-      var lc = canonical(kind, p);
-      return { href: null, params: lc.params, notes: notes, dropped: lc.dropped, missing: lc.missing };
-    }
     var c = canonical(kind, p);
+    var pinKey = s.pin ? s.pin.key : (s.pin !== null && s.pinnable !== false ? "as_of" : null);
+    if (view.pin_mode === "pinned" && pinKey && !c.params[pinKey]) {
+      notes.push(pinKey === "run"
+        ? "This view has no valid pinned run. Choose a run or open current data."
+        : "This view is pinned but has no valid snapshot date. Open it on current data or choose a snapshot.");
+      return { href: null, params: c.params, notes: notes, dropped: c.dropped, missing: c.missing };
+    }
     if (s.path == null) notes.push("This screen is not available yet; the view's filters are kept.");
     return { href: s.path == null ? null : s.path + (c.string ? "?" + c.string : ""), params: c.params, notes: notes, dropped: c.dropped, missing: c.missing };
   }

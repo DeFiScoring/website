@@ -1,0 +1,141 @@
+{
+  "$comment": "INT-015 (#1083) redaction and classification contract for the internal engineering-intelligence pipeline (intel.redaction.v1). tools/intel/lib/redaction.js implements it; test/intel-redaction.mjs fails on any drift. Classes are the data classes of the architecture (#1069, docs/intel/architecture.md). Adding a detector is a minor change; changing a class, a disposition rule, the marker or the log allowlist is a new contract version.",
+  "schema": "intel.redaction.v1",
+  "contract_version": "intel-redaction/2",
+  "issue": "#1083 (INT-015)",
+  "status": "proposed",
+  "provides": "intel.redaction.v1",
+  "consumes": [
+    "intel.architecture.v1",
+    "intel.threats.v1",
+    "intel.ci-records.v1",
+    "intel.ingest-api.v1"
+  ],
+  "classes": [
+    "ci-public",
+    "ci-internal",
+    "restricted",
+    "customer-data"
+  ],
+  "dispositions": [
+    "accept",
+    "accept_redacted",
+    "quarantine",
+    "refuse"
+  ],
+  "disposition_rules": {
+    "refuse": "any customer-data finding: the batch is not stored anywhere",
+    "quarantine": "any restricted finding (definite or uncertain credential, a finding in a key, nesting over 32): held in quarantine, never released",
+    "accept_redacted": "only ci-internal findings: releasable in redacted form after admission",
+    "accept": "no finding: releasable after admission"
+  },
+  "marker": "[REDACTED:<detector>]",
+  "prior_markers": "a marker of a restricted detector already in the input is a restricted finding with action none: a record stored in redacted form stays restricted",
+  "detectors": [
+    {
+      "id": "private_key",
+      "class": "restricted"
+    },
+    {
+      "id": "github_token",
+      "class": "restricted"
+    },
+    {
+      "id": "aws_access_key_id",
+      "class": "restricted"
+    },
+    {
+      "id": "slack_token",
+      "class": "restricted"
+    },
+    {
+      "id": "stripe_key",
+      "class": "restricted"
+    },
+    {
+      "id": "google_api_key",
+      "class": "restricted"
+    },
+    {
+      "id": "npm_token",
+      "class": "restricted"
+    },
+    {
+      "id": "jwt",
+      "class": "restricted"
+    },
+    {
+      "id": "url_credentials",
+      "class": "restricted"
+    },
+    {
+      "id": "authorization_header",
+      "class": "restricted"
+    },
+    {
+      "id": "secret_assignment",
+      "class": "restricted"
+    },
+    {
+      "id": "email",
+      "class": "customer-data"
+    },
+    {
+      "id": "ipv4_public",
+      "class": "customer-data"
+    },
+    {
+      "id": "wallet_address",
+      "class": "ci-internal"
+    },
+    {
+      "id": "secret_field",
+      "class": "restricted"
+    },
+    {
+      "id": "high_entropy",
+      "class": "restricted"
+    },
+    {
+      "id": "too_deep",
+      "class": "restricted"
+    }
+  ],
+  "key_findings": "key_<detector>, class of the detector, action quarantine",
+  "waivers": {
+    "fields": [
+      "detector",
+      "path"
+    ],
+    "review_fields": [
+      "reason",
+      "reviewer",
+      "expires"
+    ],
+    "never_waivable_classes": [
+      "restricted"
+    ],
+    "never_waivable_detectors": [
+      "secret_field"
+    ]
+  },
+  "log_fields": [
+    "request_id",
+    "identity",
+    "batch_id",
+    "status",
+    "code",
+    "line",
+    "path",
+    "records",
+    "bytes",
+    "class",
+    "disposition",
+    "detector",
+    "findings",
+    "quarantined",
+    "duration_ms",
+    "contract",
+    "object_key"
+  ]
+}

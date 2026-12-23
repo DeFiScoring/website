@@ -1,7 +1,7 @@
 // Cohorts and last-complete-cohort selection (#198). Pure: no I/O, no
 // bindings, no clock. Storage (D1 `cohorts` rows and a `current_cohort`
-// pointer per dataset) is a later, #200-allocated migration; this module
-// fixes the rules that storage must follow.
+// pointer per dataset, migration 0061) is ./cohorts-d1.js; this module
+// fixes the rules that storage follows.
 //
 // A crawl writes items into a *staging* cohort. The cohort becomes
 // *complete* when every expected subject has an item, observed or carrying
@@ -60,6 +60,10 @@ export const REASON = Object.freeze({
   POINTER_MOVED: "pointer_moved",
   OLDER_THAN_CURRENT: "older_than_current",
   DATASET_MISMATCH: "dataset_mismatch",
+  WITHDRAWN: "withdrawn",
+  CACHED_NOT_CURRENT: "cached_not_current",
+  CACHED_NOT_PROMOTED: "cached_not_promoted",
+  CACHED_UNREADABLE: "cached_unreadable",
   DUPLICATE_SUBJECT: "duplicate_subject",
   BAD_STATUS: "bad_status",
   VALUE_WITHOUT_OBSERVATION: "value_without_observation",
@@ -220,13 +224,19 @@ const FRESHNESS_TO_VIEW = {
  * `usable` follows #146: false once past the withhold budget (shown, not
  * used in scores/ranks). `status` is the #119 word for the cohort as a whole.
  */
-export function selectServed({ pointer, getCohort, evaluate, latest = null }) {
+export function selectServed({ pointer, getCohort, evaluate, latest = null, withdrawn = () => false }) {
   const refresh = latest && latest.cohort_id !== pointer.current
     ? { cohort_id: latest.cohort_id, state: latest.state, reason: latest.reason ?? null }
     : null;
   if (!pointer.current) {
     return { view: VIEW.UNAVAILABLE, reason: REASON.NO_COMPLETE_COHORT, usable: false, status: "unavailable",
       cohort_id: null, as_of: null, age_ms: null, coverage: null, items: null, refresh };
+  }
+  // A withdrawn publication is never served as current, even if it is the
+  // pointer's cohort: the answer is an explicit unavailability.
+  if (withdrawn(pointer.current) === true) {
+    return { view: VIEW.UNAVAILABLE, reason: REASON.WITHDRAWN, usable: false, status: "unavailable",
+      cohort_id: pointer.current, as_of: null, age_ms: null, coverage: null, items: null, refresh };
   }
   const c = getCohort(pointer.current);
   if (!c) {
@@ -245,6 +255,32 @@ export function selectServed({ pointer, getCohort, evaluate, latest = null }) {
     cohort_id: c.cohort_id, as_of: c.as_of, age_ms: f.age_ms ?? null,
     coverage: c.coverage, items: c.items, refresh,
   };
+}
+
+/**
+ * Read a cohort through a cache copy without trusting the copy. The pointer
+ * (read from D1) decides which cohort is current; a cached copy is used only
+ * when it is that cohort, promoted, and not withdrawn. Any other copy (an
+ * older cohort left under a fixed key, a superseded one written by a late
+ * cache warmer, unreadable bytes) is refused and the cohort is read from the
+ * store instead. Returns { cohort, source: "cache"|"store"|null, refused }.
+ */
+export function readCachedCohort({ pointer, cachedText, getCohort, withdrawn = () => false }) {
+  if (!pointer.current) return { cohort: null, source: null, refused: null };
+  if (withdrawn(pointer.current) === true) return { cohort: null, source: null, refused: REASON.WITHDRAWN };
+  let refused = null;
+  if (cachedText != null) {
+    let c = null;
+    try { c = deserializeCohort(cachedText); } catch { refused = REASON.CACHED_UNREADABLE; }
+    if (c) {
+      if (c.dataset !== pointer.dataset) refused = REASON.DATASET_MISMATCH;
+      else if (c.cohort_id !== pointer.current) refused = REASON.CACHED_NOT_CURRENT;
+      else if (c.state !== COHORT_STATE.PROMOTED) refused = REASON.CACHED_NOT_PROMOTED;
+      else return { cohort: c, source: "cache", refused: null };
+    }
+  }
+  const fromStore = getCohort(pointer.current);
+  return { cohort: fromStore ?? null, source: fromStore ? "store" : null, refused };
 }
 
 // ---------- serialization: one byte form for D1 rows, KV copies and tests ----------

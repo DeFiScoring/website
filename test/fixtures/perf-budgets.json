@@ -4,7 +4,10 @@
   "approval": {
     "date": "2026-12-18",
     "by": "repository owner, instruction in session DFS-20261218-S23",
-    "checked_on": "main @ 6aa93c70, 3 runs: every route within budget (40/40); weight at 95.2% of budget in every cell; CI's Jekyll build within budget on PR #1005"
+    "checked_on": "main @ 6aa93c70, 3 runs: every route within budget (40/40); weight at 95.2% of budget in every cell; CI's Jekyll build within budget on PR #1005. research-index script and unavailable total raised for the evidence resolver the index loads (PR #934): measured script_bytes 177514, unavailable total_bytes 273977, budgets set by the x1.05 KiB rule."
+  },
+  "proposed_profiles": {
+    "390px-slow4g-cpu4x": "Lighthouse mobile preset (Slow 4G, 4x CPU) at 390px, added 2026-12-18. Its timing budgets come from one 4-vCPU container; a 4x slowdown of a slower CI runner is slower still, so its breaches are reported, not enforced, until the owner approves them after CI has produced its own numbers. Remove this entry to enforce it."
   },
   "measured": {
     "at": "2026-12-18T01:06:21.912Z",
@@ -16,7 +19,8 @@
     "requests": "max over runs + 2",
     "bytes": "max over runs x 1.05, rounded up to a whole KiB",
     "cls": "0.1 when the max over runs is at most 0.1; otherwise max over runs x 1.2, rounded up to 0.01",
-    "timings": "Web Vitals 'good' thresholds; not derived from this runner"
+    "timings": "unthrottled profiles: Web Vitals 'good' thresholds, not derived from this runner",
+    "throttled_timings": "fcp, lcp and ready: max over runs x 1.25, rounded up to 100 ms; tbt: max(200, max over runs x 1.5, rounded up to 50 ms)"
   },
   "timings": {
     "fcp_ms": 1800,
@@ -28,180 +32,312 @@
       "1280px/complete": {
         "requests": 9,
         "script_bytes": 13312,
-        "style_bytes": 44032,
+        "style_bytes": 51200,
         "total_bytes": 106496,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 9,
         "script_bytes": 13312,
-        "style_bytes": 44032,
+        "style_bytes": 51200,
         "total_bytes": 106496,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 9,
         "script_bytes": 13312,
-        "style_bytes": 44032,
+        "style_bytes": 51200,
         "total_bytes": 106496,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 9,
         "script_bytes": 13312,
-        "style_bytes": 44032,
+        "style_bytes": 51200,
         "total_bytes": 106496,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 9,
+        "script_bytes": 13312,
+        "style_bytes": 51200,
+        "total_bytes": 106496,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 2300,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 9,
+        "script_bytes": 13312,
+        "style_bytes": 51200,
+        "total_bytes": 106496,
+        "cls": 0.1,
+        "fcp_ms": 2400,
+        "lcp_ms": 2400,
+        "ready_ms": 2400,
+        "tbt_ms": 200
       }
     },
     "research-index": {
       "1280px/complete": {
         "requests": 26,
-        "script_bytes": 162816,
-        "style_bytes": 79872,
-        "total_bytes": 320512,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 346112,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 23,
-        "script_bytes": 162816,
-        "style_bytes": 79872,
-        "total_bytes": 269312,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 294912,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 26,
-        "script_bytes": 162816,
-        "style_bytes": 79872,
-        "total_bytes": 320512,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 346112,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 23,
-        "script_bytes": 162816,
-        "style_bytes": 79872,
-        "total_bytes": 269312,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 294912,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 26,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 346112,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 5400,
+        "tbt_ms": 350
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 23,
+        "script_bytes": 187392,
+        "style_bytes": 86016,
+        "total_bytes": 294912,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 3700,
+        "tbt_ms": 200
       }
     },
     "asset-detail": {
       "1280px/complete": {
         "requests": 27,
-        "script_bytes": 199680,
-        "style_bytes": 79872,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
         "total_bytes": 363520,
         "cls": 0.1
       },
       "1280px/unavailable": {
-        "requests": 23,
-        "script_bytes": 199680,
-        "style_bytes": 79872,
-        "total_bytes": 304128,
+        "requests": 27,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
+        "total_bytes": 322560,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 27,
-        "script_bytes": 199680,
-        "style_bytes": 79872,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
         "total_bytes": 363520,
         "cls": 0.1
       },
       "390px/unavailable": {
-        "requests": 23,
-        "script_bytes": 199680,
-        "style_bytes": 79872,
-        "total_bytes": 304128,
+        "requests": 27,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
+        "total_bytes": 322560,
         "cls": 0.14
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 27,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
+        "total_bytes": 363520,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 4100,
+        "ready_ms": 5000,
+        "tbt_ms": 500
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 27,
+        "script_bytes": 209920,
+        "style_bytes": 86016,
+        "total_bytes": 322560,
+        "cls": 0.14,
+        "fcp_ms": 2300,
+        "lcp_ms": 4100,
+        "ready_ms": 4000,
+        "tbt_ms": 200
       }
     },
     "comparison": {
       "1280px/complete": {
         "requests": 27,
         "script_bytes": 166912,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 343040,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 22,
         "script_bytes": 166912,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 271360,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 27,
         "script_bytes": 166912,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 343040,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 22,
         "script_bytes": 166912,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 271360,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 27,
+        "script_bytes": 166912,
+        "style_bytes": 86016,
+        "total_bytes": 344064,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 5900,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 22,
+        "script_bytes": 166912,
+        "style_bytes": 86016,
+        "total_bytes": 272384,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 2300,
+        "ready_ms": 3700,
+        "tbt_ms": 200
       }
     },
     "watchlist": {
       "1280px/complete": {
         "requests": 17,
         "script_bytes": 91136,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 195584,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 17,
         "script_bytes": 91136,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 195584,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 17,
         "script_bytes": 91136,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 195584,
         "cls": 0.1
       },
       "390px/unavailable": {
         "requests": 17,
         "script_bytes": 91136,
-        "style_bytes": 79872,
+        "style_bytes": 86016,
         "total_bytes": 195584,
         "cls": 0.1
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 17,
+        "script_bytes": 91136,
+        "style_bytes": 86016,
+        "total_bytes": 195584,
+        "cls": 0.1,
+        "fcp_ms": 2400,
+        "lcp_ms": 2400,
+        "ready_ms": 3100,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 17,
+        "script_bytes": 91136,
+        "style_bytes": 86016,
+        "total_bytes": 195584,
+        "cls": 0.1,
+        "fcp_ms": 2200,
+        "lcp_ms": 2300,
+        "ready_ms": 2900,
+        "tbt_ms": 200
       }
     },
     "dashboard-home": {
       "1280px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 76800,
+        "style_bytes": 84992,
         "total_bytes": 401408,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 76800,
+        "style_bytes": 84992,
         "total_bytes": 401408,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 76800,
+        "style_bytes": 84992,
         "total_bytes": 401408,
         "cls": 0.18
       },
       "390px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 76800,
+        "style_bytes": 84992,
         "total_bytes": 401408,
         "cls": 0.18
+      },
+      "390px-slow4g-cpu4x/complete": {
+        "requests": 37,
+        "script_bytes": 275456,
+        "style_bytes": 84992,
+        "total_bytes": 401408,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 3900,
+        "ready_ms": 5600,
+        "tbt_ms": 200
+      },
+      "390px-slow4g-cpu4x/unavailable": {
+        "requests": 37,
+        "script_bytes": 275456,
+        "style_bytes": 84992,
+        "total_bytes": 401408,
+        "cls": 0.1,
+        "fcp_ms": 2300,
+        "lcp_ms": 3900,
+        "ready_ms": 5600,
+        "tbt_ms": 200
       }
     }
   },
@@ -211,6 +347,42 @@
       "cells": "asset-detail 1280px and 390px, complete and unavailable: requests, script_bytes, total_bytes",
       "reason": "#994 (S15, #538) added the shared browser API client assets/js/api-client.js (14.3 KiB) to the asset page; the registry panel now reads through DefiApi instead of direct fetch. Rule unchanged: measured max x 1.05.",
       "ref": "#538"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "every route, 390px-slow4g-cpu4x, complete and unavailable (new profile)",
+      "reason": "Throttled mobile profile added (#537). Measured 5 runs on main @ 8eb12c59 with the asset-detail rise; same weight rules, plus per-cell timing budgets for this profile.",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "asset-detail 390px-slow4g-cpu4x/complete: lcp_ms, ready_ms (lowered)",
+      "reason": "Peers no longer block the asset page and their rankings file is fetched once per lookup (#537). Measured LCP 6332 -> 3860 ms median over 5 runs; same rule (max x 1.25), so a slide back toward 6.3 s is reported.",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-18",
+      "cells": "research-index: total_bytes at 1280px and 390px complete; script_bytes and total_bytes at 390px-slow4g-cpu4x",
+      "reason": "#934 (#222) added research-export.js to the index and raised its script and unavailable-state budgets, but not the complete-state total, which grows by the same script; and #1055 added the throttled cells concurrently with the old weight. main measured 329,044 total bytes against 320,512. Same rule: measured x 1.05.",
+      "ref": "#222"
+    },
+    {
+      "date": "2026-12-19",
+      "cells": "home, research-index, asset-detail, comparison, watchlist, dashboard-home: style_bytes, all profiles and states",
+      "reason": "#912 adds assets/css/tokens.css, imported by the landing, research and dashboard stylesheets. CI measured home 48703, the research pages 81652 and dashboard-home 80241. Rule unchanged: measured max x 1.05, rounded up to a whole KiB (51200, 86016, 84992).",
+      "ref": "#533"
+    },
+    {
+      "date": "2026-12-20",
+      "cells": "asset-detail: script_bytes, all profiles and states; requests and total_bytes, unavailable state; lcp_ms and ready_ms at 390px-slow4g-cpu4x complete",
+      "reason": "#537: the asset page adds research-asset-preload.js (1,506 bytes), which starts the asset record, manifest and peer-group downloads before the deferred scripts finish, and runs research-asset.js before access-state.js and asset-watchlist.js. Measured 199,461 script bytes; in the unavailable state the three hints add requests that fail with the rest (25 requests, 306,825 bytes). Same rules: requests max + 2, bytes x 1.05 rounded up to a whole KiB. Throttled complete LCP fell 3,840 -> 3,250 ms (A/B against main, 5 runs each) and ready, which includes the peers section, 5,092 -> 3,883 ms (median of 3): lowered to max x 1.25, rounded up to 100 ms (3,264 -> 4,100; 3,943 -> 5,000).",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-22",
+      "cells": "dashboard-home: lcp_ms at 390px-slow4g-cpu4x, complete and unavailable",
+      "reason": "#537: step 1 of the onboarding dialog, a new visitor's largest paint, opens when onboarding.js runs instead of at DOMContentLoaded. Measured 3,056-3,104 ms over three runs per state: lowered to max x 1.25, rounded up to 100 ms (3,104 -> 3,900).",
+      "ref": "#537"
     }
   ]
 }

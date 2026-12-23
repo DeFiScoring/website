@@ -9,6 +9,7 @@ import * as store from "../worker/lib/evidence-store.js";
 import {
   OBJECT_CLASSES, OBJECT_STATE, READ_STATE, REFERENCE_AVAILABILITY,
   putObject, readObject, publicReference, expire, publishWithEvidence, objectKey,
+  freezeReplayManifest, verifyReplayManifest, REPLAY_MANIFEST_FORMAT,
 } from "../worker/lib/evidence-store.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
 import { LICENCE_CLASSES, COMMITTABLE_LICENCE_CLASSES, licenceClassOf, isCommittable } from "../worker/lib/licence-class.js";
@@ -50,7 +51,7 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
 {
   const exported = Object.keys(store).filter((k) => typeof store[k] === "function").sort();
   check("the module exports no update/overwrite function",
-    JSON.stringify(exported) === JSON.stringify(["expire", "objectKey", "publicReference", "publishWithEvidence", "putObject", "readObject"]), exported);
+    JSON.stringify(exported) === JSON.stringify(["expire", "freezeReplayManifest", "objectKey", "publicReference", "publishWithEvidence", "putObject", "readObject", "verifyReplayManifest"]), exported);
   check("no exported name suggests mutation", !exported.some((n) => /update|overwrite|replace|set|patch|mutate/i.test(n)));
 }
 
@@ -142,6 +143,64 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("synthetic/open licence: available; vendor-restricted: restricted_by_licence", r1.availability === REFERENCE_AVAILABILITY.AVAILABLE && r2.availability === REFERENCE_AVAILABILITY.RESTRICTED, [r1.availability, r2.availability]);
 }
 
+
+/* ---------- replay-dataset manifests (#196 task 11) ---------- */
+{
+  const s = mk();
+  const bodies = ["1.0001", "1.0002", "1.0003"].map((v) => BODY.replace("1.0002", v));
+  const refs = [];
+  for (const b of bodies) refs.push((await putObject(s, { body: b, request: REQ, envelope: ENV }, { now: NOW })).ref);
+  const f1 = await freezeReplayManifest(s, { id: "fixture-replay-1", description: "synthetic", evidence_refs: refs }, { now: NOW });
+  check("freezing verified members stores a content-addressed manifest under replay/",
+    f1.state === OBJECT_STATE.STORED && f1.key.startsWith("replay/sha256/") && f1.count === 3 && /^sha256:[0-9a-f]{64}$/.test(f1.objects_hash), f1);
+  const f2 = await freezeReplayManifest(s, { id: "fixture-replay-1", description: "synthetic", evidence_refs: [refs[2], refs[0], refs[1], refs[0]] }, { now: "2026-12-30T00:00:00Z" });
+  check("the same members in another order (and later) give the identical manifest ref, as a duplicate no-op",
+    f2.state === OBJECT_STATE.DUPLICATE && f2.ref === f1.ref && f2.objects_hash === f1.objects_hash && s.bucket.putCount.get(f1.key) === 1, f2);
+  const body = JSON.parse(new TextDecoder().decode((await readObject(s, f1.ref)).bytes));
+  check("manifest lists the exact evidence refs, sorted, with size, type, source and observed time",
+    body.format === REPLAY_MANIFEST_FORMAT && JSON.stringify(body.objects.map((o) => o.ref)) === JSON.stringify([...refs].sort()) &&
+    body.objects.every((o) => o.size > 0 && o.evidence_type === "market_feed" && o.source_id === "synthetic_feed" && o.observed_at === ENV.observed_at), body);
+  const f3 = await freezeReplayManifest(s, { id: "fixture-replay-1", description: "synthetic", evidence_refs: refs.slice(0, 2) }, { now: NOW });
+  check("a different member set gives a different manifest ref", f3.state === OBJECT_STATE.STORED && f3.ref !== f1.ref, f3);
+  const v = await verifyReplayManifest(s, f1.ref);
+  check("verify: an intact manifest and all members verify ok", v.ok && v.count === 3 && v.problems.length === 0 && v.id === "fixture-replay-1", v);
+  check("verify: an evidence object is not a replay manifest", (await verifyReplayManifest(s, refs[0])).state === "not_a_replay_manifest");
+
+  // Manifest cannot be overwritten: the store never issues a second put for
+  // it, and bytes replaced out of band (the fake bucket, like R2 without the
+  // adapter's condition, allows a raw put) are reported, never served.
+  await s.bucket.put(f1.key, new TextEncoder().encode('{"format":"replay-manifest/1","objects":[]}'));
+  const vf = await verifyReplayManifest(s, f1.ref);
+  check("verify: manifest bytes replaced out of band are reported tampered", !vf.ok && vf.state === "manifest_tampered", vf);
+  const again = await freezeReplayManifest(s, { id: "fixture-replay-1", description: "synthetic", evidence_refs: refs }, { now: NOW });
+  // #755: a manifest row is reused only when the bucket bytes still hash to the ref.
+  // Replaced bytes are withheld; the re-freeze still writes nothing.
+  check("re-freezing never rewrites a frozen manifest (no store put, row unchanged)",
+    again.state === OBJECT_STATE.WRITE_FAILED && again.reason === "manifest_object_mismatch" && again.ref === f1.ref &&
+    s.bucket.putCount.get(f1.key) === 2 && s.manifest.all().filter((r) => r.cls === "replay").length === 2, { again, puts: s.bucket.putCount.get(f1.key) });
+}
+{
+  const s = mk();
+  const refs = [];
+  for (const v of ["2.1", "2.2"]) refs.push((await putObject(s, { body: BODY.replace("1.0002", v), envelope: ENV }, { now: NOW })).ref);
+  const f = await freezeReplayManifest(s, { id: "fixture-replay-2", evidence_refs: refs }, { now: NOW });
+  const key1 = s.manifest.all().find((r) => r.ref === refs[1]).key;
+  s.bucket.tamper(key1, (b) => { b[4] ^= 1; return b; });
+  const v = await verifyReplayManifest(s, f.ref);
+  check("verify detects a changed (tampered) member and names it", !v.ok && v.problems.length === 1 && v.problems[0].ref === refs[1] && v.problems[0].state === READ_STATE.TAMPERED, v);
+  const t = await freezeReplayManifest(s, { id: "fixture-replay-3", evidence_refs: refs }, { now: NOW });
+  check("freezing refuses a tampered member and reports it", t.state === OBJECT_STATE.REJECTED && t.reason === "members_unverified" && t.problems.some((p) => p.ref === refs[1] && p.state === READ_STATE.TAMPERED), t);
+  await expire(s, refs[0], { rule: "evidence_raw:retention", reason: "past retention (#193)", now: "2027-12-01T00:00:00Z" });
+  const e = await freezeReplayManifest(s, { id: "fixture-replay-4", evidence_refs: [refs[0]] }, { now: NOW });
+  check("freezing refuses an expired (tombstoned) member", e.state === OBJECT_STATE.REJECTED && e.problems[0].state === READ_STATE.EXPIRED, e);
+  const v2 = await verifyReplayManifest(s, f.ref);
+  check("verify reports a member expired after freezing", !v2.ok && v2.problems.some((p) => p.ref === refs[0] && p.state === READ_STATE.EXPIRED), v2);
+  const m = await freezeReplayManifest(s, { id: "fixture-replay-5", evidence_refs: ["sha256:" + "0".repeat(64)] }, { now: NOW });
+  check("freezing refuses a missing member", m.state === OBJECT_STATE.REJECTED && m.problems[0].state === READ_STATE.MISSING, m);
+  const nested = await freezeReplayManifest(s, { id: "fixture-replay-6", evidence_refs: [f.ref] }, { now: NOW });
+  check("freezing refuses a member that is not an evidence/ object", nested.state === OBJECT_STATE.REJECTED && nested.problems[0].state === "not_evidence", nested);
+}
+
 /* ---------- prefixes and retention classes ---------- */
 const doc = fs.readFileSync(path.join(root, "docs/data-contracts/evidence-store.md"), "utf8");
 for (const [cls, c] of Object.entries(OBJECT_CLASSES)) {
@@ -176,6 +235,48 @@ check("pit-archive (#245, on main) maps exactly these licence classes",
   JSON.stringify(Object.keys(STORAGE_CLASS_FOR_LICENCE).sort()) === JSON.stringify(Object.keys(LICENCE_CLASSES).sort()), Object.keys(STORAGE_CLASS_FOR_LICENCE));
 check("pit-archive never keeps values for non-committable classes",
   Object.keys(LICENCE_CLASSES).filter((c) => !isCommittable(c)).every((c) => STORAGE_CLASS_FOR_LICENCE[c] === "hash_only"));
+
+/* ---------- #755: a restored manifest over correct, absent, altered and expired objects ---------- */
+{
+  // Write four objects, snapshot the manifest (the "backup"), then change
+  // the bucket underneath it, as a D1 restore to an earlier point would see.
+  const s = mk();
+  const bodies = ["correct", "absent", "altered", "expired"].map((k) => BODY.replace("synthetic-usd", "synthetic-" + k));
+  const put = [];
+  for (const b of bodies) put.push(await putObject(s, { body: b, request: REQ, envelope: ENV }, { now: NOW }));
+  const [ok, gone, alt, exp] = put;
+  await s.bucket.delete(gone.key);
+  s.bucket.tamper(alt.key, (b) => { b[0] = b[0] ^ 1; return b; });
+  await expire(s, exp.ref, { rule: "synthetic_retention", reason: "test" , now: NOW });
+  const putsBefore = s.bucket.keys().map((k) => [k, s.bucket.putCount.get(k)]);
+  const again = [];
+  for (const b of bodies) again.push(await putObject(s, { body: b, request: REQ, envelope: ENV }, { now: NOW }));
+  const [rOk, rGone, rAlt, rExp] = again;
+  check("#755 restored manifest, matching bytes: reused as a duplicate", rOk.state === OBJECT_STATE.DUPLICATE, rOk);
+  check("#755 restored manifest, object absent: withheld as manifest_object_missing", rGone.state === OBJECT_STATE.WRITE_FAILED && rGone.reason === "manifest_object_missing", rGone);
+  check("#755 restored manifest, object altered: withheld as manifest_object_mismatch", rAlt.state === OBJECT_STATE.WRITE_FAILED && rAlt.reason === "manifest_object_mismatch", rAlt);
+  check("#755 expired object: refused, never silently recreated", rExp.state === OBJECT_STATE.REJECTED && rExp.reason === "expired_hash_not_rewritten" && !s.bucket.keys().includes(exp.key), rExp);
+  check("#755 missing and divergent reasons are distinct", rGone.reason !== rAlt.reason);
+  check("#755 diagnosis writes nothing: no put, no recreated key, altered bytes left in place for reconciliation",
+    JSON.stringify(s.bucket.keys().map((k) => [k, s.bucket.putCount.get(k)])) === JSON.stringify(putsBefore) && !s.bucket.keys().includes(gone.key)
+      && (await readObject(s, alt.ref)).state === READ_STATE.TAMPERED);
+  const pub = await publishWithEvidence(s, ENV, { body: bodies[1], request: REQ }, { now: NOW });
+  check("#755 publishWithEvidence over a missing object publishes unavailable with the reason, value null",
+    pub.envelope.status === "unavailable" && pub.envelope.value === null && pub.envelope.raw_ref === null && /manifest_object_missing/.test(pub.envelope.reason), pub.envelope);
+  // A bucket that reports R2's stored checksum is compared without reading the body.
+  const t = mk();
+  const w = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  const hex = w.ref.slice(7);
+  let gets = 0;
+  const headWithSum = t.bucket.head, getCount = t.bucket.get;
+  t.bucket.head = async (k) => { const h = await headWithSum(k); return h && { ...h, checksums: { sha256: Uint8Array.from(hex.match(/../g).map((x) => parseInt(x, 16))).buffer } }; };
+  t.bucket.get = async (k) => { gets++; return getCount(k); };
+  const d = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check("#755 a stored R2 SHA-256 checksum is used when present (no body read)", d.state === OBJECT_STATE.DUPLICATE && gets === 0, { d, gets });
+  t.bucket.head = async () => { throw new Error("injected R2 read failure"); };
+  const e = await putObject(t, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check("#755 a bucket read failure withholds (bucket_read_failed), never reports a duplicate", e.state === OBJECT_STATE.WRITE_FAILED && e.reason === "bucket_read_failed", e);
+}
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);

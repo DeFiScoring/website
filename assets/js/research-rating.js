@@ -66,7 +66,7 @@
       ["Subject", "Asset · " + esc(ans.asset.name) + " (" + esc(ans.asset.symbol || "") + ")"],
       ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
       ["Rating as of", t(g.as_of)],
-      ["Model version", esc(cite.model_version || "not recorded")],
+      ["Model version", esc(cite.model_version || "not recorded") + ' · <a href="' + esc(C.methodology ? C.methodology(cite) : "/methodology/") + '" data-methodology>Methodology</a>'],
       ["Horizon", esc(HORIZON[g.horizon] || g.horizon || "not recorded")],
       ["Status", esc(STATUS[g.status] || g.status || "not recorded") + (g.withheld_reason ? " · " + esc(WHY[g.withheld_reason] || String(g.withheld_reason).replace(/_/g, " ")) : "")],
       ["Permalink", '<a href="' + esc(C.href(cite)) + '" data-self>' + esc(C.href(cite)) + "</a>"],

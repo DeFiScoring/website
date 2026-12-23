@@ -30,7 +30,7 @@ check("every entry has an owner: an issue (#n) or a named role, never \"unassign
   manifest.entries.every((e) => /^#\d+$/.test(e.owner) || (manifest.owner_roles || []).includes(e.owner)));
 check("every entry that runs has a time budget and a timeout at least as long",
   manifest.entries.filter((e) => e.lane !== "helper").every((e) => e.budget_s > 0 && e.timeout_s >= e.budget_s));
-check("runner timeouts stay inside the 10-minute worker-tests job, so a hung suite is named before the job is cancelled",
+check("runner timeouts stay inside the 15-minute worker-tests job, so a hung suite is named before the job is cancelled",
   manifest.entries.filter((e) => e.lane === "runner").every((e) => e.timeout_s <= 300));
 check("test/run.mjs reads its timeouts and budgets from this manifest",
   /readFileSync\(path\.join\(here, "manifest\.json"\)/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")) && /timeoutMs:/.test(readFileSync(path.join(root, "test", "run.mjs"), "utf8")));
@@ -75,6 +75,22 @@ const run = (name, mutate = {}, man = goodManifest()) => {
 
 check("fixture: the baseline tree and manifest agree", run("clean").length === 0, run("clean"));
 
+// Contract-index registrations (#200) against the manifest (#556): one source for runner lines.
+const reg = (registrations) => checkManifest(goodManifest(), { ...readFacts(tree("reg-" + registrations.map((r) => r.entry + r.status).join("-"), base())), registrations });
+check("registrations: a main runner line that is a runner entry agrees", reg([{ entry: "alpha", test: "test/alpha.mjs", status: "main" }]).length === 0);
+const regMissing = reg([{ entry: "beta", test: "test/beta.mjs", status: "main" }]);
+check("fixture: a runner line recorded as main in the contract index but absent from the manifest fails", codes(regMissing).join() === "registration-not-in-runner", regMissing);
+const regLane = reg([{ entry: "step", test: "test/step.mjs", status: "main" }]);
+check("fixture: a runner line recorded as main whose manifest lane is not runner fails", codes(regLane).join() === "registration-not-in-runner" && /lane workflow-step/.test(regLane[0].message), regLane);
+const regStale = reg([{ entry: "alpha", test: "test/alpha.mjs", status: "requested" }]);
+check("fixture: a runner line still recorded as requested that already runs fails (stale registration)", codes(regStale).join() === "registration-stale", regStale);
+const regWrongFile = reg([{ entry: "alpha", test: "test/other.mjs", status: "main" }]);
+check("fixture: a main registration naming a different script fails", codes(regWrongFile).join() === "registration-file-mismatch" && /test\/other\.mjs/.test(regWrongFile[0].message) && /test\/alpha\.mjs/.test(regWrongFile[0].message), regWrongFile);
+const regNoFile = reg([{ entry: "alpha", status: "main" }]);
+check("fixture: a main registration missing its script fails", codes(regNoFile).join() === "registration-file-mismatch", regNoFile);
+check("registrations: a requested line with no runner entry yet is not a problem", reg([{ entry: "gamma", test: "test/gamma.mjs", status: "requested" }]).length === 0);
+check("the contract index's runner registrations were read", Array.isArray(facts.registrations) && facts.registrations.length > 100, facts.registrations?.length);
+
 const unclassified = run("unclassified", { files: [...base().files, "test/zz-unregistered-probe.mjs"] });
 check("fixture: a new test/ script that is not in the manifest fails, naming the file",
   codes(unclassified).join() === "unclassified" && /test\/zz-unregistered-probe\.mjs is not in test\/manifest\.json/.test(unclassified[0].message), unclassified);
@@ -101,6 +117,17 @@ check("fixture: a manifest entry naming a workflow step that is not there fails"
   codes(noStep).includes("workflow-stale"), noStep);
 const unknownWf = goodManifest(); unknownWf.entries[2].workflows.push(".github/workflows/nope.yml");
 check("fixture: a manifest entry naming a workflow file that does not exist fails", codes(run("unknown-wf", {}, unknownWf)).join() === "workflow-unknown");
+
+const malformedRunner = tree("malformed-runner", base());
+writeFileSync(path.join(malformedRunner, "test", "run.mjs"), "const SUITE_LIST = [];\n");
+const malformedProblems = checkManifest(goodManifest(), readFacts(malformedRunner));
+check("fixture: an unreadable SUITES declaration fails rather than skipping registration checks",
+  codes(malformedProblems).join() === "runner-unreadable" && malformedProblems[0].file === "test/run.mjs", malformedProblems);
+const missingRunner = tree("missing-runner", base());
+rmSync(path.join(missingRunner, "test", "run.mjs"));
+const missingRunnerProblems = checkManifest(goodManifest(), readFacts(missingRunner));
+check("fixture: a missing runner file fails and cannot be considered a readable SUITES declaration",
+  codes(missingRunnerProblems).includes("missing-file") && codes(missingRunnerProblems).includes("runner-unreadable"), missingRunnerProblems);
 
 const notRun = run("not-run", { run: [] });
 check("fixture: a runner entry that test/run.mjs does not run fails", codes(notRun).join() === "runner-missing", notRun);
@@ -137,14 +164,14 @@ check("fixture: a runner suite run again by name in a workflow that runs npm tes
 dupRun.entries[1].rerun = { reason: "writes a report artifact" };
 check("fixture: the same rerun with a stated reason is accepted", run("dup-run-ok", { workflows: { "w.yml": WF, "n.yml": NPM } }, dupRun).length === 0);
 
-const idx = (status, entry = "alpha") => ({ registrations: [{ file: "test/run.mjs", entry, status, pr: 1 }, { file: "worker/index.js", entry: "x", status: "main", pr: 2 }] });
+const idx = (status, entry = "alpha") => ({ registrations: [{ file: "test/run.mjs", entry, test: `test/${entry}.mjs`, status, pr: 1 }, { file: "worker/index.js", entry: "x", status: "main", pr: 2 }] });
 check("fixture: a contract-index runner line recorded as on main for a runner entry agrees", run("reg-ok", { index: idx("main") }).length === 0);
-const regStale = run("reg-stale", { index: idx("requested") });
+const regStaleIndex = run("reg-stale", { index: idx("requested") });
 check("fixture: a contract-index runner line still \"requested\" for a suite already in the runner fails (one source)",
-  codes(regStale).join() === "registration-stale" && /still lists the test\/run\.mjs line "alpha" as requested/.test(regStale[0].message), regStale);
-const regLane = run("reg-lane", { index: idx("main", "step") });
+  codes(regStaleIndex).join() === "registration-stale" && /still lists the test\/run\.mjs line "alpha" as requested/.test(regStaleIndex[0].message), regStaleIndex);
+const regLaneIndex = run("reg-lane", { index: idx("main", "step") });
 check("fixture: a contract-index runner line recorded as on main for a non-runner entry fails",
-  codes(regLane).join() === "registration-lane", regLane);
+  codes(regLaneIndex).join() === "registration-lane", regLaneIndex);
 check("fixture: a registration for a file not on the tree is not a manifest problem", run("reg-absent", { index: idx("requested", "future-suite") }).length === 0);
 check("runnerRegistrations keeps test/run.mjs lines only", JSON.stringify(runnerRegistrations(idx("main"))) === '{"alpha":"main"}');
 check("runsNpmTest finds npm test and node test/run.mjs run: lines, not comments or other commands",

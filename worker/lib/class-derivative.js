@@ -451,6 +451,8 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     const b = F.bridge;
     const smSev = b && P.bridge.security_model_severity[b.security_model];
     if (!dated(b) || !fin(smSev) || !Array.isArray(b.incidents) || !b.incidents_reviewed_as_of) push('bridge', 'insufficient', null, { reason: 'bridge_security_unknown' });
+    // A multisig bridge's signer threshold is its security; unknown is insufficient, never "enough signers".
+    else if (b.security_model === 'multisig' && !fin(b.threshold)) push('bridge', 'insufficient', null, { reason: 'multisig_threshold_unknown' });
     else {
       const recent = b.incidents.filter((i) => i.date && i.source && ms(i.date) <= t && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
       const incSev = !recent.length ? 0 : recent.some((i) => !i.remediated) ? P.bridge.unremediated_severity : P.bridge.remediated_severity;

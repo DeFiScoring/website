@@ -1,0 +1,91 @@
+{
+  "$comment": "Repair retrieval and held-out historical replay contract (INT-042, DeFiScoring/website#1110). Internal engineering-intelligence tooling only; offline; no model. tools/intel/replay/ implements it; test/intel-repair-replay.mjs fails when they disagree. Status provisional: INT-036 and INT-039 are not built; INT-040 and INT-041 are open PRs (#1177, #1184).",
+  "contract": "intel.repair-replay",
+  "contract_version": "1",
+  "status": "provisional",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "provides": [
+    "intel.repair-retrieval.v1",
+    "intel.replay-report.v1"
+  ],
+  "consumes": [
+    {
+      "interface": "intel.engineering-history",
+      "from": "INT-036",
+      "issue": 1104,
+      "status": "provisional",
+      "use": "stand-in: build-corpus.mjs reads local git and freezes data/corpus.json"
+    },
+    {
+      "interface": "intel.repair-patterns",
+      "from": "INT-039",
+      "issue": 1107,
+      "status": "provisional",
+      "use": "stand-in: commits touching worker/ as knowledge-candidate repair records"
+    },
+    {
+      "interface": "intel.regression-fixture.v1",
+      "from": "INT-040",
+      "issue": 1108,
+      "status": "provisional",
+      "use": "not consumed yet; candidate for stronger relevance labels"
+    },
+    {
+      "interface": "intel.rejected-solution.v1",
+      "from": "INT-041",
+      "issue": 1109,
+      "status": "provisional",
+      "use": "separate rejected and retired lists, filtered by recorded_at before the cutoff"
+    },
+    {
+      "interface": "intel.admission-state.v1",
+      "from": "INT-025",
+      "issue": 1093,
+      "status": "provisional",
+      "use": "rejections served only when admitted, or as marked candidates"
+    }
+  ],
+  "retrieval": {
+    "input": "{ query, cutoff (ISO), issue? }",
+    "output": "{ cutoff, method, strict, considered, repairs: [{id, commit, time, score, subject, provenance}], rejected: [], retired: [] }",
+    "cutoff_rule": "records with time strictly before the cutoff; every statistic computed from them only",
+    "methods": [
+      "system",
+      "lexical",
+      "recency"
+    ],
+    "modes": [
+      "default",
+      "strict (excludes earlier records naming the same issue)"
+    ]
+  },
+  "evaluation": {
+    "split": "sha256('int042-split:'+issue) first byte < 64 -> tune, else heldout",
+    "relevance": "retrieved repair touched at least one gold file (worker/ files changed by the fix)",
+    "metrics": [
+      "hit1",
+      "hit5",
+      "mrr10"
+    ],
+    "comparison": "paired per-case delta, system minus baseline, 95% bootstrap CI resampling issues (2000, seed 1110), wins/losses/ties; strict-mode comparisons reported first",
+    "isolation": "retrieval runs once per case in a node --permission process whose read grant is its own code only; its input (the case, corpus records strictly before the cutoff, rejections recorded before the cutoff, params) arrives on stdin; the evaluator re-runs each case in-process and reads the answer key after retrieval",
+    "contamination_checks": [
+      "no_future_records",
+      "fix_commit_never_retrieved",
+      "retriever_given_only_records_before_cutoff",
+      "considered_equals_input",
+      "rankings_reproduce_in_process",
+      "strict_mode_excludes_same_issue",
+      "retriever_cannot_read_data_files",
+      "canary_absent_outside_answer_key",
+      "split_disjoint_by_issue",
+      "params_reproduce_on_tune_split",
+      "query_written_before_fix",
+      "fix_commit_not_in_query",
+      "disclosure_query_names_a_gold_file",
+      "disclosure_same_issue_history"
+    ],
+    "claim_limit": "measured on this repository's history with a file-overlap proxy; not a qualified capability"
+  },
+  "range": "fe61a09bd530068f0d98c868c6a81aea9ea6a888..681edb54f7464e1d98710e9273fdd44efe4f5d99 (ancestry path, base excluded: a graft root in shallow clones)"
+}

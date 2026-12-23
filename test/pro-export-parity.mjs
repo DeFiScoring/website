@@ -202,8 +202,16 @@ everyCase("withheld: no figure in any format; print says no figures are printed"
   return /No figures are printed/.test(c.html) && !/\d (USD|EUR)/.test(c.html.replace(/FX [\d.]+ as of/, "")) || "print figures";
 });
 everyCase("state labels: complete, exceptions-only and historical books are labelled differently in every format", ok.filter((c) => c.spec.state !== "withheld"), (c) => {
-  const want = { complete: "standard", exceptions: "exceptions_only", historical: "historical" }[c.spec.state];
+  const want = c.spec.template === "exceptions" && c.spec.state === "complete" ? "exceptions_only" : { complete: "standard", exceptions: "exceptions_only", historical: "historical" }[c.spec.state];
   return (jsonOf(c).output_mode === want && c.names.json.startsWith(`defiscoring-${want === "standard" ? "report" : want.replace(/_/g, "-")}-`)) || jsonOf(c).output_mode;
+});
+
+everyCase("exceptions template never claims completeness and retains historical or withheld status", ok.filter((c) => c.spec.template === "exceptions"), (c) => {
+  const j = jsonOf(c);
+  if (c.spec.state === "withheld") return j.output_mode === "withheld" && /Withheld/.test(j.output_label);
+  if (c.spec.state === "historical" && !/historical/i.test(j.output_label)) return "historical limitation missing";
+  if (!/exceptions-only/i.test(j.output_label) || !/not a complete book/.test(j.output_label)) return j.output_label;
+  return j.positions.length === 0 && j.subtotals.length === 0 && j.scenarios.length === 0;
 });
 
 /* ---------- determinism, no AI, no network, no seat ---------- */

@@ -180,6 +180,45 @@ check("worked example: 125,000 × 0.8 / 80,000 = 1.2500 and / 88,000 = 1.1364",
   check("the case file stays a valid hash chain through the journey", j.cases.get(id).file.verify().ok);
 }
 
+// ── Immutable correction history and retry (#752) ──
+{
+  const j = fresh(), id = reviewed(j, CORR, CORR);
+  const request = { version: V2, statements: structuredClone(FX.corrected_statements) };
+  const published = J.publish(j, id, "ap_1", { at: T("11:00"), replacement: request });
+  const state = () => JSON.stringify({ versions: [...j.artifacts], notices: [...j.notices], status: J.versionStatus(j, V1) });
+  const snapshot = state();
+  request.statements.find((s) => s.id === "hf_1000").value.value = "9.9";
+  check("editing the caller's replacement input cannot change a published version or notice", published.ok && state() === snapshot);
+  const retry = J.publish(j, id, "ap_1", { at: T("11:01"), replacement: request });
+  check("a repeated publication is refused without changing immutable history", !retry.ok && retry.reason === "already_published" && state() === snapshot);
+  check("settling a published case cannot regress the recipient's status", J.settle(j, id) === "corrected");
+  check("editing a published case needs a separate correction", J.edit(j, id, { evidence_digest: "sha256:new" }, T("11:02")).reason === "already_published" && state() === snapshot);
+  published.notice.changed[0].after.value = "changed";
+  check("editing a returned notice cannot alter publication history", state() === snapshot);
+  const after = J.submitChallenge(j, { viewer: "rec_1", version: V1, target: { kind: "statement", id: "debt_1000" }, link: LINK, at: T("11:03") });
+  J.assign(j, after.case_id, { reviewers: ["rv_a", "rv_b"], evidence_digest: EV, at: T("11:04") });
+  J.seal(j, after.case_id, "rv_a", CORR, T("11:05")); J.seal(j, after.case_id, "rv_b", CORR, T("11:06"));
+  const fork = J.publish(j, after.case_id, "ap_1", { at: T("11:07"), replacement: { version: "rpt_a_2026-12-01_v3", statements: FX.corrected_statements } });
+  check("a second correction cannot fork a superseded original", !fork.ok && fork.reason === "version_already_superseded" && state() === snapshot);
+}
+{
+  const j = fresh(), id = reviewed(j, CORR, CORR);
+  const other = "rpt_b_2026-12-01_v1";
+  const initial = JSON.stringify([...j.artifacts]);
+  for (const version of [V1, other]) {
+    const p = J.publish(j, id, "ap_1", { at: T("11:00"), replacement: { version, statements: FX.corrected_statements } });
+    check("a correction requires a fresh version id", !p.ok && p.reason === "replacement_version_exists" && JSON.stringify([...j.artifacts]) === initial);
+  }
+  const dup = J.publish(j, id, "ap_1", { at: T("11:00"), replacement: { version: V2, statements: [...FX.corrected_statements, FX.corrected_statements[0]] } });
+  check("duplicate statement IDs do not create an ambiguous replacement", !dup.ok && dup.reason === "invalid_replacement" && JSON.stringify([...j.artifacts]) === initial);
+  const deliveries = [{ channel: "unknown", recipient: "rec_1", state: "delivered" }];
+  let bad;
+  try { bad = J.publish(j, id, "ap_1", { at: T("11:01"), replacement: { version: V2, statements: FX.corrected_statements }, deliveries }); } catch (e) { bad = { ok: false, reason: "threw" }; }
+  check("an invalid notice leaves the initial version and case intact, allowing retry", !bad.ok && bad.reason === "invalid_notice_delivery" &&
+    JSON.stringify([...j.artifacts]) === initial && j.notices.size === 0 && J.recipientStatus(j, id, "rec_1", T("11:02")).status === "publication_pending");
+  check("a valid retry publishes one linked replacement after notice validation", J.publish(j, id, "ap_1", { at: T("11:03"), replacement: { version: V2, statements: FX.corrected_statements } }).ok &&
+    j.artifacts.get(V1).replaced_by === V2 && j.artifacts.get(V2).replaces === V1 && j.notices.size === 1);
+}
 // ── prototype page (built from this module) ──
 {
   const html = buildPage();

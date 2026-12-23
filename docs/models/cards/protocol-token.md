@@ -17,7 +17,7 @@ Each factor group is one dimension, mapped to the #177 common keys. Factor state
 - **governance_controls** (#177 `governance`). Reads the control facets from #110, using the `governanceFacets` output: an EOA-held upgrade facet, the minimum change delay against the timelock minimum, and verified-immutable contracts (`observed_none`). Every control fact shown carries its source and as-of. A governance receipt (for example an executed vote that moves treasury funds) is control evidence only; it never stands in for a treasury disclosure.
 - **treasury** (class-specific: issuer resilience). Measures the share of the treasury held in the token itself. An undisclosed treasury is `insufficient`, never zero, whatever governance receipts exist; the treasury disclosure is not control evidence either.
 - **exploit_history** (#177 `operational_dependencies`). A reviewed, dated incident list within the lookback window, with remediation status. With no incident in the window, the output is the dated statement "No incident recorded as of <date>." It is never "safe". A review older than its maximum age is `stale`. Only an incident marked `confirmed` counts as a confirmed incident: an unlabelled item still raises severity (conservatively) but is published as unconfirmed (`unconfirmed_incidents`) and lowers confidence (`incident_unconfirmed`). No loss amount is published from an unlabelled item.
-- **realizable_liquidity** (#177 `liquidity`). Exit cost at the reference ladder size, using the `liquidityAtLadder` output. A size beyond depth is maximum severity. A protocol-owned liquidity share above the limit adds its own severity. Capitalization is shown and never read for severity.
+- **realizable_liquidity** (#177 `liquidity`). Exit cost at the reference ladder size, using the `liquidityAtLadder` output. A size beyond depth is maximum severity. A protocol-owned liquidity share above the limit adds its own severity. An unknown protocol-owned share lowers confidence and is named as `protocol_owned_share_unknown`. It is never read as zero. Capitalization is shown and never read for severity.
 
 ## Required and optional inputs
 All five factor groups are required. Unknown unlock, control, treasury or incident data is `insufficient` and withholds the overall rating (`required_dimension_insufficient`); it is never a neutral or favourable default. Stale inputs withhold with `input_stale`. A supply conflict withholds with `sources_in_conflict`. Optional inputs: none in this version.
@@ -47,6 +47,7 @@ Comparing the dated, sourced evidence behind protocol tokens: dilution ahead, wh
 - Incident records depend on the review cadence.
 - Exit cost reflects only the venues we read. Coverage is stated, and fewer venues lowers confidence.
 - Severity mappings are fixture values until baseline measurement (#118/#247).
+- When two supply readings share the latest date, the smaller circulating figure is used, so the unlock share is the more conservative of the two (#621; policy reviewed by the designated owner, 2026-12-19).
 
 ## Fixture summary
 Synthetic dossiers in `test/fixtures/class-protocol-token/dossiers.mjs`; none describes a real token, protocol or incident. Results from `test/class-protocol-token.mjs`:

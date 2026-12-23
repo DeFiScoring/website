@@ -16,26 +16,20 @@
 // becomes `active` only when the register records an owner decision for it
 // (`decision_ref`), which registerProblems() enforces.
 //
-// Not wired into live handlers yet: every current upstream is `under_review`
+// Wired into the evidence endpoint (worker/handlers/v1/evidence.js, owner
+// decision 2026-12-16, #222/#195) through sourceRegisterFor() on the `api`
+// channel; every value there is withheld until grants are recorded.
+// Not yet wired into the other live handlers: every current upstream is `under_review`
 // (no recorded grant), so enforcing it today would withhold all market data.
 // Wiring is the owner decision in #195 (select sources, or "defer; publish
 // only fields permitted today"). The v1 directory already accepts
 // `withheldFields` (worker/handlers/v1/assets.js); withheldFieldsFor() returns
 // that set.
 
-export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated']);
-export const CHANNELS = Object.freeze(['page', 'export', 'api']);
-// Redistribution class → channels it covers.
-export const REDISTRIBUTION = Object.freeze({
-  none: Object.freeze([]),
-  display_only: Object.freeze(['page']),
-  display_and_export: Object.freeze(['page', 'export']),
-  api: Object.freeze(['page', 'export', 'api']),
-});
-export const EXPIRING_WINDOW_MS = 30 * 24 * 3600 * 1000;
+import { CHANNELS, REDISTRIBUTION, licenceDate, fieldDecision } from '../../assets/js/pro/source-licence.js';
+export { CHANNELS, REDISTRIBUTION, EXPIRING_WINDOW_MS, effectiveState, fieldDecision } from '../../assets/js/pro/source-licence.js';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const ms = (d) => (typeof d === 'string' && DAY.test(d) ? Date.parse(d + 'T00:00:00Z') : null);
+export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated']);
 
 /** Problems with the register document itself (strings; [] when valid). */
 export function registerProblems(reg) {
@@ -51,38 +45,11 @@ export function registerProblems(reg) {
     if (!Object.hasOwn(REDISTRIBUTION, l.redistribution)) p.push(`${w}: redistribution class ${l.redistribution}`);
     if (!Array.isArray(l.upstreams) || !l.upstreams.length) p.push(`${w}: no upstream lineage`);
     if ((l.state === 'active' || l.state === 'expiring') && !l.decision_ref) p.push(`${w}: ${l.state} without an owner decision_ref (no grant is assumed)`);
-    if ((l.state === 'active' || l.state === 'expiring') && ms(l.effective) === null) p.push(`${w}: ${l.state} without an effective date`);
-    if (l.expires != null && ms(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
+    if ((l.state === 'active' || l.state === 'expiring') && licenceDate(l.effective) === null) p.push(`${w}: ${l.state} without an effective date`);
+    if (l.expires != null && licenceDate(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
     for (const k of ['contract', 'quote', 'account_id', 'api_key', 'price']) if (k in l) p.push(`${w}: private field ${k} must not be in the public register`);
   }
   return p;
-}
-
-/** The licence's state at `now`, after applying its dates. */
-export function effectiveState(l, now) {
-  if (!l) return 'unknown';
-  if (l.state === 'terminated' || l.state === 'proposed' || l.state === 'under_review') return l.state;
-  const exp = ms(l.expires);
-  if (exp !== null && now >= exp) return 'expired';
-  const eff = ms(l.effective);
-  if (eff === null || now < eff) return 'under_review';
-  if (l.state === 'expired') return 'expired';
-  if (exp !== null && exp - now <= EXPIRING_WINDOW_MS) return 'expiring';
-  return 'active';
-}
-
-/** Decision for one field (by its licence id) on one channel at `now`. */
-export function fieldDecision(reg, licenceId, channel, now) {
-  if (!CHANNELS.includes(channel)) return { decision: 'withheld', reason: `unknown channel ${channel}` };
-  const l = (reg?.licences || []).find((x) => x.licence_id === licenceId);
-  if (!l) return { decision: 'withheld', reason: 'licence_unknown' };
-  const st = effectiveState(l, now);
-  if (st !== 'active' && st !== 'expiring') return { decision: 'withheld', reason: `licence_${st}`, licence_id: licenceId };
-  if (!REDISTRIBUTION[l.redistribution].includes(channel)) {
-    return { decision: 'withheld', reason: `licence_${l.redistribution}_excludes_${channel}`, licence_id: licenceId };
-  }
-  if (l.attribution) return { decision: 'permitted_with_attribution', attribution: l.attribution, licence_id: licenceId, state: st };
-  return { decision: 'permitted', licence_id: licenceId, state: st };
 }
 
 /**
@@ -133,4 +100,30 @@ export function independence(reg, a, b) {
   const ua = new Set([la.source, ...(la.upstreams || [])]);
   const shared = [...new Set([lb.source, ...(lb.upstreams || [])])].filter((u) => ua.has(u)).sort();
   return shared.length ? { independent: false, reason: 'shared_upstream', shared } : { independent: true, shared: [] };
+}
+
+/**
+ * The register as a per-source map for one channel at `now`, in the shape the
+ * browser export and the evidence endpoint read (#222):
+ *   { register_version, sources: { <source>: { redistribution: 'allowed'|'forbidden', licence } } }
+ * A source is `allowed` only when every licence row naming it is permitted on
+ * the channel by fieldDecision(); anything else is `forbidden` with the
+ * licence id and reason. An invalid register yields null, so the caller
+ * clears nothing (fail closed). A source absent from the register is absent
+ * from the map, which also clears nothing.
+ */
+export function sourceRegisterFor(reg, channel, now) {
+  if (!CHANNELS.includes(channel) || registerProblems(reg).length) return null;
+  const sources = {};
+  for (const l of reg.licences) {
+    const d = fieldDecision(reg, l.licence_id, channel, now);
+    const ok = d.decision !== 'withheld';
+    const licence = ok ? (d.attribution ? `${l.licence_id} (${d.attribution})` : l.licence_id) : `${l.licence_id} (${d.reason})`;
+    const prev = sources[l.source];
+    if (prev && prev.redistribution === 'forbidden') continue;
+    sources[l.source] = ok && (!prev || prev.redistribution === 'allowed')
+      ? { redistribution: 'allowed', licence: prev ? `${prev.licence}; ${licence}` : licence }
+      : { redistribution: 'forbidden', licence };
+  }
+  return { register_version: `${reg.schema}@${reg.reviewed_at ?? 'undated'}:${channel}`, channel, sources };
 }

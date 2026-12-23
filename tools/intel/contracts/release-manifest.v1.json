@@ -1,0 +1,121 @@
+{
+ "$comment": "Signed, versioned intelligence release manifests (INT-027, DeFiScoring/website#1095). Internal engineering-intelligence system only. tools/intel/lib/release-manifest.mjs implements it; test/intel-release-manifest.mjs fails when the two disagree. No key material appears here or anywhere in the repository.",
+ "contract": "intel.release-manifest.v1",
+ "version": 1,
+ "status": "proposed",
+ "issue": "#1095 (INT-027)",
+ "consumes": [
+  "intel.admission-state.v1 (INT-025: only admitted items)",
+  "intel.reviewer-authz.v1 (INT-026: the approval passed the reviewer gate)",
+  "intel.usage-rights (INT-023: rechecked at build time)",
+  "intel.cas-store (INT-020: object bytes by digest)",
+  "intel.identities.v1 (release identity, INTEL_RELEASE_SIGNING_KEY)"
+ ],
+ "provides_to": [
+  "intel.sync-client (INT-028)",
+  "intel.revocation-notice.v1 (INT-029)"
+ ],
+ "manifest": {
+  "fields": [
+   "release_id",
+   "schema",
+   "version",
+   "generation",
+   "previous",
+   "created_at",
+   "expires_at",
+   "release_uses",
+   "admission_log",
+   "entries"
+  ],
+  "release_id": "rel_ + first 32 hex of sha256(canonical manifest without release_id)",
+  "generation": "integer >= 1; the first release is 1 with previous null; each later release is greater than the one it links to",
+  "previous": "null or { generation, manifest_digest } of the release it supersedes",
+  "window": "created_at < expires_at <= created_at + max_validity_days; times are whole-second UTC (YYYY-MM-DDTHH:MM:SSZ)",
+  "admission_log": "{ length, head }: the INT-025 log the build read",
+  "entry_fields": [
+   "item_id",
+   "id",
+   "kind",
+   "data_class",
+   "digest",
+   "size",
+   "media_type",
+   "submitter",
+   "reviewer",
+   "decided_at",
+   "admission_seq",
+   "admission_hash"
+  ],
+  "entry_order": "strictly ascending item_id; no duplicates",
+  "additional_fields": false
+ },
+ "canonical_form": "JSON with object keys sorted by code unit, no whitespace (canonicalJson in tools/intel/lib/crosswalk.js); the stored file is the canonical JSON of the envelope",
+ "digest": "manifest_digest = sha256:<hex> of the canonical manifest bytes; ei_releases.manifest_digest is the hex sha256 of the stored envelope bytes",
+ "signature": {
+  "alg": "Ed25519",
+  "covers": "canonical manifest bytes",
+  "key_name": "INTEL_RELEASE_SIGNING_KEY",
+  "envelope": "{ manifest, signatures: [{ alg, key_id, sig: base64url }] } (1 to 4 signatures; every one must be by a trusted, unrevoked key and valid)",
+  "deterministic": true
+ },
+ "trust_root": "{ key_id: { publicKey, revoked_at? } } held by the client (INTEL_RELEASE_PUBLIC_KEYS); a key revoked at or before created_at refuses the release",
+ "max_validity_days": 30,
+ "max_clock_skew_seconds": 300,
+ "max_entries": 10000,
+ "default_release_uses": [
+  "storage",
+  "indexing",
+  "rag"
+ ],
+ "releasable_classes": [
+  "ci-public",
+  "ci-internal",
+  "knowledge-candidate"
+ ],
+ "build_rule": "An item is released only if its admission record is admitted, its last applied approval carries the current digest and gates.reviewer = allowed (unless requireReviewerGate is false), its data class is releasable, rightsPermit allows every release use at created_at, and its object bytes hash to the approved digest. Every other item is excluded with a reason.",
+ "verify_order": [
+  "structure",
+  "canonical bytes (when given)",
+  "signatures (trusted, unrevoked, valid)",
+  "release id",
+  "time window",
+  "generation and previous link against the active release",
+  "live admission check (optional)",
+  "object bytes (optional)"
+ ],
+ "exclusions": [
+  "unknown-item",
+  "not-admitted",
+  "not-reviewer-authorized",
+  "data-class-not-releasable",
+  "rights-not-permitted",
+  "object-missing",
+  "object-digest-mismatch",
+  "duplicate-item"
+ ],
+ "reasons": [
+  "ok",
+  "malformed-input",
+  "admission-log-invalid",
+  "rights-check-unavailable",
+  "object-store-unavailable",
+  "invalid-generation",
+  "invalid-window",
+  "empty-release",
+  "too-many-entries",
+  "malformed-envelope",
+  "unsupported-schema",
+  "non-canonical",
+  "untrusted-key",
+  "key-revoked",
+  "signature-invalid",
+  "release-id-mismatch",
+  "not-yet-valid",
+  "expired",
+  "rollback",
+  "previous-mismatch",
+  "unapproved-record",
+  "object-tampered"
+ ]
+}

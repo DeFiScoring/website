@@ -1,0 +1,53 @@
+{
+  "schema": "intel.register-export-manifest",
+  "version": 1,
+  "register_id": "local-ai-intelligence-master-register",
+  "method": "offline-export",
+  "exported_at": "2026-12-19T10:00:00Z",
+  "exported_by": "owner (synthetic fixture)",
+  "contract_version": 2,
+  "sheets": [
+    {
+      "name": "Evidence Log",
+      "file": "evidence-log.csv",
+      "sha256": "496e2f013c09c6a12bac6cca6431c2325f5aa74c980bd80431f6b6f332f5fc8f",
+      "rows": 8,
+      "bytes": 971
+    },
+    {
+      "name": "Test Inventory",
+      "file": "test-inventory.csv",
+      "sha256": "ef8eaaad4ee143152862a36972fd36a18c1e6f0f626bf748bdf2d03ecfd790dc",
+      "rows": 3,
+      "bytes": 625
+    },
+    {
+      "name": "Regression Library",
+      "file": "regression-library.csv",
+      "sha256": "aaac633f2a1bc50b8d443697181e08b51fa9ebdaea39f40c65bc846a52811edd",
+      "rows": 5,
+      "bytes": 516
+    },
+    {
+      "name": "Verification Oracles",
+      "file": "verification-oracles.csv",
+      "sha256": "1c31a3c50b8eaafbbf4d361999b3e4d5c76bc2bf8456bf68d557a3d9feaa0cc9",
+      "rows": 3,
+      "bytes": 467
+    },
+    {
+      "name": "Research Gaps",
+      "file": "research-gaps.csv",
+      "sha256": "2012a02447a9667d42445346ecb4e68baaa509fecc73bb35d70e3eccc23bb694",
+      "rows": 3,
+      "bytes": 540
+    },
+    {
+      "name": "Scratch Notes",
+      "file": "scratch-notes.csv",
+      "sha256": "4fc5836e8423b06946914a760bb677833c9e23c27d41d3606555a2a6464b0886",
+      "rows": 1,
+      "bytes": 30
+    }
+  ]
+}

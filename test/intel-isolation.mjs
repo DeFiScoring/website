@@ -1,0 +1,265 @@
+// INT-003 (#1071): environment isolation and binding allowlists for the
+// internal intelligence Worker. Drives tools/intel/isolation.mjs with the
+// fixtures in test/fixtures/intel-isolation/cases.json (production values
+// resolved at test time from wrangler.jsonc, never copied), checks the real
+// tree, and runs the CLI and its preflight mode. Implements the negative
+// isolation tests NT-T13-a..c, NT-T14-a and NT-T15-a specified by INT-001.
+//
+// Offline; node built-ins only.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
+import { validate, importViolations, productionDenyList, deployArgsProblems } from "../tools/intel/isolation.mjs";
+import { intelGraphProblems, productionGraphProblems, symlinkProblems, realPathProblems } from "../tools/intel/lib/module-graph.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok });
+  console.log(`${ok ? "  ok  " : "  FAIL"} ${name}${!ok && detail != null ? `\n        ${JSON.stringify(detail)}` : ""}`);
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+const baseCfg = readConfig();
+const baseInv = readBindings();
+const production = parseJsonc(read("wrangler.jsonc"));
+const fx = JSON.parse(read("test/fixtures/intel-isolation/cases.json"));
+
+// ---------------------------------------------------------------- $PROD tokens
+const P = {
+  account: production.account_id,
+  name: production.name,
+  kv0: production.kv_namespaces?.[0]?.id,
+  d1_id: production.d1_databases?.[0]?.database_id,
+  d1_name: production.d1_databases?.[0]?.database_name,
+  route0: production.routes?.[0]?.pattern,
+  zone0: production.routes?.[0]?.zone_name,
+};
+check("production wrangler.jsonc yields every $PROD token the fixtures use", Object.values(P).every((v) => typeof v === "string" && v.length > 0), Object.keys(P).filter((k) => !P[k]));
+const TOKEN = /\$PROD:([a-z0-9_]+)(?::(upper|nodash))?/g;
+const sub = (str) => str.replace(TOKEN, (_, k, form) => {
+  const v = P[k];
+  if (v == null) throw new Error(`unknown token $PROD:${k}`);
+  return form === "upper" ? v.toUpperCase() : form === "nodash" ? v.replace(/-/g, "") : v;
+});
+// $PROD tokens are resolved anywhere in a string, and in object keys.
+const resolve = (v) => {
+  if (typeof v === "string") return sub(v);
+  if (Array.isArray(v)) return v.map(resolve);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [sub(k), resolve(x)]));
+  return v;
+};
+const fxText = read("test/fixtures/intel-isolation/cases.json");
+const tokenIn = (text, v) => new RegExp(`(^|[^A-Za-z0-9_-])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`).test(text);
+check("the fixtures copy no production value (all come from $PROD tokens)", Object.values(P).every((v) => !tokenIn(fxText, v)), Object.keys(P).filter((k) => tokenIn(fxText, P[k])));
+
+function apply(obj, ops = []) {
+  for (const o of ops) {
+    const keys = o.path.split(".");
+    const last = keys.pop();
+    let t = obj;
+    for (const k of keys) { if (t[k] == null) t[k] = {}; t = t[k]; }
+    const value = resolve(o.value);
+    if (o.op === "set") t[last] = value;
+    else if (o.op === "delete") { if (Array.isArray(t)) t.splice(Number(last), 1); else delete t[last]; }
+    else if (o.op === "push") (t[last] ||= []).push(value);
+    else throw new Error(`unknown op ${o.op}`);
+  }
+  return obj;
+}
+
+// ---------------------------------------------------------------- fixture cases
+console.log("fixture cases");
+const groups = {};
+for (const c of fx.cases) {
+  const cfg = clone(baseCfg), inv = clone(baseInv);
+  if (c.provisioned) {
+    cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+    cfg.d1_databases[0].database_id = inv.bindings.find((b) => b.type === "d1").id = fx.provisioned.d1_id;
+  }
+  apply(cfg, c.ops);
+  apply(inv, c.inventory_ops);
+  const problems = validate(cfg, { inventory: inv, production, mode: c.mode || "config", env: c.env ?? null });
+  const codes = [...new Set(problems.map((p) => p.code))].sort();
+  if (c.ok) {
+    check(`accepts: ${c.name}`, problems.length === 0, problems);
+  } else {
+    const missing = c.expect.filter((e) => !codes.includes(e));
+    check(`rejects: ${c.name} → ${c.expect.join(", ")}`, problems.length > 0 && missing.length === 0, { missing, codes });
+    (groups[c.group] ||= []).push(c.name);
+  }
+}
+for (const [g, min] of [["wrong account", 4], ["production ids", 5], ["unexpected bindings", 6], ["routes and environments", 6], ["environment resources", 6], ["preflight", 2]]) {
+  check(`#1071 acceptance: at least ${min} negative fixtures for "${g}" (${(groups[g] || []).length})`, (groups[g] || []).length >= min);
+}
+
+// ---------------------------------------------------------------- deny-list
+console.log("production deny-list");
+const deny = productionDenyList(production);
+const denyVals = deny.map((d) => d.value);
+check("the deny-list holds the production account, name, every KV id, the D1 id and name, and each route host",
+  [P.account, P.name, ...(production.kv_namespaces || []).map((k) => k.id), P.d1_id, P.d1_name, ...(production.routes || []).map((r) => r.pattern.split("/")[0])].every((v) => denyVals.includes(v)));
+check("the deny-list is read at check time: a different production config yields a different list",
+  productionDenyList({ ...production, account_id: "ffffffffffffffffffffffffffffffff" }).some((d) => d.value === "ffffffffffffffffffffffffffffffff"));
+check("env blocks of the production config are denied too",
+  productionDenyList({ env: { staging: { d1_databases: [{ binding: "X", database_id: "11111111-1111-4111-8111-111111111111", database_name: "staging-db" }] } } }).some((d) => d.value === "staging-db"));
+
+// ---------------------------------------------------------------- imports (T15)
+console.log("imports between tools/intel and worker/");
+const vio = (files) => importViolations(files).map((v) => v.code);
+check("NT-T15-a: tools/intel importing ../../worker/lib/x.js is refused",
+  vio([{ path: "tools/intel/worker/a.js", source: "import { x } from '../../../worker/lib/x.js';" }]).includes("cross-import"));
+check("NT-T15-a: a dynamic import of worker/ from tools/intel is refused",
+  vio([{ path: "tools/intel/lib/b.mjs", source: "const m = await import(\"../../../worker/index.js\");" }]).includes("cross-import"));
+check("NT-T15-a: worker/ importing tools/intel is refused",
+  vio([{ path: "worker/handlers/c.js", source: "export { y } from '../../tools/intel/isolation.mjs';" }]).includes("cross-import"));
+check("NT-T15-a: a template-literal dynamic import of worker/ is refused by the fast scan too",
+  vio([{ path: "tools/intel/worker/g.js", source: "const m = await import(`../../../worker/index.js`);" }]).includes("cross-import"));
+check("intelligence CI tooling may import repository helpers (the Worker is held to tools/intel by the module graph)",
+  vio([{ path: "tools/intel/ci/d.mjs", source: "import { x } from '../../../test/lib/run-summary.mjs';" }]).length === 0);
+check("allowed: node built-ins, bare packages and imports inside tools/intel",
+  vio([{ path: "tools/intel/lib/e.mjs", source: "import fs from 'node:fs';\nimport { a } from './config.mjs';\nimport { b } from '../isolation.mjs';" }]).length === 0);
+check("a commented-out import is not an import",
+  vio([{ path: "tools/intel/lib/f.mjs", source: "// import x from '../../../worker/index.js';\n/* import y from '../../../worker/z.js' */" }]).length === 0);
+const walk = (dir) => !fs.existsSync(path.join(root, dir)) ? [] : fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.(m?js|cjs)$/.test(e.name) ? [`${dir}/${e.name}`] : []);
+const treeFiles = [...walk("tools/intel"), ...walk("worker")].map((p) => ({ path: p, source: read(p) }));
+const treeVio = importViolations(treeFiles);
+check(`the real tree: no import crosses between tools/intel and worker/ (${treeFiles.length} files)`, treeFiles.length > 10 && treeVio.length === 0, treeVio);
+
+// ---------------------------------------------------------------- the committed config
+console.log("committed config");
+const real = validate(baseCfg, { inventory: baseInv, production });
+check("NT-T13 baseline: tools/intel/infra/wrangler.jsonc passes in config mode", real.length === 0, real);
+const pre = validate(baseCfg, { inventory: baseInv, production, mode: "preflight" });
+check("preflight refuses the committed config, and only for its placeholders (nothing is provisioned)", pre.length > 0 && pre.every((p) => p.code === "placeholder"), pre);
+{
+  // Staging provisioned (synthetic ids), production still UNPROVISIONED.
+  const cfg = clone(baseCfg), inv = clone(baseInv);
+  cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+  cfg.env["intel-staging"].d1_databases[0].database_id = inv.environment_resources["intel-staging"].ids["intel-metadata-db"] = fx.provisioned.d1_id;
+  const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
+  check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
+  const pr = validate(cfg, { inventory: inv, production, mode: "preflight" });
+  check("…and the intel-production preflight of that same config refuses nothing more than the top level's placeholders",
+    pr.every((p) => p.code === "placeholder" && !p.path.startsWith("env.")), pr);
+  const unprovisionedProd = clone(cfg), unprovisionedInv = clone(inv);
+  unprovisionedProd.d1_databases[0].database_id = unprovisionedInv.bindings.find((b) => b.type === "d1").id = "UNPROVISIONED-d1-intel-metadata-db";
+  const pr2 = validate(unprovisionedProd, { inventory: unprovisionedInv, production, mode: "preflight" });
+  check("…and a placeholder production D1 id is still refused by the intel-production preflight",
+    pr2.length === 1 && pr2[0].code === "placeholder" && pr2[0].path === "d1_databases[0].database_id", pr2);
+  const placeholderStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
+  check("preflight --env intel-staging refuses the staging block's own placeholder", placeholderStaging.some((p) => p.path === "env.intel-staging.d1_databases[0].database_id"), placeholderStaging);
+}
+
+// ---------------------------------------------------------------- CLI
+console.log("CLI");
+const cli = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8" });
+const ok = cli();
+check("CLI: the committed config → exit 0", ok.status === 0 && /passes/.test(ok.stdout), ok.stdout + ok.stderr);
+const pf = cli("--preflight", "--json");
+const pfj = JSON.parse(pf.stdout || "{}");
+check("CLI --preflight: exit 1, every problem is a placeholder", pf.status === 1 && pfj.mode === "preflight" && pfj.problems.length > 0 && pfj.problems.every((p) => p.code === "placeholder"), pf.stdout);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-isolation-"));
+try {
+  const bad = clone(baseCfg); bad.account_id = P.account;
+  const badPath = path.join(tmp, "wrangler.jsonc");
+  fs.writeFileSync(badPath, JSON.stringify(bad));
+  const r = cli("--config", badPath, "--no-imports", "--json");
+  const j = JSON.parse(r.stdout || "{}");
+  check("NT-T13-a via CLI: a config with the production account → exit 1, production-id and wrong-account", r.status === 1 && ["production-id", "wrong-account"].every((c) => j.problems.some((p) => p.code === c)), r.stdout);
+  check("CLI output never prints the production value it found", !r.stdout.includes(P.account));
+  const e = cli("--env", "production");
+  check("CLI --env production → exit 1, unknown-environment", e.status === 1 && /unknown-environment/.test(e.stdout));
+  const d = cli("--no-imports", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc", "--route", "x.example/*");
+  check("CLI `-- deploy … --route …` → exit 1, deploy-flag", d.status === 1 && /deploy-flag: --route/.test(d.stdout), d.stdout);
+  const u = cli("--bogus");
+  check("CLI: an unknown argument is a usage error (exit 2), not a pass", u.status === 2);
+  const m = cli("--config", path.join(tmp, "missing.jsonc"));
+  check("CLI: a missing config is a usage error (exit 2), not a pass", m.status === 2);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------- resolved module graph
+// Independent review of #1071, finding 1: each bypass of a regex scan is
+// rebuilt in a throw-away root (a copy of tools/intel, a stand-in worker/,
+// node_modules linked) and must be caught by the graph, symlink or real-path
+// check. Finding 3 (migrations_dir symlink) likewise.
+console.log("resolved module graph (review bypasses)");
+{
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "intel-graph-"));
+  try {
+    fs.cpSync(path.join(root, "tools", "intel"), path.join(tmpRoot, "tools", "intel"), { recursive: true });
+    fs.mkdirSync(path.join(tmpRoot, "worker"));
+    fs.writeFileSync(path.join(tmpRoot, "worker", "index.js"), "export const prod = 'production worker';\nexport default { fetch() { return new Response(prod); } };\n");
+    fs.symlinkSync(path.join(root, "node_modules"), path.join(tmpRoot, "node_modules"));
+    const R = { root: tmpRoot };
+    const entry = "tools/intel/worker/index.js";
+    const mainFile = path.join(tmpRoot, entry);
+    const original = fs.readFileSync(mainFile, "utf8");
+    const codes = (ps) => [...new Set(ps.map((x) => x.code))];
+
+    check("baseline: the intelligence Worker bundles only tools/intel; production bundles nothing from it; no symlink",
+      (await intelGraphProblems(entry, R)).length === 0 && (await productionGraphProblems("worker/index.js", R)).length === 0 && symlinkProblems(R).length === 0);
+
+    fs.writeFileSync(mainFile, original + "\nexport const m = () => import(`../../../worker/index.js`);\n");
+    check("bypass a: a template-literal dynamic import of worker/ is caught by the graph", codes(await intelGraphProblems(entry, R)).includes("cross-import"));
+
+    fs.writeFileSync(mainFile, original + '\nconst a = "/*"; import * as P from "../../../worker/index.js"; const b = "*/";\nexport const p = [a, b, P];\n');
+    check("bypass b: an import hidden between comment markers inside strings is caught by the graph", codes(await intelGraphProblems(entry, R)).includes("cross-import"));
+
+    fs.writeFileSync(path.join(tmpRoot, "tools/intel/worker/bridge.ts"), 'export * from "../../../worker/index.js";\n');
+    fs.writeFileSync(mainFile, original + '\nexport * from "./bridge.ts";\n');
+    check("bypass c: a .ts bridge re-exporting worker/ is caught by the graph", codes(await intelGraphProblems(entry, R)).includes("cross-import"));
+    fs.rmSync(path.join(tmpRoot, "tools/intel/worker/bridge.ts"));
+    fs.writeFileSync(mainFile, original);
+
+    fs.symlinkSync("../../../worker/index.js", path.join(tmpRoot, "tools/intel/worker/prod.js"));
+    const dProblems = [...symlinkProblems(R), ...realPathProblems("tools/intel/infra", "../worker/prod.js", "main", R), ...await intelGraphProblems("tools/intel/worker/prod.js", R)];
+    check("bypass d: main pointed at a symlink into worker/ → symlink, main-outside-intel and cross-import", ["symlink", "main-outside-intel", "cross-import"].every((c) => codes(dProblems).includes(c)), codes(dProblems));
+    fs.rmSync(path.join(tmpRoot, "tools/intel/worker/prod.js"));
+
+    fs.mkdirSync(path.join(tmpRoot, "migrations"));
+    fs.rmSync(path.join(tmpRoot, "tools/intel/infra/migrations"), { recursive: true });
+    fs.symlinkSync("../../../migrations", path.join(tmpRoot, "tools/intel/infra/migrations"));
+    const mProblems = [...symlinkProblems(R), ...realPathProblems("tools/intel/infra", "migrations", "migrations", R)];
+    check("review finding 3: migrations_dir replaced by a symlink to the root migrations/ → symlink and migrations-outside-intel", ["symlink", "migrations-outside-intel"].every((c) => codes(mProblems).includes(c)), codes(mProblems));
+
+    fs.writeFileSync(path.join(tmpRoot, "worker", "index.js"), 'import { BINDINGS } from "../tools/intel/worker/index.js";\nexport default { fetch() { return new Response(JSON.stringify(BINDINGS)); } };\n');
+    check("the reverse: the production Worker bundling tools/intel is caught", codes(await productionGraphProblems("worker/index.js", R)).includes("cross-import"));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+const realGraph = [...symlinkProblems({ root }), ...await intelGraphProblems("tools/intel/worker/index.js", { root }), ...await productionGraphProblems("worker/index.js", { root })];
+check("the real tree: resolved graphs stay on their side and tools/intel holds no symlink", realGraph.length === 0, realGraph);
+
+// ---------------------------------------------------------------- deploy command line
+console.log("deploy command line (review finding 2)");
+const dap = (s) => [...new Set(deployArgsProblems(s.split(" "), { inventory: baseInv }).map((p) => p.code))];
+check("NT-T14-b: the fixed command `wrangler deploy --config <intel config> --env <allowlisted>` is accepted",
+  dap(`wrangler deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[1]}`).length === 0 && dap("wrangler deploy --config tools/intel/infra/wrangler.jsonc").length === 0 && dap("deploy -c tools/intel/infra/wrangler.jsonc --dry-run --outdir /tmp/x").length === 0);
+for (const extra of ["--name defiscoring", "--route defiscoring.com/*", "--routes a.example/*", "--domain intel.example.org", "--triggers */5_*_*_*_*", "--schedule */5_*_*_*_*", "--var A:1", "--keep-vars", "--compatibility-date 2020-01-01", "--name=other"]) {
+  check(`NT-T14-b: a deploy with ${extra.split(" ")[0].split("=")[0]} is refused`, dap(`wrangler deploy --config tools/intel/infra/wrangler.jsonc ${extra}`).includes("deploy-flag"));
+}
+check("a deploy of another config, an unallowlisted --env, or no --config is refused",
+  dap("deploy --config wrangler.jsonc").includes("deploy-flag") && dap("deploy --config tools/intel/infra/wrangler.jsonc --env production").includes("deploy-flag") && dap("deploy").includes("deploy-flag"));
+check("deploying intel-production with --env is refused (the top level is deployed without --env)",
+  dap(`deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[0]}`).includes("deploy-flag"));
+check("only `wrangler deploy` is allowed (versions upload and every other subcommand are refused)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
+
+// ---------------------------------------------------------------- INT-001 matrix
+console.log("threat matrix");
+const threats = JSON.parse(read("tools/intel/contracts/threats.v1.json"));
+const nts = threats.threats.flatMap((t) => t.negative_tests);
+const mine = ["NT-T13-a", "NT-T13-b", "NT-T13-c", "NT-T14-a", "NT-T14-b", "NT-T15-a"];
+check("INT-001 matrix records NT-T13-a..c, NT-T14-a, NT-T14-b and NT-T15-a as implemented by this file",
+  mine.every((id) => { const n = nts.find((x) => x.id === id); return n?.status === "implemented" && n.file === "test/intel-isolation.mjs"; }));
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

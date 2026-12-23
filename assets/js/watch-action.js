@@ -20,10 +20,21 @@
       '<div class="defi-watch__body"></div></details>';
   }
 
+  // A page may load asset-watchlist.js and access-state.js after the script
+  // that draws this control (the asset page does, #537): every deferred
+  // script has run by DOMContentLoaded, so wait for it before using them.
+  function scriptsRun() {
+    var doc = root.document;
+    return !doc || doc.readyState !== "loading" ? Promise.resolve()
+      : new Promise(function (r) { doc.addEventListener("DOMContentLoaded", r, { once: true }); });
+  }
+
   async function open(d) {
-    var W = root.DefiWatchlist, A = root.DefiAccess, box = d.querySelector(".defi-watch__body");
+    var box = d.querySelector(".defi-watch__body");
     var id = d.getAttribute("data-watch"), name = d.getAttribute("data-watch-name");
     box.innerHTML = '<p class="rs-sub">Loading your lists…</p>';
+    await scriptsRun();
+    var W = root.DefiWatchlist, A = root.DefiAccess;
     var r = await W.api("GET", "");
     if (r.status === 401) { box.innerHTML = A.html(r, { feature: "Watching an asset" }); return; }
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {

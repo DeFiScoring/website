@@ -1,0 +1,4 @@
+Gap ID,Capability,Level,Missing evidence,Priority,Owner role,Status,Next action
+RG-001,synthetic capability 1,synthetic level 1,synthetic missing evidence 1,synthetic priority 1,synthetic owner role 1,open,synthetic next action 1
+RG-002,synthetic capability 2,synthetic level 2,synthetic missing evidence 2,synthetic priority 2,synthetic owner role 2,verified,synthetic next action 2
+RG-003,synthetic capability 3,synthetic level 3,synthetic missing evidence 3,synthetic priority 3,synthetic owner role 3,closed,synthetic next action 3

@@ -12,3 +12,11 @@ Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/1`); test `t
   - Source, charges, benchmark and policy versions are attached frozen.
 - `holdBenchmark()`: the same opening basket held, valued at closing prices.
 - `realizedFromQuote()`: a quoted APY is always withheld as performance.
+
+## Residual additions (S15, 2026-12-16)
+
+`flowMatchedBenchmark({ opening, basket, marks, flows_after })` invests the portfolio's external flows in the benchmark basket at the same marks. A missing, zero or negative price withholds it. `comparePerformance(path, bench)` reports excess time-weighted return and excess P&L only when both sides have the same sub-periods and the same flows at the same marks; otherwise it is withheld with `flow_timing_mismatch`. Fixture: 100, +20%, +900, −10% against a basket at 1 → 1.1 → 1 gives the benchmark 10,100/11, time-weighted 0 and P&L −900/11; the excess is 2/25 and −2/11.
+
+## Residual additions (S15 batch 2, 2026-12-16)
+
+In `rollForward`, internal transfers must net to zero within the boundary, otherwise the comparison is blocked with `unmatched_internal_transfer`. Outflow kinds (cost, fee, withdrawal, trading_cost, management_fee) are stated as positive magnitudes. A negative outflow, the signed convention of `returns()`, blocks with `sign_convention` and is never turned into an inflow.

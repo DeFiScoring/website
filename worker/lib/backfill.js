@@ -29,6 +29,7 @@
 import { readCheckpoint, advanceCheckpoint, upsertWorkItem, claimDue, completeItem } from "./jobs.js";
 import { writeObservations } from "../handlers/ingest.js";
 import { ADAPTERS } from "./ingest-adapters.js";
+import { admitCall, settleCall, opId } from "./workload-isolation.js";
 
 export const BACKFILL_JOB = "backfill";
 export const BACKFILL_STATES = ["planned", "running", "paused", "completed", "completed_with_gaps", "cancelled", "failed"];
@@ -163,6 +164,40 @@ export async function backfillReport(env, id) {
   };
 }
 
+/**
+ * Progress of the most recent backfills for the admin health view (#148):
+ * one row per plan (newest first, at most `limit`) with its status,
+ * partitions done/total and gap count, all taken from backfillReport.
+ * Read-only. Returns null when the job-state tables are absent (old
+ * schema); other errors propagate to the caller, which must not let them
+ * fail health.
+ */
+export async function backfillSummary(env, { limit = 20 } = {}) {
+  let rows;
+  try {
+    ({ results: rows } = await env.HEALTH_DB.prepare(
+      `SELECT partition_key FROM job_checkpoints WHERE job = ? AND partition_key LIKE 'plan:%' ORDER BY updated_at DESC, partition_key LIMIT ?`,
+    ).bind(BACKFILL_JOB, Math.max(1, Math.min(100, Number(limit) || 20))).all());
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null;
+    throw e;
+  }
+  const out = [];
+  for (const r of rows || []) {
+    const id = String(r.partition_key).slice("plan:".length);
+    const rep = await backfillReport(env, id);
+    if (rep.available === false) return null;
+    if (!rep.partitions) { out.push({ id, status: "invalid_plan", partitions_done: 0, partitions_total: 0, gaps: 0 }); continue; }
+    out.push({
+      id, status: rep.status,
+      partitions_done: rep.partitions.filter((p) => p.state === "done").length,
+      partitions_total: rep.partitions.length,
+      gaps: rep.gaps.length,
+    });
+  }
+  return out;
+}
+
 async function finishIfDone(env, plan) {
   const rep = await backfillReport(env, plan.id);
   if (!rep.partitions.every((p) => p.state === "done")) return null;
@@ -217,7 +252,7 @@ export async function runBackfillTick(env, opts = {}) {
       if (!item) break;
       let r;
       try {
-        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId });
+        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission });
       } catch (e) {
         // An adapter or storage throw fails this partition, never the tick:
         // the tick also carries forward ingestion's result. Retried with backoff.
@@ -259,16 +294,30 @@ export function cursorProblem(cp, st) {
   return null;
 }
 
-async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId }) {
+async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId, admission }) {
   const key = partKey(plan.id, item.subject_id);
   let cp = await readCheckpoint(env, BACKFILL_JOB, key);
   let st = parse(cp, { gaps: [], pages_done: 0, attempts: 0, rewinds: 0, rows: 0 });
   const invalid = cursorProblem(cp, st);
   if (invalid) return { subrequests: 0, pages: 0, done: false, budgetStop: false, state: "invalid_cursor", invalid };
-  let used = 0, pages = 0, done = st.state === "done", budgetStop = false;
+  let used = 0, pages = 0, done = st.state === "done", budgetStop = false, laneStop = null;
   while (!done && pages < plan.pages_per_invocation) {
     if (used + adapter.costPerPage > budgetLeft) { budgetStop = true; break; }
-    const page = await adapter.fetchObservations(plan.source_id, item.subject_id, st.page, { fetch, now, backfill: true });
+    // Optional lane admission (#144): a refused page is not fetched and not
+    // an attempt; the partition yields and the page is retried next tick.
+    const lane = await admitCall(admission, {
+      lane: "backfill", provider: plan.source_id, cost: adapter.costPerPage, now,
+      op: opId("backfill", plan.id, item.subject_id, st.page, now),
+    }, { env });
+    if (lane && !lane.admitted) { laneStop = lane.reason; break; }
+    let page;
+    try {
+      page = await adapter.fetchObservations(plan.source_id, item.subject_id, st.page, { fetch, now, backfill: true });
+    } catch (e) {
+      await settleCall(admission, lane, { now, used: adapter.costPerPage }); // the call may have been spent
+      throw e;
+    }
+    await settleCall(admission, lane, { now, used: Number(page.subrequests ?? adapter.costPerPage) });
     used += Number(page.subrequests ?? adapter.costPerPage);
     pages++;
     const n = Number(st.page);
@@ -302,7 +351,7 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
     done = st.state === "done";
     if (page.status === "unavailable" && st.attempts > 0) break; // retry this page next invocation
   }
-  return { subrequests: used, pages, done, budgetStop, state: st.state, next_page: st.page };
+  return { subrequests: used, pages, done, budgetStop, state: st.state, next_page: st.page, ...(laneStop ? { lane_refused: laneStop } : {}) };
 }
 
 /**

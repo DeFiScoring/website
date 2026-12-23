@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot as persistChecked } from "../worker/lib/rank-snapshot.js";
-// These fixtures publish snapshots built from declared inputs that are not
+// These fixtures publish snapshots built from declared inputs that are not all
 // stored as observations, so the publication precondition (#589: ranked rows
 // reconcile with the stored observations they cite) is switched off here,
 // explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
 const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
 import { computeCoverage, persistCoverage, coverageSeries } from "../worker/lib/coverage.js";
-import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES } from "../worker/lib/cohort-expansion.js";
+import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES, RECORDED_STEPS, RECORDED_MIN_PERIODS, PERIOD, nextStep, evaluateStep } from "../worker/lib/cohort-expansion.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { mintId } from "../worker/lib/ids.js";
 
@@ -30,7 +30,8 @@ const POL = { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" };
 const E18 = "000000000000000000";
 
 // 150 candidates; price 1000 - i; three flagged ones (withheld at every size).
-const ids = Array.from({ length: 152 }, () => mintId("asset"));
+// Deterministic bytes only in this synthetic fixture; production ids stay opaque.
+const ids = Array.from({ length: 152 }, (_, i) => mintId("asset", { random: () => Uint8Array.from({ length: 16 }, (_, j) => j === 15 ? i : 0) }));
 const FLAGGED = { 40: { licenceRestricted: true }, 60: { conflictingSources: true }, 80: { underCorrection: true } };
 function candidate(i, t, { price } = {}) {
   return {
@@ -51,6 +52,15 @@ const step2 = [...Array.from({ length: 150 }, (_, i) => candidate(i, T2, i === 1
 for (const c of step2) if (!c.inputs.price_obs_id.endsWith(String(T2))) c.inputs.price_obs_id = `pob_${ids.indexOf(c.subject.subject_id)}_${T1}`;
 
 const db = new D1(MIG);
+// Seed fixture price lineage for every step-1 candidate, including those
+// outside the size cut. Supply is intentionally absent. This exercises the
+// read across the D1 binding limit without pretending these are live inputs.
+for (const c of step1) {
+  await db.prepare(`INSERT INTO price_observations
+    (obs_id, subject_type, subject_id, observed_at, ingested_at, clock_skew, source_id, evidence_locator, status, quote_currency, price, source_kind)
+    VALUES (?, 'asset', ?, ?, ?, 0, 'fixture-price', 'fixture:cohort-expansion', 'observed', 'USD', ?, 'aggregator')`)
+    .bind(c.inputs.price_obs_id, c.subject.subject_id, T1 - H, T1, c.price.amount).run();
+}
 let statements = 0;
 const counting = { prepare: (...a) => { statements++; return db.prepare(...a); }, batch: (s) => db.batch(s) };
 const snap = async (t, sel) => buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(t), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: sel.members });
@@ -67,6 +77,8 @@ const cov1 = computeCoverage({ header: h1, rows: b1.rows });
 await persistCoverage(db, h1, cov1, { now: iso(T1 + H) });
 check("step 1: 25 ranked, 3 withheld", h1.n_ranked === 25 && h1.n_withheld === 3, h1);
 const before = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p1.snapshot_id)}&include=all&limit=500`);
+const beforeRows = JSON.parse(before.text).data;
+check("step 1: include=all succeeds with all 150 rows and their price lineage across the D1 binding limit", before.status === 200 && Array.isArray(beforeRows) && beforeRows.length === 150 && beforeRows.every((r) => r.inputs.price_source_id === "fixture-price" && r.inputs.price_observed_at === iso(T1 - H) && r.inputs.supply_source_id === null), { status: before.status, rows: beforeRows?.length });
 
 /* ---- gates ---- */
 {
@@ -87,6 +99,46 @@ const before = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponen
   check("a step must grow the cohort", threw);
 }
 
+/* ---- recorded steps and period (owner, 15 Dec 2026) ---- */
+{
+  check("recorded steps are 25 -> 50 -> 100, period 7 daily snapshots", JSON.stringify(RECORDED_STEPS) === "[25,50,100]" && RECORDED_MIN_PERIODS === 7 && PERIOD === "daily-snapshot");
+  check("nextStep: 25 -> 50, 50 -> 100, 100 -> none, 30 -> none", nextStep(25) === 50 && nextStep(50) === 100 && nextStep(100) === null && nextStep(30) === null);
+  const gates = { freshness_p95_s: 7200, withheld_rate: "0.100000", unexplained_rank_changes: 0, d1_rows_read: 5000, d1_rows_written: 500, subrequests: 50 };
+  const day = (n, o = {}) => ({ period_end: new Date(Date.UTC(2027, 0, n, 1)).toISOString(), freshness_p95_s: 3600, withheld_rate: "0.050000", unexplained_rank_changes: 0, d1_rows_read: 1000, d1_rows_written: 200, subrequests: 10, ...o });
+  const week = [1, 2, 3, 4, 5, 6, 7].map((n) => day(n));
+  const ok = evaluateStep({ from: 25, measured: week, gates });
+  check("evaluateStep: 7 consecutive daily snapshots meeting every gate allow 25 -> 50", ok.status === "gates-met" && ok.to === 50 && ok.min_periods === 7, ok);
+  check("evaluateStep: from 50 the next step is 100", evaluateStep({ from: 50, measured: week, gates }).to === 100);
+  const six = evaluateStep({ from: 25, measured: week.slice(1), gates });
+  check("evaluateStep: 6 days are not enough", six.status === "refused" && six.failing.some((f) => f.reason === "not-enough-measured-periods" && f.need === 7));
+  const gap = evaluateStep({ from: 25, measured: [1, 2, 3, 5, 6, 7, 8].map((n) => day(n)), gates });
+  check("evaluateStep: a missing day refuses as periods-not-consecutive", gap.status === "refused" && gap.failing.some((f) => f.reason === "periods-not-consecutive"), gap.failing);
+  const old = evaluateStep({ from: 25, measured: [day(1, { withheld_rate: "0.500000" }), ...[2, 3, 4, 5, 6, 7, 8].map((n) => day(n))], gates });
+  check("evaluateStep: only the latest 7 days are consulted (an older failing day does not block)", old.status === "gates-met", old.failing);
+  const bad = evaluateStep({ from: 25, measured: [...week.slice(0, 6), day(7, { withheld_rate: "0.200000" })], gates });
+  check("evaluateStep: one failing day in the window refuses with the gate named", bad.status === "refused" && bad.failing.some((f) => f.gate === "withheld_rate" && f.reason === "above-threshold"));
+  const duplicate = evaluateStep({ from: 25, measured: [day(1, { withheld_rate: "0.200000" }), ...week], gates });
+  check("evaluateStep: duplicate on the first day of the latest seven cannot hide failed evidence", duplicate.status === "refused" && duplicate.failing.some((f) => f.reason === "periods-not-consecutive"), duplicate);
+  const oldDuplicates = evaluateStep({ from: 25, measured: [day(1), day(1), ...[2, 3, 4, 5, 6, 7, 8].map((n) => day(n))], gates });
+  check("evaluateStep: duplicate days outside the latest seven do not block", oldDuplicates.status === "gates-met", oldDuplicates);
+  const negative = evaluateStep({ from: 25, measured: [...week.slice(0, 6), day(7, { d1_rows_read: -1 })], gates });
+  check("evaluateStep: negative measured count is refused as not-measured", negative.status === "refused" && negative.failing.some((f) => f.gate === "d1_rows_read" && f.reason === "not-measured"), negative);
+  const unsafe = evaluateStep({ from: 50, measured: [...week.slice(0, 6), day(7, { d1_rows_read: Number.MAX_SAFE_INTEGER + 1 })], gates: { ...gates, d1_rows_read: "9007199254740993" } });
+  check("evaluateStep: unsafe integer metric is refused even below a threshold", unsafe.status === "refused" && unsafe.failing.some((f) => f.gate === "d1_rows_read" && f.reason === "not-measured"), unsafe);
+  const ratio = evaluateStep({ from: 50, measured: [...week.slice(0, 6), day(7, { withheld_rate: "1.01" })], gates: { ...gates, withheld_rate: "1" } });
+  check("evaluateStep: impossible withheld ratio is refused as not-measured", ratio.status === "refused" && ratio.failing.some((f) => f.gate === "withheld_rate" && f.reason === "not-measured"), ratio);
+  const exact = evaluateStep({ from: 50, measured: [...week.slice(0, 6), day(7, { d1_rows_read: "9007199254740993" })], gates: { ...gates, d1_rows_read: "9007199254740992" } });
+  check("evaluateStep: large decimal strings compare exactly, without numeric rounding", exact.status === "refused" && exact.failing.some((f) => f.gate === "d1_rows_read" && f.reason === "above-threshold"), exact);
+  for (const [label, invalid] of [["negative threshold", { d1_rows_read: -1 }], ["unsafe numeric threshold", { d1_rows_read: Number.MAX_SAFE_INTEGER + 1 }], ["impossible ratio threshold", { withheld_rate: "1.01" }]]) {
+    let refused = false;
+    try { evaluateStep({ from: 25, measured: week, gates: { ...gates, ...invalid } }); } catch (e) { refused = e instanceof TypeError; }
+    check(`evaluateStep: ${label} raises an error, never allows expansion`, refused);
+  }
+  check("evaluateStep: unset thresholds still refuse with gate-not-set", evaluateStep({ from: 25, measured: week }).failing.some((f) => f.reason === "gate-not-set"));
+  check("evaluateStep: 100 has no further recorded step", evaluateStep({ from: 100, measured: week, gates }).failing[0].reason === "no-further-step");
+  check("evaluateStep: an unrecorded size (25 -> 100 jump, or 30) is refused", evaluateStep({ from: 30, measured: week, gates }).failing[0].reason === "step-not-recorded");
+}
+
 /* ---- step 2: 100 ---- */
 const sel2 = selectCohort(step2, { size: 100 });
 statements = 0;
@@ -102,7 +154,9 @@ check("withholding reasons kept at the larger size", ["licence-restricted", "con
 check("persist cost is one statement per row plus header and publish", writeStatements === b2.rows.length + 3, writeStatements);
 
 const after = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p1.snapshot_id)}&include=all&limit=500`);
-check("expansion leaves the earlier snapshot byte-identical", before.text === after.text);
+check("expansion leaves the earlier snapshot byte-identical", before.status === 200 && after.status === 200 && before.text === after.text);
+const all100 = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p2.snapshot_id)}&include=all&limit=500`);
+check("step 100: include=all succeeds with all 152 rows", all100.status === 200 && JSON.parse(all100.text).data?.length === 152, { status: all100.status });
 
 const mk = cohortMarkers(b1.rows, b2.rows);
 check("75 entries marked entered-cohort", mk.entered.length === 75, mk.entered.length);
@@ -139,7 +193,7 @@ check("coverage series shows both steps", series.length === 2);
     capLatest.data.snapshot_id !== p1.snapshot_id, [capPinned.data.snapshot_id, capPinned.data.rank, capLatest.data.snapshot_id]);
   const newcomer = await capOf(150, alias);
   check("rollback alias: an asset ranked only in the newer step reads as not in the pinned snapshot", newcomer.data.snapshot_id !== cur.meta.coverage.snapshot.snapshot_id && newcomer.data.rank == null, newcomer.data);
-  check("rollback alters no published snapshot", still.text === before.text && (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots WHERE status = 'published'").first()).n === 2);
+  check("rollback alters no published snapshot", still.status === 200 && before.status === 200 && still.text === before.text && (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots WHERE status = 'published'").first()).n === 2);
 }
 
 const failed = results.filter((r) => !r.ok);

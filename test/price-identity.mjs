@@ -8,7 +8,7 @@
 // (test/fixtures/ticker-collision.json).
 import { readFileSync } from "node:fs";
 import { KV, D1 } from "./d1.mjs";
-import { priceTokensWithFallback } from "../worker/lib/prices.js";
+import { priceTokensWithFallback, priceMultipleNatives, priceNative, PRICE_CACHE_PREFIX } from "../worker/lib/prices.js";
 import { pricingFields, countUnpriced, pricingSummary } from "../worker/handlers/portfolio.js";
 import worker from "../worker/index.js";
 
@@ -140,8 +140,12 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
   const eth = (body.chains || [])[0] || {};
   const row = (c) => (eth.tokens || []).find((t) => t.contract === c);
   const collided = fx.tokens.map((t) => row(t.contract));
-  check("portfolio: both colliding contracts are listed as unpriced with zero value",
-    collided.every((r) => r && r.priceStatus === "unpriced" && r.valueFiat === 0 && r.unpricedReason), collided);
+  // #73 (owner decision 2026-12-16): a missing price is null, never 0.
+  check("portfolio: both colliding contracts are listed as unpriced with no value (null, not 0)",
+    collided.every((r) => r && r.priceStatus === "unpriced" && r.valueFiat === null && r.priceFiat === null && r.unpricedReason), collided);
+  check("portfolio: the legacy positions[] rows of unpriced holdings carry null price_usd and value_usd",
+    (body.positions || []).filter((p) => p.price_status === "unpriced").every((p) => p.price_usd === null && p.value_usd === null) &&
+    (body.positions || []).some((p) => p.price_status === "unpriced"), (body.positions || []).filter((p) => p.price_status === "unpriced"));
   check("portfolio: UNKNOWN/empty-symbol holdings are unpriced",
     fx.unknownTokens.every((t) => row(t.contract)?.priceStatus === "unpriced"), eth.tokens);
   check("portfolio: no ticker search was made during the scan", searchCalls() === 0, log.filter((u) => u.includes("/search")));
@@ -157,6 +161,82 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
     eth.tokens);
   check("portfolio: legacy positions carry price_status",
     (body.positions || []).filter((p) => p.price_status === "unpriced").length === 4, body.positions);
+
+  // ---- dated price cache (#73/#146, owner decision 2026-12-16) ----
+  {
+    const prevFetch = globalThis.fetch;
+    let calls = 0, px = 2500;
+    globalThis.fetch = async (input) => {
+      const u = new URL(String(input?.url || input));
+      if (u.hostname === "api.coingecko.com" && u.pathname.endsWith("/simple/price")) { calls++; return Response.json({ ethereum: { usd: px } }); }
+      return Response.json({});
+    };
+    const kv = new KV(), env = { DEFI_CACHE: kv };
+    const key = PRICE_CACHE_PREFIX + "natives:usd:ethereum";
+    const first = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    const entry = JSON.parse(kv.m.get(key) || "null");
+    check("price cache: an entry records as_of and status with its prices", first.ethereum?.usd === 2500 && entry &&
+      typeof entry.as_of === "string" && !Number.isNaN(Date.parse(entry.as_of)) && entry.status === "observed" && entry.prices?.ethereum?.usd === 2500, entry);
+    px = 2600;
+    const hit = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    check("price cache: a fresh entry is served without a fetch", hit.ethereum?.usd === 2500 && calls === 1, { calls, hit });
+    kv.m.set(key, JSON.stringify({ ...entry, as_of: new Date(Date.now() - 16 * 60 * 1000).toISOString() }));
+    const stale = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    check("price cache: an entry past the price_observation budget (15 min) is not served; prices are read again",
+      stale.ethereum?.usd === 2600 && calls === 2, { calls, stale });
+    kv.m.set(key, JSON.stringify({ prices: { ethereum: { usd: 1 } } }));
+    const undated = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    check("price cache: an undated entry cannot look current", undated.ethereum?.usd === 2600 && calls === 3, { calls, undated });
+    kv.m.set(key, JSON.stringify({ ...entry, as_of: new Date(Date.now() + 60 * 60 * 1000).toISOString(), prices: { ethereum: { usd: 1 } } }));
+    const future = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    check("price cache: a future-dated entry is not served", future.ethereum?.usd === 2600 && calls === 4, { calls, future });
+    kv.m.set("px:natives:usd:ethereum", JSON.stringify({ ethereum: { usd: 1 } }));
+    kv.m.delete(key);
+    const legacy = await priceMultipleNatives(env, "USD", ["ethereum"]);
+    check("price cache: an entry written before this change (old key, no date) is never read", legacy.ethereum?.usd === 2600 && calls === 5, { calls, legacy });
+    globalThis.fetch = prevFetch;
+  }
+
+  // Provider time is not the time our request or cache write completed.
+  {
+    const prevFetch = globalThis.fetch, prevNow = Date.now;
+    const now = Date.UTC(2026, 11, 21, 0, 0, 0);
+    let seconds = now / 1000 - 900, calls = 0, requested = false;
+    const kv = new KV(), env = { DEFI_CACHE: kv };
+    try {
+      Date.now = () => now;
+      globalThis.fetch = async (input) => {
+        const u = new URL(String(input?.url || input));
+        if (u.hostname === "api.coingecko.com" && u.pathname.endsWith("/simple/price")) {
+          calls++;
+          requested = u.searchParams.get("include_last_updated_at") === "true";
+          return Response.json({ ethereum: { usd: 2500, last_updated_at: seconds } });
+        }
+        return Response.json({});
+      };
+      check("provider time: exact 15 minute boundary is fresh and a timestamp is requested",
+        await priceNative(CHAIN, env, "USD") === 2500 && requested);
+      check("provider time: the fresh cached scalar is served without a fetch",
+        await priceNative(CHAIN, env, "USD") === 2500 && calls === 1);
+      // The provider age crossed the boundary but the cache receipt is fresh.
+      Date.now = () => now + 1000;
+      check("provider time: fresh cache receipt cannot make a stale scalar observation current",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 2);
+      seconds = (now + 3600000) / 1000;
+      check("provider time: future-dated native observation is refused",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 3);
+      seconds = null;
+      check("provider time: a supplied null timestamp does not become a valid observation",
+        await priceNative(CHAIN, env, "USD") === 0 && calls === 4);
+      seconds = (now + 1000) / 1000;
+      const fresh = await priceMultipleNatives(env, "USD", ["ethereum"]);
+      check("provider time: current batch quote preserves its actual source timestamp",
+        fresh.ethereum?.usd === 2500 && fresh.ethereum?.last_updated_at === seconds, fresh);
+    } finally {
+      globalThis.fetch = prevFetch;
+      Date.now = prevNow;
+    }
+  }
 
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);

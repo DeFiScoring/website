@@ -10,6 +10,11 @@ sitemap: false
 
 <div data-rwa-provenance="audit-toolkit"></div>
 <script src="{{ '/assets/js/rwa-provenance.js' | relative_url }}" defer></script>
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/chart-table.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/charts.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/charts-forms.js' | relative_url }}" defer></script>
 
 <!-- Report snapshot registry (#120): modules publish results here as data.
      The modules below are mounted hidden so they run; their markup is never

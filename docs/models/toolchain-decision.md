@@ -1,6 +1,10 @@
 # Decision record: toolchain for offline model research (#530)
 
-Status: proposed (2026-12-14). Owner decision pending through the coordinating session (S15). Nothing is adopted by this record. CI, workflows and `test/toolchain.mjs` are unchanged.
+Status: accepted (2026-12-19, designated owner). Proposed 2026-12-14.
+
+**Decision:** option (A), JavaScript only, in the repository. Options (B) and (C) are deferred with the trigger stated below; compiled kernels stay deferred. Python is not admitted to CI, workflows or any request path. `scripts/refresh_scores.py` is rewritten in JavaScript as `scripts/refresh-scores.mjs`.
+
+**Revisit when:** an estimator is needed that has no verified JavaScript reference. Reopening is a new dated record.
 
 ## Question
 
@@ -75,28 +79,26 @@ These are the drift risks #530 describes. Admitting Python would therefore requi
 
 ## Options
 
-**(A) JavaScript only, in the repository.** Proposed for adoption.
+**(A) JavaScript only, in the repository.** Accepted.
 - It is one toolchain, already pinned (`.node-version`, `package-lock.json`), and it runs in CI with no new job.
 - On this estimator it matches the reference library to the figures above.
 - Cost: each estimator is implemented and verified here, with a planted-parameter fixture as in #511.
 
-**(B) Pinned Python for research only.** Proposed outcome: deferred.
+**(B) Pinned Python for research only.** Deferred.
 - Outputs would enter only through the offline run manifest (#529) and never run in the Worker.
 - It would bring 15 dependencies and the drift risks recorded above.
 - It is worth admitting only when an estimator is needed that has no verified JavaScript reference.
 
-**(C) JavaScript with a Python cross-check in CI.** Proposed outcome: deferred.
+**(C) JavaScript with a Python cross-check in CI.** Deferred.
 - Today the cross-check runs by hand from the lockfile, as recorded here.
 - A CI job would need the lockfile install, an offline run and an extension of `test/toolchain.mjs`. The same trigger as (B) applies.
 
 **Compiled kernels** (Rust, Numba): deferred until a profile of a real run shows the need. No run comes near that need: the fits above take milliseconds per asset.
 
-## Existing Python scripts (follow-up; not changed here)
+## Existing Python scripts (settled by the decision)
 
-- **`scripts/refresh_scores.py`** imports `yaml`, which is not pinned anywhere. Under (A) it would be rewritten in JavaScript or removed. Under (B) it would come under the pin.
-- **`scripts/research-fixtures.py`** uses the standard library only.
-
-The owner's choice decides which applies.
+- **`scripts/refresh_scores.py`** imported an unpinned `yaml`. Under (A) it is rewritten in JavaScript as `scripts/refresh-scores.mjs` (same inputs, same `_data/scores.yml` fields, `js-yaml` from `package-lock.json`), and the Python file is removed.
+- **`scripts/research-fixtures.py`** uses the standard library only, so it has nothing to pin. It stays a local helper and is never run in CI or a request path.
 
 ## What the test enforces now
 
@@ -104,6 +106,6 @@ The owner's choice decides which applies.
 - The JavaScript figures reproduce exactly, and the hand-checked value agrees.
 - The lockfile checker refuses an unpinned entry and an entry without a hash.
 - No Python appears under `worker/` or functions, or in `wrangler.jsonc`. No workflow installs Python.
-- This record keeps the status `proposed` and covers each option.
+- This record keeps the dated owner decision and covers each option.
 
 **No accuracy claim.** This record makes no claim that either toolchain yields more accurate risk estimates.

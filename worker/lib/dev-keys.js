@@ -8,6 +8,8 @@
 //   draftKey → confirmKey (raw shown once) | cancelDraft (nothing issued)
 //   rotateKey → new key, old key valid only for a bounded overlap
 //   revokeKey → refused from the next request on
+//   (rotate and revoke need a key admin of the key's own tenant; anyone
+//    else gets not_found, exactly like a nonexistent key: S12 criterion 23)
 //   authenticate → { tenant, key_id, env, scopes, books } or a refusal code
 //   chargeKey → counted or refused; a lost counter refuses, never estimates
 //
@@ -63,11 +65,14 @@ export function draftKey(store, req, { now, random }) {
   const v = validateRequest(req, now);
   if (!v.ok) return v;
   const draft_id = 'kdr_' + random(8);
-  store.drafts.set(draft_id, { ...req, tenantBooks: undefined, draft_id, created_at: now, draft_expires_at: now + DRAFT_TTL_MS });
+  store.drafts.set(draft_id, { ...req, scopes: [...req.scopes], books: [...req.books], tenantBooks: undefined,
+    draft_id, created_at: now, draft_expires_at: now + DRAFT_TTL_MS });
   return { ok: true, draft_id, preview: { env: req.env, scopes: [...req.scopes], books: [...req.books], expires_at: req.expires_at } };
 }
 
-export function cancelDraft(store, draft_id) {
+export function cancelDraft(store, draft_id, { actor } = {}) {
+  const draft = store.drafts.get(draft_id);
+  if (!draft || draft.created_by !== actor) return { ok: true, cancelled: false };
   return { ok: true, cancelled: store.drafts.delete(draft_id) };
 }
 
@@ -75,9 +80,9 @@ export function cancelDraft(store, draft_id) {
 export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
   const d = store.drafts.get(draft_id);
   if (!d) return fail('no_draft');
-  store.drafts.delete(draft_id);
-  if (now > d.draft_expires_at) return fail('draft_expired');
   if (actor !== d.created_by) return fail('not_draft_owner');
+  store.drafts.delete(draft_id);
+  if (now >= Math.min(d.draft_expires_at, d.expires_at)) return fail('draft_expired');
   const raw = PREFIX[d.env] + random(SECRET_HEX / 2);
   if (!KEY_RE.test(raw)) throw new Error('random() must return hex');
   const key_id = 'key_' + random(8);
@@ -93,9 +98,21 @@ export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
 }
 
 /** New key with the same grants; the old one keeps working for `overlap_ms` only. */
-export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms }) {
+/**
+ * Rotate and revoke act on a key by id, so they must check who asks.
+ * isKeyAdmin(tenant, actor) is supplied by the caller (tenant membership and
+ * role); a missing or throwing callback refuses: there is no default that
+ * lets anyone through.
+ */
+function canManage(k, actor, isKeyAdmin) {
+  if (!actor || typeof isKeyAdmin !== 'function') return false;
+  try { return isKeyAdmin(k.tenant, actor) === true; } catch { return false; }
+}
+
+export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms, isKeyAdmin }) {
   const old = store.keys.get(key_id);
-  if (!old || old.revoked_at != null) return fail('not_found');
+  // Another tenant's key answers exactly like a nonexistent one.
+  if (!old || old.revoked_at != null || !canManage(old, actor, isKeyAdmin)) return fail('not_found');
   if (old.rotated_to) return fail('already_rotated');
   if (!Number.isInteger(overlap_ms) || overlap_ms < 0 || overlap_ms > MAX_OVERLAP_MS) return fail('invalid_overlap');
   const d = draftKey(store, { tenant: old.tenant, env: old.env, scopes: old.scopes, books: old.books, tenantBooks: old.books,
@@ -109,9 +126,10 @@ export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_m
   return c;
 }
 
-export function revokeKey(store, key_id, { now, actor }) {
+export function revokeKey(store, key_id, { now, actor, isKeyAdmin }) {
   const k = store.keys.get(key_id);
-  if (!k) return fail('not_found');
+  // Another tenant's key answers exactly like a nonexistent one.
+  if (!k || !canManage(k, actor, isKeyAdmin)) return fail('not_found');
   if (k.revoked_at == null) k.revoked_at = now;
   audit(store, { at: now, actor, action: 'key.revoke', key_id });
   return { ok: true, key: redact(k) };

@@ -69,7 +69,10 @@
 
   /* ---------------- pillar cards ---------------- */
 
-  function drawFactors(factors) {
+  function drawFactors(factors, data) {
+    // #220: the breakdown modal cites the score's date and model too.
+    var asOf = data && data.updated_at != null && !isNaN(new Date(data.updated_at).getTime()) ? String(data.updated_at) : "";
+    var model = (data && data.model) || "";
     var wrap = el("score-factors");
     if (!wrap) return;
     // Every row keeps the four data-factor-* attributes score-breakdown.js
@@ -90,6 +93,8 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-as-of="'  + esc(asOf) + '"' +
+        ' data-factor-model="'  + esc(model) + '"' +
         ' title="Click for breakdown">' +
           '<div class="defi-factor__row">' +
             '<span class="defi-factor__name">' +
@@ -229,7 +234,17 @@
       var W = 100, H = 40;
       var x = function (i) { return (i / (history.length - 1)) * W; };
       var y = function (v) { return H - ((v - lo) / (hi - lo)) * H; };
-      var pts = history.map(function (h, i) { return x(i).toFixed(2) + "," + y(h.score).toFixed(2); });
+      // A snapshot with no score ends the line; it is never plotted as 0.
+      var runs = [[]];
+      history.forEach(function (h, i) {
+        if (typeof h.score === "number") runs[runs.length - 1].push(x(i).toFixed(2) + "," + y(h.score).toFixed(2));
+        else if (runs[runs.length - 1].length) runs.push([]);
+      });
+      var line = runs.filter(function (r) { return r.length; }).map(function (r) {
+        // One lone point still shows: a zero-length line with a round cap.
+        return '<polyline points="' + (r.length === 1 ? r[0] + " " + r[0] : r.join(" ")) + '" fill="none" stroke="var(--tok-chart-line)" stroke-width="1"' +
+          ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>';
+      }).join("");
 
       // Only a change BETWEEN two known versions is a change. null → "2026.08"
       // is a row written before versioning, not a model that moved.
@@ -246,6 +261,24 @@
           '" stroke="' + b.color + '" stroke-opacity="0.22" stroke-width="0.4" stroke-dasharray="2 2"></line>';
       }).join("");
 
+      // Text and table equivalent (#137), built from the same snapshots. attach()
+      // writes the summary into the host, so it runs before the drawing.
+      if (window.DefiChartTable) {
+        var day = function (h) { var d = new Date(h.computed_at); return h.computed_at && !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null; };
+        var last = history[history.length - 1], gaps = history.length - vals.length;
+        window.DefiChartTable.attach(host, {
+          entry: "trend", title: "Score history", unit: "score, 300–850", source: "DeFiScoring snapshots", asOf: last.computed_at,
+          period: day(history[0]) && day(last) ? day(history[0]) + " to " + day(last) : null,
+          summary: history.length + " snapshots; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + "." +
+            (gaps ? " " + gaps + " with no score, shown as a gap." : ""),
+          columns: [
+            { key: "date", label: "Date (UTC)", rowHeader: true },
+            { key: "score", label: "Score", numeric: true },
+            { key: "model", label: "Model version" },
+          ],
+          rows: history.map(function (h) { return { date: day(h), score: typeof h.score === "number" ? h.score : null, model: h.model || "not recorded" }; }),
+        });
+      }
       host.innerHTML =
         '<svg viewBox="0 0 100 40" preserveAspectRatio="none" class="defi-trend__svg">' +
           guides +
@@ -253,8 +286,7 @@
             return '<line x1="' + m.x.toFixed(2) + '" y1="0" x2="' + m.x.toFixed(2) + '" y2="40"' +
               ' stroke="#a855f7" stroke-opacity="0.55" stroke-width="0.5" stroke-dasharray="1.5 1.5"></line>';
           }).join("") +
-          '<polyline points="' + pts.join(" ") + '" fill="none" stroke="#00f5ff" stroke-width="1"' +
-          ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>' +
+          line +
         '</svg>' +
         marks.map(function (m) {
           return '<span class="defi-trend__mark" style="left:' + m.x.toFixed(2) + '%">model ' + esc(m.label) + '</span>';
@@ -313,13 +345,40 @@
     }
     if (stamp) {
       var bits = [];
-      if (data.updated_at) bits.push("Computed " + new Date(data.updated_at).toLocaleString());
+      var when = dateText(data.updated_at);
+      // #220: a shown score always states its date; an unknown one says so.
+      if (when) bits.push("Computed " + when);
+      else if (data.scored !== false && data.score != null) bits.push("Computed: date unavailable");
       if (data.model) bits.push("model " + data.model);
       // #524: the validation status travels with the number (model card:
       // docs/models/cards/legacy/wallet-credit.md).
       var status = data.scored !== false && data.score != null ? VALIDATION_STATUS : "";
       stamp.textContent = bits.join(" · ") + (bits.length && status ? " · " : "") + status;
     }
+  }
+
+  // #220: the date and the methodology travel with every shown score. The
+  // date is the score's own (updated_at), never the time of the page load;
+  // when the API gives none the line says "date unavailable".
+  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  function dateText(iso) {
+    if (iso == null || iso === "") return null;
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? null : d.toLocaleString();
+  }
+  function drawUpdated(data, scored) {
+    var updated = el("score-updated");
+    if (!updated) return;
+    var when = dateText(data.updated_at);
+    updated.textContent = when ? "Last updated " + when : scored ? "Last updated: date unavailable" : "";
+    if (!scored) return;
+    updated.setAttribute("data-as-of", when ? String(data.updated_at) : "");
+    updated.appendChild(document.createTextNode(" · " + (data.model ? "model " + data.model + " · " : "")));
+    var a = document.createElement("a");
+    a.href = METHODOLOGY_URL;
+    a.setAttribute("data-methodology", "");
+    a.textContent = "Methodology";
+    updated.appendChild(a);
   }
 
   /* ---------------- orchestration ---------------- */
@@ -337,12 +396,11 @@
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
-      drawFactors(data.factors);
+      drawFactors(data.factors, data);
       var ledgerShown = drawLedger(data);
       drawSummary(data, meta);
       drawShare(wallet, scored);
-      var updated = el("score-updated");
-      if (updated) updated.textContent = data.updated_at ? "Last updated " + new Date(data.updated_at).toLocaleString() : "";
+      drawUpdated(data, scored);
       // mapWalletScore pre-joins its notes with " • ", and one of them is a
       // prose flattening of the adjustments — which is exactly what the ledger
       // above renders, with the arithmetic and the clamp. Drop that clause here

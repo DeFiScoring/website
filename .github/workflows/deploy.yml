@@ -98,7 +98,10 @@ jobs:
     # exit 100, so main was never uploaded. Move every job together, on
     # purpose, once the pinned Playwright supports the new image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The same limit as the Worker integration suite in tests.yml, which runs the
+    # same `npm test`. At 10 minutes, runs 51029221144 and 51039625743
+    # (2026-12-22) were cancelled mid-suite and nothing was uploaded.
+    timeout-minutes: 20
     # Recorded by Actions with the run: build verifies the evidence artifact
     # against these, so a record from another run, commit or attempt is refused.
     outputs:

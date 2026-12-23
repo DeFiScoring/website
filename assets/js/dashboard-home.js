@@ -1,18 +1,12 @@
 (function () {
   function fmtUsd(n) { return "$" + (Math.round((n || 0) * 100) / 100).toLocaleString(); }
 
-  // P5 stub — single-source fiat formatter. Reads localStorage('defi.fiat')
-  // when present so the future fiat-pref widget can change display without
-  // touching every renderer. Falls back to USD which matches today's API
-  // default. Currency-aware via Intl.NumberFormat (handles CHF, EUR, etc.).
-  function fiatPref() {
-    try {
-      const v = (localStorage.getItem("defi.fiat") || "USD").toUpperCase();
-      return /^[A-Z]{3}$/.test(v) ? v : "USD";
-    } catch (_e) { return "USD"; }
-  }
+  // Currency-aware formatter (Intl.NumberFormat). The currency is always the
+  // one the figures are in (the response `fiat`), never the local preference
+  // (#73): the preference is what was asked for, not what came back. A payload
+  // that names no currency is USD.
   function fmtFiat(n, currency) {
-    const ccy = (currency || fiatPref()).toUpperCase();
+    const ccy = (currency || "USD").toUpperCase();
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency", currency: ccy, maximumFractionDigits: 2,
@@ -56,7 +50,7 @@
   // #73: the currency the worker actually priced in (it falls back to USD when
   // the requested rate is unavailable). Never the local preference alone.
   function ccyOf(portfolio) {
-    return ((portfolio && portfolio.fiat) || fiatPref() || "USD").toUpperCase();
+    return ((portfolio && portfolio.fiat) || "USD").toUpperCase();
   }
 
   function renderPortfolioStatus(portfolio) {
@@ -206,6 +200,8 @@
 
   function renderCredential(score) {
     var unscored = score.scored === false || score.score == null;
+    var ended = score.reason === "session_ended";
+    var denied = score.reason === "access_denied";
     var gauge = document.getElementById("score-mini-circle");
     if (gauge) gauge.innerHTML = C.gaugeHtml(unscored ? null : score.score);
 
@@ -214,7 +210,7 @@
       var meta = unscored ? B.UNKNOWN : B.forScore(score.score);
       pill.className = "defi-cred__band " + (unscored ? "" : B.className(score.score));
       pill.style.color = unscored ? B.UNKNOWN.color : "";
-      pill.textContent = score.unavailable && window.DefiStatus
+      pill.textContent = ended ? "Session ended" : denied ? "Access denied" : score.unavailable && window.DefiStatus
         ? window.DefiStatus.STATES.unavailable.icon + " " + window.DefiStatus.STATES.unavailable.label
         : meta.glyph + " " + meta.label +
         (unscored ? "" : " · " + B.rangeFor(meta.key)) +
@@ -223,7 +219,8 @@
 
     var head = document.getElementById("score-headline");
     if (head) {
-      head.textContent = score.unavailable
+      head.textContent = ended ? "Session ended — sign in again to see your score."
+        : denied ? "Score access denied." : score.unavailable
         ? "Score unavailable — our sources did not answer. This is not a zero."
         : unscored
         ? "No score yet — nothing has been read on-chain for this wallet."
@@ -249,16 +246,18 @@
   // it as {used, limit, remaining}; quota-widget.js fetches the same endpoint,
   // but this tile is the only place the number is stated as a fraction of what
   // the tier allows rather than as a bare count.
-  async function renderWatchedQuota() {
+  async function renderWatchedQuota(generation) {
     var val = document.getElementById("stat-watched");
     var meta = document.getElementById("stat-watched-meta");
     if (!val) return;
     try {
       var base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
       var res = await fetch(base + "/api/quota", { credentials: "include" });
-      if (res.status === 401) { statState("stat-watched", "signed-out"); return; }
+      if (generation !== refreshGeneration) return;
+      if (res.status === 401 || res.status === 403) { renderRefusal(res.status); return; }
       if (!res.ok) { statState("stat-watched", "unavailable"); return; }
       var j = await res.json();
+      if (generation !== refreshGeneration) return;
       var q = j && j.quotas && j.quotas["watchlist.size"];
       if (!q || typeof q.used !== "number") { statState("stat-watched", "unavailable"); return; }
       val.removeAttribute("data-state");
@@ -268,7 +267,7 @@
           ? "of " + q.limit + (j.tier ? " on " + j.tier[0].toUpperCase() + j.tier.slice(1) : "")
           : "no limit on your plan";
       }
-    } catch (e) { statState("stat-watched", "unavailable"); }
+    } catch (e) { if (generation === refreshGeneration) statState("stat-watched", "unavailable"); }
   }
 
   // Text and table equivalent of the trend (#137), built from the same
@@ -335,7 +334,8 @@
           Math.max.apply(null, gaps.map((g) => g.days)) + " days, shown as a break in the line." : "");
     }
     window.DefiChartTable.attach(canvas, {
-      title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
+      entry: "trend", title: "Score trend", unit: "score, 300–850", asOf: last,
+      period: rows.length && rows[0].date ? rows[0].date + " to " + rows[rows.length - 1].date : "no snapshots yet", source: "DeFiScoring snapshots", summary: summary, expanded: expanded,
       empty: "No snapshots yet.",
       columns: [
         { key: "date", label: "Date (UTC)", rowHeader: true },
@@ -431,6 +431,7 @@
         const xScale = chart.scales.x;
         if (!area || !xScale) return;
         const c = chart.ctx;
+        const marker = window.DefiCharts.theme().series[1];
         c.save();
         modelMarkers.forEach(function (m) {
           const x = xScale.getPixelForValue(m.index);
@@ -438,13 +439,13 @@
           c.beginPath();
           c.setLineDash([4, 4]);
           c.lineWidth = 1;
-          c.strokeStyle = "rgba(168,85,247,0.55)";
+          c.strokeStyle = marker;
           c.moveTo(x, area.top);
           c.lineTo(x, area.bottom);
           c.stroke();
           c.setLineDash([]);
           c.font = "600 10px Inter, system-ui, sans-serif";
-          c.fillStyle = "rgba(168,85,247,0.9)";
+          c.fillStyle = marker;
           c.textBaseline = "top";
           const label = "model " + m.label;
           const w = c.measureText(label).width;
@@ -455,16 +456,16 @@
       },
     };
 
-    const ctx = canvas.getContext("2d");
     try {
-      window._trendChart = new Chart(ctx, {
+      const T = window.DefiCharts.theme();
+      window._trendChart = window.DefiCharts.construct(canvas, "trend", {
         type: "line",
         plugins: [modelChangePlugin],
         data: {
           labels: labels,
           datasets: [{
             label: "Score", data: history.map((p) => p.score),
-            borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
+            borderColor: T.line, backgroundColor: T.areaBottom,
             fill: true, tension: 0.35, pointRadius: 3,
           }],
         },
@@ -482,8 +483,8 @@
             },
           },
           scales: {
-            x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+            x: { ticks: { color: T.dim }, grid: { color: T.grid } },
+            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: T.dim }, grid: { color: T.grid } },
           },
         },
       });
@@ -530,13 +531,57 @@
     return { state: null };
   }
 
+  // Invalidate in-flight score, portfolio, quota and history responses after
+  // a refusal, including when another request triggered the shared auth event.
+  let refreshGeneration = 0;
+  function sessionExpired() {
+    return window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired();
+  }
+  function renderRefusal(status) {
+    refreshGeneration++;
+    const ended = status === 401;
+    const label = ended ? "Session ended" : "Access denied";
+    const detail = ended ? "Sign in again to see your data. Nothing was deleted." : "You do not have access to this data.";
+    const state = ended ? "signed-out" : "unavailable";
+    renderCredential({ scored: false, score: null, unavailable: true, reason: ended ? "session_ended" : "access_denied",
+      explanation: detail, factors: [], history: [] });
+    STAT_IDS.forEach((id) => statState(id, state, label));
+    renderHoldings({});
+    renderPortfolioStatus({});
+    ["stat-value-meta", "stat-watched-meta", "defi-holdings-rows", "defi-holdings-count",
+      "defi-portfolio-status-rows", "defi-portfolio-status-summary", "defi-portfolio-status-hint"].forEach((id) => {
+      const el = document.getElementById(id); if (el) el.textContent = "";
+    });
+    if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
+    const canvas = document.getElementById("score-trend");
+    if (canvas) {
+      canvas.style.display = "none";
+      if (window.DefiChartTable) window.DefiChartTable.attach(canvas, {
+        title: "Score trend", summary: detail, empty: detail, expanded: false,
+        columns: [{ key: "date", label: "Date (UTC)" }, { key: "score", label: "Score" }], rows: [],
+      });
+    }
+    const note = document.getElementById("score-trend-note");
+    if (note) {
+      note.style.display = "";
+      note.setAttribute("data-state", state);
+      if (window.DefiStatus) window.DefiStatus.render(note, state, { title: "Score trend", detail });
+      else note.textContent = detail;
+    }
+    setNotice("home-status", label + " — " + detail);
+    const stats = document.getElementById("home-stats");
+    if (stats) stats.removeAttribute("aria-busy");
+  }
+
   async function refresh() {
+    const generation = ++refreshGeneration;
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("defi-home-empty");
     const grid = document.getElementById("defi-home-grid");
     if (!wallet) { empty.style.display = ""; grid.style.display = "none"; return; }
     empty.style.display = "none";
     grid.style.display = "";
+    if (sessionExpired()) { renderRefusal(401); return; }
 
     setNotice("home-status", "Loading on-chain data…");
     const stats = document.getElementById("home-stats");
@@ -549,16 +594,20 @@
         window.DefiAPI.getAlerts(wallet),
       ]);
 
+      if (generation !== refreshGeneration) return;
+      if (sessionExpired() || score.reason === "session_ended" || alerts.reason === "session_ended") { renderRefusal(401); return; }
+      if (score.reason === "access_denied" || alerts.reason === "access_denied") { renderRefusal(403); return; }
       renderCredential(score);
-      renderWatchedQuota();
+      renderWatchedQuota(generation);
 
       // P2 — fiat-aware total + meta line driven by the API's structured
       // fields. Falls back to legacy fmtUsd when the new fields aren't
       // present (e.g. snapshot fallback in DefiAPI.getPortfolio).
       const total = Number(portfolio.portfolioFiat != null ? portfolio.portfolioFiat
                                                            : portfolio.total_value_usd || 0);
-      const fiat = (portfolio.fiat || fiatPref() || "USD").toUpperCase();
+      const fiat = (portfolio.fiat || "USD").toUpperCase();
       const scan = portfolioState(portfolio);
+      document.getElementById("stat-value").textContent = fmtFiat(total, fiat);
       const metaEl = document.getElementById("stat-value-meta");
       if (scan.state === "unavailable") {
         // Every chain failed: no figure at all, not $0 and not a position count.
@@ -604,6 +653,8 @@
         const base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
         const histResp = await fetch(base + "/api/health-score/" + encodeURIComponent(wallet) + "/history?days=365",
           { credentials: "include" });
+        if (generation !== refreshGeneration) return;
+        if (histResp.status === 401 || histResp.status === 403) { renderRefusal(histResp.status); return; }
         if (histResp.ok) {
           const j = await histResp.json();
           if (j && j.success) {
@@ -612,11 +663,16 @@
           }
         }
       } catch (e) { /* fall back to whatever the score payload carried */ }
+      if (generation !== refreshGeneration) return;
+      if (sessionExpired()) { renderRefusal(401); return; }
       renderTrend(hist == null ? score.history : hist, histMeta);
 
       const notices = [score.notice, portfolio.notice, alerts.notice].filter(Boolean);
       setNotice("home-status", notices.join("  •  "));
     } catch (e) {
+      if (generation !== refreshGeneration) return;
+      if (sessionExpired() || e.status === 401) { renderRefusal(401); return; }
+      if (e.status === 403) { renderRefusal(403); return; }
       console.error(e);
       setNotice("home-status", "Unable to load on-chain data: " + e.message);
       // Whatever did not get a figure says so; no card is left on its dash.
@@ -625,10 +681,13 @@
         if (el && el.getAttribute("data-state") === "loading") statState(id, "unavailable");
       });
     } finally {
-      if (stats) stats.removeAttribute("aria-busy");
+      if (stats && generation === refreshGeneration) stats.removeAttribute("aria-busy");
     }
   }
 
+  window.addEventListener("defi:session-expired", () => {
+    if (window.DefiState.wallet) renderRefusal(401);
+  });
   document.addEventListener("DOMContentLoaded", () => {
     const btn = document.getElementById("score-refresh-btn");
     if (btn) btn.addEventListener("click", () => {
@@ -650,7 +709,6 @@
   // from the dropdown without changing the connected EIP-1193 account.
   window.addEventListener("defi:wallet-picked", refresh);
   // P5 — re-fetch the portfolio so prices/totals come back in the new
-  // currency. fmtFiat already reads localStorage on each call, so any
-  // values rendered locally update on next paint.
+  // currency. Values are formatted in the currency the response reports (#73).
   document.addEventListener("defi:fiat-changed", refresh);
 })();

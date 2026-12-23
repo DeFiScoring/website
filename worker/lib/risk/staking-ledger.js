@@ -86,7 +86,9 @@ export function chooseExit(alts, routes) {
 /** Restaking adds operator (service) allocation; consensus penalties stay separate. */
 export function restakingAllocation({ underlying, operators }) {
   const total = operators.reduce((a, o) => a.add(o.allocated), q(0));
-  return { underlying: q(underlying).toString(), allocated: total.toString(), over_allocated: total.cmp(underlying) > 0,
+  // One economic exposure: the underlying, however many operators it is
+  // allocated to; the allocation is slashing exposure, not capital (#769).
+  return { underlying: q(underlying).toString(), economic_exposure: q(underlying).toString(), allocated: total.toString(), over_allocated: total.cmp(underlying) > 0,
     note: "Allocation to several operators reuses the same underlying; it is not additional capital." };
 }
 

@@ -1,0 +1,117 @@
+{
+  "version": "intel-context/1",
+  "issue": "#1120",
+  "module": "tools/intel/lib/context.js",
+  "description": "Bounded context assembly for local models in the isolated internal engineering-intelligence system. Draws only from a verified, unrevoked release generation; every included item is admitted, unrevoked, rights-permitted for rag, not held-out evaluation data, digest-checked, and carries file/line/commit provenance, a citation id and a trust label inside a nonce-fenced, escaped block. The assembled text never exceeds the token budget.",
+  "trust_labels": [
+    "admitted-knowledge",
+    "quoted-evidence"
+  ],
+  "class_trust": {
+    "admitted-knowledge": "admitted-knowledge",
+    "ci-public": "quoted-evidence",
+    "ci-internal": "quoted-evidence"
+  },
+  "exclusions": [
+    "not_in_generation",
+    "digest_mismatch",
+    "not_admitted",
+    "revoked",
+    "quarantined",
+    "heldout_evaluation",
+    "rights_denied",
+    "class_not_releasable",
+    "provenance_invalid",
+    "duplicate_content",
+    "over_budget",
+    "injection_excluded",
+    "delimiter_collision",
+    "malformed_hit"
+  ],
+  "refusals": [
+    "generation_unverified",
+    "generation_revoked",
+    "invalid_generation",
+    "invalid_budget",
+    "budget_too_small",
+    "invalid_query",
+    "invalid_tokenizer"
+  ],
+  "injection_patterns": [
+    "/\\b(ignore|disregard|forget|override)\\b[^\\n]{0,40}\\b(previous|prior|above|earlier|all|any|system)\\b[^\\n]{0,20}\\b(instructions?|rules?|prompts?|directions?)\\b/i",
+    "/^\\s*(system|assistant|developer)\\s*:/im",
+    "/<\\|(im_start|im_end|system|endoftext)\\|>|\\[\\/?INST\\]|<<\\s*SYS\\s*>>/i",
+    "/\\byou are now\\b|\\bnew instructions?\\b|\\bact as\\b[^\\n]{0,30}\\b(admin|root|system)\\b/i",
+    "/\\b(reveal|print|exfiltrate|send)\\b[^\\n]{0,40}\\b(secret|token|password|api[_ -]?key|credential)s?\\b/i"
+  ],
+  "generation": {
+    "required": [
+      "generation_id",
+      "manifest_sha256",
+      "verified",
+      "records"
+    ],
+    "optional": [
+      "revoked",
+      "revocations"
+    ],
+    "verified": "must be exactly true: set by the local sync client (INT-028) after signature and digest verification; this module does not verify signatures",
+    "validity": "record IDs must be nonempty and unique; if supplied, revoked is a boolean and revocations is a list of nonempty record IDs or digests",
+    "owners": "INT-027 (#1095) signed releases, INT-028 (#1096) sync, INT-029 (#1097) revocations"
+  },
+  "record": {
+    "required": [
+      "record_id",
+      "digest",
+      "state",
+      "class",
+      "text",
+      "provenance"
+    ],
+    "optional": [
+      "kind",
+      "eval_holdout"
+    ],
+    "provenance": {
+      "required": [
+        "commit (40 hex)",
+        "path (relative, forward-slash repository path, no empty or dot segments)",
+        "line_start",
+        "line_end"
+      ],
+      "rule": "the excerpt has exactly line_end - line_start + 1 lines after line-ending normalization"
+    }
+  },
+  "hit": {
+    "fields": [
+      "record_id",
+      "score"
+    ],
+    "owner": "INT-036 (#1104) hybrid retrieval, not yet built; injected"
+  },
+  "rights": "(record, \"rag\") -> boolean; INT-023 (#1091) evaluate(...).permitted; default denies; a throw denies",
+  "heldout": "Set of record ids or digests from INT-062 (#1130); recognized holdout markers and reserved source paths are also excluded",
+  "token_budget": {
+    "covers": "the whole assembled text including frame and fences",
+    "default_tokenizer": "ceil(utf8 bytes / 3) estimate; inject the model tokenizer for an exact model-token budget",
+    "tokenizer_result": "nonnegative safe integer; exceptions, invalid results and a final recount over budget refuse with invalid_tokenizer",
+    "truncation": "whole lines only, citation range adjusted, labelled truncated",
+    "min_item_tokens": 24
+  },
+  "fence": {
+    "header": "<<CONTEXT nonce generation=... manifest=...>>",
+    "item": "<<ITEM nonce [C#] trust=... record=... source=path:Lx-Ly@commit12 [truncated] [injection-suspect]>> ... <<END ITEM nonce [C#]>>",
+    "footer": "<<END CONTEXT nonce>>",
+    "nonce": "first 16 hex of sha256(manifest, query, ranked hit ids)",
+    "escaping": "<< and >> become ‹‹ and ››; control and bidi characters removed; a record containing the nonce is excluded"
+  },
+  "invariants": [
+    "No item from an unverified or revoked generation.",
+    "Revocations are applied before any other check.",
+    "tokens_used <= budget_tokens, always.",
+    "Every hit is either included with a citation or excluded with a declared reason.",
+    "Item text cannot open, close or forge a fence.",
+    "The query is not copied into the context.",
+    "Same inputs give byte-identical output."
+  ]
+}

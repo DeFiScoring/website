@@ -186,6 +186,46 @@ check("decimals 37 rejected", circulatingCapUsd({ base: "1", decimals: 37 }, USD
     doc.includes("half-even") && doc.includes(`${OUTPUT_SCALE} decimal places`) && doc.includes(`Library version: ${CAP_MATH_VERSION}`) && /BigInt/.test(doc));
 }
 
+// ---- boundary cases (#163) -------------------------------------------------
+{
+  const one = { base: "1", decimals: 0 };
+  // Missing inputs get a typed reason; none becomes a number.
+  for (const [label, sup, pr, reason] of [
+    ["price null", one, null, "price-missing"],
+    ["price undefined", one, undefined, "price-missing"],
+    ["supply null", null, USD("1"), "supply-missing"],
+    ["supply undefined", undefined, USD("1"), "supply-missing"],
+    ["price amount null", one, USD(null), "price-not-decimal"],
+    ["supply base null", { base: null, decimals: 0 }, USD("1"), "supply-not-base-unit-integer"],
+  ]) {
+    const r = circulatingCapUsd(sup, pr);
+    check(`boundary: ${label} is rejected-input (${reason}), with no value`, r.status === CAP_STATUS.rejectedInput && r.reason === reason && r.value === undefined, r);
+  }
+  // A cap below one micro-USD is computed, publishes 0.000000, and keeps its
+  // exact value: it is not an observed zero and still orders above one.
+  const tiny = circulatingCapUsd(one, USD("0.0000001"));
+  const zero = circulatingCapUsd({ base: "0", decimals: 0 }, USD("1"));
+  check("boundary: a sub-micro cap is computed and publishes 0.000000", tiny.status === CAP_STATUS.computed && tiny.value === "0.000000", tiny);
+  check("boundary: the sub-micro cap keeps its exact value", tiny.exact === "0.0000001", tiny.exact);
+  check("boundary: a sub-micro cap is not an observed zero and sorts above one", zero.status === CAP_STATUS.observedZero && compareCaps(tiny, zero) > 0, { tiny, zero });
+  check("boundary: half-even at the micro digit (0.0000005 → 0.000000, 0.0000015 → 0.000002)",
+    circulatingCapUsd(one, USD("0.0000005")).value === "0.000000" && circulatingCapUsd({ base: "3", decimals: 0 }, USD("0.0000005")).value === "0.000002");
+  // Price precision: up to MAX_INPUT_SCALE (30) places is exact; beyond is refused, never truncated.
+  const p30 = "0.123456789012345678901234567890";
+  const r30 = circulatingCapUsd(one, USD(p30));
+  check("boundary: a 30-place price is kept exactly and rounded once", r30.status === CAP_STATUS.computed && r30.value === "0.123457" && r30.exact === "0.12345678901234567890123456789", r30);
+  const r31 = circulatingCapUsd(one, USD(p30 + "1"));
+  check("boundary: a price with more than 30 places is refused, not truncated", r31.status === CAP_STATUS.rejectedInput && r31.reason === "price-scale-too-large", r31);
+  // BigInt and non-string inputs are a caller error, not a silent conversion.
+  check("boundary: a BigInt supply throws", throws(() => circulatingCapUsd({ base: 10n, decimals: 0 }, USD("1"))));
+  check("boundary: a BigInt price throws", throws(() => circulatingCapUsd({ base: "10", decimals: 0 }, { amount: 1n, currency: "USD" })));
+  check("boundary: decimals given as a string are refused", circulatingCapUsd({ base: "10", decimals: "18" }, USD("1")).reason === "decimals-out-of-range");
+  check("boundary: a negative zero price is not a decimal", circulatingCapUsd(one, USD("-0")).reason === "price-not-decimal");
+  // The published methodology page links the rounding rule.
+  const meth = readFileSync(new URL("../methodology.md", import.meta.url), "utf8");
+  check("methodology page states the rounding rule (#163)", /\{#cap-arithmetic\}/.test(meth) && /never treated as a zero/.test(meth) && /half-even/.test(meth) && /6 decimal places/.test(meth));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 // ---- the methodology page states the library's rounding (#163) -------------------
 {

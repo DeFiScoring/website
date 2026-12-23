@@ -6,19 +6,19 @@
 // weaken them: do not remove, relax or skip a check here to make another
 // suite pass; fix the page instead.
 //
-// Not part of `npm test`: that suite runs on a CI job with no Ruby and no
-// browser, and this one needs both — a Jekyll build in _site/ and Playwright's
-// Chromium. CI runs it in the "Jekyll site build" job of
-// .github/workflows/tests.yml, right after the build. Locally:
+// Not part of `npm test`: that suite runs on a CI job with no browser, and
+// this one needs a built site and Playwright's Chromium. CI runs it in the
+// site build job of .github/workflows/tests.yml, right after the build.
+// Locally:
 //
-//   PATH=/opt/rbenv/versions/3.3.6/bin:$PATH bundle exec jekyll build
+//   npm run build
 //   node test/onboarding-a11y.cjs
 //
 // Browser binary: CHROMIUM_PATH if set (it must exist); otherwise
 // /opt/pw-browsers/chromium when present; otherwise Playwright's own download
 // (`npx playwright install chromium`), which is what CI uses.
 //
-// The page is served from _site/ by a tiny static server. Every /api/* call is
+// The page is served from the built site (test/lib/site-dir.cjs) by a tiny static server. Every /api/* call is
 // answered here (signed-out by default, signed-in for the step-walk case) and
 // every third-party host is aborted, so nothing leaves the machine.
 //
@@ -33,7 +33,9 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 
 // SITE_DIR: serve another build, such as the flag-on rehearsal copy (#597).
-const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
+// Unset: dist/ (npm run build), or _site/ when only that is built.
+const { siteDir, BUILD_HINT } = require("./lib/site-dir.cjs");
+const SITE = siteDir();
 function chromiumLaunchOptions() {
   const explicit = process.env.CHROMIUM_PATH;
   if (explicit) {
@@ -269,6 +271,54 @@ async function caseStepChange(browser, base, vp) {
   await ctx.close();
 }
 
+// #537: step 1 is the first thing a new visitor reads, so it opens without
+// waiting for the page's later scripts. Those scripts are held back here:
+// controls that need them must wait, and closing the dialog cancels the wait.
+async function caseSlowScripts(browser, base, vp) {
+  const held = async (obState, signedIn) => {
+    const { ctx, page } = await newPage(browser, base, vp, { obState, signedIn });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    let release; const gate = new Promise((r) => { release = r; });
+    await ctx.route("**/assets/js/score-bands.js*", async (route) => { await gate; await route.continue(); });
+    await page.goto(base + "/dashboard/", { waitUntil: "commit" });
+    return { ctx, page, errors, release };
+  };
+  const loading = (page) => page.evaluate(() => document.querySelector("#ob-signin").getAttribute("aria-busy") === "true");
+
+  let t = await held({ status: "new", step: 1 }, true);
+  await waitOpen(t.page).catch(() => {});
+  check(`${vp.name}: step 1 opens while later scripts are still loading`,
+    (await isOpen(t.page)) && !(await t.page.evaluate(() => !!window.DefiBands)));
+  await t.page.focus("#ob-signin");
+  await t.page.keyboard.press("Enter");
+  check(`${vp.name}: Continue waits for the later scripts and keeps focus`,
+    (await loading(t.page)) && (await focusInfo(t.page)).tag === "BUTTON#ob-signin" && !(await t.page.$("#ob-next2")));
+  t.release();
+  await t.page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 }).catch(() => {});
+  check(`${vp.name}: Continue reaches step 2 once they have run`, !!(await t.page.$("#ob-next2:not([disabled])")) && !t.errors.length, t.errors.join("; "));
+  await t.ctx.close();
+
+  t = await held({ status: "new", step: 1 }, true);
+  await waitOpen(t.page);
+  await t.page.click("#ob-signin");
+  await t.page.keyboard.press("Escape");
+  t.release();
+  await t.page.waitForLoadState("load");
+  await t.page.waitForTimeout(200);
+  check(`${vp.name}: closing the dialog while it waits cancels the step`, !(await isOpen(t.page)) && !(await t.page.$("#ob-next2")) && !t.errors.length, t.errors.join("; "));
+  await t.ctx.close();
+
+  t = await held({ status: "in_progress", step: 2 }, true);
+  await t.page.waitForFunction(() => !!window.DefiOnboarding);
+  await t.page.waitForTimeout(300);
+  const early = await isOpen(t.page);
+  t.release();
+  await waitOpen(t.page).catch(() => {});
+  check(`${vp.name}: resuming at step 2 waits for the scripts it reads`, !early && (await isOpen(t.page)) && !t.errors.length, `early=${early} ${t.errors.join("; ")}`);
+  await t.ctx.close();
+}
+
 // The phone-width sidebar is an off-canvas drawer opened by the hamburger.
 async function caseDrawer(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
@@ -341,7 +391,7 @@ async function caseDrawer(browser, base, vp) {
 
 (async () => {
   if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
-    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — run the Jekyll build first (see the header of this file).`);
+    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — build the site first: ${BUILD_HINT}.`);
     process.exit(1);
   }
   const server = await serve();
@@ -356,6 +406,7 @@ async function caseDrawer(browser, base, vp) {
       await caseAutoOpen(browser, base, vp);
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
+      await caseSlowScripts(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {

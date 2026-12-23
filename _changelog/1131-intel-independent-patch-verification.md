@@ -1,0 +1,4 @@
+## Unreleased — Internal intelligence independent patch verification (#1131)
+
+- Reviews synthetic patches against pinned Git sources and verifier-owned expectations in separate sandbox workspaces.
+- The deferred suite checks seeded bad patches, protected paths, self-review refusal, and the fail-closed sandbox path.
