@@ -36,8 +36,8 @@
 // advances last_complete_as_of and records observed_empty_at) and it is not
 // retried early. Unavailable and exhausted are absence of evidence.
 //
-// Off by default: INGEST_ENABLED must be "1". It also refuses to run when
-// ENVIRONMENT is set to anything other than "production", so that a preview
+// Off by default: INGEST_ENABLED must be "1". It also refuses to run unless
+// ENVIRONMENT is exactly "production" (unset is refused), so that a preview
 // or branch deployment bound to the production database cannot ingest into
 // it (#80). Set INGEST_ALLOW_NON_PRODUCTION=1 only for an isolated database.
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
@@ -130,7 +130,7 @@ export async function writeObservations(env, sourceId, partition, observations, 
  */
 export async function runScheduledIngest(env, ctx, opts = {}) {
   if (String(env.INGEST_ENABLED || "0") !== "1") return { ok: true, skipped: "disabled", outcome: "skipped" };
-  if (env.ENVIRONMENT && env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
+  if (env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
     return { ok: true, skipped: "non_production", outcome: "skipped" };
   }
   const adapters = opts.adapters || ADAPTERS;

@@ -31,7 +31,7 @@ Eligible supply is stored as the supply definition `nft_eligible`, with its sour
 
 ## Inclusion and exclusion
 
-Collections enter only through the inclusion policy (#153), with identity resolved to a contract. Each excluded collection is listed with its reason. Its review state (`unreviewed` when nobody has reviewed it) is added by `docs/validation/class-evidence/patches/cohort-curated-asof.patch`, which is pending on #878. Excluded collections sit outside the denominator. Rows that are withheld or excluded are counted in the coverage remainder by reason (#167).
+Collections enter only through the inclusion policy (#153), with identity resolved to a contract. Each excluded collection is listed with its reason. It also shows its review state: `unreviewed` when nobody has reviewed it by the snapshot, or when the review has no date. Excluded collections sit outside the denominator. Rows that are withheld or excluded are counted in the coverage remainder by reason (#167).
 
 ## Sources
 

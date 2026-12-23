@@ -14,6 +14,9 @@ import { cacheGet, cacheSet } from './cache.js';
 
 const DEFILLAMA_PROTOCOL = 'https://api.llama.fi/protocol/';
 const CATALOG_CACHE_TTL = 3600; // 1h
+// A failed DeFiLlama read is tried again after this long (KV's minimum TTL), not
+// after an hour (#198). In the catalog, only the protocols that failed are read again.
+const FAILED_ENRICHMENT_TTL = 60;
 
 export function tvlOrNull(v) {
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
@@ -54,7 +57,7 @@ export async function getProtocolEnriched(slug, env) {
   if (cached) return cached;
   const tvl = await fetchDefillamaTvl(slug);
   const enriched = { ...base, defillama: tvl };
-  await cacheSet(env, cacheKey, enriched, CATALOG_CACHE_TTL);
+  await cacheSet(env, cacheKey, enriched, tvl === null ? FAILED_ENRICHMENT_TTL : CATALOG_CACHE_TTL);
   return enriched;
 }
 
@@ -78,23 +81,38 @@ export async function getCatalogWithMeta(env, opts = {}) {
   if (enrich) {
     const cached = await cacheGet(env, cacheKey);
     if (cached && cached.protocols) {
-      return { protocols: cached.protocols, fetched_at: cached.fetched_at, cached: true };
+      if (!cached.retry_at || Date.now() < cached.retry_at) return { protocols: cached.protocols, fetched_at: cached.fetched_at, cached: true };
+      const reread = new Map((await enrichAll(cached.protocols.filter((p) => p.defillama === null), enrichLimit)).map((p) => [p.slug, p]));
+      const protocols = cached.protocols.map((p) => reread.get(p.slug) || p);
+      // fetched_at and the expiry stay those of the first read: the other figures are still that old.
+      const left = CATALOG_CACHE_TTL - Math.floor((Date.now() - cached.fetched_at) / 1000);
+      if (left >= FAILED_ENRICHMENT_TTL) await cacheSet(env, cacheKey, catalogEntry(protocols, cached.fetched_at), left);
+      return { protocols, fetched_at: cached.fetched_at, cached: true };
     }
     // Payload written before this field existed: report unknown, never now.
     if (Array.isArray(cached)) return { protocols: cached, fetched_at: null, cached: true };
   }
   if (!enrich) return { protocols: PROTOCOLS, fetched_at: null, cached: false };
 
-  const fresh = await enrichAll(env, enrichLimit);
+  const fresh = await enrichAll(PROTOCOLS, enrichLimit);
   const fetched_at = Date.now();
-  await cacheSet(env, cacheKey, { protocols: fresh, fetched_at }, CATALOG_CACHE_TTL);
+  await cacheSet(env, cacheKey, catalogEntry(fresh, fetched_at), CATALOG_CACHE_TTL);
   return { protocols: fresh, fetched_at, cached: false };
 }
 
-async function enrichAll(env, enrichLimit) {
+function catalogEntry(protocols, fetched_at) {
+  return { protocols, fetched_at, ...(enrichmentFailed(protocols).length ? { retry_at: Date.now() + FAILED_ENRICHMENT_TTL * 1000 } : {}) };
+}
+
+/** Slugs whose DeFiLlama read failed: `defillama: null`, unknown rather than zero. */
+export function enrichmentFailed(protocols) {
+  return protocols.filter((p) => p.defillama === null).map((p) => p.slug);
+}
+
+async function enrichAll(list, enrichLimit) {
   const out = [];
-  for (let i = 0; i < PROTOCOLS.length; i += enrichLimit) {
-    const slice = PROTOCOLS.slice(i, i + enrichLimit);
+  for (let i = 0; i < list.length; i += enrichLimit) {
+    const slice = list.slice(i, i + enrichLimit);
     const enriched = await Promise.all(slice.map(async (p) => {
       const tvl = await fetchDefillamaTvl(p.slug);
       return { ...p, defillama: tvl };
@@ -107,28 +125,6 @@ async function enrichAll(env, enrichLimit) {
 export async function getCatalog(env, { enrich = true, enrichLimit = 20 } = {}) {
   const r = await getCatalogWithMeta(env, { enrich, enrichLimit });
   return r.protocols;
-}
-
-async function getCatalogLegacy(env, { enrich = true, enrichLimit = 20 } = {}) {
-  const cacheKey = `catalog:enriched:v1`;
-  if (enrich) {
-    const cached = await cacheGet(env, cacheKey);
-    if (cached) return cached;
-  }
-  if (!enrich) return PROTOCOLS;
-
-  // Process in chunks to bound concurrency.
-  const out = [];
-  for (let i = 0; i < PROTOCOLS.length; i += enrichLimit) {
-    const slice = PROTOCOLS.slice(i, i + enrichLimit);
-    const enriched = await Promise.all(slice.map(async (p) => {
-      const tvl = await fetchDefillamaTvl(p.slug);
-      return { ...p, defillama: tvl };
-    }));
-    out.push(...enriched);
-  }
-  await cacheSet(env, cacheKey, out, CATALOG_CACHE_TTL);
-  return out;
 }
 
 // Public: re-export risk profiles so handlers can resolve `?profile=` params
