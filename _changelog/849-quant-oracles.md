@@ -1,4 +1,4 @@
-## Unreleased — Portfolio calculations checked against exact fractions (#1466, #849, #850, #851)
+## Unreleased — Portfolio calculations checked against exact fractions (#849, #850, #851)
 
 - A loan just below its liquidation threshold no longer shows a health factor of 1.0000 or a deficit of 0.00.
 - A small fee taken by a token during a transfer keeps every digit. Before, 0.004 was recorded as 0.00.

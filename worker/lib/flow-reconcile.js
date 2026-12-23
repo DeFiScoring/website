@@ -125,9 +125,10 @@ export function reconcile({ members, movements, branch }) {
       continue;
     }
     if (f && t) {
+      const recv = m.received_amount ?? m.amount;
       const a = arrival(m);
       if (!a) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
-      out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: m.received_amount ?? m.amount });
+      out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
       if (a.lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: strExact(a.lost), kind: 'fee_on_transfer' });
       continue;
     }
