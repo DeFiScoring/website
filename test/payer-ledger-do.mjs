@@ -23,7 +23,7 @@ const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision:
 const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow"].map((payer) => [payer, authority]));
 const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
 const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
-for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked"]) authorities[payer] = recurringAuthority();
+for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped"]) authorities[payer] = recurringAuthority();
 const reviewTerms = (payer_id, changes = {}) => ({ payer_id, consent_id: "weekly", version: 1, book_id: "b1", book_version: "book-4",
   models: ["@cf/openai/gpt-oss-20b"], data_categories: ["positions"], rate_revision: reviewRules.rate_revision,
   max_per_run_nano: "22950000", period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", ...changes });
@@ -83,9 +83,11 @@ try {
   const invoice = await nested("invoice", { member_id: "m2", book_id: "b2", max_nano: 31n * M });
   check("member, book and invoice capacity are independent nested caps", member.code === "over_member_cap" && book.code === "over_book_cap" && accepted.ok && invoice.code === "over_invoice_cap", { member, book, invoice });
 
-  const alloc = await call("allocate", { key: "k0", tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
+  // Ten of the 40 racing reserves win, and which ones is not fixed: use one that did.
+  const won = res.findIndex((r) => r.ok);
+  const okAlloc = won >= 0 ? "k" + won : null;
+  const alloc = await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
   check("allocations above the signed maximum are refused in the object", alloc.code === "allocations_exceed_maximum", alloc);
-  const okAlloc = res[0].ok ? "k0" : res.findIndex((r) => r.ok) >= 0 ? "k" + res.findIndex((r) => r.ok) : null;
   await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 10n * M }] });
   const early = await call("dispatch", { key: "no-hold", now: NOW });
   check("dispatch cannot claim work without a persisted hold", early.code === "no_reservation", early);
@@ -133,6 +135,16 @@ try {
   const deniedRun = await review("payer-review-revoked", "tick", firstWeek);
   check("a separate 50M recurring ceiling holds 45.9M, skips once and previews the next month", second.result?.action === "reserved" && depleted.result?.reason === "over_ceiling_cap" && depleted.result.alerts === "continued" && depleted.notices.length === 1 && depleted.notices[0].billable === false && depleted.drafts.length === 3 && /^2027-01-04 08:00/.test(depleted.preview.next?.local), depleted);
   await call("allocate", { key: deniedRun.result.key, tasks: [{ task: "mock", max_nano: 22_950_000n }] }, "payer-review-revoked");
+  // Stopped between two tasks of a dispatched weekly review.
+  await confirm("payer-review-stopped");
+  const running = await review("payer-review-stopped", "tick", firstWeek);
+  const step = (op, args = {}) => call(op, { key: running.result.key, workflow_id: `analysis-${"c".repeat(64)}`, now: firstWeek + 1_000, ...args }, "payer-review-stopped");
+  await step("allocate", { tasks: [{ task: "portfolio", max_nano: 10n * M }, { task: "source", max_nano: 10n * M }] });
+  const runningStarted = await step("dispatch");
+  const firstTask = await step("claim_attempt", { task: "portfolio" });
+  await review("payer-review-stopped", "cancel", firstWeek + 2_000);
+  const nextTask = await step("claim_attempt", { task: "source" });
+  check("a weekly review canceled mid-run cannot start its next model call", runningStarted.ok && firstTask.ok && nextTask.code === "recurring_inactive", { runningStarted, firstTask, nextTask });
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");

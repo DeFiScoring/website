@@ -143,6 +143,13 @@ export class PayerLedgerDO {
         const member = job && this.membership(authority, job);
         if (!job || authority.period !== period || authority.policy_version !== job.policy_version || member?.version !== job.membership_version
           || !member?.members?.includes(job.member_id)) return refused('permission_denied');
+        // A weekly review stopped after dispatch may finish what it started, but must not begin another model call.
+        if (job.recurring_consent_id) {
+          const review = this.loadReview(job.recurring_consent_id);
+          if (!review || review.state.status !== 'active') return refused('recurring_inactive');
+          const reason = reviews.pauseReason(review.consent, this.reviewAuthority(authority, review));
+          if (reason) return refused(reason);
+        }
         out = L.claimAttempt(key, args.workflow_id, args.task);
         break;
       }

@@ -438,7 +438,7 @@ console.log("#863 queue and workflow replay");
         lookups.push(request_id);
         return { status: "completed", output: JSON.stringify({ ...typedPortfolio, reasoning: "private workflow fixture" }),
           receipt: { model: M20, request_id, attempt: 1, status: "complete", rate_revision: PRICE_BOOK.revision,
-            api_variant: "binding:ai.run/messages", usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" } } };
+            api_variant: "binding:ai.run/messages", finish_reason: "stop", usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" } } };
       },
       saveReview: async () => ({ ok: true }),
     },
