@@ -16,3 +16,7 @@ Module `worker/lib/risk/bridge-ledger.js` (`bridge-ledger/1`); test `test/risk-b
 - `bankCredit()` is its own observation; a token receipt never implies bank credit.
 - `competingInstructions()`: proposals sharing a nonce are mutually exclusive. The branch bound is the largest proposal, and every obligation stays `open` until reconciled independently.
 - Legacy routes: **none supported** (`LEGACY_ROUTES`). Any legacy event is an exception, and a receipt with no send is an `exceptions` entry.
+
+## Residual additions (S15 batch 2, 2026-12-16)
+
+A receipt counts as verified only when origin finality (`origin_finalized: true`), destination delivery (`destination_seen: true`), and a matching recipient and token are all shown. Absent finality gives `origin_not_final`; a receipt with no recipient or token gives `receipt_incomplete`. Either way the claim stays pending and nothing is credited.

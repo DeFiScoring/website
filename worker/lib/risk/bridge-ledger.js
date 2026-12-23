@@ -26,6 +26,8 @@ export const EVIDENCE = Object.freeze({
   RECIPIENT_MISMATCH: "recipient_mismatch",
   WRONG_TOKEN: "wrong_token",
   SOURCE_REVERTED: "source_reverted",
+  ORIGIN_NOT_FINAL: "origin_not_final",
+  RECEIPT_INCOMPLETE: "receipt_incomplete",
   UNSUPPORTED_DESTINATION: "unsupported_destination_unverified",
 });
 
@@ -96,11 +98,15 @@ function classifyReceipt(L, c, e) {
   const p = L.policy;
   if (e.source_reverted) return EVIDENCE.SOURCE_REVERTED;
   if (p.strict && !p.supported_destinations.includes(e.destination_chain ?? L.destination_chain)) return EVIDENCE.UNSUPPORTED_DESTINATION;
-  if (e.origin_finalized && !e.destination_seen) return EVIDENCE.AWAITING_DESTINATION;
+  // Each criterion must be shown, not merely not contradicted (#765): origin
+  // finality, delivery at the destination, and a receipt naming recipient and token.
+  if (e.origin_finalized !== true) return EVIDENCE.ORIGIN_NOT_FINAL;
+  if (e.destination_seen !== true) return EVIDENCE.AWAITING_DESTINATION;
   if (e.proof_replaced) return EVIDENCE.PROOF_REPLACED;
   if (e.proof_at != null && e.boundary_at != null && Date.parse(e.proof_at) === Date.parse(e.boundary_at) && p.strict) return EVIDENCE.PROOF_AT_BOUNDARY;
   if (e.recipient != null && e.recipient !== c.beneficiary) return EVIDENCE.RECIPIENT_MISMATCH;
   if (e.token != null && e.token !== L.token) return EVIDENCE.WRONG_TOKEN;
+  if (e.recipient == null || e.token == null) return EVIDENCE.RECEIPT_INCOMPLETE;
   return EVIDENCE.VERIFIED;
 }
 

@@ -120,6 +120,8 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
   if (q(opening).isZero()) blocked.push("zero_starting_capital");
   let computed = q(opening);
   const byKind = {};
+  let internal = ZERO;
+  const OUTFLOW = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"];
   for (const l of lines) {
     if (l.amount == null) { blocked.push("missing_flow_mark"); continue; }
     if (l.owner_resolved === false) { blocked.push("unresolved_ownership"); continue; }
@@ -128,11 +130,18 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
       if (fx[l.ccy] == null) { blocked.push("missing_fx"); continue; }
       amt = amt.mul(fx[l.ccy]);
     }
-    if (l.kind === "internal_transfer") continue; // matched internal transfers net to zero; costs are their own line
-    const sign = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"].includes(l.kind) ? -1 : 1;
+    // Internal transfers must net to zero within the boundary; an unmatched leg
+    // blocks the comparison instead of vanishing (#767).
+    if (l.kind === "internal_transfer") { internal = internal.add(amt); continue; }
+    // One sign convention: outflow kinds are stated as positive magnitudes. A
+    // negative outflow (the signed convention of returns()) blocks rather than
+    // being turned into an inflow.
+    if (OUTFLOW.includes(l.kind) && amt.cmp(0) < 0) { blocked.push("sign_convention"); continue; }
+    const sign = OUTFLOW.includes(l.kind) ? -1 : 1;
     computed = sign > 0 ? computed.add(amt) : computed.sub(amt);
     byKind[l.kind] = (byKind[l.kind] ?? ZERO).add(amt);
   }
+  if (!internal.isZero()) blocked.push("unmatched_internal_transfer");
   const closing = computed;
   const diff = observed_closing != null ? q(observed_closing).sub(closing) : null;
   if (diff && !diff.isZero()) blocked.push("closing_mismatch");
@@ -156,6 +165,63 @@ export function holdBenchmark({ basket, prices_close }) {
     v = v.add(q(units).mul(prices_close[asset]));
   }
   return { value: v.toString() };
+}
+
+/**
+ * Flow-matched benchmark (#767): the same-basket benchmark receives the
+ * portfolio's external flows at the same marks, so its time-weighted return
+ * and money result share the portfolio's cash-flow timing.
+ * opening: value at marks[0]; basket: { asset: weight } (weights sum to 1);
+ * marks: [{ asset: price }] valuation points; flows_after[j]: flow at mark j,
+ * invested in the basket at that mark's prices.
+ */
+export function flowMatchedBenchmark({ opening, basket, marks, flows_after = [] }) {
+  const w = Object.entries(basket);
+  if (w.reduce((a, [, x]) => a.add(x), ZERO).cmp(ONE) !== 0) return { withheld: ["basket_weights_not_one"] };
+  for (const [j, m] of marks.entries()) for (const [asset] of w) {
+    if (m?.[asset] == null) return { withheld: ["missing_benchmark_price:" + asset + "@" + j] };
+    if (q(m[asset]).cmp(0) <= 0) return { withheld: ["invalid_benchmark_price:" + asset + "@" + j] };
+  }
+  const valueAt = (units, m) => w.reduce((a, [asset]) => a.add(units[asset].mul(m[asset])), ZERO);
+  const buy = (units, amount, m) => { for (const [asset, wt] of w) units[asset] = units[asset].add(q(amount).mul(wt).div(m[asset])); };
+  const units = Object.fromEntries(w.map(([a]) => [a, ZERO]));
+  buy(units, opening, marks[0]);
+  const periods = [];
+  let flow0 = q(flows_after[0] ?? "0");
+  if (!flow0.isZero()) buy(units, flow0, marks[0]);
+  let contributedExtra = flow0;
+  for (let j = 1; j < marks.length; j++) {
+    const start = valueAt(units, marks[j - 1]), end = valueAt(units, marks[j]);
+    const f = q(flows_after[j] ?? "0");
+    if (!f.isZero()) buy(units, f, marks[j]);
+    periods.push({ start_value: start.toString(), end_value: end.toString(), flow_after: f.toString() });
+  }
+  const opening0 = q(opening).add(contributedExtra);
+  const r = returns({ opening: opening0.toString(), periods });
+  return { ...r, periods, flow_schedule: flowSchedule({ opening: opening0.toString(), periods }), lead_flow: flow0.toString() };
+}
+
+/** External flows of a path keyed by the mark they land on (period i ends at mark i+1). */
+function flowSchedule({ periods }) {
+  return periods.map((p, i) => [i + 1, q(p.flow_after ?? "0")]).filter(([, f]) => !f.isZero()).map(([at, f]) => ({ at, amount: f.toString() }));
+}
+
+/**
+ * Portfolio against benchmark on one cash-flow timing (#767). Both must have
+ * the same number of sub-periods and the same external flows at the same
+ * marks; otherwise the comparison is withheld (flow_timing_mismatch).
+ */
+export function comparePerformance(path, bench) {
+  if (!bench || bench.withheld) return { state: "withheld", reasons: ["benchmark_unavailable", ...(bench?.withheld ?? [])] };
+  const port = returns(path);
+  if (port.withheld) return { state: "withheld", reasons: port.withheld };
+  const a = JSON.stringify(flowSchedule(path)), b = JSON.stringify(bench.flow_schedule);
+  if (path.periods.length !== bench.periods.length || a !== b || !q(bench.lead_flow ?? "0").isZero())
+    return { state: "withheld", reasons: ["flow_timing_mismatch"], portfolio_flows: JSON.parse(a), benchmark_flows: JSON.parse(b) };
+  return { state: "comparable", flow_schedule: JSON.parse(a),
+    excess_time_weighted: q(port.strategy_return).sub(bench.strategy_return).toString(),
+    excess_pnl: q(port.investor_pnl).sub(bench.investor_pnl).toString(),
+    portfolio: port, benchmark: { closing: bench.closing, strategy_return: bench.strategy_return, investor_pnl: bench.investor_pnl } };
 }
 
 /** Quoted APY is a quote, not performance; it is recorded and never converted. */
