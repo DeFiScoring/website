@@ -26,6 +26,8 @@ export const TIERS = {
       "simulator.runs.day":       0,
       "bulk_api.requests.day":    0,
       "watchlist.size":           5,
+      "asset_watchlist.size":     5,
+      "saved_views.count":        5,
     },
   },
   pro: {
@@ -40,6 +42,8 @@ export const TIERS = {
       "simulator.runs.day":       10,
       "bulk_api.requests.day":    0,
       "watchlist.size":           50,
+      "asset_watchlist.size":     50,
+      "saved_views.count":        50,
     },
   },
   plus: {
@@ -54,6 +58,8 @@ export const TIERS = {
       "simulator.runs.day":       100,
       "bulk_api.requests.day":    100,
       "watchlist.size":           500,
+      "asset_watchlist.size":     500,
+      "saved_views.count":        500,
     },
   },
   enterprise: {
@@ -68,6 +74,8 @@ export const TIERS = {
       "simulator.runs.day":       100000,
       "bulk_api.requests.day":    1000000,
       "watchlist.size":           100000,
+      "asset_watchlist.size":     100000,
+      "saved_views.count":        100000,
     },
   },
 };
