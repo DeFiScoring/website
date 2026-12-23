@@ -142,7 +142,7 @@ check("methodology §6 says asset severity is 0 to 100 and higher means more ris
   /risk severity from 0 to 100/.test(s6) && /\*\*Higher means more risk\.\*\*/.test(s6), null);
 check("methodology §6 says the asset model and its data are demo",
   /demo model with synthetic data/.test(s6) && /none of them is a live or published rating/.test(s6), null);
-check("methodology §6 states the tie policy the fixtures cite (1, 2, 2, 4)", /1, 2, 2, 4/.test(s6), null);
+check("methodology states the tie policy the fixtures cite: distinct ranks, asset ID ascending", /own rank[\s\S]*ordered by asset ID, ascending[\s\S]*1, 2, 3, 4/.test(s6) && !/1, 2, 2, 4|shares? a rank/.test(meth), null);
 check("methodology §6 lists no severity bands (owner decision pending)",
   !/(Low|Moderate|Elevated|High|Severe) risk/.test(s6) && !/\|\s*Band\s*\|/.test(s6), null);
 check("methodology §4 scopes 'never overridden by hand' to the wallet score",

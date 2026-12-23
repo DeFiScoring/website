@@ -34,6 +34,7 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | No inclusion decision | `pending` |
 | Excluded or unranked by policy | `excluded`, with the policy's reason |
 | Included, and a wrapper, receipt or bridged copy of another asset with evidence | `excluded`, `duplicate-representation`; `inputs.represents` names the other asset |
+| Included, with primary class `rwa` | `excluded`, `separate-rwa-cohort`, with or without usable inputs. It is ranked only in the RWA cohorts (#171); owner decision, 2026-12-23. A stablecoin that also carries the `rwa` label is ranked here, once |
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
@@ -51,7 +52,9 @@ An open correction request that no steward has marked disputed does not withhold
 - **Several deployments.** A figure that names a chain is one leg and never stands for the whole. The whole-asset figure must agree exactly with the legs. It may be the net figure (equal to the native legs) or the gross one (the bridged legs are then subtracted as amounted entries under the #164 contract).
 - A missing leg, two deployments on one chain, a mismatch or a missing escrow figure withholds the row.
 
-**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. A slot for that table has to be requested on #200.
+**The rule stays strict** (owner decision, 2026-12-23): a source's whole-asset figure never replaces a missing leg or escrow balance.
+
+**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. The proposed table and reader are in [escrow-observations.md](escrow-observations.md).
 
 ## The gate
 

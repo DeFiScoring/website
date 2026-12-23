@@ -191,9 +191,9 @@ function roundHalfEven([n, d], k) {
     check(`#828 adversarial: a ${label} circulating amount yields no rank (${reason})`, !r.ranked.some((x) => x.id === "A") && r.unrankable.some((u) => u.id === "A" && u.reason === reason), r);
   }
   const t = RS.rankAt(cohort({ A: 3, B: 1 }, { A: 0.1, B: 0.3 }), D, { published_at: D });
-  check("#828 oracle: equal capitalisations (3 × 0.1 and 1 × 0.3) share rank 1 despite float noise", t.ranked.every((x) => x.rank === 1), t.ranked);
+  check("#828 oracle: equal capitalisations (3 × 0.1 and 1 × 0.3) compare equal despite float noise: order is by id", t.ranked.map((x) => `${x.id}:${x.rank}`).join() === "A:1,B:2" && t.ranked[0].cap === t.ranked[1].cap, t.ranked);
   const c3 = RS.rankAt(cohort({ A: 2, B: 1, C: 1, E: 1 }, { A: 1, B: 2, C: 2, E: 1 }), D, { published_at: D });
-  check("#828 oracle: competition ranking — three tied at 1, the next is 4", c3.ranked.map((x) => `${x.id}:${x.rank}`).join() === "A:1,B:1,C:1,E:4", c3.ranked);
+  check("#828 oracle: equal caps get distinct ranks, id ascending", c3.ranked.map((x) => `${x.id}:${x.rank}`).join() === "A:1,B:2,C:3,E:4", c3.ranked);
 }
 
 console.log(`\n${pass}/${pass + fail} evidence-oracles checks passed`);
