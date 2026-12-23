@@ -28,9 +28,7 @@ function check(name, cond, detail) {
 const EX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/pro-reports/ex-104.json"), "utf8"));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function freshDb() {
-  const db = new D1(path.join(here, "..", "migrations"));
-  db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8"));
-  return db;
+  return new D1(path.join(here, "..", "migrations"));
 }
 const NOW = "2026-12-10T12:00:00Z";
 const LATER = "2026-12-11T12:00:00Z";
@@ -176,8 +174,12 @@ check("#781 withdrawn: reader receives no metadata and no file", (await retrieve
 const g3 = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_3", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
 await revokeGrant(db3, { grant_id: g3.grant_id, now: LATER });
 const log = (await db3.prepare("SELECT kind, ref_id, at FROM pro_revocation_log ORDER BY seq").all()).results;
+// A restore loads older rows; it does not update current ones, so the guards that keep access closed step aside here.
+const reopenGuards = db3.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN ('pro_access_grants_stay_revoked', 'pro_issued_stays_withdrawn')").all();
+for (const t of reopenGuards) db3.db.exec(`DROP TRIGGER ${t.name}`);
 await db3.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id = ?").bind(g3.grant_id).run(); // simulate restored pre-revocation row
 await db3.prepare("UPDATE pro_issued SET status = 'superseded' WHERE artifact_id = ?").bind(art.artifact_id).run();
+for (const t of reopenGuards) db3.db.exec(t.sql);
 const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
 // Residual check 48: a correction made after the backup is still in force after a restore.

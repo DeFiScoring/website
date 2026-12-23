@@ -131,12 +131,16 @@ for (const flags of [undefined, "not json"]) {
 
 // ---- 5. Client books flag on, table absent: fails closed -----------------------------
 {
+  // A database that has not reached migration 0070 yet.
+  db.db.exec("PRAGMA foreign_keys = OFF");
+  for (const { name } of db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pro\\_%' ESCAPE '\\'").all()) db.db.exec(`DROP TABLE ${name}`);
+  db.db.exec("PRAGMA foreign_keys = ON");
   const env = { ...baseEnv, PRO_REPORT_FLAGS: JSON.stringify({ client_books: true }) };
   const r = await call(env, "/api/v2/reports/capabilities?book=b-other", { cookie: cookies["u-pro"] });
   check("client books on before the migration: a foreign book is never 200", r.status !== 200, r.status);
 }
 
-// ---- 6. Consent center (#816), with the proposed tables in place ---------------------
+// ---- 6. Consent center (#816), before and after migration 0070 ---------------------
 {
   const flags = (f) => ({ ...baseEnv, PRO_REPORT_FLAGS: JSON.stringify({ consent_center: true, ...f }) });
   const on = flags({ report_sync: true, report_issuance: true, report_sharing: true, client_books: true });
@@ -150,7 +154,7 @@ for (const flags of [undefined, "not json"]) {
     check(`consents before the tables exist: ${m} is 503, never an empty list or a false success`, r.status === 503 && r.j.error === "consent_unavailable", r);
   }
 
-  db.db.exec(fs.readFileSync(new URL("./fixtures/pro-reports/proposed-pro-reports.sql", import.meta.url), "utf8"));
+  db.db.exec(fs.readFileSync(new URL("../migrations/0070_pro_reports.sql", import.meta.url), "utf8"));
   const T = new Date(NOW).toISOString();
   for (const [b, owner] of [["bk_mine", "u-pro"], ["bk_theirs", "u-free"]]) {
     await B.createBook(db, { book_id: b, org_id: owner, owner_user_id: owner, kind: "client", client_alias: "Client", purpose: "client_review", now: T });
