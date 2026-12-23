@@ -24,13 +24,18 @@ const js = (f) => fs.readFileSync(path.join(root, "assets/js", f), "utf8");
 const w = await buildLiveWorld();
 
 // over(path, search) may return a Response, throw, or return null to let the real handler answer.
-function load({ over = () => null, cleared = true, preload = true } = {}) {
+// `bare` removes the names #1423 puts on ranking rows, so both forms of the API are covered.
+function load({ over = () => null, cleared = true, preload = true, bare = false } = {}) {
   const calls = [];
   const fetch = async (u) => {
     const x = new URL(String(u), "https://defiscoring.test");
     calls.push(x.pathname + x.search);
     if (!x.pathname.startsWith("/api/v1/")) throw new Error("live mode read " + x.pathname);
-    return (await over(x.pathname, x.searchParams)) || answer(w, x.pathname + x.search, { cleared });
+    const r = (await over(x.pathname, x.searchParams)) || await answer(w, x.pathname + x.search, { cleared });
+    if (!bare || !/^\/api\/v1\/rankings\/[a-z]+$/.test(x.pathname) || r.status !== 200) return r;
+    const b = await r.json();
+    b.data.forEach((d) => { for (const k of ["ticker", "display_name", "class", "null_reasons"]) delete d[k]; });
+    return json(200, b);
   };
   const scripts = [];
   const document = { createElement: () => ({ remove() {} }), head: { appendChild(el) { scripts.push(el.src); setTimeout(() => el.onerror(), 0); } } };
@@ -45,7 +50,7 @@ const RANK = "/api/v1/rankings/fungible";
 
 // ── Index ───────────────────────────────────────────────────────────────────
 {
-  const { S, calls } = load();
+  const { S, calls } = load({ bare: true });
   const a = await S.rankings({ cohort: "fungible" });
   check("index: answered from the served routes, not demo", a.ok && a.demo === false && S.mode() === "live", a);
   check("index: every row, rank and capitalization is the API's own, in its order",
@@ -88,7 +93,7 @@ const RANK = "/api/v1/rankings/fungible";
 }
 // Names as they were known when the snapshot was published; the row's own when it has them (#1423).
 {
-  const { S, calls } = load();
+  const { S, calls } = load({ bare: true });
   const a = await S.rankings({ cohort: "fungible" });
   const dir = new URLSearchParams(calls.find((c) => c.startsWith("/api/v1/assets?")).split("?")[1]);
   check("index: the directory is read as known at the snapshot's publication", dir.get("as_of") === a.snapshot.as_of && dir.get("known_at") === a.snapshot.published_at, calls);
@@ -126,7 +131,7 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: an endless list stops at the cap and is not shown in part", !c.ok && c.reason === "unavailable" && /not shown in part/.test(c.message), c);
 }
 {
-  const a = await load({ over: (p) => p === "/api/v1/assets" ? json(503, {}) : null }).S.rankings({ cohort: "fungible" });
+  const a = await load({ bare: true, over: (p) => p === "/api/v1/assets" ? json(503, {}) : null }).S.rankings({ cohort: "fungible" });
   check("index: directory down: rows stay, named by identifier, and the page says so", a.ok && a.rows.every((r) => r.name.startsWith("ast_") && r.symbol === "") && a.notices.some((n) => n.title === "Names"), a.notices);
 }
 
