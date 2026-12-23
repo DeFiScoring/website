@@ -116,7 +116,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.waitForFunction(() => !/Checking/.test(document.getElementById("tc-rows").textContent));
       const t = await r.page.locator("#tc-rows").innerText();
       ok("trust: no health evidence → every component Unknown, none Operational", !/Operational/.test(t) && (t.match(/Unknown/g) || []).length === 6);
-      ok("trust: current scores paused banner shown when feeds lack evidence", /Current scores are paused/.test(await r.page.locator("#tc-banner").innerText()));
+      const tb = await r.page.locator("#tc-banner").innerText();
+      ok("trust: with no feed evidence the banner says so, and does not claim a pause", /no current health evidence/.test(tb) && !/paused/i.test(tb), tb);
       await r.ctx.route("**/health", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
       await r.page.getByRole("button", { name: "Check again" }).click();
       await r.page.waitForFunction(() => /Operational/.test(document.getElementById("tc-rows").textContent));
