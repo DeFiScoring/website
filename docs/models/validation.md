@@ -1,6 +1,6 @@
 # Independent model validation
 
-Status: draft for review · Contract `model-validation` 0.2.0 · issues #185 and #526. **Policy: #527 decided 2026-12-18 (separate person, every tier), see [`validation-decision-527.md`](validation-decision-527.md).**
+Status: draft for review · Contract `model-validation` 0.2.0 · issues #185 and #526. **Policy: #527 decided 2026-12-18 (separate person, every tier) and 2026-12-23 (365 days), see [`validation-decision-527.md`](validation-decision-527.md).**
 Code: `worker/lib/model-validation.js` · Storage: migration 0065 (`model_validations`) · Suites: `test/model-validation.mjs`, `test/model-change.mjs`
 
 ## Why
@@ -37,7 +37,7 @@ One append-only row per validation of one version:
 | `evidence` | Kind, ref and sha256 for each item. An implementation check needs evidence independent of the code under review (`independent_oracle` or `reconstruction`). Fixtures alone are not enough. |
 | `outcome` | `passed`, `passed_with_findings` or `failed`. Anything other than `passed` carries findings, and a pass carries no blocking finding. |
 | `statement` | Public wording. Refused: certification, compliance, accreditation, regulator approval, guarantees, and "approved/suitable for lending or underwriting", "credit decision", "investment advice". |
-| `valid_until` | Expiry. Required while the policy sets no maximum age for the tier (`validation_expiry_unset`). |
+| `valid_until` | Optional earlier expiry. The recorded policy already limits every validation to 365 days (`validation_too_old`). It would be required if a policy set no maximum age for the tier (`validation_expiry_unset`). |
 
 The latest well-formed record governs; at equal times, the later row. A later failure supersedes an earlier pass, and a later pass after a fix clears the failure. Corrections are new rows; nothing is updated or deleted.
 
@@ -53,7 +53,7 @@ Without a recorded #527 decision, `validationMissing()` returns `validation_poli
 
 Tiers are the #526 rubric tiers (`model-monitoring.js` `TIERS`). The policy must be monotone: tier_1 requires at least the independence and scopes of tier_2, and tier_2 at least those of tier_3. A stronger independence level satisfies a weaker requirement.
 
-The test fixture policy (tier_1 external with reconstruction, tier_2 separate person, tier_3 second role) is an example for the tests. **It is not the decision.** The decision is in [`validation-policy.json`](validation-policy.json): `separate_person` with conceptual soundness and implementation check for every tier, and an unpublished model when no validator is available.
+The test fixture policy (tier_1 external with reconstruction, tier_2 separate person, tier_3 second role) is an example for the tests. **It is not the decision.** The decision is in [`validation-policy.json`](validation-policy.json): `separate_person` with conceptual soundness and implementation check for every tier, 365 days at most, and an unpublished model when no validator is available.
 
 ## Where it applies
 

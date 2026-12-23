@@ -201,9 +201,17 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
     const none = V.validationMissing({ policy: rec, tier, version: ver, records: [], ...at });
     check(`#527 policy ${tier}: no validator → stays blocked`, none.some((m) => m.startsWith("validation_missing")), none);
   }
-  check("#527 policy: review period unset, so a record with no expiry of its own is refused rather than valid forever",
-    TIERS.every((t) => rec.tiers[t].max_age_days === null
-      && has(V.validationMissing({ policy: rec, tier: t, version: ver, records: [REC({ valid_until: undefined })], ...at }), "validation_expiry_unset")));
+  const year = 365 * 86400000, from = Date.parse(REC().at), aged = (ms, extra) => ({ now: new Date(from + ms).toISOString(), records: [REC({ valid_until: undefined, ...extra })] });
+  check("#527 policy: a validation counts for exactly 365 days at every tier, then is refused",
+    TIERS.every((t) => rec.tiers[t].max_age_days === 365
+      && V.validationMissing({ policy: rec, tier: t, version: ver, ...aged(year) }).length === 0
+      && has(V.validationMissing({ policy: rec, tier: t, version: ver, ...aged(year + 1) }), "validation_too_old")));
+  check("#527 policy: a later valid_until does not extend the 365 days",
+    has(V.validationMissing({ policy: rec, tier: "tier_1", version: ver, ...aged(year + 1, { valid_until: new Date(from + 2 * year).toISOString() }) }), "validation_too_old"));
+  check("#527 policy: every tier has the same rule", TIERS.every((t) => JSON.stringify(rec.tiers[t]) === JSON.stringify(rec.tiers.tier_1)));
+  const noAge = { ...rec, tiers: Object.fromEntries(TIERS.map((t) => [t, { ...rec.tiers[t], max_age_days: null }])) };
+  check("a policy with no review period refuses a record with no expiry of its own, rather than treating it as valid forever",
+    TIERS.every((t) => has(V.validationMissing({ policy: noAge, tier: t, version: ver, records: [REC({ valid_until: undefined })], ...at }), "validation_expiry_unset")));
   check("#527 policy: the module enforces the recorded file", JSON.stringify(V.VALIDATION_POLICY) === JSON.stringify(rec));
   const decision = fs.readFileSync(path.join(root, "docs/models/validation-decision-527.md"), "utf8");
   check("#527 record: names option, reason, date, deciding role, definition, fallback, not-obtained evidence, #202",

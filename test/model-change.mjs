@@ -370,8 +370,8 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   const m3 = await try7();
   check("#527: a failed validation blocks, in code and in the database", /validation_failed/.test(m3) && /no current independent validation/.test(rawEdge(v7, T(12, 6))), m3);
   await recordValidation(db, VAL({ valid_until: undefined }));
-  const m4 = await try7();
-  check("#527: with no review period set, a record without its own expiry is refused", /validation_expiry_unset/.test(m4), m4);
+  const m4 = await try7(T(12 + 365, 6));
+  check("#527: promote() refuses a validation older than the recorded 365 days, even with no expiry of its own", /validation_too_old/.test(m4) && active() === v6, m4);
   await recordValidation(db, VAL());
   const m5 = await try7(T(30));
   check("#527: at the exact expiry instant the validation no longer counts, in code and in the database", /validation_expired/.test(m5) && /no current independent validation/.test(rawEdge(v7, T(30))), m5);
