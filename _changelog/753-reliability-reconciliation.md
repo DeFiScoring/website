@@ -29,3 +29,5 @@ Expected runs on the served health view (#753)
   one still due. A missed run stays visible after the next one succeeds.
 - Ingestion reads `disabled` while `INGEST_ENABLED` is not `1`. With nothing
   due it adds no warning.
+- The admin health page shows missed and failed runs of the last 24 hours for
+  each job. A job without that data shows a dash, not zero.

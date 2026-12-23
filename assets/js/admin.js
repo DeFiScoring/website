@@ -592,6 +592,15 @@
     return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
   }
   function optCount(v) { return v == null || !isFinite(Number(v)) ? "—" : String(Number(v)); }
+  // Expected runs of the last 24 h (#753). The slot still open is not counted.
+  // No slot data (off, or not recorded) is a dash, never "none missed".
+  function slotCell(slots) {
+    const c = slots && slots.counts;
+    if (!c) return "—";
+    const n = (k) => Number(c[k]) || 0;
+    const ended = n("satisfied") + n("failed") + n("missing");
+    return ended ? n("missing") + " / " + n("failed") + " of " + ended : "—";
+  }
   function jobQueuesHtml(rows) {
     if (!Array.isArray(rows) || !rows.length) {
       return '<h3>Job queues</h3><p>Queue state is unavailable (job tables not migrated).</p>';
@@ -600,7 +609,8 @@
       "<thead><tr><th>Job</th><th>State</th><th>Due</th><th>Oldest due</th><th>In progress</th><th>Parked</th>" +
       '<th title="Due items never attempted: not started yet, not given up">Never started</th>' +
       '<th title="Failed, waiting for a scheduled retry">Retrying</th>' +
-      "<th>Last run</th><th>Last success</th><th>Recent runs</th></tr></thead><tbody>";
+      "<th>Last run</th><th>Last success</th><th>Recent runs</th>" +
+      '<th title="Expected runs of the last 24 hours that never happened, or ran without success">Missed / failed slots</th></tr></thead><tbody>';
     rows.forEach((q) => {
       const [color, label] = JOB_STATE[q.state] || ["#9ca3af", String(q.state || "unknown").toUpperCase()];
       const recent = (q.recent_runs || []).map((r) => escapeHtml(r.status)).join(" · ") || "—";
@@ -613,7 +623,7 @@
         // Absent from an older API response → "—", never a made-up 0 (S07-N45).
         "<td>" + optCount(q.never_attempted) + "</td><td>" + optCount(q.retrying) + "</td>" +
         "<td>" + fmtTs(q.last_invocation_at) + "</td><td>" + fmtTs(q.last_success_at) + "</td>" +
-        "<td>" + recent + "</td></tr>";
+        "<td>" + recent + "</td><td>" + slotCell(q.slots) + "</td></tr>";
     });
     return out + "</tbody></table></div>";
   }

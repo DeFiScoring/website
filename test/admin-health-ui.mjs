@@ -49,11 +49,11 @@ const HEALTHY = {
   channels: [], sanctions: {}, jobs: { scores_last_24h: 3, active_alert_rules: 1, deliveries_last_24h: 0 },
   review_queue: { correction_request: { open: 1, claimed: 2, resolved: 3, dismissed: 0, overdue: 1, oldest_active_age_ms: 40 * MIN } },
   job_queues: [
-    row("retention-prune", "idle"),
+    row("retention-prune", "idle", { slots: { counts: { satisfied: 1, open: 1 } } }),
     row("sanctions-refresh", "not_firing", { last_invocation_at: NOW - 80 * HOUR, last_success_at: NOW - 80 * HOUR }),
-    row("alert-scan", "failing", { recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
+    row("alert-scan", "failing", { slots: { counts: { satisfied: 20, missing: 1, failed: 3 } }, recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
     row("rescore", "capped", { never_attempted: 0, retrying: 0, depth: 12, oldest_due_age_ms: 40 * MIN, in_progress: 1, recent_runs: [{ status: "aborted" }] }),
-    row("ingest", "lagging", { depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
+    row("ingest", "lagging", { slots: null, depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
     row("<b>evil</b>", "<i>x</i>", { recent_runs: [{ status: "<script>window.__xss=2</script>" }] }),
   ],
 };
@@ -107,6 +107,9 @@ try {
       byJob["alert-scan"]?.[6] === "—" && byJob["alert-scan"]?.[7] === "—", byJob["alert-scan"]);
     check("last run, last success and recent outcomes are shown",
       byJob["alert-scan"]?.[10] === "failed · failed · failed" && /2026-12-10 00:55Z/.test(byJob["retention-prune"]?.[8] || ""), byJob["alert-scan"]);
+    check("missed and failed slots of the last 24 h are shown; the open slot is not counted; no slot data shows — (#753)",
+      byJob["alert-scan"]?.[11] === "1 / 3 of 24" && byJob["retention-prune"]?.[11] === "0 / 0 of 1"
+        && byJob["ingest"]?.[11] === "—" && byJob["rescore"]?.[11] === "—", rows.map((r) => [r[0], r[11]]));
     const xss = await page.evaluate(() => window.__xss ?? null);
     const injected = await page.$$eval("#health-body b, #health-body i, #health-body script, #health-body img", (n) => n.length);
     check("server text is escaped: no element or script is created from job names, states, outcomes or warnings",
