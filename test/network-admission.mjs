@@ -52,12 +52,16 @@ check("the policy excludes node hosting, external RPC, tunnels and public fallba
 check("the default mode (#258) is recorded as unchanged", doc.policy.default_mode.owner_issue === 258 && doc.policy.default_mode.changed === false);
 check("every production family has a node-family row marked unsupported on Cloudflare",
   doc.production.every((r) => doc.node_families.some((f) => f.family === r.family && f.cloudflare_hosting === "unsupported")));
-check("node-family figures are null and unverified until a reviewer dates a vendor link (no figure from memory)",
-  doc.node_families.every((f) => ["ram", "persistent_disk", "peer_transport", "resync", "operator"].every((k) => f[k].value === null && f[k].status === "unverified")));
+check("node-family figures are recorded as not applicable (D04), dated and with no figure",
+  doc.node_families.every((f) => ["ram", "persistent_disk", "peer_transport", "resync", "operator"].every((k) => f[k].value === null && f[k].status === "not_applicable" && f[k].decided_on === "2026-12-23")));
 check("vendor links are https and undated (checked_on null)", doc.node_families.every((f) => f.vendor_links.every((l) => l.url.startsWith("https://") && l.checked_on === null)));
 check("the record holds no credential, account id or endpoint URL with a key", !/(api[_-]?key|token=|secret|account_id|\/v[0-9]+\/[0-9a-f]{24,})/i.test(JSON.stringify(doc)));
 
 // ---- validation negatives ----
+for (const [name, patch] of [["with a figure", { value: "16 GB" }], ["without a date", { decided_on: null }]]) {
+  const d = clone(); Object.assign(d.node_families[0].ram, patch);
+  check(`"not applicable" ${name} → not_applicable_unfounded`, codes(d).includes("not_applicable_unfounded"), codes(d));
+}
 {
   const d = clone(); d.production.pop();
   check("24 decisions → production_count", codes(d).includes("production_count"));

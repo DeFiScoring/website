@@ -85,10 +85,7 @@
     "the networks table below",
     "node-family figures (D04)"
    ],
-   "effect": "permits",
-   "outstanding": [
-    "node-family figures (D04)"
-   ]
+   "effect": "permits"
   },
   {
    "id": "D04-node-family-figures",
@@ -99,13 +96,13 @@
     "record figures",
     "record 'not applicable: hosting unsupported on Cloudflare' with the dated reason"
    ],
-   "current": "all unverified",
-   "decided_on": null,
+   "current": "not applicable: node hosting is unsupported on Cloudflare and excluded by the strict policy; reopen if a node is ever hosted",
+   "decided_on": "2026-12-23",
    "required_for": [],
    "evidence_needed": [
     "vendor links with checked_on dates"
    ],
-   "effect": null
+   "effect": "permits"
   },
   {
    "id": "D05-gateway-gates",
@@ -177,7 +174,7 @@
    ],
    "outstanding": [
     "latest-to-finalized lag observed on Sepolia then chain 1",
-    "a rule for every other chain (#208)",
+    "every other chain: deferred until it has an approved data source (#208)",
     "the approved policy row in the registry"
    ]
   },
@@ -237,7 +234,7 @@
     "record ceilings and rate",
     "ceiling zero (no spend)"
    ],
-   "current": "ceiling zero: no paid usage; fx null",
+   "current": "ceiling zero: no paid usage; costs reported in USD only, CHF unavailable",
    "decided_on": "2026-12-23",
    "required_for": [
     "live_activation"
@@ -248,7 +245,7 @@
    ],
    "effect": "withholds",
    "outstanding": [
-    "dated USD/CHF rate",
+    "a dated USD/CHF rate, if the ceiling is ever raised",
     "a price for RPC",
     "usage for the unstated meters"
    ]

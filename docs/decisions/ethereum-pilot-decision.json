@@ -512,7 +512,7 @@
   ],
   "test_log": {
     "status": "missing",
-    "note": "No live test log: no approved test access."
+    "note": "No live test log: Sepolia test access is approved (D06), but no endpoint exists and the test_access gate is unresolved."
   },
   "capacity_assumptions": {
     "status": "fixture",
@@ -520,6 +520,12 @@
     "note": "Synthetic 36-month activity and local D1/R2 benchmark. Hosted capacity, storage retention and source charges remain unverified."
   },
   "proposed_decision": "not_yet_decidable",
+  "owner_direction": {
+    "direction": "narrow",
+    "given_by": "role:owner",
+    "given_on": "2026-12-23",
+    "scope": "Ethereum fixtures and Sepolia test access only; no spending"
+  },
   "signature": null,
   "authorizes": {
     "spending": false,

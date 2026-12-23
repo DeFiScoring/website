@@ -1,6 +1,6 @@
 # Source activation: owner decision packet
 
-**Status:** open. No source is enabled and nothing is purchased. D04, D05 and D11 are undecided.
+**Status:** open. No source is enabled and nothing is purchased. D05 and D11 are undecided.
 **Record:** `docs/decisions/source-activation-packet.json` (`source-activation-packet/1`, revision 2026-12-23.1). This page is its human view.
 **Gate:** `worker/lib/source-activation.js`. **Suite:** `test/source-activation.mjs`.
 **Issues:** #195, #712, #785–#796.
@@ -14,20 +14,20 @@ It also uses the licence register on main. Where those files exist, the suite cr
 
 ## 1. Source-policy decisions the owner must make (task 1, #785)
 
-The owner answered nine decisions on 2026-12-23. **A date means answered, not permitted.** The record's `effect` field says which, and the gate blocks on an answer that withholds. D02, D03, D06, D07 and D09 permit; D01, D08, D10, D12 and D13 withhold.
+The owner answered ten decisions on 2026-12-23. **A date means answered, not permitted.** The record's `effect` field says which, and the gate blocks on an answer that withholds. D02, D03, D04, D06, D07 and D09 permit; D01, D08, D10, D12 and D13 withhold.
 
 | Id | Record on | Decision | Answer | Still missing |
 |---|---|---|---|---|
 | D01 | #195 | Keep the licence deferral, or select a licensed primary and an independent corroborating source. | **Defer** (2026-12-15) | — |
 | D02 | #785 | Adopt the strict Cloudflare-native policy for pilot ingestion as an opt-in mode. | **Adopted for the pilot.** The #258 default is unchanged | — |
-| D03 | #785 | Sign the 25 network decisions. | **Signed as recorded.** Ethereum candidate-only, 24 blocked | D04 |
-| D04 | #785 | Record the node-family figures from dated vendor links. | open | the figures, or a dated "not applicable" |
+| D03 | #785 | Sign the 25 network decisions. | **Signed as recorded.** Ethereum candidate-only, 24 blocked | — |
+| D04 | #785 | Record the node-family figures from dated vendor links. | **Not applicable:** node hosting is unsupported on Cloudflare | — |
 | D05 | #786 | Set the 15 Gateway gates to pass or blocked, each with a reviewer, a review date and an expiry. | open | the private worksheet |
 | D06 | #787 | Approve a Sepolia test-access endpoint. | **Approved for Sepolia only** | the `test_access` gate; the owner creates the endpoint and its secret |
-| D07 | #787 | Approve the finality rule. | **Finalized tag, Ethereum only.** A source without the tag publishes nothing | the lag measurement; a rule for every other chain; the registry row |
+| D07 | #787 | Approve the finality rule. | **Finalized tag, Ethereum only.** A source without the tag publishes nothing | the lag measurement; the registry row. Other chains are deferred until each has an approved data source |
 | D08 | #787 | Decide whether receipts and `eth_getProof` enter the strict allowlist. | **Receipts only.** No proof-backed claims | live matrix cells; a typed receipt read |
 | D09 | #712 (#80) | Approve the isolated environment. | **Approved in principle.** Nothing provisioned | the owner provisions it, within D10 |
-| D10 | #793 | Set spending ceilings, record a dated USD/CHF rate and price the undated meters. | **Ceiling zero:** no paid usage | the rate, an RPC price and the unstated meters |
+| D10 | #793 | Set spending ceilings, record a dated USD/CHF rate and price the undated meters. | **Ceiling zero:** no paid usage. USD only; CHF unavailable | an RPC price and the unstated meters |
 | D11 | #712 (#109) | Turn on `INGEST_ENABLED` and the cron. | open (off) | D05, D10 and the S03 sign-off |
 | D12 | #794 | Clear a source and a budget for a real 180-day cohort run. | **Synthetic only** | — |
 | D13 | #712 | Admit named deployments, each with a rollback record. | **None admitted** | — |

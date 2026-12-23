@@ -1145,28 +1145,33 @@
       "clients": "Ethereum execution and consensus clients (geth, reth, erigon, nethermind + a beacon client)",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1182,28 +1187,33 @@
       "clients": "op-node + op-geth or op-reth, plus an L1 endpoint",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1219,28 +1229,33 @@
       "clients": "Nitro node, plus an L1 endpoint and beacon endpoint",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1256,28 +1271,33 @@
       "clients": "BSC geth fork",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1293,28 +1313,33 @@
       "clients": "Bor + Heimdall",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1330,28 +1355,33 @@
       "clients": "AvalancheGo",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1367,28 +1397,33 @@
       "clients": "Vendor-specific L2 node (sequencer feed + L1 endpoint)",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [],
       "cloudflare_hosting": "unsupported",
@@ -1399,28 +1434,33 @@
       "clients": "Agave / Firedancer RPC node",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1436,28 +1476,33 @@
       "clients": "sui-node full node",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1473,28 +1518,33 @@
       "clients": "aptos-node full node",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1510,28 +1560,33 @@
       "clients": "Bitcoin Core",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1547,28 +1602,33 @@
       "clients": "gaiad (CometBFT)",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1584,28 +1644,33 @@
       "clients": "TON full node / liteserver",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1621,28 +1686,33 @@
       "clients": "java-tron FullNode",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1658,28 +1728,33 @@
       "clients": "Hyperliquid non-validator node",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [],
       "cloudflare_hosting": "unsupported",
@@ -1690,28 +1765,33 @@
       "clients": "Monad full node",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [],
       "cloudflare_hosting": "unsupported",
@@ -1722,28 +1802,33 @@
       "clients": "stellar-core + Horizon or Stellar RPC",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {
@@ -1759,28 +1844,33 @@
       "clients": "rippled",
       "ram": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "persistent_disk": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "peer_transport": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "resync": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "operator": {
         "value": null,
-        "status": "unverified",
-        "note": "vendor figure to be recorded with a dated link"
+        "status": "not_applicable",
+        "decided_on": "2026-12-23",
+        "note": "node hosting is unsupported on Cloudflare (owner decision D04)"
       },
       "vendor_links": [
         {

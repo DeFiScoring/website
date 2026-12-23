@@ -26,13 +26,13 @@ check("packet: activation none, schema source-activation-packet/1", packet.schem
 check("packet: 13 owner decisions with question, options, issue to record on and evidence", packet.decisions.length === 13 && packet.decisions.every((d) => d.question && d.options?.length >= 2 && d.record_on && d.evidence_needed?.length));
 const D = Object.fromEntries(packet.decisions.map((d) => [d.id.slice(0, 3), d]));
 check("packet: D01 is the recorded #195 deferral of 2026-12-15", /defer/.test(D.D01.current) && D.D01.decided_on === "2026-12-15");
-check("packet: D04, D05 and D11 are open; the other nine answers are dated 2026-12-23", packet.decisions.filter((d) => !d.decided_on).map((d) => d.id.slice(0, 3)).join() === "D04,D05,D11"
-  && packet.decisions.filter((d) => d.decided_on === "2026-12-23").length === 9);
+check("packet: D05 and D11 are open; the other ten answers are dated 2026-12-23", packet.decisions.filter((d) => !d.decided_on).map((d) => d.id.slice(0, 3)).join() === "D05,D11"
+  && packet.decisions.filter((d) => d.decided_on === "2026-12-23").length === 10);
 check("packet: a decided entry states its answer and effect; an open one claims no effect", packet.decisions.every((d) => (d.decided_on ? !!d.current && ["permits", "withholds"].includes(d.effect) : d.effect === null)));
 check("packet: a deferral, a zero ceiling, refused proofs, no cohort and no deployment are recorded as withholding", ["D01", "D08", "D10", "D12", "D13"].every((k) => D[k].effect === "withholds"));
 check("packet: the finality rule covers Ethereum only", D.D07.networks.join() === "ethereum");
 const open = SA.openDecisions(packet);
-check("packet: open decisions group by the issue that records them", JSON.stringify(open) === JSON.stringify({ 712: ["D11-live-ingest-switch"], 785: ["D04-node-family-figures"], 786: ["D05-gateway-gates"] }), open);
+check("packet: open decisions group by the issue that records them", JSON.stringify(open) === JSON.stringify({ 712: ["D11-live-ingest-switch"], 786: ["D05-gateway-gates"] }), open);
 check("packet: exactly 25 distinct networks; Ethereum candidate-only, the other 24 blocked", packet.networks.length === 25 && new Set(packet.networks.map((n) => n.slug)).size === 25
   && packet.networks.filter((n) => n.decision === "candidate-only").map((n) => n.slug).join() === "ethereum" && packet.networks.filter((n) => n.decision === "blocked").length === 24);
 check("packet: every network lists the evidence to admit it, each item defined in the glossary", packet.networks.every((n) => n.evidence_to_admit.length >= 8 && n.evidence_to_admit.every((e) => packet.evidence_glossary[e])));
