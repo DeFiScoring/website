@@ -94,7 +94,7 @@ async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, n
       if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
       if (r.status === 'evaluator_unavailable') return json({ status: r.status, snapshot_id: id, subject: publicSubject(type, sid), family_id: r.family_id }, 503, NO_STORE);
       if (r.status !== 'ok') return json({ status: r.status }, 404, NO_STORE);
-      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, ...cached(r.published?.model_withdrawn, false, id));
+      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, ...cached(r.model_withdrawn, r.superseded, id));
     }
     const r = await getItem(db, id, type, sid);
     if (r.status === 'integrity_error') return json(r, 500, NO_STORE);

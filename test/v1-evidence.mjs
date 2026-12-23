@@ -433,6 +433,10 @@ check("the dispatcher passes no register, so the endpoint reads the channel regi
   check("#754: neither the old nor the new ETag of the named snapshot gives a 304, in JSON or CSV", (await Promise.all([
     send(named, cond(named)), send(named, { "if-none-match": hist.headers.get("etag") }), send(csv, cond(csv)),
     send(csv, { "if-none-match": (await send(csv)).headers.get("etag") })])).every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store"));
+  const csvText = await (await send(csv)).text(), jsonFile = await (await send(named + "&format=json")).json();
+  check("#754: the CSV and JSON files name the withdrawal themselves", /^"?snapshot"?,[^\n]*model_withdrawn"?,"?true/m.test(csvText) && jsonFile.snapshot.model_withdrawn === true, [csvText.split("\n").slice(0, 9), jsonFile.snapshot]);
+  const rebuilt = await send(itemUrl + "/reconstruct", { "if-none-match": `"${S2.snapshot_id}"` }), rb = await rebuilt.json();
+  check("#754: a reconstruction of a withdrawn rating is marked, no-store and has no ETag", rebuilt.status === 200 && rb.model_withdrawn === true && rebuilt.headers.get("cache-control") === "no-store" && !rebuilt.headers.get("etag"), [rebuilt.status, rb.model_withdrawn, rebuilt.headers.get("cache-control")]);
   const it = await send(itemUrl), ib = await it.json(), latest = await send(COHORT_Q), lb = await latest.json(), whole = await send(`/api/v1/snapshots/${S2.snapshot_id}`);
   check("#754: snapshot and item by id are no-store without an ETag, and the item is marked", [it, whole].every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store" && !r.headers.get("etag")) && ib.item.model_withdrawn === true);
   check("#754: snapshots/latest names the withdrawn version and is not stored", lb.withdrawn_versions.includes(version) && latest.headers.get("cache-control") === "no-store" && !latest.headers.get("etag"), lb);

@@ -22,3 +22,6 @@
 - When the record of withdrawn versions cannot be read, no rating is served. The
   `/api/v1/snapshots` routes answer 503 `snapshots_unavailable` instead of
   failing with an unhandled error.
+- A reconstruct read of a rating from a withdrawn model version, and the JSON
+  and CSV exports of it, now say `model_withdrawn`. They used to serve it
+  unmarked, and the reconstruct read was cacheable.

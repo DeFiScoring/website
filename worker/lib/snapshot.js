@@ -629,9 +629,11 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const row = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
   const snap = await db.prepare('SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   const stored = JSON.parse(row.item_json);
+  // #754: a reconstruction repeats the published rating, so it carries that rating's markers.
+  const marks = { superseded: got.superseded, ...(got.item.model_withdrawn ? { model_withdrawn: true } : {}) };
   const hashes = (rec) => {
     const recomputed_item_hash = rec ? hashOf({ s: subjKey(row), version_id: row.version_id, evaluation_id: row.evaluation_id, item: { ...stored, ...rec } }) : null;
-    return { item_hash: row.item_hash, content_hash: snap.content_hash, integrity: 'verified', recomputed_item_hash, hash_equal: recomputed_item_hash === row.item_hash };
+    return { ...marks, item_hash: row.item_hash, content_hash: snap.content_hash, integrity: 'verified', recomputed_item_hash, hash_equal: recomputed_item_hash === row.item_hash };
   };
   if (!row.evaluation_id) {
     // Nothing was evaluated, so no value is recomputed. What is recomputed is the withholding
