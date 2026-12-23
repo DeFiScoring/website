@@ -1,0 +1,12 @@
+## Unreleased — Commit-pinned repository index for the internal intelligence system (#1099)
+
+- `tools/intel/code/repo-index.mjs` indexes the tracked files of one exact
+  commit from git objects, applies `tools/intel/contracts/repo-index-policy.v1.json`
+  and writes a reproducible manifest (`intel.repo-index.v1`). It plugs into
+  the existing code index (#1103) through its snapshot interface.
+- Secret, held-out, generated, vendored, binary and oversize files are
+  excluded, and so is any file whose text matches a credential format.
+  Excluded content never reaches the manifest or the code index.
+- Internal, offline and provisional: no production resource, no deployment,
+  no change to the site. `test/intel-repo-index.mjs`: 55 checks.
+- Docs: `docs/intel/repo-index.md`.

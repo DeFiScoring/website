@@ -60,3 +60,7 @@ unchanged. Refusal: `422 inadmissible_inputs { cutoff, failures [{id, leg_id,
 kind, codes}], legs }`. The success answer adds `input_validation {version,
 cutoff, admitted ids}`. `scenarios.js` itself is not modified; making this the
 only entry point is a coordination point with the #231 owner.
+
+## Residual additions (S15, 2026-12-16)
+
+Every observation needs a unit, loans included. `validateScenarioInputs(obs, { cutoff, units })` refuses a unit other than the declared one for its kind, and refuses every reading of a leg and kind that arrives in more than one unit (`unit_mismatch`). `runScenarioAdmitted` refuses with 422 `inputs_not_admitted`, listing `unbound`, when an `inputs.evidence.depth` item is not an admitted depth observation, matched on source, time and value on a leg that holds the asset.

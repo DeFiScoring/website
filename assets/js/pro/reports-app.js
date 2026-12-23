@@ -18,6 +18,9 @@ import { defaultLayout, moveSection, setNotes, setSettings, previewModel, normal
 import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, esc } from "./export.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
+import { outputItems } from "./news-sources.js";
+import { reviewNewsReportSection } from "./news-impact.js";
+import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const root = $("#pro-reports");
@@ -173,10 +176,22 @@ function doPreview(announce = true) {
   const output_mode = state.draft.output_mode === "exceptions_only" ? "exceptions_only" : template?.output_mode;
   const m = previewModel(state.revision, state.layout, { output_mode, audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
     ...(state.resumed ? { freshnessAt: new Date().toISOString() } : {}) });
-  state.model = m;
+  state.model = withCurrentNewsRights(m);
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
   renderPreview();
   if (announce) say(m.status === "ready" ? `Preview ready: ${m.output_label}` : m.message || m.status);
+}
+
+function withCurrentNewsRights(model) {
+  if (!model.attachments?.some((section) => section.kind === "news_incident")) return model;
+  const at = new Date().toISOString();
+  return { ...model, attachments: model.attachments.map((section) => {
+    if (section.kind !== "news_incident") return section;
+    const allowed = outputItems({ sources: SOURCES }, ITEMS, "export", {
+      audience: "recipient", territory: "EU", at, cutoff: section.as_of, licenceCheck: fixtureLicenceCheck,
+    });
+    return reviewNewsReportSection(section, allowed.items);
+  }) };
 }
 
 function renderPreview() {
@@ -220,7 +235,15 @@ function browserDownload(name, mime, text) {
 }
 
 async function doExport(fmt) {
-  const m = state.model;
+  const m = withCurrentNewsRights(state.model);
+  if (m !== state.model && JSON.stringify(m.attachments) !== JSON.stringify(state.model.attachments)) {
+    state.model = m;
+    renderPreview();
+    if (fmt === "pdf") {
+      $("#pr-export-status").textContent = "Source permissions changed. The preview is updated and ready to print.";
+      return;
+    }
+  }
   const st = $("#pr-export-status");
   if (fmt === "pdf") {
     const frame = $("#pr-doc");

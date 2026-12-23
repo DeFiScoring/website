@@ -15,3 +15,7 @@ Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/1`); test `test/risk
 - Fees reduce the usable amount. An ineligible recipient is excluded with `recipient_ineligible`.
 - `localInstant(date, "HH:MM", tz)` builds DST-safe settlement cutoffs.
 - `freezeDecision()` makes an immutable per-bill record. `measureOutcomes()` counts false coverage, late settlement and unresolved outcomes separately at maturity.
+
+## Residual additions (S15, 2026-12-16)
+
+Each canonical source id is counted once; a repeat listing lands in `excluded_sources` with `duplicate_source_id`. One id listed with different terms is refused in full (`conflicting_source_id`), whatever the order. Sources sharing a `resource_id` route through one node capped at `input.resources[id].cap`, or at the largest member cap when no cap is declared, so shared liquidity is allocated once (`shared_resources` reports cap and use, and `remaining` never shows a route more than its resource has left). Bill output carries `due_at` and `cutoff_at`.

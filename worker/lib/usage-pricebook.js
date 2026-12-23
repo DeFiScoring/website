@@ -14,6 +14,8 @@
 import { hashOf } from './pi-hash.js';
 
 export const NANO_PER_USD = 1_000_000_000n;
+export const WORKERS_AI_VARIANT = 'binding:ai.run/messages';
+export const validTokenCount = (n) => Number.isSafeInteger(n) && n >= 0;
 
 export const PRICE_BOOK = Object.freeze({
   revision: 'synthetic-2026-12-15',
@@ -27,15 +29,15 @@ export const PRICE_BOOK = Object.freeze({
 
 /** USD per million tokens → integer nano-USD per token (exact, or throws). */
 export function nanoPerToken(usdPerM) {
-  const [i, f = ''] = String(usdPerM).split('.');
-  const nanoPerM = BigInt(i) * NANO_PER_USD + BigInt((f + '000000000').slice(0, 9));
-  if (nanoPerM % 1_000_000n !== 0n) throw new Error(`rate ${usdPerM} is not a whole nano-USD per token`);
-  return nanoPerM / 1_000_000n;
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(usdPerM));
+  const fraction = match?.[2]?.replace(/0+$/, '') ?? '';
+  if (!match || fraction.length > 3) throw new Error(`rate ${usdPerM} is not a whole nano-USD per token`);
+  return BigInt(match[1]) * 1_000n + BigInt(fraction.padEnd(3, '0'));
 }
 
 export function rateFor(book, model) {
+  if (!Object.hasOwn(book.models, model)) return null;
   const m = book.models[model];
-  if (!m) return null;
   return { input: nanoPerToken(m.input_usd_per_m), output: nanoPerToken(m.output_usd_per_m), qualified: m.qualified, revision: book.revision };
 }
 
@@ -53,39 +55,57 @@ export function classifyReceipt(r, book = PRICE_BOOK, { qualified_override = fal
   const rate = rateFor(book, r.model);
   if (!rate) return no('model not in price book');
   if (r.rate_revision !== book.revision) return no('rate revision mismatch');
-  if (!(rate.qualified || qualified_override)) return no('route not qualified for billing');
+  if (qualified_override !== true && (rate.qualified !== true || r.api_variant !== WORKERS_AI_VARIANT)) return no('route not qualified for billing');
   if (r.status === 'canceled' || r.status === 'timed_out' || r.status === 'rejected') return no(r.status);
   if (r.status === 'cached' || r.cache_hit === true) return no('served from cache: no inference');
   if (r.status === 'retried') return no('superseded internal retry: vendor cost only');
   if (r.status === 'missing_usage' || !r.usage) return no('provider usage missing');
   if (r.usage.source !== 'provider') return no('estimated token count');
   const pin = r.usage.prompt_tokens, out = r.usage.completion_tokens;
-  if (!Number.isInteger(pin) || !Number.isInteger(out) || pin < 0 || out < 0) return no('invalid usage counters');
+  if (!validTokenCount(pin) || !validTokenCount(out)) return no('invalid usage counters');
+  if (r.max_output_tokens != null && (!validTokenCount(r.max_output_tokens) || out > r.max_output_tokens)) return no('output cap exceeded');
+  const truncated = r.status === 'truncated';
+  const expectedFinish = truncated ? 'length' : 'stop';
+  if (r.finish_reason !== expectedFinish && !(qualified_override === true && r.finish_reason === undefined)) return no('unverified finish');
+  if (truncated && r.output_accepted !== true) return { ...no('truncated output not accepted'), accept_required: true };
   const nano = BigInt(pin) * rate.input + BigInt(out) * rate.output;
-  return { billable: true, nano, reason: r.status === 'truncated' ? 'truncated: billable only if the output is accepted' : 'complete', accept_required: r.status === 'truncated', price_book_revision: book.revision, receipt_rate_revision: r.rate_revision, vendor_cost_record: vendorRecord(r) };
+  return { billable: true, nano, reason: truncated ? 'truncated: output accepted' : 'complete', accept_required: truncated, price_book_revision: book.revision, receipt_rate_revision: r.rate_revision, vendor_cost_record: vendorRecord(r) };
 }
 
 function vendorRecord(r) {
   return { request_id: r.request_id ?? null, attempt: r.attempt ?? null, model: r.model ?? null, neurons: r.neurons ?? null, kind: 'wholesale_cost', customer_tariff: false };
 }
 
-/** Sum a run's receipts, counting each request_id once. */
+function receiptEvidence(r) {
+  return [r.model, r.api_variant, r.rate_revision, r.status, r.finish_reason, r.cache_hit === true,
+    r.output_accepted === true, r.max_output_tokens, r.usage?.source, r.usage?.prompt_tokens, r.usage?.completion_tokens];
+}
+
+/** Sum only the last attempt of each request. Conflicting copies of that attempt cannot be priced. */
 export function priceRun(receipts, book = PRICE_BOOK, opts) {
-  const seen = new Set();
-  let nano = 0n;
-  const lines = [];
-  const billed = new Set();
-  for (const r of receipts) {
-    // A receipt is identified by request and attempt; the same pair twice is a duplicate delivery.
-    const k = `${r.request_id}#${r.attempt ?? 1}`;
-    if (seen.has(k)) { lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, billable: false, nano: 0n, reason: 'duplicate receipt', price_book_revision: book.revision }); continue; }
-    seen.add(k);
-    const c = classifyReceipt(r, book, opts);
-    // At most one attempt per request is ever charged (S15, #857): an internal retry is not billed again.
-    if (c.billable && billed.has(r.request_id)) { lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, billable: false, nano: 0n, reason: 'request already charged', price_book_revision: book.revision }); continue; }
-    lines.push({ request_id: r.request_id, attempt: r.attempt ?? 1, ...c });
-    if (c.billable) { nano += c.nano; billed.add(r.request_id); }
+  const last = new Map();
+  for (const [index, r] of receipts.entries()) {
+    const attempt = r.attempt ?? 1;
+    if (typeof r.request_id !== 'string' || !r.request_id.trim() || !Number.isSafeInteger(attempt) || attempt < 1) continue;
+    const prior = last.get(r.request_id);
+    if (!prior || attempt > prior.attempt) {
+      last.set(r.request_id, { attempt, index, evidence: receiptEvidence(r), conflict: false });
+    } else if (attempt === prior.attempt && receiptEvidence(r).some((value, i) => !Object.is(value, prior.evidence[i]))) {
+      prior.conflict = true;
+    }
   }
+  const lines = receipts.map((r, index) => {
+    const attempt = r.attempt ?? 1;
+    const line = { request_id: r.request_id, attempt, price_book_revision: book.revision };
+    const no = (reason) => ({ ...line, billable: false, nano: 0n, reason, vendor_cost_record: vendorRecord(r) });
+    const final = last.get(r.request_id);
+    if (!final || !Number.isSafeInteger(attempt) || attempt < 1) return no('invalid receipt identity');
+    if (attempt < final.attempt) return no('superseded internal retry: vendor cost only');
+    if (final.conflict) return no('conflicting receipts');
+    if (index !== final.index) return no('duplicate receipt');
+    return { ...line, ...classifyReceipt(r, book, opts) };
+  });
+  const nano = lines.reduce((total, line) => total + line.nano, 0n);
   return { nano, lines, price_book_revision: book.revision };
 }
 
@@ -146,12 +166,13 @@ export function createBookRegistry(books = [PRICE_BOOK]) {
   const reg = {
     register(book) {
       if (!book || typeof book.revision !== 'string' || !book.revision) return { ok: false, code: 'revision_missing' };
-      if (!Number.isFinite(Date.parse(book.effective_from))) return { ok: false, code: 'effective_from_missing' };
+      const effectiveFrom = Date.parse(book.effective_from);
+      if (!Number.isFinite(effectiveFrom)) return { ok: false, code: 'effective_from_missing' };
       for (const m of Object.values(book.models || {})) { try { nanoPerToken(m.input_usd_per_m); nanoPerToken(m.output_usd_per_m); } catch { return { ok: false, code: 'rate_not_whole_nano' }; } }
       const digest = bookDigest(book);
       const prior = byRevision.get(book.revision);
       if (prior) return prior.digest === digest ? { ok: true, duplicate: true, digest } : { ok: false, code: 'revision_content_changed', revision: book.revision };
-      if ([...byRevision.values()].some((x) => x.book.effective_from === book.effective_from)) return { ok: false, code: 'effective_from_taken' };
+      if ([...byRevision.values()].some((x) => Date.parse(x.book.effective_from) === effectiveFrom)) return { ok: false, code: 'effective_from_taken' };
       byRevision.set(book.revision, { book: deepFreeze(structuredClone(book)), digest });
       return { ok: true, digest };
     },

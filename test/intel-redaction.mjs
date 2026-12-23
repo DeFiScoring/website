@@ -56,7 +56,7 @@ const mkpw = () => { const v = pw(); issued.add(v); return v; };
 const leaks = (s) => [...issued].filter((c) => s.includes(c) || s.includes(c.slice(4, 24)));
 
 // ---------------------------------------------------------------- contract
-check("contract version is stable", CONTRACT_VERSION === "intel-redaction/1", CONTRACT_VERSION);
+check("contract version is stable", CONTRACT_VERSION === "intel-redaction/2", CONTRACT_VERSION);
 check("classes are the architecture's, ordered ci-public < ci-internal < restricted < customer-data", CLASSES.join(",") === "ci-public,ci-internal,restricted,customer-data", CLASSES);
 check("every detector id is unique and lowercase", new Set(DETECTORS.map((d) => d.id)).size === DETECTORS.length && DETECTORS.every((d) => /^[a-z0-9_]+$/.test(d.id)));
 
@@ -97,7 +97,9 @@ for (const k of definite) {
     check(`secret_assignment: ${form.split("%").join("…")}`, r.findings.some((f) => f.detector === "secret_assignment") && !r.value.includes(v), r.value);
   }
   r = classifyText("password=[REDACTED:secret_field]");
-  check("secret_assignment: an existing marker is not re-flagged", r.findings.length === 0 && r.value === "password=[REDACTED:secret_field]", r);
+  check("secret_assignment: an existing marker is not redacted again, and keeps the text restricted", r.value === "password=[REDACTED:secret_field]" && r.class === "restricted" && r.findings.length === 1 && r.findings[0].action === "none", r);
+  r = classifyText("deployer [REDACTED:wallet_address] asked [REDACTED:something_else]");
+  check("prior marker: one that is not a credential's changes nothing", r.findings.length === 0 && r.disposition === "accept", r);
   const tail = mkpw();
   r = classifyText(`password=[REDACTED:x]${tail}`);
   check("secret_assignment: a fake marker prefix does not shield the rest", !r.value.includes(tail), r.value);
@@ -162,8 +164,10 @@ for (const k of definite) {
   check("non-secret sibling and secret-named counter kept", r.value.config.retries === 3 && r.value.name === "ok" && r.value.token_count === 7, summary(r));
   check("nested array value scanned", r.value.steps[0].log === "push with [REDACTED:github_token]", summary(r));
   check("record: restricted, quarantined (never released, even redacted)", r.class === "restricted" && r.disposition === "quarantine" && releasable([r]).length === 0, summary(r));
+  const again = classifyRecord(r.value);
+  check("record: the redacted copy is still restricted, is never released and is stable", again.disposition === "quarantine" && releasable([again]).length === 0 && JSON.stringify(again.value) === JSON.stringify(r.value) && again.findings.every((f) => f.action === "none"), summary(again));
   check("record: no canary in redacted value", leaks(v).length === 0, leaks(v));
-  check("record: paths name fields only", r.findings.map((f) => f.path).sort().join(",") === "api_key,config.clientSecret,config.pin_password,steps[0].log", r.findings);
+  check("record: paths name fields only", r.findings.filter((f) => f.action !== "none").map((f) => f.path).sort().join(",") === "api_key,config.clientSecret,config.pin_password,steps[0].log", r.findings);
   check("record: input not mutated", rec.api_key === s1 && rec.steps[0].log.includes(gh));
 }
 {
@@ -289,7 +293,7 @@ check("isSecretKey: does not match", !["name", "tokenizer_version", "description
 {
   const src = fs.readFileSync(path.join(root, "tools/intel/lib/redaction.js"), "utf8");
   check("redaction.js imports nothing", !/^\s*import\s/m.test(src) && !/\brequire\(/.test(src) && !/\bimport\(/.test(src));
-  check("redaction.js holds no token-shaped literal", classifyText(src.replace(/\/[^\n]*\/[gimsuy]*,/g, "")).findings.filter((f) => f.class === "restricted" && f.detector !== "secret_assignment").length === 0);
+  check("redaction.js holds no token-shaped literal", classifyText(src.replace(/\/[^\n]*\/[gimsuy]*,/g, "")).findings.filter((f) => f.class === "restricted" && f.action !== "none" && f.detector !== "secret_assignment").length === 0);
   const prod = fs.readdirSync(path.join(root, "worker"), { recursive: true }).filter((f) => /\.m?js$/.test(f));
   check("production worker/ never imports the intelligence modules", prod.every((f) => !fs.readFileSync(path.join(root, "worker", f), "utf8").includes("intelligence-ingest")));
 }

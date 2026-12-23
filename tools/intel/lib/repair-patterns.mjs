@@ -1,0 +1,238 @@
+// Repair-pattern candidates from confirmed root-cause links (INT-039, #1107).
+//
+// A repair pattern says: "failures of this shape (suite, assertion, kind,
+// normalised message) were repaired by a reviewed change of this scope, and
+// the evidence shows the failure before the change and the pass after it."
+// It is `knowledge-candidate` data: this module derives it, binds it to a
+// content digest and hands it to independent admission (INT-025, #1093). It
+// never admits, approves or releases anything; `admitted` is always false.
+//
+// Inputs:
+//   entries   an INT-038 root-cause ledger (JSON array). It is replayed here,
+//             so every rc/1 rule is re-run; a ledger that does not replay
+//             qualifies nothing.
+//   links     ids of hypotheses that are confirmed now (a reopened one is not)
+//   changes   per link, the repair's changed files, as read from the pull
+//             request: { repository, number, head_sha, files: [{ path,
+//             status, additions, deletions }] }
+//   title, summary, constraints   human text, checked for credential shapes
+//
+// What cannot qualify a pattern (rules rp/1):
+//   - a link that is not confirmed, or whose stored evidence no longer passes
+//     rc/1 (re-checked here, not trusted from the ledger state alone);
+//   - an unreviewed, self-approved, stale-approved or changes-requested
+//     repair (the INT-038 review gate, applied again);
+//   - a passing-only claim: no trusted reproduction before the fix, or no
+//     trusted pass after it;
+//   - a "repair" that changed only the failing test or other test files
+//     (passing because the check was edited is not a repair);
+//   - changed-file data that does not belong to the linked pull request;
+//   - links that do not share one repository and one failure kind.
+// Suspected locations (INT-034) are never read.
+//
+// Pure: no I/O, no clock, no network. Status: provisional.
+import { createHash } from "node:crypto";
+import { RootCauseLedger, checkConfirmation, reviewStatus } from "./root-causes.mjs";
+import { credentialShapes } from "./failure-fingerprint.mjs";
+
+export const CONTRACT_ID = "intel.repair-pattern.v1";
+export const SCHEMA = "intel.repair-pattern-candidate/1";
+export const STATUS = "provisional";
+export const RULES = "rp/1";
+export const DATA_CLASS = "knowledge-candidate";
+export const ADMISSION_CONTRACT = "intel.admission-state.v1";
+
+export const REFUSAL_CODES = Object.freeze([
+  "ledger_invalid", "link_unknown", "link_not_confirmed", "link_unverified",
+  "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
+  "passing_only", "test_only_repair", "changes_mismatch", "changes_missing", "scope_mismatch",
+]);
+export const REJECTION_CODES = Object.freeze(["malformed", "text_unsanitized"]);
+export const CANDIDATE_CODES = Object.freeze(["candidate_malformed", "digest_mismatch", "id_mismatch", "admitted_set"]);
+
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
+const HEX40 = /^[0-9a-f]{40}$/;
+const HYP = /^rch_[0-9a-f]{24}$/;
+const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
+const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "changed"];
+// Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
+const TEST_PATH = /^(?:test|tests|__tests__)\/|(?:^|\/)fixtures\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+export const isTestPath = (p) => TEST_PATH.test(p);
+
+function text(s, max) {
+  if (typeof s !== "string" || !s.trim() || s.length > max) return "malformed";
+  return credentialShapes(s).length ? "text_unsanitized" : null;
+}
+
+function changesShape(c) {
+  if (!exactKeys(c, ["repository", "number", "head_sha", "files"])) return false;
+  if (!REPO.test(c.repository) || !Number.isInteger(c.number) || c.number < 1 || !HEX40.test(c.head_sha)) return false;
+  if (!Array.isArray(c.files) || c.files.length > 3000) return false;
+  const seen = new Set();
+  for (const f of c.files) {
+    if (!exactKeys(f, ["path", "status", "additions", "deletions"]) || !PATH.test(f.path) || !FILE_STATUS.includes(f.status)) return false;
+    if (!Number.isInteger(f.additions) || f.additions < 0 || !Number.isInteger(f.deletions) || f.deletions < 0 || seen.has(f.path)) return false;
+    seen.add(f.path);
+  }
+  return true;
+}
+
+/**
+ * Derives one repair-pattern candidate. Returns
+ *   { ok: true, candidate }
+ *   { ok: false, codes: [...] }   a rule refused it (see REFUSAL_CODES)
+ *   { ok: false, code }           the request was malformed or unsafe
+ */
+export function deriveCandidate({ entries, links, changes, title, summary, constraints = [] }) {
+  // Request shape first: nothing below runs on a malformed or unsafe request.
+  if (!Array.isArray(links) || !links.length || links.length > 50 || !links.every((l) => HYP.test(l)) || new Set(links).size !== links.length) return { ok: false, code: "malformed" };
+  if (!isObj(changes) || !Object.values(changes).every((c) => isObj(c))) return { ok: false, code: "malformed" };
+  for (const [s, max] of [[title, 200], [summary, 1000]]) { const c = text(s, max); if (c) return { ok: false, code: c }; }
+  if (!Array.isArray(constraints) || constraints.length > 20) return { ok: false, code: "malformed" };
+  for (const s of constraints) { const c = text(s, 300); if (c) return { ok: false, code: c }; }
+
+  const loaded = RootCauseLedger.load(entries);
+  if (!loaded.ok) return { ok: false, codes: ["ledger_invalid"] };
+  const ledger = loaded.ledger;
+  const codes = new Set();
+  const cases = [];
+  for (const id of links) {
+    const h = ledger.get(id);
+    if (!h) { codes.add("link_unknown"); continue; }
+    if (h.state !== "confirmed") { codes.add("link_not_confirmed"); continue; }
+    const entry = ledger.confirmationEntry(id);
+    const ev = entry.body.evidence;
+    // Re-run rc/1 on the stored bundle: qualification does not rest on the state field.
+    const rc = checkConfirmation(h, ev, entry.actor);
+    if (rc.codes.length) codes.add("link_unverified");
+    const rv = reviewStatus(ev.repair);
+    if (!rv.ok) codes.add(rv.code === "malformed" ? "link_unverified" : rv.code);
+    if (!rc.summary.reproduced_at.length || !rc.summary.verified_at.length) codes.add("passing_only");
+    const ch = changes[id];
+    if (ch === undefined) { codes.add("changes_missing"); continue; }
+    if (!changesShape(ch)) return { ok: false, code: "malformed" };
+    if (ch.repository !== ev.repair.repository || ch.number !== ev.repair.number || ch.head_sha !== ev.repair.head_sha || !ch.files.length) { codes.add("changes_mismatch"); continue; }
+    if (ch.files.every((f) => isTestPath(f.path))) codes.add("test_only_repair");
+    cases.push({ h, entry, ev, rc, rv, ch });
+  }
+  if (cases.length > 1) {
+    const repos = new Set(cases.map((c) => c.ev.repair.repository));
+    const kinds = new Set(cases.map((c) => c.ev.basis.kind));
+    if (repos.size > 1 || kinds.size > 1) codes.add("scope_mismatch");
+  }
+  if (codes.size) return { ok: false, codes: REFUSAL_CODES.filter((c) => codes.has(c)) };
+
+  cases.sort((a, b) => (a.h.id < b.h.id ? -1 : 1));
+  const failures = [...new Map(cases.map((c) => [c.h.fingerprint, {
+    fingerprint: c.h.fingerprint, basis: c.ev.basis,
+  }])).values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1));
+  const codePaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => !isTestPath(f.path)).map((f) => f.path)))].sort();
+  const testPaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => isTestPath(f.path)).map((f) => f.path)))].sort();
+  const content = {
+    schema: SCHEMA,
+    rules: RULES,
+    data_class: DATA_CLASS,
+    title: title.trim(),
+    summary: summary.trim(),
+    failures,
+    cases: cases.map(({ h, entry, ev, rc, rv, ch }) => ({
+      hypothesis: h.id,
+      cause: h.statement,
+      confirmation: { entry: entry.hash, seq: entry.seq, rules: entry.body.evidence.rules, confirmed_by: entry.actor, evidence_digest: sha(canon(ev)) },
+      repair: { repository: ev.repair.repository, number: ev.repair.number, author: ev.repair.author, head_sha: ev.repair.head_sha, merge_commit: ev.repair.merge_commit, approvers: rv.approvers },
+      before: { commits: rc.summary.reproduced_at, trusted_occurrences: ev.occurrences.filter((o) => rc.summary.reproduced_at.includes(o.commit) && o.source_trust === "trusted-default-branch").length },
+      after: { commits: rc.summary.verified_at, trusted_passes: ev.passes.filter((p) => rc.summary.verified_at.includes(p.commit) && p.source_trust === "trusted-default-branch").length },
+      changes: ch.files.map((f) => ({ ...f })).sort((a, b) => (a.path < b.path ? -1 : 1)),
+    })),
+    applicability: {
+      repository: cases[0].ev.repair.repository,
+      failure_kind: cases[0].ev.basis.kind,
+      code_paths: codePaths,
+      test_paths: testPaths,
+      valid_from: cases.map((c) => c.ev.repair.merge_commit).sort(),
+      observed_cases: cases.length,
+      constraints: constraints.map((s) => s.trim()),
+      scope_note: "observed in this repository at these paths only; not evidence for other repositories, paths or failure kinds",
+    },
+    provenance: { generator: "tools/intel/lib/repair-patterns.mjs", rules: RULES, root_cause_rules: "rc/1", ledger_head: ledger.head() },
+  };
+  const digest = sha(canon(content));
+  return { ok: true, candidate: { id: `rpc_${digest.slice(0, 24)}`, digest, admitted: false, ...content } };
+}
+
+/**
+ * Checks a candidate as received (for example by the admission service):
+ * shape, `admitted: false`, digest and id. Returns { ok, codes }.
+ */
+export function verifyCandidate(c) {
+  const keys = ["id", "digest", "admitted", "schema", "rules", "data_class", "title", "summary", "failures", "cases", "applicability", "provenance"];
+  if (!exactKeys(c, keys) || c.schema !== SCHEMA || c.data_class !== DATA_CLASS) return { ok: false, codes: ["candidate_malformed"] };
+  const codes = [];
+  if (c.admitted !== false) codes.push("admitted_set");
+  const { id, digest, admitted, ...content } = c;
+  const d = sha(canon(content));
+  if (d !== digest) codes.push("digest_mismatch");
+  if (id !== `rpc_${digest.slice(0, 24)}`) codes.push("id_mismatch");
+  return { ok: codes.length === 0, codes };
+}
+
+/**
+ * The submission handed to INT-025 admission. Provisional: S09's
+ * intel.admission-state.v1 is not on main yet, so this names the subject by
+ * digest and lists the evidence digests a reviewer must check; it starts in
+ * `quarantine` and asks for an independent reviewer. It decides nothing.
+ */
+export function admissionSubmission(candidate) {
+  const v = verifyCandidate(candidate);
+  if (!v.ok) return { ok: false, codes: v.codes };
+  const people = [...new Set(candidate.cases.flatMap((x) => [x.repair.author, x.confirmation.confirmed_by, ...x.repair.approvers]))].sort();
+  return {
+    ok: true,
+    submission: {
+      contract: ADMISSION_CONTRACT,
+      contract_status: "assumed; INT-025 (#1093) not on main",
+      subject: { kind: "repair-pattern", id: candidate.id, digest: candidate.digest, data_class: DATA_CLASS },
+      initial_state: "quarantine",
+      evidence: candidate.cases.flatMap((x) => [
+        { kind: "root-cause-confirmation", digest: x.confirmation.entry },
+        { kind: "root-cause-evidence", digest: x.confirmation.evidence_digest },
+      ]),
+      reviewer_must_not_be: people,
+    },
+  };
+}
+
+/** The machine-readable contract (tools/intel/contracts/repair-pattern.v1.json). */
+export function describe() {
+  return {
+    $comment: "Generated by tools/intel/lib/repair-patterns.mjs describe(); do not edit by hand. INT-039 (#1107).",
+    id: CONTRACT_ID,
+    status: STATUS,
+    schema: SCHEMA,
+    rules: RULES,
+    data_class: DATA_CLASS,
+    input: { root_causes: "intel.root-causes.v1 ledger (replayed)", changes: "pull-request changed files: repository, number, head_sha, files[path, status, additions, deletions]" },
+    candidate_fields: ["id", "digest", "admitted", "schema", "rules", "data_class", "title", "summary", "failures", "cases", "applicability", "provenance"],
+    digest: "sha256 over canonical JSON of the candidate without id, digest and admitted; id = rpc_ + first 24 hex",
+    admitted: "always false here; admission is INT-025's",
+    qualification_rules: [
+      "the ledger replays (every rc/1 rule re-run)",
+      "every link is confirmed now and its stored evidence still passes rc/1",
+      "the repair passes the review gate (independent approval on head, no changes requested)",
+      "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
+      "the change is not test-only",
+      "changed files belong to the linked pull request (repository, number, head commit)",
+      "all links share one repository and one failure kind",
+    ],
+    test_paths: String(TEST_PATH),
+    refusal_codes: REFUSAL_CODES,
+    rejection_codes: REJECTION_CODES,
+    candidate_codes: CANDIDATE_CODES,
+    admission: { contract: ADMISSION_CONTRACT, initial_state: "quarantine", status: "assumed until INT-025 (#1093) lands" },
+  };
+}

@@ -5,56 +5,42 @@
   "method": "offline-export",
   "exported_at": "2026-12-19T10:00:00Z",
   "exported_by": "owner (synthetic fixture)",
-  "contract_version": 1,
+  "contract_version": 2,
   "sheets": [
     {
       "name": "Evidence Log",
       "file": "evidence-log.csv",
-      "sha256": "5a8ad1711f4cebb634d81763bda7ad4c1de735531cdd22085201769b545dd26f",
+      "sha256": "496e2f013c09c6a12bac6cca6431c2325f5aa74c980bd80431f6b6f332f5fc8f",
       "rows": 8,
-      "bytes": 632
+      "bytes": 971
     },
     {
       "name": "Test Inventory",
       "file": "test-inventory.csv",
-      "sha256": "81f550290ab2a7f8bdffd3f175352ab62a8f59ce93ef72b43f7ec2255b41bacb",
+      "sha256": "ef8eaaad4ee143152862a36972fd36a18c1e6f0f626bf748bdf2d03ecfd790dc",
       "rows": 3,
-      "bytes": 310
+      "bytes": 625
     },
     {
       "name": "Regression Library",
       "file": "regression-library.csv",
-      "sha256": "f0187d5b32ad19664b196e89824224accfd886b952e7dda97b05ff70ef13078a",
+      "sha256": "aaac633f2a1bc50b8d443697181e08b51fa9ebdaea39f40c65bc846a52811edd",
       "rows": 5,
-      "bytes": 287
+      "bytes": 516
     },
     {
       "name": "Verification Oracles",
       "file": "verification-oracles.csv",
-      "sha256": "18907567527fbd87e90244759b7c68fed53f16461cd20eb20e0f191814297d57",
+      "sha256": "1c31a3c50b8eaafbbf4d361999b3e4d5c76bc2bf8456bf68d557a3d9feaa0cc9",
       "rows": 3,
-      "bytes": 277
-    },
-    {
-      "name": "Coverage Intelligence",
-      "file": "coverage-intelligence.csv",
-      "sha256": "a0434c881359ec847c0e82b4ed169f30998bb73ca8549151a46d8d6e218c15e6",
-      "rows": 3,
-      "bytes": 372
-    },
-    {
-      "name": "Domain Intelligence",
-      "file": "domain-intelligence.csv",
-      "sha256": "454ad41eb51c0c9fc64c2ac40c039bd834c6249d223881b3e89cb13ba1a68293",
-      "rows": 3,
-      "bytes": 306
+      "bytes": 467
     },
     {
       "name": "Research Gaps",
       "file": "research-gaps.csv",
-      "sha256": "3feb146d85f0fda57400579b25fda1d032d8461b7f21809867894ad0d404d448",
+      "sha256": "2012a02447a9667d42445346ecb4e68baaa509fecc73bb35d70e3eccc23bb694",
       "rows": 3,
-      "bytes": 290
+      "bytes": 540
     },
     {
       "name": "Scratch Notes",

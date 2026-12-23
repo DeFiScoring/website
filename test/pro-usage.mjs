@@ -16,7 +16,7 @@ check("no address appears in the sample", !/0x[0-9a-f]{40}/i.test(renderSample()
 check("collection stays disabled", S.collection === "collection_disabled");
 
 // #856 plan rights
-const rows = V.rightsRows(S);
+const rows = V.rightsRows(S.accounts.pro);
 const byAction = Object.fromEntries(rows.map((r) => [r.action, r]));
 check("#856 Pro saves and exports PDF, CSV and JSON with nothing metered",
   ["report_save", "report_export_pdf", "report_export_csv", "report_export_json"].every((a) => byAction[a].uses === "Nothing metered" && !byAction[a].ai), rows);
@@ -24,6 +24,14 @@ check("#856 scenarios, alerts and cached results are included", ["deterministic_
 check("#856 the legacy daily allowance is its own kind, not billed", byAction.legacy_explanation.uses === "Daily allowance" && /Not billed/.test(byAction.legacy_explanation.detail));
 check("#856 a hosted run is the only metered action and needs an accepted price", rows.filter((r) => r.ai).map((r) => r.action).join() === "hosted_specialist_run" && /after you accept a price/.test(byAction.hosted_specialist_run.detail));
 check("#856 an external assistant's fees are its provider's, never ours", /provider, not DeFi Scoring/.test(byAction.mcp_read.detail) && byAction.mcp_read.uses === "Nothing metered");
+check("#856 all six account samples preserve public exports, and restricted personal export is labelled unavailable",
+  Object.keys(S.accounts).length === 6 && Object.values(S.accounts).every((a) => a.rights.find((r) => r.action === "anonymous_export").allowed)
+  && V.rightsRows(S.accounts.restricted).find((r) => r.action === "report_export_pdf").uses === "Unavailable");
+check("#856 the legacy preview data keeps PDF on Plus, while the enabled report data includes it on Pro",
+  !S.accounts.pro.legacy_reports.find((r) => r.action === "report_export_pdf").allowed
+  && S.accounts.plus.legacy_reports.find((r) => r.action === "report_export_pdf").allowed && byAction.report_export_pdf.allowed);
+check("#856 the zero balance sample rejects hosted work without changing the report right",
+  S.none.remaining_allowance.nano === "0" && V.acceptanceState(S.none, { now: Date.parse(S.clock), ticked: true }).reason === "insufficient_allowance" && byAction.report_save.allowed);
 
 // #860 quote and acceptance
 const now = Date.parse(S.clock);
@@ -80,7 +88,7 @@ check("#861 actions: active → pause/cancel; paused by you → resume/cancel; p
   V.recurringActions("active").join() === "pause,cancel" && V.recurringActions("paused", "user").join() === "resume,cancel" && V.recurringActions("paused", "plan_downgraded").join() === "reconfirm,cancel" && V.recurringActions("canceled").length === 0);
 
 // shared
-check("every reason code shown on this page has plain text", [...S.rights.map((x) => x.reason), ...Object.values(S.acceptance_refusals), S.ceiling.probe.result, ...r.ticks.map((t) => t.reason).filter(Boolean), r.paused_example.reason, S.collection, "not_payer"]
+check("every reason code shown on this page has plain text", [...Object.values(S.accounts).flatMap((a) => [...a.rights, ...a.legacy_reports].map((x) => x.reason)), ...Object.values(S.acceptance_refusals), S.ceiling.probe.result, ...r.ticks.map((t) => t.reason).filter(Boolean), r.paused_example.reason, S.collection, "not_payer"]
   .every((c) => V.REASON_TEXT[c]), null);
 check("the state table covers charged, sub-cent, held, reconciliation, not charged and unavailable", V.STATE_TABLE.map((x) => x.state).join("|") === "Charged|Less than one cent|Held|Waiting for reconciliation|Not charged|Unavailable");
 const page = fs.readFileSync(new URL("../dashboard/usage.html", import.meta.url), "utf8");

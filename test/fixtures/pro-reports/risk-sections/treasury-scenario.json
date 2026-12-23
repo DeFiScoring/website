@@ -1,7 +1,7 @@
 {
   "schema": "report-export/1",
-  "revision_id": "rev_2875fad3090a53b7f07faf65",
-  "revision_digest": "sha256:2875fad3090a53b7f07faf65c445bd82baf7684ded0c13edbb1e8fbd378c50e4",
+  "revision_id": "rev_ccf360e761bcb43154839046",
+  "revision_digest": "sha256:ccf360e761bcb43154839046568111fbc6aa464e76aba632adbcfad136b3e96b",
   "parent_revision": null,
   "output_mode": "exceptions_only",
   "output_label": "Exceptions-only report — not a complete book",
@@ -74,7 +74,7 @@
   "attachments": [
     {
       "as_of": "2026-12-10T12:00:00Z",
-      "id": "att_treasury_9ef1c54a7e466447",
+      "id": "att_treasury_89ca05c42caafefc",
       "kind": "treasury_schedule",
       "notes": [
         "Hypothetical scenario \"receipt_moved_earlier\". The recorded schedule is unchanged.",
@@ -158,7 +158,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:a8dd0bf43302374456d98a6b0374b7dec7d8fddcfdf387fafc46f32a2ca53cc0",
+          "reason": "sha256:610dd7f23fe6c424c3ccff6038e6c54d85c2b07ece58020e413ba5e8bb10eab1",
           "state": "original",
           "value": null
         }
@@ -180,6 +180,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:39ac8f2ebf031b34ae3db26197f119d8b2fd68ee36a5006971e7fae70f79694f"
+    "content_digest": "sha256:0a87ba52b84228b07cd828f44f88ffbdbdba09ff77b2297f500bec33436d26fb"
   }
 }

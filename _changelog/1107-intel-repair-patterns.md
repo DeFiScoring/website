@@ -1,0 +1,11 @@
+## Unreleased — Repair-pattern candidates from confirmed root causes (#1107)
+
+- `tools/intel/lib/repair-patterns.mjs` turns confirmed root-cause links into repair-pattern candidates. Each candidate carries the failure shape, the reviewed fix, the failing runs before it, the passing runs after it, and where it applies. It is bound to a content digest and is never marked admitted.
+- A candidate is refused for any of these:
+  - an unreviewed, self-approved or stale-approved fix;
+  - a claim with no failure before the fix or no pass after it;
+  - a change that only edits tests;
+  - file data from another pull request;
+  - links that mix repositories or failure kinds.
+- Candidates are handed to independent admission (INT-025) in quarantine. Nothing is admitted here.
+- Fixture-only, offline; nothing runs in CI yet. Status: provisional until INT-001 (#1069) is accepted.

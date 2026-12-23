@@ -271,6 +271,54 @@ async function caseStepChange(browser, base, vp) {
   await ctx.close();
 }
 
+// #537: step 1 is the first thing a new visitor reads, so it opens without
+// waiting for the page's later scripts. Those scripts are held back here:
+// controls that need them must wait, and closing the dialog cancels the wait.
+async function caseSlowScripts(browser, base, vp) {
+  const held = async (obState, signedIn) => {
+    const { ctx, page } = await newPage(browser, base, vp, { obState, signedIn });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    let release; const gate = new Promise((r) => { release = r; });
+    await ctx.route("**/assets/js/score-bands.js*", async (route) => { await gate; await route.continue(); });
+    await page.goto(base + "/dashboard/", { waitUntil: "commit" });
+    return { ctx, page, errors, release };
+  };
+  const loading = (page) => page.evaluate(() => document.querySelector("#ob-signin").getAttribute("aria-busy") === "true");
+
+  let t = await held({ status: "new", step: 1 }, true);
+  await waitOpen(t.page).catch(() => {});
+  check(`${vp.name}: step 1 opens while later scripts are still loading`,
+    (await isOpen(t.page)) && !(await t.page.evaluate(() => !!window.DefiBands)));
+  await t.page.focus("#ob-signin");
+  await t.page.keyboard.press("Enter");
+  check(`${vp.name}: Continue waits for the later scripts and keeps focus`,
+    (await loading(t.page)) && (await focusInfo(t.page)).tag === "BUTTON#ob-signin" && !(await t.page.$("#ob-next2")));
+  t.release();
+  await t.page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 }).catch(() => {});
+  check(`${vp.name}: Continue reaches step 2 once they have run`, !!(await t.page.$("#ob-next2:not([disabled])")) && !t.errors.length, t.errors.join("; "));
+  await t.ctx.close();
+
+  t = await held({ status: "new", step: 1 }, true);
+  await waitOpen(t.page);
+  await t.page.click("#ob-signin");
+  await t.page.keyboard.press("Escape");
+  t.release();
+  await t.page.waitForLoadState("load");
+  await t.page.waitForTimeout(200);
+  check(`${vp.name}: closing the dialog while it waits cancels the step`, !(await isOpen(t.page)) && !(await t.page.$("#ob-next2")) && !t.errors.length, t.errors.join("; "));
+  await t.ctx.close();
+
+  t = await held({ status: "in_progress", step: 2 }, true);
+  await t.page.waitForFunction(() => !!window.DefiOnboarding);
+  await t.page.waitForTimeout(300);
+  const early = await isOpen(t.page);
+  t.release();
+  await waitOpen(t.page).catch(() => {});
+  check(`${vp.name}: resuming at step 2 waits for the scripts it reads`, !early && (await isOpen(t.page)) && !t.errors.length, `early=${early} ${t.errors.join("; ")}`);
+  await t.ctx.close();
+}
+
 // The phone-width sidebar is an off-canvas drawer opened by the hamburger.
 async function caseDrawer(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
@@ -358,6 +406,7 @@ async function caseDrawer(browser, base, vp) {
       await caseAutoOpen(browser, base, vp);
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
+      await caseSlowScripts(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {

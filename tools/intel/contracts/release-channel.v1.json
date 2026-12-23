@@ -1,0 +1,70 @@
+{
+ "$comment": "Release channel publisher (DeFiScoring/website#1095, #1096, #1097). Internal engineering-intelligence system only. tools/intel/lib/release-publish.mjs implements it; test/intel-release-e2e.mjs fails when the two disagree.",
+ "contract": "intel.release-channel.v1",
+ "version": 1,
+ "status": "proposed",
+ "consumes": [
+  "intel.release-manifest.v1 (INT-027 signed release)",
+  "intel.admission-state.v1 (audit log, replayed)",
+  "intel.sync-client (manifest, record and envelope shapes)",
+  "intel.revocation-notice.v1 (current notice)",
+  "intel.adversarial-corpus candidate check (INT-030)"
+ ],
+ "candidate": {
+  "schema": "intel.knowledge-candidate",
+  "version": 1,
+  "fields": [
+   "data",
+   "depends_on",
+   "evidence",
+   "kind",
+   "record_id",
+   "schema",
+   "title",
+   "version"
+  ],
+  "encoding": "canonical JSON; its sha256 is the digest admission approves",
+  "why_no_provenance": "the record names the decision that approved the digest, so the approved bytes cannot contain it"
+ },
+ "record": {
+  "derivation": "candidate fields, class admitted-knowledge, provenance { candidate_id, decision_id }; nothing else",
+  "candidate_id": "cnd_ + the first 24 hex of the adm_ item id (under the 32 characters at which INT-015 treats a token as a possible credential); a collision refuses the release",
+  "decision_id": "sequence number of the applied approve entry in the admission log",
+  "rules": [
+   "record_id equals the admission subject id",
+   "kind equals the admission subject kind"
+  ]
+ },
+ "manifest": {
+  "copied_from_release": [
+   "generation",
+   "release_id",
+   "created_at",
+   "expires_at"
+  ],
+  "previous": "generation must match the release's previous; manifest_sha256 is the channel manifest's own",
+  "signer": "identity release, intel.signed-envelope v1"
+ },
+ "reasons": [
+  "ok",
+  "malformed-input",
+  "admission-log-invalid",
+  "release-refused",
+  "notice-invalid",
+  "generation-revoked",
+  "candidate-malformed",
+  "candidate-mismatch",
+  "candidate-blocked",
+  "flags-unacknowledged",
+  "manifest-refused"
+ ],
+ "publish_order": [
+  "objects",
+  "revocations/latest",
+  "manifests/latest"
+ ],
+ "limits": [
+  "library only: nothing is wired, uploaded or deployed",
+  "signatures are made with a CryptoKey the caller supplies; no key is generated or stored"
+ ]
+}
