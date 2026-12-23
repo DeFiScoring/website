@@ -114,8 +114,9 @@ import { getSubscription, tierLimit } from "./lib/tiers.js";
 import { accountDeletionRefusal } from "./lib/owner.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
 // requireAdmin (lib/admin.js) and writes to admin_audit_log. Distinct from
-// the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/* and
-// /api/account/retention/run, which stays in place for ops scripts.
+// the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/*. The
+// shared-secret POST /api/account/retention/run is retired (docs/admin-audit.md):
+// use the audited POST /api/admin/retention/run.
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
 import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/admin/alerts.js";
@@ -2854,8 +2855,6 @@ async function dispatch(request, env, peekedAddr) {
     //   POST /api/account/delete                → erase the signed-in user and
     //                                            every wallet they have proved
     //                                            ownership of via SIWE.
-    //   POST /api/account/retention/run         → admin-only on-demand prune,
-    //                                            same logic as the cron.
     //
     // Export is intentionally NOT auth-gated: it returns nothing the
     // requester couldn't see by reading the chain + their own localStorage,
@@ -2867,16 +2866,6 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (request.method === "POST" && url.pathname === "/api/account/delete") {
       return handleAccountDelete(request, env);
-    }
-    if (request.method === "POST" && url.pathname === "/api/account/retention/run") {
-      // Admin-only manual trigger. Gated by ADMIN_TOKEN (set via wrangler
-      // secret), not by SIWE — this endpoint is for operations, not users.
-      const tok = request.headers.get("X-Admin-Token") || "";
-      if (!env.ADMIN_TOKEN || tok !== env.ADMIN_TOKEN) {
-        return json({ success: false, error: "Forbidden." }, 403);
-      }
-      const summary = await runRetentionPrune(env);
-      return json({ success: !!summary.ok, summary });
     }
 
     if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&

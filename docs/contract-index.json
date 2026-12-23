@@ -3849,8 +3849,8 @@
    "file": "worker/index.js",
    "entry": "retire shared-secret POST /api/account/retention/run",
    "pr": 270,
-   "status": "requested",
-   "note": "session 08 deferred list"
+   "status": "carried",
+   "note": "removed by the #127 change that applies docs/handoffs/2026-12-18/S39-retire-retention-token.patch"
   },
   {
    "file": "worker/index.js",
