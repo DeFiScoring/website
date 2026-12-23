@@ -71,7 +71,7 @@ async function withSite(siteDir, browser, caps, run) {
 async function main() {
   const { build } = await import("../../../../scripts/build-site.mjs");
   const { resolveCapabilities } = await import("../../../../assets/js/pro/capabilities.js");
-  const caps = resolveCapabilities({ account: { id: "u_flow_fixture", plan: "pro" } });
+  const caps = resolveCapabilities({ account: { id: "u_flow_fixture", plan: "pro" }, flags: { pro_reports: true } });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "852-flows-"));
   let browser;
   try {

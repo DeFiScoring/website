@@ -1,4 +1,5 @@
 // #859 settlement scenarios beyond the happy path. Synthetic fivefold tariff; no money moves.
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import * as P from "../worker/lib/usage-pricebook.js";
 import { buildStatement } from "../worker/lib/usage-statement.js";
@@ -8,9 +9,9 @@ const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d, big)}`); };
 const REV = P.PRICE_BOOK.revision;
 const NOW = 1_000;
-const mk = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const mk = () => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
 const scope0 = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
-  permission: true, quote_expires_at: 2_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "plan-a", ...o });
+  quote_expires_at: 2_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "plan-a", ...o });
 const scope = (o = {}) => accepted(scope0(o));
 // Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
@@ -18,7 +19,7 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 
 const VENDOR = 2_902_500n;   // the verified four-call example, list tariff
-const run = (L, key = "k") => { L.reserve({ key, scope: scope(), now: NOW }); L.allocate(key, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(key); };
+const run = (L, key = "k") => { reserveFixture(L, { key, scope: scope(), now: NOW }); L.allocate(key, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(key); };
 const good = (o = {}) => ({ nano: VENDOR, accepted_digest: "sha256:out", rate_revision: REV, callback_id: "cb1", ...o });
 const attempts = [20, 20, 20, 120].map((size, n) => ({ request_id: `fixture-${n + 1}`, attempt: 1, model: `@cf/openai/gpt-oss-${size}b`, status: "complete",
   api_variant: "binding:ai.run/messages", finish_reason: "stop", rate_revision: REV, neurons: size === 20 ? 46 : 127,
@@ -39,7 +40,7 @@ console.log("four-call accepted usage at the signed tariff");
 
 console.log("no new customer charge");
 for (const [name, setup, expectReason] of [
-  ["cancellation before dispatch", (L) => { L.reserve({ key: "k", scope: scope(), now: NOW }); return L.cancel("k", NOW + 1); }, "canceled before dispatch"],
+  ["cancellation before dispatch", (L) => { reserveFixture(L, { key: "k", scope: scope(), now: NOW }); return L.cancel("k", NOW + 1); }, "canceled before dispatch"],
   ["internal retry / failed validation (no accepted output)", (L) => { run(L); return L.settle("k", good({ accepted_digest: null }), NOW + 1); }, "no accepted output"],
   ["undelivered partial output", (L) => { run(L); return L.settle("k", good({ accepted_digest: null, callback_id: "cbp" }), NOW + 1); }, "no accepted output"],
 ]) {
@@ -92,7 +93,7 @@ for (const [extra, reason] of [[{ delivered: false }, "output not delivered"], [
 console.log("delayed usage and hold expiry");
 {
   const L = mk();
-  L.reserve({ key: "never", scope: scope({ max_nano: 1_000_000n }), now: NOW });
+  reserveFixture(L, { key: "never", scope: scope({ max_nano: 1_000_000n }), now: NOW });
   run(L, "slow");
   const ex = L.expireHolds(NOW + 3_600_001, { hold_ttl_ms: 3_600_000, reconcile_deadline_ms: 86_400_000 });
   check("a never-dispatched hold expires and is released", ex.expired.length === 1 && L.jobs.get("never").state === "expired", ex);
@@ -167,7 +168,7 @@ console.log("backup restore");
 
 console.log("full reconciliation");
 {
-  const L = mk(); run(L, "a"); run(L, "b"); L.reserve({ key: "c", scope: scope({ max_nano: 1_000_000n }), now: NOW });
+  const L = mk(); run(L, "a"); run(L, "b"); reserveFixture(L, { key: "c", scope: scope({ max_nano: 1_000_000n }), now: NOW });
   L.settle("a", good({ callback_id: "x1" }), NOW + 1);
   L.settle("b", good({ callback_id: "x2", accepted_digest: null }), NOW + 1);
   const captured = [...L.jobs.values()].reduce((t, j) => t + j.captured_nano, 0n);

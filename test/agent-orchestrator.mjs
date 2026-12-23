@@ -1,3 +1,4 @@
+import { fixturePayerLedger } from "./fixtures/hosted-authorization.mjs";
 import { SOURCES as NEWS_SOURCES } from '../assets/js/pro/news-samples.js';
 import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
@@ -52,13 +53,13 @@ function mock({ outputs = good, usage = { prompt_tokens: 2000, completion_tokens
   }, lookup(id) { return b.log.get(id) || null; } };
   return b;
 }
-const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const mkLedger = () => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
 // Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
 const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
-  permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+  quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
 const news = reviewedNews(view, inputs.dated_claims);
 const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", ...o }, context, { trace: { ...pin, digest: hashOf(inputs.reconciled_ledger) } }).plan;
@@ -132,9 +133,11 @@ console.log("#858 asynchronous payer authority and dispatch");
 const unavailableBinding = mock();
 const unavailableRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, ledger: payerLedgerClient(null, "pay_1"), binding: unavailableBinding }));
 check("unavailable payer authority fails before model dispatch", unavailableRun.reason === "authority_unavailable" && unavailableBinding.calls.length === 0, unavailableRun);
+const remoteOf = (l) => ({ hostedEntitlement: async (s) => l.hostedEntitlement(s), reserve: async (a) => l.reserve(a), allocate: async (k, t) => l.allocate(k, t), dispatch: async (k) => l.dispatch(k), settle: async (k, p, n) => l.settle(k, p, n), markUncertain: async (k) => l.markUncertain(k) });
 const authorityLedger = mkLedger();
 let omitSettlementReply = true;
 const remote = {
+  hostedEntitlement: async (s) => authorityLedger.hostedEntitlement(s),
   reserve: async (args) => authorityLedger.reserve(args),
   allocate: async (key, tasks) => authorityLedger.allocate(key, tasks),
   dispatch: async (key) => authorityLedger.dispatch(key),
@@ -161,6 +164,35 @@ finishModel({ choices: [{ message: { content: JSON.stringify(good.portfolio) }, 
 const pending = await running;
 const recovered = await O.runPlan(asyncStore, asyncContext);
 check("a lost settlement reply retries the same capture without repeating the model call", pending.status === "settlement_pending" && recovered.charge?.charged_nano === 2_525_000n && gated.calls.length === 1 && authorityLedger.journal.filter((entry) => entry.kind === "capture").length === 1, { pending, recovered });
+
+{
+  // A member withdraws while the panel is running: no further call, no charge, no hold left open.
+  let record = { account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-3", version: 1 };
+  const ledger = new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n }, { readHostedAuthority: () => record });
+  const store = O.emptyRunStore(), binding = mock({ behaviour: { portfolio: () => new Promise(() => {}) } });
+  const ctx = base({ current_view: cv, ledger: remoteOf(ledger), binding });
+  const before = await O.runPlan(store, ctx);
+  const calls = binding.calls.length;
+  record = { ...record, hosted_opt_in: false, version: 2 };
+  const fresh = await O.runPlan(store, { ...ctx, quote_key: "q2" });
+  const unknown = await O.runPlan(store, ctx);
+  check("while the outcome of a started call is unknown, a withdrawal cannot release its hold", unknown.status === "uncertain" && binding.calls.length === calls && ledger.committed() === 22_950_000n, unknown);
+  const after = await O.runPlan(store, { ...ctx, recoverReceipt: async () => ({ status: "not_completed" }) });
+  check("a withdrawal stops a new run, and a run in progress makes no further call and closes its hold once the call is settled",
+    fresh.reason === "separate_opt_in_required" && binding.calls.length === calls && before.status === "uncertain" && after.reason === "entitlement_lost" && after.charge.charged_nano === 0n && ledger.committed() === 0n && ledger.reconcile().ok, { before, fresh, after, committed: String(ledger.committed()) });
+
+  // Withdrawn between two specialists: the claim made before each model call sees it.
+  record = { ...record, hosted_opt_in: true, version: 3 };
+  const mid = mock(), workflow_id = "analysis-mid";
+  const stopped = await O.runPlan(O.emptyRunStore(), { ...base({ current_view: cv, ledger, binding: mid }), quote_key: "q3", workflow_id,
+    invokeTask: async (task, id, messages, eligible, run) => {
+      if (task === "trade_flow") record = { ...record, hosted_opt_in: false, version: 4 };
+      const claim = ledger.claimAttempt("q3", workflow_id, task);
+      return claim.ok ? run() : { ok: false, code: claim.code, invoked: false };
+    } });
+  check("a withdrawal between two specialists stops the next call, delivers nothing and charges nothing", mid.calls.length === 1 && stopped.status === "halted"
+    && stopped.reason === "entitlement_lost" && stopped.narrative === null && stopped.charge.charged_nano === 0n && ledger.committed() === 0n && ledger.reconcile().ok, stopped);
+}
 
 console.log("#863 forbidden output, envelope, epoch");
 const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));
@@ -445,7 +477,7 @@ console.log("#863 queue and workflow replay");
     PAYER_LEDGER: { idFromName: (name) => name, get() { return { async fetch(request) {
       const { op, args } = JSON.parse(await request.text(), (_, v) => v && typeof v === "object" && "$n" in v ? BigInt(v.$n) : v);
       const operations = {
-        reserve: () => ledger.reserve(args), allocate: () => ledger.allocate(args.key, args.tasks),
+        hosted_entitlement: () => ledger.hostedEntitlement(args.scope), reserve: () => ledger.reserve(args), allocate: () => ledger.allocate(args.key, args.tasks),
         dispatch: () => ledger.dispatch(args.key, args.now, args.workflow_id),
         claim_attempt: () => ledger.claimAttempt(args.key, args.workflow_id, args.task),
         mark_uncertain: () => ({ ok: true, state: ledger.markUncertain(args.key) }),
@@ -460,14 +492,15 @@ console.log("#863 queue and workflow replay");
     && ledger.jobs.get(ref).state === "uncertain" && ledger.committed() === 7_200_000n && ledger.statement().exact_nano === 0n, pause);
   const interrupted = ledger.snapshot();
   const checkpoints = new Map(saved);
-  ledger = PayerLedger.restore(interrupted);
+  const restored = (snap) => PayerLedger.restore(snap, { readHostedAuthority: () => ({ account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-3", version: 1 }) });
+  ledger = restored(interrupted);
   const resumed = await runAgentWorkflow(step, event, env, () => NOW);
   check("Workflow replay recovers the exact receipt and settles the original hold without repeating inference", resumed.status === "complete"
     && provider.calls.length === 1 && lookups.length === 1 && resumed.records[0].receipt === lookups[0]
     && resumed.records[0].model_revision === plan.tasks[0].model_revision && resumed.charge.charged_nano === 2_525_000n
     && ledger.journal.filter((e) => e.kind === "capture").length === 1 && ledger.reconcile().ok, resumed);
   check("Workflow checkpoints keep parsed output without private reasoning", !JSON.stringify([...saved.values()]).includes("private workflow fixture"), null);
-  ledger = PayerLedger.restore(interrupted);
+  ledger = restored(interrupted);
   saved.clear();
   for (const [name, checkpoint] of checkpoints) saved.set(name, checkpoint);
   const late = await runAgentWorkflow(step, event, env, () => NOW + 121_000);

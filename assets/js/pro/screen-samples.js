@@ -236,19 +236,19 @@ export const CONSENT_RECEIPTS = [
   { receipt_id: "rc_ai_1", scope: "ai", granted_at: "2026-12-01T09:00:00Z" },
 ];
 export const PLAN_FIXTURES = [
-  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" } }, billing: { plan: "free", status: "active", ai: null } },
-  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", renews_at: "2027-01-10", invoice_status: "paid", ai: null } },
-  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", ai: { included: 200, used: 57 } } },
-  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active", renews_at: "2027-06-30", invoice_status: "open", seats: { total: 25, used: 18 }, ai: { included: 2000, used: 640 } } },
-  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" } }, billing: { plan: "pro", status: "canceled", invoice_status: "paid", ai: null } },
-  { label: "Pro, restored after a lapse", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z", renews_at: "2027-01-11", invoice_status: "paid", ai: null } },
-  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
-  { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
-  { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
-  { label: "Pro, issued-copy allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { report_issuance: true }, grants: { issuance: true }, quota: { "issued.reports": { remaining: 0 } } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
-  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
-  { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
-  { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" } }, billing: null },
+  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "free", status: "active", ai: null } },
+  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", renews_at: "2027-01-10", invoice_status: "paid", ai: null } },
+  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", ai: { included: 200, used: 57 } } },
+  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, flags: { pro_reports: true }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active", renews_at: "2027-06-30", invoice_status: "open", seats: { total: 25, used: 18 }, ai: { included: 2000, used: 640 } } },
+  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "canceled", invoice_status: "paid", ai: null } },
+  { label: "Pro, restored after a lapse", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z", renews_at: "2027-01-11", invoice_status: "paid", ai: null } },
+  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
+  { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
+  { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
+  { label: "Pro, issued-copy allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true, report_issuance: true }, grants: { issuance: true }, quota: { "issued.reports": { remaining: 0 } } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
+  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
+  { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
+  { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" }, flags: { pro_reports: true } }, billing: null },
 ];
 /** Roles for the source controls (#818). Staff roles for #819 are STAFF_ROLES in admin-roles.js. */
 export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "member"];

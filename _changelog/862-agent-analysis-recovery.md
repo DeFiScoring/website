@@ -9,3 +9,4 @@ Synthetic data only. Nothing is routed, deployed or switched on, and no model ha
 - **Held-out study (#866).** `worker/lib/heldout-study.js` registers the study in advance and scores reviews without showing the arm. The live arms are not run.
 - **Usage and weekly reviews (#860, #861).** Quotes, receipts and statements show the evidence behind them. Consent for a weekly review, its budget and each run are kept together.
 - **Fixed:** a weekly review canceled during a run can no longer start its next model call.
+- **Fixed:** turning off hosted AI during a run now stops its next model call and next week's hold. The payer ledger checks consent, plan and organization rules again before each call, not only when the money is held.

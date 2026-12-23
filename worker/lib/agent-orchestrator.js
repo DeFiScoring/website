@@ -4,7 +4,7 @@
 // The coordinator, not a model, decides task count, mode and spend. It runs a
 // compiled plan (#862) against one Workers AI binding (a mock in tests):
 //
-//   reserve (#858) → allocate per task → dispatch once → run tasks in plan
+//   entitlement (#856) → reserve (#858) → allocate per task → dispatch once → run tasks in plan
 //   order → verify claims (#864) → editor sees only approved outputs →
 //   price accepted receipts (#857) → settle once (#859)
 //
@@ -144,8 +144,23 @@ export async function runPlan(store, ctx) {
     }
   }
 
+  if (ctx.scope.book_id !== plan.book_id || (ctx.scope.acceptance?.plan_hash && ctx.scope.acceptance.plan_hash !== plan.plan_hash)) {
+    return { status: 'not_reserved', reason: 'quote_for_different_plan', deterministic, calls: 0 };
+  }
+  if (ctx.scope.membership_version !== plan.membership_version) {
+    return { status: 'not_reserved', reason: 'stale_membership', deterministic, calls: 0 };
+  }
+  const scope = { ...ctx.scope, plan_hash: plan.plan_hash };
   const checkpoint = ctx.checkpoint ?? ((_name, action) => action());
-  const res = await checkpoint('reserve', () => ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now }));
+  // The ledger refuses a new hold without the decision. It still returns a job
+  // that already started, so a run whose member withdrew can stop and settle.
+  const res = await checkpoint('reserve', async () => {
+    const auth = await ledger.hostedEntitlement(scope);
+    const held = await ledger.reserve({ key: ctx.quote_key, scope: { ...scope, entitlement_ref: auth.ok ? auth.entitlement_ref : undefined }, now: ctx.now });
+    // An unreadable authority is worth a retry; a refusal is not.
+    if (!auth.ok && (!held.ok || auth.code === 'authority_unavailable')) return auth;
+    return { ...held, entitlement_lost: auth.ok ? null : auth.code };
+  });
   if (!res.ok) return { status: 'not_reserved', reason: res.code, deterministic, calls: 0 };
   const job = res.job;
   let run = store.runs.get(job.job_id);
@@ -174,6 +189,7 @@ export async function runPlan(store, ctx) {
     if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
     return { ...run.settled, resumed: true };
   }
+  run.entitlement_lost = res.entitlement_lost;
   if (run.running) return { status: 'already_running', deterministic, calls: 0 };
   run.running = true;
   try {
@@ -210,6 +226,7 @@ function recordAttempt(run, task, request_id, attempt, selection = false) {
   const { receipt, output } = attempt;
   if (receipt) run.receipts.push(receipt);
   const rec = { task: task.task, request_id, receipt, state: 'failed', reason: attempt.code ?? null };
+  if (attempt.code === 'entitlement_lost') run.entitlement_lost = attempt.code; // withdrawn since the run started
   if (attempt.code === 'timed_out' || attempt.code === 'outcome_unknown') rec.state = 'uncertain';
   if (attempt.ok) {
     const parsed = attempt.parsed ?? parseOutput(output, selection);
@@ -283,7 +300,8 @@ async function executeRun(run, ctx, readNews, book) {
     if (!input) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'source_lost' }); continue; }
     const pin = checkTaskPin(plan, t.task, { pin: ctx.inputs.pin });
     if (!pin.ok) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: pin.code }); continue; }
-    // The deadline stops new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
+    // These two stop new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
+    if (run.entitlement_lost) { run.halted = 'entitlement_lost'; break; }
     if (timeLeft() <= 0) { run.halted = 'deadline'; break; }
     const request_id = `${run.job_id}:${t.task}`;
     const a = await callTask(ctx, book, t, request_id, () => messagesFor(t.prompt_hash, input), callTimeout(), () => t.task !== 'source' || !!readNews());
@@ -326,7 +344,7 @@ async function executeRun(run, ctx, readNews, book) {
   const maySynthesize = editorTask && accepted.length && (!strict || !verification.blocked);
   if (maySynthesize && !run.halted) {
     run.halted = await haltReason(run, ctx);
-    if (!run.halted && !run.tasks.has('editor') && timeLeft() <= 0) run.halted = 'deadline';
+    if (!run.halted && !run.tasks.has('editor')) run.halted = run.entitlement_lost ? 'entitlement_lost' : timeLeft() <= 0 ? 'deadline' : null;
   }
   if (maySynthesize && !run.halted) {
     // Claim ids are model-chosen and may collide across tasks: look up by task and id.
@@ -361,6 +379,7 @@ async function executeRun(run, ctx, readNews, book) {
 
   // Price accepted work and keep all attempts for the wholesale audit.
   run.halted ??= await haltReason(run, ctx);
+  if (run.entitlement_lost) run.halted ??= 'entitlement_lost';
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
   const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id)).map((r) => ({ ...r, output_accepted: true }));
   const priced = priceRun(billable, book, { qualified_override: ctx.qualified_override === true });
