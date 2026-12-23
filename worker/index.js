@@ -110,6 +110,7 @@ import { runRetentionPrune } from "./lib/retention-prune.js";
 import { handleGas } from "./handlers/gas.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
+import { accountDeletionRefusal } from "./lib/owner.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
 // requireAdmin (lib/admin.js) and writes to admin_audit_log. Distinct from
 // the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/* and
@@ -2201,6 +2202,10 @@ async function handleAccountDelete(request, env) {
   if (!env.HEALTH_DB) return json({ success: false, error: "HEALTH_DB binding unavailable" }, 503);
 
   const userId = auth.user.id;
+  // #243: before anything is erased. The database would refuse only the last
+  // statement below, after the owner's sessions and wallets were gone.
+  const refusal = await accountDeletionRefusal(env, { user: auth.user, request });
+  if (refusal) return json(refusal.body, refusal.status);
   const deleted = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
   if (!deleted) return json(accountRiskDeleteFailure(), 207);
 

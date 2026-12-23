@@ -65,6 +65,28 @@ export async function wouldRemoveLastOwner(db, principalId) {
   return !others;
 }
 
+/**
+ * Account deletion asks this before it erases anything (#243). Returns null
+ * when the deletion may proceed, else { status, body } with nothing written
+ * but the refusal's audit row. A store that cannot answer refuses too: the
+ * erase could otherwise stop half way at the database's own guard. An
+ * installation without role tables has no owner to protect.
+ */
+export async function accountDeletionRefusal(env, { user, request, now = Date.now() }) {
+  const db = env.HEALTH_DB;
+  try {
+    if (!(await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'role_assignments'").first())) return null;
+    if (!(await wouldRemoveLastOwner(db, user.id))) return null;
+  } catch {
+    return { status: 503, body: { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." } };
+  }
+  await commitAudited(env, buildAuditRow(env, {
+    actor: user, action: "user.delete", targetId: user.id, outcome: "failed",
+    after: { error: "last_owner" }, reason: "account deletion [refused: last_owner]", request, now,
+  }), []).catch(() => {});   // the refusal stands whether or not it could be recorded
+  return { status: 409, body: { success: false, error: "last_owner", message: "This account is the only owner, so nothing was deleted. Add another owner first." } };
+}
+
 /** Is `user` the nominee, and may the ceremony run here now? */
 export async function bootstrapEligibility(env, user) {
   if (!env.AUDIT_ENV) return { ok: false, code: "environment_unspecified", status: 503 };
