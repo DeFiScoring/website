@@ -101,7 +101,7 @@ export function statementView(st) {
       { kind: "Subscription", value: `${st.subscription.plan} · ${st.subscription.state}`, note: "Monthly plan. Separate from AI usage." },
       { kind: "API data quota", value: `${st.api_data_quota.used.toLocaleString("en-US")} of ${st.api_data_quota.limit.toLocaleString("en-US")} requests`, note: "Included in the plan. Not billed per request." },
       { kind: "Held for running AI work", value: moneyText(st.held.amount).text, note: [cap(moneyText(st.held.amount).note), st.held.pending_reconciliation.length ? `${st.held.pending_reconciliation.length} run waiting for reconciliation. It is not charged until reconciled.` : ""].filter(Boolean).join(". ") },
-      ...st.billed_usage.map((l) => ({ kind: l.kind === "billed_usage" ? "Hosted AI run" : "Reversal", value: moneyText(l.amount).text, note: [cap(moneyText(l.amount).note), `Price book ${l.rate_revision}`, l.disputed ? `Disputed (${l.disputed.reference})` : ""].filter(Boolean).join(" · "), ref: l.job_id })),
+      ...st.billed_usage.map((l) => ({ kind: l.kind === "billed_usage" ? "Hosted AI run" : l.kind === "adjustment" ? "Adjustment" : "Reversal", value: moneyText(l.amount).text, note: [cap(moneyText(l.amount).note), `Price book ${l.rate_revision}`, l.disputed ? `Disputed (${l.disputed.reference})` : ""].filter(Boolean).join(" · "), ref: l.job_id })),
       { kind: "Credits", value: moneyText(st.credits).text, note: "" },
       ...st.outstanding_invoices.map((i) => ({ kind: `Invoice ${i.id}`, value: i.amount ? moneyText(i.amount).text : "Unavailable", note: i.amount ? "" : `State ${i.state}: amount unknown, not zero` })),
     ],
