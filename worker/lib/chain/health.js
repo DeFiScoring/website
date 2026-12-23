@@ -59,7 +59,6 @@ function ring(size) {
  */
 export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = DEFAULTS.ringSize, probeIntervalMs = DEFAULTS.probeIntervalMs, clock = () => Date.now(), notify = () => {} } = {}) {
   const eps = new Map();          // endpointId -> state
-  const chains = new Map();       // chainId -> { bestHead, bestFinalized }
   const incidents = new Map();    // key -> open incident
   const notifications = [];
 
@@ -124,25 +123,42 @@ export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = 
     s.lastProbeAt = at; s.probeOk = true; s.probeError = null;
     if (latest) { s.head = { ...latest, at }; s.lastVerified = { number: latest.number, hash: latest.hash, at }; }
     if (finalized) s.finalized = { ...finalized, at };
-    const c = chains.get(chainId) || { bestHead: null, bestFinalized: null };
-    if (latest && (!c.bestHead || latest.number > c.bestHead.number)) c.bestHead = { ...latest, by: endpointId, at };
-    if (finalized && (!c.bestFinalized || finalized.number > c.bestFinalized.number)) c.bestFinalized = { ...finalized, by: endpointId, at };
-    chains.set(chainId, c);
+  }
+  // The best head of a chain now: over its endpoints that are not quarantined,
+  // from observations inside the window. A single wrong or abandoned head must
+  // not make every other endpoint look behind for good.
+  const inWindow = (h, now) => (h && h.at >= now - windowMs ? h : null);
+  function best(chainId, field, now) {
+    let top = null;
+    for (const s of eps.values()) {
+      const h = s.chainId === chainId && !s.quarantined ? inWindow(s[field], now) : null;
+      if (h && (top == null || h.number > top)) top = h.number;
+    }
+    return top;
+  }
+  function lagOf(s, field, now) {
+    const mine = inWindow(s[field], now), top = best(s.chainId, field, now);
+    return mine && top != null ? Math.max(0, top - mine.number) : null;
   }
   /** A probe that failed: the endpoint is reached no further than before; lastProbeAt still moves. */
   function probeFailed(endpointId, chainId, at = clock(), reason = null) { const s = ep(endpointId, chainId); s.lastProbeAt = at; s.probeOk = false; s.probeError = reason; }
 
-  /** Compare a finalized-block result with the reference endpoint's. One notification per open incident. */
+  /**
+   * Compare a finalized-block result with the reference endpoint's. One
+   * notification per open incident. Without a hash on both sides nothing was
+   * compared: the answer is null and an open incident stays open.
+   */
   function compareFinalized(endpointId, chainId, { block, value, hash }, reference) {
     const s = ep(endpointId, chainId);
-    const differs = reference && (reference.hash !== hash || (value !== undefined && reference.value !== value));
+    if (!reference || !reference.hash || !hash) return null;
+    const differs = (reference.hash !== hash || (value !== undefined && reference.value !== value));
     const key = "divergence:" + endpointId;
     if (differs) {
       s.divergence.count++;
       s.divergence.latest = { block, endpoint_hash: hash, reference_hash: reference.hash, reference_endpoint: reference.endpointId, at: clock() };
       open(key, { type: "divergence", endpoint_id: endpointId, chain_id: chainId, block });
-    } else if (reference) close(key);
-    return !!differs;
+    } else close(key);
+    return differs;
   }
 
   /** Feed #208 checkpointer events (reorg, failover, failback, source_refused, halted). */
@@ -157,7 +173,13 @@ export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = 
         from.fallback = { state: e.type === "failover" ? "failed_over_from" : "standby", since: at, lastSwitchAt: at, peer: e.to };
         to.fallback = { state: e.type === "failover" ? "failed_over_to" : "serving", since: at, lastSwitchAt: at, peer: e.from };
         if (e.type === "failover") open("failover:" + chainId + ":" + e.from, { type: "failover", chain_id: chainId, from: e.from, to: e.to, reason: e.reason });
-        else close("failover:" + chainId + ":" + e.to);
+        else {
+          // Back on the preferred source: every failover on this chain is over.
+          for (const key of [...incidents.keys()]) if (key.startsWith("failover:" + chainId + ":")) incidents.delete(key);
+          for (const s of eps.values()) {
+            if (s.chainId === chainId && s.id !== e.to && s.fallback.state.startsWith("failed_over_")) s.fallback = { ...s.fallback, state: "standby", since: at };
+          }
+        }
       }
     }
     if (status && status.serving) {
@@ -172,7 +194,6 @@ export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = 
     const s = eps.get(endpointId);
     if (!s) return null;
     prune(s, now);
-    const c = chains.get(s.chainId) || {};
     const lat = {};
     for (const [cls, r] of Object.entries(s.latency)) {
       const vals = r.values().filter((x) => x.at >= now - windowMs).map((x) => x.ms);
@@ -183,8 +204,8 @@ export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = 
     return {
       endpoint_id: s.id, chain_id: s.chainId,
       last_verified: s.lastVerified ? { ...s.lastVerified } : null,
-      head_lag_blocks: s.head && c.bestHead ? c.bestHead.number - s.head.number : null,
-      finalized_lag_blocks: s.finalized && c.bestFinalized ? c.bestFinalized.number - s.finalized.number : null,
+      head_lag_blocks: lagOf(s, "head", now),
+      finalized_lag_blocks: lagOf(s, "finalized", now),
       reorg_depth: { latest: s.reorg.latest, max: s.reorg.max },
       latency: lat,
       errors: { total: total - ok, by_code: byCode, rate: total ? (total - ok) / total : null, requests: total },

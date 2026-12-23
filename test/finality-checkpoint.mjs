@@ -16,6 +16,7 @@ import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
 import { validatePolicy, publishable, coverage, targetPointer, FinalityError } from "../worker/lib/chain/finality.js";
 import { createCheckpointer, createMemoryStore, logDataset, headerDataset, lineage, canonicalRows, rebuildFrom } from "../worker/lib/chain/checkpoint.js";
 
+import { HASHED, tinyAdapter, tinyPolicy } from "./lib/tiny-chain.mjs";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -396,6 +397,39 @@ check("worker library imports nothing from test/sim", !(await import("node:fs"))
   const sa = await runUntil(a, (s) => s.status !== "advancing"), sb = await runUntil(b, (s) => s.status !== "advancing");
   check("per-chain: on one head, each chain's checkpoint follows its own depth (6 vs 2)",
     sa.checkpoint.number === w.chain.head.number - 6 && sb.checkpoint.number === w.chain.head.number - 2, { a: sa.checkpoint, b: sb.checkpoint, head: w.chain.head.number });
+}
+
+// ---- hand-written chain: return to a branch, replay, missing policy, start anchor ----
+{
+  const mk = (ref, o = {}) => createCheckpointer({ chainId: "fx", policy: tinyPolicy, sources: [{ id: "s", adapter: tinyAdapter(ref) }], readClass: "interactive", ...o });
+  const ref = { c: HASHED(8) }, cp = mk(ref);
+  const go = async () => { for (let i = 0; i < 4; i++) await cp.round(); };
+  await go(); ref.c = HASHED(9, "b", 6); await go();
+  const onB = cp.store.observations.get("6:0")?.blockHash;
+  ref.c = HASHED(10); await go();
+  const rows = [6, 7, 8, 9].map((n) => cp.store.observations.get(n + ":0")?.blockHash);
+  check("reorg A→B→A: blocks the chain returns to get their observations back", onB === "b6" && rows.join() === "a6,a7,a8,a9", { onB, rows });
+  await go();
+  check("reorg A→B→A: each block still has exactly one live row", cp.store.observations.size === 9, cp.store.observations.size);
+
+  const before = { cp: { ...cp.store.checkpoint }, blocks: JSON.stringify([...cp.store.blocks]) };
+  await cp.reapply(1);
+  check("reapply from an old block leaves the checkpoint and the block lineage unchanged",
+    cp.store.checkpoint.number === before.cp.number && cp.store.checkpoint.hash === before.cp.hash && JSON.stringify([...cp.store.blocks]) === before.blocks && cp.store.observations.size === 9, cp.store.checkpoint);
+  cp.store.observations.delete("3:0");
+  await cp.reapply(1);
+  check("reapply restores a missing row", cp.store.observations.get("3:0")?.blockHash === "a3");
+
+  const r2 = { c: HASHED(8) }, np = mk(r2, { policy: null });
+  await np.round(); r2.c = HASHED(9, "b", 6);
+  const st = await np.round().catch((e) => ({ threw: String(e) }));
+  check("a reorg with no finality policy halts instead of throwing", st.status === "halted" && st.halt_reason === "reorg_too_deep", st);
+
+  const anchored = (q) => createCheckpointer({ chainId: "fx", policy: tinyPolicy, start: { number: 5, hash: "a5" },
+    sources: [{ id: "p", adapter: tinyAdapter({ c: HASHED(8, "b", 4), f: 7 }, "p") }, { id: "q", adapter: tinyAdapter({ c: q, f: 7 }, "q") }] });
+  const good = await anchored(HASHED(8)).round(), none = await anchored(HASHED(8, "b", 4)).round();
+  check("start anchor: a divergent first source is replaced by the source that agrees with the anchor", good.serving === "q" && good.status !== "halted", good);
+  check("start anchor: when no source agrees with the anchor, it halts", none.status === "halted", none);
 }
 
 const failed = results.filter((x) => !x.ok);

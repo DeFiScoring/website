@@ -441,8 +441,8 @@ const OUTCOMES = [
         { reorgs, before, orphaned: [...orphaned], status: L.status() });
       o.check(`checkpointer (#208) ${kind}: every live observation sits on the reorganized chain`,
         [...L.store.observations.values()].every((x) => x.blockHash === chain.blockByNumber(x.number).hash), null);
-      // M5: the store loses its exactly-once keys before the replay
-      if (ctx.mutation === "M5") L.store.applied.clear();
+      // M5: the replay cannot see the live rows, which are what makes it exactly once
+      if (ctx.mutation === "M5") L.store.observations.clear();
       const applyBefore = L.store.applyCount;
       const re = await L.reapply(1);
       o.check(`checkpointer (#208) ${kind}: replaying from block 1 applies nothing (apply counter unchanged)`, re === 0 && L.store.applyCount === applyBefore, { reapplied: re, applyBefore, after: L.store.applyCount });

@@ -35,8 +35,55 @@
     },
     {
       "do": "chain_advance",
-      "blocks": 8,
-      "finalize": 8
+      "blocks": 2,
+      "finalize": 2
+    },
+    {
+      "do": "heartbeat",
+      "instance": [
+        "a1",
+        "a2",
+        "b1"
+      ]
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 2,
+      "finalize": 2
+    },
+    {
+      "do": "heartbeat",
+      "instance": [
+        "a1",
+        "a2",
+        "b1"
+      ]
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 2,
+      "finalize": 2
+    },
+    {
+      "do": "heartbeat",
+      "instance": [
+        "a1",
+        "a2",
+        "b1"
+      ]
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 2,
+      "finalize": 2
+    },
+    {
+      "do": "heartbeat",
+      "instance": [
+        "a1",
+        "a2",
+        "b1"
+      ]
     },
     {
       "do": "drain",

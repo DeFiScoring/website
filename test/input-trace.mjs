@@ -180,6 +180,20 @@ check("owner-adapter gaps: fx-trace state reads have an owner node", !g["fx-trac
 check("owner-adapter gaps: fx-other is served by third parties only", g["fx-other/state_at_block"].gap && g["fx-other/state_at_block"].third_party_endpoints.length === 2);
 check("owner-adapter gaps: a capability nobody has verified is a gap with no endpoints", g["fx-trace/logs"].gap && g["fx-trace/logs"].third_party_endpoints.length === 0);
 
+{
+  const quarantined = { ...registry, endpoints: registry.endpoints.map((e) => (e.id === "OWN" ? { ...e, enrollment_state: "quarantined" } : e)) };
+  check("owner-adapter gaps: a quarantined owner node does not fill the gap", ownerAdapterGaps(quarantined, [{ chainId: "fx-trace", capability: "state_at_block" }])[0].gap);
+}
+
+// ---- the checkpoint is a block, not a number ------------------------------------------------
+{
+  const at = await router().read("callAt", balanceCall(checkpoint.number), { routingKey: "wallet:K" });
+  const t = (routed, cp = checkpoint) => code(() => traceInput({ inputId: "x", chainId: "fx-trace", routed, checkpoint: cp }));
+  const withBlock = (block) => ({ ...at, routing: { ...at.routing, trace: { ...at.routing.trace, block } } });
+  check("published input at the checkpoint's height on another fork is refused", (await t(at)) === null && (await t(at, { ...checkpoint, hash: "0x" + "ee".repeat(32) })) === "checkpoint_hash_mismatch");
+  check("a read with no block hash is not pinned", (await t(withBlock({ number: checkpoint.number }))) === "unpinned_read");
+}
+
 // ---- records carry ids and digests only -----------------------------------------------------
 check("records hold no URL, credential or locator", !/https?:|bind:|cred:/.test(JSON.stringify([rec, rec2, dep, gaps])));
 
