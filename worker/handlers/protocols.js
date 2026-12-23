@@ -9,7 +9,7 @@
 // counterpart for the new SPA (T7).
 // ----------------------------------------------------------------------------
 
-import { getCatalogWithMeta, getProtocolEnriched } from '../lib/protocols.js';
+import { enrichmentFailed, getCatalogWithMeta, getProtocolEnriched } from '../lib/protocols.js';
 
 export async function handleProtocols(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
@@ -19,10 +19,11 @@ export async function handleProtocols(request, env, baseHeaders = {}) {
   if (slug) {
     const p = await getProtocolEnriched(slug, env);
     if (!p) return jsonRes({ success: false, error: `unknown protocol: ${slug}` }, 404, baseHeaders);
-    return jsonRes({ success: true, protocol: p }, 200, baseHeaders);
+    return jsonRes({ success: true, protocol: p }, 200, baseHeaders, enrichmentFailed([p]).length > 0);
   }
 
   const { protocols, fetched_at, cached } = await getCatalogWithMeta(env, { enrich });
+  const failed = enrichmentFailed(protocols);
   return jsonRes({
     success: true,
     count: protocols.length,
@@ -32,16 +33,18 @@ export async function handleProtocols(request, env, baseHeaders = {}) {
     // response was assembled. A cached catalog is honestly reported as such.
     fetched_at: fetched_at || null,
     cached,
+    // Protocols whose upstream read failed; their figures are null, not zero (#198).
+    ...(failed.length ? { enrichment_failed: failed } : {}),
     timestamp: new Date().toISOString(),
-  }, 200, baseHeaders);
+  }, 200, baseHeaders, failed.length > 0);
 }
 
-function jsonRes(data, status, baseHeaders) {
+function jsonRes(data, status, baseHeaders, incomplete = false) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'public, max-age=600',
+      'cache-control': incomplete ? 'public, max-age=60' : 'public, max-age=600',
       ...baseHeaders,
     },
   });
