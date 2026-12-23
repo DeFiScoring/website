@@ -319,11 +319,18 @@ async function fullSuite() {
         'console.log((f(1) === 2 ? "PASS  " : "FAIL  ") + "A: f"); console.log((g(3) === 6 ? "PASS  " : "FAIL  ") + "B: g");',
         'if (process.env.WRITE_OUTSIDE) fs.writeFileSync(process.env.WRITE_OUTSIDE, "x");',
         'process.exit(f(1) === 2 && g(3) === 6 ? 0 : 1);'].join("\n"));
-      const run = (mutants, env = {}) => M.runMutants({ root: fake, copy: ["src", "suite.mjs"], mutants, command: { args: ["suite.mjs"], env } });
-      const del = run([{ id: "d", area: "A", file: "src/m.js", before: " + 1", after: "" }]);
+      const run = (mutants, env = {}, more = {}) => M.runMutants({ ...more, root: fake, copy: ["src", "suite.mjs"], mutants, command: { args: ["suite.mjs"], env } });
+      const del = await run([{ id: "d", area: "A", file: "src/m.js", before: " + 1", after: "" }]);
       check("runner: a deletion mutant (empty after) is accepted and detected", del.results[0].outcome === "detected", del.results[0]);
+      const pair = ["f1", "g1", "f2", "g2"].map((id) => ({ id, area: id[0] === "f" ? "A" : "B", file: "src/m.js", before: id[0] === "f" ? "x + 1" : "x * 2", after: id[1] === "1" ? "x + 5" : "x" }));
+      const both = await run(pair, {}, { jobs: 3 }), one = await run(pair, {}, { jobs: 1 });
+      const view = (r) => JSON.stringify(r.results.map(({ ms, ...x }) => x));
+      check("runner: mutants run together give the same results, in order, as one at a time", view(both) === view(one) && both.results.every((r) => r.outcome === "detected" && r.elsewhere.length === 0), both);
+      const slow = await M.runMutants({ root: fake, copy: ["src", "suite.mjs"], mutants: pair.slice(0, 1), command: { args: ["-e", "setInterval(() => {}, 1000)"], timeoutMs: 300 } });
+      check("runner: a suite that never ends is stopped and is a setup error", /does not pass on the unchanged copy/.test(slow.setup_error ?? ""), slow);
+      check("runner: jobs must be a positive integer", [0, 1.5, "2"].every((jobs) => { try { run(pair, {}, { jobs }); return false; } catch { return true; } }));
       let threw = null;
-      try { run([{ id: "w", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], { WRITE_OUTSIDE: path.join(fake, "src", "victim.txt") }); } catch (e) { threw = e.message; }
+      try { await run([{ id: "w", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], { WRITE_OUTSIDE: path.join(fake, "src", "victim.txt") }); } catch (e) { threw = e.message; }
       check("runner: a suite that writes into the real checkout (any file under the copied paths) fails the run", /checkout changed.*victim\.txt/.test(threw ?? ""), threw);
       check("runner: snapshot() hashes every file under the copied paths", Object.keys(M.snapshot(fake, ["src", "suite.mjs"])).length === 3);
     } finally { fs.rmSync(fake, { recursive: true, force: true }); }
@@ -413,7 +420,7 @@ async function fullSuite() {
     const t0 = Date.now();
     let report;
     try {
-      report = M.runMutants({
+      report = await M.runMutants({
         root, mutants: MUTANTS,
         copy: ["package.json", "worker/lib", "test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "tools/intel/finance", "tools/intel/contracts/financial-invariants.v1.json"],
         command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 60_000 },

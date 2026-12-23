@@ -240,6 +240,7 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-replay.mj
 | A symbolic link in the rejected-records directory | `loadRejected` refuses it |
 | Base commit missing from the local history | the build refuses; the suite skips the rebuild and reports it; the frozen data is still used |
 | A shallow graft inside the range | the build refuses |
+| Both ends present, but the path between them is cut | the build refuses: the audited range must hold 3,183 commits |
 | Rejected record recorded after the cutoff | not listed |
 
 ## Limitations

@@ -263,7 +263,7 @@ replay reports the entry as resolved and it moves to `fixed`.
 
 ## Mutation check
 
-58 mutants of the real modules, applied one at a time to a temporary copy by
+58 mutants of the real modules, each applied alone to a temporary copy by
 `runMutants`; the suite is re-run with `--properties-only`. All 58 are detected
 in their own area at seed 1114 (the first 48 also at 2, 77 and 123456). The run takes about 30 s.
 

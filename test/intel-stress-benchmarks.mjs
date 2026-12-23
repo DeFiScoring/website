@@ -923,7 +923,7 @@ async function fullSuite() {
     const t0 = Date.now();
     let report;
     try {
-      report = M.runMutants({
+      report = await M.runMutants({
         root, mutants: MUT,
         copy: ["package.json", "tools/intel/finance", "validation/lib", "scripts/validation/stress-propagation.mjs", "worker/lib", "test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs"],
         command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 120_000 },
