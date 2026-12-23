@@ -117,6 +117,14 @@ check("release: the old sections follow unchanged", released.endsWith(baseLog.sl
 check("release: released notes are then 'duplicate-in-changelog' if kept, and not lost if deleted",
   checkChangelog(ok.notes, released).every((p) => p.code === "duplicate-in-changelog") && lostEntries(readNotes(path.join(FIX, "ok", "notes")), [], released).length === 0);
 
+{
+  const note = (file, id, body, title = "A title") => ({ file, text: `## Unreleased — ${title} (#${id})\n\n${body}\n` });
+  const base = [note("7-a.md", 7, "- Kept text.")];
+  const lost = (...now) => lostEntries(base, validate(now).notes, "").length;
+  check("a note moved to another number with its text kept is not lost", lost(note("9-a.md", 9, "Refs #7.\n\n- Kept text.")) === 0);
+  check("a renumbered note whose text or title changed is lost", lost(note("9-a.md", 9, "- Other text.")) === 1 && lost(note("9-a.md", 9, "- Kept text.", "Other")) === 1);
+}
+
 // The repository does not commit CHANGELOG.md. Unreleased notes are files;
 // released history is docs/changelog/released.md. --print is the combined view.
 const realNotes = validate(readNotes(path.join(root, NOTES_DIR)));
