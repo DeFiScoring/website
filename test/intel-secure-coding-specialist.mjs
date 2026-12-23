@@ -74,6 +74,15 @@ check('machine contract links the reviewed controls to the architecture threat I
   assert.deepEqual(clean.threats.map(({ threat }) => threat), Object.values(contract.controls));
   assert(clean.threats.every(({ threat }) => threatMatrix.threats.some(({ id }) => id === threat)));
 });
+check('a review whose text repeats a key is refused, because reader and parser could differ', () => {
+  const original = cleanRequest.generation.records[0];
+  // The first value a reader meets says the control is off; the parser keeps the last one.
+  const at = original.text.lastIndexOf('"redact_before_export":true');
+  const text = `${original.text.slice(0, at)}"redact_before_export":false,${original.text.slice(at)}`;
+  assert.deepEqual(JSON.parse(text), JSON.parse(original.text));
+  const generation = { ...cleanRequest.generation, records: [{ ...original, text, digest: digestOf(text) }] };
+  assertRefused(reviewSecureCode({ ...cleanRequest, generation }), 'invalid_review');
+});
 check('clean configuration has no findings and cites its exact released inputs', () => {
   assert.equal(clean.status, 'no_findings');
   assert.deepEqual(clean.findings, []);

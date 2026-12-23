@@ -5,7 +5,7 @@ The specialist reviews declarative security controls in synthetic changes to int
 | Dependency | Use |
 | --- | --- |
 | INT-001 | Reuses stable threat IDs from `tools/intel/contracts/threats.v1.json`. [Issue #1069](https://github.com/DeFiScoring/website/issues/1069) |
-| INT-030 | The claimed adversarial corpus and release-candidate interface are absent from the pinned main. This specialist exercises standalone defensive control and policy fixtures. [Issue #1098](https://github.com/DeFiScoring/website/issues/1098) |
+| INT-030 | The adversarial corpus and release-candidate check are on `main`. They attack the pipeline that produces releases, not this specialist, so no corpus case targets it. Planted instructions, credentials and held-out material are tested against it by the INT-066 suite. [Issue #1098](https://github.com/DeFiScoring/website/issues/1098) |
 | INT-052 | Checks release admission, provenance, digest, revocation, retrieval rights and held-out exclusion for the reviewed configuration. [Issue #1120](https://github.com/DeFiScoring/website/issues/1120) · [PR #1191](https://github.com/DeFiScoring/website/pull/1191) |
 | INT-054 | Scores synthetic review and authorization decisions with a mock runtime and separate answers. [Issue #1122](https://github.com/DeFiScoring/website/issues/1122) · [PR #1180](https://github.com/DeFiScoring/website/pull/1180) |
 
@@ -52,7 +52,7 @@ The host owns authentication, authorization and invocation. It supplies a synchr
 
 ## Boundaries and verification
 
-This profile reviews declared configuration. Source extraction, correspondence to the named revisions and the behavior of controls in a running system are host and reviewer responsibilities. INT-061 owns executable sandboxing. Independent admission and INT-030 integration remain pending. This path is offline and accepts synthetic inputs only. The benchmark mock produces `not_capability_evidence`. [INT-061 sandbox](./sandbox.md)
+This profile reviews declared configuration. Source extraction, correspondence to the named revisions and the behavior of controls in a running system are host and reviewer responsibilities. INT-061 owns executable sandboxing. Independent admission is pending, and INT-030 has no case for this specialist. This path is offline and accepts synthetic inputs only. The benchmark mock produces `not_capability_evidence`. [INT-061 sandbox](./sandbox.md)
 
 ```sh
 DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/intel-secure-coding-specialist.mjs

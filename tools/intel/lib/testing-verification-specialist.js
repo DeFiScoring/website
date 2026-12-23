@@ -1,4 +1,5 @@
 import { assembleContext, CLASS_TRUST, digestOf } from './context.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 
 export const SPECIALIST_VERSION = 'intel-testing-verification-specialist/1';
 export const INPUT_VERSION = 'intel-testing-verification-input/1';
@@ -51,7 +52,7 @@ export function prepareVerification(request) {
   if (!citation || citation.truncated) return refuse('evidence_unavailable');
 
   let specification;
-  try { specification = JSON.parse(snapshot.text); } catch { return refuse('invalid_specification'); }
+  try { specification = parseUnambiguous(snapshot.text); } catch { return refuse('invalid_specification'); }
   if (!hasFields(specification, ['schema', 'synthetic', 'subject', 'revisions', 'rule'])
     || specification.schema !== INPUT_VERSION || specification.synthetic !== true
     || !match(ID, specification.subject)) return refuse('invalid_specification');
@@ -112,12 +113,16 @@ export function assessVerificationRegression(request, observations) {
   const after = compareObservations(observations.after, plan.revisions.after, plan.rule, cases);
   if (after.code) return refuse(after.code);
 
+  // A case that passed before and fails after was broken by the change. That
+  // outranks "still failing", even when the change also fixed something.
+  const introduced_cases = after.failed_cases.filter((id) => !before.failed_cases.includes(id));
   let status = 'not_reproduced';
-  if (after.failed_cases.length) status = 'still_failing';
+  if (introduced_cases.length) status = 'regressed';
+  else if (after.failed_cases.length) status = 'still_failing';
   else if (before.failed_cases.length) status = 'reproduced';
   return {
     version: SPECIALIST_VERSION, status, subject: plan.subject, rule: plan.rule, plan_sha256: plan.plan_sha256,
-    generation_id: plan.generation_id, manifest_sha256: plan.manifest_sha256, citation: plan.citation, before, after,
+    generation_id: plan.generation_id, manifest_sha256: plan.manifest_sha256, citation: plan.citation, before, after, introduced_cases,
   };
 }
 

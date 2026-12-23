@@ -4,7 +4,7 @@ The offline specialist generates candidate tests and independent expected output
 
 | Dependency | Use |
 | --- | --- |
-| INT-040 | Reuses the failing/fixing revision pattern and candidate-only evidence model. The historical replay PR remains open and its runner is outside this integration. [Issue #1108](https://github.com/DeFiScoring/website/issues/1108) · [PR #1177](https://github.com/DeFiScoring/website/pull/1177) |
+| INT-040 | Reuses the failing/fixing revision pattern and candidate-only evidence model. The historical replay runner is on `main`; this specialist does not call it. It takes the caller's observations for each revision. [Issue #1108](https://github.com/DeFiScoring/website/issues/1108) · [PR #1177](https://github.com/DeFiScoring/website/pull/1177) |
 | INT-052 | Uses release context assembly for admission, integrity, usage rights, holdout exclusion and citations. [Issue #1120](https://github.com/DeFiScoring/website/issues/1120) · [PR #1191](https://github.com/DeFiScoring/website/pull/1191) |
 | INT-054 | Scores synthetic regression verdicts through a mock runtime. Scorer answers stay in the benchmark harness. [Issue #1122](https://github.com/DeFiScoring/website/issues/1122) · [PR #1180](https://github.com/DeFiScoring/website/pull/1180) |
 
@@ -72,10 +72,11 @@ Assessment rechecks evidence admission and recreates the plan from the released 
 
 - `reproduced` means at least one candidate fails before and all candidates pass after.
 - `not_reproduced` means both revisions pass the candidate suite.
-- `still_failing` means at least one candidate fails after, including a different or newly introduced defect.
-- `refused` carries an error code and no finding. Release provenance, revocation, heldout state, rights, digest or budget can make an input unusable. Invalid specifications, mismatched revision or plan pins, malformed outputs and incomplete, extra or repeated case observations also cause refusal.
+- `regressed` means at least one candidate passed before and fails after. `introduced_cases` names them. This outranks every other result, even when the change also fixed something.
+- `still_failing` means at least one candidate fails after, and none of them is new.
+- `refused` carries an error code and no finding. Release provenance, revocation, heldout state, rights, digest or budget can make an input unusable. Invalid specifications (a repeated JSON key included, because a reader and the parser could take different values), mismatched revision or plan pins, malformed outputs and incomplete, extra or repeated case observations also cause refusal.
 
-These checks cover declared synthetic domains. The caller owns revision execution, observation collection and the quality and independence of the released specification. Release records supply structured rule inputs. Historical replay integration and independent admission are pending.
+These checks cover declared synthetic domains. The caller owns revision execution, observation collection and the quality and independence of the released specification. Release records supply structured rule inputs. Feeding it from the INT-040 replay runner, and independent admission, are not done.
 
 ## Verification
 

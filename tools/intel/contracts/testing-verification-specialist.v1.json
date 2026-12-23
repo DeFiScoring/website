@@ -3,7 +3,7 @@
   "input_version": "intel-testing-verification-input/1",
   "entry_points": ["prepareVerification", "assessVerificationRegression"],
   "dependencies": {
-    "INT-040": "historical replay integration pending (#1177)",
+    "INT-040": "replay runner on main (#1177); not called by this specialist",
     "INT-052": "intel-context/1",
     "INT-054": "synthetic offline scorer"
   },
@@ -15,7 +15,7 @@
   "revision_observations": ["revision", "results"],
   "result": ["case_id", "output"],
   "limits": { "stable_distinct_alphabet": [2, 4], "stable_distinct_length": [2, 4], "max_candidate_cases": 341 },
-  "statuses": ["candidate", "reproduced", "not_reproduced", "still_failing", "refused"],
+  "statuses": ["candidate", "reproduced", "not_reproduced", "still_failing", "regressed", "refused"],
   "provenance": ["generation_id", "manifest_sha256", "citation", "plan_sha256"],
   "scope": "synthetic_offline_candidate_evidence"
 }

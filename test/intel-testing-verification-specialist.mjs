@@ -147,20 +147,39 @@ check('both passing snapshots do not prove reproduction', () => {
   assert.deepEqual(result.before.failed_cases, []);
   assert.deepEqual(result.after.failed_cases, []);
 });
-check('a proposed fix with a different defect stays failing', () => {
+check('a proposed fix that breaks a different case is a regression', () => {
   const data = observations(rangePlan, rangeDropsUpper, rangeDropsLower);
   data.before.results.reverse();
   data.after.results.reverse();
   const result = assessVerificationRegression(rangeRequest, data);
-  assert.equal(result.status, 'still_failing');
+  assert.equal(result.status, 'regressed');
   assert.deepEqual(result.before.failed_cases, ['case-5']);
   assert.deepEqual(result.after.failed_cases, ['case-2']);
+  assert.deepEqual(result.introduced_cases, ['case-2']);
 });
 check('a newly introduced defect is visible when the baseline passed', () => {
   const result = assessVerificationRegression(rangeRequest, observations(rangePlan, rangeFixed, rangeDropsLower));
-  assert.equal(result.status, 'still_failing');
+  assert.equal(result.status, 'regressed');
   assert.deepEqual(result.before.failed_cases, []);
   assert.deepEqual(result.after.failed_cases, ['case-2']);
+  assert.deepEqual(result.introduced_cases, ['case-2']);
+});
+check('an unfixed defect with nothing newly broken is still failing', () => {
+  const result = assessVerificationRegression(rangeRequest, observations(rangePlan, rangeDropsUpper, rangeDropsUpper));
+  assert.equal(result.status, 'still_failing');
+  assert.deepEqual(result.after.failed_cases, ['case-5']);
+  assert.deepEqual(result.introduced_cases, []);
+});
+for (const [name, edit] of [
+  ['a repeated key', (text) => text.replace('"maximum":6', '"maximum":6,"maximum":9')],
+  ['a repeated key with an escaped spelling', (text) => text.replace('"synthetic":true', '"synthetic":false,"\\u0073ynthetic":true')],
+]) check(`specification refuses ${name}`, () => {
+  const base = request(range);
+  const original = base.generation.records[0];
+  const text = edit(original.text);
+  assert.notEqual(text, original.text);
+  assert.doesNotThrow(() => JSON.parse(text));
+  refused(prepareVerification({ ...base, generation: { ...base.generation, records: [{ ...original, text, digest: digestOf(text) }] } }), 'invalid_specification');
 });
 
 for (const [name, change, code] of [

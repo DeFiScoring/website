@@ -27,6 +27,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
    | Its state is `admitted` | `not_admitted` |
    | It passes the INT-062 exclusions for holdout markers, reserved paths, record IDs and digests | `heldout_evaluation` |
    | Its data class may be shown (see below) | `class_not_releasable` |
+   | It holds no credential in one of the fixed formats of INT-015 (`credential_detectors` in the contract) | `credential_detected` |
    | `rights(record, 'rag') === true`. The default denies, and a throw denies. | `rights_denied` |
    | Provenance: a 40-hex commit, a relative forward-slash repository path without empty or dot segments, and the excerpt's normalized line count matches `line_start..line_end` | `provenance_invalid` |
    | Its content has not been included already | `duplicate_content` |

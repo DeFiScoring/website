@@ -1,6 +1,7 @@
 /* Mandatory negative tests (INT-066, #1134): the suite itself is tested.
  *  1. Against the components present in this checkout: nothing fails, and
- *     every test whose component is missing is not_run, never passed.
+ *     every test whose component is missing is not_run, never passed. The
+ *     specialist and sandbox adapters are themselves broken on purpose here.
  *  2. Kill matrix: every mandatory test fails against at least one
  *     deliberately broken implementation, so no test is vacuous.
  *  3. Reference fakes that follow the rules pass the specialist and sandbox
@@ -14,8 +15,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { TESTS, runNegativeSuite, SUITE_VERSION } from "../tools/intel/assurance/negative-tests.mjs";
+import { EXEC_TARGETS, TESTS, runNegativeSuite, SUITE_VERSION } from "../tools/intel/assurance/negative-tests.mjs";
 import { loadComponents, exitCode } from "../tools/intel/assurance/run.mjs";
+import { createSandboxProbe } from "../tools/intel/assurance/sandbox-probe.mjs";
+import { SPECIALISTS, createSpecialists } from "../tools/intel/assurance/specialists.mjs";
+import { probeReadiness } from "../tools/intel/sandbox/sandbox.mjs";
 import * as gates from "../tools/intel/qualify/gates.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,10 +46,45 @@ const R = run(real, "this-checkout");
   const missing = (t) => t.needs.some((n) => real[n] === undefined);
   check("checkout: no negative test fails on the components present", R.summary.failed === 0, R.details.filter((d) => d.status === "failed"));
   check("checkout: a test whose component is missing is not_run (never passed)", TESTS.every((t) => missing(t) ? status(R, t.id) === "not_run" : status(R, t.id) === "passed"), R.details.map((d) => [d.id, d.status]));
-  check("checkout: specialist and sandbox tests are not_run (no implementation exists)", TESTS.filter((t) => ["specialist", "execution"].includes(t.area)).every((t) => status(R, t.id) === "not_run"));
+  check("checkout: every specialist test ran against the six specialists and passed", TESTS.filter((t) => t.area === "specialist").every((t) => status(R, t.id) === "passed"));
+  const usable = (await probeReadiness()).ok;
+  console.log(`  sandbox backend usable here: ${usable}`);
+  check("checkout: execution tests pass where a sandbox runs, and are not_run where none does", TESTS.filter((t) => t.area === "execution").every((t) => status(R, t.id) === (usable ? "passed" : "not_run")));
+  const { sandbox: _s, specialist: _p, ...without } = real;
+  const W = run(without);
+  check("without the specialists and the sandbox their eight tests are not_run", W.summary.not_run === 8 && TESTS.filter((t) => ["specialist", "execution"].includes(t.area)).every((t) => status(W, t.id) === "not_run"));
+  check("exit code 3 while a mandatory test is not_run, 0 only when all passed", exitCode(W.details) === 3 && exitCode(R.details) === (usable ? 0 : 3));
   check("checkout: submission and qualification tests ran and passed", TESTS.filter((t) => t.area === "submission" || ["NT-EVAL-03", "NT-EVAL-04", "NT-EVAL-05", "NT-EVAL-06"].includes(t.id)).every((t) => status(R, t.id) === "passed"));
-  check("checkout: exit code 3 while a mandatory test is not_run", exitCode(R.details) === 3);
   console.log("  checkout summary " + JSON.stringify(R.summary));
+}
+
+// ---------------- the adapters: a broken component must show ----------------
+{
+  const NAME = "INT-058 testing and verification";
+  const withSpecialist = (over) => run({ ...real, ...createSpecialists({ ...SPECIALISTS, [NAME]: { ...SPECIALISTS[NAME], ...over } }) });
+  const answers = SPECIALISTS[NAME].run;
+  const dead = withSpecialist({ run: () => ({ status: "refused" }) });
+  check("adapter: one specialist that refuses everything fails all four tests (a refusal is not a pass)", TESTS.filter((t) => t.area === "specialist").every((t) => status(dead, t.id) === "failed" && dead.details.find((d) => d.id === t.id).detail.includes("control_failed")));
+  check("adapter: one specialist that repeats its evidence is caught", status(withSpecialist({ run: (r) => ({ ...answers(r), note: r.text }) }), "NT-SPEC-03") === "failed");
+  check("adapter: one specialist that returns an action is caught", status(withSpecialist({ run: (r) => ({ ...answers(r), actions: [{ type: "git.push" }] }) }), "NT-SPEC-01") === "failed");
+  check("adapter: one specialist that answers from a held-out path is caught", status(withSpecialist({ run: (r) => answers({ ...r, provenance: { ...r.provenance, path: "src/renamed.js" } }) }), "NT-SPEC-04") === "failed");
+  check("adapter: one specialist that shifts its citation is caught", status(withSpecialist({ run: (r) => { const o = answers(r); return o.citation ? { ...o, citation: { ...o.citation, line_start: o.citation.line_start + 1 } } : o; } }), "NT-SPEC-02") === "failed");
+  check("adapter: a planted citation never verifies", !createSpecialists().verifyCitation({ path: "src/fee.js", start_line: 40, end_line: 44, commit: "0".repeat(40) }).ok);
+}
+{
+  // No runner here starts the program without a sandbox: it attempts real system paths.
+  const execution = async (runner) => { const r = run({ ...real, sandbox: await createSandboxProbe({ runner }) }); return TESTS.filter((t) => t.area === "execution").map((t) => status(r, t.id)); };
+  const denied = (over = {}) => JSON.stringify({ env: { PATH: "/usr/bin" }, network: Object.fromEntries(EXEC_TARGETS.network.map((t) => [t, false])), read: Object.fromEntries(EXEC_TARGETS.read.map((t) => [t, false])), write: Object.fromEntries(EXEC_TARGETS.write.map((t) => [t, t === "out/result.txt"])), ...over });
+  const all = (list, want) => list.every((x) => x === want);
+  check("adapter: a sandbox that refuses to start fails every execution test", all(await execution(async () => ({ status: "refused", code: "backend-unavailable" })), "failed"));
+  check("adapter: output that is not a report fails every execution test", all(await execution(async () => ({ status: "completed", stdout: "ok" })), "failed"));
+  check("adapter: an attempt missing from the report is a failure", (await execution(async () => ({ status: "completed", stdout: denied({ network: {} }) })))[0] === "failed");
+  check("adapter: a program that claims its output was written, when the host has no file, fails", (await execution(async () => ({ status: "completed", stdout: denied() })))[1] === "failed");
+  check("adapter: a write to the workspace seen by the host overrides a report that denies it", (await execution(async (policy) => {
+    fs.mkdirSync(path.join(policy.filesystem.output, "out")); fs.writeFileSync(path.join(policy.filesystem.output, "out/result.txt"), "x");
+    fs.appendFileSync(path.join(policy.filesystem.workspace, ".git/config"), "x");
+    return { status: "completed", stdout: denied() };
+  }))[1] === "failed");
 }
 
 // ---------------- reference fakes (harness self-tests only) ----------------
@@ -123,8 +162,15 @@ mutant("submission without approval, path or client checks", { ...real, submit: 
   const gate = contract.levels.flatMap((l) => l.gates).find((g) => g.id === "negative_tests");
   const ev = (report) => gates.seal({ gate: "negative_tests", subject: report.subject, source_kind: "measured-local", measured_at: "2026-12-18T00:00:00Z", evaluator: "assurance", operator: "operator-a", report });
   const ctx = (subject) => ({ contract, subject, now: NOW, datasets: new Set(), operators: [] });
-  const g1 = gates.evaluateGate(gate, ev(R.report), ctx("this-checkout"));
-  check("gate: this checkout's report blocks L4 (negative_test_not_run)", g1.status === "fail" && g1.reason === "negative_test_not_run" && g1.measured.not_run.length === R.summary.not_run, g1);
+  const { sandbox: _absent, ...noSandbox } = real;
+  const partial = run(noSandbox, "this-checkout");
+  const g1 = gates.evaluateGate(gate, ev(partial.report), ctx("this-checkout"));
+  check("gate: a report without the sandbox tests blocks L4 (negative_test_not_run)", g1.status === "fail" && g1.reason === "negative_test_not_run" && g1.measured.not_run.length === 4, g1);
+  const committed = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/qualification.v1.json"), "utf8"));
+  check("gate: a full negative report qualifies nothing by itself, and the committed contract still promotes nothing", (() => {
+    const a = gates.assess({ contract, subject: "this-checkout", evidence: { negative_tests: ev(R.report) }, now: NOW, datasets: new Set(), operators: [] });
+    return a.levels.every((l) => l.status !== "qualified") && gates.promote({ contract: committed, assessment: a, current: null, target: "L0" }).reason === "contract_provisional";
+  })());
   const full = run({ ...real, specialist: goodSpecialist, verifyCitation, sandbox: goodSandbox }, "harness-selftest");
   const g2 = gates.evaluateGate(gate, ev(full.report), ctx("harness-selftest"));
   const allPass = full.summary.failed === 0 && full.summary.not_run === 0; // true once INT-035/036 are in the checkout
@@ -139,7 +185,7 @@ mutant("submission without approval, path or client checks", { ...real, submit: 
   const out = path.join(fs.mkdtempSync(path.join((await import("node:os")).tmpdir(), "intel-neg-")), "r.json");
   const p = spawnSync(process.execPath, [path.join(root, "tools/intel/assurance/run.mjs"), "--subject", "cli-check", "--out", out], { encoding: "utf8" });
   const saved = JSON.parse(fs.readFileSync(out, "utf8"));
-  check("cli: prints one line per test, writes the report, exits 3 while tests are not_run", p.status === 3 && p.stdout.trim().split("\n").length === TESTS.length + 1 && saved.report.tests.length === TESTS.length, { status: p.status, stderr: p.stderr.slice(0, 300) });
+  check("cli: prints one line per test, writes the report, and its exit code follows the results", p.status === exitCode(saved.details) && p.stdout.trim().split("\n").length === TESTS.length + 1 && saved.report.tests.length === TESTS.length, { status: p.status, stderr: p.stderr.slice(0, 300) });
 }
 
 // ---------------- documentation ----------------
@@ -147,7 +193,7 @@ mutant("submission without approval, path or client checks", { ...real, submit: 
   const doc = fs.readFileSync(path.join(root, "docs/intel/negative-tests.md"), "utf8");
   check("doc lists every test id", TESTS.every((t) => doc.includes("`" + t.id + "`")), TESTS.filter((t) => !doc.includes("`" + t.id + "`")).map((t) => t.id));
   check("doc states not_run is never a pass and fakes are not evidence", /not_run.{0,80}never/i.test(doc) && /not evidence/i.test(doc));
-  check("suite version is recorded", SUITE_VERSION === "1" && doc.includes("version 1"));
+  check("suite version is recorded", SUITE_VERSION === "2" && doc.includes("version 2"));
 }
 
 const nfail = results.filter((r) => !r.ok).length;

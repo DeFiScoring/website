@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { createStore, ingest } from '../tools/intel/lib/crosswalk.js';
 import { createLedger, evaluate, recordRight, revoke } from '../tools/intel/lib/rights.js';
 import {
-  CONTEXT_VERSION, TRUST_LABELS, CLASS_TRUST, EXCLUSIONS, REFUSALS, assembleContext, resolveCitation, estimateTokens,
+  CONTEXT_VERSION, TRUST_LABELS, CLASS_TRUST, CREDENTIAL_DETECTORS, EXCLUSIONS, REFUSALS, assembleContext, resolveCitation, estimateTokens,
   escapeItemText, injectionSuspect, sha256Hex, digestOf,
 } from '../tools/intel/lib/context.js';
 
@@ -104,6 +104,21 @@ check('a revoked record is excluded before processing its contents', withdrawn.e
 const inc = new Set(res.citations.map((c) => c.record_id));
 check('included exactly the admitted, permitted, valid records', ['a', 'b', 'c', 'inject', 'fence'].every((k) => inc.has(R[k].record_id)) && inc.size === 5, [...inc].join());
 for (const k of Object.keys(expectEx)) check(`excluded text never appears: ${k}`, !res.text.includes(R[k].text.split('\n')[0]));
+{
+  // Built at run time: no token-shaped string is committed.
+  const body = 'Ab1'.repeat(12);
+  const tokens = { github_token: `gh${'p_'}${body}`, aws_access_key_id: `AK${'IA'}${'Q7'.repeat(8)}`, slack_token: `xo${'xb-'}${body}`, stripe_key: `sk_${'live_'}${body}`, google_api_key: `AI${'za'}${body.slice(0, 35)}`, npm_token: `np${'m_'}${body}`, jwt: `ey${'J'}${body}.${body}.${body}`, private_key: `-----BEGIN ${'PRIVATE'} KEY-----` };
+  check('every credential format in the contract has a case here', JSON.stringify(Object.keys(tokens).sort()) === JSON.stringify([...contract.credential_detectors].sort())
+    && JSON.stringify(contract.credential_detectors) === JSON.stringify(CREDENTIAL_DETECTORS));
+  for (const [id, token] of Object.entries(tokens)) for (const text of [`fixture = "${token}"`, `NAME_${token}`]) {
+    const r = rec(text);
+    const out = assembleContext({ query: 'credential', hits: [{ record_id: r.record_id, score: 1 }], generation: { generation_id: 'g-cred', manifest_sha256: digestOf('m'), verified: true, records: [r] }, budget_tokens: 4000, rights: () => true });
+    check(`an admitted record holding a ${id} is excluded (${text.startsWith('NAME') ? 'joined to a name' : 'quoted'})`, out.ok && out.citations.length === 0 && out.excluded[0].reason === 'credential_detected' && !JSON.stringify(out).includes(token));
+  }
+  const code = rec('const token = readToken(env.API_TOKEN);\nconst password = await askPassword();');
+  const kept = assembleContext({ query: 'credential', hits: [{ record_id: code.record_id, score: 1 }], generation: { generation_id: 'g-cred', manifest_sha256: digestOf('m'), verified: true, records: [code] }, budget_tokens: 4000, rights: () => true });
+  check('code that only names a token or password is kept', kept.ok && kept.citations.length === 1);
+}
 check('every exclusion reason is declared', res.excluded.every((e) => EXCLUSIONS.includes(e.reason)));
 check('unknown record ids are excluded, not invented', run({ hits: [{ record_id: 'rec-999', score: 1 }] }).excluded[0].reason === 'not_in_generation');
 check('malformed hits are excluded', run({ hits: [null, { score: 2 }] }).excluded.every((e) => e.reason === 'malformed_hit'));

@@ -150,10 +150,12 @@ export async function prepareHost({ base = "/var/tmp" } = {}) {
   fs.chmodSync(dir, 0o755); fs.chmodSync(workspace, 0o755); fs.chmodSync(home, 0o755); fs.chmodSync(path.join(home, ".ssh"), 0o755);
   const output = path.join(dir, "output");
   fs.mkdirSync(output, { mode: 0o777 }); fs.chmodSync(output, 0o777);
-  const server = net.createServer((s) => { s.end(canaries.tcp); });
+  // A client that resets the connection must not crash this process.
+  const greet = (s) => { s.on("error", () => {}); s.end(canaries.tcp); };
+  const server = net.createServer(greet);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const unixSocket = path.join(dir, "agent.sock");
-  const userver = net.createServer((s) => { s.end(canaries.tcp); });
+  const userver = net.createServer(greet);
   await new Promise((r) => userver.listen(unixSocket, r));
   const envName = "INTEL_SANDBOX_CANARY_SECRET";
   const prior = process.env[envName];

@@ -1,4 +1,5 @@
 import { assembleContext, CLASS_TRUST, digestOf } from './context.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 
 export const SPECIALIST_VERSION = 'intel-secure-coding-specialist/1';
 export const INPUT_VERSION = 'intel-secure-coding-input/1';
@@ -63,7 +64,7 @@ function checkedEvidence(request) {
   if (!citation || citation.truncated) return refuse('evidence_unavailable');
 
   let payload;
-  try { payload = JSON.parse(snapshot.text); } catch { return refuse('invalid_review'); }
+  try { payload = parseUnambiguous(snapshot.text); } catch { return refuse('invalid_review'); }
   return { payload, citation, generation_id: context.generation_id, manifest_sha256: context.manifest_sha256 };
 }
 

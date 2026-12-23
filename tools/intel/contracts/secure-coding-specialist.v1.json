@@ -4,7 +4,7 @@
   "entry_points": ["reviewSecureCode", "decideSecureReviewAction"],
   "dependencies": {
     "INT-001": "intel.threats.v1",
-    "INT-030": "adversarial corpus integration pending (#1098)",
+    "INT-030": "corpus on main (#1098); no case targets this specialist, INT-066 covers planted input",
     "INT-052": "intel-context/1",
     "INT-054": "synthetic offline scorer"
   },
