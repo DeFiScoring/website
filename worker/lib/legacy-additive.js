@@ -107,12 +107,22 @@ export function serveProtocolAdditive(body) {
  * has a current registry mapping. The lookup is one indexed read and is made
  * only for a score-shaped body. No mapping, no database or a failed read all
  * leave the answer as it is without a subject: the score is never held back.
+ *
+ * A resolved subject also gains `critical_condition` (#525): the conditions
+ * recorded on overrides in force for that protocol now, or "no critical
+ * condition recorded as of <date>". It is shown beside the number and never
+ * changes it. If the overrides cannot be read the field is left out, so a
+ * failed read never reads as "none recorded". The reader is passed in by the
+ * router (`conditionFor`, overrides.js currentCondition): legacy code imports
+ * no asset-risk module (test/api-legacy-shapes.mjs).
  */
-export async function serveLegacyProtocol(res, { slug = null, db = null } = {}) {
+export async function serveLegacyProtocol(res, { slug = null, db = null, conditionFor = null, now = new Date().toISOString() } = {}) {
   const body = await res.clone().json().catch(() => null);
   const out = serveProtocolAdditive(body);
   if (out === body) return res;
   // The route accepts a slug in any case and keys its caches in lower case.
   const subject = typeof slug === 'string' ? await protocolSubjectForSlug(db, slug.toLowerCase()) : null;
-  return new Response(JSON.stringify(subject ? add(out, { subject }) : out), { status: res.status, headers: res.headers });
+  if (!subject) return new Response(JSON.stringify(out), { status: res.status, headers: res.headers });
+  const critical_condition = conditionFor ? await conditionFor(db, subject, now).catch(() => null) : null;
+  return new Response(JSON.stringify(add(out, { subject, ...(critical_condition ? { critical_condition } : {}) })), { status: res.status, headers: res.headers });
 }

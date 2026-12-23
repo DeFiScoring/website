@@ -22,6 +22,7 @@ and before the next migration.
 | `test/fixtures/migrations/populated-0021.sql` | 0021 | job state, registry, lineage and model-registry tables |
 | `test/fixtures/migrations/populated-0027.sql` | 0027 | observation and cap/FDV tables (before 0042's guards) |
 | `test/fixtures/migrations/populated-0030.sql` | 0030 | staff role assignments (0029) on the 0010 users, so 0031's last-owner guards are created over existing rows |
+| `test/fixtures/migrations/populated-0034.sql` | 0034 | two risk overrides (one withholding, one revoked cap) with their audit rows and a revocation, so 0048 adds its columns to existing rows |
 
 ## Runs and their expected versions
 

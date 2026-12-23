@@ -94,12 +94,12 @@ least 100 pairs, with no mandatory gate failing.
 
 | Issue | Status at audit | Use |
 |---|---|---|
-| INT-070 (#1138) | PR #1199 | training source |
+| INT-070 (#1138) | landed via #1199 | training source |
 | INT-023 (#1091) | landed via #1150 | training rights |
 | INT-062 (#1130) | landed via #1278 | restricted held-out manifest |
-| INT-067 (#1135) | PR #1189 | paired comparison |
+| INT-067 (#1135) | on main | paired comparison |
 | INT-064 (#1132) | landed via #1185 | qualification gate |
-| INT-066 (#1134) | PR #1194 | negative-test gate |
+| INT-066 (#1134) | on main | negative-test gate |
 | INT-051 (#1119) | landed from the #1181 stack | base model registry |
 
 ## Limitations

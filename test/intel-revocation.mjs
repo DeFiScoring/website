@@ -341,7 +341,7 @@ async function revokedSetup() {
   const nd = path.join(dir, "revocations");
   const f = path.join(nd, fs.readdirSync(nd)[0]);
   const e = JSON.parse(fs.readFileSync(f, "utf8"));
-  e.signature.sig = "A" + e.signature.sig.slice(1);
+  e.signature.sig = (e.signature.sig[0] === "A" ? "B" : "A") + e.signature.sig.slice(1);
   fs.writeFileSync(f, JSON.stringify(e));
   const s = await client(ch, { root: dir }).search("retry");
   check("local tamper: an edited notice file fails closed (local-tampered)", !s.ok && s.reason === REASONS.TAMPERED, s);
