@@ -104,6 +104,7 @@ const SUITES = [
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
   ["inclusion", "inclusion policy: pure evaluator, one current decision, queue never empty-on-failure, counts reconcile (#153)"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
+  ["subject-search", "subject search over the real /api/v1 handler and the demo directory; breadcrumb trail (#536)"],
   ["job-lag", "queue lag per job: depth, oldest due, parked, unknown/not-firing/stalled/failing/capped/lagging, admin-only"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],

@@ -415,6 +415,9 @@ jobs:
       - name: Research journey rehearsal, flag on (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
 
+      - name: Navigation, drill-down steps and subject search, flag on (browser, #536)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/navigation-a11y.cjs
+
       - name: Onboarding on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
 
