@@ -7,6 +7,7 @@
 // Missing health evidence is "unknown", never "operational".
 //
 //   publicStatus(health, { now })         → per-component state + suppress_current_scores
+//   correctionsView(answer)               → the public corrections log: list, empty or unavailable
 //   scoreDisplay(score, status)           → what a card/chart/badge/embed may show
 //   correctionLink(result)                → replacement link and prior-copy limitation
 //   RECOVERY_STATES                       reusable 403/404/offline/stale/rate-limited/unsupported/unavailable/superseded
@@ -30,8 +31,36 @@ export function publicStatus(health = {}, { now, staleAfterMs = 15 * 60e3 } = {}
   const feed = comps.find((c) => c.component === "price_feeds");
   const scoring = comps.find((c) => c.component === "scoring");
   const suppress = feed.state !== "operational" || scoring.state !== "operational";
+  // "Paused" is a claim about the scores, so it needs evidence of a stopped or
+  // degraded component. With no evidence at all, only that is said.
+  const known = [feed, scoring].some((c) => c.state === "interrupted" || c.state === "degraded");
   return { generated_at: now, components: comps, suppress_current_scores: suppress,
-    banner: suppress ? `Current scores are paused. Last verified ${feed.last_verified_at || "unknown"}.` : null };
+    banner: !suppress ? null : known ? `Current scores are paused. Last verified ${feed.last_verified_at || "unknown"}.`
+      : "We have no current health evidence for price feeds or scoring, so we cannot say that scores are current." };
+}
+
+const words = (s) => String(s || "").replace(/[_-]+/g, " ");
+const title = (s) => words(s).replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * The public corrections log (GET /api/v1/corrections, a DefiApi answer) as the
+ * page shows it: { state: list|empty|unavailable, text, rows }. A log that could
+ * not be read is never shown as "no corrections". Reporter kind is left out.
+ */
+export function correctionsView(answer) {
+  if (!answer || !answer.ok || !Array.isArray(answer.data)) {
+    return { state: "unavailable", rows: [], text: answer?.error?.kind === "rate_limited"
+      ? "Too many requests just now. Wait a moment and check again."
+      : "The corrections log could not be read. This does not mean there are no corrections." };
+  }
+  if (!answer.data.length) return { state: "empty", rows: [], text: "No correction request has been decided yet." };
+  const total = (answer.meta?.coverage?.accepted ?? 0) + (answer.meta?.coverage?.rejected ?? 0);
+  const rows = answer.data.map((e) => ({
+    decided_at: e.recorded_at, subject_id: e.subject?.subject_id || e.subject_id, field: title(e.field),
+    decision: e.state === "accepted" ? "Corrected" : e.state === "rejected" ? "Not changed" : title(e.state),
+    reason: e.reason_category ? words(e.reason_category) : null, before: e.links?.before || null, after: e.links?.after || null,
+  }));
+  return { state: "list", rows, text: total > rows.length ? `The ${rows.length} most recent of ${total} decisions.` : `${rows.length} decision${rows.length === 1 ? "" : "s"}, newest first.` };
 }
 
 export function scoreDisplay(score, status) {
@@ -44,7 +73,7 @@ export function scoreDisplay(score, status) {
 
 export function correctionLink(result) {
   if (!result.replaced_by) return null;
-  return { replacement: `/research/?id=${encodeURIComponent(result.replaced_by)}`,
+  return { replacement: `/research/asset/?id=${encodeURIComponent(result.replaced_by)}`,
     limitation: "Copies of the earlier result that were already shared or downloaded are not updated automatically.",
     corrected_at: result.corrected_at };
 }
