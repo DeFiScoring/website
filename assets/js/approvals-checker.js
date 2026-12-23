@@ -142,16 +142,16 @@
 
   function riskChip(level) {
     const map = {
-      High:   { cls: "defi-chip defi-chip--danger",  label: "High risk" },
-      Medium: { cls: "defi-chip defi-chip--warning", label: "Medium risk" },
-      Low:    { cls: "defi-chip defi-chip--ok",      label: "Low risk" },
+      High:   { cls: "defi-chip defi-chip--risk-high",   label: "High risk" },
+      Medium: { cls: "defi-chip defi-chip--risk-medium", label: "Medium risk" },
+      Low:    { cls: "defi-chip defi-chip--risk-low",    label: "Low risk" },
     };
     const m = map[level] || map.Medium;
     return '<span class="' + m.cls + '">' + m.label + "</span>";
   }
 
   function unlimitedChip(isUnlimited) {
-    if (isUnlimited) return '<span class="defi-chip defi-chip--danger">Unlimited</span>';
+    if (isUnlimited) return '<span class="defi-chip defi-chip--risk-high">Unlimited</span>';
     return '<span class="defi-chip defi-chip--muted">Limited</span>';
   }
 
@@ -195,10 +195,10 @@
               '<div class="defi-card__value">' + rows.length + '</div>' +
               '<div class="defi-card__delta">non-zero allowances on ' + ctx.chainName + '</div></div>';
     html +=   '<div class="defi-card"><div class="defi-card__title">Unlimited</div>' +
-              '<div class="defi-card__value" style="color:' + (unlimited ? "var(--defi-danger,#ff6b6b)" : "inherit") + '">' + unlimited + '</div>' +
+              '<div class="defi-card__value" style="color:' + (unlimited ? "var(--tok-severity-severe)" : "inherit") + '">' + unlimited + '</div>' +
               '<div class="defi-card__delta">grant access to your full balance</div></div>';
     html +=   '<div class="defi-card"><div class="defi-card__title">High-risk spenders</div>' +
-              '<div class="defi-card__value" style="color:' + (highRisk ? "var(--defi-danger,#ff6b6b)" : "inherit") + '">' + highRisk + '</div>' +
+              '<div class="defi-card__value" style="color:' + (highRisk ? "var(--tok-severity-severe)" : "inherit") + '">' + highRisk + '</div>' +
               '<div class="defi-card__delta">routers with broad pull rights</div></div>';
     html += "</div>";
 

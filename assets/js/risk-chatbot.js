@@ -170,7 +170,7 @@
     panel.hidden = false;
 
     const recHtml = (report.recommendations || []).map(function (r) {
-      const cls = r.riskLevel === "Low" ? "ok" : r.riskLevel === "High" ? "danger" : "warning";
+      const cls = r.riskLevel === "Low" ? "risk-low" : r.riskLevel === "High" ? "risk-high" : "risk-medium";
       return '<li><strong>' + escapeHtml(r.project) + '</strong> ' +
              '<span class="defi-chip defi-chip--' + cls + '">' + escapeHtml(r.riskLevel) + ' risk</span><br>' +
              '<span style="color:var(--defi-text-dim)">' + escapeHtml(r.reason) + '</span></li>';
@@ -179,7 +179,7 @@
     body.innerHTML =
       '<h3 style="margin:0 0 6px">' + escapeHtml(report.pdfTitle || "Your DeFi Risk Profile") + '</h3>' +
       '<p style="margin:0 0 14px"><strong>Risk profile:</strong> ' +
-      '<span class="defi-chip defi-chip--ok">' + escapeHtml(report.riskProfile) + '</span></p>' +
+      '<span class="defi-chip">' + escapeHtml(report.riskProfile) + '</span></p>' +
       '<p style="white-space:pre-wrap;line-height:1.55;color:var(--defi-text)">' + escapeHtml(report.summary) + '</p>' +
       (recHtml ? '<h4 style="margin:18px 0 8px">Recommendations</h4><ul style="padding-left:20px;display:flex;flex-direction:column;gap:10px">' + recHtml + '</ul>' : "");
   }

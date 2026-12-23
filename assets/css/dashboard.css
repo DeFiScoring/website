@@ -105,9 +105,13 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   border: 1px solid var(--defi-border);
   font-weight: 600; letter-spacing: 0.02em;
 }
-.defi-chip--danger  { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
-.defi-chip--warning { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
-.defi-chip--ok      { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
+.defi-chip--danger, .defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
+.defi-chip--warning, .defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
+.defi-chip--ok, .defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
+/* Risk levels are readings, not data status, so they take the severity colours (#533). */
+.defi-chip--risk-high { color: var(--tok-severity-severe); }
+.defi-chip--risk-medium { color: var(--tok-severity-elevated); }
+.defi-chip--risk-low { color: var(--tok-severity-low); }
 .defi-chip--muted   { background: var(--defi-bg-2);       color: var(--defi-text-dim); border-color: var(--defi-border); }
 
 /* Market-intel consent banner — pinned above the dashboard footer. Sits in
