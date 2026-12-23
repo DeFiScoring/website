@@ -8,3 +8,4 @@
 - The protocol payload gets no `quantity`. The #174 inventory names it `risk_severity`, and `test/api-legacy-shapes.mjs` refuses an asset-severity value on an unversioned route. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`.
 - Updated: `test/protocol-score-status.mjs` and `test/status-matrix.mjs` kept `model` free for this descriptor. They now require it to be exactly the registered one, the same on a fresh answer and a stale replay.
 - Not changed: `POST /api/health-score` (#173), and the protocol `subject` (#159).
+- `POST /api/health-score` is deprecated in favour of `GET /api/wallet-score`. It keeps answering; no removal date is set. The welcome dialog now reads the current route, names the band like the rest of the site, and says when a score is incomplete.
