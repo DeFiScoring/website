@@ -173,12 +173,13 @@
   var doc = root.document, form = doc && doc.querySelector("[data-subject-search]");
   if (!form) return;
   var input = form.querySelector("input"), status = form.querySelector("[data-ss-status]"), list = form.querySelector("[data-ss-results]");
+  var here = doc.currentScript.src; // the other scripts sit beside this one
   var live = root.DEFI_RESEARCH_LIVE === true, client = null, running = null;
 
   function script(name) {
     return new Promise(function (resolve, reject) {
       var s = doc.createElement("script");
-      s.src = form.getAttribute("data-js") + name; s.onload = resolve;
+      s.src = new URL(name, here).href; s.onload = resolve;
       s.onerror = function () { s.remove(); reject(new Error(name)); };
       doc.head.appendChild(s);
     });

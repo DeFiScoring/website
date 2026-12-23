@@ -286,7 +286,7 @@
 
   var seq = 0;
   // This tab's index view, so the breadcrumb on the next pages can bring the
-  // reader back to it (research-trail.js, #536). Public filters only.
+  // reader back to it (_includes/research-crumbs.html, #536). Public filters only.
   function remember() {
     try { sessionStorage.setItem("defi.research.index", location.search.slice(1)); } catch (e) { /* storage blocked: the link opens the default view */ }
   }

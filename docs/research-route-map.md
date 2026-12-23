@@ -75,4 +75,4 @@ never reads a missing route as "this asset does not exist".
 | `api-client.js` (`DefiApi`) | #538 | **this branch**: envelope check, typed errors, timeout, cancel, explicit fixture mode |
 | shared table module | #535 | not started |
 | tokens | #533 | not started; legacy-literal inventory still to do |
-| `subject-search.js`, `research-trail.js`, `_includes/research-crumbs.html` | #536 | search behind `research_entry`; shared breadcrumb on every research page ([navigation-map.md](navigation-map.md)) |
+| `subject-search.js`, `_includes/research-crumbs.html` | #536 | search behind `research_entry`; shared breadcrumb on every research page ([navigation-map.md](navigation-map.md)) |
