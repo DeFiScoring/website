@@ -81,6 +81,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
   - `ingest_effects (op_id PK, applied_at_attempt)`
   - `ingest_replay_receipts (op_id, actor, reason, at, outcome, generation)`
   - Use the Durable Object coordinator storage for the lease and the received windows.
+- **Rewind.** `rewindWindows` takes back every window above the common ancestor, so the new branch can be written. Work queued, unsent or dead-lettered for the old branch is refused, in the same generation too. It returns the height to read again from and the applied effects to undo. A finalized window is never taken back: it is refused as `finalized_conflict` and needs quarantine and an independent review.
 
 ## C5: fork rewind and isolated backfill (#789)
 

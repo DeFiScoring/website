@@ -14,6 +14,8 @@
 //   consumer     applies each op once (effects keyed by op_id), then acks;
 //                batches of 10, 5 retries, then a dead-letter route whose
 //                replays leave a receipt
+//   rewind       takes replaced windows out of the current manifests, so the
+//                new branch can be written; work queued for them is refused
 //   watermarks   received / decoded / reconciled / finalized contiguous
 //                heights per partition; the release pointer advances only
 //                over finalized windows with a manifest, written under the
@@ -78,7 +80,7 @@ export function createStores({ namespace = "simulated", productionBindings = [],
   }
   const prefix = `${namespace}/`;
   const r2 = new Map();          // key → { bytes, digest }
-  const d1 = { manifests: new Map(), pending: new Map(), effects: new Map(), receipts: [], orphans: [], fork_signals: [] };
+  const d1 = { manifests: new Map(), pending: new Map(), effects: new Map(), receipts: [], orphans: [], fork_signals: [], retracted: [] };
   const received = new Map();   // coordinator storage: windows fetched, before any D1 write
   return {
     namespace, prefix, r2, d1, received,
@@ -167,7 +169,10 @@ export async function ingestWindow({ coord, stores, queue, fence, partition, win
   stores.received.set(`${partition}:${from}`, { partition, from, to });
   stores.putObject(key, bytes, digest);
   if (crashAt === "after_object_write") throw new Crash(crashAt);
-  const op_id = `${coord.chain}:${partition}:${from}-${to}:${block_hash}:${filterVersion}`;
+  // A window written after a rewind is new work even when the chain came back
+  // to the same blocks: the earlier effect was retracted, so it must run again.
+  const rewinds = stores.d1.retracted.filter((m) => m.partition === partition && m.from <= to && from <= m.to).length;
+  const op_id = `${coord.chain}:${partition}:${from}-${to}:${block_hash}:${filterVersion}${rewinds ? `:r${rewinds}` : ""}`;
   const ref = { chain: coord.chain, generation: coord.generation, block_hash, range: [from, to], filter_version: filterVersion, op_id, schema };
   // One D1 batch: manifest (empty windows included), digest and pending work.
   const mkey = `${partition}:${from}`;
@@ -182,13 +187,43 @@ export async function ingestWindow({ coord, stores, queue, fence, partition, win
 
 /** Repair after a crash: report orphan objects, enqueue pending work that was never sent. */
 export function reconcile({ stores, queue }) {
-  const referenced = new Set([...stores.d1.manifests.values()].map((m) => m.key));
+  const referenced = new Set([...stores.d1.manifests.values(), ...stores.d1.retracted].map((m) => m.key));
   const orphans = [...stores.r2.keys()].filter((k) => !referenced.has(k));
   for (const k of orphans) if (!stores.d1.orphans.includes(k)) stores.d1.orphans.push(k);
   let requeued = 0;
   for (const p of stores.d1.pending.values()) if (p.state === "pending") { queue.send(p.ref); p.state = "enqueued"; requeued += 1; }
   return { orphans, requeued };
 }
+
+/**
+ * Take back every window that holds a block above `ancestor` (from
+ * fork-recovery.classifyFork), whole windows only. Each moves to `retracted`
+ * with the hash it held; its unsent work is dropped, and references already
+ * queued or dead-lettered for it are refused later, because no manifest holds
+ * them. A finalized window is never taken back here: that is a finalized
+ * conflict and needs quarantine and an independent review.
+ * Returns where to read again from, and which applied effects to undo.
+ */
+export function rewindWindows({ coord, stores, fence, partition, ancestor, reason = "shallow_reorg" }) {
+  if (!coord.valid(fence)) throw new Refused("expired_writer", { fence });
+  if (!Number.isSafeInteger(ancestor) || ancestor < -1) throw new Refused("invalid_ancestor", { ancestor: ancestor ?? null });
+  const hit = [...stores.d1.manifests.entries()].filter(([, m]) => m.partition === partition && m.to > ancestor).sort(([, a], [, b]) => a.from - b.from);
+  const final = hit.find(([, m]) => m.stage === "finalized");
+  if (final) throw new Refused("finalized_conflict", { partition, ancestor, range: [final[1].from, final[1].to] });
+  const undo = [];
+  for (const [k, m] of hit) {
+    const applied = stores.d1.effects.has(m.op_id);
+    stores.d1.manifests.delete(k);
+    stores.d1.pending.delete(m.op_id);
+    stores.d1.retracted.push({ ...m, reason, applied, retracted_in: coord.generation });
+    if (applied) undo.push(m.op_id);
+  }
+  for (const [k, w] of stores.received) if (w.partition === partition && w.to > ancestor) stores.received.delete(k);
+  return { retracted: hit.length, resume_from: hit.length ? hit[0][1].from : null, undo };
+}
+
+/** Whether a window still holds this operation. The manifest is written before its reference is queued, so no manifest means it was taken back. */
+const holds = (stores, op_id) => [...stores.d1.manifests.values()].some((x) => x.op_id === op_id);
 
 // ---- consumer ----
 /**
@@ -202,11 +237,9 @@ export function consumeBatch({ stores, queue, coord, apply = () => {}, fail = ()
   for (const m of batch) {
     m.attempts += 1; queue.metrics.attempts += 1; cpu.units += 1;
     const { op_id } = m.body;
-    if (m.body.generation < coord.generation && !stores.d1.effects.has(op_id)) {
-      // A reference written by an older generation is applied only through
-      // the current manifest, which a rewind may have replaced.
-      if (![...stores.d1.manifests.values()].some((x) => x.op_id === op_id)) { out.refused_stale += 1; queue.metrics.acked += 1; continue; }
-    }
+    // A reference is applied only through the current manifest, which a rewind
+    // may have taken back in this generation or an earlier one.
+    if (!holds(stores, op_id)) { out.refused_stale += 1; queue.metrics.acked += 1; continue; }
     if (fail(m.body, m.attempts)) {
       const r = queue.retry(m);
       if (r === "dead_letter") out.dead += 1; else out.retried += 1;
@@ -229,11 +262,12 @@ export function replayDeadLetter({ stores, queue, coord, index, actor, reason, a
   if (!m) throw new Refused("no_dead_letter", index);
   if (!actor || !reason) throw new Refused("receipt_incomplete", { actor, reason });
   const already = stores.d1.effects.has(m.body.op_id);
-  if (!already) {
+  const retracted = !holds(stores, m.body.op_id);
+  if (!already && !retracted) {
     apply(m.body); stores.d1.effects.set(m.body.op_id, { applied_at_attempt: "replay" });
     for (const x of stores.d1.manifests.values()) if (x.op_id === m.body.op_id && x.stage === "decoded") x.stage = "reconciled";
   }
-  const receipt = { op_id: m.body.op_id, actor, reason, at: clock(), outcome: already ? "already_applied" : "applied", generation: coord.generation };
+  const receipt = { op_id: m.body.op_id, actor, reason, at: clock(), outcome: retracted ? "retracted" : already ? "already_applied" : "applied", generation: coord.generation };
   stores.d1.receipts.push(receipt);
   queue.dead.splice(index, 1);
   return receipt;
