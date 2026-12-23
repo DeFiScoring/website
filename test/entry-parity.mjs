@@ -55,8 +55,16 @@ const db = new D1(new URL("../migrations", import.meta.url).pathname);
 const brokenDb = { prepare() { throw new Error("synthetic D1 failure"); }, batch() { throw new Error("synthetic D1 failure"); } };
 const base = { HEALTH_DB: db, ALLOWED_ORIGINS: ORIGIN, GITHUB_TOKEN: "synthetic", GITHUB_REPO_OWNER: "example-owner", GITHUB_REPO_NAME: "example-repo", INTEL_SALT: "synthetic-salt", ADMIN_TOKEN: ADMIN };
 const sha = (v) => createHash("sha256").update(v).digest("hex").slice(0, 16);
+// The scan's own scope report comes from the scoring engine and has its own
+// suite (test/risk-scan-scope.mjs), so a change to it is not a route change.
+const unscoped = (text) => {
+  if (!text.includes('"scan_scope":')) return text;
+  const o = JSON.parse(text);
+  o.scan_scope = "see test/risk-scan-scope.mjs";
+  return JSON.stringify(o);
+};
 // Cache entries by key, without the rate-limit counters: value digest and lifetime.
-const cacheOf = (kv) => [...kv.m].filter(([k]) => !k.startsWith("rl:")).map(([k, v]) => [k, sha(v), kv.exp.has(k) ? (kv.exp.get(k) - NOW) / 1000 : null]);
+const cacheOf = (kv) => [...kv.m].filter(([k]) => !k.startsWith("rl:")).map(([k, v]) => [k, sha(unscoped(v)), kv.exp.has(k) ? (kv.exp.get(k) - NOW) / 1000 : null]);
 const TABLES = { chatbot_leads: "email", health_scores: "wallet, computed_at", users: "id", watchlists: "wallet, item", community_votes: "wallet, protocol_slug", intel_events: "id", intel_daily_aggregates: "date, chain" };
 
 const SITE_WIDE = new Set(Object.keys(SECURITY_HEADERS).map((k) => k.toLowerCase()));
@@ -70,7 +78,7 @@ async function hit(name, method, path, { body, env = {}, headers = {}, rows } = 
   const full = { ...base, DEFI_CACHE: new KV(), ...env }, prompts = [];
   if (full.reply !== undefined) full.AI = { async run(model, input) { prompts.push(sha(JSON.stringify([model, input]))); if (full.reply instanceof Error) throw full.reply; return full.reply; } };
   const res = await worker.fetch(new Request(ORIGIN + path, init), full, { waitUntil() {} });
-  const rec = { name, request: `${method} ${path}`, status: res.status, headers: Object.fromEntries([...res.headers].filter(([k]) => !SITE_WIDE.has(k)).sort()), body: await res.text() };
+  const rec = { name, request: `${method} ${path}`, status: res.status, headers: Object.fromEntries([...res.headers].filter(([k]) => !SITE_WIDE.has(k)).sort()), body: unscoped(await res.text()) };
   if (sent.length) rec.sent = sent;
   if (prompts.length) rec.prompts = prompts;
   for (const b of ["DEFI_CACHE", "PROFILE_CACHE"]) if (full[b] && cacheOf(full[b]).length) rec[b] = cacheOf(full[b]);
