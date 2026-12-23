@@ -50,6 +50,7 @@ groups:
       - { id: dashboard, label: Dashboard,        path: /dashboard/,           icon: layout-dashboard, match: home }
       - { id: score,     label: My Score,         path: /dashboard/score/,     icon: trending-up,      match: score }
       - { id: portfolio, label: Portfolio Heatmap,path: /dashboard/portfolio/, icon: grid-2x2,         match: portfolio }
+      - { id: portfolios, label: Portfolios,      path: /dashboard/portfolios/, icon: briefcase,       flag: portfolios_page, match: portfolios }
       - { id: alerts,    label: Alerts,           path: /dashboard/alerts/,    icon: bell,             match: alerts }
       - { id: watchlist, label: Watched Wallets,  path: /dashboard/watchlist/, icon: eye,              match: watchlist }
       - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
