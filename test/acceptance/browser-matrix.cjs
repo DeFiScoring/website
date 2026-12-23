@@ -9,7 +9,7 @@
 //        [--engines chromium,firefox,webkit] [--require-engines chromium]
 //
 // For every present view in test/acceptance/views.json, per engine:
-//   • reflow: no horizontal scroll at 390×844, at 640×400 (1280×800 at 200%
+//   • reflow: no horizontal scroll at 320 and 768 wide, at 390×844, at 640×400 (1280×800 at 200%
 //     zoom, as #139 emulates it) and with 200% root text scale at 1280×800
 //   • keyboard: Tab reaches a control inside <main>; every focused control is
 //     visible, not covered (e.g. by the fixed top bar) and shows an indicator
@@ -78,6 +78,7 @@ const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },
   { name: "200%", width: 640, height: 400 },
 ];
+const REFLOW_WIDTHS = [{ name: "320", width: 320, height: 640 }, { name: "768", width: 768, height: 1024 }];
 // The two sizes the workflow gate reads: steps and states are exercised at both.
 const WF_VIEWPORTS = VIEWPORTS.filter((v) => E.WORKFLOW_VIEWPORTS.includes(v.name));
 const TYPES = {
@@ -429,6 +430,16 @@ async function workflowRun(browser, base, vp, steps, done) {
             await page.waitForTimeout(100);
             r.textScale = await overflow(page);
             record(engine, v.path, "desktop text 200%", "no horizontal scroll", !r.textScale.overflows, `${r.textScale.scrollWidth} > ${r.textScale.clientWidth}`);
+            await page.reload({ waitUntil: "load" });
+            // The smallest phone width and a tablet, reflow only (#139).
+            r.widths = {};
+            for (const w of REFLOW_WIDTHS) {
+              await page.setViewportSize({ width: w.width, height: w.height });
+              await page.waitForTimeout(150);
+              r.widths[w.name] = await overflow(page);
+              record(engine, v.path, w.name, "no horizontal scroll", !r.widths[w.name].overflows, `${r.widths[w.name].scrollWidth} > ${r.widths[w.name].clientWidth}`);
+            }
+            await page.setViewportSize({ width: vp.width, height: vp.height });
             await page.reload({ waitUntil: "load" });
           }
           r.keyboard = await keyboardWalk(page);

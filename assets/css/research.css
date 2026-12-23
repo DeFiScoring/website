@@ -172,7 +172,7 @@ html { scroll-padding-top: 88px; }
 
 /* ---- Compare tray on the index (#219) ---- */
 .rs-pick { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--ds-text-dim); cursor: pointer; }
-.rs-pick input { width: 16px; height: 16px; margin: 0; }
+.rs-pick input { width: 24px; height: 24px; margin: 0; }
 .rs-tray { position: sticky; bottom: 0; z-index: 3; margin-top: 12px; padding: 10px 12px; background: var(--ds-bg); border: 1px solid var(--ds-cyan); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rs-tray[hidden] { display: none; }
 .rs-tray-h { font-size: 14px; margin: 0; }
@@ -184,7 +184,10 @@ html { scroll-padding-top: 88px; }
 /* Rating citation (#220): compact summary, full text one activation away. */
 .defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
 .defi-cite__d { display: inline; }
-.defi-cite__d > summary { display: inline; cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
+/* 24px targets (WCAG 2.5.8, #139): the citation's controls sit close together. */
+.defi-cite__d > summary, .defi-cite__link, .defi-cite__method, .rs-table td > a.rs-sub, .rc-table a.rs-sub { min-height: 24px; min-width: 24px; line-height: 24px; }
+.defi-cite__link, .defi-cite__method, .rs-table td > a.rs-sub, .rc-table a.rs-sub { display: inline-block; }
+.defi-cite__d > summary { display: inline-block; cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
 .defi-cite__d > summary::-webkit-details-marker { display: none; }
 .defi-cite__subject { text-transform: capitalize; }
 .defi-cite__full { display: block; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--ds-border); color: var(--ds-text); overflow-wrap: anywhere; max-width: 60ch; }
