@@ -29,8 +29,12 @@ Issues: #169, #170, #161, #164, #171, #172, #828, #195, #114. Prepared 2026-12-2
 7. **Real-world assets in the general ranking (#161, #171).** The source policy prices an `rwa` token by issuer NAV first, while #171 gives those tokens cohorts of their own. Do they also appear in the general `fungible` ranking, on that basis? The snapshot records `price_basis`, so either answer can be applied. For #171 itself, three points stay open: the boundary of "represented", the NAV series per issuer and the NAV age budget.
 8. **NFT cohort (#172).** The floor age budget, and confirmation that tokens in escrow, staking or bridge contracts count as eligible supply.
 9. **Unstable order (#828).** When a defensible change of supply definition reverses ranks, does the index abstain, publish with a warning, or fix one definition? Today the harness abstains and marks the decision `blocked_for_owner`.
-10. **Reviewer (#169).** Who performs the independent reconstruction, by role, and where is the record kept?
-11. **Go or no-go (#169).** For one `content_hash`, after decisions 1 to 10 and the reviewer's record.
+10. **Tie rule (#165).** Two rules are in the repository, and #165 asks for one recorded decision.
+   - Snapshots give distinct ranks: equal caps are ordered by subject id, ascending (`TIE_POLICY` in `worker/lib/rank-snapshot.js`, stated in every header).
+   - `methodology.md` section 7.1 says equal caps share a rank and the next is skipped (1, 2, 2, 4). The #828 harness does the same.
+   - The page and the snapshots must agree before the first publication. #165 asks for one total order, which the snapshot rule gives. If it is kept, section 7.1 has to change.
+11. **Reviewer (#169).** Who performs the independent reconstruction, by role, and where is the record kept?
+12. **Go or no-go (#169).** For one `content_hash`, after decisions 1 to 11 and the reviewer's record.
 
 ## Evidence available now
 
@@ -48,6 +52,6 @@ None of this says how many real assets would rank, what coverage would be, or wh
 
 1. Take the snapshot's `snapshot_at`, `published_at` and `content_hash`.
 2. From the stored observations, not from the Worker's code, recompute each cap as price × supply ÷ 10^decimals, rounded half to even at 6 places. Subtract the amounted `netted` legs from the supply first.
-3. Order by cap, largest first. Break ties by subject id, ascending.
+3. Order by cap, largest first. Break ties as the snapshot header's `tie_policy` states (today: subject id, ascending; see decision 10).
 4. Compute the rank digest as described in [the contract](../data-contracts/cohort-assembly.md#the-gate) and compare it with the gate's.
 5. Record the role, date, digest, evidence reference and every step that needed help.
