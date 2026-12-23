@@ -189,7 +189,7 @@ const oObs = (feed, fallback) => [
   const later = both(cap("r1", "5", "s1", T - DAY), cap("r1", "9", "s2"), cap("r2", "1"));
   check("a later value replaces an earlier one", later.every((x) => x.total_priced_value === "10" && x.state === "complete"));
   check("a negative value is not a price, and a zero is", both(cap("r1", "-5"), cap("r2", "0")).every((x) => eq(x.unpriced, ["r1"]) && x.total_priced_value === "0" && x.state === "partial"));
-  check("a negative supply is unknown, never reconciled; both zero is reconciled", reconcileBacking({ escrowed: "-1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "0", minted: "0" }).state === "reconciled");
+  check("a negative supply is unknown, never reconciled; both zero is reconciled", reconcileBacking({ escrowed: "-1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "1", minted: "-2" }).state === "unknown" && reconcileBacking({ escrowed: "-1", minted: "0" }).state === "unknown" && reconcileBacking({ escrowed: "0", minted: "0" }).state === "reconciled");
 }
 
 const failed = results.filter((r) => !r.ok).length;
