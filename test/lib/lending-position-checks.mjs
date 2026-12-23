@@ -62,10 +62,19 @@ function randomManifest(r) {
       { ...base, type: "index_update", liquidity_index: index(), variable_borrow_index: index() },
     ]));
   }
+  // A liquidation of c by a, in aTokens or in the asset itself.
+  if (r() < 0.6) m.events.push({ id: "liq", block: 99, log_index: 90, hash: hashAt(99), type: "liquidation", borrower: "c", liquidator: "a", collateral_reserve: "R1", debt_reserve: "R0", collateral_seized: String(1 + int(900)), debt_to_cover: r() < 0.5 ? "0" : String(1 + int(900)), receive_a_token: r() < 0.5 });
+  // Indices only grow, in log order.
+  const last = Object.fromEntries(names.map((x) => [x, { ...m.start_state.indices[x] }]));
+  for (const e of [...m.events].sort((a, b) => a.block - b.block || a.log_index - b.log_index)) if (e.type === "index_update") {
+    for (const k of ["liquidity_index", "variable_borrow_index"]) e[k] = last[e.reserve][k] = String(BigInt(last[e.reserve][k]) + BigInt(int(1e9)) * 10n ** 16n);
+  }
   m.governance = [
     { id: "x", type: "execution", reserve: pick(names), block: 40, hash: hashAt(40), lt_bps: pick([0, 6500, 8100]) },
     { id: "p", type: "proposal", reserve: pick(names), block: 60, hash: hashAt(60), lt_bps: 100 },
   ];
+  // Two changes of one reserve in one block: the later log wins, whatever the list order.
+  if (r() < 0.3) m.governance.unshift({ ...m.governance[0], id: "y", log_index: 7, lt_bps: 7100 });
   return m;
 }
 
@@ -104,6 +113,44 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
     const x = run({ ...clone(raw), reads: [] });
     check("#790 coverage says how many balances were compared with a read: all of them in the fixture, none without reads",
       good.reconciliation_coverage.compared === good.reconciliation_coverage.balances && x.reconciliation_coverage.compared === 0 && x.reconciliation_coverage.uncompared.length === x.reconciliation_coverage.balances, [good.reconciliation_coverage, x.reconciliation_coverage]);
+  }
+  for (const [scope, edit] of [["cutoff", (m) => { m.cutoff.hash = "fx-other-branch"; }], ["start", (m) => { m.start_state.hash = "fx-other-branch"; }]]) {
+    const m = clone(raw); edit(m);
+    const x = run(m);
+    check(`#790 a ${scope} on another branch withholds everything; no health factor is given`, x.status === "withheld" && has(x, "mixed_block_hash") && Object.values(x.aggregates.accounts).every((a) => a.withheld) && Object.values(x.aggregates.reserves).every((a) => a.withheld), x.aggregates);
+  }
+  {
+    const m = clone(raw); m.reserves.WETH.emode_category = 1;
+    const x = run(m);
+    check("#790 a reserve in an eMode category is refused, not computed with the standard threshold", has(x, "unsupported_asset_mode") && x.aggregates.reserves.WETH.withheld && x.aggregates.accounts["acct-1"].withheld, x.reasons);
+  }
+  {
+    const liq = (v) => { const m = clone(raw), e = m.events.find((y) => y.type === "liquidation"); if (v === undefined) delete e.receive_a_token; else e.receive_a_token = v; m.reads = m.reads.filter((rd) => rd.after_event !== e.id); return run(m); };
+    const paid = liq(false), tokens = liq(true), unsaid = liq(undefined);
+    check("#790 a liquidator paid in the asset gets no aTokens; the borrower's loss is the same", !paid.balances["acct-liq"]?.WETH && tokens.balances["acct-liq"].WETH.supply !== "0" && paid.balances["acct-1"].WETH.supply === tokens.balances["acct-1"].WETH.supply, paid.balances);
+    check("#790 a liquidation that does not say how it was paid withholds the collateral reserve", has(unsaid, "liquidation_mode_unstated") && unsaid.aggregates.reserves.WETH.withheld, unsaid.reasons);
+  }
+  {
+    const m = clone(raw); m.events.find((e) => e.id === "e08").variable_borrow_index = "1081000000000000000000000000"; m.reads = [];
+    check("#790 a borrow index that falls withholds its reserve", has(run(m), "index_decreased") && run(m).aggregates.reserves.USDC.withheld, run(m).reasons);
+    const lim = (limits) => run({ ...clone(raw), limits });
+    check("#790 the age of the last index and price is always reported", good.freshness.reserves.USDC.index_lag_blocks === 200 && good.freshness.reserves.USDC.oracle_lag_blocks === 10 && good.freshness.limits.index_lag_blocks === null, good.freshness);
+    check("#790 an index or price older than the manifest's own limit is refused", has(lim({ index_lag_blocks: 199 }), "stale_index") && has(lim({ oracle_lag_blocks: 4 }), "stale_price") && lim({ index_lag_blocks: 200, oracle_lag_blocks: 10 }).status === "complete");
+    const g = clone(raw), x1 = g.governance.find((v) => v.type === "execution");
+    g.governance.push({ ...x1, id: "gov-x2", lt_bps: 7000 });
+    check("#790 two rule changes at one log position have no order, so the reserve is withheld", has(run(g), "ambiguous_rule_order") && run(g).aggregates.reserves.WETH.withheld, run(g).reasons);
+    g.governance.at(-1).log_index = 1;
+    check("#790 with log positions the later change is in force", AR.ltAt(g, "WETH", 21000000) === 7000 && run(g).status === "complete", run(g).reasons);
+  }
+  {
+    const m = MO.openMarket(morpho.markets[0]), snap = () => JSON.stringify(m, (k, v) => (typeof v === "bigint" ? String(v) : v));
+    MO.act(m, { t: m.lastUpdate, who: "s", kind: "supply", assets: "1000" });
+    MO.act(m, { t: m.lastUpdate, who: "b", kind: "borrow", assets: "900" });
+    const before = snap(), t = m.lastUpdate + 1000;
+    check("#795 a refused borrow, withdrawal, repayment or negative amount changes nothing", throws(() => MO.act(m, { t, who: "new", kind: "borrow", assets: "200" }), /insufficient_liquidity/)
+      && throws(() => MO.act(m, { t, who: "s", kind: "withdraw", assets: "500" }), /insufficient_liquidity/) && throws(() => MO.act(m, { t, who: "b", kind: "repay", assets: "5000" }), /repay_exceeds_debt/)
+      && throws(() => MO.act(m, { t, who: "s", kind: "supply", assets: "-1" }), /negative_amount/) && snap() === before, [before, snap()]);
+    check("#795 a market with a protocol fee is withheld; the fee is not modelled", MO.openMarket({ ...morpho.markets[0], fee_wad: "100000000000000000" }).reason === "unsupported_market_fee" && !MO.openMarket({ ...morpho.markets[0], fee_wad: "0" }).withheld);
   }
   {
     const mk = () => { const m = MO.openMarket(morpho.markets[0]); for (const a of morpho.actions.filter((v) => v.market === m.id)) MO.act(m, a); return m; };

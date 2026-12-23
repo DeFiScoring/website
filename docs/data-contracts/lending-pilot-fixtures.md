@@ -41,7 +41,7 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 - Supply, withdraw and aToken transfer: `scaled ± rayDiv(amount, liquidityIndex)`.
 - Borrow and repay: `scaled ± rayDiv(amount, variableBorrowIndex)`.
 - Accrual arrives as `index_update` events. A balance is `rayMul(scaled, index)`.
-- A liquidation repays `debt_to_cover` and moves `collateral_seized` to the liquidator.
+- A liquidation repays `debt_to_cover` and takes `collateral_seized` from the borrower. With `receive_a_token: true` the liquidator gets it as aTokens; with `false` it leaves the pool.
 - Health at the cutoff uses Aave rounding:
   - base values are `amount × price / 10^decimals`;
   - the average LT is truncated;
@@ -65,6 +65,12 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | one log delivered twice, by id or by block and log index | `duplicate_event` | applied once; the reserve is withheld |
 | a read that names no known event | `unanchored_read` | the reserve is withheld |
 | a block with no recorded hash on either side | `mixed_block_hash` | two missing hashes are not a match |
+| an index that falls | `index_decreased` | the reserve is withheld |
+| a liquidation without `receive_a_token` | `liquidation_mode_unstated` | the collateral reserve is withheld |
+| two executed changes of one reserve at the same block and log index | `ambiguous_rule_order` | the reserve is withheld; otherwise the later log is in force |
+| an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
+
+**Age of inputs.** Interest accrued after the last index event is not in the balances, so a debt is understated by that much. `freshness` reports how many blocks old each reserve's index and price are at the cutoff. The manifest may set `limits.index_lag_blocks` and `limits.oracle_lag_blocks`. Without them nothing is refused for age, because no limit has been approved.
 
 **Coverage.** `reconciliation_coverage` counts the balances and says how many were compared with a direct read. A replay with no reads can be `complete` with `compared: 0`, so read both fields.
 
@@ -80,7 +86,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | `unknown_upgrade` | global: an upgrade to an unpinned code hash, or a cutoff outside the valid range |
 | `missing_reserve_price` | the reserve and its holders |
 | `pruned_starting_state` | global |
-| `unsupported_asset_mode` | the reserve and its holders (`standard` is the only supported mode) |
+| `unsupported_asset_mode` | the reserve and its holders (`standard` in eMode category 0 is the only supported mode) |
 | `incomplete_predecessor_range` | global: the log ranges must cover start+1 through the cutoff |
 
 **Governance.**
@@ -212,7 +218,7 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 
 ## C11 #795: Morpho market and vault look-through
 
-**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`.
+**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`. A market with a protocol fee is `unsupported_market_fee`, because the fee shares are not modelled. A refused action changes nothing.
 
 **Share math.** `SharesMathLib` with virtual offsets: 1e6 virtual shares and 1 virtual asset.
 
