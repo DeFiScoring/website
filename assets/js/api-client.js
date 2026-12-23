@@ -315,7 +315,7 @@
     // route on an old deployment) is not evidence the subject is missing.
     if (httpStatus === 404 && code !== "not_found") kind = "http";
     var ra = hdr("retry-after");
-    return fail(kind, { code: code, httpStatus: httpStatus, message: msg || "HTTP " + httpStatus,
+    return fail(kind, { code: code, httpStatus: httpStatus, details: code ? body.data.error : null, message: msg || "HTTP " + httpStatus,
       retryAfter: ra && /^\d+$/.test(ra) ? Number(ra) : null });
   }
 

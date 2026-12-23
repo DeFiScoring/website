@@ -149,7 +149,7 @@
     if (!liveP) liveP = (async function () {
       if (!root.DefiApi) await script("/assets/js/api-client.js");
       if (!root.DefiResearchLive) await script("/assets/js/research-live.js");
-      return root.DefiResearchLive.create({ api: root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" }), toolkit: { page: pageOf } });
+      return root.DefiResearchLive.create({ api: root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" }), base: root.DEFI_API_BASE || "", toolkit: { page: pageOf } });
     })().catch(function (e) { liveP = null; throw e; });
     return liveP;
   }

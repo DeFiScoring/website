@@ -63,7 +63,7 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rs-table tbody th { font-weight: 600; }
 .rs-sub { display: block; font-size: 11px; color: var(--ds-text-dim); font-weight: 400; overflow-wrap: anywhere; }
-.rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
 .ra-lead .rs-id, .ra-rating__meta .rs-id, .ra-facts .rs-id, .rr-meta dd { overflow-wrap: anywhere; }
 .rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
 .rs-sev { font-variant-numeric: tabular-nums; font-weight: 700; }
@@ -111,7 +111,7 @@ html { scroll-padding-top: 88px; }
   .rs-table tr > [data-label="Asset"] { width: calc(100% - 7.5em); }
   .rs-more { display: block; }
 }
-.rs-historical { padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
+.rs-historical { overflow-wrap: anywhere; padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
 
 /* ---- Asset detail (#218) ---- */
 #ra-body > section { margin-top: 22px; }
@@ -381,3 +381,8 @@ html { scroll-padding-top: 88px; }
 @media (pointer: coarse) {
   .dt-btn, .dt-page, .dt-sort, .dt-chooser label { min-height: 44px; }
 }
+
+/* An unnamed asset is titled by its identifier, which has no break points. */
+.rs-page h1 { overflow-wrap: anywhere; }
+.ra-inputs { margin: 0; padding: 0; list-style: none; }
+.ra-inputs li + li { margin-top: 8px; }

@@ -236,8 +236,11 @@
       };
     });
   }
+  // An NFT cohort holds an indicative value (#172). Its columns are named for
+  // it, so the file never carries one under a capitalization heading.
+  function column(ans, c) { return ans.measure ? c.replace(/^cap_usd$/, ans.measure.key + "_usd").replace(/^cap_/, ans.measure.key + "_") : c; }
   function cohortCSV(ans, rows) {
-    return [COHORT_COLUMNS.map(csvCell).join(",")].concat(cohortRows(ans, rows).map(function (r) {
+    return [COHORT_COLUMNS.map(function (c) { return csvCell(column(ans, c)); }).join(",")].concat(cohortRows(ans, rows).map(function (r) {
       return COHORT_COLUMNS.map(function (c) { return csvCell(r[c]); }).join(",");
     })).join("\r\n") + "\r\n";
   }
@@ -247,7 +250,8 @@
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
       snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null,
         universe_count: s.universe_count == null ? null : s.universe_count, coverage: s.coverage || null },
-      filters: filters || {}, rows: cohortRows(ans, rows) }, null, 2) + "\n";
+      filters: filters || {}, rows: cohortRows(ans, rows).map(function (r) {
+        var o = {}; Object.keys(r).forEach(function (k) { o[column(ans, k)] = r[k]; }); return o; }) }, null, 2) + "\n";
   }
   function cohortFileName(ans, ext) {
     var s = ans.snapshot;

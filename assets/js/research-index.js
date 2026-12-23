@@ -49,7 +49,8 @@
   // capitalization is shown exactly as published.
   var fmt = window.DefiTable.fmt; // the one formatter per quantity (#535)
   function detailHref(row, snap) {
-    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) + "&as_of=" + encodeURIComponent(day(snap.as_of));
+    // From the live current list, open the asset as it is now: its rating can be newer than the ranking.
+    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) + (snap.current ? "" : "&as_of=" + encodeURIComponent(day(snap.as_of)));
   }
 
   // ---- URL state ----------------------------------------------------------
@@ -99,7 +100,14 @@
         detail: "These are invented assets and figures from fixture " + s.id + ", not market data. Nothing here is a live rating.",
         rely: "The layout, labels and states are the ones live data will use." }));
     }
-    if (!ans.latest) {
+    if (ans.newer_than_current) {
+      out.push('<div class="rs-historical" data-banner="set-back"><strong>Earlier snapshot in use.</strong> A snapshot dated ' + esc(ans.newer_than_current) +
+        ' was published, and the current list has been set back to this one. <a href="' + esc(hrefWith({ as_of: ans.newer_than_current, page: null })) + '">View the later snapshot</a></div>');
+    }
+    if (!ans.latest && ans.current && day(s.as_of) > ans.current) {
+      out.push('<div class="rs-historical" data-banner="not-current"><strong>Not the current snapshot.</strong> It is dated <time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) +
+        "</time>, and the current list has been set back to an earlier one. " + '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the current snapshot</a></div>');
+    } else if (!ans.latest) {
       // Not a degraded state: a deliberate view of the past. No "latest" wording.
       out.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> dated <time datetime="' + esc(s.as_of) + '">' +
         esc(day(s.as_of)) + "</time>" + (ans.requested_as_of ? ", the one in force on " + esc(ans.requested_as_of) : "") + ". Ranks and ratings are as published on that date. " +
@@ -137,9 +145,10 @@
     return esc(r.rank) + (r.rank_status === "tied" ? '<span class="rs-reason">tied</span>' : "");
   }
 
+  var measure = null; // set when the cohort is not ordered by capitalization (#172)
   function capCell(r) {
     if (r.cap_usd == null) return S.badge("unavailable", { text: "No value" });
-    return esc(fmt(r.cap_usd, "usd")) + '<span class="rs-sub">as of <time datetime="' + esc(r.cap_as_of) + '">' + esc(day(r.cap_as_of)) + "</time></span>" +
+    return (measure ? '<span class="rs-sub" data-indicative>' + esc(measure.note) + "</span>" : "") + esc(fmt(r.cap_usd, "usd")) + '<span class="rs-sub">as of <time datetime="' + esc(r.cap_as_of) + '">' + esc(day(r.cap_as_of)) + "</time></span>" +
       (r.cap_status === "stale" ? S.badge("stale") : "");
   }
 
@@ -191,6 +200,7 @@
   }
   function table(ans, q) {
     var s = ans.snapshot, sort = q.sort || "rank", dupes = {};
+    measure = ans.measure || null;
     ans.rows.forEach(function (r) { dupes[r.symbol] = (dupes[r.symbol] || 0) + 1; });
     dupes[""] = 0; // no recorded ticker is not a shared ticker
     var cohortLabel = (ans.cohorts.filter(function (c) { return c.id === s.cohort; })[0] || {}).label || s.cohort;
@@ -198,7 +208,7 @@
     var extra = function (key, label, more) { return Object.assign({ key: key, label: label, className: "rs-secondary", cell: function (r) { return esc(secondary(r)[key]); } }, more); };
     return window.DefiTable.html({
       id: "rs-table", className: "rs-table", plain: true, region: false, complete: false, sortClass: "rs-sort",
-      caption: { text: cohortLabel + " ranked by circulating capitalization · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
+      caption: { text: cohortLabel + " ranked by " + (measure ? measure.noun : "circulating capitalization") + " · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
         ans.rows.length + " of " + ans.total + (ans.total < ans.unfiltered ? " matching" : "") },
       sort: { key: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? "descending" : "ascending", onSort: sortBy },
       rows: ans.rows, rowAttrs: function (r) { return { "data-asset": r.asset_id }; },
@@ -206,7 +216,7 @@
         Object.assign({ key: "rank", label: "Rank", className: "num", cell: rankCell }, ordered("rank", "number")),
         Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
         extra("classes", "Classes"),
-        { key: "cap_usd", label: "Circulating cap (USD)", dataLabel: "Circulating cap", quantity: "usd", cell: capCell },
+        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? "Indicative value" : "Circulating cap", quantity: "usd", cell: capCell },
         Object.assign({ key: "severity", label: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
         extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
       ],
@@ -269,13 +279,16 @@
     // Select the snapshot on screen: an as_of between snapshots resolves to the one in force.
     var shown = day(ans.snapshot.as_of);
     $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
-      return opt(i === 0 ? "" : d, d + (i === 0 ? " (most recent)" : ""), shown === d);
+      var now = d === (ans.current || ans.snapshots[0]); // the API's current snapshot is not always the newest
+      return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), shown === d);
     }).join("");
     var cls = $("rs-class");
     cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
-    $("rs-band").value = q.band || "";
-    $("rs-status").value = q.status || "";
-    ["band", "status"].forEach(function (k) { $("rs-" + k).disabled = (ans.unsupported || []).indexOf(k) >= 0; });
+    ["band", "status"].forEach(function (k) {
+      var off = (ans.unsupported || []).indexOf(k) >= 0;
+      $("rs-" + k).disabled = off;
+      $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
+    });
     $("rs-q").value = q.q || "";
   }
 
@@ -307,8 +320,11 @@
     if (!ans.ok) {
       $("rs-strip").hidden = true;
       $("rs-banners").innerHTML = "";
+      // Nothing published for this cohort: the reader can still pick another.
+      if (ans.cohorts) $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === (q.cohort || "fungible") ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("");
       var action = ans.lastGood ? { label: "Open the last complete snapshot (" + ans.lastGood + ")", href: hrefWith({ as_of: ans.lastGood, page: null }) }
-        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: location.pathname } : { label: "Try again", href: location.href };
+        : ans.reason === "not-found" && ans.cohorts && !(ans.snapshots || []).length ? (q.cohort && q.cohort !== "fungible" ? { label: "Open the fungible tokens list", href: location.pathname } : { label: "Try again", href: location.href })
+        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: hrefWith({ as_of: null, page: null }) } : { label: "Try again", href: location.href };
       // The source answered: a date with no snapshot is "nothing here", not an outage.
       if (ans.reason === "not-found") {
         S.render(results, "empty", { title: "Asset index", detail: ans.message, view: view, action: action });

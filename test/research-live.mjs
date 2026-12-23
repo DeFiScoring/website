@@ -62,8 +62,57 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: a cohort with no snapshot says so", !none.ok && none.reason === "not-found" && /No ranking has been published/.test(none.message), none);
   const early = await S.rankings({ cohort: "fungible", as_of: "2025-01-01" });
   check("index: a date before the first snapshot is not-found and offers the dates that exist", !early.ok && early.reason === "not-found" && early.snapshots.length > 0, early);
-  const nft = await S.rankings({ cohort: "nft" });
-  check("index: NFTs are refused as not capitalization-ranked", !nft.ok && /not by capitalization/.test(nft.message), nft);
+  check("index: with nothing published the reader is still offered every cohort", ["fungible", "rwa", "nft"].every((c) => none.cohorts.some((x) => x.id === c)), none);
+  check("index: from the current list an asset opens as it is now, from a dated one at that date", a.snapshot.current === true && (await S.rankings({ cohort: "fungible", as_of: "2026-11-03" })).snapshot.current === false);
+  const quiet = await S.rankings({ cohort: "fungible", sort: "name" });
+  check("index: a link with filters that cannot be applied says which, and only then", !quiet.notices.some((n) => /^(Filters|Sort)$/.test(n.title)));
+  const asked = await S.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
+  check("index: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
+    asked.notices.some((n) => n.title === "Filters" && /risk band and one rating status/.test(n.detail)) && asked.notices.some((n) => n.title === "Sort"), asked.notices);
+}
+// The current snapshot is the API's answer, not the newest date (#170 rollback alias).
+{
+  const NEW = "2026-11-09T00:00:00.000Z";
+  const later = { over: async (p, q) => {
+    if (p === RANK + "/snapshots") { const b = await (await answer(w, RANK + "/snapshots")).json(); b.data.unshift({ ...b.data[0], snapshot_id: "later", snapshot_at: NEW }); return json(200, b); }
+    if (p === RANK && q.get("as_of")) { const b = await (await answer(w, RANK + "?include=all")).json(); Object.assign(b.meta.coverage.snapshot, { snapshot_id: "later", snapshot_at: NEW }); return json(200, b); }
+    return null;
+  } };
+  const { S } = load(later);
+  const now = await S.rankings({ cohort: "fungible" });
+  check("index, list set back: the snapshot in use is current, and the later one is named", now.latest && now.current === "2026-11-02" && now.newer_than_current === "2026-11-09", now);
+  const next = await S.rankings({ cohort: "fungible", as_of: "2026-11-09" });
+  check("index, list set back: the later snapshot is not called current", next.ok && next.latest === false && next.current === "2026-11-02" && next.newer_than_current === null, next);
+  const plain = await load().S.rankings({ cohort: "fungible" });
+  check("index, not set back: no later snapshot is claimed", plain.latest && plain.newer_than_current === null);
+}
+// Names as they were known when the snapshot was published; the row's own when it has them (#1423).
+{
+  const { S, calls } = load();
+  const a = await S.rankings({ cohort: "fungible" });
+  const dir = new URLSearchParams(calls.find((c) => c.startsWith("/api/v1/assets?")).split("?")[1]);
+  check("index: the directory is read as known at the snapshot's publication", dir.get("as_of") === a.snapshot.as_of && dir.get("known_at") === a.snapshot.published_at, calls);
+  const own = load({ over: async (p) => { if (p !== RANK) return null; const b = await (await answer(w, RANK + "?include=all")).json();
+    b.data.forEach((r, i) => Object.assign(r, i ? { ticker: "OWN" + i, display_name: "Own name " + i, class: "protocol_token" } : { ticker: null, display_name: null, class: null, null_reasons: { ticker: "not-recorded" } })); return json(200, b); } });
+  const o = await own.S.rankings({ cohort: "fungible" });
+  check("index: names on the rows are used without a directory read, and a missing one stays an identifier", o.rows[1].name === "Own name 1" && o.rows[0].name.startsWith("ast_") &&
+    !own.calls.some((c) => c.startsWith("/api/v1/assets?")), own.calls);
+}
+// NFT collections: an indicative value, never a capitalization (#172).
+{
+  const nftBody = async () => { const b = await (await answer(w, RANK + "?include=all")).json(); b.meta.coverage.snapshot.cohort = "nft";
+    b.data.forEach((r) => { r.indicative_value = { ...r.circulating_market_cap, measure: "indicative" }; delete r.circulating_market_cap; }); return json(200, b); };
+  const { S } = load({ over: (p) => p === "/api/v1/rankings/nft" ? nftBody() : p.endsWith("/capitalization") ? answer(w, `/api/v1/assets/${w.rated}/capitalization`).then((r) => r.json()).then((b) => { b.data.indicative_value = b.data.circulating_market_cap; delete b.data.circulating_market_cap; return json(200, b); }) : null });
+  const n = await S.rankings({ cohort: "nft" });
+  check("index, NFT: the measure is named, and labelled as not a market cap", n.ok && n.measure.key === "indicative_value" && /not market cap/.test(n.measure.note) && n.notices.some((x) => /not a market capitalization/.test(x.detail)) && Number(n.rows[0].cap_usd) > 0, n);
+  check("index, tokens: no indicative label", (await S.rankings({ cohort: "fungible" })).measure === null);
+  const one = await S.asset(w.rated);
+  check("asset, NFT: the value carries the same label", one.snapshot.measure && one.snapshot.measure.key === "indicative_value" && Number(one.snapshot.cap_usd) > 0, one.snapshot);
+  const sb = { window: {} }; sb.globalThis = sb.window; vm.createContext(sb); vm.runInContext(js("research-export.js"), sb);
+  const X = sb.window.DefiResearchExport || sb.DefiResearchExport;
+  const head = X.cohortCSV(n).split("\r\n")[0], row = JSON.parse(X.cohortJSON(n)).rows[0];
+  check("export, NFT: no column is called a capitalization", !/cap_/.test(head) && /indicative_value_usd/.test(head) && !Object.keys(row).some((k) => /^cap_/.test(k)) && row.indicative_value_usd !== "", head);
+  check("export, tokens: columns are unchanged", /cap_usd.*cap_unit.*cap_as_of/.test(X.cohortCSV(await S.rankings({ cohort: "fungible" })).split("\r\n")[0]));
 }
 // A list longer than one read, walked by cursor.
 {
@@ -106,6 +155,29 @@ const RANK = "/api/v1/rankings/fungible";
   const own = await load({ cleared: false }).S.asset(w.rated);
   const shown = own.snapshot.dimensions.flatMap((d) => d.features).filter((f) => f.value != null);
   check("asset: with the deployed licence register no source value is shown, and each says why", own.ok && shown.length === 0 && own.snapshot.evidence.every((e) => /withheld under source licence/i.test(e.summary)), shown);
+  check("asset: a withheld source value does not leak through its status", own.snapshot.evidence.every((e) => e.status === "unavailable") && own.snapshot.dimensions.every((d) => d.features.every((f) => f.observations === undefined || !f.withheld_under_licence || (f.status === "unavailable" && f.feature_status === null))), own.snapshot.evidence.map((e) => e.status));
+  const served = ev.dimensions.map((d) => d.features.length), got = a.snapshot.dimensions.map((d) => d.features.length);
+  check("asset: every served input of every dimension reaches the page", JSON.stringify(served) === JSON.stringify(got) && served.some((n) => n > 1), { served, got });
+  // Is a newer rating in force?
+  const evPath = `/api/v1/assets/${w.rated}/evidence`;
+  const newer = (q) => q.get("as_of") || q.get("snapshot") ? null : answer(w, evPath).then((r) => r.json()).then((b) => { Object.assign(b.data.snapshot, { snapshot_id: "f".repeat(64), as_of: "2027-01-01T00:00:00.000Z" }); return json(200, b); });
+  const day0 = ev.as_of.slice(0, 10);
+  const fresh = await S.asset(w.rated, day0);
+  check("asset, dated: the rating in force is not called superseded", fresh.ok && fresh.superseded_by === null && !fresh.currency_unknown, fresh.superseded_by);
+  const N = load({ over: (p, q) => p === evPath ? newer(q) : null }).S;
+  const oldA = await N.asset(w.rated, day0), oldR = await N.rating(w.rated, w.riskSnapshot);
+  check("asset and rating, dated: a newer rating is named", [oldA, oldR].every((x) => x.ok && x.superseded_by && x.superseded_by.snapshot_id === "f".repeat(64)) && oldA.latest === false, [oldA.superseded_by, oldR.superseded_by]);
+  const U = load({ over: (p, q) => p === evPath && !q.get("as_of") && !q.get("snapshot") ? json(503, {}) : null }).S;
+  const unkA = await U.asset(w.rated, day0), unkR = await U.rating(w.rated, w.riskSnapshot);
+  check("asset and rating, current read down: shown, and marked as not checked", [unkA, unkR].every((x) => x.ok && x.currency_unknown === true && x.superseded_by === null) && unkA.latest === false, [unkA.latest, unkR.currency_unknown]);
+  // Accepted corrections are on the timeline; a rejected request is not.
+  const fixed = await S.asset(w.B);
+  check("asset: an accepted correction is on the timeline with old and new value", fixed.timeline.events.length === 1 && /ticker.* corrected from .+ to “ABD”/.test(fixed.timeline.events[0].summary), fixed.timeline);
+  check("asset: a rejected request is not shown as a correction", a.timeline.events.length === 0 && a.timeline.corrections_failed === false, a.timeline);
+  const cDown = load({ over: (p) => /corrections$/.test(p) ? json(503, {}) : null }).S;
+  check("asset and rating, corrections down: said, not shown as none", (await cDown.asset(w.rated)).timeline.corrections_failed === true && (await cDown.rating(w.rated, w.riskSnapshot)).corrections_unknown === true);
+  const named = await load({ over: (p) => p === "/api/v1/entities/" + w.E ? answer(w, p).then((r) => r.json()).then((b) => { b.data.display_name = "Synthetic Issuer"; return json(200, b); }) : null }).S.asset(w.rated);
+  check("asset: the issuer is named from its record, and keeps its identifier", named.asset.issuer.name === "Synthetic Issuer" && named.asset.issuer.entity_id === w.E && a.asset.issuer.name === "Registry entity", [named.asset.issuer, a.asset.issuer]);
   const evDown = await load({ over: (p) => /evidence$/.test(p) ? json(503, {}) : null }).S.asset(w.rated);
   check("asset: rating service down: 'unreadable', not 'no rating'", evDown.ok && evDown.snapshot.rating.status === "unreadable" && evDown.snapshot.rating.value === null, evDown.snapshot && evDown.snapshot.rating);
   const capDown = await load({ over: (p) => /capitalization$/.test(p) ? json(503, {}) : null }).S.asset(w.rated);
@@ -120,7 +192,7 @@ const RANK = "/api/v1/rankings/fungible";
   const pick = await S.rating(w.rated);
   check("rating: without a snapshot the reader is asked to choose", !pick.ok && pick.reason === "choose" && pick.snapshots[0].snapshot_id === w.riskSnapshot, pick);
   const no = await S.rating(w.rated, "0".repeat(64));
-  check("rating: an unknown snapshot is not-found", !no.ok && no.reason === "not-found", no);
+  check("rating: an unknown snapshot is not-found, and the published ones are offered", !no.ok && no.reason === "not-found" && no.snapshots.length === 1 && no.snapshots[0].snapshot_id === w.riskSnapshot, no);
   const before = calls.length;
   for (const [n, p] of [["peers", S.peers(w.rated)], ["compare", S.compare([w.rated, w.stale])], ["licences", S.licences()], ["changelog", S.changelog({})]]) {
     const x = await p;

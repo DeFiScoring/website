@@ -64,7 +64,7 @@
     var u = function (n, s) { return +n + " " + s + (+n === 1 ? "" : "s"); };
     return [m[1] && u(m[1], "day"), m[2] && u(m[2], "hour")].filter(Boolean).join(" ");
   }
-  var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days", point_in_time: "point in time" };
+  function horizon(h) { return h === "point_in_time" ? "point in time" : span(h); }
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -116,11 +116,12 @@
         '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
-      item("Rank by capitalization", snap.rank == null
+      var other = snap.measure; // an NFT collection has an indicative value, never a capitalization (#172)
+      item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
         : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
-      item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
-        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
+      item(other ? esc(other.label) : "Circulating cap (USD)", (other ? '<span class="rs-sub" data-indicative>' + esc(other.note) + "</span>" : "") + (snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
+        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "")));
     }
     var tomb = a.lifecycle && a.lifecycle.status === "tombstoned";
     return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>" + (tomb ? "" : (window.DefiWatch ? window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) : ""));
@@ -145,7 +146,7 @@
     var meta = '<dl class="ra-rating__meta">' +
       "<div><dt>Subject</dt><dd>asset</dd></div>" +
       "<div><dt>Direction</dt><dd>Higher severity means more risk</dd></div>" +
-      "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || g.horizon) + "</dd></div>" +
+      "<div><dt>Horizon</dt><dd>" + esc(horizon(g.horizon)) + "</dd></div>" +
       "<div><dt>Confidence</dt><dd>" + esc(g.confidence || "Not recorded") + "</dd></div>" +
       "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
       // Kept when the score is withheld: the method still applies to this asset.
@@ -219,11 +220,12 @@
             var st = stateOf(d);
             return !S.isUsable(st) || d.contribution == null ? (g.value == null || snap.aggregation === "worst_of" ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
         { key: "input", label: "Input", cell: function (d) {
-          var f = d.features[0] || {};
           var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
             esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
-          return esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
-            '<span class="rs-sub">' + esc(f.source) + (f.window ? " · window " + esc(span(f.window)) : "") + (f.observed_at ? " · observed " + when(f.observed_at) : "") + "</span>" + disagree; } },
+          // Every input behind the dimension, not only the first.
+          var one = function (f) { return esc(f.label) + ": " + (f.withheld_under_licence ? S.badge("withheld", { text: "Not shown" }) : f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
+            '<span class="rs-sub">' + esc(f.source) + (f.window ? " · window " + esc(span(f.window)) : "") + (f.observed_at ? " · observed " + when(f.observed_at) : "") + "</span>"; };
+          return (d.features.length > 1 ? '<ul class="ra-inputs">' + d.features.map(function (f) { return "<li data-input>" + one(f) + "</li>"; }).join("") + "</ul>" : one(d.features[0] || {})) + disagree; } },
         { key: "evidence", label: "Evidence", cell: function (d) {
           return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id"' + idText(id) + "</a>"; }).join("<br>")
             : S.badge(stateOf(d) || "insufficient", { text: "No evidence" }); } },
@@ -256,7 +258,7 @@
         { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
         { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
         { key: "status", label: "Status", cell: function (e) {
-          return (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
+          return (e.withheld_under_licence ? S.badge("withheld", { text: "Not shown" }) : stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
       ],
     }));
     h.push("</section>");
@@ -276,7 +278,11 @@
     var events = (tl && tl.events) || [];
     var gaps = (tl && tl.coverage && tl.coverage.gaps) || [];
     var h = ['<section aria-labelledby="ra-tl-h"><h2 id="ra-tl-h">Timeline</h2>'];
-    if (tl && tl.unavailable) return h[0] + S.block("unavailable", { title: "Timeline", detail: tl.unavailable, rely: "The snapshot above is complete without it." }) + "</section>";
+    if (tl && tl.unavailable) {
+      h.push(S.block("unavailable", { title: "Timeline", detail: tl.unavailable + (tl.corrections_failed ? " Corrections to this asset's record could not be loaded either." : events.length ? " The accepted corrections to this asset's record are listed below." : ""),
+        rely: "The snapshot above is complete without it." }));
+      if (!events.length) return h.join("") + "</section>";
+    }
     if (!events.length && !gaps.length) {
       h.push(S.block("empty", { title: "Timeline", detail: "Nothing has been recorded for this asset yet." }));
       return h.join("") + "</section>";
@@ -362,8 +368,12 @@
 
   async function symbolList(sym) {
     setTitle("Ticker " + sym);
-    var list = await SRC.bySymbol(sym);
-    var body = $("ra-body");
+    var body = $("ra-body"), list;
+    try { list = await SRC.bySymbol(sym); } catch (e) {
+      body.removeAttribute("aria-busy");
+      S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up.", rely: "This does not mean no asset carries it.", view: view, action: { label: "Try again", href: location.href } });
+      return;
+    }
     body.removeAttribute("aria-busy");
     if (!list.length) {
       S.render(body, "empty", { title: "Ticker " + sym, detail: "No asset in the dataset carries this ticker.", action: { label: "Search the index", href: "/research/?q=" + encodeURIComponent(sym) }, view: view });
@@ -406,9 +416,11 @@
     if (a.lifecycle && a.lifecycle.status === "tombstoned") {
       b.push('<div class="rs-historical" data-banner="tombstoned"><strong>This identifier is retired.</strong> ' + esc(a.lifecycle.reason) + " on " + esc(a.lifecycle.date) + ". " +
         (a.lifecycle.successor_id ? 'Its successor is <a href="/research/asset/?id=' + esc(a.lifecycle.successor_id) + '">' + esc(a.lifecycle.successor_name || a.lifecycle.successor_id) + "</a>." : "") + "</div>");
+    } else if (snap && ans.currency_unknown) {
+      b.push('<div class="rs-historical" data-banner="unknown"><strong>Dated view.</strong> Whether a newer rating exists could not be checked. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     } else if (snap && !ans.latest) {
       b.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> in force on ' + esc(asOf) + ", published " + when(snap.as_of) +
-        '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
+        (ans.superseded_by ? '. <span data-superseded>A newer rating, dated ' + when(ans.superseded_by.as_of) + ", has been published</span>" : "") + '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     }
     $("ra-banners").innerHTML = b.join("");
     dimsSpec = null;

@@ -35,7 +35,7 @@ export async function buildLiveWorld() {
     as_of: AS_OF, published_at: AS_OF, evaluators: { "protocol-token-risk": protocolTokenFeatureEvaluator },
     contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: "protocol_token", history_days: SYNTHETIC_RUN.history_days }) });
   if (pub.state !== "published") throw new Error("risk snapshot not published: " + JSON.stringify(pub));
-  return { ...w, rated, stale, unrated, riskSnapshot: pub.snapshot_id, ranks: ranks.data };
+  return { ...w, rated, stale, unrated, riskSnapshot: pub.snapshot_id, riskDay: AS_OF.slice(0, 10), ranks: ranks.data };
 }
 
 // A synthetic register that clears the fixture sources, so values are visible.

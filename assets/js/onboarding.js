@@ -211,22 +211,22 @@
     bd.inert = false;
     bd.classList.add("is-open");
     focusDialogStart();
-    keepFocusWhileLoading();
+    keepFocusThroughLoad();
   }
-  // On an address with a #fragment the browser moves to the fragment when the
-  // page finishes loading, and clears focus if that target cannot take it. A
-  // dialog that opened earlier would lose focus to the page behind it.
-  function keepFocusWhileLoading() {
+
+  // The dialog can open while later scripts are still loading (#537). If the
+  // address has a #fragment, the browser only applies it as loading finishes,
+  // and then clears focus when the target cannot take it. Put focus back once,
+  // unless something else has it by then.
+  function keepFocusThroughLoad() {
     if (!location.hash || document.readyState === "complete") return;
-    var dlg = document.getElementById("defi-ob");
-    function restore() {
-      setTimeout(function () {
-        if (isOpen() && !anotherModalOnTop() && document.activeElement === document.body) focusDialogStart();
-      }, 0);
-    }
-    dlg.addEventListener("focusout", restore);
     window.addEventListener("load", function () {
-      setTimeout(function () { dlg.removeEventListener("focusout", restore); }, 1000);
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (!isOpen() || anotherModalOnTop()) return;
+          if (!document.activeElement || document.activeElement === document.body) focusDialogStart();
+        });
+      });
     }, { once: true });
   }
   function closeModal() {

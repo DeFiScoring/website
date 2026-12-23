@@ -23,7 +23,7 @@ let world, answer;
 // over(url) may return { status, body } or "abort"; anything else is the real handler.
 async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
   const api = async (u, route) => {
-    const o = over(u);
+    const o = await over(u);
     if (o === "abort") return route.abort("connectionreset");
     if (o) return route.fulfill({ status: o.status, contentType: "application/json", body: o.body || "{}" });
     const r = await answer(world, u.pathname + u.search, { cleared });
@@ -78,7 +78,9 @@ async function journey(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/research\/asset\//);
   await settled(page);
-  ok(`${vp.name} keyboard: Enter opens that asset at the date of the ranking on screen`, page.url().includes(world.rated) && /as_of=2026-11-02/.test(page.url()), page.url());
+  ok(`${vp.name} keyboard: Enter opens that asset as it is now, not at the date of the ranking`, page.url().includes(world.rated) && !/as_of=/.test(page.url()) && Boolean(await page.$(".ra-big")), page.url());
+  await page.goto(base + "/research/asset/?id=" + world.rated + "&as_of=2026-11-02");
+  await settled(page);
   ok(`${vp.name} asset on a date before any rating: says none was published, keeps the rank`, /No rating of this asset was published on or before 2026-11-02/.test(await text(page)) && /#1/.test(await text(page)));
   await sound(o, vp, "asset, past date");
   await o.ctx.close();
@@ -115,6 +117,65 @@ async function states(browser, base, vp) {
   await sound(o, vp, "index, empty");
   await o.ctx.close();
 
+  // The empty cohort is not a dead end: another one can be picked.
+  o = await open(browser, base, vp, "/research/?cohort=rwa");
+  ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa","nft"]' && await o.page.inputValue("#rs-cohort") === "rwa");
+  await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
+  ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/?band=high&status=rated&sort=-severity");
+  ok(`${vp.name} index, link with filters that cannot be applied: said, and not shown as set`, /That filter was not applied/.test(await text(o.page)) && /That order was not applied/.test(await text(o.page)) && await o.page.inputValue("#rs-band") === "");
+  await sound(o, vp, "index, filters not applied");
+  await o.ctx.close();
+
+  // Altered answers: the real body with one thing changed.
+  const alter = (pathname, test, change) => async (u) => {
+    if (u.pathname !== pathname || !test(u.searchParams)) return null;
+    const b = await (await answer(world, u.pathname + u.search)).json(); change(b); return { status: 200, body: JSON.stringify(b) };
+  };
+  o = await open(browser, base, vp, "/research/", { over: alter("/api/v1/rankings/fungible/snapshots", () => true, (b) => b.data.unshift({ ...b.data[0], snapshot_id: "later", snapshot_at: "2026-11-09T00:00:00.000Z" })) });
+  ok(`${vp.name} index, list set back: says an earlier snapshot is in use, and marks it current`, await V(o.page, '[data-banner="set-back"]') && /2026-11-02 \(current\)/.test(await o.page.$eval("#rs-asof option:checked", (e) => e.textContent)));
+  await sound(o, vp, "index, list set back");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/?cohort=nft", { over: async (u) => {
+    if (u.pathname !== "/api/v1/rankings/nft") return null;
+    const b = await (await answer(world, "/api/v1/rankings/fungible?include=all")).json(); b.meta.coverage.snapshot.cohort = "nft";
+    b.data.forEach((r) => { r.indicative_value = r.circulating_market_cap; delete r.circulating_market_cap; });
+    return { status: 200, body: JSON.stringify(b) };
+  } });
+  const nft = await V(o.page, "#rs-table") ? await o.page.textContent("#rs-table") : "";
+  ok(`${vp.name} index, NFT collections: the column, caption and each value say indicative, not a cap`, /Indicative value/.test(nft) && !/ranked by circulating|Circulating cap/i.test(nft) &&
+    (await o.page.$$("#rs-table [data-indicative]")).length > 0 && /not a market capitalization/.test(await text(o.page)), nft.slice(0, 400));
+  await sound(o, vp, "index, NFT");
+  await o.ctx.close();
+
+  const ev = `/api/v1/assets/${world.rated}/evidence`, undated = (q) => !q.get("as_of") && !q.get("snapshot");
+  const newer = alter(ev, undated, (b) => Object.assign(b.data.snapshot, { snapshot_id: "f".repeat(64), as_of: "2027-01-01T00:00:00.000Z" }));
+  for (const [name, url] of [["asset", "/research/asset/?id=" + world.rated + "&as_of=" + world.riskDay], ["rating record", `/research/rating/?id=${world.rated}&snapshot=${world.riskSnapshot}`]]) {
+    o = await open(browser, base, vp, url, { over: newer });
+    ok(`${vp.name} ${name}, newer rating in force: says superseded and links forward`, await V(o.page, name === "asset" ? '[data-banner="historical"]:has([data-superseded]) a' : '[data-banner="superseded"] a'));
+    await sound(o, vp, name + ", superseded");
+    await o.ctx.close();
+    o = await open(browser, base, vp, url, { over: (u) => u.pathname === ev && undated(u.searchParams) ? { status: 503 } : null });
+    ok(`${vp.name} ${name}, current rating unreadable: says it was not checked`, await V(o.page, '[data-banner="unknown"]') && !(await V(o.page, '[data-banner="superseded"], [data-superseded]')));
+    await o.ctx.close();
+  }
+  o = await open(browser, base, vp, "/research/asset/?id=" + world.rated);
+  const inputs = await o.page.$$eval("#ra-dims-table [data-input]", (x) => x.length);
+  ok(`${vp.name} asset: a dimension with several inputs lists each`, inputs > 1, inputs);
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/asset/?id=" + world.B);
+  ok(`${vp.name} asset with an accepted correction: it is on the timeline`, /corrected from .+ to “ABD”/.test(await text(o.page)) && /timeline is not served/.test(await text(o.page)));
+  await sound(o, vp, "asset, corrected");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?symbol=PL0", { over: () => ({ status: 503 }) });
+  ok(`${vp.name} ticker lookup down: unavailable with a retry, not endless loading`, await V(o.page, '#ra-body [data-state="unavailable"] a') && !/No asset in the dataset/.test(await text(o.page)));
+  await sound(o, vp, "ticker, down");
+  await o.ctx.close();
+
   let cut = true;
   o = await open(browser, base, vp, "/research/asset/?id=" + world.rated, { over: () => cut ? "abort" : null });
   ok(`${vp.name} asset, connection cut: unavailable, not "not found", no figure`, await V(o.page, '#ra-body [data-state="unavailable"]') && !/not recorded|\/100/.test(await text(o.page)));
@@ -129,7 +190,7 @@ async function states(browser, base, vp) {
   await o.ctx.close();
 
   o = await open(browser, base, vp, "/research/asset/?id=" + world.rated, { cleared: false });
-  ok(`${vp.name} asset under the deployed licence register: values withheld and said so`, /withheld under source licence/i.test(await text(o.page)));
+  ok(`${vp.name} asset under the deployed licence register: values withheld and said so`, /withheld under source licence/i.test(await text(o.page)) && /Not shown/.test(await text(o.page)));
   await sound(o, vp, "asset, licence-withheld");
   await o.ctx.close();
 

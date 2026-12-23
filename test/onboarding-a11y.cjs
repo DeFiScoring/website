@@ -275,31 +275,31 @@ async function caseStepChange(browser, base, vp) {
 // waiting for the page's later scripts. Those scripts are held back here:
 // controls that need them must wait, and closing the dialog cancels the wait.
 async function caseSlowScripts(browser, base, vp) {
-  const held = async (obState, signedIn, fragment = "") => {
+  const held = async (obState, signedIn, route = "/dashboard/") => {
     const { ctx, page } = await newPage(browser, base, vp, { obState, signedIn });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     let release; const gate = new Promise((r) => { release = r; });
     await ctx.route("**/assets/js/score-bands.js*", async (route) => { await gate; await route.continue(); });
-    await page.goto(base + "/dashboard/" + fragment, { waitUntil: "commit" });
+    await page.goto(base + route, { waitUntil: "commit" });
     return { ctx, page, errors, release };
   };
   const loading = (page) => page.evaluate(() => document.querySelector("#ob-signin").getAttribute("aria-busy") === "true");
 
-  // The dialog is open before the page has loaded. The browser then moves to
-  // the #fragment, which clears focus unless the dialog takes it back.
-  let t = await held({ status: "new", step: 1 }, false, "#defi-home-grid");
-  await waitOpen(t.page).catch(() => {});
-  const stateAtOpen = await t.page.evaluate(() => document.readyState);
-  t.release();
-  await t.page.waitForLoadState("load");
-  await t.page.waitForTimeout(400);
-  const kept = await focusInfo(t.page);
-  check(`${vp.name}: a dialog open before the page loads keeps focus when the address has a #fragment`,
-    stateAtOpen !== "complete" && kept.inside, `readyState at open=${stateAtOpen} activeElement=${kept.tag}`);
-  await t.ctx.close();
+  // The browser applies a #fragment as loading finishes, after the dialog has
+  // opened, and clears focus when the target cannot take it.
+  let h = await held({ status: "new", step: 1 }, false, "/dashboard/#defi-home-grid");
+  await waitOpen(h.page).catch(() => {});
+  const before = (await focusInfo(h.page)).inside && await h.page.evaluate(() => document.readyState !== "complete");
+  h.release();
+  await h.page.waitForFunction(() => document.readyState === "complete", null, { timeout: 10000 }).catch(() => {});
+  await h.page.waitForTimeout(300);
+  const after = await focusInfo(h.page);
+  check(`${vp.name}: focus stays in the dialog when a #fragment is applied after it opens`, before && after.inside,
+    `before=${before} activeElement=${after.tag}`);
+  await h.ctx.close();
 
-  t = await held({ status: "new", step: 1 }, true);
+  let t = await held({ status: "new", step: 1 }, true);
   await waitOpen(t.page).catch(() => {});
   check(`${vp.name}: step 1 opens while later scripts are still loading`,
     (await isOpen(t.page)) && !(await t.page.evaluate(() => !!window.DefiBands)));
