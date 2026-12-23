@@ -295,6 +295,10 @@ check("licence: the withheld market values appear in no format (cost 20 bps, 3 v
 
 // ── 4. past as_of, explicit snapshot, superseded, no snapshot ────────────────
 const past = await get(path_("tok_full", "?as_of=" + encodeURIComponent(at(AS_OF, 0.5))));
+check("#156: the answer states its subject in the contract shape, current and past, with the id `asset` and evidence_items name",
+  [cur, past].every((r) => JSON.stringify(r.body.data.subject) === JSON.stringify({ subject_type: "asset", subject_id: "tok_full" }) &&
+    r.body.data.asset.asset_id === "tok_full" && r.body.data.asset.subject_type === "asset" &&
+    JSON.stringify(r.body.data.evidence_items.subject) === JSON.stringify(r.body.data.subject)), [cur.body.data.subject, past.body.data.evidence_items.subject]);
 check("past as_of before the revision was published: the original snapshot, marked superseded by the revision",
   past.body.data.snapshot.snapshot_id === S1.snapshot_id && past.body.data.superseded_by?.snapshot_id === R1.snapshot_id && past.body.data.snapshot.as_of === AS_OF, past.body.data.superseded_by);
 const afterRev = await get(path_("tok_full", "?as_of=" + encodeURIComponent(at(AS_OF, 2))));

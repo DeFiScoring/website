@@ -218,8 +218,10 @@ rejects("market size as an empty string", { ...mkt, amount: "" }, "market_size_a
 accepts("severity on a deployment subject", { ...sev, subject_type: "deployment" });
 accepts("market size on an nft_collection subject", { ...mkt, subject_type: "nft_collection" });
 accepts("coverage on a portfolio subject", { ...cov, subject_type: "portfolio" });
-rejects("severity on a portfolio subject (pending owner decision)", { ...sev, subject_type: "portfolio" }, "quantity_not_defined_for_subject");
-rejects("market size on a portfolio subject (pending owner decision)", { ...mkt, subject_type: "portfolio" }, "quantity_not_defined_for_subject");
+accepts("aggregate severity on a portfolio subject (owner decision 2026-12-22)", { ...sev, subject_type: "portfolio" });
+accepts("total value on a portfolio subject (owner decision 2026-12-22)", { ...mkt, subject_type: "portfolio" });
+rejects("a portfolio severity that also carries an amount: the two are never one value", { ...sev, subject_type: "portfolio", amount: 1, currency: "USD" }, "severity_carries_market_size");
+rejects("a wallet index on a portfolio subject", { ...wal, subject_type: "portfolio" }, "quantity_not_defined_for_subject");
 rejects("any number on an entity subject (facts only)", { ...cov, subject_type: "entity" }, "quantity_not_defined_for_subject");
 rejects("the deprecated issuer alias as a quantity subject_type", { ...cov, subject_type: "issuer" }, "bad_subject_type");
 rejects("fx_pair as a quantity subject_type", { ...mkt, subject_type: "fx_pair" }, "bad_subject_type");
@@ -269,6 +271,9 @@ const pfo = {
 };
 r = validatePayload(pfo, { requireSubject: true });
 check("requireSubject: nested legs with their own asset subject validate under a portfolio payload", r.ok, r.errors);
+r = validatePayload({ ...pfo, legs: [{ overall: sev }] }, { requireSubject: true });
+r = validatePayload({ ...pfo, total_value: { ...mkt, subject_type: "portfolio" }, aggregate_risk: { ...sev, subject_type: "portfolio" } }, { requireSubject: true });
+check("requireSubject: a portfolio states total value and aggregate risk side by side, each with its own tag", r.ok, r.errors);
 r = validatePayload({ ...pfo, legs: [{ overall: sev }] }, { requireSubject: true });
 check("requireSubject: an asset severity directly under a portfolio subject is refused", subjectErr(r, "$.legs[0].overall: quantity_subject_mismatch"), r.errors);
 r = validatePayload({ ...pfo, legs: [{ subject: { subject_type: "wallet", subject_id: W }, overall: sev }] }, { requireSubject: true });
@@ -374,8 +379,8 @@ check("doc version matches the library contract version", doc.includes(`Version:
 check("doc History has a line for the current version", doc.includes(`- ${QUANTITIES_CONTRACT_VERSION}:`));
 check("doc states every unit, direction and horizon rule (via the generated table)",
   QUANTITY_KEYS.every((k) => doc.includes(QUANTITIES[k].unit) && (QUANTITIES[k].direction === "none" || doc.includes("`" + QUANTITIES[k].direction + "`"))));
-check("doc records the pending owner decisions (portfolio aggregate, protocol number)",
-  /Pending owner decisions/.test(doc) && /portfolio aggregate/i.test(doc) && /protocol_safety_score/.test(doc));
+check("doc records the owner decisions (portfolio aggregate, protocol number) with their date",
+  /### Owner decisions/.test(doc) && !/Pending owner decisions/.test(doc) && doc.includes("22 December 2026") && /portfolio aggregate/i.test(doc) && /protocol_safety_score/.test(doc));
 
 // ── 9. size is not safety, in storage ───────────────────────────────────────
 // No table stores a severity next to a market size. An allowlisted table needs
@@ -399,8 +404,8 @@ check("subject.js bindingProblems() is empty", SUBJ.bindingProblems().length ===
 check("every scored subject type has at least one quantity; entity has none",
   SUBJECT_TYPES.filter((t) => t !== "entity").every((t) => QUANTITY_KEYS.some((k) => QUANTITIES[k].subject_types.includes(t)))
   && !QUANTITY_KEYS.some((k) => QUANTITIES[k].subject_types.includes("entity")));
-check("no quantity accepts portfolio except coverage and model_confidence (aggregate pending owner decision)",
-  QUANTITY_KEYS.filter((k) => QUANTITIES[k].subject_types.includes("portfolio")).sort().join() === "coverage,model_confidence");
+check("portfolio takes total value and aggregate risk as separate quantities, plus coverage and model_confidence",
+  QUANTITY_KEYS.filter((k) => QUANTITIES[k].subject_types.includes("portfolio")).sort().join() === "coverage,market_size,model_confidence,risk_severity");
 check("the legacy protocol number stays labelled with its legacy scale and non-conforming direction",
   (() => { const e = LEGACY_INVENTORY.find((i) => i.id === "protocol_safety_score");
     return e.scale === "0–100" && e.direction === "higher_is_safer" && e.conforms === false && e.quantity === "risk_severity"; })());

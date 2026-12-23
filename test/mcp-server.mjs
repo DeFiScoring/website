@@ -160,6 +160,29 @@ check("every successful tool call logs how many fields left, equal to the struct
 check("every refusal and non-tool entry logs 0 fields", gs.log.filter((l) => l.outcome !== "ok" || !l.tool).every((l) => l.fields === 0) && gs.log.some((l) => l.outcome !== "ok"), gs.log.filter((l) => l.outcome !== "ok").map((l) => [l.tool, l.outcome, l.fields]));
 check("every entry carries an integer field count", gs.log.every((l) => Number.isInteger(l.fields) && l.fields >= 0), null);
 
+console.log("activity retention: 90 days (S06-4)");
+{
+  const rs = G.emptyGrantStore();
+  rs.grants.set("g_mine", { grant_id: "g_mine", user: "usr_a" });
+  rs.grants.set("g_other", { grant_id: "g_other", user: "usr_b" });
+  const t0 = T0;
+  G.recordActivity(rs, { grant_id: "g_mine", tool: "get_rating", outcome: "ok", fields: 4 }, t0);
+  G.recordActivity(rs, { grant_id: "g_other", tool: "get_rating", outcome: "ok", fields: 4 }, t0 + DAY);
+  G.recordActivity(rs, { grant_id: "g_mine", tool: "get_evidence", outcome: "ok", fields: 9 }, t0 + 89 * DAY);
+  check("the retention window is 90 days, the longest grant", G.ACTIVITY_RETENTION_MS === 90 * DAY && G.ACTIVITY_RETENTION_MS === G.MAX_GRANT_MS, G.ACTIVITY_RETENTION_MS);
+  check("an entry younger than 90 days is kept", G.listActivity(rs, "usr_a", t0 + 90 * DAY - 1).length === 2, rs.log);
+  check("an entry 90 days old is deleted, even with no new write", G.listActivity(rs, "usr_a", t0 + 90 * DAY).map((e) => e.tool).join() === "get_evidence" && rs.log.length === 2, rs.log);
+  check("recording prunes too: a write at day 91 leaves only entries inside the window",
+    (G.recordActivity(rs, { grant_id: "g_mine", tool: "get_rating", outcome: "denied_book" }, t0 + 91 * DAY), rs.log.map((e) => e.tool + "@" + e.at.slice(0, 10)).join()) === `get_evidence@${new Date(t0 + 89 * DAY).toISOString().slice(0, 10)},get_rating@${new Date(t0 + 91 * DAY).toISOString().slice(0, 10)}`, rs.log);
+  check("listActivity shows only the user's own grants, newest first, with the field count", (() => { const l = G.listActivity(rs, "usr_a", t0 + 91 * DAY); return l.length === 2 && l[0].outcome === "denied_book" && l[0].fields === 0 && l[1].fields === 9 && l.every((e) => e.grant_id === "g_mine"); })(), G.listActivity(rs, "usr_a", t0 + 91 * DAY));
+  check("pruneActivity returns how many entries it deleted and keeps the array in place", (() => { const ref = rs.log; const n = G.pruneActivity(rs, t0 + 200 * DAY); return n === 2 && rs.log === ref && ref.length === 0; })(), rs.log);
+  const before = gs.log.length, saved = clock;
+  clock = saved + 91 * DAY;
+  await rpc(null, "initialize", {});
+  check("the server prunes on write: after 91 days only the new entry remains", before > 1 && gs.log.length === 1 && gs.log[0].outcome === "invalid_token" && gs.log[0].fields === 0, { before, after: gs.log });
+  clock = saved;
+}
+
 console.log("compatibility table");
 const compat = readFileSync(new URL("../docs/api/v2/mcp.md", import.meta.url), "utf8");
 check("ChatGPT, Claude and a generic client are listed", /ChatGPT/.test(compat) && /Claude/.test(compat) && /[Gg]eneric/.test(compat), null);

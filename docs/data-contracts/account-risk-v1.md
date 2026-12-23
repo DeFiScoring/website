@@ -56,10 +56,10 @@ from D1, and nothing else is affected.
   - a `chain:0x…` or slug legacy item is `unknown_asset` (the registry has no
     slug key and no chain-slug map);
   - a missing registry is `503 registry_unavailable`, never "not found".
-- **Quota not configured is refused.** `asset_watchlist.size` has no approved
-  value (#223), so adding an item is `503 quota_not_configured` until the owner
-  sets one in `worker/lib/tiers.js`. It is never allowed by default, and it
-  never counts against `watchlist.size` (watched wallets).
+- **Quota.** `asset_watchlist.size` is 5, 50, 500 or 100000 by plan
+  (`worker/lib/tiers.js`, set by the owner on 2026-12-22). It never counts
+  against `watchlist.size` (watched wallets). If the value were missing, adding
+  an item would be `503 quota_not_configured`, never allowed by default.
 - **Missing data is not safe.** Rules are offered only on metrics with a live
   source. Today that is `coverage` once a snapshot is published: no class has
   a gate-passed model, and portfolios have no recorded series. A gap in a dry

@@ -228,6 +228,13 @@ function child(code) {
   }
   check("recorder: 0x-hex under a secret-named field is kept (it is not a credential)", out.includes("ab".repeat(32)));
   check("recorder: the scrubbed capture passes the final check", (() => { try { scrubCapture(rec.entries()); return true; } catch { return false; } })());
+  // The key can be followed by anything in a text body (#1352).
+  const KU = `https://node.example.invalid/v2/${PATHKEY}`;
+  const recText = makeRecorder(async () => new Response(`at ${KU}, (${KU}) or ${KU}. "${KU.replaceAll("/", "\\/")}" ${KU}?a=1`, { headers: { "content-type": "text/plain" } }), { secrets: [] });
+  await recText.fetch("https://api.example.invalid/x");
+  const outText = JSON.stringify(recText.entries());
+  check("recorder: a path key in a text body is redacted whatever follows it, and the capture passes the final check",
+    !outText.includes(PATHKEY) && outText.split("<redacted>").length === 6 && (() => { try { scrubCapture(recText.entries()); return true; } catch { return false; } })(), outText);
   let caught = null;
   try { scrubCapture([{ request: "GET a.invalid/", responses: [{ json: { session: jwt } }] }]); } catch (e) { caught = e; }
   check("recorder: the final check refuses a capture with a bare JWT in a body", /credential/.test(caught?.message || ""));

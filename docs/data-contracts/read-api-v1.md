@@ -129,6 +129,7 @@ Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{no
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot (#179): the item, each driver (dimension) with its severity, band and status, the features behind it and the observations behind each feature. Default: the cohort's current snapshot (its pointer). `?snapshot=` addresses one published snapshot; `?as_of=` picks the latest snapshot whose as-of and publication are both at or before that time. `?format=json` or `?format=csv` returns the export file instead of the envelope. |
 
 Body (`data`), in the shape the browser export reads (`assets/js/research-export.js` `build()`), so the page, the JSON export and the CSV export use one builder:
+- `subject` `{ subject_type: "asset", subject_id }` (#156): the asset, in the shape every `/api/v1` item uses ([subjects.md](subjects.md)). The id is the one the snapshot holds.
 - `asset` `{ subject_type, asset_id, name: null, symbol: null, name_reason: "not-recorded", classes }`. A risk snapshot holds no display name.
 - `snapshot` `{ snapshot_id, cohort_id, as_of, published_at, content_hash, revision_of, item_hash, model_version, model_role, model_card_url, aggregation, rating, dimensions, unattributed_features, evidence, links, critical_condition }`.
   - `rating` `{ status (lifecycle word), value (severity or null), band, label, direction, horizon, as_of, confidence, coverage, withheld_reason, reasons }`. No value or band is invented for an item that is not rated.
@@ -209,6 +210,10 @@ A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the re
 ## Follow-ups
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
 - **The corrections marker** (#158) and its change-feed events.
+
+## Corrections name their subject (#156)
+
+Each entry of `GET /api/v1/corrections` and `GET /api/v1/assets/{id}/corrections` has `subject { subject_type, subject_id }`, and so does the per-asset answer itself (`data.subject`). The flat `subject_id` and `subject_type` stay, with the same values. `correctionEntry` requires `subject`.
 
 ## Pinned example payloads (adapter contract for Session 06)
 

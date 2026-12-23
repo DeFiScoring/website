@@ -229,10 +229,11 @@
     "correctionEntry": {
       "description": "One decided correction in GET /api/v1/corrections and an asset's corrections (#158). Reporter contact and steward notes are never published.",
       "type": "object", "additionalProperties": false,
-      "required": ["request_id", "subject_id", "subject_type", "field", "state", "reason_category", "old_value", "new_value", "effective_at",
+      "required": ["request_id", "subject", "subject_id", "subject_type", "field", "state", "reason_category", "old_value", "new_value", "effective_at",
         "recorded_at", "received_at", "lifecycle_event_key", "evidence_locator", "restatement_ref", "reporter_kind", "known_at", "links"],
       "properties": {
         "request_id": { "type": "string", "pattern": "^crq_" },
+        "subject": { "$ref": "#/$defs/subject" },
         "subject_id": { "type": "string" },
         "subject_type": { "type": "string" },
         "field": { "type": "string", "enum": ["identity", "ticker", "display_name", "legal_name", "issuer", "class", "deployment", "supply", "inclusion", "relationship", "other"] },
