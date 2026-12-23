@@ -37,7 +37,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
-import { lookThrough, concentration, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
+import { lookThrough, concentration, DEFAULT_MAX_DEPTH, graphKnownBy } from "./lookthrough.js";
 import { runScenario, canonicalJson } from "./scenarios.js";
 
 // 1.1.0 (#229): when no position was read at all (every read failed), the
@@ -134,7 +134,7 @@ export async function analyzePortfolio(reader, opts) {
     priced.push(row);
   }
 
-  const known = knownBy(registry.graph, asOfMs);
+  const known = graphKnownBy(registry.graph, asOfMs);
   if (known.later.length) note("relationship_after_as_of", { count: known.later.length, relationships: known.later, effect: "not followed; its share is opaque" });
 
   const lt = lookThrough(priced, known.graph, {
@@ -218,21 +218,6 @@ export async function analyzePortfolio(reader, opts) {
     inputs, ...(converted ? { converted } : {}), lookthrough_id: lt.lookthrough_id, scenario_run_id: scenario?.run_id ?? null,
   })))).slice(0, 32);
   return { ok: true, analysis: deepFreeze(analysis) };
-}
-
-/** The graph as it was known at `asOfMs`: edges dated later are marked, so lookThrough() leaves their share opaque. */
-function knownBy(graph, asOfMs) {
-  const later = [], out = {};
-  for (const [id, node] of Object.entries(graph)) {
-    if (!Array.isArray(node?.to) || !node.to.some((e) => Date.parse(e.as_of) > asOfMs)) { out[id] = node; continue; }
-    out[id] = { ...node, to: node.to.map((e) => {
-      if (!(Date.parse(e.as_of) > asOfMs)) return e;
-      later.push({ from: id, to: e.asset_id, relationship_as_of: e.as_of });
-      return { ...e, status: "not_known_yet" };
-    }) };
-  }
-  later.sort((a, b) => (`${a.from}>${a.to}` < `${b.from}>${b.to}` ? -1 : 1));
-  return { graph: out, later };
 }
 
 /** Totals in the portfolio's own currency, or null with the reason. Exact: no rounding. */
