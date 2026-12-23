@@ -1,5 +1,6 @@
 import { assembleContext } from './context.js';
 import { ALGORITHM, readArtifact } from './failure-fingerprint.mjs';
+import { parseUnambiguous } from './unambiguous-json.js';
 
 export const SPECIALIST_VERSION = 'intel-ci-debugging-repair-specialist/1';
 export const MEMORY_VERSION = 'intel-ci-repair-memory/1';
@@ -75,7 +76,7 @@ function visibleMemory(record, failure, scope, availableAt, heldout) {
     || !Number.isSafeInteger(record.provenance.line_start) || !Number.isSafeInteger(record.provenance.line_end)) return null;
 
   let memory;
-  try { memory = JSON.parse(record.text); } catch { return null; }
+  try { memory = parseUnambiguous(record.text); } catch { return null; }
   if (!hasFields(memory, ['schema', 'synthetic', 'fingerprint', 'time', 'recorded_at', 'revision', 'paths', 'summary', 'verification'])
     || memory.schema !== MEMORY_VERSION || memory.synthetic !== true || !matches(HEX, memory.fingerprint)
     || memory.fingerprint !== failure.fingerprint || !matches(REVISION, memory.revision)

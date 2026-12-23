@@ -1,4 +1,5 @@
 import { canonical, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, sha256 } from './bench.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 
 export const HELDOUT_MANIFEST = 'intel-heldout-manifest/1';
 export const HELDOUT_TASK = 'intel-heldout-task/1';
@@ -20,7 +21,7 @@ export class HeldoutError extends Error {
 function parseDocument(text) {
   if (typeof text !== 'string') throw new HeldoutError('invalid_document');
   try {
-    return JSON.parse(text);
+    return parseUnambiguous(text);
   } catch {
     throw new HeldoutError('invalid_document');
   }

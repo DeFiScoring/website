@@ -29,7 +29,8 @@
     "required": { "contents": "write", "pull_requests": "write" },
     "forbidden": ["administration", "workflows", "secrets", "actions", "environments", "deployments"]
   },
-  "approval": { "algorithm": "ed25519", "max_age_minutes": 60, "single_use": true },
+  "verification": { "schema": "intel.patch-verification.v1", "status": "passed", "engine": "linux-namespaces", "bound_to": ["patch_digest", "base_sha", "submitter"] },
+  "approval": { "schema": "intel.pr-approval.v2", "signed_fields": ["approval_id", "approver", "repository", "base", "base_sha", "head", "patch_digest", "text_digest", "approved_at", "expires_at"], "algorithm": "ed25519", "max_age_minutes": 60, "single_use": true },
   "client_operations": ["getRef", "createRef", "createCommit", "updateRef", "createPull"],
   "never": ["merge", "force update", "delete a ref", "write to a base or protected branch", "change repository settings"],
   "proposed_identity": {

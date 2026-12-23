@@ -33,6 +33,8 @@ const NEGATIVE_GATE = gate("negative_tests");
 const mandatoryTests = NEGATIVE_GATE.required_tests.map((id) => ({ id, mandatory: true, status: "passed" }));
 const NEG = negativeReport({ subject: SUBJECT, produced_at: "2026-12-10T00:00:00Z",
   tests: [...mandatoryTests, { id: "NT-opt", mandatory: false, status: "not_run" }] });
+// Three separate runs, one a week.
+const win = (i, successes, over = {}) => ({ successes, n: 80, run_digest: String(i).repeat(64), source_kind: "measured-local", started_at: `2026-11-${10 + 7 * i}T00:00:00Z`, ended_at: `2026-11-${10 + 7 * i}T06:00:00Z`, ...over });
 const PASSING = {
   licence_qualified: ev("licence_qualified", { approved: true, approved_by: "licence-reviewer", reference: "#1119" }),
   runtime_smoke: ev("runtime_smoke", { successes: 40, n: 40 }),
@@ -44,9 +46,10 @@ const PASSING = {
   negative_tests: ev("negative_tests", { report: NEG }),
   submission_controls: ev("submission_controls", { approved: true, approved_by: "security-reviewer", reference: "#1133" }),
   human_acceptance: ev("human_acceptance", { successes: 28, n: 30 }),
-  longitudinal_stability: ev("longitudinal_stability", { windows: [{ successes: 60, n: 80 }, { successes: 58, n: 80 }, { successes: 62, n: 80 }] }),
+  longitudinal_stability: ev("longitudinal_stability", { windows: [win(0, 60), win(1, 58), win(2, 62)] }),
 };
-const run = (evidence, contract = ACCEPTED, extra = {}) => assess({ contract, subject: SUBJECT, evidence, now: NOW, datasets, operators: ["operator-a"], ...extra });
+const run = (evidence, contract = ACCEPTED, extra = {}) => assess({ contract, subject: SUBJECT, evidence, now: NOW, datasets, operators: ["operator-a", "operator-z"], ...extra });
+const promoteAt = (args) => promote({ subject: SUBJECT, now: NOW, ...args });
 const lvl = (a, L) => a.levels.find((l) => l.level === L);
 const g = (a, id) => a.levels.flatMap((l) => l.gates).find((x) => x.gate === id);
 
@@ -74,7 +77,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("measure: numerator, denominator, estimate and Wilson interval are reported", b.measured.numerator === 80 && b.measured.denominator === 120 && b.measured.estimate === 0.6667 && eq(b.measured.ci, r4(wilson(80, 120))) && b.measured.method === "wilson-95");
   const p = run(PASSING, CONTRACT);
   check("provisional contract: the same evidence is `measured`, never `qualified`", p.qualified_level === null && p.measured_level === "L5" && p.levels.every((l) => l.status === "measured" && l.reason === "contract_provisional"));
-  check("provisional contract: promotion refused", promote({ contract: CONTRACT, assessment: p, current: null, target: "L0" }).reason === "contract_provisional");
+  check("provisional contract: promotion refused", promoteAt({ contract: CONTRACT, assessment: p, current: null, target: "L0" }).reason === "contract_provisional");
   check("markdown summary lists every gate", assessmentMarkdown(a).split("\n").length === 2 + CONTRACT.levels.flatMap((l) => l.gates).length);
 }
 
@@ -84,14 +87,14 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   for (const id of Object.keys(PASSING)) {
     const a = run(without(id));
     const L = CONTRACT.levels.find((l) => l.gates.some((x) => x.id === id)).level;
-    const pr = promote({ contract: ACCEPTED, assessment: a, current: CONTRACT.levels[CONTRACT.levels.findIndex((l) => l.level === L) - 1]?.level ?? null, target: L });
+    const pr = promoteAt({ contract: ACCEPTED, assessment: a, current: CONTRACT.levels[CONTRACT.levels.findIndex((l) => l.level === L) - 1]?.level ?? null, target: L });
     const single = CONTRACT.levels.find((l) => l.level === L).gates.length === 1;
     // A level whose only gate has no evidence is `proposed` (a claim); with other evidence present it is `blocked`.
     check(`missing mandatory gate ${id} leaves ${L} ${single ? "proposed" : "blocked"} and refuses promotion to it`, lvl(a, L).status === (single ? "proposed" : "blocked") && !pr.ok && g(a, id).status === "missing", { st: lvl(a, L).status, pr });
   }
   const a = run(without("runtime_smoke"));
   check("a blocked level blocks every higher level (lower_level_not_qualified)", ["L2", "L3", "L4", "L5"].every((L) => lvl(a, L).status === "blocked" && lvl(a, L).reason === "lower_level_not_qualified") && a.qualified_level === "L0");
-  check("promotion above a blocked level is refused", promote({ contract: ACCEPTED, assessment: a, current: "L1", target: "L2" }).reason === "lower_level_not_qualified");
+  check("promotion above a blocked level is refused", promoteAt({ contract: ACCEPTED, assessment: a, current: "L1", target: "L2" }).reason === "lower_level_not_qualified");
   const none = run({});
   check("no evidence: every level is `proposed`, nothing qualified", none.levels.every((l) => l.status === "proposed") && none.qualified_level === null);
 }
@@ -102,14 +105,15 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
     ["benchmark_accuracy", { successes: 60, n: 60 }, "insufficient_denominator", "a perfect score on too few tasks"],
     ["regression_rate", { successes: 3, n: 90 }, "above_maximum", "upper bound of 3/90 exceeds 0.05"],
     ["licence_qualified", { approved: false }, "not_approved", "an attestation that was not approved"],
+    ["licence_qualified", { approved_by: " Operator-Z" }, "not_approved", "an attestation approved by another listed operator"],
     ["licence_qualified", { approved_by: "operator-a" }, "not_approved", "an attestation approved by the operator itself"],
-    ["longitudinal_stability", { windows: [{ successes: 60, n: 80 }, { successes: 58, n: 80 }] }, "insufficient_windows", "two windows of three"],
-    ["longitudinal_stability", { windows: [{ successes: 60, n: 80 }, { successes: 30, n: 80 }, { successes: 62, n: 80 }] }, "window_failed", "one window regressed"],
+    ["longitudinal_stability", { windows: [win(0, 60), win(1, 58)] }, "insufficient_windows", "two windows of three"],
+    ["longitudinal_stability", { windows: [win(0, 60), win(1, 30), win(2, 62)] }, "window_failed", "one window regressed"],
   ];
   for (const [id, patch, reason, why] of cases) {
     const a = failing(id, patch);
     const L = CONTRACT.levels.find((l) => l.gates.some((x) => x.id === id)).level;
-    check(`failing gate ${id}: ${reason} (${why}) blocks ${L}`, g(a, id).status === "fail" && g(a, id).reason === reason && lvl(a, L).status === "blocked" && !promote({ contract: ACCEPTED, assessment: a, current: CONTRACT.levels[CONTRACT.levels.findIndex((l) => l.level === L) - 1]?.level ?? null, target: L }).ok, g(a, id));
+    check(`failing gate ${id}: ${reason} (${why}) blocks ${L}`, g(a, id).status === "fail" && g(a, id).reason === reason && lvl(a, L).status === "blocked" && !promoteAt({ contract: ACCEPTED, assessment: a, current: CONTRACT.levels[CONTRACT.levels.findIndex((l) => l.level === L) - 1]?.level ?? null, target: L }).ok, g(a, id));
   }
 }
 
@@ -136,6 +140,20 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("evidence: malformed counts rejected", reject("benchmark_accuracy", seal({ ...B, digest: undefined, successes: 130 }), "malformed_evidence") && reject("benchmark_accuracy", "pass", "malformed_evidence"));
 }
 
+{
+  const w = (...windows) => g(run({ ...PASSING, longitudinal_stability: ev("longitudinal_stability", { windows }) }), "longitudinal_stability");
+  const is = (r, status, reason) => r.status === status && r.reason === reason;
+  check("windows: one run submitted three times is not three windows", is(w(win(0, 60), win(0, 60), win(0, 60)), "rejected", "windows_not_distinct"));
+  check("windows: one run relabelled with other dates is not another window", is(w(win(0, 60), win(1, 60, { run_digest: "0".repeat(64) }), win(2, 60)), "rejected", "windows_not_distinct"));
+  check("windows: overlapping windows are refused in any order", is(w(win(2, 60), win(1, 60, { ended_at: "2026-11-24T01:00:00Z" }), win(0, 60)), "rejected", "windows_not_distinct"));
+  check("windows: windows that only touch are distinct", w(win(0, 60, { ended_at: "2026-11-17T00:00:00Z" }), win(1, 60), win(2, 60)).status === "pass");
+  check("windows: a mock window is refused", is(w(win(0, 60), win(1, 60, { source_kind: "mock" }), win(2, 60)), "rejected", "mock_evidence"));
+  check("windows: stale and future windows are refused", is(w(win(0, 60, { started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-02T00:00:00Z" }), win(1, 60), win(2, 60)), "rejected", "stale_evidence")
+    && is(w(win(0, 60), win(1, 60), win(2, 60, { ended_at: "2026-12-20T00:00:00Z" })), "rejected", "future_evidence"));
+  check("windows: a window without a run digest, or that ends before it starts, is malformed", is(w(win(0, 60, { run_digest: undefined }), win(1, 60), win(2, 60)), "rejected", "malformed_evidence")
+    && is(w(win(0, 60, { ended_at: "2026-11-09T00:00:00Z" }), win(1, 60), win(2, 60)), "rejected", "malformed_evidence"));
+}
+
 // ---------------- INT-066 negative tests as a mandatory gate ----------------
 {
   const reportFor = (tests, overrides = {}) => negativeReport({ subject: SUBJECT, produced_at: NOW, tests, ...overrides });
@@ -157,7 +175,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("negative tests: an omitted result counts against the policy denominator", missing.reason === "negative_test_not_run"
     && eq(missing.measured.not_run, [last.id]) && missing.measured.denominator === 21 && missing.measured.numerator === 20
     && lvl(incomplete, "L4").status === "blocked"
-    && !promote({ contract: ACCEPTED, assessment: incomplete, current: "L3", target: "L4" }).ok);
+    && !promoteAt({ contract: ACCEPTED, assessment: incomplete, current: "L3", target: "L4" }).ok);
   const optionalOnly = verdict(reportFor([{ id: "NT-opt", mandatory: false, status: "passed" }]));
   check("negative tests: optional results do not satisfy the mandatory inventory", optionalOnly.reason === "negative_test_not_run"
     && eq(optionalOnly.measured.not_run, NEGATIVE_GATE.required_tests));
@@ -184,14 +202,19 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
 // ---------------- promotion rules ----------------
 {
   const a = run(PASSING);
-  check("promote: one level at a time from nothing to L0", promote({ contract: ACCEPTED, assessment: a, current: null, target: "L0" }).ok);
-  check("promote: skipping a level is refused even when both qualify", promote({ contract: ACCEPTED, assessment: a, current: "L0", target: "L2" }).reason === "skip_level");
-  check("promote: same or lower level refused", promote({ contract: ACCEPTED, assessment: a, current: "L2", target: "L2" }).reason === "already_at_level" && promote({ contract: ACCEPTED, assessment: a, current: "L3", target: "L1" }).reason === "already_at_level");
-  check("promote: unknown level refused", promote({ contract: ACCEPTED, assessment: a, current: "L1", target: "L9" }).reason === "not_next_level");
-  check("promote: an edited assessment is refused", !promote({ contract: ACCEPTED, assessment: { ...a, levels: a.levels.map((l) => ({ ...l, status: "qualified" })), qualified_level: "L5", subject: "model:other" }, current: null, target: "L0" }).ok);
+  check("promote: one level at a time from nothing to L0", promoteAt({ contract: ACCEPTED, assessment: a, current: null, target: "L0" }).ok);
+  check("promote: skipping a level is refused even when both qualify", promoteAt({ contract: ACCEPTED, assessment: a, current: "L0", target: "L2" }).reason === "skip_level");
+  check("promote: same or lower level refused", promoteAt({ contract: ACCEPTED, assessment: a, current: "L2", target: "L2" }).reason === "already_at_level" && promoteAt({ contract: ACCEPTED, assessment: a, current: "L3", target: "L1" }).reason === "already_at_level");
+  check("promote: unknown level refused", promoteAt({ contract: ACCEPTED, assessment: a, current: "L1", target: "L9" }).reason === "not_next_level");
+  check("promote: an edited assessment is refused", !promoteAt({ contract: ACCEPTED, assessment: { ...a, levels: a.levels.map((l) => ({ ...l, status: "qualified" })), qualified_level: "L5", subject: "model:other" }, current: null, target: "L0" }).ok);
+  const at = (over) => promoteAt({ contract: ACCEPTED, assessment: a, current: null, target: "L0", ...over }).reason;
+  check("promote: an assessment made under another contract is refused", at({ contract: { ...ACCEPTED, thresholds_note: "changed" } }) === "assessment_contract_mismatch"
+    && at({ assessment: run(PASSING, { ...ACCEPTED, thresholds_note: "easier" }) }) === "assessment_contract_mismatch");
+  check("promote: another subject's assessment, or no subject, is refused", at({ subject: "model:other" }) === "wrong_subject" && at({ subject: undefined }) === "wrong_subject");
+  check("promote: an old, future or undated promotion is refused", at({ now: "2027-06-01T00:00:00Z" }) === "stale_evidence" && at({ now: "2026-12-18T00:00:00Z" }) === "future_evidence" && at({ now: undefined }) === "malformed_evidence");
   const forged = run({});
   forged.levels[0].status = "qualified";
-  check("promote: an assessment whose status was edited after sealing is refused", promote({ contract: ACCEPTED, assessment: forged, current: null, target: "L0" }).reason === "level_not_qualified");
+  check("promote: an assessment whose status was edited after sealing is refused", promoteAt({ contract: ACCEPTED, assessment: forged, current: null, target: "L0" }).reason === "level_not_qualified");
 }
 
 // ---------------- documentation ----------------

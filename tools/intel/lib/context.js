@@ -210,7 +210,8 @@ export function assembleContext({
     if (isHeldoutRecord(r, heldout)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
     const trust = typeof r.class === 'string' && Object.hasOwn(CLASS_TRUST, r.class) ? CLASS_TRUST[r.class] : null;
     if (!trust) { exclude(r.record_id, 'class_not_releasable', { class: r.class ?? null }); continue; }
-    if (hasCredential(r.text)) { exclude(r.record_id, 'credential_detected'); continue; }
+    // Escaping removes invisible characters, which can join a split token, so the shown text is checked too.
+    if ([r.text, escapeItemText(r.text), r.record_id, escapeItemText(r.record_id), String(r.provenance?.path ?? ''), escapeItemText(String(r.provenance?.path ?? ''))].some(hasCredential)) { exclude(r.record_id, 'credential_detected'); continue; }
     let permitted = false;
     try { permitted = rights(r, 'rag') === true; } catch { permitted = false; }
     if (!permitted) { exclude(r.record_id, 'rights_denied'); continue; }

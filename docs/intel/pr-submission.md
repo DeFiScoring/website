@@ -34,8 +34,8 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
 1. **Policy:**
    - the repository and base are allowed, and the head matches `^intel/[a-z0-9][a-z0-9._-]{2,80}$`;
    - no path is denied, at most 50 files and 512 KiB;
-   - the title is non-empty and at most 120 characters, without control characters;
-   - the body is at most 20,000 characters and has **no `@mention`**, so nobody is notified by the agent.
+   - the title is non-empty and at most 120 characters, without control characters, an `@mention` or a marker that switches CI off (`[skip ci]` and its variants, `skip-checks:`), because it is also the commit message;
+   - the body is at most 20,000 characters and has **no `@mention`**, so nobody is notified by the agent. Only the exact name `@example` is allowed.
 
    Denied paths:
    - `.github/`, `CODEOWNERS`, `.claude/`;
@@ -44,13 +44,15 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
    - `package(-lock).json`, `test/run.mjs`, `test/manifest.json`.
 2. **Patch:**
    - `patchDigest(request)` (over the repository, base, base commit and each path with its content's SHA-256) must equal `patch_digest`;
-   - an INT-063 verification record for that digest must say `verified: true`;
+   - an `intel.patch-verification.v1` record for that digest must say `verified: true` and `status: passed`, come from the `linux-namespaces` engine, and name this submitter and `base_sha`;
    - the record's own digest must match;
-   - the verifier must not be the submitter.
-3. **Approval:** an `intel.pr-approval.v1` record, checked as follows:
+   - the verifier must not be the submitter. Case and outer spaces do not make a different person, here or for the approver.
+
+   The record is sealed with a digest, not signed. The caller must take it from the verifier directly, never from the model or a tool's output. The human signature below is the control that a forged record cannot pass.
+3. **Approval:** an `intel.pr-approval.v2` record, checked as follows:
    - it is **signed with Ed25519** by an approver in the registry who has the `pr-approver` role;
    - the approver is not the submitter;
-   - it is signed over exactly the repository, base, `base_sha`, head and patch digest;
+   - it is signed over exactly the repository, base, `base_sha`, head, patch digest and `text_digest`, the digest of the title and body, so neither can change after a person has read them;
    - it is valid for a positive interval of at most 60 minutes, starting at `approved_at` and ending just before `expires_at`. The caller supplies a valid timestamp;
    - it is **single-use**: its id is consumed before any write, so a failure later cannot be replayed.
 4. **GitHub:**

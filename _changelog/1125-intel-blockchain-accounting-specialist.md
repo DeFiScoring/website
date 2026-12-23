@@ -2,3 +2,4 @@
 
 - Reconstructs finalized synthetic token ledgers, reconciles bridge escrow and compares netted claim exposure with an independent base census. Receipts pin admitted input evidence and the finalized cuts used for calculation.
 - The deferred offline suite covers forked observations, independently reported balances, bridge residuals, double-counted exposure, offsetting issuer errors and evidence refusals.
+- Inputs that repeat a JSON key or hold an unknown field are refused.

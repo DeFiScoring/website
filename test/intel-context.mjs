@@ -116,6 +116,16 @@ for (const k of Object.keys(expectEx)) check(`excluded text never appears: ${k}`
     check(`an admitted record holding a ${id} is excluded (${text.startsWith('NAME') ? 'joined to a name' : 'quoted'})`, out.ok && out.citations.length === 0 && out.excluded[0].reason === 'credential_detected' && !JSON.stringify(out).includes(token));
   }
   const code = rec('const token = readToken(env.API_TOKEN);\nconst password = await askPassword();');
+  const token = Object.values(tokens)[0]; const cut = Math.floor(token.length / 2);
+  const ask1 = (r) => assembleContext({ query: 'credential', hits: [{ record_id: r.record_id, score: 1 }], generation: { generation_id: 'g-cred', manifest_sha256: digestOf('m'), verified: true, records: [r] }, budget_tokens: 4000, rights: () => true });
+  for (const [name, hidden] of [['NUL', '\u0000'], ['a direction override', '\u202e'], ['a zero-width space', '\u200b']]) {
+    const out = ask1(rec(`value ${token.slice(0, cut)}${hidden}${token.slice(cut)}`));
+    check(`a token split by ${name} never appears joined in the prompt`, out.ok && !JSON.stringify(out).includes(token), JSON.stringify(out.excluded));
+  }
+  const inPath = rec('plain text'); inPath.provenance = { ...inPath.provenance, path: `src/${token}.js` };
+  check('a token in the source path excludes the record', ask1(inPath).excluded[0]?.reason === 'credential_detected');
+  for (const flag of ['true', 1, 'yes']) check(`eval_holdout ${JSON.stringify(flag)} counts as held out`, ask1(rec('answer', { eval_holdout: flag })).excluded[0]?.reason === 'heldout_evaluation');
+  check('eval_holdout false or absent does not', ask1(rec('ordinary', { eval_holdout: false })).citations.length === 1);
   const kept = assembleContext({ query: 'credential', hits: [{ record_id: code.record_id, score: 1 }], generation: { generation_id: 'g-cred', manifest_sha256: digestOf('m'), verified: true, records: [code] }, budget_tokens: 4000, rights: () => true });
   check('code that only names a token or password is kept', kept.ok && kept.citations.length === 1);
 }

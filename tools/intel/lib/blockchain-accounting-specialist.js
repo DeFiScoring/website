@@ -4,6 +4,7 @@ import {
   checkSnapshotConservation, crossChainSupply, finalityView, lookThrough, parseRaw,
   reconcileBridge, replayLedger, snapshotOf,
 } from './chainacct.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 
 export const SPECIALIST_VERSION = 'intel-blockchain-accounting-specialist/1';
 export const INPUT_VERSION = 'intel-blockchain-accounting-input/1';
@@ -17,6 +18,9 @@ const isKey = (value) => isLabel(value) && !Object.hasOwn(Object.prototype, valu
 const isIndex = (value) => Number.isSafeInteger(value) && value >= 0;
 
 const refuse = (code) => ({ version: SPECIALIST_VERSION, status: 'refused', code });
+// A field this tool does not know is refused: a misspelt one would otherwise fall back to a default.
+const onlyFields = (value, fields, code) => requireInput(isObject(value) && Object.keys(value).every((key) => fields.includes(key)), code);
+const TOKEN_FIELDS = ['decimals', 'chain', 'kind', 'of', 'ratio', 'symbol'];
 function requireInput(condition, code = 'invalid_inputs') {
   if (!condition) throw new ChainAcctError(code, 'specialist input rejected');
 }
@@ -53,14 +57,14 @@ export function runBlockchainAccounting(input) {
   if (!citation || citation.truncated) return refuse('evidence_unavailable');
 
   let payload;
-  try { payload = JSON.parse(snapshot.text); } catch { return refuse('invalid_inputs'); }
+  try { payload = parseUnambiguous(snapshot.text); } catch { return refuse('invalid_inputs'); }
   if (payload?.schema !== INPUT_VERSION || payload.operation !== operation || !isObject(payload.inputs)) return refuse('invalid_inputs');
 
   try {
     return {
       version: SPECIALIST_VERSION, operation, methodology: CONTRACT_VERSION,
       generation_id: context.generation_id, manifest_sha256: context.manifest_sha256, citation,
-      ...TOOLS[operation](payload.inputs),
+      ...TOOLS[operation]((onlyFields(payload.inputs, INPUT_FIELDS[operation]), payload.inputs)),
     };
   } catch (error) {
     if (error instanceof ChainAcctError) return refuse(error.code);
@@ -99,6 +103,8 @@ function validateTokens(tokens) {
   requireInput(isObject(tokens));
   for (const [token, specification] of Object.entries(tokens)) {
     requireInput(isKey(token) && isObject(specification));
+    onlyFields(specification, TOKEN_FIELDS);
+    if (specification.ratio !== undefined) onlyFields(specification.ratio, ['num', 'den']);
     checkDecimals(specification.decimals);
   }
 }
@@ -248,5 +254,10 @@ function reconcileExposure({ chain, tokens, holdings, issuers }) {
   return { status, finality: receipt, exposure, census, differences, collateral };
 }
 
+const INPUT_FIELDS = {
+  reconstruct_ledger: ['chain', 'tokens', 'observations', 'observed_snapshot'],
+  reconcile_bridge: ['source', 'destination', 'decimals', 'snapshot'],
+  reconcile_exposure: ['chain', 'tokens', 'holdings', 'issuers'],
+};
 const TOOLS = { reconstruct_ledger: reconstructLedger, reconcile_bridge: reconcileBridgeSnapshot, reconcile_exposure: reconcileExposure };
 export const OPERATIONS = Object.freeze(Object.keys(TOOLS));

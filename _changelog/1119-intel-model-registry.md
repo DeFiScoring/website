@@ -11,3 +11,4 @@
 - No downloads: the module has no network, process or file-system code. `verifyFiles` checks files already present through an injected reader.
 - Contract `tools/intel/contracts/model-registry.v1.json` and doc `docs/intel/model-registry.md`. The offline suite in `test/intel-model-registry.mjs` exercises the rights ledger with synthetic entries.
 - Registry times must be real UTC timestamps. Impossible dates such as 31 November are refused.
+- One evaluation run qualifies one model version, and evidence measured after the qualification event is refused.

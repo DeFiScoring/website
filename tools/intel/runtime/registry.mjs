@@ -230,6 +230,9 @@ export function applyEvent(registry, input, { authorize = () => false } = {}) {
       if (v.status !== "rights-qualified") return rejected("wrong-status", v.status);
       if (ev.by.id === v.proposer) return rejected("separation-of-duties");
       if (!validateEvidence(ev.evidence)) return rejected("invalid-evidence");
+      if (Date.parse(ev.evidence.measured_at) > Date.parse(ev.at)) return rejected("invalid-evidence", "measured after this event");
+      // One run measures one model version, so its digest qualifies one.
+      if ([...state.values()].some((other) => other !== v && other.history.some((h) => h.evidence?.digest === ev.evidence.digest))) return rejected("invalid-evidence", "already used for another model version");
       break;
     case "suspend":
       if (v.status === "revoked") return rejected("already-revoked");

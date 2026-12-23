@@ -21,7 +21,7 @@ This is part of the **internal engineering intelligence system**, not a customer
 ```js
 import { createRuntime } from "./tools/intel/runtime/runtime.mjs";
 const rt = createRuntime({
-  providers: [provider],              // injected; the module imports nothing
+  providers: [provider],              // injected; the module imports only the strict JSON reader
   authorizeModel: (providerId, modelId) => true, // default: deny everything
   approvals: [],                      // remote approvals, normally empty
   log: (event) => {},                 // raw provider errors go here only
@@ -56,7 +56,7 @@ An adapter for a real runtime is a provider. Examples are llama.cpp's server on 
 | `temperature` | 0–2. Default 0. |
 | `seed` | A 32-bit unsigned integer. It implies `seed-determinism`. |
 | `stop` | Up to 8 strings of at most 64 bytes each. It implies `stop-sequences`. |
-| `response_format` | `text` or `json`. `json` implies `json-output`, and the result's `json` holds the parsed value. |
+| `response_format` | `text` or `json`. `json` implies `json-output`, and the result's `json` holds the parsed value. Text that repeats an object key is refused like text that is not JSON. |
 | `require` | Extra features from `FEATURES`. |
 | `deadline_ms` | 1 ms to 1 h. Default 120 s. |
 

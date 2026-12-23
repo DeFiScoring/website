@@ -9,3 +9,4 @@
 - `tools/intel/runtime/contract-suite.mjs` holds ten provider contract checks. The mock runtimes pass all of them, and the deliberately broken mocks each fail the check aimed at them.
 - Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The mock runtime tests in `test/intel-runtime.mjs` run offline.
 - No model or runtime is acquired, installed or run.
+- JSON output that repeats an object key is refused, because a reader and the parser could take different values.

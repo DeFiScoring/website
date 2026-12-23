@@ -6,6 +6,8 @@ import { ALWAYS_EXCLUDED } from '../code/snapshot.mjs';
 import { checkPolicy, patchDigest, sealVerification, sha256 } from '../github/submit.mjs';
 import { defaultPolicy, RESULT_SCHEMA, run, validateCommand } from '../sandbox/sandbox.mjs';
 
+// Case does not make another person, as in submit.mjs and gates.mjs.
+const sameId = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 export const VERIFICATION_SCHEMA = 'intel.patch-verification.v1';
 export const SUITE_SCHEMA = 'intel.patch-verification-suite.v1';
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -176,7 +178,7 @@ export async function verifyPatch(request, options = {}) {
     return finish('refused', 'invalid_request');
   }
   inputs = { verifier, submitter: patch.submitter, base_sha: patch.base_sha, patch_digest: patch.patch_digest };
-  if (verifier === patch.submitter || cases?.author === patch.submitter) return finish('refused', 'verifier_not_independent');
+  if (sameId(verifier, patch.submitter) || sameId(cases?.author, patch.submitter)) return finish('refused', 'verifier_not_independent');
   if (!validSuite(cases)) return finish('refused', 'invalid_suite');
   const suite_sha256 = suiteDigest(cases);
   if (suite_sha256 !== approved_suite_sha256) return finish('refused', 'unapproved_suite');

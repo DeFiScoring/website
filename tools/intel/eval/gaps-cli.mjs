@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, describe } from "./gaps.mjs";
+import { parseUnambiguous } from "../lib/unambiguous-json.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const [cmd, file] = process.argv.slice(2);
@@ -22,7 +23,7 @@ if (cmd === "--write-contract") {
 }
 if (cmd !== "discover" || !file) { process.stderr.write("usage: gaps-cli.mjs discover <input.json> | --write-contract\n"); process.exit(2); }
 let input;
-try { input = JSON.parse(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
+try { input = parseUnambiguous(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
 const { resolveSource, ...rest } = input ?? {};
 const out = discover({ ...rest, resolveSource: null });
 process.stdout.write(JSON.stringify(out, null, 2) + "\n");

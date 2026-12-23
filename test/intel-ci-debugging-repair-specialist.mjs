@@ -260,5 +260,12 @@ check('INT-054 scores cutoff, repair selection and negative memory without passi
   assert.equal(benchmark.record.provenance.evidence_status, 'not_capability_evidence');
 });
 
+check('a memory record that repeats a key is not used', () => {
+  const twice = memory('repair-current', base);
+  twice.text = twice.text.replace('"outcome":"passed"', '"outcome":"failed","outcome":"passed"'); twice.digest = digestOf(twice.text);
+  assert.equal(reviewCiFailure(request([good])).proposal.revision, base.revision);
+  assert.equal(reviewCiFailure(request([twice])).status, 'no_verified_repair');
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;

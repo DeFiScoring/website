@@ -30,9 +30,9 @@ The level definitions belong to the qualification tracker, which this session co
 |---|---|---|
 | `rate` | `successes`, `n` | `n ≥ min_n`, and the **lower** bound of the Wilson 95% interval is at least `threshold` |
 | `max_rate` | `successes` (failures counted), `n` | `n ≥ min_n`, and the **upper** bound is at most `max` |
-| `attestation` | `approved`, `approved_by`, `reference` | Approved, with a reference, by someone other than the operator |
+| `attestation` | `approved`, `approved_by`, `reference` | Approved, with a reference, by someone other than the operator, a listed operator or the subject |
 | `negative_suite` | `report`, a sealed `intel.negative-tests.v1` | Every policy-required test and any supplemental mandatory test has `status: passed` |
-| `windows` | `windows[]` of `{ successes, n }` | At least `min_windows`, each passing as a `rate` |
+| `windows` | `windows[]` of `{ successes, n, run_digest, source_kind, started_at, ended_at }` | At least `min_windows`, each passing as a `rate`. Each window is its own measured run within the evidence age limit, and no two overlap |
 
 **Thresholds apply to the interval, not the point estimate.**
 - 55/100 has an estimate of 0.55 but a lower bound of 0.452, so it fails a 0.5 threshold.
@@ -62,6 +62,7 @@ Each piece of evidence is an object sealed with `digest`: the SHA-256 of its can
 | `heldout_contaminated` | `heldout.contaminated` is anything but `false`; unknown counts as contaminated |
 | `heldout_not_registered` | The dataset digest is not in the INT-062 registry passed in as `datasets` |
 | `malformed_evidence` | Bad counts or timestamps, or not an object |
+| `windows_not_distinct` | Two windows share a run digest, or overlap in time |
 | `report_schema` | A negative-test report with an invalid schema, digest or production time, a malformed or repeated result, or a required result labelled optional |
 | `negative_suite_unconfigured` | The qualification policy has no valid, nonempty and unique inventory of required test IDs |
 
@@ -87,11 +88,14 @@ The L4 negative gate uses the 21 required IDs pinned in the qualification contra
 
 ## Promotion
 
-`promote({ contract, assessment, current, target })` returns `{ ok, reason, from, to }`.
+`promote({ contract, assessment, current, target, subject, now })` returns `{ ok, reason, from, to }`. An assessment records the digest of the contract it was made under.
 
 | Reason | When |
 |---|---|
 | `contract_provisional` | The contract is not accepted |
+| `assessment_contract_mismatch` | The assessment was made under a different contract |
+| `wrong_subject` | The assessment is of another subject than the one to promote |
+| `stale_evidence`, `future_evidence`, `malformed_evidence` | The assessment is older than the evidence age limit at `now`, is dated after it, or `now` is not a UTC time |
 | `skip_level` | The target is more than one level above the current level |
 | `already_at_level` | The target is not above the current level |
 | `not_next_level` | An unknown level |

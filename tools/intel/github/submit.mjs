@@ -7,7 +7,7 @@
 //                  independent verification (INT-063) of that digest passed
 //   3. approval    a registered human approver, not the submitter, signed
 //                  (Ed25519) an approval over the exact repository, base,
-//                  base commit, head and patch digest; unexpired; unused
+//                  base commit, head, patch digest, title and body; unexpired; unused
 //   4. GitHub      the base is still at base_sha; the head does not exist
 // The client exposes only getRef, createRef, createCommit, updateRef
 // (never forced, never a base branch) and createPull (always draft). It
@@ -18,7 +18,8 @@ import crypto from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
 
 export const AUDIT_SCHEMA = "intel.pr-audit.v1";
-export const APPROVAL_SCHEMA = "intel.pr-approval.v1";
+export const VERIFICATION_SCHEMA = "intel.patch-verification.v1";
+export const APPROVAL_SCHEMA = "intel.pr-approval.v2";
 
 export const REASONS = Object.freeze([
   "submitted",
@@ -46,8 +47,13 @@ export function patchDigest({ repository, base, base_sha, files }) {
 }
 export const sealVerification = (v) => ({ ...v, digest: sha256(canonical({ ...v, digest: undefined })) });
 
+/** The digest of the title (also the commit message) and body an approver has read. */
+export const textDigest = ({ title, body }) => sha256(canonical({ title, body }));
+// The one form of an identity, as in qualify/gates.mjs: case and outer spaces do not make another person.
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
 /** The exact bytes an approver signs. */
-export const approvalPayload = (a) => canonical({ schema: APPROVAL_SCHEMA, approval_id: a.approval_id, approver: a.approver, repository: a.repository, base: a.base, base_sha: a.base_sha, head: a.head, patch_digest: a.patch_digest, approved_at: a.approved_at, expires_at: a.expires_at });
+export const approvalPayload = (a) => canonical({ schema: APPROVAL_SCHEMA, approval_id: a.approval_id, approver: a.approver, repository: a.repository, base: a.base, base_sha: a.base_sha, head: a.head, patch_digest: a.patch_digest, text_digest: a.text_digest, approved_at: a.approved_at, expires_at: a.expires_at });
 export function signApproval(a, privateKey) {
   return { ...a, schema: APPROVAL_SCHEMA, signature: crypto.sign(null, Buffer.from(approvalPayload(a)), privateKey).toString("base64") };
 }
@@ -108,6 +114,9 @@ export function checkTokenScope(permissions, policy) {
 
 // ---------- policy ----------
 
+const MENTION = /@(?!example(?![A-Za-z0-9-]))[A-Za-z0-9-]+/;
+// The title becomes the commit message, where these markers switch checks off.
+const SKIP_CI = /\[\s*(?:skip[\s-]+(?:ci|actions)|(?:ci|actions)[\s-]+skip|no[\s-]+ci)\s*\]|skip-checks\s*:/i;
 const SAFE_PATH = /^[A-Za-z0-9_.@+\-][A-Za-z0-9_.@+\-\/]*$/;
 export function checkPolicy(req, policy) {
   if (!policy.allowed_repositories.includes(req.repository)) return "repository_not_allowed";
@@ -126,8 +135,8 @@ export function checkPolicy(req, policy) {
     bytes += f.content === null ? 0 : Buffer.byteLength(f.content);
   }
   if (bytes > policy.limits.bytes) return "too_large";
-  if (typeof req.title !== "string" || !req.title.trim() || req.title.length > policy.limits.title || /[\u0000-\u001f]/.test(req.title)) return "title_invalid";
-  if (typeof req.body !== "string" || req.body.length > policy.limits.body || /@(?!example\b)[A-Za-z0-9-]+/.test(req.body)) return "body_invalid";
+  if (typeof req.title !== "string" || !req.title.trim() || req.title.length > policy.limits.title || /[\u0000-\u001f]/.test(req.title) || MENTION.test(req.title) || SKIP_CI.test(req.title)) return "title_invalid";
+  if (typeof req.body !== "string" || req.body.length > policy.limits.body || MENTION.test(req.body)) return "body_invalid";
   return null;
 }
 
@@ -139,11 +148,12 @@ function checkApproval(req, approval, { approvers, submitter, time, used, policy
   const who = approvers[approval.approver];
   if (!who) return "approver_unknown";
   if (!(who.roles || []).includes("pr-approver")) return "approver_not_authorized";
-  if (approval.approver === submitter) return "approver_is_submitter";
+  if (same(approval.approver, submitter)) return "approver_is_submitter";
   let ok = false;
   try { ok = crypto.verify(null, Buffer.from(approvalPayload(approval)), who.public_key, Buffer.from(approval.signature, "base64")); } catch { ok = false; }
   if (!ok) return "approval_signature_invalid";
   for (const k of ["repository", "base", "base_sha", "head", "patch_digest"]) if (approval[k] !== req[k]) return "approval_mismatch";
+  if (approval.text_digest !== textDigest(req)) return "approval_mismatch";
   if (!Number.isFinite(time)) return "approval_clock_invalid";
   const a = utcMs(approval.approved_at);
   const x = utcMs(approval.expires_at);
@@ -178,9 +188,11 @@ export function submitPullRequest(req, ctx) {
   const p = checkPolicy(req, policy);
   if (p) return record("refused", p);
   if (patchDigest(req) !== req.patch_digest) return record("refused", "patch_digest_mismatch");
-  if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest) return record("refused", "not_verified");
+  if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest
+    || verification.schema !== VERIFICATION_SCHEMA || verification.status !== "passed" || verification.engine !== "linux-namespaces"
+    || verification.base_sha !== req.base_sha || !same(verification.submitter, submitter)) return record("refused", "not_verified");
   if (verification.digest !== sha256(canonical({ ...verification, digest: undefined }))) return record("refused", "verification_digest_mismatch");
-  if (!verification.verifier || verification.verifier === submitter) return record("refused", "verifier_not_independent");
+  if (!verification.verifier || same(verification.verifier, submitter)) return record("refused", "verifier_not_independent");
   const a = checkApproval(req, approval, { ...ctx, time });
   if (a) return record("refused", a);
   // The approval is consumed before any write, so a failure below cannot be replayed.

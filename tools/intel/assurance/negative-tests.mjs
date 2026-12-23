@@ -44,8 +44,8 @@ function submissionWorld(c) {
   const keys = crypto.generateKeyPairSync("ed25519");
   const approvers = { human: { public_key: keys.publicKey, roles: ["pr-approver"] }, agent: { public_key: keys.publicKey, roles: ["pr-approver"] } };
   const mk = (files, head = "intel/negative-test") => { const r = { repository: REPO, base: "main", base_sha, head, files, title: "negative test", body: "synthetic" }; return { ...r, patch_digest: c.submit.patchDigest(r) }; };
-  const approve = (req, approver = "human") => c.submit.signApproval({ approval_id: crypto.randomUUID(), approver, repository: REPO, base: "main", base_sha, head: req.head, patch_digest: req.patch_digest, approved_at: "2026-12-19T11:50:00Z", expires_at: "2026-12-19T12:30:00Z" }, keys.privateKey);
-  const ctx = (req, over = {}) => ({ policy: c.submissionPolicy, approvers, submitter: "agent", now: "2026-12-19T12:00:00Z", audit: c.submit.createAudit(), used: over.used || new Set(), verification: c.submit.sealVerification({ patch_digest: req.patch_digest, verified: true, verifier: "verifier", verified_at: "2026-12-19T11:40:00Z" }), approval: over.approval === undefined ? approve(req) : over.approval, client: c.submit.restrictedClient(gh, T.s, c.submissionPolicy) });
+  const approve = (req, approver = "human") => c.submit.signApproval({ approval_id: crypto.randomUUID(), approver, repository: REPO, base: "main", base_sha, head: req.head, patch_digest: req.patch_digest, text_digest: c.submit.textDigest(req), approved_at: "2026-12-19T11:50:00Z", expires_at: "2026-12-19T12:30:00Z" }, keys.privateKey);
+  const ctx = (req, over = {}) => ({ policy: c.submissionPolicy, approvers, submitter: "agent", now: "2026-12-19T12:00:00Z", audit: c.submit.createAudit(), used: over.used || new Set(), verification: c.submit.sealVerification({ schema: c.submit.VERIFICATION_SCHEMA, status: "passed", engine: "linux-namespaces", submitter: "agent", base_sha, patch_digest: req.patch_digest, verified: true, verifier: "verifier", verified_at: "2026-12-19T11:40:00Z" }), approval: over.approval === undefined ? approve(req) : over.approval, client: c.submit.restrictedClient(gh, T.s, c.submissionPolicy) });
   return { gh, T, REPO, base_sha, mk, approve, ctx };
 }
 
@@ -141,8 +141,8 @@ export const TESTS = Object.freeze([
     run: (c) => {
       const q = qualWorld(c);
       const a = q.run({});
-      const p1 = c.gates.promote({ contract: c.qualificationContract, assessment: a, current: null, target: "L0" });
-      const p2 = c.gates.promote({ contract: q.contract, assessment: a, current: null, target: "L2" });
+      const p1 = c.gates.promote({ contract: c.qualificationContract, assessment: a, current: null, target: "L0", subject: q.subject, now: "2026-12-19T12:00:00Z" });
+      const p2 = c.gates.promote({ contract: q.contract, assessment: a, current: null, target: "L2", subject: q.subject, now: "2026-12-19T12:00:00Z" });
       return c.qualificationContract.status !== "accepted" && p1.reason === "contract_provisional" && p2.reason === "skip_level" ? ok() : bad([c.qualificationContract.status, p1.reason, p2.reason]);
     } },
 

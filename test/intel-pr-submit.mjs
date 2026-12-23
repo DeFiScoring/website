@@ -9,7 +9,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createMockGitHub } from "../tools/intel/github/mock-github.mjs";
-import { submitPullRequest, restrictedClient, checkTokenScope, checkPolicy, patchDigest, sealVerification, signApproval, createAudit, verifyAudit, REASONS } from "../tools/intel/github/submit.mjs";
+import { submitPullRequest, restrictedClient, checkTokenScope, checkPolicy, patchDigest, sealVerification, signApproval, textDigest, VERIFICATION_SCHEMA, createAudit, verifyAudit, REASONS } from "../tools/intel/github/submit.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -50,8 +50,8 @@ function request(base_sha, over = {}) {
   const r = { repository: REPO, base: "main", base_sha, head: "intel/fix-fee-rounding", files: [{ path: "src/fee.js", content: "export const fee = (x) => Math.floor(x);\n" }, { path: "README.md", content: null }], title: "Fix fee rounding", body: "Synthetic change for the INT-065 suite.", ...over };
   return { ...r, patch_digest: over.patch_digest ?? patchDigest(r) };
 }
-const verify = (req, over = {}) => sealVerification({ patch_digest: req.patch_digest, verified: true, verifier: "verifier-int063", verified_at: NOW, ...over });
-const approve = (req, over = {}, key = human.privateKey) => signApproval({ approval_id: over.approval_id || crypto.randomUUID(), approver: "human-reviewer", repository: req.repository, base: req.base, base_sha: req.base_sha, head: req.head, patch_digest: req.patch_digest, approved_at: "2026-12-19T11:30:00Z", expires_at: "2026-12-19T12:20:00Z", ...over }, key);
+const verify = (req, over = {}) => sealVerification({ schema: VERIFICATION_SCHEMA, status: "passed", engine: "linux-namespaces", submitter: SUBMITTER, base_sha: req.base_sha, patch_digest: req.patch_digest, verified: true, verifier: "verifier-int063", verified_at: NOW, ...over });
+const approve = (req, over = {}, key = human.privateKey) => signApproval({ approval_id: over.approval_id || crypto.randomUUID(), approver: "human-reviewer", repository: req.repository, base: req.base, base_sha: req.base_sha, head: req.head, patch_digest: req.patch_digest, text_digest: textDigest(req), approved_at: "2026-12-19T11:30:00Z", expires_at: "2026-12-19T12:20:00Z", ...over }, key);
 
 function attempt(over = {}) {
   const w = over.world || world();
@@ -75,6 +75,16 @@ const writes = (gh) => gh.calls.filter((c) => !["getRef"].includes(c.op));
   check("the pull request body names the approver, approval id and patch digest", /Approved by human-reviewer \(approval [0-9a-f-]{36}\), patch [0-9a-f]{64}\./.test(w.gh.pulls[0].body));
   check("only getRef, createCommit, createRef and createPull were called", w.gh.calls.every((c) => ["getRef", "createCommit", "createRef", "createPull"].includes(c.op)), w.gh.calls.map((c) => c.op));
   check("audit: one allowed entry with actor, approver and patch digest; the chain verifies", ctx.audit.entries.length === 1 && ctx.audit.entries[0].outcome === "allowed" && ctx.audit.entries[0].approver === "human-reviewer" && verifyAudit(ctx.audit.entries).ok);
+}
+
+{
+  const { res } = attempt({ req: undefined, world: undefined });
+  const w = world();
+  const plain = attempt({ world: w, req: request(w.base_sha, { title: "Skip empty CI rows", body: "Written to @example." }) });
+  check("ordinary words and the documentation name pass the text rules", res.ok && plain.res.ok, plain.res);
+  const self = attempt();
+  const ctx = { ...self.ctx, approvers: { ...APPROVERS, "Intel-Agent": APPROVERS[SUBMITTER] }, approval: approve(self.req, { approver: "Intel-Agent" }, other.privateKey), used: new Set() };
+  check("the agent approving itself under another spelling is refused", submitPullRequest(self.req, ctx).reason === "approver_is_submitter");
 }
 
 // ---------------- refusals before any write ----------------
@@ -104,6 +114,14 @@ const refusedNoWrite = (name, over, reason) => {
   refusedNoWrite("a verification of another patch", { world: w, req, verification: verify(req, { patch_digest: "0".repeat(64) }) }, "not_verified");
   refusedNoWrite("an edited verification record", { world: w, req, verification: { ...verify(req), verifier: "someone-else" } }, "verification_digest_mismatch");
   refusedNoWrite("the submitter verified its own patch", { world: w, req, verification: verify(req, { verifier: SUBMITTER }) }, "verifier_not_independent");
+  for (const [name, over] of [["with no schema", { schema: undefined }], ["that did not pass", { status: "failed" }], ["from a test double", { engine: "test-double" }], ["of another submitter's patch", { submitter: "someone-else" }], ["on another base commit", { base_sha: "e".repeat(40) }]]) {
+    refusedNoWrite(`a sealed record ${name}`, { world: w, req, verification: verify(req, over) }, "not_verified");
+  }
+  refusedNoWrite("the submitter as verifier under another spelling", { world: w, req, verification: verify(req, { verifier: " Intel-Agent" }) }, "verifier_not_independent");
+  refusedNoWrite("a title changed after approval", { world: w, req: { ...req, title: "Routine cleanup" }, approval: approve(req) }, "approval_mismatch");
+  refusedNoWrite("a body changed after approval", { world: w, req: { ...req, body: "Closes #1" }, approval: approve(req) }, "approval_mismatch");
+  for (const title of ["Fix @someone", "Fix @example-org", "Fix [skip ci]", "Fix [ci skip]", "Fix [No CI]", "Fix [skip actions]", "skip-checks: true"]) refusedNoWrite(`the title "${title}"`, { world: w, req: R({ title }) }, "title_invalid");
+  refusedNoWrite("a mention that starts like the example", { world: w, req: R({ body: "cc @example-org" }) }, "body_invalid");
   refusedNoWrite("no approval", { world: w, req, approval: null }, "approval_missing");
   refusedNoWrite("an unknown approver", { world: w, req, approval: approve(req, { approver: "mallory" }) }, "approver_unknown");
   refusedNoWrite("an approver without the pr-approver role", { world: w, req, approval: approve(req, { approver: "reader-only" }, other.privateKey) }, "approver_not_authorized");

@@ -147,6 +147,23 @@ for (const cap of ['configured ceiling', 'updated hardware headroom']) {
     && s.snapshot().memory_in_use_mb === 6000 && results.every((r) => r.outcome === 'completed'), during);
 }
 
+// ── What the adapter says about itself is not trusted ───────────────────────
+{
+  const calls = [];
+  const say = (text, tokens_out) => createScheduler({ registry: REGISTRY, hardware: HW, runtime: { generate: async (a) => { calls.push(a); return { text, tokens_in: 1, tokens_out }; } } });
+  const small = T({ max_output_tokens: 2 });
+  check('output larger than any tokenizer allows is refused whatever count is reported', (await say('x'.repeat(33), 1).submit(small, { prompt: 'p' })).outcome === 'output_limit_exceeded');
+  check('output at the byte bound completes', (await say('x'.repeat(32), 2).submit(small, { prompt: 'p' })).outcome === 'completed');
+  check('the adapter receives the exact revision', calls.every((c) => c.model_digest === REGISTRY[0].digest));
+  const before = calls.length;
+  const long = await say('x', 1).submit(T({ context_tokens: 2 }), { prompt: 'é'.repeat(17) });
+  check('a prompt that cannot fit its declared context tokens is refused before the runtime', long.outcome === 'refused' && long.code === 'prompt_exceeds_context_tokens' && calls.length === before, JSON.stringify(long));
+  const unpinned = route(T(), { registry: [{ ...REGISTRY[0], digest: undefined }], hardware: HW });
+  check('an entry without a digest is not routed', !unpinned.ok && unpinned.code === 'no_qualified_model' && unpinned.considered[0].reason === 'revision_not_pinned');
+  check('a timeout the timer cannot hold is refused, not run at once', validateTask(T({ timeout_ms: 2 ** 31 })) === 'timeout_ms' && validateTask(T({ timeout_ms: 2 ** 31 - 1 })) === null
+    && (() => { try { createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime(), limits: { default_timeout_ms: 2 ** 31 } }); return false; } catch { return true; } })());
+}
+
 // ── Cancellation, timeout, runtime failure, halt ─────────────────────────────
 {
   const rt = createMockRuntime({ latency_ms: 40 });

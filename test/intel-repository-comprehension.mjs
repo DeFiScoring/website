@@ -237,8 +237,8 @@ for (const [name, call] of [
 }
 
 const dataset = loadDataset(
-  readJson('./fixtures/intel-repository-comprehension/tasks.json'),
-  readJson('./fixtures/intel-repository-comprehension/answers.json'),
+  readJson('./fixtures/intel-repository-comprehension/heldout/tasks.json'),
+  readJson('./fixtures/intel-repository-comprehension/heldout/answers.json'),
 );
 const questions = new Map(dataset.tasks.map((task) => [renderPrompt(task), task.question]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {

@@ -4,3 +4,4 @@
 - The client has no merge, force-push, delete or settings operation and never writes `main`. CI workflows, migrations, secrets, packages and the policy file itself are denied paths. Every attempt is recorded in a hash-chained audit log.
 - Tests run against an in-memory GitHub that rejects unauthorized writes and protected-branch changes on its own side. No real GitHub write is made, and the identity, branch protection and approver keys are owner actions.
 - Approval and clock times must be real UTC timestamps; anything else is refused.
+- The approval signature (now `intel.pr-approval.v2`) also covers the title and body. The verification record must come from the real sandbox and name the submitter and base commit. Titles cannot mention people or switch CI off. The names of the verifier and approver are compared ignoring case.
