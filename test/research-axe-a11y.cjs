@@ -31,7 +31,7 @@ const VPS = [{ name: "1280", width: 1280, height: 900 }, { name: "390", width: 3
 
 // Fixture ids come from the served demo fixtures, as in the other research suites.
 const FIX = path.join(H.SITE, "assets/fixtures/research");
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 
 /** The signed-out research journey (#216): index, detail, compare, rating, changelog, methodology. */

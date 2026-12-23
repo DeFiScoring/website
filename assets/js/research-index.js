@@ -82,7 +82,7 @@
       item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
       item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
       item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(fmt(c.cap_weighted, "percent") || "n/a") +
-        " of cohort capitalization<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
+        " of cohort " + (ans.measure ? "value" : "capitalization") + "<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
       item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
       item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
     // The read API's ranking carries no ratings: show what the ranking covers.
@@ -216,7 +216,7 @@
         Object.assign({ key: "rank", label: "Rank", className: "num", cell: rankCell }, ordered("rank", "number")),
         Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
         extra("classes", "Classes"),
-        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? "Indicative value" : "Circulating cap", quantity: "usd", cell: capCell },
+        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? measure.short : "Circulating cap", quantity: "usd", cell: capCell },
         Object.assign({ key: "severity", label: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
         extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
       ],

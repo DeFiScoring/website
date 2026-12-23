@@ -10,8 +10,16 @@
    ]
   },
   {
+   "id": "rwa",
+   "label": "Real-world assets",
+   "snapshots": [
+    "2026-12-01",
+    "2026-11-24"
+   ]
+  },
+  {
    "id": "nft",
-   "label": "NFT collections",
+   "label": "NFT collections (indicative value)",
    "snapshots": [
     "2026-12-01"
    ]

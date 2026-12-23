@@ -1,0 +1,11 @@
+## Unreleased — The research pages list real-world assets separately (#171)
+
+- Real-world assets have their own list on the demo research index, ordered by
+  their value at the issuer's net asset value. They no longer appear in the
+  general ranking.
+- NFT collections are listed by "indicative value" on the index and in its
+  exports, not under a market capitalization heading.
+- A comparison across lists says so, names each asset's measure and does not mark
+  ranks or values as different.
+- Coverage figures are now computed from the listed rows. The demo index said
+  96.2% where its rows add up to 98.1%.

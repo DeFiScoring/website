@@ -116,7 +116,7 @@
         '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
-      var other = snap.measure; // an NFT collection has an indicative value, never a capitalization (#172)
+      var other = snap.measure; // NFT collections (#172) and real-world assets (#171) are not ordered by capitalization
       item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
         : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");

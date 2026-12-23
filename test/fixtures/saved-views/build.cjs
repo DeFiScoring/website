@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 function build(fixDir) {
-  const rk = (d) => JSON.parse(fs.readFileSync(path.join(fixDir, "rankings-fungible-" + d + ".json"), "utf8")).rows;
+  const rk = (d) => ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(fixDir, "rankings-" + c + "-" + d + ".json"), "utf8")).rows);
   const a = Object.fromEntries(rk("2026-11-24").map((r) => [r.asset_id, r.rating])), b = rk("2026-12-01");
   const changedRows = b.filter((r) => a[r.asset_id] && (a[r.asset_id].band !== r.rating.band || a[r.asset_id].status !== r.rating.status)).length;
   const ids = b.slice(0, 3).map((r) => r.asset_id);

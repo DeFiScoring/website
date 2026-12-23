@@ -123,9 +123,9 @@
         aggregation: s.aggregation, superseded_by: ans.superseded_by || null },
       capitalization: {
         value: measure(s.cap_usd, "USD", { status: s.cap_status, reason: s.cap_status === "observed" ? undefined : (s.rank_reason || "budget_exceeded"),
-          observed_at: s.cap_as_of || null, source: "computed: price x circulating supply" }),
+          observed_at: s.cap_as_of || null, source: s.measure ? "computed: " + s.measure.note : "computed: price x circulating supply" }),
         formula: ci.formula || null, price: input(ci.price), circulating_supply: input(ci.circulating_supply),
-        rank: measure(s.rank, "rank in cohort by circulating capitalization", { status: s.rank_status, reason: s.rank_reason || undefined, observed_at: s.as_of, source: "computed: cohort ranking" }),
+        rank: measure(s.rank, "rank in cohort by " + (s.measure ? s.measure.noun : "circulating capitalization"), { status: s.rank_status, reason: s.rank_reason || undefined, observed_at: s.as_of, source: "computed: cohort ranking" }),
       },
       rating: rating,
       dimensions: dims,
@@ -236,7 +236,8 @@
       };
     });
   }
-  // An NFT cohort holds an indicative value (#172). Its columns are named for
+  // An NFT cohort holds an indicative value (#172) and a real-world asset cohort
+  // a value at the issuer's NAV (#171). Its columns are named for
   // it, so the file never carries one under a capitalization heading.
   function column(ans, c) { return ans.measure ? c.replace(/^cap_usd$/, ans.measure.key + "_usd").replace(/^cap_/, ans.measure.key + "_") : c; }
   function cohortCSV(ans, rows) {
@@ -248,7 +249,7 @@
     var s = ans.snapshot;
     return JSON.stringify({ export_version: EXPORT_VERSION, kind: "cohort_ranking", demo: !!ans.demo,
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
-      snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null,
+      snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null, measure: ans.measure ? ans.measure.key : "circulating_market_cap",
         universe_count: s.universe_count == null ? null : s.universe_count, coverage: s.coverage || null },
       filters: filters || {}, rows: cohortRows(ans, rows).map(function (r) {
         var o = {}; Object.keys(r).forEach(function (k) { o[column(ans, k)] = r[k]; }); return o; }) }, null, 2) + "\n";

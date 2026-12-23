@@ -40,7 +40,7 @@
   // The nft cohort is ranked by an indicative value, not a capitalization
   // (#172). Its answer carries `measure`, so the pages never call it a cap.
   var COHORTS = [{ id: "fungible", label: "Fungible tokens" }, { id: "rwa", label: "Real-world assets" }, { id: "nft", label: "NFT collections (indicative value)" }];
-  var INDICATIVE = { key: "indicative_value", label: "Indicative value (USD)", noun: "indicative value", note: "Indicative (floor × eligible supply), not market cap" };
+  var INDICATIVE = { key: "indicative_value", label: "Indicative value (USD)", short: "Indicative value", noun: "indicative value", note: "Indicative (floor × eligible supply), not market cap" };
   var RANK_REASON = {
     "stale-input": "A price or supply reading is out of date",
     "conflicting-sources": "Sources disagree beyond tolerance",

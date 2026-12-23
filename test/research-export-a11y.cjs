@@ -16,7 +16,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = path.join(H.SITE, "assets/fixtures/research");
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 
 const settled = (page) => page.waitForFunction(() => {

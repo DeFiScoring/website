@@ -16,7 +16,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = path.join(H.SITE, "assets/fixtures/research");
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 const ID = Object.fromEntries(["AUR", "HLC", "BSL", "KUSD", "TBL26", "AGN", "TWC", "FLX", "CVO", "ORY", "QLN", "PLD"].map((s) => [s, id(s)]));
 const tomb = fs.readdirSync(path.join(FIX, "assets")).map((f) => JSON.parse(fs.readFileSync(path.join(FIX, "assets", f), "utf8"))).find((d) => d.asset.lifecycle.status === "tombstoned");
@@ -88,6 +88,7 @@ async function notLikeForLike(browser, base, vp) {
     ["AUR+HLC+KUSD (different peer groups)", ids("AUR", "HLC", "KUSD"), "peer_group", /USD stablecoins/],
     ["AUR+BSL (mixed model versions)", ids("AUR", "BSL"), "model_version", /asset-2026\.11-demo/],
     ["TBL26+AGN+TWC (ratings dated apart)", ids("TBL26", "AGN", "TWC"), "as_of_spread", /2026-11-27/],
+    ["TBL26+AGN (ranked in different lists)", ids("TBL26", "AGN"), "measure", /different lists/],
     ["AUR+CVO (no peer group)", ids("AUR", "CVO"), "peer_group", /has no peer group/],
   ];
   for (const [name, q, key, detail] of cases) {
