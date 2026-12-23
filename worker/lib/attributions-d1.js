@@ -187,4 +187,3 @@ export function d1AttributionStore(db) {
 
   return { record, setState, attributions, addRole, endRole, rolesAsOf };
 }
-
