@@ -35,7 +35,7 @@ There is one checkpointer per (chain, dataset). Its sources are #205 adapters in
 | Rule | Behaviour |
 |---|---|
 | Continuity | Block *n* is applied only if its `parentHash` equals the checkpoint hash. |
-| Exactly once | Observations are keyed by `blockHash:index`. Replaying a range applies nothing new. |
+| Exactly once | One live row per `blockHash:index`. Replaying a range applies nothing new and never moves the checkpoint. A chain that returns to a block it had left gets that block's rows back; the applied set records what was ever applied and does not block this. |
 | Reorg, interactive | Rewind to the last common ancestor. Orphaned observations are kept, not deleted. Re-apply, and record the depth. It halts with one alert when the depth exceeds `max_reorg_depth`, or when the rewind would cross the policy's finalized block. |
 | Mismatch, published | A block treated as final is never rewound. If another source agrees with the stored hash, the serving source is refused (`finalized_mismatch`) and the engine switches. Otherwise it halts with `reorg_below_final` and one alert. |
 | Failover | Triggered by an error from the serving source, or an `unhealthy` signal from #209. A candidate is used only when all of these hold: its network and genesis are correct; its head is at or past the checkpoint; its block hash at the checkpoint matches. A hash mismatch or wrong network refuses that source for good. When no source is eligible, the engine halts with `no_eligible_endpoint` and one alert, then retries each round. |

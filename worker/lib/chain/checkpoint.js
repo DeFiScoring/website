@@ -190,12 +190,13 @@ export function createCheckpointer(opts) {
     return false;
   }
 
-  // Do other sources agree with the stored hash at block n?
-  async function othersAgree(n) {
+  // Does another source agree with the checkpoint? Its own hash is used: a
+  // follower started at a given anchor has no stored block there.
+  async function othersAgree({ number: n, hash }) {
     for (let i = 0; i < sources.length; i++) {
       if (i === st.serving || st.refused.has(i)) continue;
       const b = await src(i).adapter.getBlock({ block: n });
-      if (b.ok && b.value.hash === store.blocks.get(n)?.hash) return i;
+      if (b.ok && b.value.hash === hash) return i;
     }
     return -1;
   }
@@ -230,7 +231,7 @@ export function createCheckpointer(opts) {
     const cp = store.checkpoint;
     if (readClass === "published") {
       // Never rewind a block treated as final.
-      const agree = await othersAgree(cp.number);
+      const agree = await othersAgree(cp);
       if (agree >= 0) {
         st.refused.set(st.serving, "finalized_mismatch");
         ev("source_refused", { source: src(st.serving).id, reason: "finalized_mismatch", at: { ...cp } });
@@ -245,9 +246,10 @@ export function createCheckpointer(opts) {
     const r = await commonAncestor(a);
     if (r.error) { await failover(r.error.code); return; }
     const depth = cp.number - r.ancestor;
-    if (r.ancestor < 0 || depth > policy.max_reorg_depth || r.ancestor < st.finalizedFloor) {
+    // Without a policy there is no depth to allow.
+    if (!policy || r.ancestor < 0 || depth > policy.max_reorg_depth || r.ancestor < st.finalizedFloor) {
       halt("reorg_too_deep", { depth: r.ancestor < 0 ? null : depth, at: { ...cp } });
-      alert("reorg_too_deep@" + cp.number, { depth, max: policy.max_reorg_depth });
+      alert("reorg_too_deep@" + cp.number, { depth, max: policy ? policy.max_reorg_depth : null });
       return;
     }
     rewindTo(r.ancestor);
@@ -255,17 +257,26 @@ export function createCheckpointer(opts) {
     st.status = "advancing";
   }
 
-  function apply(block, obs, attemptId) {
+  // Exactly once means one live row per (block hash, index). `applied` is the
+  // record of every key ever applied, not the test: when a chain returns to a
+  // block it had left, that block's rows were orphaned and must come back.
+  function writeRows(block, obs, attemptId) {
     const sid = src(st.serving).id;
     let n = 0;
     for (const o of obs) {
-      const akey = block.hash + ":" + o.index;
-      if (store.applied.has(akey)) continue;      // exactly once
-      store.applied.add(akey);
-      store.observations.set(block.number + ":" + o.index, { number: block.number, index: o.index, blockHash: block.hash, data: o.data, endpoint_id: sid, attempt_id: attemptId });
+      const key = block.number + ":" + o.index;
+      if (store.observations.get(key)?.blockHash === block.hash) continue;
+      store.applied.add(block.hash + ":" + o.index);
+      store.observations.set(key, { number: block.number, index: o.index, blockHash: block.hash, data: o.data, endpoint_id: sid, attempt_id: attemptId });
       n++;
     }
     store.applyCount += n;
+    return n;
+  }
+
+  function apply(block, obs, attemptId) {
+    const sid = src(st.serving).id;
+    const n = writeRows(block, obs, attemptId);
     store.blocks.set(block.number, { number: block.number, hash: block.hash, parentHash: block.parentHash, endpoint_id: sid, attempt_id: attemptId });
     store.checkpoint = { number: block.number, hash: block.hash };
     return n;
@@ -361,9 +372,11 @@ export function createCheckpointer(opts) {
     let n = 0;
     for (let m = from; m <= store.checkpoint.number; m++) {
       const blk = store.blocks.get(m);
+      if (!blk) continue;
       const d = await dataset(a, { number: blk.number, hash: blk.hash, parentHash: blk.parentHash, timestamp: (await a.getBlock({ block: m })).value?.timestamp });
       if (!d.ok) continue;
-      n += apply({ number: blk.number, hash: blk.hash, parentHash: blk.parentHash }, d.observations, d.attemptId) ;
+      // Rows only: a replay never moves the checkpoint or rewrites who supplied a block.
+      n += writeRows(blk, d.observations, d.attemptId);
     }
     return n;
   }

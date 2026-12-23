@@ -441,6 +441,37 @@ check(`storage: latency rings capped at ringSize per op class (${after.latency} 
 check(`storage: error buckets limited to the 15-minute window (${after.buckets} ≤ 16) over ~40 simulated minutes`, after.buckets <= 16, after);
 check("storage: no per-request rows (total entries independent of request count)", after.total <= 128 * classes + 16, after);
 
+// ---- lag, divergence and failover state after things change ----
+{
+  let t = 0; const h = createHealthRecorder({ clock: () => t, windowMs: 900_000 });
+  const head = (n) => ({ number: n, hash: "h" + n });
+  h.observeHeads("bad", "x", { latest: head(9_000_000) });
+  h.observeHeads("ok", "x", { latest: head(100), finalized: head(90) });
+  const during = h.metrics("ok").head_lag_blocks;
+  h.setQuarantined("bad", true);
+  check("lag: a quarantined endpoint's head stops counting", during === 8_999_900 && h.metrics("ok").head_lag_blocks === 0, { during, after: h.metrics("ok").head_lag_blocks });
+  h.observeHeads("other", "y", { latest: head(500) });
+  check("lag: another chain's head never counts", h.metrics("ok").head_lag_blocks === 0);
+  h.observeHeads("ahead", "x", { latest: head(150) });
+  const behind = h.metrics("ok").head_lag_blocks;
+  t = 900_001; h.observeHeads("ok", "x", { latest: head(200), finalized: null }, t);
+  const m = h.metrics("ok", t);
+  check("lag: heads older than the window stop counting", behind === 50 && m.head_lag_blocks === 0, { behind, after: m.head_lag_blocks });
+  check("lag: a finalized head that is no longer answered is unknown (null), not 0", m.finalized_lag_blocks === null, m.finalized_lag_blocks);
+
+  h.compareFinalized("ok", "x", { block: 1, hash: "q" }, { hash: "r" });
+  const none = [h.compareFinalized("ok", "x", { block: 2 }, {}), h.compareFinalized("ok", "x", { block: 2, hash: "q" }, null)];
+  check("divergence: a comparison without both hashes says nothing and leaves the incident open", none.every((x) => x === null) && h.evaluate("ok", {}, t).reasons.includes("divergence"), none);
+  check("divergence: a real match closes it", h.compareFinalized("ok", "x", { block: 3, hash: "q" }, { hash: "q" }) === false && !h.evaluate("ok", {}, t).reasons.includes("divergence"));
+
+  const notes = [], g = createHealthRecorder({ clock: () => t, notify: (e) => notes.push(`${e.from}>${e.to}`) });
+  const f = (type, from, to) => g.fromCheckpoint("x", null, [{ type, from, to }]);
+  f("failover", "A", "B"); f("failover", "B", "C"); f("failback", "C", "A");
+  check("failback: an endpoint passed through on the way is standby again", g.metrics("B").fallback.state === "standby", g.metrics("B").fallback);
+  f("failover", "A", "B"); f("failover", "B", "C");
+  check("failback: a second outage notifies again for every step", notes.join() === "A>B,B>C,A>B,B>C", notes);
+}
+
 const failed = results.filter((x) => !x.ok);
 console.log(`\nendpoint-health: ${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

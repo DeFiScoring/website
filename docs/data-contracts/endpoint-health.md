@@ -13,12 +13,12 @@ Owner: #209. Version: 1.2.0 (see History)
 | Group | Source |
 |---|---|
 | `last_verified` {number, hash, at} | Periodic probe: identity check, then `getHead` latest and finalized. On a `confirmation_depth` chain (no finalized tag, e.g. a UTXO network), `probeEndpoint(..., { policy })` takes finalized as head − depth from the same source through #208 `targetPointer`. Without a policy, finalized stays unknown rather than guessed |
-| `head_lag_blocks`, `finalized_lag_blocks` | Against the best verified head of the chain |
+| `head_lag_blocks`, `finalized_lag_blocks` | Against the best head of the chain among endpoints that are not quarantined, from observations inside the window. `null` when this endpoint's own head is missing or older than the window |
 | `reorg_depth` {latest, max} | #208 `reorg` events |
 | `latency[class].p95_ms` | Nearest-rank p95 per operation class over the window. Classes: head, block, state, logs, index. |
 | `errors` {by_code, rate, requests} | The closed #205 error set |
-| `divergence` {count, latest} | A finalized-block result compared with the reference endpoint |
-| `fallback` {state, last_switch_at} | #208 `failover` and `failback` events, plus quarantine. States: serving, standby, failed_over_from, failed_over_to, quarantined. |
+| `divergence` {count, latest} | A finalized-block result compared with the reference endpoint. Without a hash on both sides nothing was compared, and an open incident stays open |
+| `fallback` {state, last_switch_at} | #208 `failover` and `failback` events, plus quarantine. States: serving, standby, failed_over_from, failed_over_to, quarantined. A failback ends every failover on the chain, including those of endpoints passed through on the way. |
 
 **Storage is bounded:**
 - one latency ring per operation class (`ringSize`);
