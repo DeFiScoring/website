@@ -94,7 +94,7 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-release-e2e.mjs
 ```
 
 ```bash
-node --no-warnings test/intel-channel-store.mjs
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-channel-store.mjs
 ```
 
-The second runs the whole path, release to sync to revocation, on an in-memory bucket and on Miniflare's R2, without the network guard because workerd uses a loopback socket.
+The second runs the whole path, release to sync to revocation, on an in-memory bucket and on Miniflare's R2.
