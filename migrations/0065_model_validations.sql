@@ -1,10 +1,10 @@
--- PROPOSED (S21, #185/#526; policy #527). Not a migration: no slot is
--- requested until the owner records the #527 decision. test/model-validation.mjs
--- applies it on top of the real migrations.
+-- 0065 model validations (#185, #526; policy #527). Slot claimed by
+-- DFS-20261223-S05 on #200; moved from test/fixtures/model-validation/.
+-- Additive: one new table, its index and triggers. No existing row changes.
 --
--- One append-only row per validation of one model version. Identities are
--- opaque sha256 references; no names or contacts are stored. A correction is
--- a later row (the latest governs in worker/lib/model-validation.js).
+-- One append-only row per independent validation of one model version.
+-- Identities are opaque sha256 references; no names or contacts are stored.
+-- A correction is a later row (the latest governs in worker/lib/model-validation.js).
 CREATE TABLE IF NOT EXISTS model_validations (
   validation_id   INTEGER PRIMARY KEY AUTOINCREMENT,
   version_id      TEXT NOT NULL REFERENCES model_versions(version_id),
@@ -35,3 +35,24 @@ CREATE TRIGGER IF NOT EXISTS model_validations_no_update BEFORE UPDATE ON model_
   BEGIN SELECT RAISE(ABORT, 'model_validations is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS model_validations_no_delete BEFORE DELETE ON model_validations
   BEGIN SELECT RAISE(ABORT, 'model_validations is append-only'); END;
+
+-- Backstop for any path into active that does not go through promote():
+-- once the governance cutover (0045) is recorded, a version created at or after
+-- it leaves canary for active only if its latest validation row is for exactly
+-- its parameters, did not fail, is not dated in the future and has not expired.
+-- Independence level, scopes and maximum age are policy and are checked in code
+-- (worker/lib/model-validation.js). model_versions.params_hash is bare hex.
+CREATE TRIGGER IF NOT EXISTS model_transitions_validated
+BEFORE INSERT ON model_transitions
+WHEN NEW.from_state = 'canary' AND NEW.to_state = 'active'
+ AND EXISTS (SELECT 1 FROM model_governance_cutover c JOIN model_versions v ON v.version_id = NEW.version_id
+             WHERE COALESCE(julianday(v.created_at) < julianday(c.cutover_at), 0) = 0)
+ AND NOT EXISTS (
+   SELECT 1 FROM model_validations r JOIN model_versions v ON v.version_id = r.version_id
+   WHERE r.validation_id = (SELECT validation_id FROM model_validations WHERE version_id = NEW.version_id
+                            ORDER BY julianday(at) DESC, validation_id DESC LIMIT 1)
+     AND r.params_hash = 'sha256:' || v.params_hash
+     AND r.outcome <> 'failed'
+     AND julianday(r.at) <= julianday(NEW.at)
+     AND (r.valid_until IS NULL OR julianday(r.valid_until) > julianday(NEW.at)))
+BEGIN SELECT RAISE(ABORT, 'model_transitions: no current independent validation of these parameters (#527)'); END;

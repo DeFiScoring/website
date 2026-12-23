@@ -38,15 +38,21 @@ The model **stays unpublished**. It does not publish with a stated limit. The ga
 
 None. Option 2 needs no budget or outside party, so no entry is added to the #202 register.
 
-## Enforcement and follow-up
+## Enforcement
 
-The policy is recorded but **not enforced in production** (`"enforced": false`). `validationGateFor()` reads it and fails closed today in tests. Enforcement needs:
+`promote()` reads this policy once the owner records the governance cutover (#526, migration 0045). From then on, a version created at or after the cutover cannot become active without a current validation record that meets it. Migration 0065 holds the records and refuses the same edge in the database. No cutover is recorded today, so the rule is built but not yet in force.
 
-1. a migration slot for `model_validations` (S03, #200);
-2. one gate call in `model-change.js` `promote()` (S08, #670);
-3. account-bound identity references (#239 roles, #236 audit), so that two references mean two people.
+## Still open
 
-These are already tracked by #185, #670, #239 and #236. No new issue is needed for this record.
+| Item | State | Who |
+| --- | --- | --- |
+| Review period (`max_age_days`) | Not set for any tier. Until it is, each record must carry its own `valid_until`; a record without one is refused (`validation_expiry_unset`). | Owner |
+| A separate human validator for each model | None recorded. Until one exists, every new model stays unpublished. | Owner |
+| Lighter rule for tier_2 or tier_3 | Not decided; the strict rule applies. | Owner |
+| Legal advice on supervisory guidance | Not obtained. The owner has not recorded it as an accepted risk. | Owner |
+| Identity references bound to accounts (#239, #236) | Not built. Until then, two different references show two people only if they are recorded honestly. | Engineering |
+
+An AI session is not a validator. Its tests, reconstructions and notes can be evidence that a person reviews; they are never the sign-off.
 
 ## Prohibited interpretations
 

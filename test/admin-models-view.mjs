@@ -201,6 +201,23 @@ check("200 read: contract 1.0.0 and read_only", res.status === 200 && body.contr
     !/\b(INSERT|UPDATE|DELETE)\b|\.batch\(|\.run\(/.test(src) && !/\b(promote|rollback|transition|reviewChange|startCanary|recordArtifact)\b\s*[,}]/.test(src.split("\n").filter((l) => l.startsWith("import")).join("\n")));
 }
 
+// ---- after the governance cutover the view lists the #526 and #527 refusals (kept last: the cutover row is permanent) ----
+{
+  const act = db.db.prepare("SELECT version_id v FROM model_versions WHERE state = 'active' AND family_id = ? AND class_label = ?").get(FAM, CLS).v;
+  const v5 = await newVersion("9.0.0", { ...PARAMS, hysteresis: 9 }, T(20));
+  await reviewChange(db, { version_id: v5, previous_version_id: act, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "fixture", at: T(20, 1) });
+  await transition(db, v5, "shadow", { actor_role: "model_publisher", reason: "enters shadow", at: T(20, 2) });
+  shadowRun(v5, act, "pending", T(20, 3));
+  await canary(v5, T(20, 4));
+  const blockers = async () => (await modelsReadModel(db)).versions.find((x) => x.version_id === v5).promotion_blockers;
+  check("before the cutover the new canary has no blocker", JSON.stringify(await blockers()) === "[]", await blockers());
+  db.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(19), T(19));
+  const b = await blockers();
+  let msg = ""; try { await promote(db, { version_id: v5, changelog: { what: "x", why: "y", expected_effect: "z" }, actor_role: "model_publisher", at: T(21) }); } catch (e) { msg = e.message; }
+  check("after the cutover the view names the missing review and validation, the same list promote() refuses with",
+    b[0]?.code === "gate_not_passed" && b[0].detail.some((d) => /^governance_review_missing/.test(d)) && b[0].detail.some((d) => /tier_unset|validation_missing/.test(d)) && b[0].detail.every((d) => msg.includes(d)), { b, msg });
+}
+
 check("no network request was attempted", fetched === 0, fetched);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

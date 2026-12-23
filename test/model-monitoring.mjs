@@ -18,6 +18,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob } from "../worker/lib/snapshot.js";
 import { createItem, ITEM_TYPES } from "../worker/lib/review-queue.js";
 import * as M from "../worker/lib/model-monitoring.js";
+import { recordValidation } from "../worker/lib/model-validation.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -80,6 +81,17 @@ for (const s of ["shadow", "canary"]) await transition(db, v1, s, { actor_role: 
   check("a new version without tier, review-by and retirement conditions cannot become active", e?.code === "gate_not_passed" && /governance_review_missing/.test(String(e?.message)), e?.message);
 }
 await M.recordVersionReview(db, REVIEW(v1), { at: T(0) });
+{
+  // This gate checks only #526; the 0065 trigger still refuses a version with no #527 validation.
+  let e = null;
+  try { await transition(db, v1, "active", { actor_role: "model_owner", reason: "fixture", at: T(0), gate: GATE }); } catch (x) { e = x; }
+  check("#527: with the review but no validation record, the database refuses the edge into active", /no current independent validation/.test(String(e?.message)), e?.message);
+  const hx = (c) => "sha256:" + c.repeat(64);
+  await recordValidation(db, { version_id: v1, params_hash: `sha256:${db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v1).h}`,
+    author_ref: hx("a"), author_role: "risk_research", validator_ref: hx("b"), validator_role: "independent_validator", independence: "separate_person",
+    scopes: ["conceptual_soundness", "implementation_check"], evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }],
+    outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(0), valid_until: T(30) });
+}
 await transition(db, v1, "active", { actor_role: "model_owner", reason: "first version via readiness gate", at: T(0), gate: GATE });
 await recordGateEvent(db, CLASS, "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 check("with a review record it becomes active", (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "active");

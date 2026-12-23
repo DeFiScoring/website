@@ -2,4 +2,7 @@
 
 - The owner's #527 decision is recorded in `docs/models/validation-decision-527.md` and `docs/models/validation-policy.json`. A model is validated only by a person who did not author it, at every tier. When no such person is available, the model stays unpublished.
 - `test/model-validation.mjs` loads the recorded policy. It checks that an author validating their own model is refused, that a review by a second role alone is refused, and that a version with no validator stays blocked.
-- The policy is recorded but not yet enforced in production. Enforcement still needs the `model_validations` migration slot (S03) and a gate call in `promote()` (S08).
+- `promote()` now enforces the policy once the owner records the governance cutover (#526). A version created at or after the cutover needs a current validation of exactly its parameters by a separate person. Migration 0065 stores the records and refuses the same step in the database. No cutover is recorded, so nothing changes in production yet.
+- The policy sets no review period. Until it does, a validation record must carry its own expiry date, and one without it is refused.
+- The admin model view lists the missing review and validation as promotion blockers.
+- An AI session is not a validator. A person records the outcome.

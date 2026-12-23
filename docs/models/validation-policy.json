@@ -1,6 +1,6 @@
 {
   "contract": "model-validation-policy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "decided": true,
   "issue": "#527",
   "decided_by_role": "owner",
@@ -15,5 +15,5 @@
   "fallback_when_no_validator": "unpublished",
   "external_quotes": "not_obtained",
   "legal_advice": "not_obtained",
-  "enforced": false
+  "enforced": "after_governance_cutover"
 }

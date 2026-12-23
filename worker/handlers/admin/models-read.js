@@ -28,7 +28,7 @@
  */
 
 import { listModelsPublic } from "../../lib/model-registry.js";
-import { candidateState } from "../../lib/model-change.js";
+import { candidateState, promotionGateMissing } from "../../lib/model-change.js";
 import { gateMissing } from "../../lib/class-gate.js";
 import { readOnlyGate } from "./universe-read.js";
 
@@ -105,7 +105,8 @@ export async function modelsReadModel(db) {
       promotion: promo ? { at: promo.at, actor_role: promo.actor_role, previous_version_id: promo.previous_version_id, ...JSON.parse(promo.changelog_json) } : null,
       promotion_blockers: promotionBlockers(v, {
         halted: (gd.get(v.version_id) || []).length > 0,
-        gate_missing,
+        // After the governance cutover promote() also needs the #526 review and the #527 validation.
+        gate_missing: v.state === "canary" ? await promotionGateMissing(db, v.version_id) : gate_missing,
         activeOther: activeOther && activeOther !== v.version_id ? activeOther : null,
         review: lastApproved,
         cardAfterReview: lastApproved ? cards.some((c) => c.version_id === v.version_id && c.recorded_at > lastApproved.at) : false,
