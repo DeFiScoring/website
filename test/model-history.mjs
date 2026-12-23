@@ -190,10 +190,12 @@ const ROLLBACK_TEXT = "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.
 const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18),
   revision: { revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner" } });
 {
-  let e1 = null, e2 = null, e3 = null;
+  let e1 = null, e2 = null, e3 = null, e3b = null;
   try { await recordRevisionKind(db, { snapshot_id: s1.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(6) }); } catch (x) { e1 = x.code; }
   try { db.db.prepare("INSERT INTO risk_snapshot_revision_kinds VALUES (?, 'data_correction', NULL, 'data_steward', ?)").run(s1.snapshot_id, T(6)); } catch (x) { e2 = x.message; }
   try { db.db.exec("UPDATE risk_snapshot_revision_kinds SET revision_kind = 'source_restatement'"); } catch (x) { e3 = x.message; }
+  try { db.db.exec("INSERT OR REPLACE INTO risk_snapshot_revision_kinds SELECT snapshot_id, 'source_restatement', NULL, actor_role, recorded_at FROM risk_snapshot_revision_kinds"); } catch (x) { e3b = x.message; }
+  check("INSERT OR REPLACE cannot change the recorded kind of a revision", /append-only/.test(String(e3b)), e3b);
   check("a kind is refused on a snapshot that is not a revision (library and schema), and kinds are append-only",
     e1 === "not_a_published_revision" && /only a published revision/.test(String(e2)) && /append-only/.test(String(e3)), [e1, e2, e3]);
   let e4 = null;

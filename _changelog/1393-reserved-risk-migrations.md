@@ -6,3 +6,4 @@
 - `0050`: a table for why a published snapshot was revised, append-only (#252).
 - These slots were reserved earlier and the SQL was only a test fixture. The code works before and after the migrations are applied. The owner applies them in production.
 - Publishing a corrected snapshot now needs a reason code: data correction, source restatement or model rollback. It is stored with the snapshot. Without one, nothing is published (#252).
+- `INSERT OR REPLACE` can no longer rewrite a stored evidence item, review or revision kind (0049, 0050).
