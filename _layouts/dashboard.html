@@ -41,6 +41,7 @@
   <div class="defi-shell">
     {% include dashboard/sidebar.html %}
     <main id="defi-main" class="defi-main" tabindex="-1">
+      {%- include subject-search.html %}
       {% include dashboard/wallet-bar.html %}
       <div class="defi-content">
         {{ content }}
