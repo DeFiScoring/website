@@ -10,3 +10,5 @@
   from the original, and two different people on record.
 - The network list is now the 25 networks of the recorded admission decision.
   15 of them were missing, and other names stood in their place.
+- The node activation runbook and the source-operations rehearsal page are in
+  the repository again. They had been merged into a branch that never landed.
