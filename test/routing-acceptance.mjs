@@ -101,10 +101,10 @@ async function call(env, p, init = {}) {
 {
   const touched = [];
   const trap = (name) => new Proxy({}, { get(_, k) { touched.push(`${name}.${String(k)}`); throw new Error(`${name} must not be read by /health`); } });
-  const env = { ASSETS, HEALTH_DB: trap("HEALTH_DB"), DB: trap("DB"), DEFI_CACHE: trap("DEFI_CACHE"), RELEASE_SHA: "abc123" };
+  const env = { ASSETS, HEALTH_DB: trap("HEALTH_DB"), DB: trap("DB"), DEFI_CACHE: trap("DEFI_CACHE"), RELEASE_SHA: "abc123", CF_VERSION_METADATA: { id: "ver-1" } };
   const r = await call(env, "/health");
-  check("/health: 200 JSON with exactly {ok, release, bindings}, and it reads no database or KV (liveness, not readiness)",
-    r.status === 200 && JSON.stringify(Object.keys(r.body).sort()) === JSON.stringify(["bindings", "ok", "release"]) && r.body.release === "abc123" && touched.length === 0,
+  check("/health: 200 JSON with exactly {ok, release, version, bindings}, and it reads no database or KV (liveness, not readiness)",
+    r.status === 200 && JSON.stringify(Object.keys(r.body).sort()) === JSON.stringify(["bindings", "ok", "release", "version"]) && r.body.release === "abc123" && r.body.version === "ver-1" && touched.length === 0,
     { status: r.status, keys: r.body && Object.keys(r.body), touched });
   const post = await call(baseEnv(), "/health", { method: "POST", headers: { Origin: HOST } });
   knownGap("health-any-method", "/health: a POST is refused (405), not answered as liveness", post.status === 405, post.status);
