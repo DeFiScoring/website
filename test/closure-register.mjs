@@ -49,8 +49,10 @@ refuses("a decision both on file and blocking without saying what is missing", (
 const states = new Map(reg.issues.flatMap((i) => [[i.issue, i.github_state], ...(i.children || []).map((n) => [n, (i.closed_children || []).includes(n) ? "closed" : "open"])]));
 for (const i of reg.issues) states.set(i.issue, i.github_state);
 check("matching states report no drift", stateDrift(reg, states).length === 0, JSON.stringify(stateDrift(reg, states).slice(0, 3)));
-states.set(720, "closed");
-check("an issue closed on GitHub shows as drift", stateDrift(reg, states).some((d) => d.startsWith("#720: recorded open, now closed")));
+const stillOpen = reg.issues.find((i) => i.github_state === "open").issue;
+states.set(stillOpen, "closed");
+check("an issue closed on GitHub shows as drift", stateDrift(reg, states).some((d) => d.startsWith(`#${stillOpen}: recorded open, now closed`)));
+check("a closed issue is not listed as ready to close", summary(reg).closable.every((n) => reg.issues.find((i) => i.issue === n).github_state === "open"));
 states.delete(541);
 check("an unlisted issue shows as drift", stateDrift(reg, states).some((d) => d.startsWith("#541") && d.endsWith("not listed")));
 check("the summary counts what the issues hold", summary(reg).criteria === reg.issues.reduce((n, i) => n + i.criteria.length, 0));

@@ -1501,6 +1501,7 @@
     742
    ],
    "closed_children": [
+    720,
     723,
     726,
     727,
@@ -1823,7 +1824,7 @@
   {
    "issue": 720,
    "title": "Design P04: health factor and scenario comparison",
-   "github_state": "open",
+   "github_state": "closed",
    "note": "Rechecked by Session 16 with its own browser script at 390, 320 and 1440: the pin stayed the same after edits to debt, threshold, price and data, and after reset. This is design evidence in a desktop browser engine, which is what the criteria ask for.",
    "criteria": [
     {
@@ -2938,7 +2939,8 @@
     873
    ],
    "closed_children": [
-    846
+    846,
+    853
    ],
    "criteria": [
     {
@@ -3064,7 +3066,7 @@
   {
    "issue": 853,
    "title": "Evidence N1: admit news sources by permitted use",
-   "github_state": "open",
+   "github_state": "closed",
    "note": "Verified twice: by its author, and by Session 16 with separate fixtures written from the issue text. Real sources stay off. Their rights belong to #195 and the five news rows of #873.",
    "criteria": [
     {

@@ -78,7 +78,7 @@ export function summary(reg) {
   const cs = reg.issues.flatMap((i) => i.criteria);
   const blockers = {};
   for (const c of cs) for (const k of new Set((c.blockers || []).map((b) => b.kind))) blockers[k] = (blockers[k] || 0) + 1;
-  return { issues: reg.issues.length, criteria: cs.length, met: cs.filter(isMet).length, closable: reg.issues.filter(isClosable).map((i) => i.issue), blockers };
+  return { issues: reg.issues.length, criteria: cs.length, met: cs.filter(isMet).length, closable: reg.issues.filter((i) => i.github_state === "open" && isClosable(i)).map((i) => i.issue), closed: reg.issues.filter((i) => i.github_state === "closed").map((i) => i.issue), blockers };
 }
 
 /** Differences between recorded states and a map of issue number to open or closed. An unlisted issue is a difference. */
@@ -102,7 +102,7 @@ export function renderMatrix(reg, lanes = {}) {
     "# Programme closure register", "",
     `Generated from [\`closure-register.json\`](closure-register.json) by \`node scripts/closure-register.mjs --write\`. Do not edit by hand. States as of ${reg.as_of}, against \`main\` at \`${reg.main}\` plus the pull request that adds this file.`, "",
     "This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.", "",
-    `**${s.met} of ${s.criteria} criteria are met across ${s.issues} issues.** ${s.closable.length ? `Ready to close: ${s.closable.map((n) => `#${n}`).join(", ")}.` : "No issue is ready to close."}`, "",
+    `**${s.met} of ${s.criteria} criteria are met across ${s.issues} issues.** ${s.closable.length ? `Ready to close: ${s.closable.map((n) => `#${n}`).join(", ")}.` : "No open issue is ready to close."}${s.closed.length ? ` Closed: ${s.closed.map((n) => `#${n}`).join(", ")}.` : ""}`, "",
     "## What is blocking, by kind", "", "| Kind | Criteria waiting |", "|---|---|",
     ...Object.keys(kinds).filter((k) => s.blockers[k]).sort((a, b) => s.blockers[b] - s.blockers[a]).map((k) => `| ${kinds[k]} | ${s.blockers[k]} |`), "",
     "## Issues", "", "| Issue | Criteria met | Open children | Status |", "|---|---|---|---|",

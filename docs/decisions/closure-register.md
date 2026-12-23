@@ -4,7 +4,7 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**67 of 149 criteria are met across 29 issues.** Ready to close: #720, #740, #853, #855.
+**67 of 149 criteria are met across 29 issues.** Ready to close: #740, #855. Closed: #720, #853.
 
 ## What is blocking, by kind
 
@@ -35,9 +35,9 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 4 of 6 | none listed | Open |
 | [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 2 of 6 | none listed | Open |
 | [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 35 of 41 | Open |
-| [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 17 of 27 | Open |
+| [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 16 of 27 | Open |
 | [#715](https://github.com/DeFiScoring/website/issues/715) Delivery plan: risk management and Pro reporting | 1 of 4 | 82 of 95 | Open |
-| [#720](https://github.com/DeFiScoring/website/issues/720) Design P04: health factor and scenario comparison | 4 of 4 | none listed | Ready to close |
+| [#720](https://github.com/DeFiScoring/website/issues/720) Design P04: health factor and scenario comparison | 4 of 4 | none listed | Closed |
 | [#740](https://github.com/DeFiScoring/website/issues/740) Design P25: model governance, support and cost | 4 of 4 | none listed | Ready to close |
 | [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 1 of 5 | none listed | Open |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
@@ -48,8 +48,8 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#831](https://github.com/DeFiScoring/website/issues/831) Validation S7: renewal economics and expansion | 0 of 5 | none listed | Open |
 | [#833](https://github.com/DeFiScoring/website/issues/833) Decision V2: mobile and desktop coverage gate | 1 of 5 | none listed | Open |
 | [#834](https://github.com/DeFiScoring/website/issues/834) Decision V3: each paid release and later expansion | 2 of 4 | none listed | Open |
-| [#843](https://github.com/DeFiScoring/website/issues/843) Portfolio intelligence parent | 0 of 5 | 29 of 30 | Open |
-| [#853](https://github.com/DeFiScoring/website/issues/853) Evidence N1: admit news sources by permitted use | 4 of 4 | none listed | Ready to close |
+| [#843](https://github.com/DeFiScoring/website/issues/843) Portfolio intelligence parent | 0 of 5 | 28 of 30 | Open |
+| [#853](https://github.com/DeFiScoring/website/issues/853) Evidence N1: admit news sources by permitted use | 4 of 4 | none listed | Closed |
 | [#854](https://github.com/DeFiScoring/website/issues/854) Evidence N2: group reports by origin | 3 of 4 | none listed | Open |
 | [#855](https://github.com/DeFiScoring/website/issues/855) Evidence N3: map disputed news to holdings | 5 of 5 | none listed | Ready to close |
 | [#873](https://github.com/DeFiScoring/website/issues/873) Acceptance Q3: independent launch decisions | 4 of 6 | none listed | Open |
