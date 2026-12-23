@@ -24,7 +24,7 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 
 ## Rules
 
-1. **Admission (INT-025, provisional).** A lesson enters only with an INT-025 admission record
+1. **Admission (INT-025).** A lesson enters only with an INT-025 admission record
    (`admissionRecord()` in PR #1307) of kind `lesson`, in state `admitted`, bound to its id and
    digest. INT-025's state machine calls that state `approved`, but its records say `admitted`;
    only that exact word admits. The reviewer must be neither the submitter nor the recorder; this
@@ -33,7 +33,7 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 2. **Rights (INT-023).** Use `rag` must be granted at build time. The adapter grants only when
    `evaluate()` returns `permitted: true`.
 3. **Validity.** A lesson that is expired or not yet valid at build time is excluded.
-4. **Revocation (INT-029, provisional).** A lesson is excluded when its id is revoked, when one of
+4. **Revocation (INT-029).** A lesson is excluded when its id is revoked, when one of
    its sources is revoked, or when anything it depends on is revoked or missing (transitively).
    The revocation sequence never decreases from parent to child. Each child retains the parent's
    revoked IDs and adds the current notice targets and revoked admissions. An omitted ID in a
@@ -83,7 +83,7 @@ this check when rolling back.
 | Refusal | Meaning |
 |---|---|
 | `notice_sequence_regressed` | The notice's sequence is lower than the parent's, or the parent has a positive sequence and the build omitted its notice |
-| `notice_invalid` | The notice is malformed |
+| `notice_invalid` | The notice is malformed, or had expired at `built_at` |
 | `parent_invalid` | The parent fails `verifyGeneration` |
 | `parent_after_build` | The parent was built after this build time |
 | `built_at_invalid` | The build time is not ISO UTC |
@@ -92,12 +92,12 @@ this check when rolling back.
 
 | Issue | Status at audit | Used as |
 |---|---|---|
-| INT-025 (#1093) | PR #1307 open | the flat record its `admissionRecord()` returns |
-| INT-029 (#1097) | PR #1311 open | minimal notice: `{schema, sequence, issued_at, revoked[]}` (see Limitations) |
+| INT-025 (#1093) | landed via #1326 | the flat record its `admissionRecord()` returns |
+| INT-029 (#1097) | landed via #1311 | the signed notice payload, mapped by `notice-adapter.mjs` to `{schema, sequence, issued_at, expires_at, revoked[]}` |
 | INT-023 (#1091) | PR #1156 landed through #1150 | a `rights(id, use, at)` decision function |
 | INT-039 (#1107) | PR #1183 merged into its implementation stack | lesson kind `repair_pattern` |
 | INT-041 (#1109) | landed via #1184 | lesson kind `rejected_solution`, always `avoid` |
-| INT-067 (#1135) | PR #1189 open | used by INT-072, not here |
+| INT-067 (#1135) | on main | used by INT-072, not here |
 
 ## Limitations
 
@@ -108,10 +108,10 @@ this check when rolling back.
 - **Conflicts are found by exact subject string.** Two subjects that mean the same thing but are
   spelled differently are not detected.
 - **The notice signature is not checked here.** Signature verification belongs to INT-029.
-- **INT-029's published notice needs an adapter.** PR #1311 publishes `revoked_records` (id,
-  digest, reason) and `revoked_generations`. This module refuses that shape as `notice_invalid`,
-  so nothing is built under it. The adapter must decide how a revocation of one digest and a
-  revoked release generation map to lesson ids.
+- **A notice about one digest revokes the whole id here.** An experience source cites a record id
+  without a version, so `notice-adapter.mjs` takes the stricter reading.
+- **Revoked channel generations are not mapped.** They number sync releases, not experience
+  generations. The publisher must list the records of a bad release.
 - **A superseded lesson has no state of its own.** INT-025 has no such state; PR #1311 revokes the
   old record with reason `superseded`. Here it is excluded as `revoked`.
 - **Outside documents.** The linked documents were read from extracts the owner supplied on
