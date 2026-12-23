@@ -399,6 +399,17 @@ check("instructionCodes: NFKC folds full-width text before matching", instructio
   check("releaseDecision: a reviewer who is also the submitter cannot acknowledge", releaseDecision(result, [{ ...flag, reviewer_id: "id_s" }], as({ reviewer_id: "id_s" }), [rec]).release === false);
   check("releaseDecision: an acknowledgement for another field or code does not count", releaseDecision(result, [{ ...flag, code: "tool-call", reviewer_id: "id_r" }], as({}), [rec]).release === false
     && releaseDecision(result, [{ ...flag, reviewer_id: "id_r" }], as({}), [rec]).release === true);
+  // The same person written another way is still the same person (regression).
+  const spelled = { "in another case": ["ID_S", "ID_P"], "with spaces": [" id_s ", "id_p "], "with a look-alike letter": ["id_\u0455", "id_\u0440"], "with an invisible character": ["id_\u200bs", "id\u200b_p"] };
+  for (const [how, [s, p]] of Object.entries(spelled)) {
+    const seen = await Promise.all([s, p].map((reviewer_id) => checkCandidate({ records: [rec], admissions: as({ reviewer_id }), evidence: new Map() })));
+    check(`checkCandidate: a submitter or processor reviewing under their id ${how} is self-approval`, seen.every((r) => !r.ok && r.blocked.some((b) => b.detector === "self-approval")), seen.map((r) => r.blocked));
+    check(`releaseDecision: a submitter or processor cannot acknowledge under their id ${how}`, [s, p].every((reviewer_id) => releaseDecision(result, [{ ...flag, reviewer_id }], as({ reviewer_id }), [rec]).release === false));
+  }
+  const plainRun = await checkCandidate({ records: [rec], admissions: as({}), evidence: new Map() });
+  check("checkCandidate: control, a different reviewer is not self-approval", !plainRun.blocked.some((b) => b.detector === "self-approval"), plainRun.blocked);
+  const unknown = await checkCandidate({ records: [rec], admissions: as({ submitter_id: undefined }), evidence: new Map() });
+  check("checkCandidate: an unknown submitter cannot be shown to be someone else", !unknown.ok && unknown.blocked.some((b) => b.detector === "self-approval"), unknown.blocked);
 }
 
 /* ---------- end to end (NT-T06-a, PI-01) ---------- */
