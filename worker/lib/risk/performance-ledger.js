@@ -11,8 +11,10 @@
 
 import { Q } from "./liquidation-journal.js";
 
-export const PERFORMANCE_LEDGER_VERSION = "performance-ledger/1";
+export const PERFORMANCE_LEDGER_VERSION = "performance-ledger/2";
 const q = Q.of, ZERO = q(0), ONE = q(1);
+// Searched growth factors per period: a loss of all but a millionth, to a million times.
+const GROWTH_MIN = q("1/1000000"), GROWTH_MAX = q("1000000");
 
 /**
  * Time-weighted and investor results from sub-period valuations.
@@ -22,11 +24,14 @@ const q = Q.of, ZERO = q(0), ONE = q(1);
 export function returns({ opening, periods }) {
   let twr = ONE, value = q(opening), contributed = q(opening);
   const withheld = [];
+  // A ratio over a negative value has no meaning as a return.
+  if (value.cmp(0) < 0) withheld.push("negative_value");
   if (value.isZero()) withheld.push("zero_starting_capital");
   for (const p of periods) {
     if (p.end_value == null) { withheld.push("missing_flow_mark"); break; }
     const start = value;
     if (start.isZero()) { withheld.push("zero_starting_capital"); break; }
+    if (q(p.end_value).cmp(0) < 0 || q(p.end_value).add(p.flow_after ?? "0").cmp(0) < 0) { withheld.push("negative_value"); break; }
     twr = twr.mul(q(p.end_value).div(start));
     value = q(p.end_value).add(p.flow_after ?? "0");
     contributed = contributed.add(p.flow_after ?? "0");
@@ -53,24 +58,29 @@ export function pathFromReturns(opening, steps) {
  * Descartes' rule guarantees a single positive root of the growth factor.
  * flows: investor view, [-100, -900, +918] at t = 0, 1, 2.
  */
-export function moneyWeighted(flows, { tolerance = "1/1000000000" } = {}) {
-  const f = flows.map(q).filter((x, i, a) => !(x.isZero() && i === a.length - 1));
+export function moneyWeighted(flows, { tolerance = "1/1000000000000" } = {}) {
+  const f = flows.map(q);
+  while (f.length && f[f.length - 1].isZero()) f.pop();
   let changes = 0, last = 0;
   for (const x of f) { const s = x.cmp(0); if (s && last && s !== last) changes++; if (s) last = s; }
   if (changes !== 1) return { withheld: ["money_weighted_not_unique"], sign_changes: changes };
-  const npv = (g) => f.reduce((acc, x, i) => acc.add(x.div(powQ(g, i))), ZERO); // g = 1 + r
-  let lo = q("1/1000"), hi = q(1000), flo = npv(lo);
+  // Horner form of Σ flow_i × g^(n−i), g = 1 + r: the same root as the present
+  // value, without dividing by g.
+  const value = (g) => f.reduce((acc, x) => acc.mul(g).add(x), ZERO);
+  let lo = GROWTH_MIN, hi = GROWTH_MAX;
+  const sLo = value(lo).cmp(0), sHi = value(hi).cmp(0);
+  // The root exists but lies outside the searched range: a bound is not a rate.
+  if (sLo && sLo === sHi) return { withheld: ["money_weighted_out_of_range"], sign_changes: changes };
+  if (!sLo) hi = lo;
+  else if (!sHi) lo = hi;
   for (let i = 0; i < 200 && hi.sub(lo).cmp(tolerance) > 0; i++) {
-    const mid = lo.add(hi).div(2);
-    const fm = npv(mid);
-    if (fm.cmp(0) === 0) { lo = hi = mid; break; }
-    if ((fm.cmp(0) > 0) === (flo.cmp(0) > 0)) { lo = mid; flo = fm; } else hi = mid;
-    // keep denominators small
-    lo = q(lo.toFixed(15)); hi = q(hi.toFixed(15));
+    const mid = q(lo.add(hi).div(2).toFixed(15)); // keep denominators small
+    const s = value(mid).cmp(0);
+    if (s === 0) { lo = hi = mid; break; }
+    if (s === sLo) lo = mid; else hi = mid;
   }
   return { rate_per_period: lo.add(hi).div(2).sub(ONE).toFixed(9), unique: true };
 }
-const powQ = (g, n) => { let r = ONE; for (let i = 0; i < n; i++) r = r.mul(g); return r; };
 
 /**
  * Reward accounting from a cumulative accrual counter.
@@ -79,6 +89,9 @@ const powQ = (g, n) => { let r = ONE; for (let i = 0; i < n; i++) r = r.mul(g); 
  */
 export function rewardStep({ cumulative_before, cumulative_after, claimed_before, collected = "0" }) {
   const income = q(cumulative_after).sub(cumulative_before);
+  // A cumulative counter only rises. A fall is a reset or a bad read, not a loss.
+  if (income.cmp(0) < 0) return { withheld: ["counter_decreased"] };
+  if (q(collected).cmp(0) < 0) return { withheld: ["invalid_collection"] };
   const receivableBefore = q(cumulative_after).sub(claimed_before);
   const receivableAfter = receivableBefore.sub(collected);
   if (receivableAfter.cmp(0) < 0) return { withheld: ["collection_exceeds_receivable"] };
@@ -88,6 +101,10 @@ export function rewardStep({ cumulative_before, cumulative_after, claimed_before
 /** Net return after explicit charges, each kept as its own line. */
 export function netReturn({ capital, gross_gain, charges }) {
   if (q(capital).isZero()) return { withheld: ["zero_starting_capital"] };
+  if (q(capital).cmp(0) < 0) return { withheld: ["negative_value"] };
+  // Charges are positive magnitudes, as in rollForward().
+  if (charges.some((c) => c.amount == null)) return { withheld: ["missing_charge_amount"] };
+  if (charges.some((c) => q(c.amount).cmp(0) < 0)) return { withheld: ["sign_convention"] };
   const total = charges.reduce((a, c) => a.add(c.amount), ZERO);
   const net = q(gross_gain).sub(total);
   return { gross: q(gross_gain).toString(), charges: charges.map((c) => ({ kind: c.kind, amount: q(c.amount).toString() })),
@@ -109,6 +126,11 @@ export function wrapperAttribution({ shares, rate_open, rate_close, price_open, 
     reconciles: open.add(share_growth).add(price_effect).cmp(close) === 0 && direct.value === close.toString(), direct };
 }
 
+const OUTFLOW = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"];
+/** Every kind a ledger line may have. Outflows and contributions are positive magnitudes; the rest are signed. */
+export const LINE_KINDS = new Set([...OUTFLOW, "contribution", "internal_transfer", "income", "interest",
+  "rebase", "share_conversion", "reward", "receipt", "price_effect", "fx_effect"]);
+
 /**
  * Roll-forward of one boundary: opening + capital + income − costs = closing.
  * Blocks the comparison (with reasons) on a mismatch, a missing flow mark, an
@@ -121,13 +143,18 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
   let computed = q(opening);
   const byKind = {};
   let internal = ZERO;
-  const OUTFLOW = ["cost", "fee", "withdrawal", "trading_cost", "management_fee"];
+  const seen = new Set();
   for (const l of lines) {
+    // A line with an id counts once; a repeat means the ledger was joined twice.
+    if (l.id != null) { if (seen.has(l.id)) { blocked.push("duplicate_line"); continue; } seen.add(l.id); }
+    // An unknown kind would be added as income, so a misspelt fee would raise the result.
+    if (!LINE_KINDS.has(l.kind)) { blocked.push("unknown_line_kind"); continue; }
     if (l.amount == null) { blocked.push("missing_flow_mark"); continue; }
     if (l.owner_resolved === false) { blocked.push("unresolved_ownership"); continue; }
     let amt = q(l.amount);
     if (l.ccy && l.ccy !== reporting_ccy) {
       if (fx[l.ccy] == null) { blocked.push("missing_fx"); continue; }
+      if (q(fx[l.ccy]).cmp(0) <= 0) { blocked.push("invalid_fx"); continue; }
       amt = amt.mul(fx[l.ccy]);
     }
     // Internal transfers must net to zero within the boundary; an unmatched leg
@@ -136,7 +163,7 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
     // One sign convention: outflow kinds are stated as positive magnitudes. A
     // negative outflow (the signed convention of returns()) blocks rather than
     // being turned into an inflow.
-    if (OUTFLOW.includes(l.kind) && amt.cmp(0) < 0) { blocked.push("sign_convention"); continue; }
+    if ((OUTFLOW.includes(l.kind) || l.kind === "contribution") && amt.cmp(0) < 0) { blocked.push("sign_convention"); continue; }
     const sign = OUTFLOW.includes(l.kind) ? -1 : 1;
     computed = sign > 0 ? computed.add(amt) : computed.sub(amt);
     byKind[l.kind] = (byKind[l.kind] ?? ZERO).add(amt);
@@ -144,6 +171,7 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
   if (!internal.isZero()) blocked.push("unmatched_internal_transfer");
   const closing = computed;
   const diff = observed_closing != null ? q(observed_closing).sub(closing) : null;
+  if (!diff) blocked.push("closing_not_observed");
   if (diff && !diff.isZero()) blocked.push("closing_mismatch");
   const required = ["source", "charges", "benchmark", "policy"];
   const missingVersions = required.filter((k) => !versions[k]);
@@ -160,8 +188,10 @@ export function rollForward({ boundary_version, opening, lines, observed_closing
 /** Same-basket hold benchmark: the opening basket held unchanged, valued at closing prices. */
 export function holdBenchmark({ basket, prices_close }) {
   let v = ZERO;
+  if (!Object.keys(basket).length) return { withheld: ["empty_basket"] };
   for (const [asset, units] of Object.entries(basket)) {
     if (prices_close[asset] == null) return { withheld: ["missing_benchmark_price:" + asset] };
+    if (q(prices_close[asset]).cmp(0) < 0) return { withheld: ["invalid_benchmark_price:" + asset] };
     v = v.add(q(units).mul(prices_close[asset]));
   }
   return { value: v.toString() };

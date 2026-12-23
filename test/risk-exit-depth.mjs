@@ -1,5 +1,7 @@
 // Assurance X5 (#825): exit depth, operational delays and overlapping liquidity claims. Fixtures only.
-import { executableSize, trade, shareCapacity, exitBuckets, competingExits, completionAt, l2Timing, usableByHorizon, ASSUMPTIONS_GRID_FIELDS } from "../worker/lib/risk/exit-depth.js";
+import { readFileSync } from "node:fs";
+import { Q } from "../worker/lib/risk/liquidation-journal.js";
+import { executableSize, trade, shareCapacity, exitBuckets, competingExits, completionAt, l2Timing, usableByHorizon, assumptionsGrid, ASSUMPTIONS_GRID_FIELDS } from "../worker/lib/risk/exit-depth.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -82,6 +84,56 @@ const DS18 = { pool: { x: "2058", y: "2058", fee: "0" }, max_slippage: "0.02", q
   const combined = competingExits({ exits: [{ id: "A", amount: "100" }, { id: "B", amount: "100" }],
     ...DS18, quotes: [quote, { ...quote, size: "53" }] });
   check("ambiguous shared quote cannot fund either exit", combined.every(e => e.conditional === "0"), combined);
+}
+const throws = (f) => { try { f(); return false; } catch (e) { return !/division by zero/.test(e.message); } };
+{
+  // Version 3 boundaries.
+  const neg = shareCapacity("100", [{ id: "a", amount: "-50" }, { id: "b", amount: "150" }]);
+  check("a negative claim cannot raise what others may take (b gets 100, not 150)", neg.claims[1].filled === "100" && neg.claims[0].state === "invalid_amount" && neg.filled_total === "100", neg);
+  check("one claim listed twice takes capacity once", shareCapacity("100", [{ id: "a", amount: "80" }, { id: "a", amount: "80.0" }]).filled_total === "80");
+  const two = shareCapacity("100", [{ id: "a", amount: "80" }, { id: "a", amount: "60" }, { id: "b", amount: "80" }]);
+  check("one claim with two amounts takes nothing, and its open amount is unknown", two.claims[0].filled === "0" && two.claims[0].unresolved === null && two.claims[1].filled === "80", two);
+  const quoted = exitBuckets({ amount: "100", ...DS18, quotes: [{ id: "bad", size: "-5" }] });
+  check("a negative quote is refused: 42 executable, 58 unresolved", quoted.conditional === "0" && quoted.unresolved === "58" && quoted.quotes[0].state === "invalid_quote", quoted);
+  check("one exit listed twice uses depth once", competingExits({ exits: [{ id: "A", amount: "42" }, { id: "A", amount: "42" }], ...DS18 }).length === 1);
+  check("negative depth already used cannot add depth", throws(() => exitBuckets({ amount: "100", ...DS18, depth_used: "-10" })));
+  check("a slippage limit of 1 has no largest size and says so; just below 1 it does", throws(() => executableSize(DS18.pool, "1")) && executableSize(DS18.pool, "0.99").toString() === "203742");
+  check("a zero sale has no average price", trade(DS18.pool, "0").avg_vs_mid === null);
+
+  const at = (confirmed_at, o = {}) => completionAt({ amount: "42", base_hours: 1, deadline_hours: 24, ops: { confirmed_at, ...o } });
+  check("a confirmation exactly at the deadline counts; later it is a missed deadline", at(24).state === "confirmed" && at(24.5).state === "confirmed_late" && at(24.5).missed_deadline && at(24.5).usable_by_deadline === "0", at(24.5));
+  check("a conversion cap leaves the rest owed at the deadline (30 usable, 12 owed)", at(2, { conversion_cap: "30" }).unresolved_at_deadline === "12");
+  check("a confirmation dated before the exit started is not accepted", completionAt({ amount: "1", start_hours: 5, base_hours: 1, deadline_hours: 24, ops: { confirmed_at: 4 } }).state === "unconfirmed");
+  check("a negative delay cannot shorten the exit", throws(() => at(null, { keeper_outage_hours: -10 })));
+  check("L2 bounds that are crossed are unavailable", l2Timing({ lower_hours: 10, upper_hours: 2, source: "doc_test_l2" }).state === "unavailable");
+
+  const leg = (o) => ({ id: "a", kind: "confirmed", amount: "10", available_hours: 1, ...o });
+  const [late] = usableByHorizon([leg({ available_hours: null })], [2]);
+  check("cash with no known time is not usable at any horizon", late.without_optional === "0" && late.untimed === "10", late);
+  check("one leg listed twice counts once; two versions of it count for nothing", usableByHorizon([leg(), leg()], [2])[0].without_optional === "10"
+    && usableByHorizon([leg(), leg({ amount: "11" })], [2])[0].without_optional === "0" && usableByHorizon([leg(), leg({ amount: "11" })], [2])[0].conflicting_legs[0] === "a");
+}
+{
+  const grid = assumptionsGrid({ amount: "100", ...DS18, base_hours: 1, quote_hours: 24 },
+    { max_slippage: ["0.01", "0.02"], keeper_outage_hours: [0, 30], paused: [false, true], conversion_cap: [null, "30"] }, [1, 24, 168]);
+  const row = (o) => grid.rows.find((r) => Object.entries(o).every(([k, v]) => r.assumptions[k] === v));
+  const usable = (r) => r.usable.map((u) => `${u.without_optional}/${u.with_optional}`).join(" ");
+  check("the grid has one row per combination (2 × 2 × 2 × 2)", grid.rows.length === 16);
+  check("every row accounts for all 100 units", grid.rows.every((r) => Q.of(r.executable).add(r.conditional).add(r.unresolved).cmp(100) === 0));
+  const open = { max_slippage: "0.02", keeper_outage_hours: 0, paused: false, conversion_cap: null };
+  check("baseline: 42 usable from hour 1, 94 with the unconfirmed quote from hour 24", usable(row(open)) === "42/42 42/94 42/94", row(open));
+  check("a 30-hour keeper outage leaves nothing within a day", usable(row({ ...open, keeper_outage_hours: 30 })) === "0/0 0/0 42/94");
+  check("a pause leaves nothing usable and all 100 unresolved", usable(row({ ...open, paused: true })) === "0/0 0/0 0/0" && row({ ...open, paused: true }).unresolved === "100");
+  check("a conversion cap of 30 limits the pool part", usable(row({ ...open, conversion_cap: "30" })) === "30/30 30/82 30/82");
+  check("a quote with no timing evidence is never usable, even as optional cash", assumptionsGrid({ amount: "100", ...DS18, base_hours: 1 }, {}, [168]).rows[0].usable[0].with_optional === "42");
+  check("an unknown grid axis is refused", throws(() => assumptionsGrid({ amount: "1", ...DS18, base_hours: 1 }, { slippage: ["0.1"] }, [1])));
+}
+{
+  // Independent oracle: Python, depth found by bisection and exits served one unit at a time.
+  const { exits } = JSON.parse(readFileSync(new URL("./fixtures/risk-exit-mandate-oracle.json", import.meta.url), "utf8"));
+  const run = (c) => competingExits(c).map(({ id, executable, conditional, unresolved }) => ({ id, executable, conditional, unresolved }));
+  const wrong = exits.filter((c) => JSON.stringify(run(c)) !== JSON.stringify(c.expected));
+  check(`the Python oracle agrees on all ${exits.length} sets of competing exits`, exits.length === 60 && !wrong.length, wrong[0] && { ...wrong[0], got: run(wrong[0]) });
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
