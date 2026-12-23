@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 export const GATE_VERSION = 'ui-release-gate/1';
 export const MAP_PATH = 'docs/validation/ui-release-gate.json';
 export const COVERAGE_SOURCE = 'docs/design/issue-713/pass3/Coverage3.dc.html';
+export const SUPPLEMENTARY_PATHS = ['docs/design/analysis-studio/ui-gate.json'];
 
 export const EXPECTED_IDS = Array.from({ length: 203 }, (_, i) => 'U' + String(i + 1).padStart(3, '0'));
 export const ROLES = ['pro_owner', 'borrower', 'advisor', 'reviewer', 'restricted_client', 'partner', 'publisher', 'operator', 'signed_out_visitor'];
@@ -200,6 +201,14 @@ export function seedMap(html) {
   };
 }
 
+export function addSupplementary(map, rows) {
+  return {
+    ...map,
+    supplementary: [...map.supplementary, ...rows.map(({ id, issue }) => ({ id, issue }))],
+    rows: [...map.rows, ...rows],
+  };
+}
+
 /** The device matrix on this revision: emulated widths only, everything else unrun. */
 export function seedDevices() {
   const unrun = (why) => ({ result: 'unrun', why });
@@ -228,12 +237,13 @@ export function summary(map, devices) {
     routes_without_owner: probs.filter((p) => p.code === 'route_without_owner').length,
     unassigned_capability: map.rows.filter((r) => !r.capability).length,
     device_unrun: dev.unrun.length, device_problems: dev.problems.length,
-    release: 'blocked: no row is implemented, tested or assigned to a capability',
+    release: 'blocked: the seed contains no implemented and tested capability',
   };
 }
 
 function main(argv) {
-  const map = seedMap(readFileSync(COVERAGE_SOURCE, 'utf8'));
+  const map = addSupplementary(seedMap(readFileSync(COVERAGE_SOURCE, 'utf8')),
+    SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
   const devices = seedDevices();
   const sum = summary(map, devices);
   if (argv.includes('--write')) writeFileSync(MAP_PATH, JSON.stringify({ ...map, devices, failures: [], summary: sum }, null, 2) + '\n');
