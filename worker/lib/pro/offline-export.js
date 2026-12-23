@@ -1,5 +1,6 @@
 // Optional personal JSON export for a prepared, frozen portfolio snapshot.
-// The live export caller supplies the current book, tenant, and source rights.
+// The live export caller supplies the current book, tenant, source rights and
+// release flags; a flag it leaves out counts as off (#1019).
 import { resolveCapabilities } from '../../../assets/js/pro/capabilities.js';
 import { readPacket, MAX_PACKET_BYTES } from '../../../assets/js/pro/offline-reader.js';
 import { evaluateField } from '../field-permissions.js';
@@ -8,11 +9,11 @@ import { buildPacket } from '../offline-packet.js';
 const fail = (code) => ({ ok: false, code });
 const publicId = (value) => typeof value === 'string' && /^(?!0x)[a-z0-9_.:-]{1,100}$/i.test(value);
 
-export function prepareOfflineJSON({ account, book, sources, fieldRights, policy, snapshot }) {
+export function prepareOfflineJSON({ account, book, sources, flags, fieldRights, policy, snapshot }) {
   if (policy?.export !== 'allowed') return fail('export_denied_by_policy');
   if (!book?.id || book.kind !== 'personal' || snapshot?.book?.id !== book.id || !snapshot.rev
       || !Array.isArray(book.revisions) || !book.revisions.includes(snapshot.rev.revision)) return fail('snapshot_not_authorized');
-  const permission = resolveCapabilities({ account, book, sources });
+  const permission = resolveCapabilities({ account, book, sources, flags });
   if (!permission.allowed.includes('export_json')) return fail(permission.denied.export_json);
 
   // A missing source decision is a denial, even when the plan includes JSON.

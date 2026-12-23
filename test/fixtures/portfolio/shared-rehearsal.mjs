@@ -85,7 +85,7 @@ function projectBook({ revision, inputs, wallet, view }) {
 }
 
 export function offlineExport(book, specimen, now, { permitted = true } = {}) {
-  return prepareOfflineJSON({ account: { id: "usr_a", plan: "pro", plan_status: "active" },
+  return prepareOfflineJSON({ account: { id: "usr_a", plan: "pro", plan_status: "active" }, flags: { pro_reports: true },
     book: { id: book.id, owner_id: "usr_a", kind: "personal", purpose: "personal_review", revisions: book.revisions.map((r) => r.revision) },
     ...offlineRights(specimen.snapshot, { permitted }), policy: { export: "allowed" },
     snapshot: { book, rev: specimen.snapshot, positions: specimen.inputs, valuation: specimen.valuation,

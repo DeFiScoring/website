@@ -5,6 +5,7 @@ import { readPacket as readBrowserPacket } from "../assets/js/pro/offline-reader
 import { prepareOfflineJSON } from "../worker/lib/pro/offline-export.js";
 import { offlineExportFixture, offlineRights } from "./fixtures/portfolio/offline-export.mjs";
 import { buildPortfolioStore, POSITIONS, VALUATION, PERIODS, T0 } from "./fixtures/portfolio/book.mjs";
+import { DEFAULT_FLAGS } from "../assets/js/pro/capabilities.js";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -78,7 +79,7 @@ console.log("authorized personal JSON export");
 const context = {
   account: { id: "usr_a", plan: "pro", plan_status: "active" },
   book: { id: north.id, owner_id: "usr_a", kind: "personal", purpose: "personal_review", revisions: north.revisions.map((r) => r.revision) },
-  ...offlineRights(rev), policy: allow,
+  flags: { pro_reports: true }, ...offlineRights(rev), policy: allow,
   snapshot: { ...args(), rev: structuredClone(rev) },
 };
 context.snapshot.rev.holdings[3].reason = "fixture internal commentary";
@@ -94,6 +95,9 @@ check("tenant policy, Free plan and missing personal source permission each deny
   prepareOfflineJSON({ ...context, account: { ...context.account, plan: "free" } }).code,
   prepareOfflineJSON({ ...context, sources: [] }).code,
 ].join() === "export_denied_by_policy,plan_required,source_restricted", null);
+// #1342 adds the pro_reports switch. Until it is merged the capability table has no such flag and the check is a no-op.
+check("the export obeys the personal-report switch, and a caller that leaves it out gets no file", !("pro_reports" in DEFAULT_FLAGS)
+  || [{ pro_reports: false }, undefined].every((flags) => prepareOfflineJSON({ ...context, flags }).code === "feature_disabled"), null);
 check("field terms must permit JSON at the requested source revision, and mandatory attribution follows the packet",
   !offlineExportFixture({ scenario: "source_restricted" }).download().ok
   && !prepareOfflineJSON({ ...context, fieldRights: { ...context.fieldRights, mode: "production" } }).ok
