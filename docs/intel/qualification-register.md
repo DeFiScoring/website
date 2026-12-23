@@ -46,7 +46,30 @@ Every row is implemented and tested with synthetic data, offline. None may read 
 
 ## Evidence
 
-EVIDENCE_TABLE
+Run offline on 2026-12-23 at commit `6427c101`, on Node 22.24, by the session that made the change.
+
+| Capability | Suite | Passed |
+|---|---|---|
+| INT-049 | `test/intel-runtime.mjs` | 131/131 |
+| INT-050 | `test/intel-hardware.mjs` | 95/95 |
+| INT-051 | `test/intel-model-registry.mjs` | 136/136 |
+| INT-053 | `test/intel-routing.mjs` | 90/90 |
+| INT-054 | `test/intel-bench.mjs` | 145/145 |
+| INT-055 | `test/intel-repository-comprehension.mjs` | 47/47 |
+| INT-056 | `test/intel-financial-risk-specialist.mjs` | 35/35 |
+| INT-058 | `test/intel-testing-verification-specialist.mjs` | 52/52 |
+| INT-059 | `test/intel-secure-coding-specialist.mjs` | 48/48 |
+| INT-061 | `test/intel-sandbox.mjs` | 273/273 |
+| INT-064 | `test/intel-qualification.mjs` | 83/83 |
+| INT-065 | `test/intel-pr-submit.mjs` | 87/87 |
+| INT-066 | `test/intel-negative-suite.mjs` | 33/33 |
+| INT-067 | `test/intel-longitudinal-eval.mjs` | 88/88 |
+| INT-068 | `test/intel-research-gaps.mjs` | 63/63 |
+| INT-069 | `test/intel-curriculum.mjs` | 75/75 |
+
+The mandatory negative suite ran all 21 tests on that commit: 21 passed, 0 failed, 0 not run, with the `linux-namespaces` backend as root in one container ([details](./negative-tests.md)).
+
+Three other intelligence suites failed on that commit, and failed the same way on `main` before it: `intel-model-validation` (289/293; corrected in pull request #1325), `intel-negative-knowledge` (95/100) and `changelog` (128/129).
 
 These counts show that code behaves as its tests describe. They are not capability scores, and none of them can be used as gate evidence.
 
