@@ -32,8 +32,14 @@ export const MAX_REPLAY_BLOCKS = 10000;
  */
 export function requestControl(state, req) {
   const key = `${req.action}|${req.network}|${req.id}`;
-  if (state.requests.has(key)) return { ...state.requests.get(key), duplicate: true };
-  const done = (r) => { state.requests.set(key, r); state.audit.push({ at: req.now, actor: req.actor.id, action: req.action, network: req.network, result: r.status, reviewer: req.reviewer?.id || null }); return r; };
+  // A duplicate is the same request from the same person. The same id with
+  // another actor, reviewer or range is refused and recorded, never answered
+  // with the first request's approval.
+  const same = JSON.stringify([req.actor.id, req.actor.role, req.reviewer?.id || null, req.blocks ?? null, !!req.from_mobile]);
+  const seen = state.requests.get(key);
+  if (seen && seen.same === same) return { ...seen.result, duplicate: true };
+  const done = (r) => { if (!seen) state.requests.set(key, { same, result: r }); state.audit.push({ at: req.now, actor: req.actor.id, action: req.action, network: req.network, result: r.status, reviewer: req.reviewer?.id || null }); return r; };
+  if (seen) return done({ status: "denied", reason: "request_id_reused" });
   const net = state.admission.networks.find((n) => n.network === req.network);
   if (!net) return done({ status: "denied", reason: "unknown_network" });
   if (!(CONTROL_ROLES[req.action] || []).includes(req.actor.role)) return done({ status: "denied", reason: "role_not_permitted" });

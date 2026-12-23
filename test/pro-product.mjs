@@ -330,6 +330,18 @@ check("#818 cannot enable a denied network or route around policy", requestContr
 check("#818 denied role and expired elevation", requestControl(state, { id: "3", action: "freeze", network: "ethereum", actor: { id: "v", role: "ops_viewer" }, now: NOW }).reason === "role_not_permitted" && requestControl(state, { id: "4", action: "freeze", network: "ethereum", actor: { ...op, elevated_until: "2026-12-10T11:00:00Z" }, reviewer: rv, now: NOW }).reason === "elevation_expired");
 const rep = requestControl(state, { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW });
 check("#818 bounded replay on a test mode, fixture-only; duplicate request returns the same result", rep.status === "accepted_fixture_only" && requestControl(state, { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW }).duplicate && requestControl(state, { id: "6", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 50000, now: NOW }).reason === "replay_unbounded");
+{
+  // Same id, different request: never answered with request 5's approval.
+  const base5 = { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW };
+  const rows = state.audit.length;
+  const reused = [
+    ["another actor", { actor: { ...op, id: "op2" } }], ["an actor with no role", { actor: { id: "v", role: "ops_viewer" } }],
+    ["a different range", { blocks: 9000 }], ["another reviewer", { reviewer: { ...rv, id: "rv2" } }], ["a phone", { from_mobile: true }],
+  ].map(([name, change]) => [name, requestControl(state, { ...base5, ...change })]);
+  for (const [name, r] of reused) check(`#818 a used request id from ${name} is refused, not answered as a duplicate`, r.status === "denied" && r.reason === "request_id_reused" && !r.duplicate, r);
+  check("#818 every reused id leaves its own audit row", state.audit.length === rows + reused.length);
+  check("#818 the first request's result is kept", requestControl(state, base5).duplicate === true && requestControl(state, base5).status === "accepted_fixture_only");
+}
 check("#818 mobile acknowledgment separate from reviewed high-impact actions", requestControl(state, { id: "7", action: "acknowledge", network: "ethereum", actor: op, now: NOW, from_mobile: true }).status === "acknowledged" && requestControl(state, { id: "8", action: "freeze", network: "ethereum", actor: op, reviewer: rv, now: NOW, from_mobile: true }).status === "denied");
 check("#818 self-review refused", requestControl(state, { id: "9", action: "freeze", network: "ethereum", actor: op, reviewer: { id: "op1", role: "reviewer" }, now: NOW }).reason === "independent_review_required");
 const inc = incidentClosure({ id: "inc1", kind: "fork", network: "simulator", opened_at: NOW, closed_at: LATER(), operator_ref: "audit:op:1", reviewer_ref: "audit:rv:1",
