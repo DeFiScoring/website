@@ -1266,6 +1266,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "netting_status": null,
+    "netting_reason": null,
     "fully_diluted_valuation": null,
     "protocol_tvl": null,
     "null_reasons": { "protocol_tvl": "not-applicable", "fully_diluted_valuation": "not-recorded", "fx": "not-applicable" }

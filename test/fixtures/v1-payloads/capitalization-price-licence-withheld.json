@@ -11,7 +11,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"f9823dcb8e4e8e21fc72797f80e37375\""
+    "etag": "\"341c00488db266b4b14cd5d9334c50bc\""
   },
   "body": {
     "data": {
@@ -81,6 +81,8 @@
         "spread_bps": null
       },
       "representations_netted": [],
+      "netting_status": null,
+      "netting_reason": null,
       "netting_policy_version": "1.0.0",
       "fully_diluted_valuation": null,
       "protocol_tvl": null,
@@ -134,6 +136,8 @@
       "fully_diluted_valuation": "null",
       "fx": "null",
       "netting_policy_version": "string",
+      "netting_reason": "null",
+      "netting_status": "null",
       "null_reasons": {
         "fully_diluted_valuation": "string",
         "fx": "string",
