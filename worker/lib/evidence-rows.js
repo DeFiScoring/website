@@ -18,8 +18,13 @@ export function lostFields(given, stored) {
 export const toMs = (iso) => Date.parse(iso);
 export const toIso = (t) => (t == null ? null : new Date(Number(t)).toISOString());
 
+/** The only tables insertRow may write. Market and chain observations go through applyBatch. */
+const INSERTABLE = new Set(['protocol_deployments', 'protocol_audit_records',
+  'external_loss_events', 'external_loss_event_subjects', 'external_loss_event_sources']);
+
 /** INSERT for one row object. */
 export function insertRow(db, table, row) {
+  if (!INSERTABLE.has(table)) throw new TypeError(`insertRow does not write ${table}`);
   const k = Object.keys(row);
   return db.prepare(`INSERT INTO ${table} (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`).bind(...k.map((c) => row[c] ?? null));
 }
