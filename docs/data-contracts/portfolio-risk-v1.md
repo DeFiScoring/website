@@ -54,6 +54,15 @@ Unknown fields are refused.
 | `insufficient_inputs` (names what is missing), `template_not_available` | 422 |
 | `quota_exceeded` | 429 |
 
+## How long runs are kept
+
+A saved scenario run is kept for 365 days from when it was created (owner
+decision, 2026-12-23). The daily `retention-prune` job then deletes it. That step
+is off until `SCENARIO_RUN_PRUNE_ENABLED` is `"true"`. A link to a deleted run
+answers `not_found`. Running the same request again stores it again and counts
+against the daily limit. Look-through runs are not covered. Deleting the account
+deletes both.
+
 ## Before this can be switched on
 
 1. Migration 0066 is applied (owner).
@@ -62,4 +71,4 @@ Unknown fields are refused.
    The rule belongs to #110 and #113; none is assumed here.
 3. Liquidity, oracle, bridge, issuer and network scenarios also need stored depth
    evidence and dependency edges. Until then they answer 422.
-4. The owner sets how long scenario runs are kept. No limit is set now.
+4. `SCENARIO_RUN_PRUNE_ENABLED` is set to `"true"`, so old runs are deleted (below).
