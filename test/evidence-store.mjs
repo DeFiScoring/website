@@ -74,6 +74,28 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("wallet-scoped responses are not stored in M1", wallet.state === OBJECT_STATE.REJECTED && wallet.reason === "wallet_scoped_not_stored", wallet);
 }
 
+/* ---------- a key in a URL path echoed by a body or an envelope (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
+  const A = "0x" + "1a".repeat(20);
+  for (const v of ["v2", "v3"]) {
+    const url = (seg) => `https://node.synthetic.invalid/${v}/${seg}`;
+    const texts = (seg) => [JSON.stringify({ url: url(seg) }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\/"), JSON.stringify({ url: url(seg) + "?a=1" }), `error from ${url(seg)} after 3 tries`, url(seg)];
+    const s = mk();
+    const bodies = [], envs = [];
+    for (const t of texts(K)) {
+      bodies.push(await putObject(s, { body: t, request: REQ, envelope: ENV }, { now: NOW }));
+      envs.push(await putObject(s, { body: BODY, request: REQ, envelope: { ...ENV, definition: t } }, { now: NOW }));
+    }
+    check(`a body holding a /${v}/ key in a URL is refused in every form`, bodies.every((r) => r.state === OBJECT_STATE.REJECTED && r.reason === "credential_in_body"), bodies);
+    check(`an envelope holding a /${v}/ key in a URL is refused in every form`, envs.every((r) => r.state === OBJECT_STATE.REJECTED && r.reason === "credential_in_envelope"), envs);
+    check(`the /${v}/ refusals write no object and no manifest row`, s.bucket.keys().length === 0 && s.manifest.all().length === 0, s.bucket.keys());
+    const ok = [];
+    for (const t of texts(A)) ok.push(await putObject(s, { body: t, request: REQ, envelope: { ...ENV, definition: t } }, { now: NOW }));
+    check(`the same forms with an address after /${v}/ are stored`, ok.every((r) => r.state === OBJECT_STATE.STORED), ok);
+  }
+}
+
 /* ---------- write failure: observation unavailable, nothing published ---------- */
 {
   const s = mk();

@@ -41,7 +41,7 @@ const SECRET_SHAPES = [
   // Alchemy-style path key (also covers /nft/v3/<key>). An address segment is
   // not a key: it is left for the ADDRESS pseudonymisation below, so two
   // wallets keep two distinct locators.
-  [/(\/v[23]\/)(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$|["'\s?])/g, "$1<redacted>"],
+  [/(\/v[23]\\*\/)(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}/g, "$1<redacted>"],
   [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted>"],
   [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, "<redacted>"],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g, "<redacted>"],
