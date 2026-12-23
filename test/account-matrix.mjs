@@ -441,7 +441,7 @@ for (const tag of ["fkOn", "fkOff"]) {
   if (closed.length) console.log(`note  the delete handler now erases ${closed.join(", ")} itself: remove ${closed.length === 1 ? "it" : "them"} from FK_OFF_KNOWN`);
 }
 console.log(`export covers: ${misses.exportSections || "profile, sign-in identities, linked wallets (personal-feature data once worker/lib/account-export.js is wired in, #255)"}; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.`);
-console.log("built as handlers, routes requested from S03 (#200): unlinking an email or Google method with the last-method guard (handleIdentityUnlink); sign out of all sessions (handleSignOutAll); the complete explicit delete list (worker/lib/account-delete.js).");
+console.log("built and routed (#255): unlinking an email or Google method with the last-method guard; sign out of all sessions; the complete delete list.");
 console.log("proposed in #255, not built: account recovery for a lost method; identity-collision recovery (docs/account-sign-in-methods.md).");
 
 const failed = results.filter((x) => !x).length;
