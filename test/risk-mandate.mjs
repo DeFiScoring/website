@@ -47,11 +47,26 @@ const at = "2026-12-10T00:00:00Z";
   check("same result with the inputs in the other order", evaluatePolicy(policy(), book("8004", "1996").reverse(), { at }).decisions.find((d) => d.key === "iss_A").state === "breach");
   const miss = evaluatePolicy(policy(), book("7000", "2000", [{ position_id: "p3", value: null, groups: { issuer: "iss_C" } }]), { at });
   check("a missing valuation gives indeterminate, not clear", miss.decisions.every((d) => d.state === "indeterminate") && miss.unassessed.includes("p3"), miss);
+  const unattributed = evaluatePolicy(policy(), book("7500", "1500", [{ position_id: "p3", value: "1000", groups: {} }]), { at });
+  check("a valued but ungrouped holding makes a possible breach indeterminate while a certainly clear group stays clear",
+    unattributed.decisions[0].reason === "unattributed_exposure" && unattributed.decisions[0].known_share === "3/4"
+    && unattributed.decisions[0].maximum_share === "17/20" && unattributed.decisions[1].state === "clear"
+    && unattributed.unassessed.includes("p3"), unattributed);
+  check("an invalid cutoff cannot evaluate the policy", evaluatePolicy(policy(), book("8004", "1996"), { at: "unknown" }).reason === "invalid_cutoff");
   const assessed = evaluatePolicy(policy({ denominator: "assessed_value" }), book("8000", "1000", [{ position_id: "p3", value: "1000", groups: { issuer: "iss_C" }, assessed: false }]), { at });
   check("a changed denominator (assessed value only) changes the result: 80/90 → breach", assessed.decisions.find((d) => d.key === "iss_A").state === "breach" && assessed.denominator === "assessed_value");
   check("the policy version is preserved with the decision", miss.policy_version === "v1");
   const dr = dryRun(policy(), policy({ version: "v2", threshold: { percent: "80", op: "ge" } }), book("8000", "2000"), { at });
   check("dry run on a frozen portfolio shows the revision's effect before acceptance", dr.changes.find((c) => c.key === "iss_A").changed && dr.accepted === false);
+  const regrouped = dryRun(policy(), policy({ version: "v2", scope: { group_by: "custodian" } }), [
+    { position_id: "p1", value: "9000", groups: { issuer: "iss_A", custodian: "iss_A" } },
+    { position_id: "p2", value: "1000", groups: { issuer: "iss_B", custodian: "iss_A" } },
+  ], { at });
+  const comparison = exportDecisionPair(regrouped.current, regrouped.proposed, ["ev_frozen"]);
+  check("regrouping keeps both dimensions and all original decisions, even when display labels match",
+    regrouped.changes.length === 3 && comparison.rows.some((r) => r.key === "iss_A" && r.group_by === "issuer" && r.original_state === "breach" && r.revised_state === null)
+    && comparison.rows.some((r) => r.key === "iss_A" && r.group_by === "custodian" && r.original_state === null && r.revised_state === "breach")
+    && comparison.original.at === at && comparison.revised.policy_version === "v2", comparison);
 }
 {
   const ev = evaluatePolicy(policy(), book("9000", "1000"), { at });
