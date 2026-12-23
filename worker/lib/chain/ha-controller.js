@@ -118,6 +118,14 @@ export function createHaController({
 
   async function promote(reason, { exclude = new Set() } = {}) {
     const prev = route.serving;
+    // Freshness reads take time. If another promotion settled the route in the
+    // meantime and its instance still stands, this one has nothing left to do.
+    const startEpoch = route.epoch;
+    const settled = () => {
+      if (route.epoch === startEpoch || !route.serving || exclude.has(route.serving) || !eligible(route.serving)) return false;
+      log("promotion_superseded", { reason, serving: route.serving, epoch: route.epoch });
+      return true;
+    };
     const prevSite = prev ? siteOf(prev) : null;
     const prevNode = prev ? I.get(prev).node : null;
     const cands = [...I.keys()].filter((id) => !exclude.has(id) && eligible(id));
@@ -125,7 +133,9 @@ export function createHaController({
     const rank = (id) => [id === route.preferred ? 0 : 1, I.get(id).node === prevNode ? 0 : 1];
     cands.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || (a < b ? -1 : 1); });
     for (const id of cands) {
-      if (!(await standbyFresh(id))) { log("standby_stale", { instance: id }); continue; }
+      const fresh = await standbyFresh(id);
+      if (settled()) return route.serving;
+      if (!fresh) { log("standby_stale", { instance: id }); continue; }
       // The read took time: the instance or the routing may have changed.
       if (route.routing !== "enabled") break;
       if (!eligible(id)) { log("standby_lost", { instance: id }); continue; }
@@ -135,6 +145,7 @@ export function createHaController({
       log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite, independence: prev != null ? independence(id, prev) : null });
       return id;
     }
+    if (settled()) return route.serving;
     route.serving = null; route.epoch++;
     persist();
     log("no_eligible_instance", { from: prev, reason, epoch: route.epoch });

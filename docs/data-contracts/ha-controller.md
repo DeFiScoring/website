@@ -46,7 +46,8 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   old session's replies are fenced.
 - **Promotion order:** the preferred instance first, then the same node, then id
   order. A stale standby (more than `maxStandbyLag` behind the checkpoint) is
-  skipped and recorded.
+  skipped and recorded. If another promotion settles the route while a standby is
+  being checked, the slower one ends (`promotion_superseded`) and changes nothing.
 - **Drain:** a drain is persisted and can be cancelled. It is blocked without a
   fresh independent spare unless forced; a forced drain records coverage loss.
   "Independent" is a level (#423): another process on the same machine, another
