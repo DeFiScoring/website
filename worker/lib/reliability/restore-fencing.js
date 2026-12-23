@@ -7,6 +7,9 @@
 // closed until a new generation, a reconciliation record and approval evidence
 // reopen it.
 //
+// Superseded for wiring by worker/lib/recovery-fence.js, which has the control
+// record, the journal and the workerd drill. Kept for its rule tests only.
+//
 // Pure state functions; the suite drives them with a simulated object store
 // and a fenced-writer fixture.
 // ----------------------------------------------------------------------------

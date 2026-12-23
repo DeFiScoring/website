@@ -1,0 +1,78 @@
+{
+  "$comment": "Recovery drill (#755) on local workerd: a real Durable Object, D1, R2 and KV under Miniflare. LOCAL SIMULATION, not a remote restore. Regenerate with UPDATE_REHEARSAL=1 node test/workerd-recovery-fence.mjs.",
+  "issue": 755,
+  "date": "2026-12-23",
+  "kind": "local_simulation",
+  "remote_restore": false,
+  "runs": [
+    {
+      "run": 1,
+      "checks_passed": 26,
+      "checks_total": 26,
+      "evidence_reads": {
+        "correct": "ok",
+        "absent": "missing",
+        "altered": "tampered",
+        "expired": "expired"
+      },
+      "reconciliation_before_repair": {
+        "problems": [
+          "evidence_missing",
+          "evidence_tampered"
+        ],
+        "quarantined": 1
+      },
+      "reconciliation_digest": "sha256:485481dff13940b6ded839bae0104ecdc715a79c592255bb9f58e09c21a57a77",
+      "unresolved_effects": [
+        {
+          "writer": "writer-b",
+          "generation": 1,
+          "outcome": "cancelled"
+        }
+      ],
+      "data_loss": {
+        "writes": 1,
+        "tombstones": 2,
+        "unknown_outcomes": 1
+      },
+      "timings_ms": "printed at run time, not committed (machine-dependent)"
+    },
+    {
+      "run": 2,
+      "checks_passed": 26,
+      "checks_total": 26,
+      "evidence_reads": {
+        "correct": "ok",
+        "absent": "missing",
+        "altered": "tampered",
+        "expired": "expired"
+      },
+      "reconciliation_before_repair": {
+        "problems": [
+          "evidence_missing",
+          "evidence_tampered"
+        ],
+        "quarantined": 1
+      },
+      "reconciliation_digest": "sha256:485481dff13940b6ded839bae0104ecdc715a79c592255bb9f58e09c21a57a77",
+      "unresolved_effects": [
+        {
+          "writer": "writer-b",
+          "generation": 1,
+          "outcome": "cancelled"
+        }
+      ],
+      "data_loss": {
+        "writes": 1,
+        "tombstones": 2,
+        "unknown_outcomes": 1
+      },
+      "timings_ms": "printed at run time, not committed (machine-dependent)"
+    }
+  ],
+  "exclusions": [
+    "no production binding for the control record exists",
+    "no remote D1 restore (Time Travel) was run",
+    "timings are local and are not recovery targets"
+  ]
+}
