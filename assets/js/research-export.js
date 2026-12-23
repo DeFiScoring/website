@@ -112,6 +112,9 @@
       coverage: measure(g.coverage, "share of rating weight backed by usable inputs", derived("observed")),
       reason_codes: g.withheld_reason ? [g.withheld_reason] : g.status === "pending_review" ? ["pending_review"] : [],
     };
+    // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
+    var cc = s.critical_condition;
+    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
     if (rated) rating.value = measure(g.value, SEV, derived("observed"));
     if (!rated) rating.missing_inputs = missing;
     return {
@@ -171,6 +174,9 @@
     push("rating", "overall", "band", x.rating.band || "");
     push("rating", "overall", "coverage", x.rating.coverage);
     push("rating", "overall", "confidence", x.rating.confidence || "");
+    push("rating", "overall", "critical_condition_state", x.rating.critical_condition.state);
+    x.rating.critical_condition.codes.forEach(function (c) { push("rating", "overall", "critical_condition_code", c); });
+    push("rating", "overall", "critical_condition_text", x.rating.critical_condition.text);
     x.rating.reason_codes.forEach(function (c) { push("rating", "overall", "reason_code", c); });
     (x.rating.missing_inputs || []).forEach(function (m) { R.push(row("rating", m.dimension, "missing_input", m.input, "", m.status, m.reason, "", "")); });
     x.dimensions.forEach(function (d) {
@@ -218,7 +224,7 @@
   // as-of. A rating with no value exports its status and reason, never a number.
   var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
     "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
-    "reason", "confidence", "coverage", "rating_as_of", "model_version"];
+    "reason", "confidence", "coverage", "rating_as_of", "model_version", "demo"];
   function str(v) { return v == null ? "" : String(v); }
   function cohortRows(ans, rows) {
     var s = ans.snapshot;
@@ -233,6 +239,8 @@
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
         reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+        // On every row: a filtered or re-saved sheet must still say the figures are invented.
+        demo: String(!!ans.demo),
       };
     });
   }

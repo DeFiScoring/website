@@ -203,7 +203,9 @@ In `deploy.yml` both markers come from one build, and the build is the
 candidate that passed every gate:
 
 1. **Gate.** `test` runs `npm test`, the toolchain test and the release
-   fixtures. Then `build` runs the whole PR gate on the candidate itself: the
+   fixtures. Beside it, `browser` runs every pull-request browser check
+   (`tests.yml` with `scope: site`, #571). Then `build` checks the evidence of
+   both and runs the whole PR gate on the candidate itself: the
    credential-free `wrangler deploy --dry-run` (Jekyll via `build.command`,
    Worker bundle, pinned config facts), its live negative fixtures, and the
    Playwright browser checks against the built `_site`. Any failure stops the
@@ -705,7 +707,7 @@ ledger row, so the next `migrate:remote` runs the file a second time.
 
 | Check | Where | Holds a credential? | Approves a deploy? |
 |---|---|---|---|
-| Tests, site build, dry-run, browser checks (install retried at most 3 times; the browser check never retried) | `test`, `build` jobs | no | no: a failure stops the run |
+| Tests, site build, dry-run, browser checks (install retried at most 3 times; the browser check never retried) | `test`, `browser`, `build` jobs | no | no: a failure stops the run |
 | Head of `main` and D1 schema attestation (evidence manifest once switched on, #550) | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
 | Artifact by id with `digest-mismatch: error`, manifest commit = `GITHUB_SHA`, site and bundle digests = build outputs | `upload` job, before `wrangler deploy` | Cloudflare token present but not yet used | no: it only refuses |
 | `/health` and `/release.json` name the commit; www → apex | `verify` job | no | no: it records published-unverified |

@@ -135,7 +135,7 @@
     if (!g) return "No rating published";
     return (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
       C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
-        as_of: g.as_of, model_version: g.model_version, horizon: g.horizon }, { name: it.name });
+        as_of: g.as_of, model_version: g.model_version, horizon: g.horizon, critical_condition: it.critical_condition }, { name: it.name });
   }
   function actionsCell(list, it, v) {
     return '<details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(it.name) + "</span></summary><div class=\"aw-menu__body\">" +
