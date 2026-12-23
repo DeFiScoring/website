@@ -126,7 +126,8 @@ check("(c) an aged-by-time snapshot is reported as such", (await currentSnapshot
   // Computed after the restatement was ingested: lineage refuses a feature that uses an input ingested after computed_at (#175).
   await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
 }
-const d = await job(asOf0, { revision_of: a.snapshot_id, revision_reason: "feed_b restated its 1 Dec price for stable-06" });
+const d = await job(asOf0, { revision_of: a.snapshot_id, revision_reason: "feed_b restated its 1 Dec price for stable-06",
+  revision: { revision_kind: "source_restatement", actor_role: "data_steward" } });
 check("(d) the correction publishes a new snapshot marked as a revision", d.state === "published" && d.snapshot_id !== a.snapshot_id, d);
 const origNow = await getSnapshot(db, a.snapshot_id);
 check("(d) the original is still readable with its values as published", JSON.stringify(origNow.items.map((x) => x.item_hash)) === JSON.stringify(snapA.items.map((x) => x.item_hash)));

@@ -60,14 +60,12 @@ historyPayload(db, { families: [{ family_id, class_label }], cohorts: [{ cohort_
 
 ## Revision reasons
 
-A revision's reason code is recorded with `recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id?, actor_role, at })` in the append-only table `risk_snapshot_revision_kinds` (`migrations/0050_revision_kinds.sql`).
+`publishRevision` requires a reason code, `revision: { revision_kind, actor_role, rolled_back_version_id? }`, and stores it in the same batch as the revision. Without one it refuses with `revision_kind_required` and publishes nothing. For a revision published before that rule, `recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id?, actor_role, at })` records the code later. Both write to the append-only table `risk_snapshot_revision_kinds` (`migrations/0050_revision_kinds.sql`).
 
 - **Codes:** `data_correction`, `source_restatement` and `model_rollback`, which are S10's `REVISION_REASONS`.
 - **Rollback:** a `model_rollback` must name a version in the `rolled_back` state.
 - **Snapshots unchanged:** `risk_snapshots` stays immutable, and no snapshot hash changes.
 - **No kind recorded:** the record shows `reason: null` and `reason_status: "not_recorded"`, and S10's `checkRevisions` reports `bad_reason`. A code is never inferred from the free-text `revision_reason`.
-
-**Still open:** S05's `publishRevision` does not yet require a kind. The kind is recorded beside the revision, as a second step.
 
 ## Coverage mapping (S05 → S10, unchanged; confirmation requested from S10/S11)
 

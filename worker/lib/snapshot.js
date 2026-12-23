@@ -36,6 +36,7 @@ import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_RE
 import { classReadiness, exclusionFor } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
+import { assertRevisionKind, revisionKindStatement } from './model-history.js';
 import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
 
 export class SnapshotError extends Error {
@@ -115,8 +116,10 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
  * class without a ready version is withheld with `class_model_not_ready`,
  * never rated by another class's model. Without `familyFor` the behaviour is
  * unchanged.
+ *
+ * A revision (`revision_of`) also needs `revision_reason` and `revision`, see publishRevision.
  */
-export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, canary = null }) {
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, revision = null, canary = null }) {
   // Readiness and the promoted-from version, per class (one class unless familyFor is given).
   const perClass = new Map();
   const classState = async (cls) => {
@@ -224,7 +227,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
   const result = revision_of
-    ? await publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items })
+    ? await publishRevision(db, { revision_of, revision_reason, revision, as_of, published_at, subjects, items })
     : await publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
   // #176: a stored version whose parameters no longer match their hash is refused (withheld) and reported.
   return integrity_alerts.length ? { ...result, integrity_alerts } : result;
@@ -324,7 +327,11 @@ export async function currentPointer(db, cohort_id) {
 }
 
 /** Validate and publish. Returns { state: 'published'|'failed', snapshot_id, created, problems? }. */
-export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null }) {
+export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null, revision = null }) {
+  if (revision_of) {
+    if (!revision) throw new SnapshotError('revision_kind_required');
+    await assertRevisionKind(db, revision);
+  }
   const problems = await validateCohort(db, { subjects, items, as_of });
   const versions = [...new Set(items.map((i) => i.version_id).filter(Boolean))].sort();
   if (problems.length) {
@@ -370,6 +377,7 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     ).bind(snapshot_id, o.subject_type, o.subject_id, o.evaluation_id, o.version_id, as_of, o.state, canonicalJson(o.item),
       canonicalJson(evidence.get(subjKey(o))), o.item_hash)),
+    ...(revision ? [revisionKindStatement(db, { ...revision, snapshot_id, at: published_at })] : []),
     ...(becomesCurrent ? [pointerSwap(db, cohort_id, snapshot_id, published_at, cur ? cur.snapshot_id : null)] : []),
   ];
   await commitSwap(db, cohort_id, cur, () => db.batch(stmts));
@@ -475,12 +483,17 @@ export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor
   return record;
 }
 
-/** Publish a correction of an earlier snapshot. The original stays readable, marked superseded. */
-export async function publishRevision(db, { revision_of, revision_reason, ...rest }) {
+/**
+ * Publish a correction of an earlier snapshot. The original stays readable, marked superseded.
+ *   revision: { revision_kind, actor_role, rolled_back_version_id? } — why it was
+ *   published, as a code (#252). Stored in the same batch as the snapshot, so a
+ *   revision is never published without its reason. Needs migration 0050.
+ */
+export async function publishRevision(db, { revision_of, revision_reason, revision, ...rest }) {
   if (!revision_reason) throw new SnapshotError('revision_reason_required');
   const orig = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(revision_of).first();
   if (!orig) throw new SnapshotError('unknown_snapshot', revision_of);
-  return publishCohort(db, { ...rest, cohort_id: orig.cohort_id, revision_of, revision_reason });
+  return publishCohort(db, { ...rest, cohort_id: orig.cohort_id, revision_of, revision_reason, revision });
 }
 
 // ── readers ─────────────────────────────────────────────────────────────────

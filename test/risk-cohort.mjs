@@ -189,7 +189,7 @@ check("the dropped member still reconstructs from the first snapshot", (await re
   const orig = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: AS_OF_2, evaluators: EVAL, contextFor: ctx("protocol_token") });
   const fixedAt = new Date(Date.parse(AS_OF_2) + 3600000).toISOString();
   const rev = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: fixedAt, evaluators: EVAL,
-    contextFor: ctx("stablecoin"), revision_of: orig.snapshot_id, revision_reason: "issuer_mapping_corrected" });
+    contextFor: ctx("stablecoin"), revision_of: orig.snapshot_id, revision_reason: "issuer_mapping_corrected", revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
   const o = await getSnapshot(db, orig.snapshot_id), r = await getSnapshot(db, rev.snapshot_id);
   const oi = o.items[0], ri = r.items[0];
   check("S05-067: the correction is a revision of the original snapshot, with its reason, at the same as-of",
