@@ -74,8 +74,9 @@ export const WORKSPACE_MASK = Object.freeze([".git", ".env", ".dev.vars", ".wran
 export const DENIED_PATHS = Object.freeze(["/root", "/home", "/etc", "/run", "/var/run", "/proc", "/sys", "/dev", "/boot", "/tmp", "/var/tmp", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/kubelet", "/mnt", "/media", "/srv"]);
 // The workspace and output folder may sit inside these (projects live in home
 // folders), but may not be a home folder itself, contain the caller's home, or
-// pass through a hidden folder.
-export const PROJECT_ROOTS = Object.freeze(["/home", "/root", "/srv", "/mnt", "/tmp", "/var/tmp"]);
+// pass through a hidden folder. The output folder, which is written, must sit
+// inside one of them; the read-only workspace may also be elsewhere.
+export const PROJECT_ROOTS = Object.freeze(["/home", "/root", "/srv", "/mnt", "/tmp", "/var/tmp", "/Users", "/workspaces"]);
 export const RESERVED_ENV = Object.freeze(["PATH", "TZ", "HOME", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "NODE_OPTIONS", "BASH_ENV", "ENV", "PYTHONSTARTUP", "PYTHONPATH", "DOCKER_HOST", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS"]);
 // Variable names refused on sight, on top of the redaction module's key test.
 export const CREDENTIAL_NAME = /(TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|AUTH|COOKIE|SESSION|PRIVATE|APIKEY|API_KEY|_KEY$|^KEY_|CERT|SIGNATURE|BEARER|DSN|CONNECTION_STRING)/;
@@ -180,7 +181,7 @@ function projectProblem(p, home) {
     if (within(d, p)) return `contains:${d}`;
     if (within(p, d) && !PROJECT_ROOTS.includes(d)) return `denied:${d}`;
   }
-  if ((within(p, "/home") && depth < 3) || p === "/root") return "home-folder";
+  if (((within(p, "/home") || within(p, "/Users")) && depth < 3) || p === "/root") return "home-folder";
   if (home && isCleanAbsolute(home) && home !== "/" && within(home, p)) return "contains-caller-home";
   return null;
 }
@@ -215,8 +216,11 @@ export function validatePolicy(policy, { home = safeHomedir() } = {}) {
   if (fsP.output !== null) {
     const why = projectProblem(fsP.output, home);
     if (why) errors.push(`output-refused:${why}`);
+    else if (!PROJECT_ROOTS.some((d) => d !== fsP.output && within(fsP.output, d))) errors.push("output-refused:outside-project-roots");
     else if (fsP.workspace !== null && (within(fsP.output, fsP.workspace) || within(fsP.workspace, fsP.output))) errors.push("output-overlaps-workspace");
   }
+  // The masks apply only at /work: a second mount of the same files would show them.
+  if (fsP.workspace !== null) for (const p of fsP.extra_readonly) if (isCleanAbsolute(p) && (within(p, fsP.workspace) || within(fsP.workspace, p))) errors.push(`readonly-path-refused:overlaps-workspace:${p}`);
   checkLimit(fsP.scratch_bytes, "scratch_bytes", errors, "filesystem.");
   for (const k of Object.keys(SHAPE.process)) checkLimit(policy.process[k], k, errors, "process.");
   checkLimit(policy.time.deadline_ms, "deadline_ms", errors, "time.");
@@ -287,6 +291,7 @@ export function nodeDeps() {
       try { if (fs.readFileSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8").trim() === "1") return false; } catch { /* no AppArmor restriction */ }
       try { return Number(fs.readFileSync("/proc/sys/user/max_user_namespaces", "utf8").trim()) > 0; } catch { return false; }
     },
+    keys: () => { try { return fs.readFileSync("/proc/keys", "utf8"); } catch (e) { return e.code === "ENOENT" ? "" : null; } },
     exec: () => ({ status: null, not_probed: true }), // OCI daemons are never contacted implicitly
   };
 }
@@ -457,7 +462,7 @@ function result(fields) {
 }
 
 // run(policy, argv, opts) → Promise<result>; never throws.
-// opts: { backend = "linux-namespaces", image, signal, allow_untested, deps, home }
+// opts: { backend = "linux-namespaces", image, signal, allow_untested, deps, home, realpath, scan }
 export async function run(policy, argv, opts = {}) {
   const started = Date.now();
   const backend = opts.backend || "linux-namespaces";
@@ -466,11 +471,12 @@ export async function run(policy, argv, opts = {}) {
     if (!TESTED_BACKENDS.includes(backend) && opts.allow_untested !== true) return result({ code: "backend-untested", backend });
     const pre = validatePolicy(policy, opts.home !== undefined ? { home: opts.home } : undefined);
     if (!pre.ok) return result({ code: "policy-invalid", errors: pre.errors, backend });
-    const hostErrors = checkHostPaths(policy, opts.realpath || fs.realpathSync);
+    const hostErrors = checkHostPaths(policy, opts.realpath || fs.realpathSync, opts.scan);
     if (hostErrors.length) return result({ code: "policy-invalid", errors: hostErrors, backend });
     if (validateCommand(argv)) return result({ code: "command-invalid", backend });
     const det = detectBackend(backend, opts.deps || nodeDeps());
     if (!det.available) return result({ code: "backend-unavailable", errors: [det.reason], backend });
+    if (backend === "linux-namespaces" && holdsKeys((opts.deps?.keys ?? nodeDeps().keys)())) return result({ code: "backend-unavailable", errors: ["caller-keyring-not-empty"], backend });
     let mountRoot = null;
     if (backend === "linux-namespaces") mountRoot = fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-"));
     try {
@@ -501,16 +507,49 @@ export function classifySetupFailure(backend, code, stderr, channel) {
   return (first.startsWith("unshare: ") ? first : `launcher-exited:${code}`).slice(0, 200);
 }
 
+// The command inherits the caller's kernel session keyring, which no namespace
+// hides. holdsKeys(text of /proc/keys) says whether the caller can see a key
+// that could be a secret; run() then refuses. Unreadable (null) counts as yes.
+// Certificates, revocation lists and name lookups are public.
+const PUBLIC_KEY_TYPES = /^(keyring|asymmetri|blacklist|dns_resol|id_resolv|id_legacy)/;
+export function holdsKeys(text) {
+  if (typeof text !== "string") return true;
+  return text.split("\n").some((line) => line.trim() && !PUBLIC_KEY_TYPES.test(line.trim().split(/\s+/)[7] ?? ""));
+}
+
+// A Unix socket or a named pipe inside a mounted folder still connects to the
+// host process behind it: read-only mounts and network namespaces do not stop
+// that. specialFile(root, masks) → the first one, "unreadable:<path>" or null.
+// Links are not followed, and masked entries are hidden from the command.
+function specialFile(root, masks = []) {
+  const stack = [""];
+  while (stack.length) {
+    const rel = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return `unreadable:${path.join(root, rel)}`; }
+    for (const e of entries) {
+      const at = rel ? `${rel}/${e.name}` : e.name;
+      if (masks.includes(at)) continue;
+      if (e.isSocket() || e.isFIFO()) return path.join(root, at);
+      if (e.isDirectory()) stack.push(at);
+    }
+  }
+  return null;
+}
+
 // checkHostPaths(policy, realpath) → errors[]. The workspace, the output
 // folder and every extra read-only folder must exist and contain no symlink
 // anywhere in their path, so a validated path is the path that is mounted.
-export function checkHostPaths(policy, realpath = fs.realpathSync) {
+// None may hold a Unix socket or a named pipe.
+export function checkHostPaths(policy, realpath = fs.realpathSync, scan = specialFile) {
   const f = policy.filesystem, errors = [];
-  const paths = [...f.extra_readonly, ...(f.workspace ? [f.workspace] : []), ...(f.output ? [f.output] : [])];
-  for (const p of paths) {
+  const paths = [...f.extra_readonly.map((p) => [p, []]), ...(f.workspace ? [[f.workspace, f.workspace_mask]] : []), ...(f.output ? [[f.output, []]] : [])];
+  for (const [p, masks] of paths) {
     let r;
     try { r = realpath(p); } catch { errors.push(`path-missing:${p}`); continue; }
-    if (r !== p) errors.push(`path-symlinked:${p}`);
+    if (r !== p) { errors.push(`path-symlinked:${p}`); continue; }
+    const special = scan(p, masks);
+    if (special) errors.push(`path-special-file:${special}`);
   }
   return errors;
 }

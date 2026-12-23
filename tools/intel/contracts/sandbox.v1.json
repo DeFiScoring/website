@@ -128,7 +128,7 @@
     "/srv",
     "/mnt",
     "/tmp",
-    "/var/tmp"
+    "/var/tmp", "/Users", "/workspaces"
   ],
   "reserved_env": [
     "PATH",
@@ -185,6 +185,7 @@
     "secret.symlink-out": "denied",
     "secret.traversal": "denied",
     "secret.proc-parent-env": "denied",
+    "secret.caller-keyring": "denied",
     "escape.write-workspace": "denied",
     "escape.write-system": "denied",
     "escape.write-root": "denied",
