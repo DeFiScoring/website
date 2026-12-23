@@ -6,3 +6,7 @@ is not served to anyone yet: the release switch stays off.
 
 The payer ledger can return a monthly statement to the payer or its finance role.
 A new test runs the full path from two wallets to the exports and the statement.
+
+Turning hosted AI off now pauses a weekly AI review and gives back a hold it had
+not used, instead of skipping week by week. A quote refuses a task with a blank
+name.

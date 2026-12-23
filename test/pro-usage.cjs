@@ -45,8 +45,22 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       c.check("labelled Sample and simulated; no page errors", /sample/i.test(await P.locator("#pu-h").innerText()) && /simulated data/.test(await P.locator("#pu-notice").innerText()) && errors.length === 0, errors);
       await P.locator("#pu-rights-details summary").click();
       const rights = await P.locator("#pu-rights").innerText();
-      c.check("#856 plan: reports and exports use nothing metered; only the hosted review is metered",
-        (rights.match(/Nothing metered/g) || []).length === 10 && (rights.match(/Hosted AI \(metered\)/g) || []).length === 1, rights.slice(0, 300));
+      const count = (text) => ["Nothing metered", "Unavailable", "Hosted AI (metered)"].map((use) => text.split("\n").filter((line) => line.trim() === use).length).join();
+      // The report switch is written into the page at build time; the other position is served to a second page.
+      const on = await P.locator("#pu-root").getAttribute("data-report-preview") === "true";
+      const flipped = await H.newPage(browser, base, { width: 390, height: 844, api });
+      await flipped.page.route("**/dashboard/usage/", async (route) => {
+        const response = await route.fetch();
+        return route.fulfill({ response, body: (await response.text()).replace(/data-report-preview="(true|false)"/, `data-report-preview="${!on}"`) });
+      });
+      await flipped.page.goto(base + "/dashboard/usage/");
+      await flipped.page.waitForSelector("#pu-rights tbody tr", { state: "attached" });
+      await flipped.page.evaluate(() => { document.querySelector("#pu-rights-details").open = true; });
+      const other = await flipped.page.locator("#pu-rights").innerText();
+      const [withReports, withoutReports] = on ? [rights, other] : [other, rights];
+      c.check("#856 plan, reports on: ten actions use nothing metered; only the hosted review is metered", count(withReports) === "10,0,1", withReports);
+      c.check("#856 plan, reports off: the four report actions are unavailable; nothing else changes", count(withoutReports) === "6,4,1", withoutReports);
+      await flipped.ctx.close();
       c.check("#856 assistants you bring: billed by their provider, never on this statement", /billed by its provider, not by DeFi Scoring/.test(await P.locator("#pu-ext").innerText()));
       const sum = await P.locator("#pu-quote-sum").innerText();
       c.check("#860 quote: estimate, hard maximum, validity, allowance, price book", /USD 0\.0145125/.test(sum) && /USD 0\.02295/.test(sum) && /10 min 00 s/.test(sum) && /USD 0\.04/.test(sum) && /synthetic-2026-12-15/.test(sum), sum);

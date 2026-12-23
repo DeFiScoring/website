@@ -178,7 +178,13 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   V2.failureProblems([{ id: 'F2', fixture: 'x', route: '/p/', severity: 'high', owner: '', retest: 'r', artifact: { kind: 'static_mockup', path: 'a' } }])[0].missing.join() === 'owner,severity,artifact');
 {
   const rec = JSON.parse(readFileSync(V2.MAP_PATH, 'utf8'));
-  check('V2: the committed gate map matches the generator', JSON.stringify(rec.rows) === JSON.stringify(map.rows) && JSON.stringify(rec.devices) === JSON.stringify(devices) && rec.failures.length === 0);
+  const supplements = V2.SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8')));
+  const seeded = V2.addSupplementary(map, supplements);
+  check('V2: the committed gate map matches the generator', JSON.stringify(rec.rows) === JSON.stringify(seeded.rows)
+    && JSON.stringify(rec.supplementary) === JSON.stringify(seeded.supplementary) && JSON.stringify(rec.devices) === JSON.stringify(devices) && rec.failures.length === 0);
+  check('V2: supplemental fixture evidence is registered without marking it released or end-to-end tested',
+    supplements.every((row) => !row.stages.implemented && !row.stages.tested && !row.stages.released)
+    && !V2.mapProblems(seeded).some((problem) => ['missing_id', 'duplicate_id', 'unregistered_id'].includes(problem.code)));
 }
 
 /* ------------------------------ #834 V3 ------------------------------ */

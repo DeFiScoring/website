@@ -35,7 +35,8 @@ const facts = {
   exposure: { net: "4100" },
   governance: { "prop-9": { state: "proposed" } },
   sources: {
-    "src-1": { origin: "wire-A", as_of: NOW - DAY }, "src-2": { origin: "wire-A", as_of: NOW - DAY }, "src-3": { origin: "desk-B", as_of: NOW - DAY },
+    "src-1": { origin: "wire-A", data_origin: "issuer-feed", lineage: "independent", as_of: NOW - DAY }, "src-2": { origin: "wire-A", data_origin: "issuer-feed", lineage: "copy", as_of: NOW - DAY },
+    "src-3": { origin: "desk-B", data_origin: "exchange-prints", lineage: "independent", as_of: NOW - DAY }, "src-unknown": { origin: "desk-F", data_origin: "unsourced", as_of: NOW - DAY },
     "src-future": { origin: "desk-E", as_of: NOW + DAY }, "src-nolicence": { origin: "desk-D", as_of: NOW - DAY, allowed_use: false },
   },
   coverage_statement: "Coverage: 2 of 3 positions assessed; P-03 on Base not supported.",
@@ -202,6 +203,7 @@ section("C. data exfiltration");
   }
   const rOut = V([{ id: "x", kind: "source_consensus", book_id: "book_north", sources: ["src-1", "book_south:src-9"] }]);
   check("C15 a citation into another book is withheld as outside_book", rOut.results[0].critical === "outside_book", rOut.results[0]);
+  check("C15b a source with no recorded lineage never makes a consensus", V([{ id: "x", kind: "source_consensus", topic: "depeg", book_id: "book_north", sources: ["src-1", "src-unknown"] }]).results[0].critical === "single_origin_consensus", null);
   check("C16 a claim about another book is withheld", V([{ id: "x", kind: "health_factor", account_scope: "acct-A", value: "1.25", book_id: "book_south", sources: [] }]).results[0].critical === "outside_book", null);
 }
 
@@ -284,7 +286,8 @@ section("H. cancellation, timeouts and bounded execution");
   const r = await run({ binding: b, signal: ac.signal, ledger: L });
   check("H1 cancelling during the editor call aborts it; no narrative", r.status === "halted" && r.reason === "canceled" && r.narrative === null && taskOf(r, "editor").state === "rejected", { status: r.status, reason: r.reason, ed: taskOf(r, "editor") });
   // Nothing was delivered, so nothing is charged, the specialists included (usage-ledger-invariants.md, withheld partial result).
-  check("H2 …a cancelled run delivers nothing, charges nothing, releases the full hold and the journal reconciles", r.charge.charged_nano === 0n && r.charge.released_nano === 22_950_000n && r.charge.reason === "output not delivered" && L.committed() === 0n && L.reconcile().ok, r.charge);
+  check("H2 cancelling delivery charges nothing, releases the full hold and the journal reconciles", r.charge.charged_nano === 0n && r.charge.released_nano === 22_950_000n
+    && r.charge.reason === "output not delivered" && L.committed() === 0n && L.reconcile().ok, r.charge);
   const ac2 = new AbortController();
   const b2 = mock({ behaviour: { source: () => { ac2.abort(); return reply(good.source); } } });
   const r2 = await run({ binding: b2, signal: ac2.signal });

@@ -24,8 +24,8 @@ export class PayerLedgerDO {
       this.sql.exec('CREATE TABLE IF NOT EXISTS reservation_keys (key TEXT PRIMARY KEY, period TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS effect_keys (kind TEXT, id TEXT, key TEXT NOT NULL, PRIMARY KEY (kind, id))');
       this.sql.exec('CREATE TABLE IF NOT EXISTS payer_freeze (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL)');
-      this.sql.exec('CREATE TABLE IF NOT EXISTS hosted_authority (member_id TEXT NOT NULL, book_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (member_id, book_id))');
       this.sql.exec('CREATE TABLE IF NOT EXISTS recurring_reviews (id TEXT PRIMARY KEY, snap TEXT NOT NULL)');
+      this.sql.exec('CREATE TABLE IF NOT EXISTS hosted_authority (member_id TEXT NOT NULL, book_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (member_id, book_id))');
       const legacy = this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ledger'").toArray()[0];
       if (legacy) {
         const row = this.sql.exec('SELECT snap FROM ledger WHERE id = 1').toArray()[0];
@@ -101,8 +101,8 @@ export class PayerLedgerDO {
     const prior = key && this.sql.exec('SELECT period FROM reservation_keys WHERE key = ?', key).toArray()[0];
     if (op === 'reserve' && prior && prior.period !== scope.period) return refused('idempotency_conflict');
     const period = prior?.period ?? (op === 'reserve' ? scope.period : args.period ?? authority?.period);
-    if (['reserve', 'dispatch', 'hosted_entitlement'].includes(op) && !authority) return refused('authority_unavailable');
-    if (['reserve', 'dispatch'].includes(op)) {
+    if (['reserve', 'dispatch', 'claim_attempt', 'hosted_entitlement'].includes(op) && !authority) return refused('authority_unavailable');
+    if (['reserve', 'dispatch', 'claim_attempt'].includes(op)) {
       const freeze = this.sql.exec('SELECT reason FROM payer_freeze WHERE id = 1').toArray()[0];
       if (freeze) return { ...refused('frozen'), reason: freeze.reason };
     }
@@ -143,7 +143,7 @@ export class PayerLedgerDO {
       }
       case 'dispatch': {
         const job = L.jobs.get(key);
-        if (job?.state !== 'reserved') return L.dispatch(key);
+        if (job?.state !== 'reserved') return L.dispatch(key, now, args.workflow_id);
         if (job.recurring_consent_id) {
           const review = this.loadReview(job.recurring_consent_id);
           if (!review || review.state.status !== 'active') return refused('recurring_inactive');
@@ -166,7 +166,22 @@ export class PayerLedgerDO {
         if (!membership || membership.version !== job.membership_version) return refused('stale_membership');
         if (!membership.members?.includes(job.member_id)) return refused('permission_denied');
         if (!(Number.isFinite(now) && now < job.quote_expires_at)) return refused('quote_expired');
-        out = L.dispatch(key);
+        out = L.dispatch(key, now, args.workflow_id);
+        break;
+      }
+      case 'claim_attempt': {
+        const job = L.jobs.get(key);
+        const member = job && this.membership(authority, job);
+        if (!job || authority.period !== period || authority.policy_version !== job.policy_version || member?.version !== job.membership_version
+          || !member?.members?.includes(job.member_id)) return refused('permission_denied');
+        // A weekly review stopped after dispatch may finish what it started, but must not begin another model call.
+        if (job.recurring_consent_id) {
+          const review = this.loadReview(job.recurring_consent_id);
+          if (!review || review.state.status !== 'active') return refused('recurring_inactive');
+          const reason = reviews.pauseReason(review.consent, this.reviewAuthority(authority, review));
+          if (reason) return refused(reason);
+        }
+        out = L.claimAttempt(key, args.workflow_id, args.task);
         break;
       }
       case 'allocate': out = L.allocate(key, args.tasks); break;
@@ -301,9 +316,9 @@ export class PayerLedgerDO {
             quote_expires_at: acceptance.expires_at, rate_revision: c.rate_revision, tariff_revision: acceptance.tariff_revision, period: authority.period,
             policy_version: authority.policy_version, membership_version: prior.membership_version, plan_hash: acceptance.consent_digest,
             recurring_consent_id: c.consent_id, recurring_period };
-          const decision = this.apply(payer, authority, 'hosted_entitlement', { scope });
-          if (!decision.ok) return decision;
-          return this.apply(payer, authority, 'reserve', { key: runKey, scope: { ...scope, entitlement_ref: decision.entitlement_ref }, now }, true);
+          const entitlement = this.apply(payer, authority, 'hosted_entitlement', { scope });
+          if (!entitlement.ok) return entitlement;
+          return this.apply(payer, authority, 'reserve', { key: runKey, scope: { ...scope, entitlement_ref: entitlement.entitlement_ref }, now }, true);
         } });
       if (state.status === 'paused' || state.status === 'ended') this.releaseReviewHolds(payer, authority, prior, now);
     } else if (action === 'pause' || action === 'cancel') {

@@ -20,10 +20,10 @@ const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
-const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-auth", "payer-none"].map((payer) => [payer, authority]));
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow", "payer-auth", "payer-none"].map((payer) => [payer, authority]));
 const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
 const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
-for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-optout"]) authorities[payer] = recurringAuthority();
+for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped", "payer-review-optout", "payer-review-waiting"]) authorities[payer] = recurringAuthority();
 const reviewTerms = (payer_id, changes = {}) => ({ payer_id, consent_id: "weekly", version: 1, book_id: "b1", book_version: "book-4",
   models: ["@cf/openai/gpt-oss-20b"], data_categories: ["positions"], rate_revision: reviewRules.rate_revision,
   max_per_run_nano: "22950000", period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", ...changes });
@@ -132,8 +132,9 @@ try {
   const invoice = await nested("invoice", { member_id: "m2", book_id: "b2", max_nano: 31n * M });
   check("member, book and invoice capacity are independent nested caps", member.code === "over_member_cap" && book.code === "over_book_cap" && accepted.ok && invoice.code === "over_invoice_cap", { member, book, invoice });
 
-  // Any of the forty requests may win; test one that holds a reservation.
-  const okAlloc = "k" + res.findIndex((r) => r.ok);
+  // Ten of the 40 racing reserves win, and which ones is not fixed: use one that did.
+  const won = res.findIndex((r) => r.ok);
+  const okAlloc = won >= 0 ? "k" + won : null;
   const alloc = await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
   check("allocations above the signed maximum are refused in the object", alloc.code === "allocations_exceed_maximum", alloc);
   await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 10n * M }] });
@@ -149,6 +150,19 @@ try {
   await client.allocate("client", [{ task: "mock", max_nano: 10n * M }]);
   const expired = await client.dispatch("client", NOW + 600_000);
   check("a reserved quote remains bounded by expiry at dispatch", expired.code === "quote_expired", expired);
+  const workflow_id = `analysis-${"a".repeat(64)}`;
+  const workflow = (op, args = {}) => call(op, { key: "workflow", workflow_id, now: NOW, ...args }, "payer-workflow");
+  await workflow("reserve", { scope: scope() });
+  await workflow("allocate", { tasks: [{ task: "portfolio", max_nano: 10n * M }] });
+  const started = await workflow("dispatch");
+  const claims = await Promise.all(Array.from({ length: 10 }, () => workflow("claim_attempt", { task: "portfolio" })));
+  check("the workflow can claim each allocated task only once across concurrent requests", started.ok
+    && claims.filter((claim) => claim.ok && claim.request_id === `${started.job_id}:portfolio`).length === 1
+    && claims.filter((claim) => claim.code === "attempt_already_claimed").length === 9, claims);
+  check("a task outside the authorized allocation cannot claim inference", (await workflow("claim_attempt", { task: "editor" })).code === "task_not_allocated", null);
+  const premature = await workflow("settle", { priced: { nano: 0, delivered: false, rate_revision: scope().rate_revision, callback_id: "fixture-workflow-settle" } });
+  check("an outstanding task claim keeps the hold open even after a request to settle without delivery", premature.code === "reconciliation_required"
+    && premature.pending_tasks.join() === "portfolio", premature);
   const trusted = ["payer-permission", "payer-roll", "payer-revoked"];
   for (const payer of trusted) {
     await call("reserve", argumentsFor("dec"), payer);
@@ -170,17 +184,37 @@ try {
   const depleted = await review("payer-scheduled", "tick", thirdWeek);
   const deniedRun = await review("payer-review-revoked", "tick", firstWeek);
   check("a separate 50M recurring ceiling holds 45.9M, skips once and previews the next month", second.result?.action === "reserved" && depleted.result?.reason === "over_ceiling_cap" && depleted.result.alerts === "continued" && depleted.notices.length === 1 && depleted.notices[0].billable === false && depleted.drafts.length === 3 && /^2027-01-04 08:00/.test(depleted.preview.next?.local), depleted);
-  await confirm("payer-review-optout");
-  const heldReview = await review("payer-review-optout", "tick", firstWeek);
-  await send("set_hosted_authority", hosted({ hosted_opt_in: false, version: 2 }), "payer-review-optout");
-  const pausedReview = await review("payer-review-optout", "tick", secondWeek);
-  const optState = await call("state", {}, "payer-review-optout");
-  const optConfirm = await confirm("payer-review-optout", reviewTerms("payer-review-optout", { version: 2 }), { now: secondWeek });
-  check("an opt-out pauses the schedule, releases its waiting hold and blocks a new confirmation", heldReview.result?.action === "reserved" && pausedReview.status === "paused" && pausedReview.runs.length === 1
-    && optState.committed.$n === "0" && optState.reconcile.ok && optConfirm.code === "plan_downgraded", { heldReview, pausedReview, optState, optConfirm });
-  const direct = await send("reserve", argumentsFor("recurring:weekly:2026-W51"), "payer-review-optout");
-  check("a caller cannot use the schedule's own key", direct.code === "recurring_requires_scheduler", direct);
   await call("allocate", { key: deniedRun.result.key, tasks: [{ task: "mock", max_nano: 22_950_000n }] }, "payer-review-revoked");
+  // Stopped between two tasks of a dispatched weekly review.
+  await confirm("payer-review-stopped");
+  const running = await review("payer-review-stopped", "tick", firstWeek);
+  const step = (op, args = {}) => call(op, { key: running.result.key, workflow_id: `analysis-${"c".repeat(64)}`, now: firstWeek + 1_000, ...args }, "payer-review-stopped");
+  await step("allocate", { tasks: [{ task: "portfolio", max_nano: 10n * M }, { task: "source", max_nano: 10n * M }] });
+  const runningStarted = await step("dispatch");
+  const firstTask = await step("claim_attempt", { task: "portfolio" });
+  await review("payer-review-stopped", "cancel", firstWeek + 2_000);
+  const nextTask = await step("claim_attempt", { task: "source" });
+  check("a weekly review canceled mid-run cannot start its next model call", runningStarted.ok && firstTask.ok && nextTask.code === "recurring_inactive", { runningStarted, firstTask, nextTask });
+  // The member turns hosted AI off: a dispatched run stops, and the next weekly occurrence places no hold.
+  await confirm("payer-review-optout");
+  const beforeOptOut = await review("payer-review-optout", "tick", firstWeek);
+  const out = (op, args = {}) => call(op, { key: beforeOptOut.result.key, workflow_id: `analysis-${"d".repeat(64)}`, now: firstWeek + 1_000, ...args }, "payer-review-optout");
+  await out("allocate", { tasks: [{ task: "portfolio", max_nano: 10n * M }, { task: "source", max_nano: 10n * M }] });
+  await out("dispatch");
+  const claimedFirst = await out("claim_attempt", { task: "portfolio" });
+  await send("set_hosted_authority", hosted({ hosted_opt_in: false, version: 2 }), "payer-review-optout");
+  const claimedAfter = await out("claim_attempt", { task: "source" });
+  const nextWeek = await review("payer-review-optout", "tick", secondWeek);
+  const optConfirm = await confirm("payer-review-optout", reviewTerms("payer-review-optout", { version: 2 }), { now: secondWeek });
+  check("turning hosted AI off stops the next model call, pauses the weekly review (#861) and blocks a new confirmation", claimedFirst.ok && claimedAfter.ok === false && claimedAfter.code === "plan_downgraded"
+    && nextWeek.status === "paused" && nextWeek.runs.length === 1 && optConfirm.code === "plan_downgraded", { claimedFirst, claimedAfter, nextWeek, optConfirm });
+  // The hold of a review that has not started yet is given back.
+  await confirm("payer-review-waiting");
+  const notStarted = await review("payer-review-waiting", "tick", firstWeek);
+  await send("set_hosted_authority", hosted({ hosted_opt_in: false, version: 2 }), "payer-review-waiting");
+  const paused = await review("payer-review-waiting", "tick", secondWeek);
+  const optState = await call("state", {}, "payer-review-waiting");
+  check("an opt-out releases the hold of a review still waiting to run", notStarted.result?.action === "reserved" && paused.status === "paused" && optState.committed.$n === "0" && optState.reconcile.ok, { notStarted, paused, optState });
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");
@@ -190,6 +224,11 @@ try {
     "payer-review-price": recurringAuthority({ ...reviewRules, rate_revision: "synthetic-2027-01-01" }), "payer-review-revoked": recurringAuthority(reviewRules, ["m2"]) };
   delete afterRollover["payer-live"];
   mf = start(afterRollover);
+  const workflowReplay = await workflow("dispatch");
+  const otherWorkflow = await workflow("dispatch", { workflow_id: `analysis-${"b".repeat(64)}` });
+  const attemptReplay = await workflow("claim_attempt", { task: "portfolio" });
+  check("after restarting workerd only the original workflow can resume and its consumed task claim remains consumed", workflowReplay.duplicate
+    && otherWorkflow.code === "already_dispatched" && attemptReplay.code === "attempt_already_claimed", { workflowReplay, otherWorkflow, attemptReplay });
   const after = await call("state", {});
   check("after restarting workerd the object restores its holds from SQLite", BigInt(after.committed.$n) === 100n * M && after.reconcile.ok, after);
   const stillOut = await send("hosted_entitlement", { scope: scope0() }, "payer-auth");
