@@ -39,7 +39,10 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
   const tip = stored[stored.length - 1];
   if (incoming.number === tip.number + 1 && incoming.parentHash === tip.hash) return { kind: "none" };
   const byNumber = new Map(stored.map((h) => [h.number, h]));
-  if (byNumber.get(incoming.number)?.hash === incoming.hash) return { kind: "none", ancestor: incoming.number, replaced: [] };
+  // Only a block we hold can be the one we already have: a header announced
+  // without a hash, at a height not held, is still walked back below.
+  const held = byNumber.get(incoming.number);
+  if (held && held.hash === incoming.hash) return { kind: "none", ancestor: incoming.number, replaced: [] };
   // The hash each height has on the incoming branch: the new header itself at
   // its own height, the source's current view elsewhere (null: no block yet).
   const theirsAt = (n) => (n === incoming.number ? incoming.hash : source.header(n)?.hash ?? null);
