@@ -49,11 +49,11 @@ async function world() {
   for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
   await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
-      ('usr_a', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_b', '0x00000000000000000000000000000000000000b2', 1, 1);
+      ('usr_a', '0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 1, 1), ('usr_b', '0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', 1, 1);
     INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_a', 'pro', 'active', 1, 1), ('usr_b', 'pro', 'active', 1, 1);
     INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES
-      ('ses_a', 'usr_a', '0x00000000000000000000000000000000000000a1', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()}),
-      ('ses_b', 'usr_b', '0x00000000000000000000000000000000000000b2', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()});
+      ('ses_a', 'usr_a', '0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()}),
+      ('ses_b', 'usr_b', '0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()});
     INSERT INTO alert_channels (id, user_id, kind, destination, label, is_verified, created_at, verified_at, secret) VALUES
       ('ch_mail', 'usr_a', 'email', 'secret-a@example.invalid', 'Work', 1, 1, 2, NULL),
       ('ch_hook', 'usr_a', 'webhook', 'https://hooks.example.com/tok_SECRET', NULL, 1, 1, 2, 'whsec_SECRET'),
