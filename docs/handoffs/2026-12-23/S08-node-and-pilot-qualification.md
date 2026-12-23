@@ -51,7 +51,7 @@ Ids are from [`source-activation-packet.json`](../../decisions/source-activation
 | #206 | Dependency | One line: parity with a managed-provider adapter, which does not exist yet and needs the #199 replay format |
 | #207 | Dependency | Security review passes only when the privately reported finding is resolved |
 | #208 | Owner | One line: an approved policy row for each active chain (D07). Code in #1390 |
-| #209 | Partial | One line: the stale notice in the rendered page at desktop and 390 px. Code in #1390 |
+| #209 | Dependency | One line: the stale notice in the API response and rendered page. The envelope exists (`withFreshness` in `worker/lib/chain/health.js`), but no public handler reads through the node pipeline, so there is no response to carry it. Needs the first such route, after #1400 moves the handlers. Code in #1390 |
 | #210 | **Complete on `main`** | Nothing in the issue. All eight acceptance lines pass (`chain-credentials` 129/129, `SECRETS.md`); closed with evidence. Production references stay an owner action (#202) |
 | #211 | Owner | Accept or change the proposed first non-EVM network; licence review (#195) |
 | #212 | Dependency | One line: parity with the managed-provider adapter (#199) |
@@ -103,4 +103,4 @@ These are lower bounds, not estimates. RPC calls have no price, and 12 of 21 met
 1. After #1362 merges, update the four PRs from `main` and confirm `CI verdict` on each.
 2. #1386 and S19's carry of #1325 both edit `tools/intel/finance/invariants.js` and `docs/intel/financial-invariants.md`. Whichever lands second keeps both sets.
 3. After #1390 and #1396 merge, re-run their suites on `main`, then close #214, #257, #258 and #259 with that evidence.
-4. #209: show the stale notice on the page. It needs the shared handlers and layout, so agree the files on #200 first.
+4. #209: once a public route serves data from the checkpoint store, wrap its response with `withFreshness` and test the notice on the page at desktop and 390 px. No such route exists yet, and one needs an admitted network (D02 to D09) and a place in `worker/index.js`, which #1400 is moving.
