@@ -75,11 +75,12 @@ export function d1LossEventStore(db) {
     const t = toMs(as_of);
     if (!Number.isFinite(t)) throw new TypeError('loss-event reads need an as_of date');
     const scope = `event_id IN (${pick})`;
-    const seen = `EXISTS (SELECT 1 FROM external_loss_events e WHERE e.event_id = x.event_id AND e.revision = x.revision AND e.recorded_at <= ?)`;
+    // Only the event rows are cut at as_of; a subject or source of a later
+    // revision then has no event to join and is not returned.
     const [events, subjects, sources] = await Promise.all([
       all(`SELECT * FROM external_loss_events WHERE ${scope} AND recorded_at <= ? ORDER BY event_id, revision`, ...binds, t),
-      all(`SELECT * FROM external_loss_event_subjects x WHERE ${scope} AND ${seen}`, ...binds, t),
-      all(`SELECT * FROM external_loss_event_sources x WHERE ${scope} AND ${seen}`, ...binds, t),
+      all(`SELECT * FROM external_loss_event_subjects WHERE ${scope}`, ...binds),
+      all(`SELECT * FROM external_loss_event_sources WHERE ${scope}`, ...binds),
     ]);
     const by = (rows) => { const m = new Map(); for (const r of rows) { const k = `${r.event_id}:${r.revision}`; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
     const sub = by(subjects), src = by(sources);

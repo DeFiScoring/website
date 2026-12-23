@@ -327,6 +327,26 @@ check("subject reviews validate; reviewer, dates and searched sources required",
   const rr = [await store.recordReview(review, by), await store.recordReview(review, by)].map((x) => x.action).join();
   check("store: a review is stored once and changes not_reviewed into none recorded as of its date", rr === "recorded,unchanged" && (await store.statusOf(AST_C, { as_of: "2026-06-01" })).state === "not_reviewed"
     && (await store.statusOf(AST_C, { as_of: "2026-07-01" })).state === "none_recorded_as_of" && (await store.statusOf(AST_C, { as_of: "2026-12-20" })).state === "review_stale", rr);
+  check("store: a review is not returned before it was recorded", (await store.reviewsFor(AST_C, { as_of: "2026-06-01T12:00:00Z" })).length === 0 && (await store.reviewsFor(AST_C, { as_of: "2026-06-02T00:00:00Z" })).length === 1);
+  // Each guard on its own: the message names the table's own trigger.
+  const guards = [];
+  for (const t of ["external_loss_event_taxonomy", "external_loss_events", "external_loss_event_subjects", "external_loss_event_sources", "external_loss_event_reviews"]) {
+    const col = db.db.prepare(`PRAGMA table_info(${t})`).all()[1].name;
+    for (const [op, sql] of [["delete", `DELETE FROM ${t}`], ["edit", `UPDATE ${t} SET ${col} = ${col}`], ["replace", t === "external_loss_event_taxonomy"
+      ? `INSERT OR REPLACE INTO ${t} SELECT taxonomy_version, term_type, term, 'other', added_at FROM ${t} LIMIT 1` : `INSERT OR REPLACE INTO ${t} SELECT * FROM ${t} LIMIT 1`]]) {
+      let m0 = "accepted"; try { db.db.exec(sql); } catch (e) { m0 = e.message; }
+      if (!m0.startsWith(`${t}:`)) guards.push([t, op, m0]);
+    }
+  }
+  check("0052: every table refuses delete, edit and replace with its own message", guards.length === 0, guards);
+  const cols = db.db.prepare("PRAGMA table_info(external_loss_events)").all().map((c) => c.name);
+  const reclass = (cause, reason) => {
+    const vals = { revision: "3", root_cause: `'${cause}'`, change_reason: reason, recorded_at: "recorded_at + 1" };
+    const copy = (t, w0) => { const c = db.db.prepare(`PRAGMA table_info(${t})`).all().map((x) => x.name); return `INSERT INTO ${t} (${c.join(",")}) SELECT ${c.map((x) => (x === "revision" ? "3" : x)).join(",")} FROM ${t} WHERE event_id = '${EV3}' AND revision = 2${w0};`; };
+    try { db.db.exec(`BEGIN; ${copy("external_loss_event_subjects", "")} ${copy("external_loss_event_sources", "")} INSERT INTO external_loss_events (${cols.join(",")}) SELECT ${cols.map((c) => vals[c] ?? c).join(",")} FROM external_loss_events WHERE event_id = '${EV3}' AND revision = 2; ROLLBACK;`); return "accepted"; }
+    catch (e) { db.db.exec("ROLLBACK"); return e.message; }
+  };
+  check("0052: SQL alone refuses a revision that changes the root cause without a reason", reclass("oracle_design", "'why'") === "accepted" && reclass("code_logic_error", "NULL") === "accepted" && /change_reason/.test(reclass("oracle_design", "NULL")), [reclass("oracle_design", "'why'"), reclass("oracle_design", "NULL")]);
   const cov = await store.cohortCoverage([AST_C, PRT_A], { as_of: "2026-07-01" });
   check("store: coverage counts reviewed subjects, not events", cov.reviewed_current === 1 && cov.not_reviewed === 1);
 }

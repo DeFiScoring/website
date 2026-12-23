@@ -517,6 +517,13 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   check("store: a renounced owner is a verified none, and a replay adds no row", (await store.controlStateAsOf(key, "admin_role", { as_of: "2026-12-09T00:00:00Z" })).state === "none" && (await store.applyControlEvent(own, E)).action === "unchanged");
   check("store: a reorged event and a pause change no fact", (await store.applyControlEvent({ ...own, state: "superseded_by_reorg" }, E)).action === "none" && (await store.applyControlEvent(ev("1:0xac:0", "pause", "2026-12-07T00:00:00Z", {}), E)).action === "none");
 
+  // A reviewer identifies the new implementation at the block time of the upgrade; the event is then delivered again.
+  const T7 = "2026-12-07T00:00:00Z";
+  const reviewedDep = await store.recordDeployment({ ...now, state: undefined, implementation_commit: "9f8e7d6c", as_of: T7, source_ref: "fixture:reviewed" }, P({ recorded_at: "2026-12-08T02:00:00Z" }));
+  const again = await store.applyControlEvent(up, { ...E, recorded_at: "2026-12-08T03:00:00Z" });
+  check("store: an event delivered again does not undo the review made after it", reviewedDep.action === "replaced" && again.action === "unchanged"
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-09T00:00:00Z" })).implementation_commit === "9f8e7d6c", { reviewedDep, again });
+
   // Audits
   const A = P({ observed_at: "2026-12-01T00:00:00Z" });
   const matched = correspondence(audit(), deployment());
@@ -530,6 +537,24 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
     && (await store.auditsAsOf(PRT, { as_of: "2026-12-09T00:00:00Z" })).map((x) => x.correspondence).join() === ch.state && ch.state !== "matches"
     && (await store.auditsAsOf(PRT, { as_of: "2026-12-02T00:00:00Z" })).map((x) => x.correspondence).join() === "matches", { r9, ch });
   check("store: unknown unresolved findings stay unknown, never 0", (await store.auditsAsOf(PRT, { as_of: "2026-12-09T00:00:00Z" }))[0].unresolved_findings === UNKNOWN);
+
+  // Each guard on its own: the message names the table's own trigger or index.
+  const msg = (sql) => { try { db.db.exec(sql); return "accepted"; } catch (e) { return e.message; } };
+  const guards = [];
+  for (const [t, open] of [["protocol_deployments", "valid_to IS NULL"], ["protocol_audit_records", "valid_to IS NULL"], ["protocol_control_observations", "1"]]) {
+    const cols = db.db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name).filter((c) => c !== "id").join(", ");
+    guards.push([`${t} delete`, msg(`DELETE FROM ${t}`)], [`${t} replace`, msg(`INSERT OR REPLACE INTO ${t} SELECT * FROM ${t} WHERE ${open} LIMIT 1`)], [`${t} edit`, msg(`UPDATE ${t} SET recorded_by = 'other' WHERE ${open}`)]);
+    if (open !== "1") {
+      guards.push([`${t} edit closed`, msg(`UPDATE ${t} SET valid_to = valid_to + 1 WHERE valid_to IS NOT NULL`)], [`${t} second open row`, msg(`INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t} WHERE ${open} LIMIT 1`)]);
+      // Without the trigger the unique index still holds.
+      const trg = db.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(`trg_${t}_one_open`);
+      db.db.exec(`DROP TRIGGER ${trg.name}`);
+      const viaIndex = msg(`INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t} WHERE ${open} LIMIT 1`);
+      db.db.exec(trg.sql);
+      guards.push([`${t} second open row, index alone`, /UNIQUE constraint/.test(viaIndex) ? `${t}: ok` : viaIndex]);
+    }
+  }
+  check("0051: every guard refuses with its own message (delete, replace, edit, edit of a closed row, second open row)", guards.length === 15 && guards.every(([n0, m0]) => m0.startsWith(n0.split(" ")[0] + ":")), guards.filter(([n0, m0]) => !m0.startsWith(n0.split(" ")[0] + ":")));
 
   // Tombstone
   const tb = await store.tombstoneDeployment(key, { at: "2026-12-10T00:00:00Z", source_ref: "fixture:retired", recorded_at: "2026-12-12T00:00:00Z" });
