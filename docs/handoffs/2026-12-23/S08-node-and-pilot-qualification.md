@@ -2,7 +2,7 @@
 
 Session `DFS-20261223-S08`. Base `main` @ `266da9dd`. Claims: [branches 1 and 2](https://github.com/DeFiScoring/website/issues/200#issuecomment-7997776521), [branch 3](https://github.com/DeFiScoring/website/issues/200#issuecomment-7997970695).
 
-**Result.** None of the 30 assigned issues can be closed yet. The code is on `main` or in the four PRs below; what is left needs the owner, or a prerequisite outside these issues. No network is admitted, and the pilot decision is unsigned: `not_yet_decidable`.
+**Result.** Two of the 30 assigned issues are complete on `main` (#204, #210) and four more are complete once the pull requests below merge (#214, #257, #258, #259). The other 24 need the owner, or something outside these issues. No network is admitted, and the pilot decision is unsigned: `not_yet_decidable`.
 
 Everything here ran on synthetic fixtures. No node, provider, Gateway or paid service was contacted, and nothing was deployed or enrolled.
 
@@ -47,20 +47,20 @@ Ids are from [`source-activation-packet.json`](../../decisions/source-activation
 | Issue | Status | What is left, and who |
 |---|---|---|
 | #115 | Partial (epic) | Its child issues, and the owner's host packaging and key storage |
-| #204 | Partial | Versioned writers for chains and providers, and the free-text column guard; coordinate the file on #200 |
-| #206 | Dependency | Parity with a managed provider needs the #199 dataset |
+| #204 | **Complete on `main`** | Nothing. All eight acceptance lines pass (`provider-registry`); closed with evidence |
+| #206 | Dependency | One line: parity with a managed-provider adapter, which does not exist yet and needs the #199 replay format |
 | #207 | Dependency | Security review passes only when the privately reported finding is resolved |
-| #208 | Owner | D07. Code in #1390 |
-| #209 | Partial | Public staleness on the page (shared handlers and UI). Code in #1390 |
-| #210 | Owner | Step-up freshness and routing-class decisions (#242); live wiring |
+| #208 | Owner | One line: an approved policy row for each active chain (D07). Code in #1390 |
+| #209 | Partial | One line: the stale notice in the rendered page at desktop and 390 px. Code in #1390 |
+| #210 | **Complete on `main`** | Nothing in the issue. All eight acceptance lines pass (`chain-credentials` 129/129, `SECRETS.md`); closed with evidence. Production references stay an owner action (#202) |
 | #211 | Owner | Accept or change the proposed first non-EVM network; licence review (#195) |
-| #212 | Dependency | Managed parity (#199); moving existing callers onto the profile |
+| #212 | Dependency | One line: parity with the managed-provider adapter (#199) |
 | #213 | Dependency | The private finding; a Durable Object binding (#193) and route (#200). Code in #1390 |
-| #214 | Owner | Real shadow thresholds after a baseline (#209); step-up decision. Code in #1390 |
-| #215 | Partial | Each outcome is still partly decided by a test double until a real connector is bound |
-| #257 | Dependency | The #202 prerequisites and a non-production environment |
-| #258 | Owner | Routing approval and step-up decisions. Code in #1390 |
-| #259 | Dependency | A bound connector to rehearse against. Code in #1390 |
+| #214 | Complete when #1390 merges | All nine acceptance lines pass there, the recorded rehearsal included |
+| #215 | Partial | Managed adapter (#199), so outcomes still count as not applicable; making the suite a required check is the owner's |
+| #257 | Complete when #1396 merges | Its acceptance passes there; the last gap was an unknown field on a credential reference |
+| #258 | Complete when #1390 merges | Its acceptance passes there. Publishing is checked for role and step-up in `routingAdmin` |
+| #259 | Complete when #1390 merges | Its acceptance passes there on the offline two-connector, two-site timelines |
 | #712 | Owner (parent) | C1–C12 and #832 |
 | #739 | Partial | Design is on `main`; its four acceptance boxes need a reviewer |
 | #785 | Owner | D02–D04. Code in #1384 |
@@ -96,11 +96,11 @@ These are lower bounds, not estimates. RPC calls have no price, and 12 of 21 met
 
 - 41 of 41 guards in the first two PRs, and 37 of 37 in the third, make a test fail when removed.
 - Lending: 254 manifests agree between the modules and an independent Python reconstruction.
-- Full runner: 439 of 439 on `main` with #1384, #1386 (before its packet commit) and the #156 note repair.
+- Full runner: 439 of 439 on `main` with #1384, #1386, #1390 and the #156 note repair.
 
 ## Next
 
 1. After #1362 merges, update the four PRs from `main` and confirm `CI verdict` on each.
 2. #1386 and S19's carry of #1325 both edit `tools/intel/finance/invariants.js` and `docs/intel/financial-invariants.md`. Whichever lands second keeps both sets.
-3. #204: the chain and provider writers are the largest piece of engineering here that needs no owner decision.
-4. `scripts/node-manifest-check.mjs` accepts unknown keys on a credential reference. Known secret shapes are caught; an arbitrary string is not. Close the key set.
+3. After #1390 and #1396 merge, re-run their suites on `main`, then close #214, #257, #258 and #259 with that evidence.
+4. #209: show the stale notice on the page. It needs the shared handlers and layout, so agree the files on #200 first.
