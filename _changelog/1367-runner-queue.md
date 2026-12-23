@@ -1,4 +1,4 @@
-## Unreleased — Tests: 102 more suites run on every change (#200)
+## Unreleased — Tests: 102 more suites run on every change (#1367, refs #200)
 
 - `npm test` now runs 102 suites that were on `main` but ran nowhere. Each one
   passes offline under the network guard. Together they add about a minute.
