@@ -139,24 +139,44 @@ export function build() {
   RL.setCeiling(A.ceilingIdFor(consent), BigInt(consent.period_ceiling_nano));
   const st = R.emptyScheduleState();
   const env = (now) => ({ grants_ok: true, plan_ok: true, book_version: "bv-4", billing_evidence_ok: true, data_ok: true, budget_ok: true, now,
+    accepted_at: racc.acceptance.accepted_at, rate_revision: REV,
     reserve: (key, max) => RL.reserve({ key, scope: { ...scope, max_nano: max, acceptance: racc.acceptance, ceiling_id: A.ceilingIdFor(consent), quote_expires_at: racc.acceptance.expires_at }, now }) });
   const weeks = ["2026-12-07", "2026-12-14", "2026-12-21"].map((d) => Date.parse(d + "T07:30:00Z"));
   const ticks = weeks.map((t) => {
     const o = R.tick(st, consent, env(t));
-    return { at: new Date(t).toISOString(), action: o.action, reason: o.reason ?? null, period: o.key ? o.key.split(":").pop() : null, skipped: o.skipped ?? [] };
+    const draft = st.drafts.find((d) => d.id === o.draft);
+    return { at: new Date(t).toISOString(), action: o.action, reason: o.reason ?? null, period: o.key ? o.key.split(":").pop() : null,
+      draft: draft ? { issued: draft.issued, sent: draft.sent } : null, alerts: o.alerts ?? "continued", skipped: o.skipped ?? [] };
   });
-  const next = R.nextEligible(st, consent, Date.parse("2026-12-22T00:00:00Z"));
+  const reviewNow = Date.parse("2026-12-22T00:00:00Z");
+  const heldThisMonth = RL.ceilingUsed(A.ceilingIdFor(consent));
+  const maxFits = heldThisMonth + BigInt(consent.max_per_run_nano) <= BigInt(consent.period_ceiling_nano);
+  const next = R.nextEligible(st, consent, reviewNow);
+  const affordable = R.nextEligible(st, consent, reviewNow, { eligible: (o) => maxFits || !o.local.startsWith("2026-12") });
   const paused = R.emptyScheduleState();
   const pz = R.tick(paused, consent, { ...env(weeks[0]), plan_ok: false });
   const resumeNoReconfirm = R.resume(paused);
+  const pricePaused = R.tick(R.emptyScheduleState(), consent, { ...env(weeks[0]), rate_revision: "synthetic-2027-01-01" });
+  const permissionPaused = R.tick(R.emptyScheduleState(), consent, { ...env(weeks[0]), grants_ok: false });
+  const evidencePaused = R.tick(R.emptyScheduleState(), consent, { ...env(weeks[0]), billing_evidence_ok: false });
+  const proposed = { ...consent, version: consent.version + 1, rate_revision: "synthetic-2027-01-01", max_per_run_nano: "25000000", period_ceiling_nano: "55000000" };
   const recurring = {
     consent: { id: consent.consent_id, version: consent.version, weekday: "Monday", local_time: consent.local_time, timezone: consent.timezone, end_date: consent.end_date,
-      models: consent.models, max_per_run: P.usd(BigInt(consent.max_per_run_nano)), monthly_ceiling: P.usd(BigInt(consent.period_ceiling_nano)), data_categories: consent.data_categories, rate_revision: REV },
+      book: "Book North", payer: "Book North owner", models: consent.models, max_per_run: P.usd(BigInt(consent.max_per_run_nano)),
+      monthly_ceiling: P.usd(BigInt(consent.period_ceiling_nano)), data_categories: consent.data_categories, rate_revision: REV,
+      maximum_occurrences: R.occurrences(consent, Date.parse("2026-12-01T00:00:00Z"), Date.parse("2027-01-01T00:00:00Z")).length,
+      full_price_reviews: Number(BigInt(consent.period_ceiling_nano) / BigInt(consent.max_per_run_nano)) },
     acceptance_ok: racc.ok,
-    ceiling_used: P.usd(RL.ceilingUsed(A.ceilingIdFor(consent))),
+    ceiling_used: P.usd(heldThisMonth),
     ticks, notices: plain(st.notices),
     next: next.next ? { local: next.next.local, utc: new Date(next.next.utc).toISOString() } : null,
+    next_affordable: affordable.next ? { local: affordable.next.local, utc: new Date(affordable.next.utc).toISOString() } : null,
     paused_example: { action: pz.action, reason: pz.reason, resume_without_reconfirmation: resumeNoReconfirm.code ?? "ok" },
+    permission_paused: permissionPaused.reason,
+    evidence_paused: evidencePaused.reason,
+    price_paused: pricePaused.reason,
+    proposed: { version: proposed.version, rate_revision: proposed.rate_revision, max_per_run: P.usd(BigInt(proposed.max_per_run_nano)),
+      monthly_ceiling: P.usd(BigInt(proposed.period_ceiling_nano)) },
   };
 
   return plain({

@@ -68,6 +68,7 @@ noindex: true
     <nav class="pu-jump" aria-label="Usage sections">
       <a class="pu-link" id="pu-quote-link" href="#pu-hosted">Review quote</a>
       <a class="pu-link" id="pu-history-link" href="#pu-history">Run history</a>
+      <a class="pu-link" id="pu-rec-link" href="#pu-recurring">Weekly review</a>
       <a class="pu-link" href="#pu-statement">Statement</a>
       {% if site.pro_reports %}<a class="pu-link" id="pu-back" href="{{ '/dashboard/reports/' | relative_url }}">Back to Reports</a>{% else %}<a class="pu-link" id="pu-back" href="{{ '/dashboard/' | relative_url }}">Back to Portfolio</a>{% endif %}
     </nav>
@@ -171,14 +172,18 @@ noindex: true
     </form>
   </section>
 
-  <section class="pr-card" id="pu-recurring" aria-labelledby="pu-rec-h" hidden>
-    <h3 class="pr-h3" id="pu-rec-h">Weekly AI review</h3>
-    <p class="pr-muted">A scheduled review has its own monthly AI ceiling, separate from runs you start yourself. When that ceiling is reached, the AI section is skipped and nothing is charged. Alerts and the draft report continue.</p>
-    <dl class="pr-kv" id="pu-rec-sum"></dl>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
-      <thead><tr><th scope="col">Week</th><th scope="col">AI section</th><th scope="col">Charged</th></tr></thead><tbody></tbody></table></div>
+  <section class="pr-card pu-plan-scroll" id="pu-recurring" aria-labelledby="pu-rec-h" hidden>
+    <h3 class="pr-h3" id="pu-rec-h" tabindex="-1">Weekly AI review</h3>
+    <p class="pr-muted">Risk monitoring and deterministic alerts are included. This separate hosted review needs its own consent and monthly AI ceiling.</p>
     <p class="pr-state" id="pu-rec-status" role="status"></p>
+    <dl class="pr-kv" id="pu-rec-sum"></dl>
+    <details>
+      <summary class="pu-summary">Preview schedule and data scope</summary>
+      <dl class="pr-kv" id="pu-rec-preview"></dl>
+    </details>
     <div class="pr-actions" id="pu-rec-actions"></div>
+    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
+      <thead><tr><th scope="col">Week</th><th scope="col">AI section</th><th scope="col">Amount</th><th scope="col">Draft</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section class="pr-card" aria-labelledby="pu-st-h">
