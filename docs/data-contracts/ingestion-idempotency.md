@@ -69,5 +69,6 @@ Every replayed request must match its dataset. The suite fails if any request is
 ## Not in this version
 
 - The migration (#175 table, #200 slot).
-- Wiring into backfill. Forward ingestion has the `contract` sink ([`ingest.md`](ingest.md#the-contract-sink)); backfill still writes `ingest_staging`.
+- Adapters. Forward ingestion and backfill both have the `contract` sink ([`ingest.md`](ingest.md#the-contract-sink)), but no real adapter supplies envelopes yet.
+- Late marking through the sink. It passes no published as-of, so no row is flagged `late` until the authoritative cohort record is decided (#198).
 - Exporting to `pit-archive/1` JSONL, offered to #245.

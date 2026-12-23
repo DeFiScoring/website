@@ -9,5 +9,8 @@
     letter. The run then reads `partial`, and the last complete as-of does not
     move.
 - The write lint in `test/ingest-contract.mjs` now covers `ingest_staging`.
-- Off by default: ingestion is disabled and no source names the sink. Backfill
-  still writes to the staging table.
+- Off by default: ingestion is disabled and no source names the sink.
+- A backfill plan can name the same sink. After a chain reorganisation the
+  replaced rows are kept and marked orphaned, and a backfill with a record it
+  could not store ends as `completed_with_gaps`. The default is still the
+  staging table.
