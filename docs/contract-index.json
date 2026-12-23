@@ -1819,6 +1819,27 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/review/items",
+   "method": "GET",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/items/{id}",
+   "method": "GET",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/items/{id}/actions",
+   "method": "POST",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
    "route": "/api/v1/views",
    "method": "GET",
    "owner_issue": 233,

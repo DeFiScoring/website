@@ -6,7 +6,8 @@ Status: **fixture-only.** It consists of:
 - tests: `test/reviewer-api.mjs`;
 - UI payload examples: `test/fixtures/reviewer-api/payloads.golden.json`.
 
-It adds no D1 adapter, migration, route, page or `test/run.mjs` line.
+The review-queue part has routes since #235 (`review-queue.md`, "Routes").
+Reports and incidents have no D1 adapter, migration or route here.
 
 It builds on `report-record.js` (#335), `incidents.js` (#344) and
 `review-queue.js` (#361). This branch carries all three by merge until they land.

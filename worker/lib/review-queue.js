@@ -117,7 +117,7 @@ export function transition(item, action, ctx) {
   };
 
   if (!actor?.user_id) return refuse(401, "not_authenticated");
-  const spec = ACTIONS[action?.type];
+  const spec = Object.hasOwn(ACTIONS, action?.type) ? ACTIONS[action.type] : null;
   if (!spec) return refuse(400, "unknown_action");
   if (!ctx.authorize?.(actor.role, action.type, item.type)) return refuse(403, "forbidden");
   if (ctx.if_match !== item.version) {

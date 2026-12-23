@@ -51,7 +51,8 @@ export const OVERRIDE_NOTICE_MS = 14 * 86400_000;
 const MAX_NEW_ITEMS_PER_RUN = 200;
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
+/** entry_hash of a review_queue_history row: sha256 of the canonical { seq, ref, prev_hash, entry }. */
+export const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
 const missingTable = (e) => /no such table/i.test(String(e?.message || e));
 const ms = (t) => (t == null ? NaN : typeof t === "number" ? t : Date.parse(t));
 
@@ -119,7 +120,7 @@ export async function collectRequests(db, now, { feeds = EVIDENCE_FEEDS, noticeM
   return { requests, feeds_unavailable: [...new Set(unavailable)] };
 }
 
-const rowToItem = (r) => ({
+export const rowToItem = (r) => ({
   id: r.id, type: r.type, subject_id: r.subject_id, cause_key: r.cause_key, reason: r.reason, source: r.source,
   links: JSON.parse(r.links_json), created_at: r.created_at, due_at: r.due_at, state: r.state,
   holder: r.holder_json ? JSON.parse(r.holder_json) : null, resolution: r.resolution_json ? JSON.parse(r.resolution_json) : null,
