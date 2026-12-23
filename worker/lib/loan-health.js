@@ -34,6 +34,17 @@ export function str(v, dp = 4) {
   return (neg && a !== 0n ? '-' : '') + out;
 }
 
+/** Rounded away from zero: for a deficit or shortfall, which must not read as none. */
+export function strUp(v, dp = 4) {
+  const unit = 10n ** BigInt(18 - dp), a = v < 0n ? -v : v, up = ((a + unit - 1n) / unit) * unit;
+  return str(v < 0n ? -up : up, dp);
+}
+/** Every digit, with at least `min` decimals: a small amount is never shown as zero. */
+export function strExact(v, min = 2) {
+  const [i, f] = str(v, 18).split('.');
+  return i + '.' + f.replace(/0+$/, '').padEnd(min, '0');
+}
+
 export const scopeKey = (p) => [p.protocol, p.account_id, p.scope === 'market' ? `market:${p.market}` : 'account'].join('|');
 
 /**
@@ -74,9 +85,11 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
     else if (debt === 0n) state = 'no_debt';
     else {
       const h = div(weighted, debt);
-      hf = str(h, 4);
+      // Rounding never crosses the line: 0.99996 is a breach and must not read
+      // as 1.0000, nor its deficit as 0.00.
+      hf = weighted < debt && str(h, 4) === '1.0000' ? '0.9999' : str(h, 4);
       state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';
-      if (weighted < debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);
+      if (weighted < debt) deficit = strUp(debt - weighted, 2); else buffer = str(weighted - debt, 2);
     }
     exact.set(sc.key, { debt, weighted });
     out.push({
