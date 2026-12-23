@@ -49,6 +49,13 @@ export const REFUSAL_CODES = Object.freeze([
 ]);
 export const REJECTION_CODES = Object.freeze(["malformed", "text_unsanitized"]);
 export const CANDIDATE_CODES = Object.freeze(["candidate_malformed", "digest_mismatch", "id_mismatch", "admitted_set"]);
+export const SUBMISSION_CODES = Object.freeze(["submitter_missing", "submitter_malformed", "exclusions_not_expressible"]);
+// Limits of intel.admission-state.v1 (INT-025, PR #1307), repeated here until
+// tools/intel/lib/admission.mjs is on main and can be imported.
+export const SUBMITTER_ROLES = Object.freeze(["processor", "reviewer", "collector", "release", "sync"]);
+const ADMISSION_IDENT = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
+const ADMISSION_MAX_EXCLUDED = 64;
+const prefixed = (hex) => `sha256:${hex}`;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)
@@ -182,26 +189,42 @@ export function verifyCandidate(c) {
 }
 
 /**
- * The submission handed to INT-025 admission. Provisional: S09's
- * intel.admission-state.v1 is not on main yet, so this names the subject by
- * digest and lists the evidence digests a reviewer must check; it starts in
- * `quarantine` and asks for an independent reviewer. It decides nothing.
+ * The submission handed to INT-025 admission, in the shape its
+ * validateSubmission() accepts (intel.admission-state.v1, PR #1307): the
+ * subject by digest, the evidence digests a reviewer must check, and who may
+ * not review it. It starts in `quarantine` and decides nothing.
+ *
+ * submitter: { role, id }, the identity that supplies the candidate. Admission
+ * measures reviewer independence against it, so it is required and never
+ * guessed from the candidate.
+ *
+ * Returns { ok: true, submission } or { ok: false, codes }. A limit of the
+ * admission contract is refused, never worked around: dropping an excluded
+ * reviewer would let someone review their own repair.
  */
-export function admissionSubmission(candidate) {
+export function admissionSubmission(candidate, { submitter } = {}) {
   const v = verifyCandidate(candidate);
   if (!v.ok) return { ok: false, codes: v.codes };
+  if (submitter === undefined || submitter === null) return { ok: false, codes: ["submitter_missing"] };
+  if (!exactKeys(submitter, ["role", "id"]) || !SUBMITTER_ROLES.includes(submitter.role) || typeof submitter.id !== "string" || !ADMISSION_IDENT.test(submitter.id)) return { ok: false, codes: ["submitter_malformed"] };
   const people = [...new Set(candidate.cases.flatMap((x) => [x.repair.author, x.confirmation.confirmed_by, ...x.repair.approvers]))].sort();
+  if (people.length > ADMISSION_MAX_EXCLUDED || !people.every((p) => ADMISSION_IDENT.test(p))) return { ok: false, codes: ["exclusions_not_expressible"] };
+  // One entry per digest: two links may rest on the same evidence bundle.
+  const evidence = new Map();
+  for (const x of candidate.cases) {
+    for (const [kind, hex] of [["root-cause-confirmation", x.confirmation.entry], ["root-cause-evidence", x.confirmation.evidence_digest]]) {
+      const digest = prefixed(hex);
+      if (!evidence.has(digest)) evidence.set(digest, { kind, digest });
+    }
+  }
   return {
     ok: true,
     submission: {
       contract: ADMISSION_CONTRACT,
-      contract_status: "assumed; INT-025 (#1093) not on main",
-      subject: { kind: "repair-pattern", id: candidate.id, digest: candidate.digest, data_class: DATA_CLASS },
+      subject: { kind: "repair-pattern", id: candidate.id, digest: prefixed(candidate.digest), data_class: DATA_CLASS },
       initial_state: "quarantine",
-      evidence: candidate.cases.flatMap((x) => [
-        { kind: "root-cause-confirmation", digest: x.confirmation.entry },
-        { kind: "root-cause-evidence", digest: x.confirmation.evidence_digest },
-      ]),
+      submitter: { role: submitter.role, id: submitter.id },
+      evidence: [...evidence.values()],
       reviewer_must_not_be: people,
     },
   };
@@ -233,6 +256,15 @@ export function describe() {
     refusal_codes: REFUSAL_CODES,
     rejection_codes: REJECTION_CODES,
     candidate_codes: CANDIDATE_CODES,
-    admission: { contract: ADMISSION_CONTRACT, initial_state: "quarantine", status: "assumed until INT-025 (#1093) lands" },
+    submission_codes: SUBMISSION_CODES,
+    admission: {
+      contract: ADMISSION_CONTRACT,
+      initial_state: "quarantine",
+      status: "matches INT-025 PR #1307; provisional until it lands (#1093)",
+      submission_fields: ["contract", "subject", "initial_state", "submitter", "evidence", "reviewer_must_not_be"],
+      submitter: "{ role, id }, supplied by the caller; never derived from the candidate",
+      digests: "sha256:<64 hex>",
+      evidence: "one entry per distinct digest",
+    },
   };
 }
