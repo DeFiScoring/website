@@ -79,7 +79,9 @@ const NOT_BINDINGS = new Set(["$schema", "name", "main", "compatibility_date", "
   "preview_urls", "routes", "route", "assets", "build", "vars", "observability", "env", "limits", "placement",
   "minify", "keep_vars", "logpush", "upload_source_maps", "rules", "no_bundle", "find_additional_modules",
   "base_dir", "preserve_file_names", "tsconfig", "define", "alias", "migrations", "triggers", "queues",
-  "durable_objects", "tail_consumers", "account_id", "dev", "site", "usage_model", "unsafe"]);
+  "durable_objects", "tail_consumers", "account_id", "dev", "site", "usage_model", "unsafe",
+  // The version's own id (#585): each version reads its own, and it reaches no resource.
+  "version_metadata"]);
 
 // Known gaps: binding types present today with no preview counterpart, and
 // the owner step that closes each. An entry must match the config exactly.

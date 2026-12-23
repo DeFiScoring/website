@@ -86,5 +86,6 @@ runs `wrangler deploy --dry-run` with the lockfile CLI and prints the verdict.
 
 The dry-run runs the Jekyll build from `wrangler.jsonc` (`build.command`), so
 Ruby and `bundle install` are needed. On a healthy tree it prints the bindings
-(`PROFILE_CACHE`, `DEFI_CACHE`, `HEALTH_DB`, `AI`, `ASSETS`) and ends with
+(`PROFILE_CACHE`, `DEFI_CACHE`, `HEALTH_DB`, `AI`, `ASSETS`,
+`CF_VERSION_METADATA`) and ends with
 `--dry-run: exiting now.` (exit 0).

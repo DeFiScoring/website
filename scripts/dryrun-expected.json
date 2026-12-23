@@ -13,6 +13,7 @@
   "bindings": [
     "AI",
     "ASSETS",
+    "CF_VERSION_METADATA",
     "DEFI_CACHE",
     "HEALTH_DB",
     "PROFILE_CACHE"

@@ -38,7 +38,7 @@ export function parseJsonc(text) {
 
 // Binding types adopted for phase one: what the Worker uses today (#193's
 // decision record lists the same set as M0/M1). Anything else needs a row.
-export const PHASE_ONE = Object.freeze(["kv_namespaces", "d1_databases", "ai", "assets", "triggers.crons", "observability", "vars"]);
+export const PHASE_ONE = Object.freeze(["kv_namespaces", "d1_databases", "ai", "assets", "triggers.crons", "observability", "vars", "version_metadata"]);
 
 // Binding types gated by a register row (docs/architecture/prerequisites.json).
 export const GATED = Object.freeze({

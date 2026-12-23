@@ -25,7 +25,7 @@
     "workers_api": {
       "responsibility": "The only public API and router. It reads indexed snapshots from D1, hot reads from KV, and raw evidence from R2 only for audit endpoints.",
       "data_classes": ["hot reads (via KV)", "indexed snapshots (via D1)"],
-      "binding_types": ["main", "routes", "ai", "observability"],
+      "binding_types": ["main", "routes", "ai", "observability", "version_metadata"],
       "introduced": "M0",
       "by_phase": {
         "M0": "worker/index.js serves every route; Workers AI (`ai`) backs the risk profile and audit text.",
@@ -110,10 +110,10 @@
     "hot reads": "kv"
   },
   "binding_types_by_phase": {
-    "M0": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers"],
-    "M1": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
-    "M2": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
-    "M3": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"]
+    "M0": ["main", "routes", "assets", "ai", "observability", "version_metadata", "kv_namespaces", "d1_databases", "triggers"],
+    "M1": ["main", "routes", "assets", "ai", "observability", "version_metadata", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
+    "M2": ["main", "routes", "assets", "ai", "observability", "version_metadata", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
+    "M3": ["main", "routes", "assets", "ai", "observability", "version_metadata", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"]
   },
   "limits": [
     { "id": "workers.subrequests", "component": "workers_api", "limit": "Subrequests per invocation", "value": 10000, "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed", "note": "10,000 per invocation by default, configurable up to 10 million in the Wrangler `limits` block; KV, D1 and R2 calls count as subrequests (Free: 50)" },

@@ -61,6 +61,7 @@ export function configFacts(cfg) {
   const bindings = [];
   if (cfg.assets?.binding) bindings.push(cfg.assets.binding);
   if (cfg.ai?.binding) bindings.push(cfg.ai.binding);
+  if (cfg.version_metadata?.binding) bindings.push(cfg.version_metadata.binding);
   for (const k of cfg.kv_namespaces || []) bindings.push(k.binding);
   for (const d of cfg.d1_databases || []) bindings.push(d.binding);
   for (const s of cfg.services || []) bindings.push(s.binding);
