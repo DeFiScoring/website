@@ -17,6 +17,8 @@ Several agents report the same things under their own names. A collector calls a
 | alias | Any other name that resolves to a canonical: an agent ref (`agent:<agent>/<ref>`), or a canonical merged into another by a decision. |
 | candidate | A possible match that is not exact. It stays `pending` until a reviewer records `merge`, `alias` or `distinct`. |
 
+Names must not contain the separator that joins them: an `agent_id` with `/` or a `source.system` with `|` is refused (`invalid_field`). Otherwise two different items could share one key and merge without a decision. An `alias` decision on a candidate that has no alias of its own can only pin a name that already refers to one of its two sides.
+
 The kinds are `resource` (a file, run or artifact), `evidence` (a result, a coverage record or a finding) and `knowledge` (an admitted fact). Items of different kinds never merge.
 
 ## Rules

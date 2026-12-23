@@ -98,6 +98,12 @@ const MANIFEST_KEYS = new Set(["schema", "version", "register_id", "method", "ex
 const SHEET_KEYS = new Set(["name", "file", "sha256", "rows", "bytes"]);
 const CREDENTIAL_KEY = /token|secret|password|passwd|credential|private_?key|api_?key|client_?id|auth/i;
 
+/** The kinds of secret found in any string or key of a JSON value. */
+function secretKindsIn(o, out = new Set()) {
+  if (typeof o === "string") { const k = secretKind(o); if (k) out.add(k); }
+  else if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { secretKindsIn(k, out); secretKindsIn(v, out); }
+  return out;
+}
 function walkKeys(o, out = []) {
   if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { out.push(k); walkKeys(v, out); }
   return out;
@@ -111,6 +117,9 @@ export async function loadExport({ manifestBytes, files }, contract) {
   const mb = typeof manifestBytes === "string" ? enc.encode(manifestBytes) : manifestBytes;
   let manifest;
   try { manifest = JSON.parse(decUtf8.decode(mb)); } catch { throw new RegisterError("manifest-invalid", "manifest.json is not UTF-8 JSON"); }
+  // First, so that no later message can repeat the value (a sheet name, for example).
+  const secrets = [...secretKindsIn(manifest)];
+  if (secrets.length) throw new RegisterError("manifest-credential", "the manifest carries a secret-like value; it is withheld here", { kinds: secrets });
   const credKeys = walkKeys(manifest).filter((k) => CREDENTIAL_KEY.test(k));
   if (credKeys.length) throw new RegisterError("manifest-credential", "the manifest carries credential-like fields; exports must not", { keys: credKeys });
   if (manifest?.schema !== "intel.register-export-manifest" || manifest.version !== 1) throw new RegisterError("manifest-invalid", "schema must be intel.register-export-manifest version 1");
@@ -189,14 +198,17 @@ export function planImport(bundle, contract, previous = {}) {
     dev({ code: "export-older-than-previous", detail: `exported_at ${bundle.manifest.exported_at} is older than an export already imported` });
   }
   const sheets = [];
+  // Secret scan of every sheet before anything else. One hit refuses the whole
+  // snapshot, and the plan then holds only the locations: no other deviation,
+  // header or id, any of which could repeat the value.
+  const secrets = scanSecrets(bundle.sheets, dev);
+  if (secrets) return { refused: true, deviations: sortDeviations(deviations), sheets: secrets };
   for (const s of bundle.sheets) {
-    const spec = contract.sheets[s.name];
+    const spec = Object.hasOwn(contract.sheets, s.name) ? contract.sheets[s.name] : undefined;
     let rows;
-    const out = { name: s.name, file: s.file, digest: s.digest, declared: s.declaredRows, parsed: 0, blank: 0, accepted: [], rejected: 0, header: [], status: "imported" };
+    const out = { name: s.name, file: s.file, digest: s.digest, declared: s.declaredRows, parsed: 0, blank: 0, accepted: [], rejected: 0, rejectedIds: new Set(), header: [], status: "imported" };
     sheets.push(out);
     try { rows = parseCsv(s.text); } catch (e) { dev({ code: "csv-malformed", sheet: s.name, detail: e.message }); out.status = "blocked"; continue; }
-    // secret scan first: any hit refuses the whole snapshot, and the value is never echoed
-    rows.forEach((r) => r.forEach((v, ci) => { const k = secretKind(v); if (k) dev({ code: "secret-like-value", sheet: s.name, line: r.line, column_name: rows[0]?.[ci] ?? null, detail: `a ${k} pattern; value withheld` }); }));
     if (!rows.length) { dev({ code: "empty-sheet", sheet: s.name, detail: "no header row" }); out.status = "blocked"; continue; }
     const header = rows[0].map((h) => h.trim());
     out.header = header;
@@ -214,7 +226,7 @@ export function planImport(bundle, contract, previous = {}) {
     const idIdx = mapping.get(spec.id_column);
     const ids = new Map();
     for (const r of live) {
-      if (r.length !== header.length) { dev({ code: "ragged-row", sheet: s.name, line: r.line, detail: `${r.length} cells, header has ${header.length}` }); r.rejected = true; continue; }
+      if (r.length !== header.length) { dev({ code: "ragged-row", sheet: s.name, line: r.line, detail: `${r.length} cells, header has ${header.length}` }); r.rejected = true; const rid = (r[idIdx] ?? "").trim(); if (rid && rid.length <= 200) out.rejectedIds.add(rid); continue; }
       const id = r[idIdx].trim();
       if (!id) { dev({ code: "blank-id", sheet: s.name, line: r.line, detail: `blank ${spec.id_column}` }); r.rejected = true; continue; }
       if (id.length > 200) { dev({ code: "blank-id", sheet: s.name, line: r.line, detail: `${spec.id_column} longer than 200 characters` }); r.rejected = true; continue; }
@@ -225,6 +237,7 @@ export function planImport(bundle, contract, previous = {}) {
       if (group.length > 1) {
         dev({ code: "duplicate-id", sheet: s.name, row_id: id, line: group[0].line, detail: `${group.length} rows share this id (lines ${group.map((g) => g.line).join(", ")}); none imported` });
         group.forEach((g) => { g.rejected = true; });
+        out.rejectedIds.add(id);
         continue;
       }
       const r = group[0];
@@ -235,7 +248,7 @@ export function planImport(bundle, contract, previous = {}) {
         if (!typeOk(col, v)) dev({ code: "type-mismatch", sheet: s.name, row_id: id, line: r.line, column_name: col.name, detail: `expected ${col.type}${col.values ? ` (${col.values.join("|")})` : ""}, got "${v.slice(0, 80)}"` });
       }
       r.forEach((v, ci) => { if (isFormulaLike(v)) dev({ code: "formula-cell", sheet: s.name, row_id: id, line: r.line, column_name: header[ci], detail: "starts like a spreadsheet formula; stored as text, never evaluated" }); });
-      const dataObj = {};
+      const dataObj = Object.create(null); // a column may be named __proto__
       header.forEach((h, ci) => { dataObj[h] = r[ci]; });
       out.accepted.push({ id, line: r.line, data: dataObj });
     }
@@ -244,14 +257,36 @@ export function planImport(bundle, contract, previous = {}) {
   for (const name of Object.keys(contract.sheets)) {
     if (!bundle.sheets.some((s) => s.name === name)) dev({ code: "missing-sheet", sheet: name, detail: "contract sheet absent from this export; its previous rows are kept, not removed" });
   }
-  deviations.sort((a, b) => cmp(a.sheet ?? "", b.sheet ?? "") || (a.line ?? 0) - (b.line ?? 0) || cmp(a.code, b.code) || cmp(a.column_name ?? "", b.column_name ?? "") || cmp(a.row_id ?? "", b.row_id ?? ""));
-  return { refused: deviations.some((d) => d.code === "secret-like-value"), deviations, sheets };
+  return { refused: false, deviations: sortDeviations(deviations), sheets };
 }
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+function sortDeviations(deviations) {
+  return deviations.sort((a, b) => cmp(a.sheet ?? "", b.sheet ?? "") || (a.line ?? 0) - (b.line ?? 0) || cmp(a.code, b.code) || cmp(a.column_name ?? "", b.column_name ?? "") || cmp(a.row_id ?? "", b.row_id ?? ""));
+}
+
+/** Report secret-like values by location. Returns null when there are none, else empty per-sheet results. */
+function scanSecrets(bundleSheets, dev) {
+  let hits = 0;
+  const out = bundleSheets.map((s) => {
+    const hit = (kind, line, column_name) => { hits++; dev({ code: "secret-like-value", sheet: s.name, line, column_name, detail: `a ${kind} pattern; value withheld` }); };
+    let rows = null;
+    try { rows = parseCsv(s.text); } catch { /* unparseable: scanned as raw text below */ }
+    if (rows) {
+      const column = (ci) => { const h = rows[0]?.[ci]; return h == null || secretKind(h) ? null : h; };
+      rows.forEach((r) => r.forEach((v, ci) => { const k = secretKind(v); if (k) hit(k, r.line, column(ci)); }));
+    } else {
+      const k = secretKind(s.text) || secretKind(s.text.replace(/""/g, '"'));
+      if (k) hit(k, null, null);
+    }
+    const parsed = rows ? rows.slice(1).filter((r) => r.some((v) => v.trim() !== "")).length : 0;
+    return { name: s.name, file: s.file, digest: s.digest, declared: s.declaredRows, parsed, blank: rows ? Math.max(rows.length - 1 - parsed, 0) : 0, accepted: [], rejected: parsed, rejectedIds: new Set(), header: [], status: "blocked" };
+  });
+  return hits ? out : null;
+}
 
 /** Stable JSON: sorted keys, so the content digest does not depend on column order. */
 export function canonicalJson(obj) {
-  return JSON.stringify(Object.keys(obj).sort().reduce((o, k) => { o[k] = obj[k]; return o; }, {}));
+  return JSON.stringify(Object.keys(obj).sort().reduce((o, k) => { o[k] = obj[k]; return o; }, Object.create(null)));
 }
 
 // ── import (D1 + R2) ───────────────────────────────────────────────────────
@@ -278,6 +313,7 @@ function buildReport({ status, snapshot, plan, bundle, changes }) {
     return {
       sheet: s.name, status: s.status, rows_declared: s.declared, rows_parsed: s.parsed, rows_accepted: s.accepted.length, rows_rejected: s.rejected, blank_rows: s.blank,
       ids: s.accepted.map((a) => a.id).sort(),
+      rejected_ids: [...s.rejectedIds].sort(), // in this export but not imported, so not "removed"
       added: c.added.sort(), changed: c.changed.sort(), removed: c.removed.sort(), unchanged: c.unchanged.length,
       counts_reconcile: reconciled && s.declared === s.parsed,
     };
@@ -346,7 +382,7 @@ export async function importSnapshot({ db, cas, bundle, contract, now = () => Da
       else c.unchanged.push(a.id);
       stmts.push(db.prepare("INSERT INTO ei_register_snapshot_rows (snapshot_id, sheet, row_id, version) VALUES (?, ?, ?, ?)").bind(sid, s.name, a.id, version));
     }
-    for (const id of p.prevIds) if (!here.has(id)) c.removed.push(id);
+    for (const id of p.prevIds) if (!here.has(id) && !s.rejectedIds.has(id)) c.removed.push(id);
     changes.set(s.name, c);
   }
   plan.deviations.forEach((d, i) => stmts.push(db.prepare(`INSERT INTO ei_register_deviations (snapshot_id, seq, sheet, code, severity, column_name, row_id, line, detail)

@@ -97,7 +97,9 @@ these are the rules:
    - check each row.
 3. **Refuse** if any cell looks like a secret: a private key, or a GitHub, AWS, Slack, Google, Stripe or service-account token.
    - Nothing is stored at all, not even the raw file.
-   - The report names the pattern and location, never the value.
+   - The report names the pattern and location, never the value. It holds nothing else from the sheets, so a secret in a header or an id is not repeated either.
+   - A sheet that does not parse is scanned as raw text.
+   - A secret anywhere in the manifest is refused earlier, by `loadExport` (`manifest-credential`).
 4. **Raw snapshot:** the manifest and every CSV, byte-identical, go into the evidence bucket through `storeArtifact`. That writes the R2 object first, then the `ei_artifacts` row. Unchanged files deduplicate.
 5. **One atomic D1 batch** writes:
    - the snapshot;
@@ -160,7 +162,8 @@ Each sheet entry reports:
 - its status;
 - `rows_declared` (from the manifest), `rows_parsed`, `rows_accepted`, `rows_rejected` and `blank_rows`;
 - the accepted `ids`;
-- `added`, `changed` and `removed` ids, and the `unchanged` count.
+- `rejected_ids`: ids that are in the export but were not imported (a duplicate id or a ragged row);
+- `added`, `changed` and `removed` ids, and the `unchanged` count. An id in `rejected_ids` is never listed as removed. Once it is accepted again, it is reported as `added`, with its version history intact.
 
 These are measured against the last snapshot in which **that sheet** was imported.
 

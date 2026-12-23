@@ -102,12 +102,19 @@ const candidateIdFor = ({ a, b, reason, kind, alias, after }) => {
   return `cand:${sha256Hex(canonicalJson(key)).slice(0, 24)}`;
 };
 
+// Alias keys join agent_id and agent_ref with "/", source keys join system and uri
+// with "|". The first part must not contain the separator, or two different
+// things would share one key and merge without a decision.
+const unambiguousName = (name, separator) => typeof name === 'string' && !name.includes(separator);
+
 /** Validate an observation; returns null or a rejection { code, field }. */
 export function validateObservation(o) {
   if (!o || typeof o !== 'object') return { code: 'invalid_field', field: 'observation' };
   if (!KINDS.includes(o.kind)) return { code: 'invalid_kind', field: 'kind' };
   for (const f of ['agent_id', 'agent_ref']) if (!TEXT(o[f], 200)) return { code: 'invalid_field', field: f };
   if (!o.source || !TEXT(o.source.system, 100) || !TEXT(o.source.uri, 2048)) return { code: 'invalid_field', field: 'source' };
+  if (!unambiguousName(o.agent_id, '/')) return { code: 'invalid_field', field: 'agent_id' };
+  if (!unambiguousName(o.source.system, '|')) return { code: 'invalid_field', field: 'source' };
   if (!TEXT(o.source_revision, 200)) return { code: 'invalid_field', field: 'source_revision' };
   if (!DIGEST.test(o.content_digest || '')) return { code: 'invalid_digest', field: 'content_digest' };
   if (!ISO.test(o.observed_at || '') || Number.isNaN(Date.parse(o.observed_at))) return { code: 'invalid_time', field: 'observed_at' };
@@ -285,6 +292,8 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     if (into === from) return { ok: false, rejection: { code: 'merge_cycle' } };
     Object.assign(ev, { survivor, merged: from, into });
   } else if (decision === 'alias') {
+    // Without an alias of its own, a candidate can only pin a name that already means one of its two sides.
+    if (!c.alias && !(store.aliases.get(alias) || []).some((id) => [c.a, c.b].some((side) => follow(store, side)[0] === follow(store, id)[0]))) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     if (![c.a, c.b].includes(survivor) || !alias || (c.alias && alias !== c.alias) || !store.aliases.has(alias)) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     Object.assign(ev, { survivor, alias });
   }
@@ -332,6 +341,7 @@ function pendingAlias(store, alias) {
  */
 export function resolve(store, ref) {
   let ids = [];
+  if (ref && typeof ref === 'object' && (ref.agent_id ? !unambiguousName(ref.agent_id, '/') : !unambiguousName(ref.system, '|'))) return { status: 'unknown' };
   if (typeof ref === 'string') ids = store.canonicals.has(ref) ? [ref] : [];
   else if (ref && ref.agent_id) ids = store.aliases.get(aliasKey(ref.agent_id, ref.agent_ref)) || [];
   else if (ref && ref.kind) { const id = store.sources.get(`${ref.kind}|${ref.system}|${ref.uri}`); ids = id ? [id] : []; }

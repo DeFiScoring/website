@@ -12,18 +12,13 @@
  *       verify a bundle already on disk and restore it into a fresh in-memory
  *       isolated target (nothing is written anywhere); --pin compares the
  *       manifest hash with one recorded out of band
- *   --schema-dir DIR   apply the INT-019 migrations from DIR (default: the
- *                      INTEL_D1_MIGRATIONS_DIR variable, else the built-in
- *                      stand-in schema below). The canonical schema is
- *                      tools/intel/infra/migrations/; it is not the default
- *                      because the backup table list does not yet cover the
- *                      INT-021 register tables (an INT-024 follow-up).
+ *   --schema-dir DIR   apply the migrations from DIR (default: the
+ *                      INTEL_D1_MIGRATIONS_DIR variable, else the canonical
+ *                      tools/intel/infra/migrations/)
  *
- * The tables are the INT-019 (#1087, PR #1143) ei_* tables and the objects
- * follow the INT-020 (#1088) layout: buckets quarantine, evidence and
- * releases, keys sha256/<hex>. When the #1143 migration files are found they
- * are applied as they are; otherwise a stand-in schema with the same tables,
- * columns, keys and a subset of the triggers is used, and the report says so.
+ * The tables are the INT-019 (#1087) and INT-021 (#1089) ei_* tables and the
+ * objects follow the INT-020 (#1088) layout: buckets quarantine, evidence and
+ * releases, keys sha256/<hex>.
  * No network, no Cloudflare resource, no production identifier, no secret.
  */
 import { DatabaseSync } from "node:sqlite";
@@ -39,7 +34,7 @@ export const BUCKETS = ["evidence", "quarantine", "releases"];
 export const SOURCE = { environment: "intel-rehearsal-source", d1: "intel_rehearsal_source", r2: "intel-rehearsal-source" };
 export const TARGET = { environment: "intel-rehearsal", d1: { name: "intel_rehearsal_restore" }, r2: { name: "intel-rehearsal-restore" } };
 
-// The INT-019 tables with their primary keys and every column that names an
+// The INT-019 and INT-021 tables with their primary keys and every column that names an
 // R2 object. ei_artifacts rows must find their object at sha256/<digest> in
 // their bucket, with matching bytes and size; the other digests must find an
 // object in the bucket their row names. Foreign keys are checked by SQLite.
@@ -56,85 +51,26 @@ export const TABLES = [
   { name: "ei_admission_decisions", primary_key: ["id"] },
   { name: "ei_releases", primary_key: ["id"], references: [{ column: "manifest_digest", kind: "r2_digest", bucket_column: "manifest_bucket" }] },
   { name: "ei_release_members", primary_key: ["release_id", "candidate_id"] },
+  { name: "ei_register_snapshots", primary_key: ["seq"], references: [{ column: "manifest_digest", kind: "r2_digest", bucket_column: "manifest_bucket" }] },
+  { name: "ei_register_snapshot_sheets", primary_key: ["snapshot_id", "sheet"], references: [{ column: "csv_digest", kind: "r2_digest", bucket_column: "csv_bucket" }] },
+  { name: "ei_register_rows", primary_key: ["sheet", "row_id", "version"] },
+  { name: "ei_register_snapshot_rows", primary_key: ["snapshot_id", "sheet", "row_id"] },
+  { name: "ei_register_deviations", primary_key: ["snapshot_id", "seq"] },
 ];
 
-/* Stand-in for the INT-019 schema, used only when its migration files are not
- * available. Same tables, columns, keys and foreign keys as PR #1143, with a
- * subset of its checks and triggers. It is NOT the migration: #1143 owns that. */
-export const FIXTURE_DDL = `
-CREATE TABLE ei_schema_versions (version INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, applied_note TEXT NOT NULL);
-CREATE TABLE ei_artifacts (
-  digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
-  bucket TEXT NOT NULL CHECK (bucket IN ('quarantine', 'evidence', 'releases')),
-  object_key TEXT NOT NULL CHECK (object_key = 'sha256/' || digest),
-  size_bytes INTEGER NOT NULL, media_type TEXT NOT NULL, schema_id TEXT, stored_at INTEGER NOT NULL,
-  PRIMARY KEY (bucket, digest)
-);
-CREATE INDEX idx_ei_artifacts_digest ON ei_artifacts (digest);
-CREATE TRIGGER trg_ei_artifacts_no_update BEFORE UPDATE ON ei_artifacts BEGIN SELECT RAISE(ABORT, 'ei_artifacts is immutable (stand-in)'); END;
-CREATE TRIGGER trg_ei_artifacts_no_delete BEFORE DELETE ON ei_artifacts BEGIN SELECT RAISE(ABORT, 'ei_artifacts rows are never deleted (stand-in)'); END;
-CREATE TABLE ei_provenance (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, bucket TEXT NOT NULL, artifact_digest TEXT NOT NULL, repository TEXT NOT NULL,
-  commit_sha TEXT NOT NULL, workflow_run_id INTEGER NOT NULL, run_attempt INTEGER NOT NULL, artifact_name TEXT NOT NULL,
-  collector_identity TEXT NOT NULL, received_at INTEGER NOT NULL,
-  FOREIGN KEY (bucket, artifact_digest) REFERENCES ei_artifacts (bucket, digest),
-  UNIQUE (repository, workflow_run_id, run_attempt, artifact_name)
-);
-CREATE TRIGGER trg_ei_provenance_no_update BEFORE UPDATE ON ei_provenance BEGIN SELECT RAISE(ABORT, 'ei_provenance is append-only (stand-in)'); END;
-CREATE TRIGGER trg_ei_provenance_no_delete BEFORE DELETE ON ei_provenance BEGIN SELECT RAISE(ABORT, 'ei_provenance is append-only (stand-in)'); END;
-CREATE TABLE ei_evidence (
-  id TEXT PRIMARY KEY, bucket TEXT NOT NULL DEFAULT 'evidence' CHECK (bucket = 'evidence'), artifact_digest TEXT NOT NULL,
-  provenance_id INTEGER NOT NULL REFERENCES ei_provenance (id), kind TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'admitted', 'rejected')), staged_at INTEGER NOT NULL, decided_at INTEGER,
-  FOREIGN KEY (bucket, artifact_digest) REFERENCES ei_artifacts (bucket, digest), UNIQUE (artifact_digest, kind)
-);
-CREATE TABLE ei_candidates (
-  id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_bucket TEXT NOT NULL DEFAULT 'evidence' CHECK (content_bucket = 'evidence'),
-  content_digest TEXT NOT NULL, proposer_role TEXT NOT NULL, proposer_id TEXT NOT NULL, proposed_at INTEGER NOT NULL,
-  FOREIGN KEY (content_bucket, content_digest) REFERENCES ei_artifacts (bucket, digest), UNIQUE (kind, content_digest)
-);
-CREATE TABLE ei_candidate_evidence (
-  candidate_id TEXT NOT NULL REFERENCES ei_candidates (id), evidence_id TEXT NOT NULL REFERENCES ei_evidence (id),
-  PRIMARY KEY (candidate_id, evidence_id)
-);
-CREATE TABLE ei_admission_decisions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL REFERENCES ei_candidates (id), seq INTEGER NOT NULL,
-  decision TEXT NOT NULL CHECK (decision IN ('admitted', 'rejected', 'revoked')), reviewer_role TEXT NOT NULL,
-  reviewer_id TEXT NOT NULL, reason TEXT NOT NULL, decided_at INTEGER NOT NULL, UNIQUE (candidate_id, seq)
-);
-CREATE TRIGGER trg_ei_decisions_no_update BEFORE UPDATE ON ei_admission_decisions BEGIN SELECT RAISE(ABORT, 'ei_admission_decisions is append-only (stand-in)'); END;
-CREATE TRIGGER trg_ei_decisions_no_delete BEFORE DELETE ON ei_admission_decisions BEGIN SELECT RAISE(ABORT, 'ei_admission_decisions is append-only (stand-in)'); END;
-CREATE TABLE ei_releases (
-  id TEXT PRIMARY KEY, version INTEGER NOT NULL UNIQUE, manifest_bucket TEXT NOT NULL DEFAULT 'releases' CHECK (manifest_bucket = 'releases'),
-  manifest_digest TEXT NOT NULL UNIQUE, signer_role TEXT NOT NULL, signer_key_id TEXT NOT NULL, created_at INTEGER NOT NULL,
-  FOREIGN KEY (manifest_bucket, manifest_digest) REFERENCES ei_artifacts (bucket, digest)
-);
-CREATE TABLE ei_release_members (
-  release_id TEXT NOT NULL REFERENCES ei_releases (id), candidate_id TEXT NOT NULL REFERENCES ei_candidates (id),
-  decision_id INTEGER NOT NULL REFERENCES ei_admission_decisions (id), PRIMARY KEY (release_id, candidate_id)
-);
-CREATE TRIGGER trg_ei_release_members_no_delete BEFORE DELETE ON ei_release_members BEGIN SELECT RAISE(ABORT, 'ei_release_members is immutable (stand-in)'); END;
-INSERT INTO ei_schema_versions (version, name, applied_note) VALUES (1, 'fixture_stand_in', 'INT-024 stand-in for the INT-019 schema (#1143)');
-`;
-
+/** The canonical D1 schema: the INT-019 migrations, with the INT-021 register tables (0003). */
+export const MIGRATIONS_DIR = path.join(ROOT, "tools", "intel", "infra", "migrations");
 const MIGRATION = /^\d{4}_[a-z0-9_]+\.sql$/;
-/**
- * Where the D1 schema comes from: an explicit directory, INTEL_D1_MIGRATIONS_DIR,
- * else the stand-in. (The retired tools/intel/migrations/ held a synthetic
- * intel_ schema, not INT-019's; picking it up crashed the rehearsal.)
- */
+/** Where the D1 schema comes from: an explicit directory, INTEL_D1_MIGRATIONS_DIR, else MIGRATIONS_DIR. */
 export function resolveSchema({ dir } = {}) {
-  const tried = [];
-  for (const [d, via] of [[dir, "--schema-dir"], [process.env.INTEL_D1_MIGRATIONS_DIR, "INTEL_D1_MIGRATIONS_DIR"]]) {
+  for (const [d, via] of [[dir, "--schema-dir"], [process.env.INTEL_D1_MIGRATIONS_DIR, "INTEL_D1_MIGRATIONS_DIR"], [MIGRATIONS_DIR, "canonical"]]) {
     if (!d) continue;
-    tried.push(d);
     if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) { throw new Error(`${via}: ${d} is not a directory`); }
     const files = fs.readdirSync(d).filter((f) => MIGRATION.test(f)).sort();
     if (!files.length) { throw new Error(`${via}: ${d} has no NNNN_name.sql migration`); }
     return { source: "int-019-migrations", via, dir: d, files: files.map((f) => ({ file: f, sha256: sha256(fs.readFileSync(path.join(d, f))) })),
       apply: (db) => { for (const f of files) db.exec(fs.readFileSync(path.join(d, f), "utf8")); } };
   }
-  return { source: "fixture-stand-in", via: "built-in", dir: null, files: [], apply: (db) => db.exec(FIXTURE_DDL) };
 }
 
 const enc = new TextEncoder();
@@ -202,6 +138,24 @@ export async function buildSynthetic({ order = "forward", schemaDir } = {}) {
     [["rel_0001", 1, "releases", by("releases", "rel").digest, "release", "release-key-synthetic-1", T0 + 60]]);
   run("INSERT INTO ei_release_members (release_id, candidate_id, decision_id) VALUES (?, ?, ?)", [["rel_0001", "cnd_0001", 1], ["rel_0001", "cnd_0002", 2]]);
   run(decide, [[3, "cnd_0002", 2, "revoked", "reviewer", "reviewer-synthetic-2", "synthetic: revoked after release", T0 + 70]]);
+  // Two register snapshots (INT-021): row A-1 changes, so it has two versions. The
+  // digests reuse objects above; only the links matter here.
+  const [reg1, reg2] = ["rsn_" + "a".repeat(24), "rsn_" + "b".repeat(24)];
+  const each = (sql, rows) => { const st = db.prepare(sql); for (const r of rows) st.run(...r); }; // versions must go in in order
+  each("INSERT INTO ei_register_snapshots (id, manifest_digest, register_id, method, exported_at, imported_at, contract_version, sheet_count, row_count, deviation_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+    [reg1, by("evidence", "ci").digest, "synthetic-register", "offline-export", T0 + 80, T0 + 81, 1, 1, 2, 1],
+    [reg2, by("evidence", "cand1").digest, "synthetic-register", "offline-export", T0 + 90, T0 + 91, 1, 1, 1, 0],
+  ]);
+  each("INSERT INTO ei_register_snapshot_sheets (snapshot_id, sheet, csv_digest, status, rows_declared, rows_parsed, rows_accepted, header_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+    [reg1, "Synthetic", by("evidence", "lint").digest, "imported", 2, 2, 2, '["ID","Note"]'],
+    [reg2, "Synthetic", by("evidence", "lint").digest, "imported", 1, 1, 1, '["ID","Note"]'],
+  ]);
+  each("INSERT INTO ei_register_rows (sheet, row_id, version, content_digest, data_json, first_snapshot_id) VALUES (?, ?, ?, ?, ?, ?)",
+    [["A-1", 1, '{"ID":"A-1","Note":"first"}', reg1], ["A-2", 1, '{"ID":"A-2","Note":"=1+1"}', reg1], ["A-1", 2, '{"ID":"A-1","Note":"second"}', reg2]]
+      .map(([id, version, json, snapshot]) => ["Synthetic", id, version, sha256(json), json, snapshot]));
+  each("INSERT INTO ei_register_snapshot_rows (snapshot_id, sheet, row_id, version) VALUES (?, ?, ?, ?)", [[reg1, "Synthetic", "A-1", 1], [reg1, "Synthetic", "A-2", 1], [reg2, "Synthetic", "A-1", 2]]);
+  each("INSERT INTO ei_register_deviations (snapshot_id, seq, sheet, code, severity, column_name, row_id, line, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [[reg1, 1, "Synthetic", "formula-cell", "warning", "Note", "A-2", 3, "synthetic deviation"]]);
   // AUTOINCREMENT counters above the highest ids, as after rolled-back inserts.
   db.prepare("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'ei_provenance'").run();
   return { db, r2, objects: objs, schema };

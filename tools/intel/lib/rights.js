@@ -111,7 +111,9 @@ export function recordRight(ledger, xw, rec, { authorize = () => false } = {}) {
     const covers = (event) => rightScope(xw, event).some((id) => members.has(id));
     const revs = ledger.log.filter((e) => e.type === 'revocation_recorded' && e.uses.includes(rec.use) && covers(e));
     if (revs.length) {
-      const last = revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m));
+      // Latest by effect for the start date; latest by record for the licence, since a
+      // revocation recorded later may take effect earlier.
+      const last = { at: revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m)).at, seq: Math.max(...revs.map((e) => e.seq)) };
       if (ms(rec.valid_from) <= ms(last.at)) return { ok: false, rejection: { code: 'regrant_not_after_revocation' } };
       const before = ledger.log.filter((e) => e.type === 'right_recorded' && e.use === rec.use && e.state === 'granted' && covers(e) && e.seq < last.seq).map((e) => e.licence_ref);
       if (before.includes(rec.licence_ref)) return { ok: false, rejection: { code: 'licence_ref_revoked' } };
@@ -245,9 +247,13 @@ function ownState(ledger, xw, group, use, t) {
     else if (e.type === 'revocation_recorded' && e.uses.includes(use) && rightScope(xw, e).some((id) => members.has(id))) evs.push({ at: e.at, kind: 'revoked', e });
   }
   if (!evs.length) return { state: 'unresolved', reason: 'no_record', records: false };
+  // A revocation in effect ends every grant that was on the ledger before it, including one
+  // whose start date is later. Only a grant recorded afterwards (recordRight's rules) can lift it.
+  const lastRevoked = Math.max(-1, ...evs.filter((x) => x.kind === 'revoked' && ms(x.at) <= ms(t)).map((x) => x.e.seq));
+  const effective = evs.filter((x) => ms(x.at) <= ms(t) && !(x.kind === 'granted' && x.e.seq < lastRevoked));
   // Per member, the latest effective event at t (ties: stricter wins).
   const latest = new Map();
-  for (const x of evs.filter((x) => ms(x.at) <= ms(t)).sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
+  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
   const now = [...latest.values()];
   const strict = (k) => now.filter((x) => x.kind === k);
   if (strict('revoked').length) return { state: 'denied', reason: 'revoked', records: true, seq: strict('revoked')[0].e.seq };
