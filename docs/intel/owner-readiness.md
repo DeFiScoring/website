@@ -23,7 +23,7 @@ deploy refused.
 
 - [ ] **Merge** the pipeline pull request.
 - [ ] **Take a backup point.** The database is empty today; note the time.
-- [ ] **Apply the schema**, from `main`, and check that it lists four migrations:
+- [ ] **Apply the schema**, from `main`, and check that it lists five migrations:
 
   ```bash
   npx --no-install wrangler d1 migrations apply intel-metadata-db --remote --config tools/intel/infra/wrangler.jsonc

@@ -7,7 +7,7 @@
   "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
   "migrations_dir": "tools/intel/infra/migrations",
   "table_prefix": "ei_",
-  "current_schema_version": 4,
+  "current_schema_version": 5,
   "migrations": [
     {
       "version": 1,
@@ -28,6 +28,11 @@
       "version": 4,
       "file": "0004_intel_pipeline_state.sql",
       "sha256": "64a29434d1c82dd27859d1263e55f1be560cf5ad818b73d1a517156a4f973cdb"
+    },
+    {
+      "version": 5,
+      "file": "0005_intel_event_log.sql",
+      "sha256": "6faf38b1e64cf967f875b60b7abbdd12e6f1f92add8463dc2711114f421011e7"
     }
   ],
   "identities": {
@@ -122,6 +127,24 @@
       "triggers": [
         "trg_ei_candidates_no_delete",
         "trg_ei_candidates_no_update"
+      ]
+    },
+    "ei_event_log": {
+      "columns": [
+        "stream",
+        "seq",
+        "event_json",
+        "prev_hash",
+        "hash",
+        "recorded_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_event_log_next",
+        "trg_ei_event_log_no_delete",
+        "trg_ei_event_log_no_update"
       ]
     },
     "ei_evidence": {

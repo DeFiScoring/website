@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { MemoryR2, createBackup, verifyBundle, restoreBackup, bundleFiles, readBundle, sha256 } from "../tools/intel/lib/backup.js";
 import { createQuarantine, defaultQuarantinePolicy, r2Objects } from "../tools/intel/lib/quarantine.js";
 import { d1Manifest } from "../tools/intel/lib/d1-stores.mjs";
+import { saveLog } from "../tools/intel/lib/event-log.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SYNTHETIC_LABEL = "SYNTHETIC rehearsal data (#1092): not production, not customer data";
@@ -78,6 +79,7 @@ export const TABLES = [
   { name: "ei_queue_findings", primary_key: ["kind", "key"] },
   { name: "ei_queue_dead_letters", primary_key: ["dlq_id"] },
   { name: "ei_queue_audit", primary_key: ["id"] },
+  { name: "ei_event_log", primary_key: ["stream", "seq"] },
 ];
 
 /** The canonical D1 schema: the INT-019 migrations, with the INT-021 register tables (0003). */
@@ -115,7 +117,7 @@ export function syntheticObjects() {
 }
 
 const SYNTHETIC_BATCH = `{"record_type":"batch","synthetic":true}\n`;
-/** node:sqlite as the D1 binding d1-stores.mjs expects (single statements only). */
+/** node:sqlite as the D1 binding d1-stores.mjs expects. */
 const d1Over = (db) => ({
   prepare: (sql) => { let a = []; const st = db.prepare(sql); return {
     bind(...v) { a = v; return this; },
@@ -123,6 +125,7 @@ const d1Over = (db) => ({
     async all() { return { results: st.all(...a) }; },
     async run() { return { meta: { changes: Number(st.run(...a).changes) } }; },
   }; },
+  async batch(list) { db.exec("BEGIN"); try { for (const s of list) await s.run(); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } },
 });
 /**
  * The part of the quarantine bucket a backup covers: the stored batches. Used
@@ -235,6 +238,9 @@ export async function buildSynthetic({ order = "forward", schemaDir } = {}) {
   run("INSERT INTO ei_queue_dead_letters (dlq_id, message_id, effect_key, poison, reason, attempts, first_seen_at, last_seen_at, dead_at, state, replayed_by, replayed_at, replay_message_id) VALUES (?, ?, ?, 0, 'artifact_missing', 1, ?, ?, ?, 'replayed', 'reviewer-synthetic-1', ?, ?)",
     [[msg(2), msg(2), ek2, T0 + 102, T0 + 103, T0 + 103, T0 + 105, msg(3)]]);
   run("INSERT INTO ei_queue_audit (action, actor_role, actor_id, at, reason, message_id, effect_key, replay_count, new_message_id) VALUES ('replay', 'reviewer', 'reviewer-synthetic-1', ?, 'synthetic', ?, ?, 1, ?)", [[T0 + 105, msg(2), ek2, msg(3)]]);
+  // One knowledge event log (0005), written through its own adapter.
+  const events = await saveLog(d1Over(db), "crosswalk", { seq: 0, hash: "0".repeat(64) }, [{ type: "synthetic", n: 1 }, { type: "synthetic", n: 2 }], { now: () => T0 + 110 });
+  if (events?.seq !== 2) throw new Error("synthetic event log");
   // AUTOINCREMENT counters above the highest ids, as after rolled-back inserts.
   db.prepare("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'ei_provenance'").run();
   return { db, r2, objects: objs, schema };

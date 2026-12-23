@@ -59,6 +59,14 @@ Migration 0004 adds the ingest pipeline's shared state. Its adapters are in
 | `ei_queue_attempts`, `ei_queue_findings`, `ei_queue_audit` | Attempts, reconciliation findings and the replay audit | Append-only. |
 | `ei_queue_dead_letters` | Messages that will not be processed | A replayed record never changes. Never deleted. |
 
+Migration 0005 adds `ei_event_log`: the ordered event logs from which the
+crosswalk, rights, admission and reviewer-authorization libraries rebuild their
+state, one stream each (`tools/intel/lib/event-log.mjs`). Each event is chained to
+the one before it, only the next position can be written, and a save on a stale
+view is refused so the decision is made again. A cut-off end is found only by
+comparing with a head recorded elsewhere, such as a signed release or a backup
+manifest. Nothing writes to it yet: no reviewer tool exists.
+
 The role names follow INT-004 (#1072, `tools/intel/contracts/identities.v1.json`
 in PR #1142). The schema records roles and ids only. It holds no credentials.
 

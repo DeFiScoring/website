@@ -85,7 +85,7 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
 /* ---------- positive round trip ---------- */
 {
   check("backup: manifest carries schema intel-backup-manifest/2 and a valid self-hash", b.manifest.schema === MANIFEST_SCHEMA && manifestHash(b.manifest) === pin && /^[0-9a-f]{64}$/.test(pin));
-  check("backup: all 29 ei_* tables of the canonical migrations, with the source's row counts", b.manifest.d1.tables.length === 29 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
+  check("backup: all 30 ei_* tables of the canonical migrations, with the source's row counts", b.manifest.d1.tables.length === 30 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
   check("backup: buckets evidence, quarantine and releases; six objects keyed sha256/<digest> and one quarantined batch", b.manifest.r2.buckets.join() === BUCKETS.join() && b.manifest.r2.object_count === 7 && b.manifest.r2.objects.filter((o) => o.key === `sha256/${o.sha256}`).length === 6 && b.manifest.r2.objects.some((o) => o.bucket === "quarantine" && o.key === `quarantine/sha256/${o.sha256}` && o.metadata.custom.digest));
   check("backup: the same bytes in two buckets are two entries and one bundle file", b.manifest.r2.objects.filter((o) => o.sha256 === objOf(b.manifest, "quarantine").sha256).length === 2 && [...b.files.keys()].filter((p) => p.startsWith("r2/")).length === 6);
   check("backup: every table digest is sha256 of its JSONL bytes", b.manifest.d1.tables.every((t) => sha256(b.files.get(t.file)) === t.sha256 && b.files.get(t.file).length === t.bytes));
@@ -493,7 +493,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
 {
   const files = bundleFiles(b);
   const back = readBundle(files);
-  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 29 + 6);
+  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 30 + 6);
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/backup.v1.json"), "utf8"));
   const lib = fs.readFileSync(path.join(root, "tools/intel/lib/backup.js"), "utf8");
   const used = [...new Set([...lib.matchAll(/(?:finding|BackupError)\("([a-z0-9_]+)"/g)].map((m) => m[1]))].sort();
