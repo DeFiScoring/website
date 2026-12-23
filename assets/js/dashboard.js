@@ -288,6 +288,8 @@
         console.warn("remote portfolio unavailable, using on-chain native balances:", e.message);
       }
       const snap = await getSnapshot(wallet);
+      // Every read failed: there is no total, and no "no balance found" (#138).
+      const unread = !!snap.partial && snap.positions.length === 0;
       return {
         wallet,
         // #73: the snapshot path is dollar-denominated; say so, or the
@@ -297,7 +299,10 @@
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
         partial: !!snap.partial,
-        notice: snap.positions.length === 0
+        ...(unread ? { unavailable: true, total_value_usd: null } : {}),
+        notice: unread
+          ? "Your balances could not be read just now. This is not an empty wallet."
+          : snap.positions.length === 0
           ? "No native ETH/MATIC balance found on Ethereum, Arbitrum, or Polygon."
           : "Showing native-token balances only. ERC-20 tokens and DeFi protocol positions require a data-provider integration.",
       };
@@ -350,6 +355,7 @@
     coverageLabel,
   };
   window.userWallet = state.wallet;
+  document.dispatchEvent(new CustomEvent("defi:state-ready")); // wallet-picker.js
 
   document.addEventListener("DOMContentLoaded", () => { bind(); renderWalletUI(); });
 })();

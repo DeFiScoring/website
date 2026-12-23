@@ -55,6 +55,10 @@ function serve() {
 
 // opts.api(url, route) answers /api/*; default answers 404 JSON. A handler
 // may return a Promise to simulate a slow response.
+/** Stacked (phone-width) tables that show a "Sort by" bar with nothing to sort. */
+const emptySortBars = (page) => page.evaluate(() => (innerWidth > 760 ? [] : [...document.querySelectorAll("table.rs-table")]
+  .filter((t) => t.tHead && !t.tHead.querySelector("[data-sort]") && t.tHead.getClientRects().length).map((t) => t.id || t.className)));
+
 async function newPage(browser, base, { width = 1280, height = 800, api, deviceScaleFactor = 1 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor });
   await ctx.route("**/*", (route) => {
@@ -171,4 +175,4 @@ const horizontalOverflow = (page) => page.evaluate(() =>
   document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 module.exports = {
-  captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, counter, horizontalOverflow };
+  captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, emptySortBars, counter, horizontalOverflow };

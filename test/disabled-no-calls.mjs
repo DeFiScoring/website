@@ -40,7 +40,7 @@ globalThis.fetch = async (input) => {
 };
 
 const SOURCES = [{ source_id: "fx", adapter: "fixture", partitions: ["p1", "p2"] }];
-const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_SOURCES: JSON.stringify(SOURCES), RELEASE_SHA: "t", ...extra });
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ENVIRONMENT: "production", INGEST_SOURCES: JSON.stringify(SOURCES), RELEASE_SHA: "t", ...extra });
 
 async function fire(env, cron) {
   const pending = [];
@@ -75,6 +75,7 @@ try {
     ["INGEST_ENABLED unset", {}],
     ['INGEST_ENABLED "0"', { INGEST_ENABLED: "0" }],
     ['INGEST_ENABLED "true" (only "1" turns it on)', { INGEST_ENABLED: "true" }],
+    ["ENVIRONMENT unset, INGEST_ENABLED \"1\"", { INGEST_ENABLED: "1", ENVIRONMENT: undefined }],
     ["ENVIRONMENT staging without INGEST_ALLOW_NON_PRODUCTION", { INGEST_ENABLED: "1", ENVIRONMENT: "staging" }],
   ]) {
     calls.length = 0;

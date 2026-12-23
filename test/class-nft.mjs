@@ -264,6 +264,15 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
 {
   const whale = FIXTURES.find((f) => f.id === "one_holder").dossier.holders.balances;
   check("#621: an identical holder row delivered twice counts once", holderConcentration([whale[0], ...whale]).top_share === holderConcentration(whale).top_share);
+  // Owner decision 2026-12-23 (#192): one holder with two counts withholds the figure.
+  const base = healthy("col_two_counts");
+  const [b0] = base.holders.balances.filter((b) => b.kind === "eoa");
+  const withRow = (row) => run({ ...base, holders: { ...base.holders, balances: [...base.holders.balances, row] } });
+  const split = withRow({ ...b0, count: b0.count + 1 });
+  check("#192: one holder with two counts is conflicting, gives no share and is not rated", split.ev.factors.ownership_concentration.state === "conflicting" && split.ev.factors.ownership_concentration.reason === "holder_counts_disagree"
+    && !("top_share" in split.ev.factors.ownership_concentration) && split.dec?.state !== "rated" && split.dec?.reasons.includes("sources_in_conflict"), [split.ev.factors.ownership_concentration, split.dec?.reasons]);
+  const agree = withRow({ ...b0, source: "second_source" });
+  check("#192: a second source with the same count changes nothing", JSON.stringify(agree.ev.factors.ownership_concentration) === JSON.stringify(run(base).ev.factors.ownership_concentration), agree.ev.factors.ownership_concentration);
   const h = healthy("col_late");
   const late = (f) => ({ ...f, as_of: "2026-12-02T00:00:00.000Z" });
   const ev = evaluateNftCollection({ ...h, sales: late(h.sales), holders: late(h.holders), bids: late(h.bids), metadata: late(h.metadata) }, FIXTURE_PARAMS, { as_of: AS_OF });
@@ -271,6 +280,17 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
     ev.dimensions.every((d) => d.state === "insufficient"), ev.dimensions);
   const fl = floorView([{ source: "late", as_of: "2026-12-02T00:00:00.000Z", floor: 9 }], { has_sales: true, as_of: AS_OF, max_age_days: 2 });
   check("#621: a floor dated after the evaluation time is unavailable", fl[0].state === "unavailable" && fl[0].reason === "observed_after_evaluation_time", fl);
+}
+
+// ── review state of an exclusion (#172, #192) ───────────────────────────────
+{
+  const spam = FIXTURES.find((f) => evaluateNftCollection(f.dossier, FIXTURE_PARAMS, { as_of: AS_OF }).subject_state === "excluded").dossier;
+  const review = (r) => evaluateNftCollection({ ...spam, review: r }, FIXTURE_PARAMS, { as_of: AS_OF }).review;
+  check("#192: an exclusion nobody reviewed says unreviewed", review(undefined).state === "unreviewed" && review(undefined).reviewed_at === null, review(undefined));
+  check("#192: a review state with no date is not accepted as a review", review({ state: "confirmed" }).state === "unreviewed", review({ state: "confirmed" }));
+  const ok = review({ state: "confirmed", reviewed_at: "2026-11-20T00:00:00.000Z", reviewer_role: "nft-steward" });
+  check("#192: a recorded review keeps its state, date and role", ok.state === "confirmed" && ok.reviewed_at === "2026-11-20T00:00:00.000Z" && ok.reviewer_role === "nft-steward", ok);
+  check("#192: a review recorded after the evaluation time is not known yet", review({ state: "confirmed", reviewed_at: "2027-01-01T00:00:00.000Z" }).state === "unreviewed", null);
 }
 
 const failed = results.filter((r) => !r.ok);

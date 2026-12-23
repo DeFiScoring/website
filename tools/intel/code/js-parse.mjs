@@ -289,9 +289,8 @@ export function parseModule(src) {
       const last = endOfStatement(j);
       let k = j + 1;
       while (k <= last) {
-        const own = [];
+        const own = [], from = k;                                    // a pattern starts at its bracket, not its first name
         k = pattern(k, own);
-        const from = own[0]?.i ?? k;
         let e = k - 1;
         while (k <= last && !is(k, ",") && !is(k, ";")) { e = skip(k); k = e + 1; }
         for (const n of own) names.push({ ...n, from, to: Math.min(e, last) });
