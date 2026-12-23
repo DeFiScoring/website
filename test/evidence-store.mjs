@@ -80,7 +80,7 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   const A = "0x" + "1a".repeat(20);
   for (const v of ["v2", "v3"]) {
     const url = (seg) => `https://node.synthetic.invalid/${v}/${seg}`;
-    const texts = (seg) => [JSON.stringify({ url: url(seg) }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\/"), JSON.stringify({ url: url(seg) + "?a=1" }), `error from ${url(seg)} after 3 tries`, url(seg)];
+    const texts = (seg) => [JSON.stringify({ url: url(seg) }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\/"), JSON.stringify({ url: url(seg) + "?a=1" }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\u002f"), JSON.stringify({ m: JSON.stringify({ to: encodeURIComponent(url(seg)) }) }), `error from ${url(seg)} after 3 tries`, url(seg)];
     const s = mk();
     const bodies = [], envs = [];
     for (const t of texts(K)) {
