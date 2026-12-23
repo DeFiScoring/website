@@ -334,7 +334,7 @@ async function tamper(label, f) {
 await tamper("one object byte changed", (g) => { const p = path.join(g, "objects", fs.readdirSync(path.join(g, "objects"))[0]); const b = fs.readFileSync(p); b[5] ^= 1; fs.writeFileSync(p, b); });
 await tamper("an object removed", (g) => { fs.rmSync(path.join(g, "objects", fs.readdirSync(path.join(g, "objects"))[0])); });
 await tamper("the index edited", (g) => { const p = path.join(g, "index.json"); fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("Retry", "Rerun")); });
-await tamper("the stored manifest re-signed by nobody", (g) => { const p = path.join(g, "manifest.envelope.json"); const e = JSON.parse(fs.readFileSync(p, "utf8")); e.signature.sig = "A" + e.signature.sig.slice(1); fs.writeFileSync(p, JSON.stringify(e)); });
+await tamper("the stored manifest re-signed by nobody", (g) => { const p = path.join(g, "manifest.envelope.json"); const e = JSON.parse(fs.readFileSync(p, "utf8")); e.signature.sig = (e.signature.sig[0] === "A" ? "B" : "A") + e.signature.sig.slice(1); fs.writeFileSync(p, JSON.stringify(e)); });
 {
   const { st, fresh } = await tamper("state.json replaced with garbage", (g, dir) => { fs.writeFileSync(path.join(dir, "state.json"), "{}"); });
   const r = await fresh.sync();

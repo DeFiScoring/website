@@ -49,6 +49,7 @@ export const REASONS = Object.freeze([
   "separation-of-duties",
   "out-of-scope",
   "unknown-kind",
+  "registry-invalid",
 ]);
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
@@ -199,8 +200,12 @@ export function verifyAuthzAudit(log) {
   return { ok: Array.isArray(log) && problems.length === 0, problems };
 }
 
+const registryUsable = (contract, registry) => { try { return validateRegistry(contract, registry).ok; } catch { return false; } };
+
 /**
- * The INT-025 `authorizeDecision` hook. opts: { identities, revocations?,
+ * The INT-025 `authorizeDecision` hook. It allows nothing while the registry
+ * fails validateRegistry: a duplicate id or a self-grant would otherwise decide.
+ * opts: { identities, revocations?,
  * environment, credentialFor(actor) -> credential, audit }. Every decision,
  * allowed or refused, is recorded in opts.audit before it is returned.
  */
@@ -211,7 +216,8 @@ export function reviewerGate(contract, registry, opts = {}) {
     let d;
     try {
       full = { ...full, credential: typeof opts.credentialFor === "function" ? opts.credentialFor(ctx?.actor) : undefined };
-      d = authorizeDecision(contract, registry, full, opts);
+      // Checked on every call, because the caller may update the registry (for example revoked_at).
+      d = registryUsable(contract, registry) ? authorizeDecision(contract, registry, full, opts) : deny("registry-invalid");
     } catch { d = deny("service-identity-denied", { detail: "credential-missing" }); }
     recordDecision(opts.audit, full, d);
     return d;

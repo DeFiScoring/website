@@ -1,0 +1,27 @@
+{
+  "version": "intel-repository-comprehension/1",
+  "issue": "#1123",
+  "module": "tools/intel/lib/repository-comprehension.js",
+  "status": "provisional",
+  "question_fields": ["repository", "commit", "kind", "subject"],
+  "question_relations": {
+    "architecture": ["entry-point", "component-file", "dependency"],
+    "symbol": ["definition"],
+    "change-impact": ["direct-dependent"]
+  },
+  "pin": "Exact repository and lowercase 40-hex Git commit. Each fact must cite a source range at this pin.",
+  "repository_fact": {
+    "fields": ["kind", "subject", "relation", "target_path"],
+    "producer": "Trusted release producer. Observations and source provenance must be bound into the verified release.",
+    "target": "Canonical repository-relative path. A definition or direct dependent cites that same file."
+  },
+  "evidence": {
+    "generation": "INT-052 verified generation with unique record IDs and a well-formed revocation list",
+    "hits": "Ranked INT-052 hits with finite scores",
+    "rights": "INT-052 rag permission, default deny",
+    "citations": "Only complete, admitted source ranges that fit the context budget. Each finding names exactly one returned citation.",
+    "abstention": "Invalid inputs or a lack of citable evidence return an abstained result with no findings or citations."
+  },
+  "statuses": ["answered", "abstained"],
+  "coverage": "Evidence-backed observations only. Impact is one hop and results make no completeness claim."
+}

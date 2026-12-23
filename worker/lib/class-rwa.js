@@ -195,10 +195,12 @@ export function evaluateRwa(d, P, { as_of }) {
   if (reviewFuture) notes.push('review_recorded_after_evaluation_time');
 
   const dims = [];
-  const dim = (key, f, severity, { missing_indicators = [], conflict_reason = null, ...extra } = {}) => {
+  const dim = (key, f, severity, { missing_indicators = [], conflict_reason = null, insufficient_reason = null, ...extra } = {}) => {
     let state = { evidenced: 'assessed', evidenced_with_counterevidence: 'assessed', undocumented: 'insufficient', stale: 'stale' }[f.state];
     // An indicator the document does not state is never defaulted (S05-036).
     if (state === 'assessed' && missing_indicators.length) { state = 'insufficient'; notes.push(`${key}_indicator_unstated`); extra.missing_indicators = missing_indicators; }
+    // The finding is on file but cannot be read as of the evaluation time.
+    if (insufficient_reason) { state = 'insufficient'; extra.reason = insufficient_reason; }
     // A finding that contradicts the subject's own labels is a conflict, not a reading.
     if (state === 'assessed' && conflict_reason) { state = 'conflicting'; notes.push(`${key}_${conflict_reason}`); extra.conflict_reason = conflict_reason; }
     if (f.same_day_conflict) { state = 'conflicting'; notes.push(`${key}_same_day_conflicting_findings`); extra.same_day_conflict = f.same_day_conflict; }
@@ -234,25 +236,33 @@ export function evaluateRwa(d, P, { as_of }) {
   // says it values is overdue: the factor is stale and NAV-derived figures are
   // withheld (S05-033). An unstated frequency lowers confidence.
   const nav = factors.nav_valuation;
-  let nav_age_days = null, nav_stale_reason = null, nav_disclosure = null;
+  let nav_age_days = null, nav_stale_reason = null, nav_disclosure = null, nav_unreadable = null;
   if (nav.latest) {
     const f = nav.latest.finding || {};
     const at = f.valuation_at || nav.latest.document_date;
     // Limits compare the exact age; only the published figure is rounded (#621, #190), as for attestations.
     // Rounding first let a NAV up to about 7 minutes past a limit pass as within it (3 d 5 min = 3.0035 → 3.00).
     const age = days(at, as_of);
-    nav_age_days = Math.round(age * 100) / 100;
+    // A valuation time after the evaluation time, or one that is not a date, gives no age.
+    // It reads as insufficient, never as fresh (owner decision 2026-12-23, #190).
+    if (Number.isNaN(age)) nav_unreadable = 'nav_valuation_time_invalid';
+    else if (age < 0) nav_unreadable = 'nav_valued_after_evaluation_time';
+    nav_age_days = nav_unreadable ? null : Math.round(age * 100) / 100;
     const freq = Number.isFinite(f.frequency_days) && f.frequency_days > 0 ? f.frequency_days : null;
     const lag = Number.isFinite(f.publication_lag_days) && f.publication_lag_days >= 0 ? f.publication_lag_days : 0;
     nav_disclosure = { frequency_days: freq, publication_lag_days: freq === null ? null : lag, bound_days: freq === null ? null : freq + lag };
-    if (age > P.nav.abstain_age_days) { nav.state = 'stale'; nav_stale_reason = 'nav_age_past_abstention_limit'; }
+    if (nav_unreadable) notes.push(nav_unreadable);
+    else if (age > P.nav.abstain_age_days) { nav.state = 'stale'; nav_stale_reason = 'nav_age_past_abstention_limit'; }
     else if (freq !== null && age > freq + lag) { nav.state = 'stale'; nav_stale_reason = 'nav_overdue_vs_disclosed_frequency'; }
     else if (age > P.nav.confidence_age_days) { lower++; notes.push('nav_age_past_confidence_limit'); }
     if (freq === null) { lower++; notes.push('nav_disclosed_frequency_unstated'); }
     if (nav_stale_reason) notes.push(nav_stale_reason);
   }
   dim('nav_valuation', nav, () => (nav.latest.finding?.nav_source === 'onchain_feed' ? P.nav_valuation.onchain_feed_severity : P.nav_valuation.published_report_severity),
-    { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null, nav_disclosure, nav_stale_reason });
+    { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null, nav_disclosure, nav_stale_reason, insufficient_reason: nav_unreadable });
+  // Documents that disagree support no single total, so it is withheld (owner decision 2026-12-23, #190).
+  const nav_conflicting = dims.find((x) => x.key === 'nav_valuation').state === 'conflicting';
+  const nav_total_withheld = nav_stale_reason || nav_unreadable || (nav.state === 'undocumented' ? 'nav_undocumented' : null) || (nav_conflicting ? 'nav_conflicting' : null);
 
   // 4. Reserve attestations: lapsed → stale.
   // Age runs from the end of the period the attestation covers, not from when it was published;
@@ -302,9 +312,9 @@ export function evaluateRwa(d, P, { as_of }) {
     display: {
       nav_age_days, reviewed_at: rv.reviewed_at || null, next_review_at: rv.next_review_at || null,
       evidence_ids: ev.map((e) => e.id),
-      // NAV-derived size is shown only while the NAV it comes from is current (S05-033).
-      size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, k === 'nav_total' && nav.state !== 'evidenced' && nav.state !== 'evidenced_with_counterevidence' ? null : d.size?.[k] ?? null])),
-      nav_total_withheld: nav.state === 'stale' || nav.state === 'undocumented' ? (nav_stale_reason || 'nav_undocumented') : null,
+      // NAV-derived size is shown only while the NAV it comes from is current (S05-033) and undisputed (#190).
+      size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, k === 'nav_total' && nav_total_withheld ? null : d.size?.[k] ?? null])),
+      nav_total_withheld,
     },
   };
 }
