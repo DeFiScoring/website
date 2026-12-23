@@ -96,7 +96,7 @@ These are lower bounds, not estimates. RPC calls have no price, and 12 of 21 met
 
 - 41 of 41 guards in the first two PRs, and 37 of 37 in the third, make a test fail when removed.
 - Lending: 254 manifests agree between the modules and an independent Python reconstruction.
-- Full runner: 439 of 439 on `main` with #1384, #1386, #1390 and the #156 note repair.
+- Full runner: 439 of 439 on `main` with #1384, #1386, #1390, #1396 and the #156 note repair. Only this handoff changed afterwards.
 
 ## Next
 
