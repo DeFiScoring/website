@@ -491,7 +491,7 @@ phase = "C35";
   const options = { user: "usr_a", now: mcp.clock, random: mcp.random };
   const proposal = proposeGrant(mcp.gs, { ...options, tenant: mcp.tenants.get("ten_fixture_a"), host,
     scopes: ["portfolio:read"], books: ["book_north"], ownedBooks: ["book_north"],
-    purpose: "portfolio_review", expires_at: mcp.clock + 60_000 });
+    purpose: "portfolio_review", revision: "pr-north-2", expires_at: mcp.clock + 60_000 });
   check("C35", "the consent preview names the recipient, selected book and outgoing fields before issuing anything",
     proposal.ok && proposal.preview.recipient === host.id && proposal.preview.books.join() === "book_north"
     && proposal.preview.outgoing_fields.get_portfolio_snapshot.includes("subtotal_usd") && mcp.gs.grants.size === count, null);

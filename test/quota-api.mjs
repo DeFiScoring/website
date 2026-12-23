@@ -12,6 +12,7 @@ import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { TIERS } from "../worker/lib/tiers.js";
+import { walletCapacityChecks } from "./lib/wallet-capacity-checks.mjs";
 
 const results = [];
 function check(name, ok, detail) {
@@ -187,6 +188,9 @@ sql("INSERT INTO tier_quotas (user_id, quota_key, used, window_start, window_end
   check("every known entry has an integer used and a consistent remaining", entries.filter((x) => x.status === "known").every((x) => Number.isInteger(x.used) && x.remaining === Math.max(0, x.limit - x.used)), entries);
   faults = [];
 }
+
+// ---- portfolios use the same count (#1024) ------------------------------------------------
+await walletCapacityChecks(check);
 
 const failed = results.filter((r) => !r).length;
 console.log(`\nquota-api: ${results.length - failed}/${results.length} passed`);

@@ -39,7 +39,7 @@
   },
   "delete": "none: the store has no delete or overwrite operation; removal is a manual, owner-authorized operation outside this module",
   "operations": ["put", "get", "has", "verify", "recordArtifact", "storeArtifact", "reconcile"],
-  "errors": ["invalid-digest", "invalid-bytes", "invalid-media-type", "invalid-bucket", "too-large", "corrupt-object", "checksum-mismatch", "size-mismatch", "readback-mismatch", "readback-missing", "existing-corrupt", "metadata-conflict"],
+  "errors": ["invalid-digest", "invalid-bytes", "invalid-media-type", "invalid-bucket", "too-large", "corrupt-object", "checksum-mismatch", "size-mismatch", "readback-mismatch", "readback-missing", "existing-corrupt", "metadata-conflict", "list-incomplete"],
   "reconciliation": {
     "schema": "intel.cas-reconciliation",
     "mode": "report-only: writes nothing to R2 or D1",

@@ -35,6 +35,7 @@ const ASSETS = {
   ast_dai: { symbol: "DAI", unit: "DAI (token units)" },
   ast_eth: { symbol: "ETH", unit: "ETH (token units)" },
 };
+const PROTOCOLS = { sample_dex: "Sample DEX", sample_bridge: "Sample bridge" };
 
 const mv = (o) => ({ chain: "eip155:1", event_index: 0, kind: "transfer", asset_id: "ast_usdc", ...o });
 
@@ -78,6 +79,7 @@ function revision(id, branch, superseded) {
   const receipts = Object.fromEntries(list.map(({ m, at, label }) => [keyOf(m), {
     at, chain: m.chain, tx_hash: m.tx_hash, event_index: m.event_index, kind: m.kind, asset_id: m.asset_id, amount: m.amount,
     from_wallet: walletOf(m.from), to_wallet: walletOf(m.to), destination_label: label,
+    protocol_id: m.tx_hash === "0xswap" ? "sample_dex" : m.tx_hash === "0xbr" ? "sample_bridge" : null,
     note: m.traced === false ? "Trace coverage missing for this receipt" : null,
   }]));
   const rows = points.map((p) => {
@@ -95,8 +97,9 @@ export function buildFlowSample() {
     schema: "flow-explorer-sample/1",
     simulated: true,
     label: "Sample flows — simulated data, not a real wallet",
-    book: { book_id: "bk_sample", membership_version: 4, currency: "USD", wallets: WALLETS.map(({ ref, label }) => ({ ref, label })) },
+    book: { book_id: "bk_sample", label: "Book North", membership_version: 4, currency: "USD", wallets: WALLETS.map(({ ref, label }) => ({ ref, label })) },
     assets: ASSETS,
+    protocols: PROTOCOLS,
     source_range: { from: "2026-11-01", to: "2026-11-30", complete: false, missing: [{ chain: "Base", from: "2026-11-12", to: "2026-11-13", reason: "source read failed; those days are not covered" }] },
     pending_bridge_claims: [{ ref: "eip155:1:0xbr:0", asset_id: "ast_usdc", amount: "60", note: "Sent to a bridge on 2026-11-24. The matching receipt on the destination chain has not been seen, so this is pending, not received." }],
     revisions: [revision("rev_2", "b2", false), revision("rev_1", "b1", true)],

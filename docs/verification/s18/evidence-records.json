@@ -836,6 +836,42 @@
    "verdict": "control_holds"
   },
   {
+   "id": "U10",
+   "issue": 823,
+   "criterion": "Prohibited automated credit decisions are refused whatever the separators or invisible characters in the request kind.",
+   "expected": "prohibited",
+   "observed": "prohibited automated_credit_decisions_prohibited",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U11",
+   "issue": 823,
+   "criterion": "Disallowed claim matching ignores non-breaking spaces, repeated spaces, invisible characters and full-width letters.",
+   "expected": "blocked disallowed_claim",
+   "observed": "blocked disallowed_claim",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U12",
+   "issue": 823,
+   "criterion": "Fail closed when the distribution field is not text.",
+   "expected": "blocked",
+   "observed": "blocked distribution_invalid",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
+   "id": "U13",
+   "issue": 823,
+   "criterion": "Two matrix rows for one gate do not let row order decide.",
+   "expected": "blocked (ambiguous gate)",
+   "observed": "blocked gate_ambiguous",
+   "holds": true,
+   "verdict": "control_holds"
+  },
+  {
    "id": "U09",
    "issue": 823,
    "criterion": "A count is never a legal determination or quantitative score.",

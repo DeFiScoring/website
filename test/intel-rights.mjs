@@ -8,10 +8,10 @@
  */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { createStore, ingest, decide, canonicalJson } from '../tools/intel/lib/crosswalk.js';
+import { createStore, ingest, decide, replay, canonicalJson } from '../tools/intel/lib/crosswalk.js';
 import {
   RIGHTS_VERSION, USES, STATES, SOURCES, REQUIRES, REVOCATION_ACTIONS, REASONS, REJECTIONS,
-  createLedger, recordRight, recordDerivation, revoke, evaluate, matrix, permits, gate, descendants,
+  createLedger, recordRight, recordDerivation, revoke, evaluate, matrix, permits, gate, descendants, splitRecheck,
 } from '../tools/intel/lib/rights.js';
 
 let pass = 0; let fail = 0;
@@ -212,6 +212,77 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('storage revocation closes all six uses', rv.plan.items[0].actions.length === 6);
   check('every use denied after storage revocation', USES.every((u) => !evaluate(L, xw, doc, u, T(4)).permitted));
   check('reasons are declared', USES.every((u) => REASONS.includes(evaluate(L, xw, doc, u, T(4)).reason)));
+}
+
+// ── Reviewed splits preserve rights attribution (#1166) ─────────────────────
+{
+  const { xw, add, doc, ev, note, L } = world();
+  const copy = add('resource', 'copy', 'doc://synthetic/split-copy', 'handbook');
+  const mergeId = [...xw.candidates.keys()][0];
+  const during = { valid_from: T(3), recorded_at: T(3) };
+  for (const item of [doc, copy]) for (const use of ['storage', 'commercial', 'redistribution']) grant(L, xw, item, use);
+  grant(L, xw, doc, 'training');
+  grant(L, xw, copy, 'training', { state: 'denied' });
+  check('split rights fixture merges both sources', decide(xw, { candidate_id: mergeId, decision: 'merge', reviewer: 'reviewer-1',
+    reason: 'synthetic identity match', at: T(2), survivor: doc }, reviewer).ok);
+  // A backdated grant was recorded while merged, so its scope is still the merged group.
+  grant(L, xw, copy, 'indexing', { ...during, valid_from: T(1) });
+  grant(L, xw, copy, 'commercial', { ...during, state: 'denied' });
+  grant(L, xw, doc, 'training', during);
+  revoke(L, xw, { subject: copy, uses: ['redistribution'], reason: 'synthetic revocation', revoked_by: 'rights-steward', at: T(4) }, steward);
+  recordDerivation(L, xw, { child: ev, parents: [doc], recorded_by: 'rights-steward', recorded_at: T(4) }, steward);
+  recordDerivation(L, xw, { child: note, parents: [ev], recorded_by: 'rights-steward', recorded_at: T(4) }, steward);
+  const historical = canonicalJson(L.log);
+  const split = decide(xw, { candidate_id: mergeId, decision: 'split', reviewer: 'reviewer-2',
+    reason: 'synthetic review separated the sources', at: T(6) }, { authorize: (who) => who === 'reviewer-2' });
+  const both = (use, predicate, ledger = L, store = xw) => [doc, copy].every((id) => predicate(evaluate(ledger, store, id, use, T(7))));
+  check('split retains the original rights ledger and separates the identities', split.ok && canonicalJson(L.log) === historical);
+  check('pre-merge rights stay with their original sides and the stricter record wins',
+    evaluate(L, xw, doc, 'training', T(7)).permitted && evaluate(L, xw, copy, 'training', T(7)).reason === 'denied');
+  check('a right recorded while merged applies to both sides regardless of effective date', both('indexing', (r) => r.permitted));
+  check('a merged denial remains enforced on both sides', both('commercial', (r) => r.reason === 'denied'));
+  check('a merged revocation remains enforced on both sides', both('redistribution', (r) => r.reason === 'revoked'));
+  check('a split cannot evade the existing licence re-grant rule', grant(L, xw, copy, 'redistribution', { valid_from: T(7), recorded_at: T(7) }).rejection?.code === 'licence_ref_revoked');
+  check('a derivation recorded on the group stays bound to both sides and remains transitive',
+    [doc, copy].every((id) => descendants(L, xw, id).join() === [ev, note].sort().join()));
+  const recheck = splitRecheck(L, xw, split.recheck);
+  check('INT-029 re-check identifies both sides, their aliases, all uses and transitive derivations',
+    recheck.canonical_ids.join() === [doc, copy].sort().join() && recheck.derived.join() === [ev, note].sort().join()
+    && recheck.aliases.includes('agent:collector-a/copy') && recheck.aliases.includes('agent:collector-a/note')
+    && recheck.uses.join() === USES.join());
+
+  const legacy = { ...createLedger(), log: JSON.parse(JSON.stringify(L.log)).map(({ subjects, child_scope, parent_scope, ...event }) => event) };
+  const reconstructed = replay(JSON.parse(JSON.stringify(xw.log)));
+  check('legacy ledgers recover merged rights scopes from recording times and crosswalk history',
+    both('indexing', (r) => r.permitted, legacy, reconstructed)
+    && both('commercial', (r) => r.reason === 'denied', legacy, reconstructed)
+    && both('redistribution', (r) => r.reason === 'revoked', legacy, reconstructed)
+    && evaluate(legacy, reconstructed, copy, 'training', T(7)).reason === 'denied');
+  check('legacy derivations and re-check lists survive replay',
+    canonicalJson(splitRecheck(legacy, reconstructed, split.recheck)) === canonicalJson(recheck));
+  grant(L, xw, copy, 'rag', { valid_from: T(7), recorded_at: T(7) });
+  check('a new right after the split is scoped to the selected side', evaluate(L, xw, copy, 'rag', T(7)).permitted
+    && !evaluate(L, xw, doc, 'rag', T(7)).permitted);
+}
+
+{
+  const { xw, add, doc, ev, L } = world();
+  const other = add('resource', 'tied', 'doc://synthetic/tied-copy', 'handbook');
+  const candidate_id = [...xw.candidates.keys()][0];
+  grant(L, xw, doc, 'storage', { recorded_at: T(2) });
+  grant(L, xw, ev, 'storage');
+  const derivation = recordDerivation(L, xw, { child: doc, parents: [ev], recorded_by: 'rights-steward', recorded_at: T(2) }, steward);
+  const revocation = revoke(L, xw, { subject: doc, uses: ['storage'], reason: 'restrict', revoked_by: 'rights-steward', at: T(2) }, steward);
+  decide(xw, { candidate_id, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at: T(2), survivor: doc }, reviewer);
+  decide(xw, { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(3) }, { authorize: () => true });
+  const legacy = { ...L, log: L.log.map(({ subjects, child_scope, parent_scope, ...event }) => event) };
+  const only = (...seqs) => ({ ...legacy, log: legacy.log.filter((row) => seqs.includes(row.seq)) });
+  check('a same-time legacy grant stays on the certainly attributed side', evaluate(only(0), xw, doc, 'storage', T(4)).permitted
+    && !evaluate(only(0), xw, other, 'storage', T(4)).permitted);
+  check('a same-time legacy revocation restricts both possible sides', [doc, other].every((id) => evaluate(only(...revocation.seqs), xw, id, 'storage', T(4)).reason === 'revoked'));
+  check('a same-time legacy derivation cannot grant rights to a possibly affected side',
+    evaluate(only(1, derivation.seq), xw, doc, 'storage', T(4)).permitted
+    && !evaluate(only(1, derivation.seq), xw, other, 'storage', T(4)).permitted);
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);
