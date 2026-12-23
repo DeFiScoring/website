@@ -8,3 +8,6 @@
   with 409 `role_records_retained`. Before, it lost its sign-in methods while
   the account row stayed, so it could not sign in to retry.
 - If the owner check cannot be read, it answers 503 and erases nothing.
+- Deletion now uses one complete list of tables (#255). If the linked wallets
+  cannot be read it answers 503 and erases nothing. Before, it carried on and
+  left the wallet-keyed rows behind.
