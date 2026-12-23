@@ -16,7 +16,7 @@ The optional personal JSON format uses `ds-offline-packet/2`. It carries approve
 | `return_periods` | Optional USD start and end valuations and the flow after each period. The next start must reconcile to the previous end plus that flow |
 | `published` | Reference subtotal, breached loan scopes, P&L, unsupported holdings and, when exported, linked return in percent |
 | `units` | USD with two display decimals, health factors and percentage returns with four, and thresholds as ratios. Computation uses decimal strings. |
-| `evidence_index`, `permissions`, `limitations`, `excluded` | Approved evidence references with mandatory attribution when required, personal-use permission, known limits and categories withheld. Authentication material is never part of a personal packet. |
+| `evidence_index`, `permissions`, `limitations`, `excluded` | Approved evidence references, each with the evidence record's `sha256:` digest when it has one (the same digest REST and MCP return) and mandatory attribution when required, personal-use permission, known limits and categories withheld. Authentication material is never part of a personal packet. |
 | `correction_at_export` | Whether the revision had been superseded when the file was exported |
 | `digest` | SHA-256 checksum of canonical packet JSON with the digest field omitted |
 

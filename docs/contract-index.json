@@ -2123,6 +2123,105 @@
    "owner_issue": 1113,
    "status": "draft",
    "doc": "docs/intel/chain-accounting.md"
+  },
+  {
+   "id": "ratings-v2",
+   "owner_issue": 797,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/ratings-v2.js",
+    "docs/api/v2/openapi.json",
+    "scripts/v2-openapi.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 799
+    },
+    {
+     "issue": 800
+    },
+    {
+     "issue": 807
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "developer-keys",
+   "owner_issue": 798,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/dev-keys.js",
+    "docs/api/v2/client.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 797
+    }
+   ]
+  },
+  {
+   "id": "distribution",
+   "owner_issue": 799,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/distribution-batch.js",
+    "worker/lib/distribution-events.js",
+    "worker/lib/rating-card.js"
+   ]
+  },
+  {
+   "id": "mcp-read-only",
+   "owner_issue": 800,
+   "status": "draft",
+   "doc": "docs/api/v2/mcp.md",
+   "files": [
+    "worker/mcp/server.js",
+    "worker/mcp/portfolio-tools.js",
+    "worker/lib/mcp-grants.js",
+    "worker/lib/mcp-hosts.js",
+    "docs/api/v2/mcp-tools.schema.json",
+    "scripts/mcp-schema.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 867
+    },
+    {
+     "issue": 868
+    },
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "offline-packet",
+   "owner_issue": 870,
+   "status": "draft",
+   "doc": "docs/data-contracts/offline-packet.md",
+   "files": [
+    "worker/lib/offline-packet.js",
+    "worker/lib/pro/offline-export.js",
+    "assets/js/pro/offline-reader.js",
+    "scripts/offline-reader.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
   }
  ],
  "shared_files": [

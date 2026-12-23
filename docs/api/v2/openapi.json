@@ -902,11 +902,13 @@
                   "unsupported_kind",
                   "invalid_subject",
                   "invalid_as_of",
+                  "invalid_query",
                   "invalid_body",
                   "shock_out_of_bounds",
                   "quota_exhausted",
                   "stale",
                   "quota_unavailable",
+                  "rights_unavailable",
                   "parity_failed"
                 ]
               },

@@ -1,0 +1,209 @@
+// One policy on every channel: REST, MCP, batch, embed and offline file (#797–#800, #870, #872).
+// Each section is a defect that was reproduced on main before it was fixed. Synthetic only; no network.
+import * as V from "../worker/lib/ratings-v2.js";
+import * as K from "../worker/lib/dev-keys.js";
+import * as G from "../worker/lib/mcp-grants.js";
+import * as B from "../worker/lib/distribution-batch.js";
+import * as E from "../worker/lib/distribution-events.js";
+import * as C from "../worker/lib/rating-card.js";
+import { createMcpServer } from "../worker/mcp/server.js";
+import { buildStore, quotaCounter, AUTH_A, T0 } from "./fixtures/distribution/store.mjs";
+import { mcpEnv } from "./fixtures/portfolio/mcp-env.mjs";
+import { offlineExportFixture } from "./fixtures/portfolio/offline-export.mjs";
+
+let pass = 0, fail = 0;
+const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
+const H = 3600_000, DAY = 24 * H, now = T0 + 2 * H;
+let seq = 0;
+const random = (n) => (++seq).toString(16).padStart(n * 2, "0").slice(-n * 2);
+const ctx = (o = {}) => ({ auth: AUTH_A, quota: quotaCounter(), now, ...o });
+const rest = async (store, path, { body, auth = AUTH_A } = {}) => {
+  const r = await V.routeV2(new Request(`https://fixture.invalid${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {}), { store, ctxFor: () => ctx({ auth }) });
+  return { status: r.status, body: await r.json() };
+};
+const tenant = { id: AUTH_A.tenant, strict: false };
+function host(store, extra = {}) {
+  const gs = G.emptyGrantStore();
+  const deps = { resource: "https://mcp.invalid/mcp", authorizationServers: [], store, grants: gs, tenants: new Map([[tenant.id, tenant]]), quota: quotaCounter(), now: () => now, ...extra };
+  const server = createMcpServer(deps);
+  const p = G.proposeGrant(gs, { tenant, user: "usr_a", host: { id: "host_x", name: "Host X" }, books: ["book_north"], ownedBooks: ["book_north"],
+    scopes: ["rating:read", "evidence:read", "stress:run"], expires_at: now + DAY, now, random });
+  const g = G.confirmGrant(gs, p.proposal_id, { user: "usr_a", now, random });
+  const post = async (body) => {
+    const r = await server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { authorization: `Bearer ${g.token_for_oauth_layer}` }, body: JSON.stringify(body) }));
+    return { status: r.status, body: await r.json() };
+  };
+  return { gs, g, deps, post, call: async (name, args) => (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).body.result?.structuredContent };
+}
+
+console.log("data rights are the same on every channel");
+{
+  const { S, EX104, store } = buildStore();
+  const asked = [];
+  store.rights = (q) => { asked.push(q); return ["source", "components.liquidity", "inputs.debt_usd"]; };
+  const h = host(store);
+  const r = (await rest(store, `/v2/ratings/asset/${S.asset}`)).body, m = await h.call("get_rating", { kind: "asset", subject: S.asset });
+  const liquidity = (b) => b.components.find((c) => c.name === "liquidity");
+  check("a licensed component and source are null with reason licence on REST and on MCP", [r, m].every((b) => liquidity(b).value === null && liquidity(b).reason === "licence" && b.source === null && b.source_reason === "licence"), m);
+  check("the two bodies are identical, digest included", JSON.stringify(r) === JSON.stringify(m), null);
+  const er = (await rest(store, `/v2/evidence/${EX104}`)).body, em = await h.call("get_evidence", { id: EX104 });
+  check("the evidence record does not give the withheld input away", [er, em].every((b) => b.inputs.find((i) => i.name === "debt_usd").value === null && b.inputs.find((i) => i.name === "debt_usd").reason === "licence"
+    && b.inputs.find((i) => i.name === "collateral_usd").value === "12500"), em);
+  const sr = (await rest(store, "/v2/stress", { body: { position: S.position, shock_pct: "-15" } })).body, sm = await h.call("stress_position", { position: S.position, shock_pct: "-15" });
+  check("a stress result computed from a withheld input is withheld too, and parity gives no number", [sr, sm].every((b) => b.health_factor.value === null && b.health_factor.value_reason === "licence" && b.baseline.value === null
+    && b.inputs.debt_usd === null && b.parity.report_value === null), sr);
+  check("the policy is told the channel, and which host will receive the data", asked.some((q) => q.channel === "rest" && q.recipient === null) && asked.some((q) => q.channel === "mcp" && q.recipient === "host_x"), asked);
+  const stricter = host(store, { rights: () => ["rating.value"] });
+  const only = await stricter.call("get_rating", { kind: "asset", subject: S.asset });
+  check("a host-only rule can withhold more: the rating itself becomes null and withheld", only.rating.value === null && only.rating.value_reason === "licence" && only.status === "withheld", only);
+  check("…and it never restores what the shared policy withholds", liquidity(only).value === null, only);
+  check("a rated component's name also covers the evidence input of the same name", (() => {
+    const s = buildStore().store; s.rights = () => ["components.debt_usd"];
+    return V.getEvidence(ctx(), s, { id: EX104 }).body.inputs.find((i) => i.name === "debt_usd").value === null;
+  })(), null);
+  for (const [name, policy] of Object.entries({ throws: () => { throw new Error("policy store down"); }, "returns nothing": () => undefined, "names an unknown field": () => ["component.liquidity"] })) {
+    const s = buildStore().store; s.rights = policy;
+    const a = await rest(s, `/v2/ratings/asset/${S.asset}`), b = await host(s).call("get_rating", { kind: "asset", subject: S.asset });
+    const c = V.getEvidence(ctx(), s, { id: EX104 }), d = V.postStress(ctx(), s, { position: S.position, shock_pct: "-15" });
+    check(`a rights policy that ${name} refuses the read on every operation`, a.status === 503 && a.body.error.code === "rights_unavailable" && b.error.code === "rights_unavailable" && c.code === "rights_unavailable" && d.code === "rights_unavailable", [a, b]);
+  }
+}
+
+console.log("stored batch results follow current rights and corrections");
+{
+  const { S, store } = buildStore();
+  const bs = B.emptyBatchStore();
+  const job = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", idempotency_key: "i-1", rows: [{ kind: "asset", subject: S.asset }], now }).job;
+  B.runBatch(bs, job.job_id, { ctx: ctx(), store });
+  const read = (o = {}) => B.readResults(bs, job.job_id, { auth: AUTH_A, store, now, ...o }).rows[0];
+  const first = read();
+  check("a fresh row is marked current and keeps its sealed digest", first.correction.status === "current" && first.result.components[0].value === "66.5" && first.result.digest === V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: job.as_of }).body.digest, first);
+  store.rights = () => ["components.liquidity"];
+  const later = read();
+  check("a field whose rights end after the run is blanked, and the body is sealed again", later.result.components[0].value === null && later.result.components[0].reason === "licence" && later.result.digest !== first.result.digest, later);
+  store.rights = () => { throw new Error("down"); };
+  check("rights that cannot be resolved give no result", read().outcome === "denied" && read().result === undefined, read());
+  delete store.rights;
+  check("the stored evidence version itself did not change", JSON.stringify(read()) === JSON.stringify(first), null);
+  const revs = store.ratings.get(S.asset), last = revs.at(-1);
+  Object.assign(last, { superseded_at: now + 1, superseded_by: "rev-a-3" });
+  check("a withdrawn revision says withdrawn", read({ now: now + 2 }).correction.status === "withdrawn", read({ now: now + 2 }).correction);
+  revs.push({ ...last, revision: "rev-a-3", superseded_at: null, superseded_by: null, published_at: now + 1 });
+  check("a corrected revision names its successor", JSON.stringify(read({ now: now + 2 }).correction) === JSON.stringify({ status: "superseded", superseded_by: "rev-a-3" }), read({ now: now + 2 }).correction);
+  const prod = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", env: "production", idempotency_key: "i-2", rows: [{ kind: "asset", subject: S.asset }], now }).job;
+  check("a sandbox caller cannot cancel the tenant's production batch", B.cancelBatch(bs, prod.job_id, { tenant: AUTH_A.tenant, env: "sandbox" }).code === "wrong_environment"
+    && B.cancelBatch(bs, prod.job_id, { tenant: AUTH_A.tenant }).code === "wrong_environment" && B.cancelBatch(bs, prod.job_id, { tenant: AUTH_A.tenant, env: "production" }).ok, null);
+}
+
+console.log("embeds follow status, withdrawal and events still on their way");
+{
+  const { S, store } = buildStore();
+  const live = V.getRating(ctx(), store, { kind: "asset", subject: S.asset }).body;
+  const run = (...events) => {
+    const st = E.emptyReceiver();
+    for (const [type, s, prev, o] of events) {
+      const body = JSON.stringify(E.makeEvent({ type, subject: S.asset, seq: s, prev_seq: prev, revision: live.revision.id, at: now, ...o }));
+      E.receive(st, { header: E.sign("fixture", body, now), body, secret: "fixture", now });
+    }
+    return C.renderCard(live, { now, max_age_ms: 30 * DAY, rights: { display: true }, events: E.subjectState(st, S.asset) });
+  };
+  const hidden = (card) => card.state === "withheld" && !card.html.includes("68.25") && !card.sr_text.includes("68.25");
+  check("control: an approved status keeps the card live", run(["rating.status", 1, null, { status: "approved" }]).state === "live", null);
+  check("a status other than approved withholds the card, in the page and to a screen reader", hidden(run(["rating.status", 1, null, { status: "withheld" }])), null);
+  const w = run(["rating.withdrawn", 1, null], ["rating.status", 2, 1, { status: "approved" }]);
+  check("a later status event does not undo a withdrawal", hidden(w) && w.reason === "withdrawn", w.reason);
+  const p = run(["rating.status", 1, null, { status: "approved" }], ["rating.withdrawn", 3, 2]);
+  check("a withdrawal waiting for its predecessor already withholds the card", hidden(p) && p.reason === "pending_update", p.reason);
+  check("…also when it is the first event seen", hidden(run(["rating.withdrawn", 2, 1])), null);
+  check("a correction ends the withdrawal, but only for the new revision", run(["rating.withdrawn", 1, null], ["rating.corrected", 2, 1, { revision: "rev-a-3" }]).reason === "corrected"
+    && run(["rating.withdrawn", 1, null], ["rating.corrected", 2, 1]).state === "live", null);
+}
+
+console.log("no existence oracle");
+{
+  const { S, store } = buildStore();
+  const auth = { ...AUTH_A, scopes: ["evidence:read"] };
+  const foreign = await rest(store, `/v2/ratings/wallet/${S.otherTenantWallet}`, { auth }), none = await rest(store, "/v2/ratings/wallet/subj_0000000000000000", { auth });
+  check("without the scope, another tenant's subject answers exactly like one that does not exist", foreign.status === 404 && JSON.stringify(foreign) === JSON.stringify(none), foreign);
+  check("the caller's own subject still says which scope is missing", (await rest(store, `/v2/ratings/wallet/${S.wallet}`, { auth })).body.error.code === "missing_scope", null);
+}
+
+console.log("malformed requests");
+{
+  const { S, EX104, store } = buildStore();
+  const code = async (p, o) => { const r = await rest(store, p, o); return `${r.status} ${r.body.error?.code}`; };
+  const base = `/v2/ratings/asset/${S.asset}`, t = "2026-12-14T06:00:00Z";
+  check("a misspelled as_of is refused instead of answered with today's rating", await code(`${base}?asof=${t}`) === "422 invalid_query", null);
+  check("a repeated as_of is refused", await code(`${base}?as_of=${t}&as_of=${t}`) === "422 invalid_query", null);
+  check("evidence and stress take no query", await code(`/v2/evidence/${EX104}?as_of=${t}`) === "422 invalid_query" && await code("/v2/stress?as_of=x", { body: { position: S.position, shock_pct: "-15" } }) === "422 invalid_query", null);
+  check("a caller without a key learns nothing about the query rules", await code(`${base}?asof=${t}`, { auth: null }) === "401 unauthenticated", null);
+  check("a well-formed historical read still works", (await rest(store, `${base}?as_of=${t}`)).body.revision.id === "rev-a-1", null);
+}
+
+console.log("keys: quota, expiry and restore");
+{
+  const pepper = "fixture-pepper", o = { now, random, pepper, actor: "usr_dev", isKeyAdmin: () => true };
+  const ks = K.emptyKeyStore();
+  const issue = (over = {}) => K.confirmKey(ks, K.draftKey(ks, { tenant: AUTH_A.tenant, env: "sandbox", scopes: ["ratings:read"], books: [], label: "k", created_by: "usr_dev", expires_at: now + DAY, ...over }, o).draft_id, o);
+  const used = new Map();
+  const counter = { increment: (k, d) => { used.set(k + d, (used.get(k + d) || 0) + 1); return used.get(k + d); }, read: (k, d) => used.get(k + d) ?? null };
+  const auth = (st, raw, at = now) => K.authenticate(st, raw, { now: at, pepper, isActiveMember: () => true });
+  const use = (raw) => V.chargeQuota({ auth: auth(ks, raw).auth, quota: K.quotaFor(counter, { limitPerDay: 2 }), now }, "rating").code ?? "ok";
+  const a = issue(), other = issue();
+  use(a.raw);
+  const b = K.rotateKey(ks, a.key.key_id, { ...o, overlap_ms: H });
+  check("rotation does not hand out a new daily allowance: old and new key share one quota", use(b.raw) === "ok" && use(b.raw) === "quota_exhausted" && use(a.raw) === "quota_exhausted", null);
+  check("an unrelated key has its own quota", use(other.raw) === "ok", null);
+  check("the usage chart follows the shared quota", b.key.quota_id === a.key.key_id && K.usageSeries(counter, b.key.quota_id, ["2026-12-15"])[0].requests === 4, K.usageSeries(counter, b.key.quota_id, ["2026-12-15"]));
+  check("a request cannot choose its own quota_id", issue({ quota_id: "key_someone_else" }).key.quota_id !== "key_someone_else", null);
+  check("an expired key cannot be renewed by rotating it", K.rotateKey(ks, other.key.key_id, { ...o, now: now + 2 * DAY, overlap_ms: 0 }).code === "expired", null);
+
+  const keep = issue(), revoked = issue(), rotated = issue();
+  const backup = K.snapshotKeys(ks);
+  K.revokeKey(ks, revoked.key.key_id, o);
+  K.rotateKey(ks, rotated.key.key_id, { ...o, overlap_ms: 0 });
+  check("restoring keys without the revocation journal is refused", K.restoreKeys(backup, {}).code === "revocations_unavailable", null);
+  const restored = K.restoreKeys(backup, { revocations: ks.revocations }).store;
+  check("after a restore a revoked key stays revoked and a rotated key stays ended", auth(restored, revoked.raw).code === "revoked" && auth(restored, rotated.raw).code === "expired", null);
+  check("the other key works again", auth(restored, keep.raw).ok, null);
+  check("the backup holds no raw key", ![keep, revoked, rotated].some((k) => JSON.stringify(backup).includes(k.raw)), null);
+}
+
+console.log("grants: refused attempts are visible, tokens stay with their resource");
+{
+  const { S, store } = buildStore();
+  const h = host(store);
+  await h.call("get_rating", { kind: "asset", subject: "0x" + "11".repeat(20) });
+  G.revokeGrant(h.gs, h.g.grant_id, { user: "usr_a", now });
+  const r = await h.post({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const mine = G.listActivity(h.gs, "usr_a", now);
+  check("the owner sees that a revoked host tried again, with 0 fields", mine[0].outcome === "revoked" && mine[0].host === "host_x" && mine[0].fields === 0, mine);
+  check("…and sees malformed calls, without the arguments", mine.some((e) => e.outcome === "invalid_arguments") && !JSON.stringify(mine).includes("0x1111"), mine);
+  check("the host is told only that the grant is revoked", r.status === 401 && JSON.stringify(r.body) === '{"error":"revoked"}', r);
+  check("another user sees none of it", G.listActivity(h.gs, "usr_b", now).length === 0, null);
+  let refused = null;
+  try { createMcpServer({ ...h.deps, resource: "https://other.invalid/mcp" }); } catch (e) { refused = e.message; }
+  check("a second MCP resource cannot use the same grants", /another MCP resource/.test(refused ?? ""), refused);
+  const copy = G.restoreGrants(G.snapshotGrants(h.gs), { revocations: h.gs.revocations }).store;
+  refused = null;
+  try { createMcpServer({ ...h.deps, grants: copy, resource: "https://other.invalid/mcp" }); } catch (e) { refused = e.message; }
+  check("…nor a restored copy of them", /another MCP resource/.test(refused ?? ""), refused);
+}
+
+console.log("portfolio book: a withdrawn source stops every channel");
+{
+  const env = mcpEnv();
+  const g = env.grant({ host: { id: "host_x", name: "Host X" } });
+  const snapshot = async () => {
+    const r = await env.server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { authorization: `Bearer ${g.token_for_oauth_layer}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_portfolio_snapshot", arguments: { book: "book_north" } } }) }));
+    return (await r.json()).result.structuredContent;
+  };
+  check("control: MCP and the offline export both serve the book", (await snapshot()).subtotal_usd === "18000.00" && offlineExportFixture().preview().ok, null);
+  env.pstore.sharedSources.delete("src_price_fixture");
+  const m = await snapshot(), f = offlineExportFixture({ scenario: "source_restricted" }).download();
+  check("MCP withholds the aggregate and the offline export makes no file", m.status === "evidence_unavailable" && m.subtotal_usd === undefined && f.ok === false && f.code === "source_restricted" && !f.file, [m, f]);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -9,6 +9,7 @@ Each operation links to its MCP tool through `x-mcp-tool`. The MCP suite compare
 | Ratings, evidence, stress (#797) | `worker/lib/ratings-v2.js` | `test/ratings-v2.mjs` |
 | Scoped keys, quota, sandbox client (#798) | `worker/lib/dev-keys.js`, `docs/api/v2/client.mjs` | `test/dev-keys.mjs` |
 | Batch, events, rating card (#799) | `worker/lib/distribution-batch.js`, `worker/lib/distribution-events.js`, `worker/lib/rating-card.js` | `test/distribution-batch-events.mjs` |
+| Rules shared by every channel (#872, #1025) | the modules above | `test/channel-policy.mjs`, `test/api-v2-canonical.mjs`, `test/workerd-distribution.mjs` (local workerd) |
 | MCP server and consent (#800) | `worker/mcp/server.js`, `worker/lib/mcp-grants.js` | `test/mcp-server.mjs` |
 
 ## Operations
@@ -28,13 +29,29 @@ Each read checks these in order before it reads a value:
 1. Tenant.
 2. Environment. A sandbox key reads fixtures only.
 3. Kind.
-4. Subject. Another tenant's subject is 404, so the API never confirms it exists.
+4. Subject. Another tenant's subject is 404, so the API never confirms it exists. This comes before the scope check: a caller without the scope gets the same 404 for a foreign subject as for one that doesn't exist.
 5. Grant (scope and book).
 6. Publication authority. Older than 15 minutes means 503 `stale` with `Retry-After`.
 7. Quota. 429 with `Retry-After`. A lost counter means 503 and nothing is counted.
 8. Revision at `as_of`.
 9. Evidence: same book and final.
 10. Data rights. A withheld field is null with reason `licence`.
+
+An unknown or repeated query parameter is refused with 422 `invalid_query`, after authentication. A misspelled `asof` would otherwise return the current rating as if it were the historical one.
+
+## Data rights on every channel
+
+- **One rule.** `withheldFields` in `ratings-v2.js` combines the store's policy with the channel's. A channel can withhold more, never less. The policy is told the channel (`rest`, `mcp`, `batch`) and, for MCP, the recipient host.
+- **Evidence and stress follow the rating.** An input that is withheld from the rating is withheld from its evidence record. A stress result computed from a withheld input is withheld too, so the input can't be worked back from the result.
+- **Fails closed.** A policy that throws, returns something other than a list, or names an unknown field gives 503 `rights_unavailable` and no values.
+- **Batches are checked again at retrieval.** Rights withdrawn after a batch ran apply when its results are read. Each row also carries `correction`: `status` (`current`, `superseded` or `withdrawn`) and `superseded_by`.
+- **Embeds.** A card shows no value once its subject is not `approved`. A withdrawal holds until a correction arrives, and a verified event waiting for an earlier one shows as `pending_update`.
+
+## Keys and quota
+
+- **Rotation keeps the quota.** A key and its rotations share one `quota_id`, so rotating does not grant a fresh daily allowance.
+- **An expired key can't be rotated.** It returns `expired`; create a new key instead.
+- **Restoring a backup keeps revocations.** `restoreKeys` re-applies the append-only revocation journal and refuses to run without it.
 
 ## Response rules
 
@@ -54,6 +71,8 @@ EX-104 (from the #713 design fixture): collateral 12,500, debt 8,000, liquidatio
 | −15% | 1.0625 |
 | −20% | 1 |
 | −25% | 0.9375 |
+
+**Open decision: rounding.** Health factors have 4 decimal places, but two rounding rules are in use. This API, reports and scenarios round exact ties to even. `worker/lib/loan-health.js` and the offline packet round ties up. The last digit differs only on an exact tie. For example, collateral 2,394.75, debt 9,000, threshold 0.8 and −25% give 0.1596 here and 0.1597 there. In a sampled sweep, 404 of 20,001 inputs differed. The methodology owner needs to choose one rule. Until then, the EX-104 figures above, which have no ties, match everywhere.
 
 A report published from the same revision must show the same number. If it doesn't, the API returns 503 `parity_failed` and serves no number.
 

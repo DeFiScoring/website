@@ -25,13 +25,15 @@ test checks that the state is unchanged afterwards.
 - **Cancelling** is restricted to the proposal owner. An expired proposal or grant cannot issue a token.
 - **Revoking** takes effect on the next request.
 - **Restoring a backup keeps revocations.** Each revocation is written to an append-only journal kept apart from the grant backup (`snapshotGrants`). `restoreGrants` re-applies the journal, so a host revoked after the backup stays denied, and it refuses to run without the journal (`revocations_unavailable`). `test/cross-channel.mjs` checks this. The store is in memory for now: a durable D1 store needs a migration slot (requested on #200). S12 gap 28 covers Pro links and D1 consent rows and remains open.
+- **One resource per grant store.** A store is bound to the first MCP resource that uses it. A second server with another resource URL is refused at start-up, so a token issued for one can't be used at the other.
+- **Data rights** are the REST rules, plus any rule for the receiving host. See [Data rights on every channel](README.md#data-rights-on-every-channel).
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
-- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
+- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. Attempts with a revoked, expired or strict-blocked grant are logged against that grant, so its owner can see them. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
 - **Masked refusals for external hosts.** `not_found`, `denied_book`, `cross_book_evidence` and `unsupported_kind` reach an external host as a single code, `not_available`. Another tenant's subject, book or report therefore answers exactly like one that doesn't exist (S12 criteria 23–24). The activity log keeps the real code for the operator.
 
 ## Developer keys (#798)
 
-- **Rotate and revoke need a key admin of the key's own tenant.** The caller supplies `isKeyAdmin(tenant, actor)`. Anyone else gets `not_found`, exactly like a nonexistent key, and nothing changes. A missing or throwing callback refuses; there is no default allow (S12 criterion 23). `test/dev-keys.mjs` covers cross-tenant revoke and rotate, the missing and throwing callbacks, and the tenant admin.
+- **Rotate and revoke need a key admin of the key's own tenant.** The caller supplies `isKeyAdmin(tenant, actor)`. Anyone else gets `not_found`, exactly like a nonexistent key, and nothing changes. Quota, expiry and restore rules are in [Keys and quota](README.md#keys-and-quota). A missing or throwing callback refuses; there is no default allow (S12 criterion 23). `test/dev-keys.mjs` covers cross-tenant revoke and rotate, the missing and throwing callbacks, and the tenant admin.
 
 ## Protocol
 

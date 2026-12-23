@@ -12,11 +12,14 @@
 //   cancelBatch   stops further rows; unprocessed rows are "cancelled",
 //                 never billed
 //   readResults   paged by cursor; re-checks the reader's current grants so
-//                 a row the reader may no longer see comes back "denied"
+//                 a row the reader may no longer see comes back "denied",
+//                 and current data rights so a field withdrawn after the
+//                 run is blanked. Each row says whether its revision is
+//                 still current, superseded or withdrawn
 //   expiry        after expires_at results are gone, not stale-served
 // ----------------------------------------------------------------------------
 
-import { authorizeSubject, getRating } from './ratings-v2.js';
+import { authorizeSubject, getRating, redactRating, revisionAt, withheldFields } from './ratings-v2.js';
 import { hashOf } from './pi-hash.js';
 
 export const MAX_ROWS = 100;
@@ -87,7 +90,7 @@ export function runBatch(bs, job_id, { ctx, store, maxRows = MAX_ROWS, interrupt
   while (job.cursor < job.rows.length && done < maxRows) {
     const row = job.rows[job.cursor];
     interrupt(row.i);
-    const res = getRating({ ...ctx, quota: billOnce(bs, job, row, ctx.quota) }, store,
+    const res = getRating({ ...ctx, channel: 'batch', quota: billOnce(bs, job, row, ctx.quota) }, store,
       { kind: row.kind, subject: row.subject, as_of: new Date(job.as_of).toISOString() });
     const c = classify(res);
     if (!c) return { ok: true, job: summary(job), paused: res.code, retry_after_s: res.retry_after_s };
@@ -123,9 +126,10 @@ function billOnce(bs, job, row, quota) {
   };
 }
 
-export function cancelBatch(bs, job_id, { tenant }) {
+export function cancelBatch(bs, job_id, { tenant, env = 'sandbox' }) {
   const job = bs.jobs.get(job_id);
   if (!job || job.tenant !== tenant) return fail('not_found');
+  if (job.env !== env) return fail('wrong_environment');
   if (job.state !== 'complete') {
     job.state = 'cancelled';
     for (const r of job.rows) if (r.outcome === null) { r.outcome = 'cancelled'; bs.billing.delete(`${job.job_id}:${r.i}`); }
@@ -143,8 +147,15 @@ function batchEnvMatches(job, auth, store) {
   return env === (auth.env || 'sandbox') && env === (store.environment || 'sandbox');
 }
 
+/** Whether the row's revision is still the one in force. The stored result never changes. */
+function correctionOf(store, row, now) {
+  const current = revisionAt(store.ratings.get(row.subject) || [], null, now);
+  if (!current) return { status: 'withdrawn', superseded_by: null };
+  return current.revision === row.revision ? { status: 'current', superseded_by: null } : { status: 'superseded', superseded_by: current.revision };
+}
+
 /** Page of results. Rows the reader may not see now are returned as denied, without content. */
-export function readResults(bs, job_id, { auth, store, now, cursor = 0, limit = 25 }) {
+export function readResults(bs, job_id, { auth, store, now, rights = null, cursor = 0, limit = 25 }) {
   const job = bs.jobs.get(job_id);
   if (!job || job.tenant !== auth?.tenant) return fail('not_found');
   if (!batchEnvMatches(job, auth, store)) return fail('wrong_environment');
@@ -158,7 +169,9 @@ export function readResults(bs, job_id, { auth, store, now, cursor = 0, limit = 
     if (r.outcome === 'good' || r.outcome === 'partial') {
       const access = authorizeSubject({ auth }, store, { scope: 'ratings:read', subjectId: r.subject, kind: r.kind });
       if (!access.ok) return { ...base, outcome: 'denied', code: access.code };
-      return { ...base, revision: r.revision, evidence: r.evidence, result: r.result };
+      const now_withheld = withheldFields({ rights, channel: 'batch' }, store, { subject: r.subject, kind: r.kind, revision: r.revision });
+      if (!now_withheld.ok) return { ...base, outcome: 'denied', code: now_withheld.code };
+      return { ...base, revision: r.revision, evidence: r.evidence, correction: correctionOf(store, r, now), result: redactRating(r.result, now_withheld.withheld) };
     }
     return { ...base, code: r.code ?? null };
   });

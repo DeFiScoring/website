@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { getRating, getEvidence, postStress, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
-import { grantFor, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
+import { grantFor, bindResource, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
 import { readBoundedJson } from '../lib/bounded-json.js';
@@ -70,6 +70,7 @@ function checkArgs(tool, args) {
 /**
  * deps: { resource, authorizationServers, allowedOrigins, store, grants,
  *         tenants: Map, quota, now: () => ms,
+ *         rights?: extra data-rights policy on top of store.rights
  *         portfolio?: { pstore, dataQuota } }   // #867 tools only when given
  * No AI binding, ledger or payment dependency is accepted.
  */
@@ -80,6 +81,7 @@ export function createMcpServer(deps) {
       || !Number.isFinite(deps.portfolio.pstore.max_age_ms) || deps.portfolio.pstore.max_age_ms <= 0)) {
     throw new TypeError('Portfolio MCP requires current account and source policy, a freshness limit and a data quota');
   }
+  bindResource(deps.grants, deps.resource);
   const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
@@ -107,7 +109,7 @@ export function createMcpServer(deps) {
     const ctx = {
       auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
         scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
-      quota: deps.quota, now: deps.now(),
+      quota: deps.quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
     };
     if (name === 'get_rating') return getRating(ctx, deps.store, args);
     if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
@@ -150,8 +152,8 @@ export function createMcpServer(deps) {
 
     const auth = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
     const current = () => grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
-    const rejectGrant = ({ code }) => {
-      log({ grant_id: null, method: null, tool: null, outcome: code });
+    const rejectGrant = ({ code, refused }) => {
+      log({ grant_id: refused?.grant_id ?? null, ...(refused ? { host: refused.host.id } : {}), method: null, tool: null, outcome: code });
       const strict = code === 'strict_tenant_blocks_external_host';
       return json(strict ? 403 : 401, { error: code }, { 'www-authenticate': challenge(strict ? '' : ', error="invalid_token"') });
     };
@@ -199,7 +201,10 @@ export function createMcpServer(deps) {
           { 'www-authenticate': challenge(`, error="insufficient_scope", scope="${scope}"`) });
       }
       const args = params.arguments || {};
-      if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
+      if (!checkArgs(tool, args)) {
+        log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: 'invalid_arguments' });
+        return rpcError(id, -32602, 'invalid arguments');
+      }
       let r;
       if (PORTFOLIO_TOOL_NAMES.includes(tool.name)) {
         const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now() });

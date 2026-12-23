@@ -55,7 +55,7 @@ export function createSandboxSession() {
       const entry = selectedKey(usePrevious);
       const key = entry && keys.redact(keyStore.keys.get(entry.id));
       const day = new Date(now).toISOString().slice(0, 10);
-      const usage = key ? keys.usageSeries(counter, key.key_id, [day])[0] : null;
+      const usage = key ? keys.usageSeries(counter, key.quota_id, [day])[0] : null;
       return { key, usage, previous: !!previous, draft: !!draft, canReveal: reveal !== null, member, now };
     },
     prepare(scopes) {

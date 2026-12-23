@@ -11,10 +11,14 @@
 //   2 kind              → 422 unsupported_kind
 //   3 subject           → 404 (also for subjects of another tenant: no oracle)
 //   4 grant             → 403 denied_book / missing_scope
-//   5 quota             → 429 with Retry-After, 503 when the counter is lost
-//   6 publication authority freshness → 503 stale with Retry-After
+//   5 publication authority freshness → 503 stale with Retry-After
+//   6 quota             → 429 with Retry-After, 503 when the counter is lost
 //   7 revision at as_of (current or historical, with supersession)
 //   8 evidence pointer (same book, final) and data rights (null + "licence")
+//
+// Data rights are resolved here, for every channel: `store.rights` holds for
+// all of them and `ctx.rights` can only withhold more. A policy that fails or
+// names an unknown field refuses the read (rights_unavailable).
 //
 // Never: a null turned into a number, a field copied from the store without
 // being named in the projection below, or a response a shared cache may keep.
@@ -50,9 +54,9 @@ export const ERRORS = Object.freeze({
   unauthenticated: 401, missing_scope: 403, denied_book: 403, cross_book_evidence: 403, wrong_environment: 403,
   not_found: 404, no_revision_at_as_of: 404,
   not_final: 409,
-  unsupported_kind: 422, invalid_subject: 422, invalid_as_of: 422, invalid_body: 422, shock_out_of_bounds: 422,
+  unsupported_kind: 422, invalid_subject: 422, invalid_as_of: 422, invalid_query: 422, invalid_body: 422, shock_out_of_bounds: 422,
   quota_exhausted: 429,
-  stale: 503, quota_unavailable: 503, parity_failed: 503,
+  stale: 503, quota_unavailable: 503, rights_unavailable: 503, parity_failed: 503,
 });
 
 const fail = (code, extra = {}) => ({ ok: false, http: ERRORS[code], code, ...extra });
@@ -78,11 +82,10 @@ export function parseAsOf(v, now) {
 function authorize(ctx, { scope, book }) {
   const a = ctx.auth;
   if (!a || !a.tenant) return fail('unauthenticated');
+  // Tenant first: a missing scope must not reveal that another tenant's subject exists.
+  if (book != null && book.tenant !== a.tenant) return fail('not_found');
   if (!a.scopes || !a.scopes.includes(scope)) return fail('missing_scope');
-  if (book != null) {
-    if (book.tenant !== a.tenant) return fail('not_found');
-    if (!(a.books || []).includes(book.id)) return fail('denied_book');
-  }
+  if (book != null && !(a.books || []).includes(book.id)) return fail('denied_book');
   return { ok: true };
 }
 
@@ -94,7 +97,7 @@ function environmentOk(ctx, store) {
 export function chargeQuota(ctx, op) {
   let r;
   try {
-    r = ctx.quota.consume({ tenant: ctx.auth.tenant, key_id: ctx.auth.key_id, op, now: ctx.now });
+    r = ctx.quota.consume({ tenant: ctx.auth.tenant, key_id: ctx.auth.key_id, quota_id: ctx.auth.quota_id ?? ctx.auth.key_id, op, now: ctx.now });
   } catch {
     return fail('quota_unavailable', { retry_after_s: 30 });   // lost counter: fail closed, count nothing
   }
@@ -140,6 +143,53 @@ function gate(ctx, store, { scope, subjectId, kind, requiredKind, op }) {
   return { ...access, quota_remaining: q.remaining };
 }
 
+// ---------------------------------------------------------------- data rights
+
+const RIGHTS_FIELD_RE = /^(?:source|rating\.value|(?:components|inputs)\.[^.\s]+)$/;
+const NOTHING_WITHHELD = Object.freeze(new Set());
+
+/**
+ * Fields withheld for this read, from every policy that applies. `store.rights`
+ * is shared by all channels, so REST, MCP and batch withhold the same fields;
+ * `ctx.rights` adds a caller's own restrictions. Each returns a list of
+ * "source", "rating.value", "components.<name>" or "inputs.<name>".
+ */
+export function withheldFields(ctx, store, { subject, kind, revision }) {
+  const policies = [store.rights, ctx.rights].filter((p) => p != null);
+  if (!policies.length) return { ok: true, withheld: NOTHING_WITHHELD };
+  const withheld = new Set();
+  for (const policy of policies) {
+    let fields;
+    try {
+      fields = policy({ subject, kind, revision, channel: ctx.channel ?? 'rest', recipient: ctx.recipient ?? null });
+    } catch {
+      return fail('rights_unavailable', { retry_after_s: 60 });
+    }
+    if (!Array.isArray(fields) || !fields.every((f) => typeof f === 'string' && RIGHTS_FIELD_RE.test(f))) {
+      return fail('rights_unavailable', { retry_after_s: 60 });
+    }
+    for (const f of fields) withheld.add(f);
+  }
+  return { ok: true, withheld };
+}
+
+// An input may also be a rated component under the same name; either rule withholds it.
+const inputWithheld = (withheld, name) => withheld.has('inputs.' + name) || withheld.has('components.' + name);
+
+/** Blank the withheld fields of a projected rating body and seal it again. Can only remove data. */
+export function redactRating(body, withheld) {
+  const { digest: _sealed, ...open } = body;
+  const out = {
+    ...open,
+    ...(withheld.has('rating.value') && open.rating.value !== null
+      ? { status: 'withheld', rating: { ...open.rating, value: null, value_reason: 'licence' } } : {}),
+    components: open.components.map((c) => (withheld.has('components.' + c.name) ? { name: c.name, value: null, reason: 'licence' } : c)),
+    ...(withheld.has('source') ? { source: null, source_reason: 'licence' } : {}),
+  };
+  out.digest = hashOf(out);
+  return out;
+}
+
 // ---------------------------------------------------------------- revisions
 
 /** The revision in force at `at` (null = now), plus who superseded it. */
@@ -163,7 +213,6 @@ function decimalOrNull(v, reason) {
 function projectRating(subjectId, kind, rev, evidence, ctx, withheld) {
   const approved = rev.status === 'approved';
   const value = approved ? decimalOrNull(rev.value, 'not-available') : { value: null, reason: rev.unavailable_reason || 'not-available' };
-  const lic = (f) => withheld.has(f);
   const body = {
     api_version: API_VERSION,
     kind,
@@ -176,7 +225,6 @@ function projectRating(subjectId, kind, rev, evidence, ctx, withheld) {
       direction: rev.direction,
     },
     components: (rev.components || []).map((c) => {
-      if (lic('components.' + c.name)) return { name: c.name, value: null, reason: 'licence' };
       const v = decimalOrNull(c.value, c.reason);
       return { name: c.name, value: v.value, reason: v.reason };
     }),
@@ -193,13 +241,12 @@ function projectRating(subjectId, kind, rev, evidence, ctx, withheld) {
     },
     revision: { id: rev.revision, superseded_by: rev.superseded_by ?? null, superseded_at: iso(rev.superseded_at) },
     method: { id: rev.method.id, version: rev.method.version },
-    source: lic('source') ? null : (rev.sources || []).map((s) => ({ id: s.id, class: s.class })),
-    source_reason: lic('source') ? 'licence' : null,
+    source: (rev.sources || []).map((s) => ({ id: s.id, class: s.class })),
+    source_reason: null,
     evidence: evidence ? { id: evidence.id, digest: evidence.digest } : null,
   };
   if (!approved && body.rating.value !== null) throw new Error('unreachable: value on unapproved rating');
-  body.digest = hashOf(body);
-  return body;
+  return redactRating(body, withheld);
 }
 
 // ---------------------------------------------------------------- endpoints
@@ -221,8 +268,9 @@ export function getRating(ctx, store, { kind, subject, as_of }) {
     if (ev.final !== true) return fail('not_final');
     evidence = ev;
   }
-  const withheld = new Set(ctx.rights ? ctx.rights({ subject, kind, revision: rev.revision }) : []);
-  const body = projectRating(subject, kind, rev, evidence, { ...ctx, as_of: asOf.at }, withheld);
+  const rights = withheldFields(ctx, store, { subject, kind, revision: rev.revision });
+  if (!rights.ok) return rights;
+  const body = projectRating(subject, kind, rev, evidence, { ...ctx, as_of: asOf.at }, rights.withheld);
   return { ok: true, http: 200, body, quota_remaining: g.quota_remaining };
 }
 
@@ -236,6 +284,8 @@ export function getEvidence(ctx, store, { id }) {
   if (!g.ok) return g;
   if ((ev.book ?? null) !== (g.subj.book ?? null)) return fail('cross_book_evidence');
   if (ev.final !== true) return fail('not_final');
+  const rights = withheldFields(ctx, store, { subject: ev.subject, kind: g.subj.kind, revision: ev.revision });
+  if (!rights.ok) return rights;
   const body = {
     api_version: API_VERSION,
     id: ev.id,
@@ -246,7 +296,9 @@ export function getEvidence(ctx, store, { id }) {
     captured_at: iso(ev.captured_at),
     final: true,
     method: { id: ev.method.id, version: ev.method.version },
-    inputs: (ev.inputs || []).map((i) => ({ name: i.name, value: i.value ?? null, reason: i.value == null ? (i.reason || 'not-available') : null, unit: i.unit ?? null })),
+    inputs: (ev.inputs || []).map((i) => (inputWithheld(rights.withheld, i.name)
+      ? { name: i.name, value: null, reason: 'licence', unit: i.unit ?? null }
+      : { name: i.name, value: i.value ?? null, reason: i.value == null ? (i.reason || 'not-available') : null, unit: i.unit ?? null })),
     exclusions: [...(ev.exclusions || [])],
     digest: ev.digest,
   };
@@ -254,6 +306,7 @@ export function getEvidence(ctx, store, { id }) {
 }
 
 const STRESS_KEYS = ['position', 'shock_pct', 'as_of'];
+const STRESS_INPUTS = Object.freeze(['collateral_usd', 'debt_usd', 'liquidation_threshold']);
 
 /** Validate the bounded stress input: exactly one position and one shock. */
 export function validateStress(body) {
@@ -302,12 +355,17 @@ export function postStress(ctx, store, body) {
   if (ev.final !== true) return fail('not_final');
   const pos = ev.position;
   if (!pos || ![pos.collateral_usd, pos.debt_usd, pos.liquidation_threshold].every(isDecimal)) return fail('not_found');
+  const rights = withheldFields(ctx, store, { subject: body.position, kind: g.subj.kind, revision: rev.revision });
+  if (!rights.ok) return rights;
+  // The health factor is computed from these inputs, so one withheld input withholds the result too.
+  const hidden = (name) => inputWithheld(rights.withheld, name);
+  const anyHidden = STRESS_INPUTS.some(hidden);
   const baseline = stressedHealthFactor(pos, '0');
   const stressed = stressedHealthFactor(pos, body.shock_pct);
   // Parity: a report published from the same revision must show the same number.
   const report = store.reports ? store.reports.get(rev.revision) : null;
   let parity = { report_revision: null, report_value: null, match: null };
-  if (report && report.stress && report.stress[body.shock_pct] !== undefined) {
+  if (!anyHidden && report && report.stress && report.stress[body.shock_pct] !== undefined) {
     const rv = report.stress[body.shock_pct];
     const match = rv === stressed.value;
     if (!match) return fail('parity_failed', { retry_after_s: 300 });
@@ -317,9 +375,9 @@ export function postStress(ctx, store, body) {
     api_version: API_VERSION,
     position: body.position,
     shock: { asset: 'collateral', pct: body.shock_pct },
-    health_factor: { value: stressed.value, value_reason: stressed.reason, scale: 'ratio', direction: 'higher_is_safer', dp: STRESS_LIMITS.hf_dp },
-    baseline: { value: baseline.value, value_reason: baseline.reason },
-    inputs: { collateral_usd: pos.collateral_usd, debt_usd: pos.debt_usd, liquidation_threshold: pos.liquidation_threshold },
+    health_factor: { value: anyHidden ? null : stressed.value, value_reason: anyHidden ? 'licence' : stressed.reason, scale: 'ratio', direction: 'higher_is_safer', dp: STRESS_LIMITS.hf_dp },
+    baseline: { value: anyHidden ? null : baseline.value, value_reason: anyHidden ? 'licence' : baseline.reason },
+    inputs: Object.fromEntries(STRESS_INPUTS.map((name) => [name, hidden(name) ? null : pos[name]])),
     excluded: [...(ev.exclusions || [])],
     assumptions: [...STRESS_ASSUMPTIONS],
     revision: rev.revision,
@@ -347,11 +405,13 @@ const ERROR_MESSAGES = Object.freeze({
   unsupported_kind: 'Kind must be one of asset, protocol, wallet, position.',
   invalid_subject: 'Identifiers are opaque subj_ or ev_ values.',
   invalid_as_of: 'as_of must be an ISO-8601 UTC time not in the future.',
+  invalid_query: 'The only query parameter is as_of, on ratings, given once.',
   invalid_body: 'Body must contain position, shock_pct and optionally as_of.',
   shock_out_of_bounds: 'shock_pct must be between -95 and 0 with at most 4 decimals.',
   quota_exhausted: 'Quota exhausted.',
   stale: 'Publication authority could not be confirmed recently; retry later.',
   quota_unavailable: 'Usage could not be counted; the request was not served.',
+  rights_unavailable: 'Data rights could not be resolved; the request was not served.',
   parity_failed: 'The computed value disagrees with the published report; not served.',
 });
 
@@ -374,13 +434,18 @@ export async function routeV2(request, deps) {
   const url = new URL(request.url);
   const ctx = await deps.ctxFor(request);
   let m;
+  // A misspelled or repeated as_of must not quietly return the current rating.
+  const queryOk = (allowed) => [...new Set(url.searchParams.keys())].every((k) => allowed.includes(k) && url.searchParams.getAll(k).length === 1);
   if (request.method === 'GET' && (m = /^\/v2\/ratings\/([^/]+)\/([^/]+)$/.exec(url.pathname))) {
+    if (ctx.auth?.tenant && !queryOk(['as_of'])) return toResponse(fail('invalid_query'));
     return toResponse(getRating(ctx, deps.store, { kind: m[1], subject: m[2], as_of: url.searchParams.get('as_of') }));
   }
   if (request.method === 'GET' && (m = /^\/v2\/evidence\/([^/]+)$/.exec(url.pathname))) {
+    if (ctx.auth?.tenant && !queryOk([])) return toResponse(fail('invalid_query'));
     return toResponse(getEvidence(ctx, deps.store, { id: m[1] }));
   }
   if (request.method === 'POST' && url.pathname === '/v2/stress') {
+    if (ctx.auth?.tenant && !queryOk([])) return toResponse(fail('invalid_query'));
     const input = await readBoundedJson(request, 2048);
     if (!input.ok) return toResponse(fail('invalid_body'));
     return toResponse(postStress(ctx, deps.store, input.body));

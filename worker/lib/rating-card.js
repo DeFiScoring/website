@@ -16,6 +16,7 @@ export const WITHHELD_REASONS = Object.freeze({
   withdrawn: 'The rating was withdrawn.',
   corrected: 'A correction was published; reload to see the corrected rating.',
   superseded: 'A newer rating replaced this one; reload to see it.',
+  pending_update: 'An update to this rating is still arriving; reload to see it.',
   expired: 'The rating is older than this page may show.',
 });
 
@@ -27,6 +28,8 @@ export function cardState(body, { now, max_age_ms = DEFAULT_MAX_AGE_MS, events =
   if (!rights || rights.display !== true) return { state: 'withheld', reason: 'no_display_right' };
   if (events?.withdrawn) return { state: 'withheld', reason: 'withdrawn' };
   if (events && events.revision && events.revision !== body.revision.id) return { state: 'withheld', reason: 'corrected' };
+  if (events?.pending) return { state: 'withheld', reason: 'pending_update' };
+  if (events?.status != null && events.status !== 'approved') return { state: 'withheld', reason: 'unavailable' };
   if (body.revision.superseded_by) return { state: 'withheld', reason: 'superseded' };
   if (body.status !== 'approved' || body.rating.value === null) return { state: 'withheld', reason: 'unavailable' };
   const published = Date.parse(body.timing.published_at);
