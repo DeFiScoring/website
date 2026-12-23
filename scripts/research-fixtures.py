@@ -11,6 +11,12 @@ import json, hashlib, os
 from decimal import Decimal
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","fixtures","research")+os.sep
 ALPH="0123456789abcdefghjkmnpqrstvwxyz"
+# Repeated-byte contract addresses (docs/identity-hygiene.md): one byte per
+# asset, in the order the names are first asked for, so no two assets share one.
+_demo_addresses={}
+def demo_address(name):
+    return "%02x"%_demo_addresses.setdefault(name,len(_demo_addresses)+1)*20
+
 def aid(prefix, seed):
     h=hashlib.sha256(seed.encode()).digest()
     n=int.from_bytes(h[:17],'big')
@@ -296,7 +302,7 @@ for r in rows:
     if key=="MIN": tl=[]
     tl.sort(key=lambda e:(e["occurred_at"],e["id"]))
     asset={"asset_id":r["asset_id"],"name":r["name"],"symbol":r["symbol"],"classes":r["classes"],"subject_type":"asset",
-           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":"eip155:990001/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":"Demo chain 990001"}],
+           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":"eip155:990001/erc20:0x"+demo_address(r["name"]),"chain":"Demo chain 990001"}],
            "issuer":{"entity_id":aid("ent",r["name"]),"name":r["name"]+" Demo Issuer"} if "rwa" in r["classes"] or "stablecoin" in r["classes"] else None,
            "relationships":[],"lifecycle":{"status":"active"}}
     if key=="Kelvin Bridged AUR":
