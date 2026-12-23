@@ -13,7 +13,7 @@ Everything here ran on synthetic fixtures. No node, provider, Gateway or paid se
 | [#1384](https://github.com/DeFiScoring/website/pull/1384) | #785, #787, #788, #789 | Admission, strict reads, ingest outbox and fork recovery refuse inputs that used to pass |
 | [#1386](https://github.com/DeFiScoring/website/pull/1386) | #790, #791, #795, #832 | Independent check of the lending position; stricter replay, position and Morpho inputs; packet cites the check |
 | [#1390](https://github.com/DeFiScoring/website/pull/1390) | #208, #209, #213, #214, #258, #259 | Reorg returns, leases, races, health lag, shadow evidence, future revocation times |
-| #NUM | #785, #793, #832 | Per-network record, unstated cost usage, this handoff |
+| [#1396](https://github.com/DeFiScoring/website/pull/1396) | #785, #793, #832 | Per-network record, unstated cost usage, this handoff |
 
 `main` fails its changelog check because of three #156 notes. [#1362](https://github.com/DeFiScoring/website/pull/1362) repairs them. Until it merges, these PRs show the same failure.
 
