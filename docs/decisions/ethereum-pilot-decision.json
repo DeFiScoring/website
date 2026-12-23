@@ -349,7 +349,8 @@
       "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "test/lending-pilot.mjs C6"
+        "test/lending-pilot.mjs C6",
+        "scripts/oracle/lending_position_oracle.py"
       ],
       "blocker": "No approved deployment-era snapshot or independently reconciled live position (#790)",
       "reassess_on": "2027-01-15"
@@ -364,7 +365,8 @@
       "evidence": [
         "test/position-math.mjs",
         "test/loan-health.mjs",
-        "test/pro-acceptance.mjs"
+        "test/pro-acceptance.mjs",
+        "scripts/oracle/lending_position_oracle.py"
       ],
       "blocker": "Repeat the arithmetic reconciliation at the admitted deployment and revision (#791)",
       "reassess_on": "2027-01-15"
