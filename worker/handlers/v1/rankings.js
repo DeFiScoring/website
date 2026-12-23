@@ -2,7 +2,7 @@
 // ----------------------------------------------------------------------------
 // Contract: docs/data-contracts/read-api-v1.md, "Rankings and capitalization".
 //
-//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=
+//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=; ?class= ?backing= ?chain=
 //   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
 //   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
 //   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
@@ -24,8 +24,12 @@
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
+import { classify, CLASSES } from '../../lib/classification.js';
+import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 
+// #164: how wrapped, bridged and receipt tokens are kept from counting twice.
+const COUNTING_RULES_URL = '/methodology/#counting-once';
 const PREFIX = '/api/v1';
 const COHORTS = new Set(['fungible', 'nft', 'rwa']);
 const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
@@ -142,6 +146,7 @@ function snapshotMeta(h, prev) {
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
     corrections_policy_url: CORRECTIONS_POLICY_URL,
+    counting_rules_url: COUNTING_RULES_URL,
   };
 }
 
@@ -187,7 +192,47 @@ async function citedObservations(db, rows) {
   return out;
 }
 
-function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
+// #217: the registry's ticker, display name and primary class for each row, so
+// a reader of the ranking can name a subject without one request per row. Same
+// rules as the directory (assets.js namesAt / classify), read at the snapshot's
+// own time with its publication as the knowledge cutoff: a name recorded later
+// does not change an earlier snapshot's body. One statement per table whatever
+// the page size. Null with a reason when nothing is recorded, when the
+// registry tables are absent, or under a source licence.
+const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class']);
+async function displayFields(ctx, h) {
+  const read = async (table, where, order) => {
+    const { results } = await ctx.db.prepare(
+      `SELECT * FROM ${table} WHERE subject_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?)
+          AND ${where}${R.AS_OF_SQL} ORDER BY subject_id, ${order}`,
+    ).bind(h.snapshot_id, ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
+    const by = new Map();
+    for (const r of results) { if (!by.has(r.subject_id)) by.set(r.subject_id, []); by.get(r.subject_id).push(r); }
+    return by;
+  };
+  let names, labels;
+  try {
+    [names, labels] = await Promise.all([
+      read('registry_names', "state <> 'disputed' AND ", 'recorded_at DESC, id DESC'),
+      read('registry_labels', '', 'id'),
+    ]);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e))) throw e;
+    names = labels = null;
+  }
+  return (subjectId) => {
+    const name = (kind) => names?.get(subjectId)?.find((r) => r.name_kind === kind)?.value ?? null;
+    const out = { ticker: name('ticker'), display_name: name('display_name'), class: labels ? classify(labels.get(subjectId) || []).primary : null };
+    const nulls = {};
+    for (const f of DISPLAY_FIELDS) {
+      if (ctx.withheld.has(f)) { out[f] = null; nulls[f] = 'licence'; }
+      else if (out[f] == null) nulls[f] = names ? 'not-recorded' : 'not-available';
+    }
+    return { ...out, null_reasons: nulls };
+  };
+}
+
+function rowOut(r, { tieValues, prevRanks, cohort, cited, display }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   const src = (kind) => {
     const o = inputs[`${kind}_obs_id`] ? cited?.[kind].get(inputs[`${kind}_obs_id`]) : null;
@@ -196,6 +241,7 @@ function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
   return {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
+    ...display(r.subject_id),
     rank: r.rank ?? null,
     rank_status: r.row_status,
     tie: r.rank != null && (tieValues.get(r.cap_value) || 0) > 1,
@@ -221,6 +267,44 @@ async function loadRows(db, h) {
   return results;
 }
 
+// Row filters (#166, #170). A filter selects rows; it never changes a rank,
+// which stays the rank in the whole cohort.
+const BACKINGS = CLASSES.stablecoin.sub_labels;
+const CHAIN_RE = /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+function filtersOf(q) {
+  const f = { class: q.get('class'), backing: q.get('backing'), chain: q.get('chain') };
+  if (f.class && !Object.hasOwn(CLASSES, f.class)) return { error: 'unknown class' };
+  if (f.backing && !BACKINGS.includes(f.backing)) return { error: `backing must be one of ${BACKINGS.join(', ')}` };
+  if (f.backing && f.class && f.class !== 'stablecoin') return { error: 'backing applies to class stablecoin only' };
+  if (f.chain && !CHAIN_RE.test(f.chain)) return { error: 'chain must be CAIP-2, e.g. eip155:1' };
+  return { f: f.class || f.backing || f.chain ? f : null };
+}
+
+/**
+ * The subjects that pass the filters, from the registry as of the snapshot's
+ * time and as known at its publication. Both are fixed per snapshot, so a
+ * label recorded later does not change a snapshot-addressed page.
+ */
+async function filteredSubjects(db, h, f) {
+  const b = R.asOfBinds(ms(h.snapshot_at), ms(h.published_at));
+  let keep = null;
+  const and = (ids) => { keep = keep ? new Set([...keep].filter((x) => ids.has(x))) : ids; };
+  if (f.class || f.backing) {
+    const { results } = await db.prepare(`SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`).bind(...b).all();
+    const by = new Map();
+    for (const l of results) { if (!by.has(l.subject_id)) by.set(l.subject_id, []); by.get(l.subject_id).push(l); }
+    const want = f.class || 'stablecoin';
+    and(new Set([...by].filter(([, ls]) => classify(ls).primary === want
+      && (!f.backing || ls.some((l) => l.label === 'stablecoin' && l.sub_label === f.backing && l.state !== 'disputed'))).map(([id]) => id)));
+  }
+  if (f.chain) {
+    const { results } = await db.prepare(`SELECT DISTINCT asset_id FROM registry_deployments
+      WHERE provisional = 0 AND status <> 'withdrawn' AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
+    and(new Set(results.map((r) => r.asset_id)));
+  }
+  return keep;
+}
+
 async function rankings(ctx, cohort) {
   if (!COHORTS.has(cohort)) return ctx.fail('not_found', `unknown cohort ${cohort}`);
   const q = ctx.url.searchParams;
@@ -228,6 +312,8 @@ async function rankings(ctx, cohort) {
   for (const i of include) if (!['withheld', 'excluded', 'pending', 'tombstoned', 'all'].includes(i)) return ctx.fail('invalid_parameter', `unknown include ${i}`);
   const limit = q.get('limit') == null ? DEFAULT_LIMIT : Number(q.get('limit'));
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return ctx.fail('invalid_parameter', `limit must be 1–${MAX_LIMIT}`);
+  const flt = filtersOf(q);
+  if (flt.error) return ctx.fail('invalid_parameter', flt.error);
   let after = -1;
   if (q.get('cursor')) {
     const c = decodeCursor(q.get('cursor'));
@@ -253,7 +339,8 @@ async function rankings(ctx, cohort) {
   const tieValues = new Map();
   for (const r of all) if (r.rank != null) tieValues.set(r.cap_value, (tieValues.get(r.cap_value) || 0) + 1);
   const wanted = include.has('all') ? null : new Set(['ranked', ...include]);
-  const rows = all.filter((r) => !wanted || wanted.has(r.row_status)).map((r, i) => ({ i, r }));
+  const passing = flt.f ? await filteredSubjects(ctx.db, h, flt.f) : null;
+  const rows = all.filter((r) => (!wanted || wanted.has(r.row_status)) && (!passing || passing.has(r.subject_id))).map((r, i) => ({ i, r }));
   const page = rows.filter((x) => x.i > after).slice(0, limit);
   const more = page.length && rows.some((x) => x.i > page[page.length - 1].i);
   const nextQ = new URLSearchParams(q);
@@ -268,11 +355,13 @@ async function rankings(ctx, cohort) {
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
   const cited = await citedObservations(ctx.db, page.map((x) => x.r));
+  const display = await displayFields(ctx, h);
   const meta = snapshotMeta(h, prev);
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
+  if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited })), status,
+    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited, display })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },

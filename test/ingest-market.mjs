@@ -78,7 +78,7 @@ check("budgets are provisional configuration", DEFAULT_BUDGETS.maxSubrequests > 
 /* ---------- disabled by default ---------- */
 {
   const db = freshDb();
-  const r = await runMarketIngest({ HEALTH_DB: db }, { sources: adapters(), subjects: FX.subjects, transport: recordedTransport(), allowRecorded: true });
+  const r = await runMarketIngest({ HEALTH_DB: db }, { sources: adapters(), evidence: { put: async () => {} }, subjects: FX.subjects, transport: recordedTransport(), allowRecorded: true });
   check("disabled job: skipped, nothing requested, nothing written", r.outcome === "skipped" &&
     one(db, "SELECT COUNT(*) n FROM price_observations").n === 0 && one(db, "SELECT COUNT(*) n FROM job_runs").n === 0, r);
 }
@@ -90,6 +90,21 @@ const now = clock(T + 1000);
 const store = memStore();
 const tr = recordedTransport();
 const base = { sources: adapters(), subjects: FX.subjects, allowRecorded: true, evidence: store, now };
+{
+  // #196: with no evidence store nothing is fetched and nothing is written.
+  const d = freshDb();
+  let asked = 0;
+  const r = await runMarketIngest(envFor(d), { ...base, evidence: undefined, transport: async () => { asked++; return { status: 200, text: "{}" }; } });
+  const n = (await d.prepare("SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) AS n").first()).n;
+  check("no evidence store: the run fails as evidence_unavailable, with no request and no row",
+    r.outcome === "failed" && r.errorClass === "evidence_unavailable" && asked === 0 && n === 0 && Object.values(r.sources).some((x) => x.reason === "evidence_unavailable"), { r, asked, n });
+  const d2 = freshDb();
+  let threw = false;
+  try { await runMarketIngest(envFor(d2), { ...base, transport: recordedTransport(), evidence: { put: async () => { throw new Error("bucket down"); } } }); } catch { threw = true; }
+  const n2 = (await d2.prepare("SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) AS n").first()).n;
+  const last = await d2.prepare("SELECT outcome FROM job_runs ORDER BY id DESC LIMIT 1").first();
+  check("evidence store failing: no row is written and the run is recorded failed", n2 === 0 && last.outcome === "failed", { threw, n2, last });
+}
 const r1 = await runMarketIngest(env, { ...base, transport: tr });
 {
   check("complete run: outcome ok", r1.outcome === "ok", r1);
@@ -159,7 +174,7 @@ const kinds = {
 };
 for (const [kind, o] of Object.entries(kinds)) {
   const d = freshDb();
-  const r = await runMarketIngest(envFor(d), { sources: [ad1()], subjects: one1, allowRecorded: true, now: () => T, ...o });
+  const r = await runMarketIngest(envFor(d), { sources: [ad1()], evidence: { put: async () => {} }, subjects: one1, allowRecorded: true, now: () => T, ...o });
   const outcome = r.outcomes[one1[0].subject_id]["src:feed-a|price"];
   const rows = one(d, "SELECT COUNT(*) n FROM price_observations").n + one(d, "SELECT COUNT(*) n FROM supply_observations").n;
   check(`${kind}: typed outcome, run failed, zero rows written`, outcome === kind && r.outcome === "failed" && rows === 0, { outcome, r: r.outcome, rows });
@@ -182,7 +197,7 @@ for (const [kind, o] of Object.entries(kinds)) {
     { id: "a-05", price: "2.5", currency: "usd", ts: FX.observed_base_unix_s },
   ] });
   const ad = jsonFeedAdapter({ source_id: "src:feed-a", base_url: "https://feed-a.example/v1", recorded: true, datasets: ["price"] });
-  const r = await runMarketIngest(envFor(d), { sources: [ad], subjects: subs, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: body }) });
+  const r = await runMarketIngest(envFor(d), { sources: [ad], evidence: { put: async () => {} }, subjects: subs, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: body }) });
   const o = (i) => r.outcomes[subs[i].subject_id]["src:feed-a|price"];
   check("a zero price is malformed, never stored", o(0) === "malformed" && !one(d, "SELECT 1 x FROM price_observations WHERE price = '0'"));
   check("non-numeric and negative prices are malformed", o(1) === "malformed" && o(2) === "malformed");
@@ -192,14 +207,14 @@ for (const [kind, o] of Object.entries(kinds)) {
   const sbody = JSON.stringify({ data: [{ id: "a-01", amount: "0", decimals: 18, definition: "circulating", ts: FX.observed_base_unix_s },
     { id: "a-02", amount: "5", decimals: 18, definition: "total", ts: FX.observed_base_unix_s }] });
   const sad = jsonFeedAdapter({ source_id: "src:feed-a", base_url: "https://feed-a.example/v1", recorded: true, datasets: ["supply:circulating"] });
-  const r2 = await runMarketIngest(envFor(d), { sources: [sad], subjects: subs.slice(0, 2), allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: sbody }) });
+  const r2 = await runMarketIngest(envFor(d), { sources: [sad], evidence: { put: async () => {} }, subjects: subs.slice(0, 2), allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: sbody }) });
   check("a verified zero supply is observed-zero", r2.outcomes[subs[0].subject_id]["src:feed-a|supply:circulating"] === "observed-zero" &&
     one(d, "SELECT status FROM supply_observations WHERE subject_id = ?", subs[0].subject_id)?.status === "observed_zero");
   check("a supply of another definition is malformed, not stored as circulating", r2.outcomes[subs[1].subject_id]["src:feed-a|supply:circulating"] === "malformed");
 
   const unmapped = { subject_type: "asset", subject_id: "ast_" + "Z".repeat(26), provider_ids: {} };
   const t = recordedTransport();
-  const r3 = await runMarketIngest(envFor(freshDb()), { sources: [ad], subjects: [unmapped], allowRecorded: true, now: () => T, transport: t });
+  const r3 = await runMarketIngest(envFor(freshDb()), { sources: [ad], evidence: { put: async () => {} }, subjects: [unmapped], allowRecorded: true, now: () => T, transport: t });
   check("a subject without a provider mapping is unavailable and not requested", r3.outcomes[unmapped.subject_id]["src:feed-a|price"] === "unavailable" && t.calls.length === 0);
 }
 
@@ -210,7 +225,7 @@ for (const [kind, o] of Object.entries(kinds)) {
   const s = [FX.subjects[0]];
   const ad = jsonFeedAdapter({ source_id: "src:feed-a", base_url: "https://feed-a.example/v1", recorded: true, datasets: ["price"] });
   const at = (ts, price) => async () => ({ status: 200, text: `{"data":[{"id":"a-01","price":"${price}","currency":"USD"${ts == null ? "" : `,"ts":${ts}`}}]}` });
-  const go = (transport, t) => runMarketIngest(e, { sources: [ad], subjects: s, allowRecorded: true, now: () => t, transport });
+  const go = (transport, t) => runMarketIngest(e, { sources: [ad], evidence: { put: async () => {} }, subjects: s, allowRecorded: true, now: () => t, transport });
   const ts0 = FX.observed_base_unix_s;
   await go(at(ts0, "2"), T + 1000);
   await go(at(ts0 - 600, "1"), T + 2000);
@@ -236,7 +251,7 @@ for (const [kind, o] of Object.entries(kinds)) {
   const d = freshDb();
   const e = envFor(d);
   const t = recordedTransport();
-  const b = { sources: adapters(["src:feed-b"]), subjects: FX.subjects, allowRecorded: true, now: () => T + 1000, transport: t };
+  const b = { sources: adapters(["src:feed-b"]), evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, now: () => T + 1000, transport: t };
   const r1 = await runMarketIngest(e, { ...b, budgets: { maxSubrequests: 2 } });
   check("subrequest budget exhausted mid-run → partial", r1.outcome === "partial" && r1.budget === "subrequests", { o: r1.outcome, b: r1.budget });
   const cp = one(d, "SELECT cursor FROM job_checkpoints WHERE job = ? AND partition_key = 'src:feed-b|price'", JOB);
@@ -259,7 +274,7 @@ for (const [kind, o] of Object.entries(kinds)) {
 {
   const t = recordedTransport();
   const live = jsonFeedAdapter({ source_id: "src:vendor", base_url: "https://vendor.example/v1", datasets: ["price"] });
-  const r = await runMarketIngest(envFor(freshDb()), { sources: [live], subjects: FX.subjects, now: () => T, transport: t });
+  const r = await runMarketIngest(envFor(freshDb()), { sources: [live], evidence: { put: async () => {} }, subjects: FX.subjects, now: () => T, transport: t });
   check("enabling an unlicensed live source is refused: skipped, not requested", r.outcome === "skipped" && r.sources["src:vendor"].reason === "unlicensed" && t.calls.length === 0, r);
 }
 
@@ -269,9 +284,9 @@ for (const [kind, o] of Object.entries(kinds)) {
   const e = envFor(d);
   const broken = { ...ad1(), parse() { throw new TypeError("adapter bug"); } };
   let threw = false;
-  try { await runMarketIngest(e, { sources: [broken], subjects: one1, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: "{}" }) }); } catch { threw = true; }
+  try { await runMarketIngest(e, { sources: [broken], evidence: { put: async () => {} }, subjects: one1, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: "{}" }) }); } catch { threw = true; }
   check("a programming error fails the run (recorded) …", threw && one(d, "SELECT outcome FROM job_runs WHERE job = ?", JOB).outcome === "failed");
-  const r = await scheduledMarketIngest(e, { sources: [broken], subjects: one1, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: "{}" }) });
+  const r = await scheduledMarketIngest(e, { sources: [broken], evidence: { put: async () => {} }, subjects: one1, allowRecorded: true, now: () => T, transport: async () => ({ status: 200, text: "{}" }) });
   let after = null;
   await withJobRun(e, "rescore", async () => { after = "ran"; return { ok: true }; });
   check("… but scheduledMarketIngest never throws, and the next job still runs", r.outcome === "failed" && after === "ran" &&

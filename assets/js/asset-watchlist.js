@@ -121,27 +121,50 @@
     return '<p class="aw-err" role="alert">Could not save: ' + esc(what) + ". Nothing was changed. <button type=\"button\" class=\"rs-btn rs-btn--small\" data-retry>Retry</button></p>";
   }
 
-  function itemRow(list, it) {
-    var v = itemView(it), g = it.rating;
-    var name = v.tombstoned
+  function nameCell(it, v) {
+    return (v.tombstoned
       ? esc(it.name) + ' <span class="rs-sub">(' + esc(it.symbol) + ")</span>"
-      : '<a href="/research/asset/?id=' + esc(it.asset_id) + '">' + esc(it.name) + '</a> <span class="rs-sub">' + esc(it.symbol) + "</span>";
-    var rating = v.tombstoned
-      ? '<span data-successor>Retired ' + esc(day(it.lifecycle.date)) + (v.successor ? '. Successor: <a href="/research/asset/?id=' + esc(v.successor.id) + '">' + esc(v.successor.name) + "</a>" : "") + "</span>"
-      : (g ? (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
-          C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
-            as_of: g.as_of, model_version: g.model_version, horizon: g.horizon }, { name: it.name }) : "No rating published");
-    return '<tr data-item="' + esc(it.asset_id) + '">' +
-      '<th scope="row" data-label="Asset">' + name + (it.note ? '<span class="rs-sub" data-note>Note: ' + esc(it.note) + "</span>" : "") + "</th>" +
-      '<td data-label="Risk severity">' + rating + "</td>" +
-      '<td data-label="Change">' + (v.sinceAdded ? '<span class="rs-sub" data-since="added">' + esc(v.sinceAdded) + "</span>" : "—") +
-        (v.sinceVisit ? '<span class="rs-sub" data-since="visit">' + esc(v.sinceVisit) + "</span>" : "") + "</td>" +
-      '<td data-label="Rank and cap">' + esc(v.rank) + '<span class="rs-sub">' + esc(v.cap) + (v.capAsOf ? ", as of " + esc(day(v.capAsOf)) : "") + "</span></td>" +
-      '<td data-label="Status">' + (v.flags.length ? v.flags.map(function (f) { return S.badge(f.state, { text: f.text }); }).join(" ") : '<span class="rs-sub" style="display:inline">Current</span>') + "</td>" +
-      '<td data-label="Actions"><details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(it.name) + "</span></summary><div class=\"aw-menu__body\">" +
-        (v.tombstoned ? "" : '<a href="/research/alerts/rule/?subject_type=asset&amp;subject_id=' + esc(it.asset_id) + '" data-rule>Create a threshold alert</a>') +
-        '<button type="button" class="rs-btn rs-btn--small" data-remove="' + esc(it.asset_id) + '" data-list="' + esc(list.list_id) + '" data-name="' + esc(it.name) + '">Remove from ' + esc(list.name) + "</button>" +
-      "</div></details><div data-row-msg></div></td></tr>";
+      : '<a href="/research/asset/?id=' + esc(it.asset_id) + '">' + esc(it.name) + '</a> <span class="rs-sub">' + esc(it.symbol) + "</span>") +
+      (it.note ? '<span class="rs-sub" data-note>Note: ' + esc(it.note) + "</span>" : "");
+  }
+  function ratingCell(it, v) {
+    var g = it.rating;
+    if (v.tombstoned) {
+      return '<span data-successor>Retired ' + esc(day(it.lifecycle.date)) + (v.successor ? '. Successor: <a href="/research/asset/?id=' + esc(v.successor.id) + '">' + esc(v.successor.name) + "</a>" : "") + "</span>";
+    }
+    if (!g) return "No rating published";
+    return (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
+      C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
+        as_of: g.as_of, model_version: g.model_version, horizon: g.horizon, critical_condition: it.critical_condition }, { name: it.name });
+  }
+  function actionsCell(list, it, v) {
+    return '<details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(it.name) + "</span></summary><div class=\"aw-menu__body\">" +
+      (v.tombstoned ? "" : '<a href="/research/alerts/rule/?subject_type=asset&amp;subject_id=' + esc(it.asset_id) + '" data-rule>Create a threshold alert</a>') +
+      '<button type="button" class="rs-btn rs-btn--small" data-remove="' + esc(it.asset_id) + '" data-list="' + esc(list.list_id) + '" data-name="' + esc(it.name) + '">Remove from ' + esc(list.name) + "</button>" +
+      "</div></details><div data-row-msg></div>";
+  }
+  // Through the shared table (#535). Not sortable: the list keeps the order the API gave.
+  function listTable(list) {
+    var col = function (key, label, cell, more) { return Object.assign({ key: key, label: label, cell: function (r) { return cell(r.it, r.v); } }, more); };
+    return root.DefiTable.html({
+      id: "t-" + list.list_id, className: "rs-table aw-table", plain: true, region: false, complete: true,
+      caption: { text: list.name + ": rating, change since added, rank, cap and status" },
+      rows: list.items.map(function (it) { return { it: it, v: itemView(it) }; }),
+      rowAttrs: function (r) { return { "data-item": r.it.asset_id }; },
+      columns: [
+        col("asset", "Asset", nameCell, { rowHeader: true }),
+        col("severity", "Risk severity", ratingCell),
+        col("change", "Change", function (it, v) {
+          return (v.sinceAdded ? '<span class="rs-sub" data-since="added">' + esc(v.sinceAdded) + "</span>" : "—") +
+            (v.sinceVisit ? '<span class="rs-sub" data-since="visit">' + esc(v.sinceVisit) + "</span>" : "");
+        }),
+        col("rank", "Rank and cap", function (it, v) { return esc(v.rank) + '<span class="rs-sub">' + esc(v.cap) + (v.capAsOf ? ", as of " + esc(day(v.capAsOf)) : "") + "</span>"; }),
+        col("status", "Status", function (it, v) {
+          return v.flags.length ? v.flags.map(function (f) { return S.badge(f.state, { text: f.text }); }).join(" ") : '<span class="rs-sub" style="display:inline">Current</span>';
+        }),
+        col("actions", "Actions", function (it, v) { return actionsCell(list, it, v); }),
+      ],
+    });
   }
 
   function listSection(list) {
@@ -154,9 +177,7 @@
       return h + S.block("empty", { title: list.name, detail: "No assets on this list yet. Use Watch on the asset index, an asset page or a comparison to add one.",
         action: { label: "Open the asset index", href: "/research/" } }) + "</section>";
     }
-    return h + '<table class="rs-table aw-table"><caption>' + esc(list.name) + ": rating, change since added, rank, cap and status</caption>" +
-      '<thead><tr><th scope="col">Asset</th><th scope="col">Risk severity</th><th scope="col">Change</th><th scope="col">Rank and cap</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' +
-      list.items.map(function (it) { return itemRow(list, it); }).join("") + "</tbody></table></section>";
+    return h + listTable(list) + "</section>";
   }
 
   function createForm(atLimit) {

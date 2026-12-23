@@ -9,10 +9,12 @@
   - expired or rolled-back generations;
   - unapproved records;
   - altered objects.
-- `tools/intel/contracts/release-manifest.v1.json` is the contract, and `docs/intel/releases.md` documents it. `test/intel-release-manifest.mjs` has 59 checks, offline, using throw-away keys. Threat `NT-T08-b` is implemented.
+- `tools/intel/contracts/release-manifest.v1.json` is the contract, and `docs/intel/releases.md` documents it. `test/intel-release-manifest.mjs` has 63 checks, offline, using throw-away keys. Threat `NT-T08-b` is implemented.
 - Internal tooling only: nothing is signed with a real key, written to a bucket or published.
 
 Follow-up: release channel publisher (#1096, #1097).
 
 - `tools/intel/lib/release-publish.mjs`: turns a verified, signed intelligence release into the files the local sync client reads, and turns admission revocations into revocation-notice entries. Internal tooling; not wired or deployed.
 - `test/intel-release-e2e.mjs`: the whole path over the real modules, from admission through review, release, sync and retrieval to revocation, with no test double.
+- Record state comes from replaying the admission log, not from the caller's copy. A signing key that is revoked at verification time is refused for every release, including those created before the revocation.
+- `tools/intel/lib/channel-store.mjs` writes a release and its notice to the bucket in a safe order, with checksums, read-back and conditional pointers. An interrupted write can be repeated. `tools/intel/contracts/release-channel.v1.json` now holds the versioned mapping between the release and the client formats. Not wired or deployed.

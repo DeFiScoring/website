@@ -414,10 +414,10 @@
   {
    "slot": "0048",
    "file": "0048_override_conditions.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 525,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; critical-condition columns on risk_overrides with the vocabulary as a trigger, and a trigger that refuses unreadable dates (#184)",
+   "sha256": "d20e522a51a046566998e79cc17668f407119af4e4fc747f62172ae1e689e979"
   },
   {
    "slot": "0049",
@@ -1025,73 +1025,73 @@
    "name": "roles",
    "owner_issue": 239,
    "migration": "0029",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "role_assignments",
    "owner_issue": 239,
    "migration": "0029",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "step_up_grants",
    "owner_issue": 242,
    "migration": "0030",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "step_up_consumptions",
    "owner_issue": 242,
    "migration": "0030",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "owner_bootstrap",
    "owner_issue": 243,
    "migration": "0031",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_transitions",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_verifications",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_shadow_reports",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "enrollment_criteria",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_events",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "batch_guards",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "chain_credentials",
    "owner_issue": 210,
    "migration": "0033",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_overrides",
@@ -1647,24 +1647,56 @@
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/changelog",
+   "method": "GET",
+   "owner_issue": 185,
+   "pr": 331,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}/transitions",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/coverage/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/revisions",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
   },
   {
    "route": "/api/v1/snapshots/latest",
@@ -3532,6 +3564,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "security-authz-sharing",
+   "test": "test/security-authz-sharing.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "38 checks; repaired and registered under #240"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-revocation-restore",
+   "test": "test/pro-revocation-restore.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "45 checks; registered under #240 for #751"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "revocation-ledger",
+   "test": "test/revocation-ledger.mjs",
+   "pr": 941,
+   "status": "main",
+   "note": "52 checks; registered under #240 for #531 and #751"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "action-pins",
    "test": "test/action-pins.mjs",
    "pr": 656,
@@ -3849,8 +3905,8 @@
    "file": "worker/index.js",
    "entry": "retire shared-secret POST /api/account/retention/run",
    "pr": 270,
-   "status": "requested",
-   "note": "session 08 deferred list"
+   "status": "carried",
+   "note": "removed by the #127 change that applies docs/handoffs/2026-12-18/S39-retire-retention-token.patch"
   },
   {
    "file": "worker/index.js",
@@ -4634,7 +4690,7 @@
    "file": "test/run.mjs",
    "entry": "membership-store-d1",
    "test": "test/membership-store-d1.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
    "pr": 973
   },
@@ -4650,7 +4706,7 @@
    "file": "test/run.mjs",
    "entry": "crosswalk-store",
    "test": "test/crosswalk-store.mjs",
-   "status": "requested",
+   "status": "main",
    "pr": 983,
    "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
   },
@@ -4658,7 +4714,7 @@
    "file": "test/run.mjs",
    "entry": "shared-observation-store-d1",
    "test": "test/shared-observation-store-d1.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
    "pr": 998
   },
@@ -4722,7 +4778,7 @@
    "file": "test/run.mjs",
    "entry": "intel-d1-schema",
    "test": "test/intel-d1-schema.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-architecture (or preview-isolation if #1141 has not landed)",
    "pr": 1143
   },
@@ -4730,7 +4786,7 @@
    "file": "test/run.mjs",
    "entry": "intel-r2-cas",
    "test": "test/intel-r2-cas.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-d1-schema",
    "pr": 1147
   },
@@ -4738,7 +4794,7 @@
    "file": "test/run.mjs",
    "entry": "intel-master-register",
    "test": "test/intel-master-register.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-r2-cas",
    "pr": 1152
   },
@@ -4746,7 +4802,7 @@
    "file": "test/run.mjs",
    "entry": "intel-architecture",
    "test": "test/intel-architecture.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after preview-isolation",
    "pr": 1141
   },
@@ -4754,7 +4810,7 @@
    "file": "test/run.mjs",
    "entry": "intel-resources",
    "test": "test/intel-resources.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-architecture",
    "pr": 1144
   },
@@ -4762,7 +4818,7 @@
    "file": "test/run.mjs",
    "entry": "intel-isolation",
    "test": "test/intel-isolation.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources",
    "pr": 1146
   },
@@ -4770,7 +4826,7 @@
    "file": "test/run.mjs",
    "entry": "intel-identities",
    "test": "test/intel-identities.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1142
   },
@@ -4778,7 +4834,7 @@
    "file": "test/run.mjs",
    "entry": "intel-redaction",
    "test": "test/intel-redaction.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
    "pr": 1155
   },
@@ -4786,7 +4842,7 @@
    "file": "test/run.mjs",
    "entry": "intel-ingest",
    "test": "test/intel-ingest.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-013): requested on #200; anchor: after intel-redaction; requires #1148 and #1149 (workerd)",
    "pr": 1157
   },
@@ -4794,15 +4850,39 @@
    "file": "test/run.mjs",
    "entry": "intel-runtime",
    "test": "test/intel-runtime.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1173
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-repo-index",
+   "test": "test/intel-repo-index.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1334
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-code-graph",
+   "test": "test/intel-code-graph.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1335
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-api-surface",
+   "test": "test/intel-api-surface.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1336
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-hardware",
    "test": "test/intel-hardware.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1176
   },
@@ -4810,7 +4890,7 @@
    "file": "test/run.mjs",
    "entry": "intel-model-registry",
    "test": "test/intel-model-registry.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1181
   },
@@ -4818,7 +4898,7 @@
    "file": "test/run.mjs",
    "entry": "intel-sandbox",
    "test": "test/intel-sandbox.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding; live section needs Linux namespaces, otherwise reported as not run)",
    "pr": 1211
   },
@@ -4826,7 +4906,7 @@
    "file": "test/run.mjs",
    "entry": "intel-validate",
    "test": "test/intel-validate.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
    "pr": 1154
   },
@@ -4842,7 +4922,7 @@
    "file": "test/run.mjs",
    "entry": "intel-limits",
    "test": "test/intel-limits.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: after intel-identities (standalone, no migration, no binding)",
    "pr": 1145
   },
@@ -4858,7 +4938,7 @@
    "file": "test/run.mjs",
    "entry": "intel-finmath",
    "test": "test/intel-finmath.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-architecture",
    "pr": 1182
   },
@@ -4874,9 +4954,649 @@
    "file": "test/run.mjs",
    "entry": "intel-chainacct",
    "test": "test/intel-chainacct.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-numref",
    "pr": 1196
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ai-adapter",
+   "test": "test/ai-adapter.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "agent-orchestrator",
+   "test": "test/agent-orchestrator.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-pr-submit",
+   "test": "test/intel-pr-submit.mjs",
+   "pr": 1190,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-qualification-targets",
+   "test": "test/intel-qualification-targets.mjs",
+   "pr": 1331,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-qualification",
+   "test": "test/intel-qualification.mjs",
+   "pr": 1185,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cohort-schedule",
+   "test": "test/cohort-schedule.mjs",
+   "pr": 936,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-patch-verification",
+   "test": "test/intel-patch-verification.mjs",
+   "pr": 1279,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cron-completion",
+   "test": "test/cron-completion.mjs",
+   "pr": 945,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cross-channel",
+   "test": "test/cross-channel.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "dependency-profiles",
+   "test": "test/dependency-profiles.mjs",
+   "pr": 902,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "deployment-chains",
+   "test": "test/deployment-chains.mjs",
+   "pr": 497,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "dev-keys",
+   "test": "test/dev-keys.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "heldout-eval",
+   "test": "test/heldout-eval.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "history-selectors-oracle",
+   "test": "test/history-selectors-oracle.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-experiment-protocol",
+   "test": "test/intel-experiment-protocol.mjs",
+   "pr": 1200,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-verification-020-024",
+   "test": "test/intel-verification-020-024.mjs",
+   "pr": 1327,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-backup",
+   "test": "test/intel-backup.mjs",
+   "pr": 1158,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-ci-debugging-repair-specialist",
+   "test": "test/intel-ci-debugging-repair-specialist.mjs",
+   "pr": 1276,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failure-fingerprint",
+   "test": "test/intel-failure-fingerprint.mjs",
+   "pr": 1175,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-financial-risk-specialist",
+   "test": "test/intel-financial-risk-specialist.mjs",
+   "pr": 1272,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-curriculum",
+   "test": "test/intel-curriculum.mjs",
+   "pr": 1195,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-longitudinal-eval",
+   "test": "test/intel-longitudinal-eval.mjs",
+   "pr": 1189,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-repair-patterns",
+   "test": "test/intel-repair-patterns.mjs",
+   "pr": 1183,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-research-gaps",
+   "test": "test/intel-research-gaps.mjs",
+   "pr": 1193,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-root-causes",
+   "test": "test/intel-root-causes.mjs",
+   "pr": 1178,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-signature",
+   "test": "test/intel-signature.mjs",
+   "pr": 1148,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-experience-consolidation",
+   "test": "test/intel-experience-consolidation.mjs",
+   "pr": 1199,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-promotion",
+   "test": "test/intel-promotion.mjs",
+   "pr": 1202,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "launch-matrix",
+   "test": "test/launch-matrix.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-desktop-client",
+   "test": "test/mcp-desktop-client.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-server",
+   "test": "test/mcp-server.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "offline-packet",
+   "test": "test/offline-packet.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "plan-rights",
+   "test": "test/plan-rights.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-export-parity",
+   "test": "test/pro-export-parity.mjs",
+   "pr": 1029,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-renewal-economics",
+   "test": "test/pro-renewal-economics.mjs",
+   "pr": 1029,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "payer-ledger-do",
+   "test": "test/payer-ledger-do.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-usage",
+   "test": "test/pro-usage.mjs",
+   "pr": 996,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ratings-v2",
+   "test": "test/ratings-v2.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "refusal-metrics",
+   "test": "test/refusal-metrics.mjs",
+   "pr": 903,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "release-evidence-components",
+   "test": "test/release-evidence-components.mjs",
+   "pr": 1001,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-verify-259",
+   "test": "test/reliability-verify-259.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-verify-e",
+   "test": "test/reliability-verify-e.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-regenerate",
+   "test": "test/report-regenerate.mjs",
+   "pr": 900,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-render",
+   "test": "test/report-render.mjs",
+   "pr": 900,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-cap-quality",
+   "test": "test/residual-cap-quality.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-risk-batch2",
+   "test": "test/residual-risk-batch2.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-risk-ledgers",
+   "test": "test/residual-risk-ledgers.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-workflow",
+   "test": "test/residual-workflow.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "restore-coordinated",
+   "test": "test/restore-coordinated.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "routing-acceptance",
+   "test": "test/routing-acceptance.mjs",
+   "pr": 947,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-ranking-journey",
+   "test": "test/reliability-ranking-journey.mjs",
+   "pr": 1028,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "stress-propagation",
+   "test": "test/stress-propagation.mjs",
+   "pr": 902,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-billing",
+   "test": "test/usage-billing.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-settlement",
+   "test": "test/usage-settlement.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-statement",
+   "test": "test/usage-statement.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "write-order-d1",
+   "test": "test/write-order-d1.mjs",
+   "pr": 945,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "lookthrough-read",
+   "test": "test/lookthrough-read.mjs",
+   "pr": 896,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-quarantine",
+   "test": "test/intel-quarantine.mjs",
+   "pr": 1149,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failures",
+   "test": "test/intel-failures.mjs",
+   "pr": 1161,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-queue",
+   "test": "test/intel-queue.mjs",
+   "pr": 1160,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-crosswalk",
+   "test": "test/intel-crosswalk.mjs",
+   "pr": 1150,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-rights",
+   "test": "test/intel-rights.mjs",
+   "pr": 1156,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-backfill",
+   "test": "test/intel-backfill.mjs",
+   "pr": 1162,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-context",
+   "test": "test/intel-context.mjs",
+   "pr": 1191,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-blockchain-accounting-specialist",
+   "test": "test/intel-blockchain-accounting-specialist.mjs",
+   "pr": 1273,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-collector",
+   "test": "test/intel-collector.mjs",
+   "pr": 1159,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-routing",
+   "test": "test/intel-routing.mjs",
+   "pr": 1180,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-retrieval",
+   "test": "test/intel-retrieval.mjs",
+   "pr": 1179,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-bench",
+   "test": "test/intel-bench.mjs",
+   "pr": 1187,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-code-index",
+   "test": "test/intel-code-index.mjs",
+   "pr": 1174,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-heldout-datasets",
+   "test": "test/intel-heldout-datasets.mjs",
+   "pr": 1278,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-test-map",
+   "test": "test/intel-test-map.mjs",
+   "pr": 1188,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-admission",
+   "test": "test/intel-admission.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-reviewer-authz",
+   "test": "test/intel-reviewer-authz.mjs",
+   "pr": 1308,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-release-manifest",
+   "test": "test/intel-release-manifest.mjs",
+   "pr": 1309,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-sync",
+   "test": "test/intel-sync.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-revocation",
+   "test": "test/intel-revocation.mjs",
+   "pr": 1311,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-adversarial",
+   "test": "test/intel-adversarial.mjs",
+   "pr": 1312,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-release-e2e",
+   "test": "test/intel-release-e2e.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-negative-suite",
+   "test": "test/intel-negative-suite.mjs",
+   "pr": 1194,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
   }
  ]
 }

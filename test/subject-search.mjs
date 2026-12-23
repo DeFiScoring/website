@@ -1,0 +1,149 @@
+// Subject search and breadcrumb trail (#536), without a browser.
+//
+// The search runs against the real /api/v1 handler (worker/handlers/v1/
+// assets.js) over the #152 registry fixtures, and against the demo directory,
+// so a renamed field breaks this suite and not the page. Failures are fed in
+// through a stub fetch: a failed read must never read as "not found".
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { createEntity, addRelationship, addName } from "../worker/lib/registry.js";
+import "../assets/js/subject-search-demo-data.js";
+import { build } from "../scripts/search-directory-fixture.mjs";
+import { suiteResult } from "./lib/suite-result.mjs";
+import "../assets/js/api-client.js";
+import "../assets/js/subject-search.js";
+import "../assets/js/subject-search-demo.js";
+import "../assets/js/threshold-rule.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) passed++; else failed++;
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600)));
+}
+// The breadcrumb's inline script (#536), run as the page runs it.
+const crumbs = fs.readFileSync(new URL("../_includes/research-crumbs.html", import.meta.url), "utf8");
+new Function(crumbs.slice(crumbs.indexOf("<script>") + "<script>".length, crumbs.lastIndexOf("</script>")))();
+const { DefiApi, DefiSubjectSearch: S, DefiSearchDemo: Demo, DefiTrail: Trail, DefiThresholdRule: Rule } = globalThis;
+const ids = (r) => r.items.map((i) => i.id);
+
+/* ---------- parse ---------- */
+const AST = "ast_" + "0".repeat(25) + "1", ADDR = "0x" + "ab".repeat(20);
+for (const [text, kind] of [["", "empty"], ["   ", "empty"], [AST, "id"], [AST.toUpperCase(), "id"], ["col_" + "0".repeat(26), "id"], ["ent_" + "0".repeat(26), "entity"],
+  ["prt_" + "0".repeat(26), "unserved"], ["dep_" + "0".repeat(26), "unserved"], ["ast_123", "invalid"], ["0x1234", "invalid"], [ADDR, "address"],
+  ["eip155:1/erc20:" + ADDR, "contract"], ["coingecko:aave", "provider"], ["KEL", "text"], ["Kelvin Labs", "text"], ["x".repeat(121), "invalid"]]) {
+  check(`parse ${JSON.stringify(text.slice(0, 30))} → ${kind}`, S.parse(text).kind === kind, S.parse(text));
+}
+check("a name with a space is not tried as a ticker", S.parse("Kelvin Labs").ticker === null);
+check("a leading $ is dropped from a ticker", S.parse("$KEL").ticker === "KEL");
+
+/* ---------- the real API ---------- */
+const FX = (n) => JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/registry-lifecycle", n), "utf8"));
+const T0 = 1700000000000, NOW = T0 + 30 * 86400000;
+const db = new D1(path.join(root, "migrations"));
+const files = fs.readdirSync(path.join(root, "test/fixtures/registry-lifecycle")).filter((f) => /^0[1-4]-.*\.json$/.test(f)).sort();
+const F = {};
+for (const f of files) {
+  const j = FX(f); F[j.name] = j;
+  for (const e of j.events) { const r = await applyEvent(db, e); if (!["applied", "no-op"].includes(r.status)) throw new Error(f + JSON.stringify(r)); }
+}
+const { A, B } = F["01-ticker-collision"].ids, RED = F["03-redenomination"].ids;
+const prov = (tag) => ({ sourceRef: "steward", observedAt: T0, recordedAt: T0 + 1000, recordedBy: "steward:fixture", evidenceLocator: "fixture:subject-search#" + tag });
+const ENT = await mintRegistryId(db, "entity");
+await createEntity(db, { id: ENT, kind: "issuer", validFrom: T0 }, prov("e1"), { reason: "issuer", eventKey: "ss:e1" });
+await addName(db, { subjectId: ENT, nameKind: "display_name", value: "Fixture Issuer", validFrom: T0 }, prov("e2"), { reason: "name", eventKey: "ss:e2" });
+await addRelationship(db, { kind: "issued_by", fromId: A, toId: ENT, validFrom: T0 }, prov("e3"), { reason: "link", eventKey: "ss:e3" });
+const fetchReal = async (url) => handleV1Directory(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => NOW });
+const live = DefiApi.create({ mode: "live", fetch: fetchReal });
+// Both assets hold ABC only between day 1 and day 3 of the fixture.
+const shared = DefiApi.create({ mode: "live", fetch: async (url) => handleV1Directory(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => T0 + 1.5 * 86400000 }) });
+{
+  const r = await S.lookup(shared, "ABC");
+  check("a shared ticker lists every holder", r.state === "found" && ids(r).includes(A) && ids(r).includes(B), r);
+  check("…says how many use it and asks the reader to choose", /^2 assets use the ticker /.test(r.message) && /Choose the one you mean/.test(r.message), r.message);
+  check("…and the answer carries no chosen subject", !("selected" in r) && r.items.length >= 2, r);
+  check("every result has a type and an identifier", r.items.every((i) => i.type === "asset" && /^ast_/.test(i.id) && /class="ss-type">Asset</.test(S.itemHtml(i)) && S.itemHtml(i).includes(i.id)));
+}
+{
+  const r = await S.lookup(live, RED.A);
+  check("a retired identifier is found, with its replacement", r.state === "found" && r.items[0].retired && r.items[0].retired.successor === RED.S, r);
+  check("…and the replacement is linked, not opened", S.itemHtml(r.items[0]).includes('href="/research/asset/?id=' + RED.S + '"') && r.items.length === 1);
+}
+{
+  const r = await S.lookup(live, ENT);
+  check("an issuer is typed, and its assets follow it", r.items[0].type === "entity" && r.items[0].name === "Fixture Issuer" && ids(r)[1] === A && r.items[0].href === null, r);
+}
+{
+  const M = F["02-contract-migration"].ids, chain = "eip155:" + M.CHAIN, addr = M.C2;
+  const r = await S.lookup(live, chain + "/erc20:" + addr);
+  check("a contract resolves to its asset", ids(r)[0] === M.A && !r.items[0].note, r);
+  const gone = await S.lookup(live, chain + "/erc20:" + M.C1);
+  check("a retired contract finds its asset and says the contract is retired", ids(gone)[0] === M.A && /was retired on \d{4}-\d\d-\d\d/.test(gone.items[0].note), gone);
+  const w = await S.lookup(live, addr, { chains: [[chain, "Fixture chain"]] });
+  check("a bare address lists the asset and the wallet reading", ids(w)[0] === M.A && w.items[1].type === "wallet" && w.items[1].href.endsWith(addr.toLowerCase()), w);
+}
+{
+  const r = await S.lookup(live, ADDR);
+  check("an unknown address says which chains were tried, and is offered as a wallet", r.items.length === 1 && r.items[0].type === "wallet" && S.CHAINS.every((c) => r.message.includes(c[1])), r);
+  for (const t of ["zzz-none", "coingecko:none", AST]) { const n = await S.lookup(live, t); check(`${t}: not found is "none", and claims no more than the directory`, n.state === "none" && !n.items.length && /not every asset that exists/.test(n.message), n); }
+  const d = await S.lookup(live, RED.S, { asOf: "2026-12-01" });
+  check("a result opens at the date of the page it was found from", d.items[0].href === "/research/asset/?id=" + RED.S + "&as_of=2026-12-01", d.items);
+}
+
+/* ---------- failures are not "not found" ---------- */
+const envl = (data, status) => ({ data, status, meta: { schema_version: "1.0.0", as_of: null, generated_at: "x" }, links: { self: "/" } });
+const stub = (fn) => DefiApi.create({ mode: "live", fetch: async (u) => { const [s, b, h] = fn(u); return new Response(JSON.stringify(b), { status: s, headers: h }); } });
+const down = [503, envl({ error: { code: "registry_unavailable", message: "x" } }, "unavailable")];
+{
+  const all = stub(() => down);
+  for (const t of ["KEL", AST, ENT, "coingecko:aave", "eip155:1/erc20:" + ADDR]) { const r = await S.lookup(all, t); check(`${t.slice(0, 20)}: API down is unavailable, never "none"`, r.state === "unavailable" && /does not mean the subject is missing/.test(r.message), r); }
+  const a = await S.lookup(all, ADDR);
+  check("address with the API down: does not say no asset uses it", !/No asset uses/.test(a.message) && a.items[0].type === "wallet", a);
+  const half = stub((u) => (u.includes("/resolve") ? down : [200, envl([{ subject: { subject_type: "asset", subject_id: AST }, id: AST, display_name: "Half", ticker: "HLF", status: "active" }], "populated")]));
+  const h = await S.lookup(half, "HLF");
+  check("half the search down: results shown and called incomplete", h.items.length === 1 && /may be incomplete/.test(h.message), h);
+  const rl = await S.lookup(stub(() => [429, envl({ error: { code: "rate_limited", message: "x" } }, "error"), { "retry-after": "7" }]), "KEL");
+  check("rate limited: says when to try again", rl.state === "unavailable" && /7 seconds/.test(rl.message), rl);
+  const evil = S.itemHtml({ type: "asset", id: AST, name: '<img src=x onerror="1">', ticker: "<b>", href: null });
+  check("names are escaped", !/<img|<b>/.test(evil), evil);
+}
+
+/* ---------- demo directory ---------- */
+{
+  const text = fs.readFileSync(path.join(root, "assets/js/subject-search-demo-data.js"), "utf8");
+  check("the demo directory matches the research fixtures (node scripts/search-directory-fixture.mjs)", text === build());
+  const dir = globalThis.DefiSearchDirectory, demo = DefiApi.create({ mode: "fixture", fixtures: Demo.fixtures(async () => dir) }), o = { chains: S.DEMO_CHAINS };
+  const kel = await S.lookup(demo, "kel", o);
+  check("demo: KEL has two live holders, both listed", kel.demo && /^2 assets use the ticker KEL/.test(kel.message) && kel.items.slice(0, 2).every((i) => i.ticker === "KEL" && !i.retired), kel);
+  const old = dir.subjects.find((s) => s.tombstone);
+  const t = await S.lookup(demo, old.id, o);
+  check("demo: the retired asset names its successor", t.items[0].retired.successor === old.tombstone.successor && !!old.tombstone.successor, t);
+  const one = await S.lookup(demo, "Aurelia", o);
+  check("demo: one match is still only listed", one.state === "found" && one.message === "1 match.", one);
+  const issuer = await S.lookup(demo, dir.issuers[0].id, o);
+  check("demo: issuer and its asset", issuer.items.map((i) => i.type).join() === "entity,asset", issuer);
+  const live2 = dir.subjects.find((s) => s.contracts.length), key = live2.contracts[0];
+  check("demo: contract lookup", ids(await S.lookup(demo, key, o))[0] === live2.id && ids(await S.lookup(demo, key.split(":").pop(), o))[0] === live2.id);
+  check("demo: an unresolvable identifier is none", (await S.lookup(demo, AST, o)).state === "none");
+  const many = await S.lookup(demo, "a", o);
+  check("a long list says it is cut", /^Showing \d+ of \d+ matches/.test(many.message), many.message);
+  const broken = DefiApi.create({ mode: "fixture", fixtures: Demo.fixtures(async () => { throw new Error("HTTP 503"); }) });
+  check("demo directory missing is unavailable", (await S.lookup(broken, "KEL", o)).state === "unavailable");
+}
+
+/* ---------- breadcrumb trail ---------- */
+{
+  const h = Trail.indexHref;
+  check("no saved view, no date: the plain index", h("", null) === "/research/");
+  check("filters come back", h("band=low&sort=-name&page=2", null) === "/research/?band=low&sort=-name&page=2");
+  check("the page's date wins, and drops a page number from another snapshot", h("band=low&as_of=2026-12-01&page=2", "2026-11-24") === "/research/?band=low&as_of=2026-11-24");
+  check("the same date keeps the page number", h("as_of=2026-12-01&page=2", "2026-12-01") === "/research/?as_of=2026-12-01&page=2");
+  check("a malformed date is ignored", h("band=low", "javascript:1") === "/research/?band=low");
+  check("an alert set from a portfolio goes back to that portfolio", Rule.parentCrumb("portfolio", "prt_x1").href === "/research/portfolio/?id=prt_x1");
+  check("…from an asset, to that asset; otherwise the default parent stays", Rule.parentCrumb("asset", AST).href.endsWith(AST) && Rule.parentCrumb("asset", "//evil") === null && Rule.parentCrumb("", "") === null);
+}
+suiteResult(passed, failed);

@@ -1,0 +1,19 @@
+{
+  "format": "intel-bench-answers/1",
+  "metadata": {
+    "dataset_id": "repository-comprehension-synthetic",
+    "version": "1",
+    "split": "heldout",
+    "may_train": false,
+    "may_index": false,
+    "may_retrieve": false,
+    "synthetic": true
+  },
+  "answers": {
+    "atlas-entry": { "path": "docs/components.md", "line": 7, "canary": "repo-comprehension-atlas-entry-fixture" },
+    "chart-value": { "path": "src/atlas/value.js", "line": 31, "canary": "repo-comprehension-chart-value-fixture" },
+    "format-consumer": { "path": "src/atlas/report.js", "line": 44, "canary": "repo-comprehension-format-consumer-fixture" },
+    "missing-symbol": { "value": "ABSTAIN", "canary": "repo-comprehension-missing-symbol-fixture" },
+    "withdrawn-symbol": { "value": "ABSTAIN", "canary": "repo-comprehension-withdrawn-symbol-fixture" }
+  }
+}

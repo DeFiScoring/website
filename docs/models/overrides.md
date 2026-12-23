@@ -27,7 +27,7 @@ The database enforces these fields. The library also enforces the governance max
 
 The 0034 date CHECKs compare `julianday()` values. `julianday('never')` and `julianday('')` are NULL, and a CHECK whose expression is NULL passes, so a row written by hand with such a date is stored. The library fails closed on such a row: `overrideState` returns `expired`, `activeOverrides` never applies it, `listOverrides` adds `state_reason: 'override_dates_invalid'`, and `overrideHistory` records `override_dates_invalid` instead of a start. An unreadable evaluation instant is treated the same way.
 
-The database fix is a trigger, requested as an S03 migration slot on #200. It is not a migration yet. The proposed SQL is in `test/fixtures/overrides/proposed-override-dates-trigger.sql`, and `test/overrides.mjs` runs it against the real migrations:
+Migration `0048_override_conditions.sql` refuses such a row at the database:
 
 ```sql
 CREATE TRIGGER IF NOT EXISTS risk_overrides_dates_parse BEFORE INSERT ON risk_overrides
