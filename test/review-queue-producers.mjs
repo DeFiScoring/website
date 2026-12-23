@@ -61,6 +61,24 @@ async function override(db, id, subject, { starts, expires, review_by, revoked =
   check("migration 0053 creates the items and the append-only history", /CREATE TABLE IF NOT EXISTS review_queue_items/.test(sql) && /review_queue_history_no_update/.test(sql) && /review_queue_history_no_delete/.test(sql));
 }
 
+/* ---------- loss-event reviews (#507, migration 0052) ---------- */
+{
+  const db = new D1(MIGRATIONS);
+  const review = (subject, reviewBy, recorded) => db.prepare(`INSERT INTO external_loss_event_reviews (subject_id, taxonomy_version, reviewer, reviewed_at, review_by, sources_searched, recorded_at, recorded_by)
+    VALUES (?, '1', 'analyst:fx', ?, ?, '["fixture:index"]', ?, 'steward:fx')`).bind(subject, iso(recorded), iso(reviewBy), recorded).run();
+  const DUE = "ast_00000000000000000000000001", RENEWED = "ast_00000000000000000000000002", LATER = "ast_00000000000000000000000003";
+  await review(DUE, NOW - DAY, NOW - 90 * DAY);
+  await review(RENEWED, NOW - DAY, NOW - 90 * DAY);
+  await review(RENEWED, NOW + 60 * DAY, NOW - 10 * DAY);
+  await review(LATER, NOW + DAY, NOW - 90 * DAY);
+  const { requests } = await collectRequests(db, NOW);
+  check("a loss-event review past its review-by date is queued; a renewed or future one is not",
+    requests.length === 1 && requests[0].subject_id === DUE && requests[0].type === "evidence_review_due" && requests[0].due_at === NOW - DAY && requests[0].links.feed === "external_loss_event_reviews", requests);
+  db.exec("DROP TABLE external_loss_event_reviews;");
+  const gone = await collectRequests(db, NOW);
+  check("without the 0052 table the feed is named as unavailable and the others still run", gone.feeds_unavailable.join() === "external_loss_event_reviews" && gone.requests.length === 0, gone);
+}
+
 /* ---------- skipped without the tables; nothing written ---------- */
 {
   const db = new D1(MIGRATIONS);

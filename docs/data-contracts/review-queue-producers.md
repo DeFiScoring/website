@@ -10,11 +10,12 @@ The job `review-queue` runs on the daily cron (`17 3 * * *`, beside the retentio
 |---|---|---|---|
 | `inclusion_decisions` | Decisions in force (`superseded_at IS NULL`) with a `review_by` | `evidenceDueRequests` | `evidence_review_due` |
 | `risk_overrides` (evidence) | Overrides in force (`active` or `expiring_soon`), by their `review_by` | `evidenceDueRequests` | `evidence_review_due` |
+| `external_loss_event_reviews` (#507) | The latest review of each subject, by its `review_by` | `evidenceDueRequests` | `evidence_review_due` |
 | `risk_overrides` (expiry) | Recorded, unrevoked overrides | `overrideExpiryRequests`, 14-day notice | `override_expiring` |
 
 Every feed only reads. Overrides are read by this module's own query (`overrideRows`) and state rule (`overrideRowState`), not through `worker/lib/overrides.js`. `worker/index.js` may reach asset-risk modules only under `/api/v1/` (`test/api-legacy-shapes.mjs`), and the job needs only ids and dates. The tests hold the state rule equal to `overrideState()`, and the expiry requests equal to the `listOverrides → toReviewQueueOverrides` path, at 12 instants.
 
-A feed whose table is missing is listed in `feeds_unavailable`, and the other feeds still run. Evidence items (0049) and loss-event reviews (0052) are not on `main` yet. Each becomes another entry in `EVIDENCE_FEEDS` once its table exists.
+A feed whose table is missing is listed in `feeds_unavailable`, and the other feeds still run. Evidence items (0049) are not on `main` yet; they become another entry in `EVIDENCE_FEEDS` once their table exists.
 
 An expiring override is queued while it still applies, up to 14 days before it stops affecting publications. Its `due_at` is the expiry.
 
