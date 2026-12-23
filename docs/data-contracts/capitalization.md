@@ -185,6 +185,8 @@ Nothing about a price or a supply is stored today. This section is new.
 | `idx_fdv_obs_subject` | `fdv_observations` | subject_type, subject_id, effective_at | Per-subject history and as-of reads. |
 | `idx_price_obs_supersedes` | `price_observations` | supersedes | Is this row superseded or restated? |
 | `idx_supply_obs_supersedes` | `supply_observations` | supersedes | Is this row superseded or restated? |
+| `idx_escrow_obs_latest` | `escrow_observations` | bridged_deployment_id, escrow_account, observed_at | Newest balance per bridged leg and account as of T ([contract](escrow-observations.md)). |
+| `idx_escrow_obs_supersedes` | `escrow_observations` | supersedes | Is this row restated? |
 | `idx_fx_obs_supersedes` | `fx_observations` | supersedes | Is this row superseded or restated? |
 | `idx_tvl_obs_supersedes` | `tvl_observations` | supersedes | Is this row superseded or restated? |
 | `idx_cap_obs_supersedes` | `cap_observations` | supersedes | Is this row superseded or restated? |
@@ -200,6 +202,7 @@ The numbers are to be set after the baseline measurement (#114).
 |---|---|---|
 | `price_observations` | hot (D1), raw evidence in archive | The raw payload is kept immutably in object storage (#114) and referenced by `evidence_locator` / `evidence_hash`. |
 | `supply_observations` | hot (D1), raw evidence in archive | Same as above. |
+| `escrow_observations` | hot (D1), raw evidence in archive | Same as above. Empty. Not yet in the set that `test/archive-retention.mjs` checks. |
 | `fx_observations` | hot (D1), raw evidence in archive | One row per pair and date per source. Coordinates with #73. |
 | `tvl_observations` | hot (D1), raw evidence in archive | Same as above. |
 | `cap_observations` | hot (D1) | Must stay as long as any published snapshot (#165) cites it. |

@@ -548,6 +548,14 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
+  },
+  {
+   "slot": "0074",
+   "file": "0074_escrow_observations.sql",
+   "status": "main",
+   "owner_issue": 164,
+   "note": "claimed by DFS-20261223-S04 on #200 (issuecomment-8013517101); 0065-0073 are claimed by other open work; escrow_observations: balances locked behind bridged deployments, append-only, empty until a collector exists; additive",
+   "sha256": "503285a58a025d36e7e8eb5563e4a3fb6b92186f983549d956fdb2180c25373c"
   }
  ],
  "tables": [
@@ -1504,6 +1512,12 @@
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "escrow_observations",
+   "owner_issue": 164,
+   "migration": "0074",
    "status": "implemented"
   }
  ],
