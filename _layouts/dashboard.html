@@ -41,6 +41,7 @@
   <div class="defi-shell">
     {% include dashboard/sidebar.html %}
     <main id="defi-main" class="defi-main" tabindex="-1">
+      {%- include subject-search.html %}
       {% include dashboard/wallet-bar.html %}
       <div class="defi-content">
         {{ content }}
@@ -183,7 +184,7 @@
   <script src="{{ '/assets/js/risk-badge.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/ai-auditor.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/watchlist.js' | relative_url }}" defer></script>
-  <script src="{{ '/assets/js/community-votes.js' | relative_url }}" defer></script>
+  {% if page.dashboard_section == 'risk' %}<script src="{{ '/assets/js/community-votes.js' | relative_url }}" defer></script>{% endif %}
   <script src="{{ '/assets/js/gas-tracker.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/chain-selector.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/tabs.js' | relative_url }}" defer></script>
