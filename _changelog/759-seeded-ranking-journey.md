@@ -16,3 +16,6 @@
   record. The mutation runner flips the new comparison.
 - Same change as the freshness part of draft PR #906, applied hunk for hunk so
   the two merge cleanly.
+
+- Live rankings: a 200 answer without a snapshot or its rows is shown as
+  unavailable instead of an empty ranking (`assets/js/research-source.js`).

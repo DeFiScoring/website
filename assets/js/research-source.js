@@ -133,7 +133,11 @@
     if (q.page > 1) p.set("page", String(q.page));
     try {
       var j = await getJson(base + "/api/v1/rankings/" + encodeURIComponent(q.cohort) + "?" + p.toString());
-      return Object.assign({ ok: true, demo: !!(j.snapshot && j.snapshot.demo) }, j);
+      // A 200 without a snapshot and its rows is not an empty ranking (#759).
+      if (!j || !j.snapshot || !Array.isArray(j.rows)) {
+        return { ok: false, reason: "unavailable", message: "The rankings service answered without a snapshot or its rows." };
+      }
+      return Object.assign({ ok: true, demo: !!j.snapshot.demo }, j);
     } catch (e) {
       return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rankings service did not answer (" + e.message + ")." };
     }

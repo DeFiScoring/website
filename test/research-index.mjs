@@ -159,6 +159,25 @@ check("research-index.js reads data only through DefiResearchSource", !/fetch\(/
 check("research page is noindex and out of the sitemap while data is demo",
   /^noindex: true$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")) && /^sitemap: false$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")));
 
+// ── #759: a live 200 with no snapshot or rows is an outage, not an empty ranking ──
+{
+  const ask = async (body, status = 200) => {
+    const w = { DEFI_RESEARCH_LIVE: true, DEFI_API_BASE: "https://x.test" };
+    const box = { window: w, URLSearchParams, URL, AbortSignal, setTimeout, clearTimeout, console, fetch: async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status }) };
+    w.fetch = box.fetch;
+    vm.createContext(box);
+    vm.runInContext(fs.readFileSync(path.join(root, "assets/js/research-source.js"), "utf8"), box);
+    return w.DefiResearchSource.rankings({ cohort: "fungible" });
+  };
+  const snapshot = { as_of: "2026-12-01T00:00:00Z", universe_count: 0, demo: false };
+  for (const [label, body] of [["no rows", { snapshot }], ["no snapshot", { rows: [] }], ["rows not a list", { snapshot, rows: {} }], ["null", null], ["{}", {}], ["an HTML page", "<html>"]]) {
+    const a = await ask(body);
+    check(`live rankings, 200 with ${label}: unavailable, not an empty list`, a.ok === false && a.reason === "unavailable" && !("rows" in a), a);
+  }
+  const empty = await ask({ snapshot, rows: [], total: 0 });
+  check("live rankings: a snapshot with an empty row list is a valid empty answer", empty.ok === true && empty.rows.length === 0 && empty.demo === false, empty);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
