@@ -2,13 +2,19 @@
 
 Session `DFS-20261223-S02`, 2026-12-23. Audited against `main` at `266da9dd`,
 updated at `89ee1cf5`. The session deployed and approved nothing and closed no
-issue. The owner merged the pull requests below or told the session to. Open findings about current access control are not listed here; they go
-through private vulnerability reporting.
+issue. The owner merged the pull requests below or told the session to. Open findings about
+current access control are not listed here; they go through private
+vulnerability reporting.
+
+`DFS-20261223-S02N` took over these issues at 23:06 UTC on 2026-12-23 (#200),
+except #238 and #243, which wait for the owner. This session only finishes its
+open pull requests.
 
 ## Pull requests
 
-Every row below is on `main` except the last. Production has none of them until
-the deploy of `89ee1cf5` finishes. Merges to `main` are on hold until then (#200).
+Every row below is on `main` except the last, and live since `89ee1cf5` was
+deployed at 22:34 UTC on 2026-12-23. Merges to `main` stay on hold until the
+owner confirms that the pending D1 migrations are applied (#200).
 
 | Issue | Change | PR | Local result |
 |---|---|---|---|
@@ -44,8 +50,8 @@ without these changes (a Playwright version and a path in generated output).
 
 | Issue | State | What is missing | Who |
 |---|---|---|---|
-| #1043 | #1397 merged; #1459 open | Merge #1459, then check on `main` | Reviewer |
-| #127 | Partly | Private advisory decisions; delete the unused secret after deploy | Owner |
+| #1043 | #1397 merged; #1459 open | Merge #1459; pages keep "Session ended" after a renewed sign-in until a reload (S02N) | S02N |
+| #127 | Partly | Private advisory decisions; delete the unused secret, now that the route is gone | Owner |
 | #236 | Partly | A migration to store an absent wallet as null | Engineering, number from #200 |
 | #237 | Partly | Private owner record and attestation; the check in CI | Owner, CI session |
 | #238 | Blocked | Identity mechanism, link lifetime, whether identities are per chain | Owner |
