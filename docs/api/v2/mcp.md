@@ -98,25 +98,22 @@ Host qualification (#868) lives in `worker/lib/mcp-hosts.js`:
 - **Records.** Each one gives the platform, plan, workspace policy, client and protocol revision, OAuth profile, model location and test date.
 - **Mock-verified.** ChatGPT web, Claude web and Claude desktop (recorded as a remote host behind a desktop interface) passed the fixture protocol path only.
 - **Unverified.** Mobile setup and every real account. Mobile gets a hand-off to desktop or web.
-- **Setup cards.** Each card previews the exact fields and books that leave, shows zero hosted inference and possible host fees, and claims no endorsement. A strict tenant gets no enable path. Withdrawing one host's grant leaves the others working.
-- **Tests:** `test/mcp-hosts.mjs` (31).
+- Each host has its own setup card, consent, grant, data usage and disclosure receipts. The loopback Connections route runs protected-resource discovery, a simulated OAuth authorization-code exchange with PKCE, and the actual read-only MCP transport. A strict tenant gets no approval path. The fixture records a zero-field receipt for denied reads and a separate grant for reconnect. [#833 fixture evidence](../../design/issue-713/connections/README.md)
+- Protocol checks run in `test/mcp-hosts.mjs`. Browser, keyboard and reflow checks run in `scripts/validation/connections-browser.mjs`.
 
 Desktop agent (#869):
-- **Reference client.** `scripts/mcp-test-client.mjs` uses outbound HTTPS only, opens no port, runs no model, has no fallback, and gets its token from a provider callback.
-- **Typed outcomes.** `network_unavailable`, `renewal_failed`, `unsupported_protocol_version`, `capability_missing`, `denied` and `revoked`.
-- **LM Studio:** unverified, with no run recorded.
-- **Tests:** `test/mcp-desktop-client.mjs` (17).
+- The desktop reference uses protected-resource discovery and a scoped native OAuth callback. It sends requests to the approved HTTPS Worker, runs no model and opens no local listener. The fixture checks authorized aliases, one snapshot and flow page, and two frozen scenarios. [Desktop adapter](../../../scripts/mcp-desktop-integration.mjs)
+- Network loss, failed renewal, missing capability, protocol mismatch, stale evidence, access denial and revocation have explicit outcomes. Offline use follows the separate file export policy. The LM Studio template accompanies the reference integration and remains unverified. [Setup, compatibility and #833 evidence](../../design/issue-713/connections/own-agent/README.md)
 
 Offline packet (#870):
-- **Builder.** `worker/lib/offline-packet.js`. Client name, notes, addresses and authentication material are excluded by default. A tenant export denial overrides user preference. A warning says the file cannot be recalled, and no signature is needed for personal export.
-- **Reader.** `scripts/offline-reader.mjs` imports only `node:crypto` and `node:fs`. It checks the digest before showing anything, then recomputes the subtotal, the breached loan, the P&L and the unsupported holding. It reports `invalid_digest`, `unknown_version`, an `unverified` issuer and `historical` or `expired` distinctly.
-- **Tests:** `test/offline-packet.mjs` (21).
+- The optional personal JSON format uses the same book and source entitlement as Pro JSON export. Tenant denial prevents a new download. The packet contains an approved snapshot and excludes internal notes, wallet addresses and credentials. [Field dictionary and permissions](../../data-contracts/offline-packet.md)
+- The CLI and browser readers verify the checksum locally and reconstruct the published values. They distinguish an unverified issuer, a changed file, a different schema and historical or expired evidence. [Local verification and #833 evidence](../../design/issue-713/connections/own-agent/offline-export/README.md)
 
 **Not done (owner or design):**
 - real host accounts and plans;
 - OAuth authorization server and deployment config;
 - issuer signing keys;
-- phone and desktop frames and #833 evidence (Claude Design).
+- live candidate browser, device and reviewer evidence for #833.
 
 ## Owner steps before any deployment
 

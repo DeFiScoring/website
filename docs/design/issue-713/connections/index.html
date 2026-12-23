@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Connections · DeFi Scoring</title>
+  <link rel="stylesheet" href="connections.css">
+  <script type="module" src="connections.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to connections</a>
+  <header class="mast"><span>DeFi Scoring</span><span>Research prototype · simulated data</span></header>
+  <main id="main">
+    <a class="back" href="/">← Prototype home</a>
+    <div class="intro">
+      <div>
+        <h1>Connections</h1>
+        <p>Review what each assistant can read before you give it access.</p>
+      </div>
+      <label for="scenario">Simulate a state
+        <select id="scenario">
+          <option value="owner">Pro owner</option>
+          <option value="workspace">Claude workspace blocked</option>
+          <option value="strict">Strict organization</option>
+          <option value="restricted">Restricted client</option>
+          <option value="stale">Stale portfolio evidence</option>
+          <option value="interrupted">Interrupted authorization</option>
+        </select>
+      </label>
+    </div>
+    <dl class="costs">
+      <div><dt>DeFi Scoring hosted inference</dt><dd>0 tokens</dd></div>
+      <div><dt>Data quota</dt><dd>Tracked per grant</dd></div>
+      <div><dt>Assistant fees</dt><dd>Host charges may apply</dd></div>
+    </dl>
+    <div class="workspace">
+      <section aria-labelledby="host-title">
+        <h2 id="host-title">Assistants</h2>
+        <div class="host-list">
+          <article class="panel" aria-labelledby="chatgpt-title" id="chatgpt">
+            <h3 id="chatgpt-title">ChatGPT</h3><p class="feedback" role="status"></p><div class="content"></div>
+          </article>
+          <article class="panel" aria-labelledby="claude-title" id="claude">
+            <h3 id="claude-title">Claude</h3><p class="feedback" role="status"></p><div class="content"></div>
+          </article>
+        </div>
+      </section>
+      <aside aria-labelledby="receipt-title">
+        <h2 id="receipt-title">Disclosure receipts</h2>
+        <div class="panel" id="receipts">
+          <p>Receipts appear here after a simulated assistant attempts a read.</p>
+        </div>
+        <p class="muted">Disconnecting stops future reads. Data already received by an assistant cannot be recalled.</p>
+      </aside>
+    </div>
+    <footer>
+      <p><a href="own-agent/">Connect my own agent</a></p>
+      These fixtures verify the MCP protocol path. Real host compatibility, eligible plans and workspace policies still need verification. DeFi Scoring is unaffiliated with the assistants shown.
+    </footer>
+  </main>
+</body>
+</html>
