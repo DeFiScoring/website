@@ -15,11 +15,13 @@
  * and its caller retries: no partial write, no lost restatement.
  */
 
-import { paramsHash as hashOf } from './model-registry.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
 /** Row id: sha256 of (obs_key, revision). Stable under replay. */
 export function observationIdFor(key, revision) {
-  return hashOf({ obs_key: key, revision });
+  // The canonical JSON of the pair; written here so ingestion does not load the rating modules.
+  return bytesToHex(sha256(utf8ToBytes(JSON.stringify({ obs_key: key, revision }))));
 }
 
 function toStoreRow(r) {
