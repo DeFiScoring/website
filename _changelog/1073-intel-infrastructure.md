@@ -18,4 +18,5 @@
   - The INT-003 preflight (`--account-from-env`) applies the same account rule. INT-003 accepts `shared` only with a dated decision naming it, and refuses an account id in the config or the inventory.
   - The exact binding allowlist, the production deny-list and the five-resource provisioned allowlist keep isolating the resources. The separate-account rules stay implemented for a later decision.
   - The account-level token's reach into production is documented as a risk accepted with the decision.
-  - `deployment_hold` stays `true`, and the unprovisioned release bucket still refuses the deploy.
+  - `deployment_hold` stays `true`.
+- Release bucket dropped (owner decision of 2026-12-22): the intel config, its binding inventory, the Worker's health check and the ingest environment allowlist no longer include `INTEL_RELEASES` → `intel-release-channel`, in production or staging, because nothing publishes releases yet. The storage and signing contracts keep the name for INT-027. The shipped config now binds exactly the five provisioned resources, so for a correctly confirmed dispatch the deployment hold is the only refusal left in the repository; binding the bucket again is refused (`resources-not-provisioned`).

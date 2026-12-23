@@ -114,7 +114,7 @@ No identity is shared across zones. No intelligence identity holds a production 
 | Cloudflare account | shared (decided 2026-12-22; see the owner decision below) | the production account | the config names no account; the INT-003 preflight and INT-005 gate require the deploy account to be the production one, and the allowlists and deny-list hold the resources apart |
 | Worker | `intel-engine`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
 | D1 | `INTEL_DB` → `intel-metadata-db` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
-| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES` → `intel-quarantine`, `intel-artifact-store`, `intel-release-channel`, all private | none today | no public bucket, no custom domain |
+| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE` → `intel-quarantine`, `intel-artifact-store`, both private; a release bucket (`INTEL_RELEASES`) is designed but not bound until INT-027 (owner decision 2026-12-22) | none today | no public bucket, no custom domain |
 | Queues | `intel-work-queue`, `intel-work-queue-dlq` | none today | consumer only in the intelligence Worker |
 | KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
 | Code | `tools/intel/` | `worker/` | no import in either direction, checked on the resolved module graph (T15) |

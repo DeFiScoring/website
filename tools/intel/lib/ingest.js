@@ -50,7 +50,7 @@ export const SUBMITTERS = Object.freeze(["collector"]);
 // verifier secrets. Anything else in env (a production D1, KV, AI, a service
 // binding) means the Worker was deployed with the wrong config: refuse all.
 export const ALLOWED_ENV = Object.freeze([
-  "INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_RELEASES", "INTEL_PROCESSING",
+  "INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_PROCESSING",
   "INTEL_ENVIRONMENT", "INTEL_INGEST_ENABLED", "INTEL_INGEST_STATE",
   "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES", "INTEL_SYNC_TOKEN_HASHES",
 ]);
