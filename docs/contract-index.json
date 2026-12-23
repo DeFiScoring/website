@@ -555,7 +555,7 @@
    "status": "main",
    "owner_issue": 513,
    "note": "claimed by DFS-20261223-S06 on #200 (issuecomment-7998351184); registry_attributions, registry_attribution_events and registry_entity_roles; public network participants only, no customer wallet; 0065 to 0067 are claimed by S05 and S07; additive",
-   "sha256": "ec09bb4a7c6a468b1d028f1bbeb76b4820e32bc41c3e5dba283f99d4fab7be21"
+   "sha256": "2ddb6f97605f6a8ce5fb042ecce668815717b194d9830c7cbcb3d892f63d05fd"
   }
  ],
  "tables": [

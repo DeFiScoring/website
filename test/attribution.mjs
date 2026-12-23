@@ -143,6 +143,9 @@ async function scenario(db) {
   const again = [await s.addRole(pool, prov("2026-08-01T00:00:00Z")), await s.addRole({ ...pool, valid_from: "2026-06-30T23:59:59Z" }, prov("2026-08-01T00:00:00Z"))];
   check("evidence from before a role ended never opens it again", again.every((r) => !r.ok && r.reason === "role_ended_after_this_date") && !(await roles("2026-08-02", "2026-08-02")).includes("mining_pool"), again);
   const onward = await s.addRole({ ...pool, valid_from: "2026-07-01T00:00:00Z" }, prov("2026-08-01T00:00:00Z"));
+  const ended = (from, to) => msg(`INSERT INTO registry_entity_roles (valid_to, closed_at, ${c0}) SELECT ${to}, recorded_at, entity_id, role, ${from}, source_ref, observed_at, recorded_at, recorded_by, evidence_locator FROM registry_entity_roles WHERE role = 'mining_pool' AND valid_to IS NULL`);
+  const inOpen = await ended("valid_from", "valid_from + 1");
+  check("a period inserted already ended cannot overlap the open one", inOpen.includes("registry_entity_roles: overlaps the open row"), inOpen);
   check("a role can start again from the date it ended", onward.action === "recorded", onward);
   const raw = (over) => { const v = { attribution_id: "'atr_" + "0".repeat(64) + "'", ...over }; const c = ["attribution_id", "network_id", "participant_kind", "participant", "entity_id", "level", "method", "confidence", "source_id", "reviewed_by", "valid_from", "valid_to", "source_ref", "observed_at", "recorded_at", "recorded_by", "evidence_locator", "evidence_hash"];
     return msg(`INSERT INTO registry_attributions (${c.join(",")}) SELECT ${c.map((x) => v[x] ?? x).join(",")} FROM registry_attributions WHERE attribution_id = '${k3}'`); };
