@@ -109,9 +109,15 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   const SHA = "0000000000000000000000000000000000000000";
   const dated = (b, at) => ({ ...b, flags_source: "fixture flags", gates: Object.fromEntries(Object.entries(b.gates).map(([k, v]) => [k, { ...v, collected_at: at }])) });
   ok(G.every((g) => GATE_POLICY[g.key] && GATE_POLICY[g.key].stage && GATE_POLICY[g.key].max_evidence_age_h > 0), "every gate has a stage, calibration and maximum evidence age");
+  ok(G.every((g) => { const p = GATE_POLICY[g.key]; return /^#\d+$/.test(p.producer_issue) && (p.producer === null || existsSync(path.join(root, p.producer))); }),
+    "every gate names its evidence producer, a file that exists, or null, and the issue that owns the evidence");
+  ok(Object.values(GATE_POLICY).every((p) => p.producer !== null || p.cost.runs === 0), "a gate with no producer has no measured cost");
   ok(Object.values(GATE_POLICY).every((p) => p.cost.median_s === null ? p.cost.runs === 0 : p.cost.runs >= 3), "a cost figure is either unmeasured (null, 0 runs) or measured over at least 3 runs");
   const good = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: SHA });
   ok(good.result === "pass", "dated, flag-sourced evidence for the named commit passes", good.blocking);
+  ok(G.every((g) => good.gates[g.key].producer === GATE_POLICY[g.key].producer
+    && good.notes.includes(`${g.key}: no evidence producer yet (${GATE_POLICY[g.key].producer_issue})`) === (GATE_POLICY[g.key].producer === null)),
+    "the artifact names each gate's producer and notes each gate that has none", good.notes);
   const other = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: "1234567" });
   ok(other.result === "fail" && other.blocking.includes("candidate"), "evidence produced for another commit blocks");
   const none = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), {});

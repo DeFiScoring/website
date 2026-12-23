@@ -48,15 +48,22 @@ historyPayload(db, { families: [{ family_id, class_label }], cohorts: [{ cohort_
 
 **Shape:** `HISTORY_PAYLOAD_SHAPE` and `payloadShapeProblems(payload)` define the shape. Consumers can run the check before rendering.
 
-## Routes (requested from S03; none added here)
+## Routes
 
-| Route | Body (`historyRouteBody(payload, path)`) |
-| --- | --- |
-| `GET /api/v1/models/history` | `{ history_payload_version, as_of, recording_started, records_hash, model_history }` |
-| `GET /api/v1/coverage/history` | `… , coverage_history` |
-| `GET /api/v1/revisions` | `… , revisions` |
+Served by `worker/handlers/v1/history.js` in the shared `/api/v1` envelope. `data` holds `history_payload_version`, `as_of`, `recording_started`, `records_hash` and one list:
 
-`GET /api/v1/coverage` already exists (#167, `handlers/v1/coverage.js`). The history route is a separate path and does not duplicate it. The route paths follow #252's indicative names, pending S03's ruling on the "model and coverage history routes" overlap.
+| Route | Parameters | List |
+| --- | --- | --- |
+| `GET /api/v1/models/history` | `family` | `model_history` |
+| `GET /api/v1/coverage/history` | `cohort`, `limit` (1 to 31 dates), `before` (a date) | `coverage_history` |
+| `GET /api/v1/revisions` | `cohort`, `limit` (1 to 5 revisions), `before` (a snapshot id) | `revisions` |
+
+- **Same records.** Each list equals the same section of `historyPayload`, which the page renders. `test/model-history.mjs` compares them, whole and page by page.
+- **Pages.** The newest page comes first, and records inside a page are in time order. `links.next` is the older page. The limits keep one request from reading a cohort's whole history. `records_hash` covers `recording_started` and the records of that page, so it differs from the payload's hash.
+- **`chain` is `*`.** A risk cohort is not split by chain, so the row covers all of it.
+- **Not on the route:** the wallet periods written in `methodology.md`, which the page build adds, and validation report links. `validation_report` is null on the route.
+
+`GET /api/v1/coverage` (#167) is a separate resource: coverage of the ranked cohorts.
 
 ## Revision reasons
 
