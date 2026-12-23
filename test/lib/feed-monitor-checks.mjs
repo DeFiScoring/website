@@ -98,6 +98,16 @@ export async function feedMonitorChecks(check) {
     check("notify: a gap in the monitor's own runs opens no source incident", r.notify.length === 0, r.notify);
   }
 
+  {
+    const plan = planOf("a", "b");
+    const [b] = plan.sources.splice(1), [pb] = plan.probes.splice(1);
+    const w = world(plan);
+    await w.tick();
+    plan.sources.push(b); plan.probes.push(pb);
+    const r = await w.after(15 * MIN);
+    check("notify: a source added later and healthy gives no notice", r.probed === 2 && r.notify.length === 0, r.notify);
+  }
+
   /* ---------- when a probe is due ---------- */
   {
     const w = world(planOf("a"));
