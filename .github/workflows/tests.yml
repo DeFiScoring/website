@@ -382,6 +382,9 @@ jobs:
       - name: Design P26 methodology and recovery boards (browser, #741)
         run: node test/prototype-713-t26.cjs
 
+      - name: Design S5 paired-study flow (browser, #805)
+        run: node test/prototype-713-s805.cjs
+
       - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs
 

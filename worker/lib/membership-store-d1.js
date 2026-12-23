@@ -26,6 +26,11 @@
  *     A removal or relink spends every open challenge for that account.
  *   - Removal log. Each removal is also written to a log that is not keyed to
  *     the portfolio row, and reconcileAfterRestore re-applies it.
+ *   - Plan capacity (#1024). The account tables are the count
+ *     (wallet-capacity.js). A linked or watched member must be a wallet the
+ *     account already links or watches, so a book can never raise the count.
+ *     After a downgrade nothing new is monitored until the account is back
+ *     within its limit; applyPlanCapacity pauses what no longer fits.
  *   - No secret material. A change or completion that carries a private key,
  *     seed phrase or mnemonic field is refused before anything is read.
  *     Signatures are verified by the caller (SIWE) and never stored.
@@ -39,6 +44,9 @@ import {
 import {
   issueChallenge as issuePure, precheckCompletion, settleCompletion, proofStatus as proofStatusPure,
 } from "./proof-binding.js";
+import { capacityChange } from "./plan-rights.js";
+import { accountWallets, walletOf } from "./wallet-capacity.js";
+import { opaqueRef } from "./pi-hash.js";
 
 export const MEMBERSHIP_STORE_VERSION = "1.0.0";
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -54,6 +62,9 @@ function newId(prefix, random) {
 }
 const fail = (error, http, extra = {}) => ({ ok: false, error, http, ...extra });
 const NOT_FOUND = Object.freeze({ ok: false, error: "not_found", http: 404 });
+// Marks the events the plan wrote, so only those are resumed later.
+const PLAN_ACTOR = "plan-capacity";
+const PLAN_REF = opaqueRef("actor", PLAN_ACTOR);
 const HTTP = { not_found: 404, stale_version: 409, primary_login_requires_recovery: 403, unknown_event: 404, already_reverted: 409 };
 
 // Field names that must never reach the service. The site never asks for a
@@ -71,13 +82,13 @@ export function carriesSecretMaterial(value, depth = 0) {
   return false;
 }
 
-// Members that are present but excluded from totals still hold their proof.
-function excludedMembers(book) {
+// Every member present now, whether or not it is included in totals.
+function heldMembers(book) {
   const state = new Map();
   for (const e of [...book.events].sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
     if (e.op === "remove") state.delete(e.account_id); else state.set(e.account_id, e);
   }
-  return [...state.values()].filter((e) => !e.flags.include);
+  return [...state.values()];
 }
 
 function rowToEvent(r) {
@@ -161,7 +172,7 @@ export class D1MembershipStore {
     const clean = { ...(change || {}), flags: { ...(change?.flags || {}) } };
     delete clean.proof;
     const target = canonicalAccount(clean.chain, clean.address) ?? (typeof clean.account_id === "string" ? clean.account_id : null);
-    const held = target ? membersAt(book, Infinity, Infinity).concat(excludedMembers(book)).find((m) => m.account_id === target) : null;
+    const held = target ? heldMembers(book).find((m) => m.account_id === target) : null;
     clean.flags.proof = proof_id === null && clean.flags.proof === true && !!held?.proof_binding;
     let proof = null;
     if (proof_id !== null) {
@@ -181,6 +192,8 @@ export class D1MembershipStore {
     }
     const res = applyPure(book, clean, { tenant_id: userId, expected_version, recovery_path });
     if (!res.ok) return fail(res.code, HTTP[res.code] ?? 400, { log: res.log });
+    const refused = await this.#capacityRefusal(userId, book, res.book);
+    if (refused) return refused;
     return this.#persist(userId, portfolioId, book, res.book, res.log, proof);
   }
 
@@ -189,7 +202,71 @@ export class D1MembershipStore {
     if (!loaded.ok) return loaded;
     const res = revertPure(loaded.book, seq, { ...opts, tenant_id: userId });
     if (!res.ok) return fail(res.code, HTTP[res.code] ?? 400, { log: res.log });
+    const refused = await this.#capacityRefusal(userId, loaded.book, res.book);
+    if (refused) return refused;
     return this.#persist(userId, portfolioId, loaded.book, res.book, res.log, null);
+  }
+
+  /* ---------- plan capacity (#1024) ---------- */
+
+  /** Why the new events may not be written under the account's plan, or null. */
+  async #capacityRefusal(userId, before, after) {
+    const fresh = after.events.slice(before.events.length).filter((e) => e.op !== "remove" && (e.source === "linked" || e.source === "watched"));
+    if (!fresh.length) return null;
+    const account = await accountWallets(this.db, userId);
+    for (const e of fresh) {
+      const { key, wallets, used, limit } = account[e.source];
+      if (!wallets.includes(walletOf(e.account_id))) {
+        // Not on the account: either there is no room for it, or it has to be linked or watched there first.
+        if (used >= limit) return fail("limit_reached", 402, { quota_key: key, used, limit });
+        return fail("wallet_not_on_account", 409, { source: e.source });
+      }
+      if (used <= limit || !e.flags.monitor) continue;
+      const held = heldMembers(before).find((m) => m.account_id === e.account_id);
+      if (!(held?.source === e.source && held.flags.monitor)) return fail("limit_reached", 402, { quota_key: key, used, limit });
+    }
+    return null;
+  }
+
+  /**
+   * Apply the account's current plan to the members of all its books, after a
+   * renewal, cancellation or downgrade. `selection` names the linked wallet
+   * addresses to keep when the plan holds fewer than the account links.
+   * What does not fit, or is no longer on the account, stops being monitored
+   * and keeps its place and history. What this method paused resumes once it
+   * fits again; a member the user paused stays paused.
+   * Safe to repeat. Books are written one at a time, so a stale_version from
+   * a concurrent edit leaves earlier books applied: run it again.
+   */
+  async applyPlanCapacity(userId, { selection = null } = {}) {
+    const account = await accountWallets(this.db, userId);
+    const chosen = Array.isArray(selection) ? selection.map((w) => String(w).toLowerCase()) : null;
+    const plan = capacityChange({ linked: account.linked.wallets, watched: account.watched.wallets, scheduled: [] }, account.kind, { selection: chosen });
+    if (!plan.ok) return fail(plan.code, plan.code === "selection_required" ? 409 : 400, { quota_key: account.linked.key, keep: plan.keep, have: account.linked.used });
+    const active = { linked: new Set(plan.linked.active), watched: new Set(plan.watched.active) };
+    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    const now = this.clock(), paused = [], resumed = [];
+    for (const { id } of results) {
+      const { book } = await this.loadBook(userId, id);
+      let next = book;
+      const moved = { paused: [], resumed: [] };
+      for (const m of heldMembers(book)) {
+        if (!active[m.source]) continue;   // imported members are not wallets the plan counts
+        const fits = active[m.source].has(walletOf(m.account_id));
+        if (fits === m.flags.monitor || (fits && m.actor !== PLAN_REF)) continue;
+        const res = applyPure(next, { op: "correct", account_id: m.account_id, source: m.source, purpose: m.purpose, role: m.role,
+          flags: { ...m.flags, monitor: fits }, effective_at: Math.max(now, m.effective_at), known_at: now, actor: PLAN_ACTOR },
+        { tenant_id: userId, expected_version: next.version });
+        if (!res.ok) return fail(res.code, HTTP[res.code] ?? 400);
+        next = res.book;
+        moved[fits ? "resumed" : "paused"].push({ portfolio_id: id, account_id: m.account_id });
+      }
+      if (next === book) continue;
+      const out = await this.#persist(userId, id, book, next, null, null);
+      if (!out.ok) return out;
+      paused.push(...moved.paused); resumed.push(...moved.resumed);
+    }
+    return { ok: true, linked: plan.linked, watched: plan.watched, paused, resumed, deleted: [] };
   }
 
   /** Every removal recorded for this book, from the log kept outside it. */

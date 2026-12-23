@@ -1,10 +1,9 @@
 /* INT-024 (#1092): backup, restoration and integrity verification.
  *
  * Synthetic data only (scripts/intel-backup-rehearsal.mjs builds it) on the
- * INT-019 ei_* tables and the INT-020 bucket/key layout. The D1 schema is the
- * #1143 migrations when they are found (INTEL_D1_MIGRATIONS_DIR, or
- * tools/intel/migrations/ once #1143 lands), else the script's stand-in; the
- * first line printed says which.
+ * INT-019 and INT-021 ei_* tables and the INT-020 bucket/key layout. The D1
+ * schema is tools/intel/infra/migrations/ unless INTEL_D1_MIGRATIONS_DIR names
+ * another directory; the first line printed says which.
  *
  * Covers the positive round trip; determinism (same input and reordered
  * input give the same bytes); detection of a truncated table, a tampered row,
@@ -86,7 +85,7 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
 /* ---------- positive round trip ---------- */
 {
   check("backup: manifest carries schema intel-backup-manifest/1 and a valid self-hash", b.manifest.schema === MANIFEST_SCHEMA && manifestHash(b.manifest) === pin && /^[0-9a-f]{64}$/.test(pin));
-  check("backup: all nine INT-019 ei_* tables, with the source's row counts", b.manifest.d1.tables.length === 9 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
+  check("backup: all 14 INT-019 and INT-021 ei_* tables, with the source's row counts", b.manifest.d1.tables.length === 14 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
   check("backup: buckets evidence, quarantine and releases; six objects keyed sha256/<digest>", b.manifest.r2.buckets.join() === BUCKETS.join() && b.manifest.r2.object_count === 6 && b.manifest.r2.objects.every((o) => o.key === `sha256/${o.sha256}`));
   check("backup: the same bytes in two buckets are two entries and one bundle file", b.manifest.r2.objects.filter((o) => o.sha256 === objOf(b.manifest, "quarantine").sha256).length === 2 && [...b.files.keys()].filter((p) => p.startsWith("r2/")).length === 5);
   check("backup: every table digest is sha256 of its JSONL bytes", b.manifest.d1.tables.every((t) => sha256(b.files.get(t.file)) === t.sha256 && b.files.get(t.file).length === t.bytes));
@@ -98,8 +97,8 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
   const t = freshTarget();
   const rep = await restoreBackup(copyBundle(b), { db: t.db, r2: t.r2, target: TARGET, expectedManifestSha256: pin });
   check("restore: synthetic restore verifies counts, hashes and references", rep.ok && rep.summary.restored === true && rep.summary.rows === totalRows && rep.summary.objects === 6, rep);
-  // 6 artifacts × 2 refs + 3 provenance + 3 evidence + 2 candidates + 1 release
-  check("restore: 21 reference values checked (artifact key+digest+size, provenance, evidence, candidate, release digests)", rep.findings.some((f) => f.code === "references_checked" && f.count === 21), rep.findings.filter((f) => f.severity === "info"));
+  // 6 artifacts × 2 refs + 3 provenance + 3 evidence + 2 candidates + 1 release + 2 register manifests + 2 register sheets
+  check("restore: 25 reference values checked (artifact key+digest+size, provenance, evidence, candidate, release, register digests)", rep.findings.some((f) => f.code === "references_checked" && f.count === 25), rep.findings.filter((f) => f.severity === "info"));
   check("restore: every ei_artifacts row has its object at sha256/<digest> in its bucket", t.db.prepare("SELECT bucket, object_key, digest FROM ei_artifacts").all().every((r) => t.r2[r.bucket].map.has(r.object_key) && sha256(t.r2[r.bucket].map.get(r.object_key).bytes) === r.digest));
   check("restore: PRAGMA foreign_key_check is clean (provenance, evidence, candidates, decisions, releases resolve)", t.db.prepare("PRAGMA foreign_key_check").all().length === 0);
   check("restore: AUTOINCREMENT counter restored (ei_provenance 10, above the highest id 3)", Number(t.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ei_provenance'").get().seq) === 10);
@@ -486,7 +485,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
 {
   const files = bundleFiles(b);
   const back = readBundle(files);
-  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 9 + 5);
+  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 14 + 5);
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/backup.v1.json"), "utf8"));
   const lib = fs.readFileSync(path.join(root, "tools/intel/lib/backup.js"), "utf8");
   const used = [...new Set([...lib.matchAll(/(?:finding|BackupError)\("([a-z0-9_]+)"/g)].map((m) => m[1]))].sort();
@@ -495,7 +494,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
   check("contract: schema ids, markers and tokens match the library", contract.manifest.schema_id === MANIFEST_SCHEMA && contract.report.schema_id === REPORT_SCHEMA
     && contract.isolation_rule.isolation_markers.join() === "intel,rehearsal,local" && contract.isolation_rule.production_tokens.join() === "prod,production,live" && lib.includes('["intel", "rehearsal", "local"]') && lib.includes('["prod", "production", "live"]'));
   check("library: no import from worker/, no network primitive", !/from\s+["'][^"']*worker\//.test(lib) && !/\bfetch\(|node:https?|node:net|WebSocket/.test(lib));
-  check("branch: the #1143 migration files are not copied into this branch", !fs.existsSync(path.join(root, "tools/intel/migrations")) || !fs.readdirSync(path.join(root, "tools/intel/migrations")).length || schema.via === "tools/intel/migrations");
+  check("branch: the retired synthetic tools/intel/migrations/ is not present to be picked up", !fs.existsSync(path.join(root, "tools/intel/migrations")));
   const doc = fs.readFileSync(path.join(root, "docs/intel/backup-restore.md"), "utf8");
   check("docs: runbook names the offline command, the dependencies, RPO/RTO owner decision and what is not done",
     doc.includes("node scripts/intel-backup-rehearsal.mjs") && doc.includes("#1087") && doc.includes("#1088") && doc.includes("#1143") && /RPO[^\n]*\*\*24 hours\*\*/.test(doc) && /RTO[^\n]*\*\*4 hours\*\*/.test(doc) && /no production restoration/i.test(doc));

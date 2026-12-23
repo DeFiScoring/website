@@ -22,6 +22,7 @@
 
 import { isDecimal, add, mul, div, round, cmp, isZero } from './decimal.js';
 import { hashOf } from './pi-hash.js';
+import { readBoundedJson } from './bounded-json.js';
 
 export const API_VERSION = '2.0.0-proposed';
 // The four subject kinds served by /v2/ratings/{kind}/{subject}. Asset and
@@ -35,6 +36,15 @@ export const MAX_AUTHORITY_AGE_MS = 15 * 60 * 1000;
 export const STRESS_LIMITS = Object.freeze({ min_pct: '-95', max_pct: '0', max_dp: 4, hf_dp: 4 });
 const SUBJECT_RE = /^subj_[0-9a-f]{16}$/;
 const EVIDENCE_RE = /^ev_[0-9a-f]{16}$/;
+const AS_OF_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+export const INPUT_SCHEMA = Object.freeze({
+  kind: Object.freeze({ type: 'string', enum: RATING_KINDS }),
+  subject: Object.freeze({ type: 'string', pattern: SUBJECT_RE.source }),
+  evidence: Object.freeze({ type: 'string', pattern: EVIDENCE_RE.source }),
+  asOf: Object.freeze({ type: 'string', format: 'date-time', pattern: AS_OF_RE.source }),
+  shock: Object.freeze({ type: 'string', pattern: '^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$' }),
+});
 
 export const ERRORS = Object.freeze({
   unauthenticated: 401, missing_scope: 403, denied_book: 403, cross_book_evidence: 403, wrong_environment: 403,
@@ -56,9 +66,10 @@ export function opaqueSubjectId(kind, internalId, salt) {
 /** Parse an as_of query value: null for "now", a UTC ms timestamp otherwise. */
 export function parseAsOf(v, now) {
   if (v == null || v === '') return { ok: true, at: null };
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)) return fail('invalid_as_of');
+  if (typeof v !== 'string' || !AS_OF_RE.test(v)) return fail('invalid_as_of');
   const at = Date.parse(v);
   if (!Number.isFinite(at) || at > now) return fail('invalid_as_of');
+  if (new Date(at).toISOString().slice(0, 19) !== v.slice(0, 19)) return fail('invalid_as_of');
   return { ok: true, at };
 }
 
@@ -80,7 +91,7 @@ function environmentOk(ctx, store) {
   return (ctx.auth.env || 'sandbox') === (store.environment || 'sandbox');
 }
 
-function chargeQuota(ctx, op) {
+export function chargeQuota(ctx, op) {
   let r;
   try {
     r = ctx.quota.consume({ tenant: ctx.auth.tenant, key_id: ctx.auth.key_id, op, now: ctx.now });
@@ -103,8 +114,8 @@ function authorityFresh(ctx, store) {
   return { ok: true };
 }
 
-/** Steps 1–6 shared by every read. */
-function gate(ctx, store, { scope, subjectId, kind, op }) {
+/** Authorization shared by live reads and cached batch results. */
+export function authorizeSubject(ctx, store, { scope, subjectId, kind, requiredKind = kind }) {
   if (!ctx.auth || !ctx.auth.tenant) return fail('unauthenticated');
   if (!environmentOk(ctx, store)) return fail('wrong_environment');
   if (kind != null && !RATING_KINDS.includes(kind)) return fail('unsupported_kind');
@@ -115,11 +126,18 @@ function gate(ctx, store, { scope, subjectId, kind, op }) {
   if (subj.book && !book) return fail('not_found');
   const az = authorize(ctx, { scope, book });
   if (!az.ok) return az;
+  if (requiredKind != null && subj.kind !== requiredKind) return fail('unsupported_kind');
+  return { ok: true, subj };
+}
+
+function gate(ctx, store, { scope, subjectId, kind, requiredKind, op }) {
+  const access = authorizeSubject(ctx, store, { scope, subjectId, kind, requiredKind });
+  if (!access.ok) return access;
   const fresh = authorityFresh(ctx, store);
   if (!fresh.ok) return fresh;
   const q = chargeQuota(ctx, op);
   if (!q.ok) return q;
-  return { ok: true, subj, book, quota_remaining: q.remaining };
+  return { ...access, quota_remaining: q.remaining };
 }
 
 // ---------------------------------------------------------------- revisions
@@ -200,6 +218,7 @@ export function getRating(ctx, store, { kind, subject, as_of }) {
   if (rev.evidence_id) {
     const ev = store.evidence.get(rev.evidence_id);
     if (!ev || ev.book !== (g.subj.book ?? null)) return fail('cross_book_evidence');
+    if (ev.final !== true) return fail('not_final');
     evidence = ev;
   }
   const withheld = new Set(ctx.rights ? ctx.rights({ subject, kind, revision: rev.revision }) : []);
@@ -273,9 +292,7 @@ export function postStress(ctx, store, body) {
   if (!v.ok) return v;
   const asOf = parseAsOf(body.as_of, ctx.now);
   if (!asOf.ok) return asOf;
-  const subj = store.subjects.get(body.position);
-  if (subj && subj.kind !== 'position') return fail('unsupported_kind');
-  const g = gate(ctx, store, { scope: 'stress:run', subjectId: body.position, kind: 'position', op: 'stress' });
+  const g = gate(ctx, store, { scope: 'stress:run', subjectId: body.position, requiredKind: 'position', op: 'stress' });
   if (!g.ok) return g;
   const rev = revisionAt(store.ratings.get(body.position) || [], asOf.at, ctx.now);
   if (!rev) return fail('no_revision_at_as_of');
@@ -364,11 +381,9 @@ export async function routeV2(request, deps) {
     return toResponse(getEvidence(ctx, deps.store, { id: m[1] }));
   }
   if (request.method === 'POST' && url.pathname === '/v2/stress') {
-    const text = await request.text();
-    if (text.length > 2048) return toResponse(fail('invalid_body'));
-    let body;
-    try { body = JSON.parse(text); } catch { return toResponse(fail('invalid_body')); }
-    return toResponse(postStress(ctx, deps.store, body));
+    const input = await readBoundedJson(request, 2048);
+    if (!input.ok) return toResponse(fail('invalid_body'));
+    return toResponse(postStress(ctx, deps.store, input.body));
   }
   return toResponse(fail('not_found'));
 }

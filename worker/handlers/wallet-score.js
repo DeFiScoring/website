@@ -16,6 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { scanScope } from "../lib/risk/scan-scope.js";
+import { lpCoverage } from "../lib/risk/wallet-completeness.js";
 import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
@@ -128,13 +129,15 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   // #760: only a complete scan enters health_scores, which is the badge, the
   // history and the rescore watermark. A filtered or interrupted scan is
   // answered with its own scope and time and stored nowhere.
+  const lp = lpCoverage(defiByChain);
   const scope = scanScope({
     filter: chainFilter, chains: chainsToScan.map((c) => c.id),
     defaultChains: (allChains ? CHAINS : CHAINS.filter((c) => c.tier === 1)).map((c) => c.id),
     failed: hasFailedInputs(result), scored: result.scored !== false,
+    positions: lp.attempted,
   });
   const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
-  result.scan_scope = { ...scope, persisted };
+  result.scan_scope = { ...scope, positions: lp.summary, persisted };
   return { result, persisted };
 }
 

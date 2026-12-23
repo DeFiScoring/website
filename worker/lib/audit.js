@@ -75,6 +75,15 @@ export const ACTIONS = Object.freeze({
   "backfill.pause":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
   "backfill.resume":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
   "backfill.cancel":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  // Universe configuration (#241, worker/handlers/admin/universe-change.js):
+  // the rows lib/universe-change.js AUDIT_ACTIONS names; test/universe-change.mjs
+  // fails if these differ from it.
+  "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
+  "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  // Offline computation results (#529, worker/handlers/admin/compute-import.js):
+  // outputs go to the evidence bucket, so an intent row precedes the import.
+  "compute.run.import": { criticality: "critical", resource: "compute_run", fields: ["state", "model_family", "model_version", "envelope_hash", "result", "objects", "error"], external: true },
 });
 
 export const REASON_MAX = 500;

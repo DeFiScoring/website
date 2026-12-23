@@ -192,6 +192,9 @@ function overviewApi(fixture) {
     const p = u.pathname;
     if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier: "pro" } });
     if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+    if (fixture === "session_ended") return json({ success: false, error: "unauthenticated" }, 401);
+    if (fixture === "access_denied" && p === "/api/portfolio") return json({ success: false, error: "forbidden" }, 403);
+    if (fixture === "history_ended" && p.includes("/history")) return json({ success: false, error: "unauthenticated" }, 401);
     if (p === "/api/quota") return json({ tier: "pro", quotas: { "watchlist.size": { used: 2, limit: 25 } } });
     if (p === "/api/wallet-score") {
       if (fixture === "unavailable" || fixture === "score_down") return json({ success: false, error: "upstream" }, 503);
@@ -226,7 +229,7 @@ async function overview(browser, base, vp) {
   // score_down (S21): only /api/wallet-score fails; the portfolio reads succeed.
   // The browser used to build a "Preliminary" 300–850 number from those reads;
   // since the owner decision of 2026-12-18 it shows the score as unavailable.
-  for (const fixture of ["slow", "partial", "unavailable", "empty", "score_down"]) {
+  for (const fixture of ["slow", "partial", "unavailable", "empty", "score_down", "session_ended", "access_denied", "history_ended"]) {
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: overviewApi(fixture) });
     await ctx.addInitScript((wallet) => {
       localStorage.setItem("defi.wallet", wallet);
@@ -280,6 +283,15 @@ async function overview(browser, base, vp) {
         { head: r.head, band: r.band, gauge: r.gaugeValue });
       ok(`${vp.name} overview score_down: holdings still show (only the score is unavailable)`,
         c["stat-value"].state !== "unavailable", c["stat-value"]);
+    }
+    if (["session_ended", "history_ended", "access_denied"].includes(fixture)) {
+      const ended = fixture !== "access_denied";
+      const label = ended ? /Session ended/i : /Access denied/i;
+      ok(`${vp.name} overview ${fixture}: credential distinguishes refusal from upstream failure and contains no score`,
+        label.test(r.head) && label.test(r.band) && !/\d/.test(r.gaugeValue), { head: r.head, band: r.band, gauge: r.gaugeValue });
+      ok(`${vp.name} overview ${fixture}: all financial/count cards abstain, no stale numbers or empty-wallet claim`,
+        Object.values(c).every((v) => v.state === (ended ? "signed-out" : "unavailable") && label.test(v.text) && !/\d/.test(v.text)) &&
+        !/\$\s?\d|no score yet|No score snapshots yet|Aave V3/i.test(r.grid), c);
     }
     if (fixture === "empty") {
       ok(`${vp.name} overview verified empty: value reads No holdings`,

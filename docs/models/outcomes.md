@@ -1,6 +1,6 @@
 # Outcome definitions, warning metrics and the calibration rule
 
-Status: **draft specification v0.1.0** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
+Status: **draft specification v0.1.1** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
 
 These definitions say what counts as a bad outcome, so that a model's historical warnings can be compared with what happened. They describe history, not forecasts. **Every numeric threshold below is pending baseline measurement.** In the code they are `null`, and labelling functions take thresholds as explicit arguments. The values used in the test fixtures are fixture parameters, not proposals.
 
@@ -8,10 +8,10 @@ These definitions say what counts as a bad outcome, so that a model's historical
 
 | Outcome | Definition | Source | Threshold | Horizon | Classes | Exclusions |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `peg_loss` | \|price − reference\| / reference above a deviation, continuously for at least a minimum duration. A gap in the series ends the breach. | Reference price series per subject (market feed) | deviation, minimum duration: pending baseline measurement | 30 days | stablecoin, pegged receipts | no stated peg; announced re-pegs |
-| `severe_drawdown` | Decline from the running peak in a trailing window at or beyond a threshold. A decline that recovers inside the window still counts. | Reference price series | decline, window: pending baseline measurement | 30 days | native crypto, protocol tokens, RWA, NFT, derivative positions | pegged assets (use `peg_loss`); dated redenominations |
+| `peg_loss` | \|price − reference\| / reference above a deviation, continuously for at least a minimum duration. A missing, non-finite or explicitly unavailable price is a gap; it ends a breach at the last valid sample. | Reference price series per subject (market feed) | deviation, minimum duration: pending baseline measurement | 30 days | stablecoin, pegged receipts | no stated peg; announced re-pegs |
+| `severe_drawdown` | Decline from the running peak in a trailing window at or beyond a threshold. A decline that recovers inside the window still counts. Missing, non-finite and unavailable prices are skipped, never read as zero. | Reference price series | decline, window: pending baseline measurement | 30 days | native crypto, protocol tokens, RWA, NFT, derivative positions | pegged assets (use `peg_loss`); dated redenominations |
 | `redemption_suspension` | A dated, sourced and reviewed gate, pause or suspension of redemption or withdrawal. Never derived from price. Unreviewed, undated or disputed items are kept as candidates and not counted. | Issuer notice, contract event or filing | none (evidence-based) | 30 days | stablecoin, RWA, derivative positions | announced maintenance |
-| `liquidity_shock` | Executable depth at a stated trade size falls by at least a threshold relative to its trailing-window maximum. An unavailable reading is skipped, never read as zero. | Order books or pool state | drop, window, trade size: pending baseline measurement | 30 days | all | venue outages (unavailable, not zero) |
+| `liquidity_shock` | Executable depth at a stated trade size falls by at least a threshold relative to its trailing-window maximum. An unavailable or non-finite reading is skipped, never read as zero. | Order books or pool state | drop, window, trade size: pending baseline measurement | 30 days | all | venue outages (unavailable, not zero) |
 
 Event states: `confirmed`, `candidate` (awaiting evidence review), `disputed`, `not_applicable` to the class, `censored` (the horizon runs past the archive).
 
@@ -28,7 +28,7 @@ A **warning** is a band crossing or threshold breach under a rule stated with th
 - **False alarm**: a warning with no event within its horizon, where that horizon ends inside the archive. A warning whose horizon runs past the archive end is **censored**, not a false alarm.
 - **Repeated warnings** for one subject inside the dedupe window count once.
 - **Abstentions** (the model withheld) are counted separately and are never treated as correct silence.
-- Overlapping events are kept as separate rows. Events that begin before coverage starts are censored at the start.
+- Overlapping events are kept as separate rows. Events that begin before coverage starts are censored at the start, counted in `censored_events`, and excluded from the event and missed denominators. No covered events means no rate. The late-warning and default-gap-limit definitions remain pending their owner rulings.
 
 Every reported metric carries its horizon and data range.
 

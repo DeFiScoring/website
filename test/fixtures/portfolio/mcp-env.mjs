@@ -15,7 +15,8 @@ export function mcpEnv() {
     store: buildStore().store, grants: env.gs, tenants: env.tenants, quota: quotaCounter({ limit: 1000 }), now: () => env.clock, portfolio: { pstore: env.pstore, dataQuota: env.dataQuota } });
   env.grant = ({ host, books = ["book_north"], scopes = ["portfolio:read", "models:compare", "flows:read", "claims:read"], tenant = "ten_fixture_a", ttl = 30 * 86_400_000 } = {}) => {
     const p = G.proposeGrant(env.gs, { tenant: env.tenants.get(tenant), user: "usr_a", host, books, scopes, expires_at: env.clock + ttl, now: env.clock, random: env.random,
-      ownedBooks: ["book_north", "book_south", "book_stale"], purpose: "portfolio_review" });
+      ownedBooks: ["book_north", "book_south", "book_stale"], purpose: "portfolio_review",
+      book_revisions: Object.fromEntries(books.map((id) => [id, env.pstore.books.get(id)?.revisions.at(-1)?.revision])) });
     if (!p.ok) return p;
     return { ...G.confirmGrant(env.gs, p.proposal_id, { user: "usr_a", now: env.clock, random: env.random }), preview: p.preview };
   };

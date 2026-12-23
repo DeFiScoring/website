@@ -244,6 +244,7 @@ async function listAll(store) {
     const page = await store.list({ cursor, limit: 1000 });
     out.push(...page.objects.map((o) => o.key));
     if (!page.truncated) break;
+    if (!page.cursor || page.cursor === cursor) throw new BackupError("r2_list_incomplete", "the bucket reported a truncated listing without a new cursor", { listed: out.length });
     cursor = page.cursor;
   }
   return out.sort(cmpStr);
@@ -302,10 +303,11 @@ export async function createBackup({ db, r2, tables, createdAt, source, orphans 
   const specs = normaliseTables(tables);
   const files = new Map();
   const findings = [];
-  const present = new Set((await userTables(db)).map((n) => n.toLowerCase()));
+  const present = await userTables(db);
   const tableEntries = [];
   for (const spec of specs) {
-    if (!present.has(spec.name.toLowerCase())) { findings.push(finding("table_missing", "error", `d1:${spec.name}`, { during: "backup" })); continue; }
+    // Exact case: SQLite would read the rows either way, but the DDL lookup would find nothing to restore.
+    if (!present.includes(spec.name)) { findings.push(finding("table_missing", "error", `d1:${spec.name}`, { during: "backup" })); continue; }
     const ex = await exportTable(db, spec);
     findings.push(...ex.findings);
     const ddl = await tableDdl(db, spec.name);
@@ -318,7 +320,7 @@ export async function createBackup({ db, r2, tables, createdAt, source, orphans 
       ddl, ddl_sha256: sha256(ddlText), sequence: await sequenceOf(db, spec.name),
     });
   }
-  const uncovered = [...present].filter((n) => !specs.some((s) => s.name.toLowerCase() === n));
+  const uncovered = present.filter((n) => !specs.some((s) => s.name.toLowerCase() === n.toLowerCase()));
   for (const n of uncovered.sort(cmpStr)) findings.push(finding("table_not_in_spec", "warning", `d1:${n}`, { note: "present in the source but not in the table list; not backed up" }));
 
   const buckets = bucketsOf(r2);
@@ -573,7 +575,9 @@ export async function restoreBackup({ manifest, files }, { db, r2, target, wrang
   }
   for (const o of manifest.r2.objects) await stores.get(o.bucket).put(o.key, files.get(`r2/objects/${o.sha256}`), { sha256: o.sha256 });
   const rep = await verifyRestore(manifest, { db, r2, expectedManifestSha256 });
-  return { ...rep, summary: { ...rep.summary, restored: true } };
+  const { errors, warnings, ...counted } = rep.summary;
+  const unpinned = expectedManifestSha256 ? [] : [finding("manifest_not_pinned", "warning", "manifest", { reason: "no out-of-band manifest_sha256 was given, so the bundle was checked only against itself" })];
+  return report(manifest, [...rep.findings, ...unpinned], { ...counted, restored: true });
 }
 
 /* ---------- post-restore verification ---------- */

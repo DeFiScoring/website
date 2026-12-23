@@ -55,18 +55,18 @@
       "revoked"
     ],
     "capability": "{qualified:true, evidence_ref:<benchmark result id>}; qualified without evidence_ref is not a qualification",
-    "owner": "INT-051 (#1119), not yet built; injected"
+    "owner": "INT-051 (#1119); the caller supplies registry entries in the routing shape"
   },
   "hardware": {
     "required": [
       "memory_mb_available"
     ],
-    "owner": "INT-050 (#1118), not yet built; injected; unknown hardware refuses routing"
+    "owner": "INT-050 (#1118); the caller supplies available host memory, and unknown hardware refuses routing"
   },
   "runtime_adapter": {
     "method": "generate({model_id, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out}>",
-    "must": "honour signal",
-    "owner": "INT-049 (#1117), not yet built; createMockRuntime is for tests only and loads nothing"
+    "must": "honour signal and return nonnegative safe integer input and output token counts",
+    "owner": "INT-049 (#1117); production integration requires an adapter, and createMockRuntime is for tests only"
   },
   "selection": "eligible model with the smallest memory_mb; ties by model_id",
   "human_review": "set on every high-risk route; advisory to the caller",
@@ -74,17 +74,18 @@
     "max_concurrent": 2,
     "max_queue": 8,
     "per_model_concurrency": 1,
-    "memory_budget_mb": "hardware.memory_mb_available - memory_reserve_mb (default 1024)",
+    "memory_budget_mb": "current hardware.memory_mb_available minus memory_reserve_mb (default 1024), clamped at zero and capped by a configured ceiling",
     "default_timeout_ms": 30000,
     "max_prompt_bytes": 262144,
     "queue_timeout_ms": 60000
   },
   "invariants": [
     "No route without a licence-qualified, unrevoked model and evidenced capability.",
-    "Running tasks never exceed max_concurrent or per_model_concurrency; queued tasks never exceed max_queue; resident model memory never exceeds the budget.",
+    "Running tasks never exceed max_concurrent or per_model_concurrency; queued tasks never exceed max_queue; new starts fit within the effective memory budget.",
     "Overload is refused immediately (overloaded/queue_full), never queued without bound.",
     "A queued task that has not started within queue_timeout_ms resolves as overloaded/queue_timeout, so a stuck runtime holding every slot cannot strand the queue.",
-    "A slot is released only when the runtime settles, so a runtime that ignores cancellation cannot cause overcommit (reported as stuck).",
+    "Timeout, cancellation and halt resolve promptly; the running slot is held until the runtime settles.",
+    "An active reservation cannot be reused after the model digest or the declared memory changes.",
     "Every submission resolves exactly once with a declared outcome."
   ]
 }

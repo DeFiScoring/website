@@ -1,18 +1,26 @@
-/* Intel infrastructure-as-code and the isolated deploy workflow (#1073, INT-005).
- *   - the shipped config, migrations and deploy contract validate, and each
- *     way of pointing them at production (or out of tools/intel) is refused;
- *   - the deploy gate denies every unauthorized deploy with its reason:
- *     wrong event, wrong branch, missing or stale confirmation, placeholder
- *     ids, invalid config or migrations, missing credential or account;
- *   - the gate never prints a credential value; the shipped tree is refused
- *     today because nothing is provisioned;
+/* Intel infrastructure-as-code and the isolated deploy workflow (#1073, INT-005),
+ * reconciled with INT-002/003 (one config, one inventory) and INT-019/021 (one
+ * ei_ schema migrations directory).
+ *   - the one config, tools/intel/infra/wrangler.jsonc, passes INT-003 and
+ *     binds exactly the five owner-provisioned resources plus the unprovisioned
+ *     release bucket, which keeps every deploy refused; each alias, extra,
+ *     production or renamed resource, public URL, trigger or live ingestion
+ *     switch is refused;
+ *   - the canonical ei_ migrations pass the migration rules (abort-only
+ *     triggers), every bypass is refused, and wrangler's local emulation
+ *     applies them to an empty database and on top of the prior schema;
+ *   - one config and one migrations directory: a second of either, or a
+ *     contract, config or schema contract naming another, is refused;
+ *   - the deploy gate denies every unauthorized deploy with its reason, keeps
+ *     both the deployment hold and the account-boundary denial, never prints a
+ *     credential or account value, and makes no network call;
  *   - `wrangler deploy --dry-run` succeeds offline with an empty token;
  *   - the workflow: pinned, read-only token, secrets only in the main-only
  *     dispatch deploy job behind the intel-production environment, the gate
- *     before every Cloudflare call, no input in shell text;
+ *     before every Cloudflare call, a deploy argv INT-003 allows;
  *   - production workflows and wrangler.jsonc name nothing intel.
  * Synthetic values only, built at run time. No secrets; no network except
- * Wrangler's own (telemetry is switched off and the dry-run calls no API).
+ * Wrangler's own (telemetry is switched off and nothing calls the API).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -20,11 +28,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import * as yaml from "js-yaml";
 import {
-  DEPLOY_CONTRACT_VERSION, DEPLOY_REASONS, PLACEHOLDER_ID, parseJsonc, configDigest, confirmPhrase, productionIdentifiers,
-  checkConfig, checkMigrations, createdObjects, deployDecision, validateDeployContract, INTEL_DEPLOY_PATHS, tokenizeSql,
+  DEPLOY_CONTRACT_VERSION, DEPLOY_REASONS, parseJsonc, configDigest, confirmPhrase, checkProvisioned, provisionedMatches,
+  checkMigrations, createdObjects, deployDecision, validateDeployContract, INTEL_DEPLOY_PATHS, INTEL_DEPLOY_ARGV, INTEL_PROVISIONED,
+  INTEL_INGEST_STOPPED, tokenizeSql, separateAccountVerified,
 } from "../tools/intel/lib/infra.mjs";
+import { validate, deployArgsProblems } from "../tools/intel/isolation.mjs";
 import { runCheck } from "../scripts/intel-infra-check.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,141 +47,265 @@ function check(name, cond, detail) {
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const IDS = JSON.parse(read("tools/intel/contracts/identities.v1.json"));
 const DEPLOY = JSON.parse(read("tools/intel/infra/deploy.v1.json"));
+const D1SCHEMA = JSON.parse(read("tools/intel/contracts/d1-schema.v1.json"));
 const CONFIG_TEXT = read(DEPLOY.config);
 const CONFIG = parseJsonc(CONFIG_TEXT);
+const INVENTORY = parseJsonc(read(DEPLOY.inventory));
 const PROD_CFG = parseJsonc(read("wrangler.jsonc"));
-const PROD = productionIdentifiers(PROD_CFG);
-const ctx = { identities: IDS, production: PROD, configPath: DEPLOY.config };
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const rules = (r) => r.errors.map((e) => e.rule);
-const refuses = (mut, rule) => { const c = clone(CONFIG); mut(c); return rules(checkConfig(c, ctx)).includes(rule); };
+const iso = (c, mode = "config") => validate(c, { inventory: INVENTORY, production: PROD_CFG, mode, configDir: path.posix.dirname(DEPLOY.config) });
+const codes = (ps) => [...new Set(ps.map((p) => p.code))];
+const prules = (c) => checkProvisioned(c).problems.map((p) => p.rule);
+// The deployable shape: the shipped config without the unprovisioned release
+// bucket. Synthetic; it is never written to the repository.
+const DEPLOYABLE = clone(CONFIG);
+DEPLOYABLE.r2_buckets = DEPLOYABLE.r2_buckets.filter((b) => INTEL_PROVISIONED.r2.includes(b.bucket_name));
 
 // ---------------------------------------------------------------- JSONC
 check("jsonc: comments dropped, `//` inside a string kept, trailing commas accepted",
   JSON.stringify(parseJsonc('{\n // c\n "a": "http://x", /* b */ "b": [1,2,],\n}')) === JSON.stringify({ a: "http://x", b: [1, 2] }));
 check("jsonc: an unterminated block comment throws", (() => { try { parseJsonc('{ /* x '); return false; } catch { return true; } })());
-check("jsonc: the production wrangler.jsonc parses and yields its Worker name and ids",
-  PROD.names.has("defiscoring") && PROD.ids.size >= 3 && [...PROD.ids].every((i) => /^[0-9a-f-]+$/.test(i)), { names: [...PROD.names].length, ids: PROD.ids.size });
+check("jsonc: a __proto__ key is refused", (() => { try { parseJsonc('{"__proto__": {}}'); return false; } catch { return true; } })());
+check("jsonc: the production wrangler.jsonc parses", PROD_CFG.name === "defiscoring" && /^[0-9a-f]{32}$/.test(PROD_CFG.account_id));
 
-// ---------------------------------------------------------------- shipped config
-const shipped = checkConfig(CONFIG, ctx);
-check("config: the shipped intel config passes", shipped.ok, shipped.errors);
-check("config: every resource maps to an identity-contract resource class",
-  shipped.resources.length >= 6 && shipped.resources.every((r) => r.class in IDS.resources), shipped.resources);
-check("config: the D1 id is a placeholder and is reported as not provisioned",
-  JSON.stringify(shipped.placeholders) === JSON.stringify(["d1:INTEL_DB"]) && CONFIG.d1_databases[0].database_id === PLACEHOLDER_ID, shipped.placeholders);
-check("config: no route, no workers.dev subdomain, no preview URLs, no account id, no assets",
-  !("routes" in CONFIG) && !("route" in CONFIG) && CONFIG.workers_dev === false && CONFIG.preview_urls === false && !("account_id" in CONFIG) && !("assets" in CONFIG));
-check("config: the kill switch ships stopped", CONFIG.vars.INTEL_INGEST_STATE === "stopped");
-check("config: Worker name equals the deploy contract and every verifier secret's Worker", CONFIG.name === DEPLOY.worker
+// ---------------------------------------------------------------- one config, one inventory
+check("paths: the contract pins the INT-002 config, the INT-002 inventory and the INT-019 migrations directory",
+  DEPLOY.config === "tools/intel/infra/wrangler.jsonc" && DEPLOY.inventory === "tools/intel/contracts/bindings.v1.json" && DEPLOY.migrations_dir === "tools/intel/infra/migrations"
+  && DEPLOY.config === INTEL_DEPLOY_PATHS.config && DEPLOY.migrations_dir === INTEL_DEPLOY_PATHS.migrations_dir && DEPLOY.migrations_dir === D1SCHEMA.migrations_dir);
+check("paths: the retired INT-005 duplicates are gone (wrangler.intel.jsonc, tools/intel/migrations/, worker/index.mjs)",
+  ["tools/intel/infra/wrangler.intel.jsonc", "tools/intel/migrations", "tools/intel/worker/index.mjs"].every((p) => !fs.existsSync(path.join(root, p))));
+check("config: the shipped config passes INT-003 in config mode", iso(CONFIG).length === 0, iso(CONFIG));
+const pre = iso(CONFIG, "preflight");
+check("config: the INT-003 preflight refuses the shipped config only for the account placeholder",
+  pre.length === 1 && pre[0].code === "placeholder" && pre[0].path === "account_id", pre);
+check("config: Worker intel-engine, the contract's worker and every verifier secret's scope agree",
+  CONFIG.name === "intel-engine" && DEPLOY.worker === CONFIG.name && INVENTORY.worker.name === CONFIG.name
   && Object.values(IDS.identities).flatMap((i) => (i.credentials || []).map((c) => c.verifier)).filter((v) => v?.store === "cloudflare-worker-secret").every((v) => v.scope === CONFIG.name));
-check("config: shares no name or id with production wrangler.jsonc", (() => {
-  const vals = []; const walk = (v) => Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object" ? Object.values(v).forEach(walk) : vals.push(String(v));
-  walk(CONFIG); return vals.every((v) => !PROD.names.has(v) && !PROD.ids.has(v.toLowerCase()));
-})());
+check("config: the recorded D1 id is the provisioned one, in config, inventory, contract and code",
+  CONFIG.d1_databases[0].database_id === INTEL_PROVISIONED.d1[0].id && INVENTORY.bindings.find((b) => b.type === "d1").id === INTEL_PROVISIONED.d1[0].id
+  && DEPLOY.provisioned_resources.d1[0].id === INTEL_PROVISIONED.d1[0].id && provisionedMatches(DEPLOY.provisioned_resources));
+check("config: no route, cron, workers.dev or preview URL; ingestion off (INTEL_INGEST_ENABLED 0, INTEL_INGEST_STATE stopped)",
+  Array.isArray(CONFIG.routes) && CONFIG.routes.length === 0 && CONFIG.triggers.crons.length === 0 && CONFIG.workers_dev === false && CONFIG.preview_urls === false
+  && Object.entries(INTEL_INGEST_STOPPED).every(([k, v]) => CONFIG.vars[k] === v && CONFIG.env["intel-staging"].vars[k] === v));
+check("config: the account stays a placeholder (no account id in the repository)", CONFIG.account_id.startsWith(INVENTORY.placeholder_prefix) && INVENTORY.account.account_id === CONFIG.account_id);
+check("contract: the deployment hold is true", DEPLOY.deployment_hold === true);
 
-// ---------------------------------------------------------------- config negatives
+// ---------------------------------------------------------------- provisioned allowlist
+const shippedP = checkProvisioned(CONFIG);
+check("allowlist: the shipped config is refused only for the unprovisioned release bucket",
+  !shippedP.ok && JSON.stringify(shippedP.unprovisioned) === JSON.stringify(["intel-release-channel"]) && shippedP.problems.length === 1 && shippedP.ingestionStopped, shippedP);
+check("allowlist: the five provisioned resources, and only they, pass", checkProvisioned(DEPLOYABLE).ok, checkProvisioned(DEPLOYABLE).problems);
+check("allowlist: exactly intel-metadata-db, intel-quarantine, intel-artifact-store, intel-work-queue, intel-work-queue-dlq",
+  JSON.stringify([...INTEL_PROVISIONED.d1.map((d) => d.name), ...INTEL_PROVISIONED.r2, ...INTEL_PROVISIONED.queues, ...INTEL_PROVISIONED.dead_letter_queues])
+  === JSON.stringify(["intel-metadata-db", "intel-quarantine", "intel-artifact-store", "intel-work-queue", "intel-work-queue-dlq"]) && Object.isFrozen(INTEL_PROVISIONED.r2));
+check("allowlist: no staging resource or release bucket is listed as provisioned",
+  DEPLOY.not_provisioned.resources.includes("intel-release-channel") && DEPLOY.not_provisioned.resources.filter((r) => /-staging/.test(r)).length === 6);
 const PROD_D1 = PROD_CFG.d1_databases[0];
-const NEG = [
-  ["Worker named defiscoring (production)", (c) => { c.name = "defiscoring"; }, "production-name"],
-  ["D1 named defi_health (production)", (c) => { c.d1_databases[0].database_name = "defi_health"; }, "production-name"],
-  ["the production D1 id", (c) => { c.d1_databases[0].database_id = PROD_D1.database_id; }, "production-id"],
-  ["a production id anywhere (a var)", (c) => { c.vars.INTEL_X = PROD_D1.database_id; }, "production-id"],
-  ["a production KV namespace binding", (c) => { c.kv_namespaces = [{ binding: "INTEL_KV", id: PROD_CFG.kv_namespaces[0].id }]; }, "key-not-allowed"],
-  ["an account_id", (c) => { c.account_id = "0".repeat(32); }, "key-not-allowed"],
-  ["routes", (c) => { c.routes = [{ pattern: "intel.example.com/*", zone_name: "example.com" }]; }, "key-not-allowed"],
-  ["a service binding", (c) => { c.services = [{ binding: "INTEL_SITE", service: "defiscoring" }]; }, "key-not-allowed"],
-  ["static assets", (c) => { c.assets = { directory: "./_site" }; }, "key-not-allowed"],
-  ["a build command", (c) => { c.build = { command: "true" }; }, "key-not-allowed"],
-  ["workers_dev true", (c) => { c.workers_dev = true; }, "workers-dev-not-false"],
-  ["workers_dev omitted (Cloudflare defaults it on)", (c) => { delete c.workers_dev; }, "workers-dev-not-false"],
-  ["preview_urls omitted", (c) => { delete c.preview_urls; }, "preview-urls-not-false"],
-  ["a Worker name outside the intel- classes", (c) => { c.name = "intel-something"; }, "name-not-intel-class"],
-  ["a bucket without the intel- prefix", (c) => { c.r2_buckets[0].bucket_name = "quarantine"; }, "name-not-intel-class"],
-  ["a binding without INTEL_", (c) => { c.r2_buckets[0].binding = "BUCKET"; }, "binding-not-intel"],
-  ["main pointing at the production Worker", (c) => { c.main = "../../../worker/index.js"; }, "main-outside-intel"],
-  ["main escaping through ..", (c) => { c.main = "../../intel/../../worker/index.js"; }, "main-outside-intel"],
-  ["migrations_dir pointing at production migrations/", (c) => { c.d1_databases[0].migrations_dir = "../../../migrations"; }, "migrations-outside-intel"],
+const PNEG = [
+  ["another D1 id for intel-metadata-db", (c) => { c.d1_databases[0].database_id = randomUUID(); }, "d1-id-not-provisioned"],
+  ["the production D1 id", (c) => { c.d1_databases[0].database_id = PROD_D1.database_id; }, "d1-id-not-provisioned"],
+  ["the production D1 database", (c) => { c.d1_databases[0].database_name = PROD_D1.database_name; c.d1_databases[0].database_id = PROD_D1.database_id; }, "resource-not-provisioned"],
+  ["an alias D1 name", (c) => { c.d1_databases[0].database_name = "intel-metadata-db-v2"; }, "resource-not-provisioned"],
+  ["a second D1 database", (c) => { c.d1_databases.push({ binding: "INTEL_DB2", database_name: "intel-metadata-db", database_id: INTEL_PROVISIONED.d1[0].id, migrations_dir: "migrations" }); c.d1_databases[1].database_name = "intel-extra-db"; }, "resource-not-provisioned"],
+  ["the unprovisioned release bucket", (c) => { c.r2_buckets.push({ binding: "INTEL_RELEASES", bucket_name: "intel-release-channel" }); }, "resource-not-provisioned"],
+  ["a renamed bucket", (c) => { c.r2_buckets[1].bucket_name = "intel-artifacts"; }, "resource-not-provisioned"],
+  ["…which also leaves a provisioned bucket unbound", (c) => { c.r2_buckets[1].bucket_name = "intel-artifacts"; }, "provisioned-resource-unbound"],
+  ["a case alias of a bucket", (c) => { c.r2_buckets[0].bucket_name = "Intel-Quarantine"; }, "resource-not-provisioned"],
+  ["a staging bucket at the top level", (c) => { c.r2_buckets[0].bucket_name = "intel-quarantine-staging"; }, "resource-not-provisioned"],
+  ["a preview bucket", (c) => { c.r2_buckets[0].preview_bucket_name = "intel-quarantine"; }, "preview-bucket-not-allowed"],
   ["a preview database", (c) => { c.d1_databases[0].preview_database_id = randomUUID(); }, "preview-database-not-allowed"],
-  ["a malformed D1 id", (c) => { c.d1_databases[0].database_id = "abc"; }, "d1-id-malformed"],
-  ["a var without INTEL_", (c) => { c.vars.API_URL = "x"; }, "var-not-intel"],
-  ["a secret-shaped var value", (c) => { c.vars.INTEL_NOTE = ["gh", "p_"].join("") + "A".repeat(36); }, "var-secret-shaped"],
-  ["a private key in a var", (c) => { c.vars.INTEL_NOTE = ["-----BEGIN ", "PRIVATE KEY-----"].join(""); }, "var-secret-shaped"],
-  ["a non-string var", (c) => { c.vars.INTEL_N = 3; }, "var-not-string"],
-  ["the kill switch shipped enabled", (c) => { c.vars.INTEL_INGEST_STATE = "enabled"; }, "kill-switch-not-stopped"],
-  ["the kill switch missing", (c) => { delete c.vars.INTEL_INGEST_STATE; }, "kill-switch-not-stopped"],
-  ["a queue consumer without a dead-letter queue", (c) => { delete c.queues.consumers[0].dead_letter_queue; }, "consumer-without-dlq"],
-  ["unbounded consumer retries", (c) => { c.queues.consumers[0].max_retries = 1000; }, "consumer-retries"],
+  ["a staging queue", (c) => { c.queues.producers[0].queue = "intel-work-queue-staging"; }, "resource-not-provisioned"],
+  ["an alias dead-letter queue", (c) => { c.queues.consumers[0].dead_letter_queue = "intel-dlq"; }, "resource-not-provisioned"],
+  ["the DLQ used as the work queue", (c) => { c.queues.producers[0].queue = "intel-work-queue-dlq"; }, "resource-not-provisioned"],
+  ["a consumer without a dead-letter queue", (c) => { delete c.queues.consumers[0].dead_letter_queue; }, "consumer-without-dlq"],
+  ["a production KV namespace", (c) => { c.kv_namespaces = [{ binding: "INTEL_KV", id: PROD_CFG.kv_namespaces[0].id }]; }, "binding-type-not-allowed"],
+  ["a service binding to production", (c) => { c.services = [{ binding: "INTEL_SITE", service: "defiscoring" }]; }, "binding-type-not-allowed"],
+  ["a Durable Object", (c) => { c.durable_objects = { bindings: [] }; }, "binding-type-not-allowed"],
+  ["static assets", (c) => { c.assets = { directory: "./_site" }; }, "binding-type-not-allowed"],
+  ["a route", (c) => { c.routes = [{ pattern: "intel.example.com/*", zone_name: "example.com" }]; }, "public-url"],
+  ["a single route key", (c) => { c.route = "intel.example.com/*"; }, "public-url"],
+  ["workers.dev on", (c) => { c.workers_dev = true; }, "public-url"],
+  ["preview URLs omitted", (c) => { delete c.preview_urls; }, "public-url"],
+  ["a cron", (c) => { c.triggers.crons = ["*/5 * * * *"]; }, "trigger-not-allowed"],
+  ["ingestion enabled", (c) => { c.vars.INTEL_INGEST_ENABLED = "1"; }, "ingestion-not-stopped"],
+  ["the kill switch enabled", (c) => { c.vars.INTEL_INGEST_STATE = "enabled"; }, "ingestion-not-stopped"],
+  ["the kill switch missing", (c) => { delete c.vars.INTEL_INGEST_STATE; }, "ingestion-not-stopped"],
+  ["the Worker renamed to production", (c) => { c.name = "defiscoring"; }, "worker-not-allowlisted"],
+  ["the Worker renamed to the retired intel-ingest-endpoint", (c) => { c.name = "intel-ingest-endpoint"; }, "worker-not-allowlisted"],
 ];
-for (const [what, mut, rule] of NEG) check(`config refuses ${what} (${rule})`, refuses(mut, rule), rules((() => { const c = clone(CONFIG); mut(c); return checkConfig(c, ctx); })()));
-check("config: a non-object is refused", !checkConfig(null, ctx).ok && !checkConfig([], ctx).ok);
+for (const [what, mut, rule] of PNEG) { const c = clone(DEPLOYABLE); mut(c); check(`allowlist refuses ${what} (${rule})`, prules(c).includes(rule), prules(c)); }
+check("allowlist: a non-object is refused", !checkProvisioned(null).ok && !checkProvisioned([]).ok);
+// The same refusals from INT-003, independently of the allowlist.
+const INEG = [
+  ["the production account", (c) => { c.account_id = PROD_CFG.account_id; }, "wrong-account"],
+  ["the production D1 id", (c) => { c.d1_databases[0].database_id = PROD_D1.database_id; }, "production-id"],
+  ["the production Worker name", (c) => { c.name = "defiscoring"; }, "wrong-name"],
+  ["an alias bucket", (c) => { c.r2_buckets[0].bucket_name = "intel-quarantine-2"; }, "binding-mismatch"],
+  ["an extra bucket", (c) => { c.r2_buckets.push({ binding: "INTEL_X", bucket_name: "intel-x" }); }, "unexpected-binding"],
+  ["a route", (c) => { c.routes = [{ pattern: "a.example/*" }]; }, "routes"],
+];
+for (const [what, mut, rule] of INEG) { const c = clone(CONFIG); mut(c); check(`INT-003 refuses ${what} (${rule})`, codes(iso(c)).includes(rule), codes(iso(c))); }
 
 // ---------------------------------------------------------------- migrations
 const migDir = path.join(root, DEPLOY.migrations_dir);
-const MIGS = fs.readdirSync(migDir).map((name) => ({ name, sql: fs.readFileSync(path.join(migDir, name), "utf8") }));
+const MIGS = fs.readdirSync(migDir).filter((f) => f.endsWith(".sql")).map((name) => ({ name, sql: fs.readFileSync(path.join(migDir, name), "utf8") }));
 const PROD_MIGS = fs.readdirSync(path.join(root, "migrations")).filter((f) => f.endsWith(".sql")).map((name) => ({ name, sql: read(`migrations/${name}`) }));
 const PROD_OBJECTS = createdObjects(PROD_MIGS);
-const mig = checkMigrations(MIGS, { productionObjects: PROD_OBJECTS });
-check("migrations: the shipped intel migrations pass", mig.ok && mig.count >= 1, mig.errors);
+const mig = checkMigrations(MIGS, { productionObjects: PROD_OBJECTS, prefix: D1SCHEMA.table_prefix });
+check("migrations: the canonical ei_ schema (INT-019/021) passes, with its abort-only triggers", mig.ok && mig.count === 3 && D1SCHEMA.table_prefix === "ei_", mig.errors);
+check("migrations: the schema's triggers are all abort-only guards (31 of them)",
+  MIGS.reduce((n, m) => n + (m.sql.match(/CREATE TRIGGER/g) || []).length, 0) === 31 && MIGS.every((m) => !/AFTER\s+(INSERT|UPDATE|DELETE)/i.test(m.sql)));
+check("migrations: non-SQL files in the directory (README.md) are ignored by the check, not migrated",
+  fs.readdirSync(migDir).some((f) => !f.endsWith(".sql")) && runCheck(root).migrations === MIGS.length);
 const migRefuses = (files, rule) => checkMigrations(files).errors.some((e) => e.rule === rule);
-const ok1 = { name: "0001_a.sql", sql: "CREATE TABLE intel_a (id TEXT);" };
+const ok1 = { name: "0001_a.sql", sql: "CREATE TABLE ei_a (id TEXT PRIMARY KEY, n INTEGER);" };
 check("migrations: none at all is refused", migRefuses([], "no-migrations"));
-check("migrations: a gap in numbering is refused", migRefuses([ok1, { name: "0003_c.sql", sql: "CREATE TABLE intel_c (id TEXT);" }], "migration-not-contiguous"));
+check("migrations: a gap in numbering is refused", migRefuses([ok1, { name: "0003_c.sql", sql: "CREATE TABLE ei_c (id TEXT);" }], "migration-not-contiguous"));
 check("migrations: a bad file name is refused", migRefuses([{ name: "init.sql", sql: ok1.sql }], "migration-name"));
-check("migrations: a table without intel_ is refused", migRefuses([{ name: "0001_a.sql", sql: "CREATE TABLE users (id TEXT);" }], "object-not-intel"));
-check("migrations: an index on a production table is refused", migRefuses([ok1, { name: "0002_b.sql", sql: "CREATE INDEX intel_i ON api_keys (id);" }], "object-not-intel"));
-check("migrations: writing or dropping a non-intel table is refused",
+check("migrations: the retired synthetic intel_ prefix is refused (one schema only)", migRefuses([{ name: "0001_a.sql", sql: "CREATE TABLE intel_metadata (id TEXT);" }], "object-not-intel"));
+check("migrations: a table without ei_ is refused", migRefuses([{ name: "0001_a.sql", sql: "CREATE TABLE users (id TEXT);" }], "object-not-intel"));
+check("migrations: an index named outside idx_ei_/ei_ is refused", migRefuses([ok1, { name: "0002_b.sql", sql: "CREATE INDEX intel_i ON ei_a (n);" }], "object-not-intel"));
+check("migrations: an index on a production table is refused", migRefuses([ok1, { name: "0002_b.sql", sql: "CREATE INDEX idx_ei_i ON api_keys (id);" }], "object-not-intel"));
+check("migrations: writing or dropping a non-ei_ table is refused",
   ["INSERT INTO api_keys VALUES (1);", "UPDATE users SET a = 1;", "DELETE FROM sessions;", "DROP TABLE IF EXISTS users;", "ALTER TABLE users ADD c TEXT;"]
-    .every((sql) => migRefuses([ok1, { name: "0002_b.sql", sql: "CREATE TABLE intel_b (id TEXT);\n" + sql }], "object-not-intel")));
+    .every((sql) => migRefuses([ok1, { name: "0002_b.sql", sql: "CREATE TABLE ei_b (id TEXT);\n" + sql }], "object-not-intel")));
 check("migrations: ATTACH, DETACH, PRAGMA and VACUUM are refused",
   ["ATTACH DATABASE 'x' AS y;", "DETACH y;", "PRAGMA foreign_keys = OFF;", "VACUUM;"].every((sql) => migRefuses([{ name: "0001_a.sql", sql: ok1.sql + "\n" + sql }], "forbidden-statement")));
-check("migrations: comments are ignored; ON CONFLICT and intel_ references are accepted",
-  checkMigrations([ok1, { name: "0002_b.sql", sql: "-- PRAGMA would be refused\n/* ATTACH */\nCREATE TABLE intel_b (id TEXT REFERENCES intel_a(id));\nINSERT INTO intel_b (id) VALUES ('x') ON CONFLICT (id) DO NOTHING;" }]).ok);
-check("migrations: the production schema's own intel_ tables are known (intel_events, intel_daily_aggregates)",
-  PROD_OBJECTS.has("intel_events") && PROD_OBJECTS.has("intel_daily_aggregates"), [...PROD_OBJECTS].filter((n) => n.startsWith("intel_")));
-check("migrations: creating or writing a name the production schema uses is refused, even with the intel_ prefix",
-  checkMigrations([{ name: "0001_a.sql", sql: "CREATE TABLE IF NOT EXISTS intel_events (id TEXT);" }], { productionObjects: PROD_OBJECTS }).errors.some((e) => e.rule === "production-object-name")
-  && checkMigrations([ok1, { name: "0002_b.sql", sql: "CREATE TABLE intel_b (id TEXT);\nDELETE FROM intel_daily_aggregates;" }], { productionObjects: PROD_OBJECTS }).errors.some((e) => e.rule === "production-object-name"));
-check("migrations: no shipped intel object shares a production name", [...createdObjects(MIGS)].every((n) => !PROD_OBJECTS.has(n)), [...createdObjects(MIGS)]);
+check("migrations: comments are ignored; ON CONFLICT and ei_ references are accepted",
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "-- PRAGMA would be refused\n/* ATTACH */\nCREATE TABLE ei_b (id TEXT REFERENCES ei_a(id));\nINSERT INTO ei_b (id) VALUES ('x') ON CONFLICT (id) DO NOTHING;" }]).ok);
+check("migrations: creating or writing a name the production schema uses is refused",
+  checkMigrations([{ name: "0001_a.sql", sql: "CREATE TABLE IF NOT EXISTS ei_events (id TEXT);" }], { productionObjects: new Set(["ei_events"]) }).errors.some((e) => e.rule === "production-object-name"));
+check("migrations: no shipped intel object shares a production name", [...createdObjects(MIGS)].every((n) => !PROD_OBJECTS.has(n)), [...createdObjects(MIGS)].filter((n) => PROD_OBJECTS.has(n)));
 check("migrations: an empty migration is refused", migRefuses([{ name: "0001_a.sql", sql: "-- nothing\n" }], "migration-empty"));
+// Triggers: allowed only as BEFORE … BEGIN SELECT RAISE(ABORT|FAIL|ROLLBACK, '…'); END on an ei_ table.
+const trg = (sql) => checkMigrations([ok1, { name: "0002_b.sql", sql }]);
+const T_OK = [
+  ["a plain immutability guard", "CREATE TRIGGER trg_ei_a_no_update BEFORE UPDATE ON ei_a BEGIN SELECT RAISE(ABORT, 'immutable'); END;"],
+  ["IF NOT EXISTS, FOR EACH ROW, a WHEN reading an ei_ table with a qualified column", "CREATE TRIGGER IF NOT EXISTS trg_ei_a_x BEFORE INSERT ON ei_a FOR EACH ROW WHEN NEW.n < 0 OR EXISTS (SELECT 1 FROM ei_a WHERE ei_a.id = NEW.id) BEGIN SELECT RAISE(FAIL, 'x'); END;"],
+  ["a WHEN with an aggregate subquery and ROLLBACK", "CREATE TRIGGER trg_ei_a_y BEFORE DELETE ON ei_a WHEN (SELECT COUNT(*) FROM ei_a) > 3 BEGIN SELECT RAISE(ROLLBACK, 'x'); END;"],
+];
+for (const [what, sql] of T_OK) check(`trigger: ${what} is accepted`, trg(sql).ok, trg(sql).errors);
+const T_NO = [
+  ["an AFTER trigger", "CREATE TRIGGER trg_ei_a_w AFTER INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["an INSTEAD OF trigger", "CREATE TRIGGER trg_ei_a_w INSTEAD OF INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a body that writes", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN DELETE FROM ei_a; END;", "forbidden-statement"],
+  ["a body that writes after the RAISE", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); DELETE FROM ei_a; END;", "forbidden-statement"],
+  ["a body that inserts into production", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN INSERT INTO users VALUES (1); END;", "forbidden-statement"],
+  ["RAISE(IGNORE), which silently drops a write", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN SELECT RAISE(IGNORE); END;", "forbidden-statement"],
+  ["a trigger on a production table", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["a WHEN reading a production table", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM users) BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["a WHEN reading a production table through a comma join", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM ei_a, users) BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["…through an aliased comma join", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM ei_a AS a, users u) BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["…through a JOIN", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM ei_a LEFT JOIN users ON 1) BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["a WHEN with a schema-qualified table", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM main.ei_a) BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a WHEN with a table-valued function", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (SELECT 1 FROM pragma_table_info('users')) BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a WHEN with a CTE", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN EXISTS (WITH x AS (SELECT 1) SELECT * FROM x) BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a WHEN calling load_extension", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a WHEN load_extension('x') BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a trigger name outside trg_ei_", "CREATE TRIGGER ei_a_w BEFORE INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); END;", "object-not-intel"],
+  ["a temporary trigger", "CREATE TEMP TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["UPDATE OF (not a recognised form)", "CREATE TRIGGER trg_ei_a_w BEFORE UPDATE OF n ON ei_a BEGIN SELECT RAISE(ABORT, 'x'); END;", "forbidden-statement"],
+  ["a trigger with no END", "CREATE TRIGGER trg_ei_a_w BEFORE INSERT ON ei_a BEGIN SELECT RAISE(ABORT, 'x');", "forbidden-statement"],
+];
+for (const [what, sql, rule] of T_NO) check(`trigger: ${what} is refused (${rule})`, trg(sql).errors.some((e) => e.rule === rule), trg(sql).errors);
 // Bypasses the independent review found in the regex checker, each refused now.
 const BYPASS = [
-  ["a comment marker inside a string hiding a DROP", "INSERT INTO intel_a (id) VALUES ('--');\nDROP TABLE users;", "object-not-intel"],
-  ["a block-comment opener inside a string hiding an ATTACH", "INSERT INTO intel_a (id) VALUES ('/*');\nATTACH DATABASE 'x' AS y; -- */", "forbidden-statement"],
-  ["a trigger on a production table", "CREATE TRIGGER intel_t AFTER INSERT ON users BEGIN DELETE FROM users; END;", "forbidden-statement"],
+  ["a comment marker inside a string hiding a DROP", "INSERT INTO ei_a (id) VALUES ('--');\nDROP TABLE users;", "object-not-intel"],
+  ["a block-comment opener inside a string hiding an ATTACH", "INSERT INTO ei_a (id) VALUES ('/*');\nATTACH DATABASE 'x' AS y; -- */", "forbidden-statement"],
+  ["a trigger on a production table", "CREATE TRIGGER ei_t AFTER INSERT ON users BEGIN DELETE FROM users; END;", "forbidden-statement"],
   ["REPLACE INTO a production table", "REPLACE INTO users (id) VALUES ('x');", "object-not-intel"],
   ["INSERT OR REPLACE INTO a production table", "INSERT OR REPLACE INTO users (id) VALUES ('x');", "object-not-intel"],
-  ["renaming an intel table to a production name", "ALTER TABLE intel_a RENAME TO users;", "forbidden-statement"],
-  ["renaming an intel table to intel_events", "ALTER TABLE intel_a RENAME TO intel_events;", "forbidden-statement"],
-  ["a quoted name with a space", 'CREATE TABLE "intel_a users" (id TEXT);', "object-not-intel"],
+  ["renaming an intel table to a production name", "ALTER TABLE ei_a RENAME TO users;", "forbidden-statement"],
+  ["renaming an intel table to ei_events", "ALTER TABLE ei_a RENAME TO ei_events;", "forbidden-statement"],
+  ["a quoted name with a space", 'CREATE TABLE "ei_a users" (id TEXT);', "object-not-intel"],
   ["a bracket-quoted production name", "DELETE FROM [users];", "object-not-intel"],
-  ["a schema-qualified name", "CREATE TABLE main.intel_q (id TEXT);", "qualified-name"],
-  ["a schema-qualified index target", "CREATE INDEX intel_i ON main.users (id);", "qualified-name"],
-  ["copying another table with SELECT", "INSERT INTO intel_a SELECT * FROM users;", "forbidden-statement"],
-  ["CREATE TABLE AS SELECT", "CREATE TABLE intel_c AS SELECT * FROM users;", "forbidden-statement"],
-  ["a view", "CREATE VIEW intel_v AS SELECT 1;", "forbidden-statement"],
-  ["a temporary table", "CREATE TEMP TABLE intel_t (id TEXT);", "forbidden-statement"],
-  ["a virtual table", "CREATE VIRTUAL TABLE intel_f USING fts5(x);", "forbidden-statement"],
-  ["a transaction", "BEGIN; CREATE TABLE intel_c (id TEXT); COMMIT;", "forbidden-statement"],
-  ["an unknown statement form", "REINDEX intel_a;", "forbidden-statement"],
+  ["a schema-qualified name", "CREATE TABLE main.ei_q (id TEXT);", "qualified-name"],
+  ["a schema-qualified index target", "CREATE INDEX idx_ei_i ON main.users (id);", "qualified-name"],
+  ["copying another table with SELECT", "INSERT INTO ei_a SELECT * FROM users;", "forbidden-statement"],
+  ["CREATE TABLE AS SELECT", "CREATE TABLE ei_c AS SELECT * FROM users;", "forbidden-statement"],
+  ["a view", "CREATE VIEW ei_v AS SELECT 1;", "forbidden-statement"],
+  ["a temporary table", "CREATE TEMP TABLE ei_t (id TEXT);", "forbidden-statement"],
+  ["a virtual table", "CREATE VIRTUAL TABLE ei_f USING fts5(x);", "forbidden-statement"],
+  ["a transaction", "BEGIN; CREATE TABLE ei_c (id TEXT); COMMIT;", "forbidden-statement"],
+  ["an unknown statement form", "REINDEX ei_a;", "forbidden-statement"],
   ["an unlisted statement", "ANALYZE;", "forbidden-statement"],
-  ["a statement that is not one of the allowed forms", "INSERT INTO intel_a DEFAULT VALUES; CREATE UNIQUE TABLE intel_x (id TEXT);", "statement-not-allowed"],
-  ["an unterminated string", "CREATE TABLE intel_c (id TEXT DEFAULT 'x);", "sql-unreadable"],
-  ["an unterminated comment", "CREATE TABLE intel_c (id TEXT); /* DROP TABLE users;", "sql-unreadable"],
-  ["a reference to a production table", "CREATE TABLE intel_c (id TEXT REFERENCES users(id));", "object-not-intel"],
-  ["an index on a quoted production table", 'CREATE INDEX intel_i ON "users" (id);', "object-not-intel"],
+  ["a statement that is not one of the allowed forms", "INSERT INTO ei_a DEFAULT VALUES; CREATE UNIQUE TABLE ei_x (id TEXT);", "statement-not-allowed"],
+  ["an unterminated string", "CREATE TABLE ei_c (id TEXT DEFAULT 'x);", "sql-unreadable"],
+  ["an unterminated comment", "CREATE TABLE ei_c (id TEXT); /* DROP TABLE users;", "sql-unreadable"],
+  ["a reference to a production table", "CREATE TABLE ei_c (id TEXT REFERENCES users(id));", "object-not-intel"],
+  ["an index on a quoted production table", 'CREATE INDEX idx_ei_i ON "users" (id);', "object-not-intel"],
 ];
 for (const [what, sql, rule] of BYPASS) {
   const r = checkMigrations([ok1, { name: "0002_b.sql", sql }]);
   check(`migrations: ${what} is refused (${rule})`, r.errors.some((e) => e.rule === rule), r.errors);
 }
 check("migrations: a trigger is refused for the word TRIGGER itself, not only its BEGIN body",
-  checkMigrations([ok1, { name: "0002_b.sql", sql: "CREATE TRIGGER intel_t AFTER INSERT ON users BEGIN DELETE FROM users; END;" }]).errors.some((e) => /TRIGGER$/.test(e.detail)));
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "CREATE TRIGGER ei_t AFTER INSERT ON users BEGIN DELETE FROM users; END;" }]).errors.some((e) => /TRIGGER/.test(e.detail)));
 check("migrations: strings, quoted intel names and comments with keywords are read correctly",
-  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"intel_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);\nINSERT INTO intel_q (id) VALUES ('it''s');\nALTER TABLE intel_q ADD COLUMN note TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS intel_q_id ON intel_q (id);" }]).ok,
-  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"intel_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);" }]).errors);
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"ei_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);\nINSERT INTO ei_q (id) VALUES ('it''s');\nALTER TABLE ei_q ADD COLUMN note TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS idx_ei_q_id ON ei_q (id);" }]).ok,
+  checkMigrations([ok1, { name: "0002_b.sql", sql: "/* SELECT * FROM users; */ CREATE TABLE \"ei_q\" (id TEXT DEFAULT 'DROP TABLE users; -- x', n REAL DEFAULT 1.5);" }]).errors);
 check("tokenizer: a doubled quote stays inside the string", JSON.stringify(tokenizeSql("'a''b' x").map((t) => t.kind)) === JSON.stringify(["string", "word"]));
-check("createdObjects reads quoted and qualified names", JSON.stringify([...createdObjects([{ name: "x.sql", sql: 'CREATE TABLE IF NOT EXISTS "intel_events" (x); CREATE INDEX main.idx ON t (x);' }])].sort()) === JSON.stringify(["idx", "intel_events"]));
+check("createdObjects reads quoted and qualified names", JSON.stringify([...createdObjects([{ name: "x.sql", sql: 'CREATE TABLE IF NOT EXISTS "ei_events" (x); CREATE INDEX main.idx ON t (x);' }])].sort()) === JSON.stringify(["ei_events", "idx"]));
+
+
+// ---------------------------------------------------------------- local emulation: apply the schema
+// wrangler's local D1 (Miniflare) only: --local --persist-to a temporary
+// directory, a synthetic config naming a synthetic database id. Applied to an
+// empty database, and on top of the prior schema (0001-0002, then 0003).
+const WRANGLER = path.join(root, "node_modules/.bin/wrangler");
+// No credential, no telemetry, and no Miniflare cf.json download: offline.
+const wenv = { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CLOUDFLARE_CF_FETCH_ENABLED: "false", CI: "1" };
+check("local emulation: no credential, telemetry off, Miniflare's cf.json fetch off", wenv.CLOUDFLARE_API_TOKEN === "" && wenv.WRANGLER_SEND_METRICS === "false" && wenv.CLOUDFLARE_CF_FETCH_ENABLED === "false");
+function localApply(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-d1-local-"));
+  fs.mkdirSync(path.join(dir, "migrations"));
+  fs.writeFileSync(path.join(dir, "wrangler.jsonc"), JSON.stringify({ name: "intel-migration-rehearsal", compatibility_date: "2025-04-01", d1_databases: [{ binding: "INTEL_DB", database_name: "intel-metadata-db", database_id: randomUUID(), migrations_dir: "migrations" }] }));
+  const apply = (names) => {
+    for (const n of names) fs.copyFileSync(path.join(migDir, n), path.join(dir, "migrations", n));
+    return spawnSync(WRANGLER, ["d1", "migrations", "apply", "intel-metadata-db", "--local", "--persist-to", path.join(dir, "state"), "--config", path.join(dir, "wrangler.jsonc")], { cwd: dir, encoding: "utf8", timeout: 180000, env: wenv });
+  };
+  const runs = files.map((names) => apply(names));
+  // Miniflare keeps each D1 database as <sha256>.sqlite (plus its WAL) under
+  // v3/d1/miniflare-D1DatabaseObject; metadata.sqlite is its own bookkeeping.
+  const d1dir = path.join(dir, "state", "v3", "d1", "miniflare-D1DatabaseObject");
+  const dbs = fs.existsSync(d1dir) ? fs.readdirSync(d1dir).filter((f) => /^[0-9a-f]{64}\.sqlite$/.test(f)) : [];
+  const sqlite = dbs.length === 1 ? path.join(d1dir, dbs[0]) : null;
+  return { dir, runs, sqlite };
+}
+const names = MIGS.map((m) => m.name).sort();
+const empty = localApply([names]);
+const prior = localApply([names.slice(0, 2), names.slice(2)]);
+try {
+  check("local D1: the canonical migrations apply to an empty database", empty.runs.every((r) => r.status === 0) && !!empty.sqlite, empty.runs.map((r) => (r.stdout + r.stderr).slice(-400)));
+  check("local D1: 0003 applies on top of the prior schema (0001-0002 already applied)", prior.runs.every((r) => r.status === 0) && !!prior.sqlite, prior.runs.map((r) => (r.stdout + r.stderr).slice(-400)));
+  const schemaOf = (f) => { const db = new DatabaseSync(f, { readOnly: true }); try { return db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY type, name").all().map((r) => `${r.type} ${r.name} ${r.sql}`); } finally { db.close(); } };
+  if (empty.sqlite && prior.sqlite) {
+    const a = schemaOf(empty.sqlite), b = schemaOf(prior.sqlite);
+    check("local D1: both paths end in the same schema", a.length > 0 && JSON.stringify(a) === JSON.stringify(b));
+    const db = new DatabaseSync(empty.sqlite);
+    try {
+      db.exec("PRAGMA foreign_keys = ON");
+      const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'").all().map((r) => r.name);
+      check("local D1: 14 tables, all ei_", tables.length === 14 && tables.every((t) => t.startsWith("ei_")), tables);
+      check("local D1: 31 triggers, all trg_ei_", db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().every((r) => r.name.startsWith("trg_ei_")) && db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get().n === 31);
+      check("local D1: three schema versions recorded", db.prepare("SELECT COUNT(*) AS n FROM ei_schema_versions").get().n === 3);
+      const refused = (sql) => { try { db.exec(sql); return false; } catch { return true; } };
+      const digest = "ab".repeat(32);
+      const row = `INSERT INTO ei_artifacts (digest, bucket, object_key, size_bytes, media_type, stored_at) VALUES ('${digest}', 'evidence', 'sha256/${digest}', 3, 'text/plain', 1)`;
+      check("local D1: a well-formed synthetic artifact row is accepted", !refused(row));
+      check("local D1: artifacts are immutable (UPDATE and DELETE abort through the trg_ei_ guards)",
+        refused("UPDATE ei_artifacts SET size_bytes = 4") && refused("DELETE FROM ei_artifacts") && db.prepare("SELECT size_bytes FROM ei_artifacts").get().size_bytes === 3);
+      check("local D1: uniqueness holds (the same artifact twice is refused)", refused(row));
+      check("local D1: CHECK constraints hold (an object key not derived from the digest is refused)",
+        refused(`INSERT INTO ei_artifacts (digest, bucket, object_key, size_bytes, media_type, stored_at) VALUES ('${"cd".repeat(32)}', 'evidence', 'other', 3, 'text/plain', 1)`));
+      check("local D1: foreign keys hold (the database refuses a dangling reference)", db.prepare("PRAGMA foreign_key_check").all().length === 0);
+      const fkTables = tables.filter((t) => db.prepare(`PRAGMA foreign_key_list(${t})`).all().length > 0);
+      check("local D1: the schema declares foreign keys", fkTables.length >= 3, fkTables);
+      const uniques = tables.flatMap((t) => db.prepare(`PRAGMA index_list(${t})`).all().filter((i) => i.unique).map((i) => `${t}.${i.name}`));
+      check("local D1: the schema declares unique keys", uniques.length >= 10, uniques.length);
+      check("local D1: no production table or object exists in the intel database", tables.every((t) => !PROD_OBJECTS.has(t)));
+    } finally { db.close(); }
+  }
+} finally { for (const r of [empty, prior]) fs.rmSync(r.dir, { recursive: true, force: true }); }
 
 // ---------------------------------------------------------------- deploy contract
 const dc = validateDeployContract(DEPLOY, IDS);
@@ -189,18 +324,30 @@ check("deploy contract: a push or pull_request trigger, or another branch, is re
   && dcRefuses((d) => { d.allowed_ref = "refs/heads/dev"; }, "allowed-ref"));
 check("deploy contract: a variable marked secret, or without INTEL_, is refused",
   dcRefuses((d) => { d.variables[0].secret = true; }, "variable") && dcRefuses((d) => { d.variables[0].name = "ACCOUNT"; }, "variable"));
+check("deploy contract: a missing or non-boolean deployment_hold is refused",
+  dcRefuses((d) => { delete d.deployment_hold; }, "deployment-hold") && dcRefuses((d) => { d.deployment_hold = "false"; }, "deployment-hold") && dcRefuses((d) => { d.deployment_hold = 0; }, "deployment-hold"));
+check("deploy contract: the retired config, migrations directory or Worker is refused",
+  dcRefuses((d) => { d.config = "tools/intel/infra/wrangler.intel.jsonc"; }, "config-not-pinned") && dcRefuses((d) => { d.migrations_dir = "tools/intel/migrations"; }, "migrations-dir-not-pinned")
+  && dcRefuses((d) => { d.worker = "intel-ingest-endpoint"; }, "worker-not-pinned") && dcRefuses((d) => { d.inventory = "tools/intel/contracts/other.json"; }, "inventory-not-pinned"));
+check("deploy contract: widening, aliasing or re-pointing the provisioned list is refused",
+  [(d) => d.provisioned_resources.r2.push("intel-release-channel"), (d) => { d.provisioned_resources.queues = ["intel-work-queue-2"]; }, (d) => { d.provisioned_resources.d1[0].id = randomUUID(); },
+    (d) => { d.provisioned_resources.d1[0].id = PROD_D1.database_id; }, (d) => { d.provisioned_resources.kv = ["intel-kv"]; }, (d) => { delete d.provisioned_resources; }, (d) => { d.provisioned_resources.d1[0].extra = 1; }]
+    .every((m) => dcRefuses(m, "provisioned-resources-not-pinned")));
+check("deploy contract: a provisioned resource listed as unprovisioned is refused", dcRefuses((d) => { d.not_provisioned.resources.push("intel-quarantine"); }, "not-provisioned-overlaps"));
+check("deploy contract: the credential note says the token exists, is not authorized and is not isolation evidence",
+  /NOT authorized for deployment/.test(DEPLOY.credential.purpose) && /no evidence of resource isolation/.test(DEPLOY.credential.purpose) && !/do not create or store one/.test(DEPLOY.credential.purpose));
 
 // ---------------------------------------------------------------- deploy decision
-const PROVISIONED_TEXT = CONFIG_TEXT.replace(PLACEHOLDER_ID, randomUUID());
-const provisioned = checkConfig(parseJsonc(PROVISIONED_TEXT), ctx);
+const PROVISIONED_TEXT = CONFIG_TEXT.replace(CONFIG.account_id, "a".repeat(32));
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+const deployable = checkProvisioned(DEPLOYABLE);
 const good = () => ({
-  contract: DEPLOY, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
-  configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: provisioned, migrationsCheck: mig, credentialPresent: true, accountPresent: true,
+  contract: { ...DEPLOY, deployment_hold: false }, event: "workflow_dispatch", ref: "refs/heads/main", commit: SHA, confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA),
+  configPath: DEPLOY.config, configText: PROVISIONED_TEXT, configCheck: { ok: true, placeholders: [] }, migrationsCheck: mig, provisionedCheck: deployable, deployArgsOk: true,
+  credentialPresent: true, accountPresent: true, accountIsolationVerified: true,
 });
-check("decision: a provisioned config, main, dispatch, exact confirmation, credential and account → allowed",
-  provisioned.ok && provisioned.placeholders.length === 0 && deployDecision(good()).allowed === true, deployDecision(good()));
+check("decision: only with every condition met (a synthetic hold-false contract, a separate account) → allowed", deployDecision(good()).allowed === true, deployDecision(good()));
 check("decision: the confirmation is `deploy <worker> <sha256 of the config bytes> <commit>`",
   confirmPhrase(DEPLOY.worker, "x", SHA) === `deploy ${DEPLOY.worker} ${configDigest("x")} ${SHA}` && /^[0-9a-f]{64}$/.test(configDigest("x")));
 const DENY = [
@@ -214,19 +361,31 @@ const DENY = [
   ["no confirmation", { confirm: "" }, "confirm-missing"],
   ["a confirmation of other config bytes", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT + " ", SHA) }, "confirm-mismatch"],
   ["a confirmation naming another Worker", { confirm: confirmPhrase("defiscoring", PROVISIONED_TEXT, SHA) }, "confirm-mismatch"],
-  ["a confirmation typed for another commit", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, OTHER_SHA) }, "confirm-mismatch"],
+  ["a confirmation naming the retired Worker", { confirm: confirmPhrase("intel-ingest-endpoint", PROVISIONED_TEXT, SHA) }, "confirm-mismatch"],
+  ["a stale confirmation typed for another commit", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, OTHER_SHA) }, "confirm-mismatch"],
   ["the old phrase without a commit", { confirm: `deploy ${DEPLOY.worker} ${configDigest(PROVISIONED_TEXT)}` }, "confirm-mismatch"],
   ["no commit", { commit: undefined }, "commit-unknown"],
   ["a short commit", { commit: SHA.slice(0, 12), confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA.slice(0, 12)) }, "commit-unknown"],
   ["an upper-case commit", { commit: SHA.toUpperCase(), confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA.toUpperCase()) }, "commit-unknown"],
   ["a config path other than the pinned one", { configPath: "tools/intel/infra/other.jsonc" }, "config-path-mismatch"],
+  ["the retired config path", { configPath: "tools/intel/infra/wrangler.intel.jsonc" }, "config-path-mismatch"],
+  ["the production config path", { configPath: "wrangler.jsonc" }, "config-path-mismatch"],
   ["no config path", { configPath: undefined }, "config-path-mismatch"],
-  ["a contract naming another config, even matching the path given", { contract: { ...DEPLOY, config: "tools/intel/infra/benign.jsonc" }, configPath: "tools/intel/infra/benign.jsonc" }, "config-path-mismatch"],
+  ["a contract naming another config, even matching the path given", { contract: { ...DEPLOY, deployment_hold: false, config: "tools/intel/infra/benign.jsonc" }, configPath: "tools/intel/infra/benign.jsonc" }, "config-path-mismatch"],
   ["a bare `yes`", { confirm: "yes" }, "confirm-mismatch"],
   ["a confirmation in different case", { confirm: confirmPhrase(DEPLOY.worker, PROVISIONED_TEXT, SHA).toUpperCase() }, "confirm-mismatch"],
-  ["the shipped config (placeholder id)", { configText: CONFIG_TEXT, confirm: confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), configCheck: shipped }, "placeholders-present"],
+  ["a placeholder (the account)", { configCheck: { ok: true, placeholders: ["account_id"] } }, "placeholders-present"],
+  ["the shipped deployment hold", { contract: DEPLOY }, "deployment-held"],
+  ["a missing deployment hold", { contract: { ...DEPLOY, deployment_hold: undefined } }, "deployment-held"],
+  ["a non-boolean deployment hold", { contract: { ...DEPLOY, deployment_hold: "false" } }, "deployment-held"],
+  ["an unverified account boundary (the production account)", { accountIsolationVerified: false }, "account-isolation-unverified"],
+  ["a truthy non-boolean account check", { accountIsolationVerified: "true" }, "account-isolation-unverified"],
   ["an invalid config", { configCheck: { ok: false, placeholders: [] } }, "config-invalid"],
   ["invalid migrations", { migrationsCheck: { ok: false } }, "migrations-invalid"],
+  ["the shipped config's unprovisioned release bucket", { provisionedCheck: shippedP }, "resources-not-provisioned"],
+  ["no allowlist check", { provisionedCheck: undefined }, "resources-not-provisioned"],
+  ["ingestion switched on", { provisionedCheck: checkProvisioned({ ...clone(DEPLOYABLE), vars: { ...DEPLOYABLE.vars, INTEL_INGEST_STATE: "enabled" } }) }, "ingestion-not-stopped"],
+  ["a deploy command line INT-003 refuses", { deployArgsOk: false }, "deploy-args-invalid"],
   ["no credential", { credentialPresent: false }, "credential-missing"],
   ["a truthy non-boolean credential flag", { credentialPresent: "yes" }, "credential-missing"],
   ["no account", { accountPresent: false }, "account-missing"],
@@ -235,18 +394,29 @@ for (const [what, over, reason] of DENY) {
   const d = deployDecision({ ...good(), ...over });
   check(`decision: ${what} → denied (${reason})`, d.allowed === false && d.reasons.includes(reason), d);
 }
+check("decision: the hold and the account-boundary denial are independent: each alone denies",
+  JSON.stringify(deployDecision({ ...good(), contract: DEPLOY }).reasons) === JSON.stringify(["deployment-held"])
+  && JSON.stringify(deployDecision({ ...good(), accountIsolationVerified: false }).reasons) === JSON.stringify(["account-isolation-unverified"]));
 check("decision: no input, a missing contract or missing checks → denied",
   !deployDecision(null).allowed && !deployDecision({}).allowed && !deployDecision({ ...good(), contract: undefined }).allowed
-  && !deployDecision({ ...good(), configCheck: undefined }).allowed);
-check("decision: a fork-style run (pull_request on a branch, no credential) lists every reason",
-  JSON.stringify(deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons)
-  === JSON.stringify(["wrong-event", "wrong-ref", "confirm-missing", "credential-missing", "account-missing"]), deployDecision({ ...good(), event: "pull_request", ref: "refs/pull/9/merge", confirm: "", credentialPresent: false, accountPresent: false }).reasons);
-check("decision: every reason is a declared reason", DENY.every(([, , r]) => DEPLOY_REASONS.includes(r)));
+  && !deployDecision({ ...good(), configCheck: undefined }).allowed && !deployDecision({ ...good(), migrationsCheck: undefined }).allowed);
+check("decision: every reason is a declared reason", DENY.every(([, , r]) => DEPLOY_REASONS.includes(r)) && DEPLOY_REASONS.every((r) => DENY.some(([, , x]) => x === r)));
+check("account check: shared account, case lookalike, absent and malformed values fail closed",
+  !separateAccountVerified(PROD_CFG.account_id, PROD_CFG.account_id) && !separateAccountVerified(PROD_CFG.account_id.toUpperCase(), PROD_CFG.account_id) && !separateAccountVerified(undefined, PROD_CFG.account_id)
+  && !separateAccountVerified("synthetic-account", PROD_CFG.account_id) && !separateAccountVerified(` ${PROD_CFG.account_id}`, PROD_CFG.account_id) && !separateAccountVerified("a".repeat(32), undefined));
+const otherAccount = (PROD_CFG.account_id.toLowerCase() === "a".repeat(32) ? "b" : "a").repeat(32);
+check("account check: a syntactically valid distinct account passes this preliminary check (the hold still denies)", separateAccountVerified(otherAccount, PROD_CFG.account_id));
+check("deploy argv: the workflow's deploy command passes INT-003's allowlist; with --message, a route or another config it does not",
+  deployArgsProblems(INTEL_DEPLOY_ARGV, { inventory: INVENTORY, configPath: DEPLOY.config }).length === 0
+  && deployArgsProblems([...INTEL_DEPLOY_ARGV, "--message", "x"], { inventory: INVENTORY, configPath: DEPLOY.config }).length > 0
+  && deployArgsProblems([...INTEL_DEPLOY_ARGV, "--route", "a.example/*"], { inventory: INVENTORY, configPath: DEPLOY.config }).length > 0
+  && deployArgsProblems(["wrangler", "deploy", "--config", "tools/intel/infra/wrangler.intel.jsonc"], { inventory: INVENTORY, configPath: DEPLOY.config }).length > 0);
 
 // ---------------------------------------------------------------- scripts
-const node = (args, env = {}) => spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+const node = (args, env = {}, pre = []) => spawnSync(process.execPath, [...pre, ...args], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
 const chk = node(["scripts/intel-infra-check.mjs"]);
-check("intel-infra-check: exits 0 on this tree and lists the placeholder", chk.status === 0 && /not provisioned.*d1:INTEL_DB/.test(chk.stdout), chk.stdout + chk.stderr);
+check("intel-infra-check: exits 0 and reports the account placeholder and the unprovisioned release bucket",
+  chk.status === 0 && /0 error\(s\)/.test(chk.stdout) && /account_id/.test(chk.stdout) && /intel-release-channel/.test(chk.stdout), chk.stdout + chk.stderr);
 const phrase = node(["scripts/intel-infra-check.mjs", "--confirm-phrase", "--commit", SHA]).stdout.trim();
 check("intel-infra-check --confirm-phrase --commit prints the phrase for the current config bytes at that commit", phrase === confirmPhrase(DEPLOY.worker, CONFIG_TEXT, SHA), phrase);
 const head = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
@@ -255,84 +425,118 @@ check("intel-infra-check --confirm-phrase refuses a short commit (2)", node(["sc
 check("intel-infra-check: an unknown argument is a usage error (2)", node(["scripts/intel-infra-check.mjs", "--deploy"]).status === 2);
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-infra-"));
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.writeFileSync(path.join(tmp, rel), text); };
+  const cp = (rel) => put(rel, read(rel));
   try {
-    for (const rel of ["tools/intel/contracts/identities.v1.json", "tools/intel/infra/deploy.v1.json", "wrangler.jsonc", ...MIGS.map((m) => `${DEPLOY.migrations_dir}/${m.name}`)]) {
-      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(tmp, rel));
-    }
-    fs.mkdirSync(path.join(tmp, "tools/intel/infra"), { recursive: true });
-    fs.writeFileSync(path.join(tmp, DEPLOY.config), CONFIG_TEXT.replace('"intel-ingest-endpoint"', '"defiscoring"'));
+    for (const rel of ["tools/intel/contracts/identities.v1.json", "tools/intel/contracts/d1-schema.v1.json", DEPLOY.inventory, "tools/intel/infra/deploy.v1.json", "wrangler.jsonc", DEPLOY.config, ...MIGS.map((m) => `${DEPLOY.migrations_dir}/${m.name}`)]) cp(rel);
+    check("runCheck: a copy of the intel files passes", runCheck(tmp).ok, runCheck(tmp).errors);
+    put(DEPLOY.config, CONFIG_TEXT.replace('"name": "intel-engine"', '"name": "defiscoring"'));
     const bad = node(["scripts/intel-infra-check.mjs", "--root", tmp]);
-    check("intel-infra-check: a copy whose Worker is renamed to defiscoring exits 1 and names the rule", bad.status === 1 && /production-name/.test(bad.stdout), bad.stdout);
-    fs.writeFileSync(path.join(tmp, DEPLOY.config), CONFIG_TEXT);
-    fs.writeFileSync(path.join(tmp, DEPLOY.migrations_dir, "0002_bad.sql"), "CREATE TABLE users (id TEXT);");
+    check("intel-infra-check: a copy whose Worker is renamed to defiscoring exits 1 and names the rule", bad.status === 1 && /wrong-name|production-id/.test(bad.stdout), bad.stdout);
+    put(DEPLOY.config, CONFIG_TEXT.replace(CONFIG.account_id, PROD_CFG.account_id));
+    const wrongAcct = runCheck(tmp);
+    check("runCheck: the production account in the config is refused (wrong-account), without printing it",
+      !wrongAcct.ok && wrongAcct.configErrors.some((e) => e.rule === "wrong-account") && !node(["scripts/intel-infra-check.mjs", "--root", tmp]).stdout.includes(PROD_CFG.account_id), wrongAcct.configErrors.map((e) => e.rule));
+    put(DEPLOY.config, CONFIG_TEXT);
+    put(`${DEPLOY.migrations_dir}/0004_bad.sql`, "CREATE TABLE users (id TEXT);");
     const badMig = node(["scripts/intel-infra-check.mjs", "--root", tmp]);
-    check("intel-infra-check: a non-intel table in a new migration exits 1", badMig.status === 1 && /object-not-intel/.test(badMig.stdout), badMig.stdout);
+    check("intel-infra-check: a non-ei_ table in a new migration exits 1", badMig.status === 1 && /object-not-intel/.test(badMig.stdout), badMig.stdout);
     check("runCheck separates config errors from migration errors", (() => { const r = runCheck(tmp); return r.configErrors.length === 0 && r.migrationErrors.length > 0; })());
-    fs.rmSync(path.join(tmp, DEPLOY.migrations_dir, "0002_bad.sql"));
+    fs.rmSync(path.join(tmp, DEPLOY.migrations_dir, "0004_bad.sql"));
+    // One config and one migrations directory.
+    put("tools/intel/infra/wrangler.intel.jsonc", "{}");
+    check("runCheck: a second intel wrangler config is refused (second-intel-config)", runCheck(tmp).configErrors.some((e) => e.rule === "second-intel-config"));
+    fs.rmSync(path.join(tmp, "tools/intel/infra/wrangler.intel.jsonc"));
+    put("tools/intel/migrations/0001_intel_metadata.sql", "CREATE TABLE intel_metadata (id TEXT);");
+    check("runCheck: a second migrations directory is refused (second-migrations-dir)", runCheck(tmp).configErrors.some((e) => e.rule === "second-migrations-dir"));
+    fs.rmSync(path.join(tmp, "tools/intel/migrations"), { recursive: true });
+    put(DEPLOY.config, CONFIG_TEXT.replace(/"migrations_dir": "migrations"/g, '"migrations_dir": "../migrations"'));
+    check("runCheck: a config pointing D1 at another migrations directory is refused", runCheck(tmp).configErrors.some((e) => e.rule === "migrations-dir-differs-from-contract"), runCheck(tmp).configErrors);
+    put(DEPLOY.config, CONFIG_TEXT);
+    const s = JSON.parse(read("tools/intel/contracts/d1-schema.v1.json"));
+    put("tools/intel/contracts/d1-schema.v1.json", JSON.stringify({ ...s, migrations_dir: "tools/intel/migrations" }));
+    check("runCheck: a schema contract naming another migrations directory is refused", runCheck(tmp).configErrors.some((e) => e.rule === "migrations-dir-differs-from-schema-contract"));
+    cp("tools/intel/contracts/d1-schema.v1.json");
     // The review's exploit: point the contract at a benign file while the
     // deployed path holds something else. The contract no longer validates.
-    const dep = JSON.parse(fs.readFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), "utf8"));
-    fs.writeFileSync(path.join(tmp, "tools/intel/infra/benign.jsonc"), CONFIG_TEXT);
-    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify({ ...dep, config: "tools/intel/infra/benign.jsonc" }));
+    const dep = JSON.parse(read("tools/intel/infra/deploy.v1.json"));
+    put("tools/intel/infra/benign.jsonc", CONFIG_TEXT);
+    put("tools/intel/infra/deploy.v1.json", JSON.stringify({ ...dep, config: "tools/intel/infra/benign.jsonc" }));
     const repointed = runCheck(tmp);
     check("runCheck: a deploy contract pointing at another config file is refused (config-not-pinned)",
       !repointed.ok && repointed.configErrors.some((e) => e.rule === "config-not-pinned"), repointed.configErrors);
-    fs.writeFileSync(path.join(tmp, "tools/intel/infra/deploy.v1.json"), JSON.stringify(dep));
+    put("tools/intel/infra/deploy.v1.json", JSON.stringify(dep));
     fs.rmSync(path.join(tmp, "tools/intel/infra/benign.jsonc"));
     check("runCheck: the restored copy passes", runCheck(tmp).ok, runCheck(tmp).errors);
     fs.symlinkSync(path.join(root, "migrations"), path.join(tmp, "tools/intel/prod"));
     const linked = runCheck(tmp);
     check("runCheck: a symlink under tools/intel is refused (symlink-in-intel)", !linked.ok && linked.configErrors.some((e) => e.rule === "symlink-in-intel"), linked.configErrors);
     fs.rmSync(path.join(tmp, "tools/intel/prod"));
-    fs.writeFileSync(path.join(tmp, "tools/intel/infra/.dev.vars"), "INTEL_X=1\n");
+    put("tools/intel/infra/.dev.vars", "INTEL_X=1\n");
     check("runCheck: a .dev.vars beside the config is refused", runCheck(tmp).configErrors.some((e) => e.rule === "env-file-beside-config"));
     fs.rmSync(path.join(tmp, "tools/intel/infra/.dev.vars"));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
+// Network tripwire: any socket, DNS lookup or fetch during the gate is
+// recorded and refused. The gate must make no remote call.
+const NET_GUARD = "data:text/javascript," + encodeURIComponent(`
+import net from "node:net"; import dns from "node:dns"; import tls from "node:tls";
+const trip = (what) => { process.stderr.write("NETWORK-CALL " + what + "\\n"); throw new Error("network refused"); };
+net.Socket.prototype.connect = function () { trip("socket"); };
+tls.connect = () => trip("tls"); dns.lookup = () => trip("dns"); globalThis.fetch = async () => trip("fetch");`);
 const TOKEN = ["synthetic", "deploy", "token", randomUUID()].join("-");
-const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: "synthetic-account" };
-const gate = node(["scripts/intel-deploy-gate.mjs"], gateEnv);
-check("intel-deploy-gate: the shipped tree is DENIED today even with every other condition met (placeholders-present)",
-  gate.status === 1 && /DENIED \(placeholders-present\)/.test(gate.stdout), gate.stdout);
-const gateOther = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, INTEL_DEPLOY_CONFIG: "wrangler.jsonc" });
-check("intel-deploy-gate: a config path other than the contract's is DENIED (config-path-mismatch)",
-  gateOther.status === 1 && /config-path-mismatch/.test(gateOther.stdout), gateOther.stdout);
-const gateSha = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_SHA: OTHER_SHA });
+const gateEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: SHA, INTEL_DEPLOY_CONFIG: DEPLOY.config, INTEL_DEPLOY_CONFIRM: phrase, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: otherAccount };
+const gateRun = (env) => node(["scripts/intel-deploy-gate.mjs"], env, ["--import", NET_GUARD]);
+const gate = gateRun(gateEnv);
+check("intel-deploy-gate: the shipped tree is DENIED even for a separate account with every other condition met",
+  gate.status === 1 && /DENIED \(placeholders-present, resources-not-provisioned, deployment-held\)/.test(gate.stdout), gate.stdout + gate.stderr);
+const gateShared = gateRun({ ...gateEnv, CLOUDFLARE_ACCOUNT_ID: PROD_CFG.account_id });
+check("intel-deploy-gate: the production account is denied on four independent grounds, including the hold and the account boundary",
+  gateShared.status === 1 && /DENIED \(placeholders-present, resources-not-provisioned, deployment-held, account-isolation-unverified\)/.test(gateShared.stdout), gateShared.stdout);
+check("intel-deploy-gate: neither the credential nor either account id is ever printed",
+  [gate, gateShared].every((g) => ![TOKEN, otherAccount, PROD_CFG.account_id].some((v) => (g.stdout + g.stderr).includes(v))));
+const gateOther = gateRun({ ...gateEnv, INTEL_DEPLOY_CONFIG: "wrangler.jsonc" });
+check("intel-deploy-gate: a config path other than the contract's is DENIED (config-path-mismatch)", gateOther.status === 1 && /config-path-mismatch/.test(gateOther.stdout), gateOther.stdout);
+const gateRetired = gateRun({ ...gateEnv, INTEL_DEPLOY_CONFIG: "tools/intel/infra/wrangler.intel.jsonc" });
+check("intel-deploy-gate: the retired config path is DENIED", gateRetired.status === 1 && /config-path-mismatch/.test(gateRetired.stdout), gateRetired.stdout);
+const gateSha = gateRun({ ...gateEnv, GITHUB_SHA: OTHER_SHA });
 check("intel-deploy-gate: a phrase typed for another commit is DENIED (confirm-mismatch)", gateSha.status === 1 && /confirm-mismatch/.test(gateSha.stdout), gateSha.stdout);
-check("intel-deploy-gate: never prints the credential or account value", !(gate.stdout + gate.stderr).includes(TOKEN) && !(gate.stdout + gate.stderr).includes("synthetic-account"));
-const gatePr = node(["scripts/intel-deploy-gate.mjs"], { ...gateEnv, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/1/merge", CLOUDFLARE_API_TOKEN: "" });
-check("intel-deploy-gate: a pull request without a credential is DENIED with its reasons",
-  gatePr.status === 1 && /DENIED \(wrong-event, wrong-ref, placeholders-present, credential-missing\)/.test(gatePr.stdout), gatePr.stdout);
-const gateNone = node(["scripts/intel-deploy-gate.mjs"]);
+const gatePr = gateRun({ ...gateEnv, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/1/merge", CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" });
+check("intel-deploy-gate: a pull request without credentials is DENIED with its reasons",
+  gatePr.status === 1 && /wrong-event, wrong-ref, .*credential-missing, account-missing, .*deployment-held, account-isolation-unverified/.test(gatePr.stdout), gatePr.stdout);
+const gateNone = gateRun({});
 check("intel-deploy-gate: an empty environment is DENIED", gateNone.status === 1 && /DENIED/.test(gateNone.stdout), gateNone.stdout);
+const allGates = [gate, gateShared, gateOther, gateRetired, gateSha, gatePr, gateNone];
+check("intel-deploy-gate: makes no network call (socket, TLS, DNS or fetch) in any run", allGates.every((g) => !/NETWORK-CALL/.test(g.stderr)) && (() => {
+  const probe = spawnSync(process.execPath, ["--import", NET_GUARD, "-e", "fetch('https://x.invalid').catch(()=>{})"], { encoding: "utf8" });
+  return /NETWORK-CALL fetch/.test(probe.stderr);
+})(), allGates.map((g) => g.stderr).join(""));
+check("gate and check sources load no network module",
+  ["scripts/intel-deploy-gate.mjs", "scripts/intel-infra-check.mjs", "tools/intel/lib/infra.mjs"].every((f) => !/node:(net|tls|dns|http|https)\b|\bfetch\(/.test(read(f))));
 
 // ---------------------------------------------------------------- dry-run
 {
-  const wrangler = path.join(root, "node_modules/.bin/wrangler");
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "intel-dry-"));
   try {
-    const r = spawnSync(wrangler, ["deploy", "--dry-run", "--config", DEPLOY.config, "--outdir", out], {
-      cwd: root, encoding: "utf8", timeout: 120000,
-      env: { ...process.env, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" },
-    });
+    const r = spawnSync(WRANGLER, ["deploy", "--dry-run", "--config", DEPLOY.config, "--outdir", out], { cwd: root, encoding: "utf8", timeout: 120000, env: wenv });
     const text = `${r.stdout}${r.stderr}`;
-    check("dry-run: `wrangler deploy --dry-run` of the intel config succeeds with an empty token",
+    check("dry-run: `wrangler deploy --dry-run` of the one intel config succeeds with an empty token",
       r.status === 0 && /--dry-run: exiting now/.test(text), { status: r.status, error: r.error?.message, tail: text.slice(-600) });
-    check("dry-run: the bundle has the intel bindings and the stopped kill switch, nothing else",
-      ["INTEL_WORK_QUEUE", "INTEL_DB", "INTEL_QUARANTINE", "INTEL_ARTIFACTS", 'INTEL_INGEST_STATE ("stopped")'].every((b) => text.includes(b))
-      && !/HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|ASSETS|defi_health/.test(text), text.slice(-800));
-    check("dry-run: wrote a bundle", fs.existsSync(path.join(out, "index.js")));
+    check("dry-run: the bundle has the INT-002 bindings and both ingestion switches off, nothing production",
+      ["INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_RELEASES", "INTEL_PROCESSING", 'INTEL_INGEST_ENABLED ("0")', 'INTEL_INGEST_STATE ("stopped")'].every((b) => text.includes(b))
+      && !/HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|ASSETS|defi_health/.test(text), text.slice(-1200));
+    check("dry-run: wrote a bundle", fs.readdirSync(out).some((f) => f.endsWith(".js")));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 }
 
-// ---------------------------------------------------------------- Worker stub
+// ---------------------------------------------------------------- the Worker it deploys
 {
-  const mod = await import("../tools/intel/worker/index.mjs");
-  const res = await mod.default.fetch(new Request("https://intel.invalid/ingest", { method: "POST", body: "x" }));
-  check("worker stub: every request is refused with 503 until ingestion is implemented", res.status === 503 && res.headers.get("cache-control") === "no-store");
-  let retried = false, acked = false;
-  await mod.default.queue({ retryAll: () => { retried = true; }, ackAll: () => { acked = true; }, messages: [{}] });
-  check("worker stub: queued messages are retried, never acknowledged", retried && !acked);
+  const mod = await import("../tools/intel/worker/index.js");
+  const res = await mod.default.fetch(new Request("https://intel.invalid/ingest", { method: "POST", body: "x" }), { INTEL_INGEST_ENABLED: "0", INTEL_INGEST_STATE: "stopped" });
+  check("worker: /ingest is refused with 503 while ingestion is not implemented", res.status === 503 && res.headers.get("cache-control") === "no-store");
+  let retried = 0, acked = 0;
+  await mod.default.queue({ messages: [{ body: { kind: "work", id: "x" }, retry: () => { retried++; }, ack: () => { acked++; } }] }, {});
+  check("worker: a work message is retried (ends in the DLQ), never acknowledged", retried === 1 && acked === 0);
 }
 
 // ---------------------------------------------------------------- workflow
@@ -358,6 +562,12 @@ check("workflow: validate holds no secret, no environment, and runs the dry-run 
 const wranglerRuns = Object.values(WF.jobs).flatMap((j) => j.steps.filter((s) => /\bwrangler\b/.test(s.run || "")).map((s) => ({ job: j, run: s.run })));
 check("workflow: every wrangler command takes --config \"$INTEL_DEPLOY_CONFIG\" and nothing else as its config",
   wranglerRuns.length === 2 && wranglerRuns.every(({ run }) => (run.match(/--config\b/g) || []).length === 1 && /--config "\$INTEL_DEPLOY_CONFIG"( |$)/.test(run) && !/\s-c\s/.test(run)), wranglerRuns.map((w) => w.run));
+const argvOf = (run) => run.trim().replace(/^npx --no-install /, "").replace(/"\$INTEL_DEPLOY_CONFIG"/g, DEPLOY.config).replace(/"\$RUNNER_TEMP\/intel-dry-run"/g, "/tmp/out").split(/\s+/);
+const deployRun = D.steps.find((s) => /wrangler deploy/.test(s.run || "") && !/--dry-run/.test(s.run || ""))?.run || "";
+check("workflow: the deploy step runs exactly INTEL_DEPLOY_ARGV (no --message), which INT-003 allows",
+  JSON.stringify(argvOf(deployRun)) === JSON.stringify(INTEL_DEPLOY_ARGV) && !/--message/.test(WF_TEXT.split("jobs:")[1]), deployRun);
+check("workflow: every wrangler command line passes INT-003's deploy allowlist",
+  wranglerRuns.every(({ run }) => deployArgsProblems(argvOf(run), { inventory: INVENTORY, configPath: DEPLOY.config }).length === 0), wranglerRuns.map(({ run }) => deployArgsProblems(argvOf(run), { inventory: INVENTORY, configPath: DEPLOY.config })));
 check("workflow: INTEL_DEPLOY_CONFIG is set at job level in both jobs to the pinned config path, and no step overrides it",
   [V, D].every((j) => j.env?.INTEL_DEPLOY_CONFIG === DEPLOY.config && DEPLOY.config === INTEL_DEPLOY_PATHS.config && j.steps.every((s) => s.env?.INTEL_DEPLOY_CONFIG === undefined)));
 check("workflow: validate runs the infra check, the secret scan and this test",
@@ -391,7 +601,7 @@ const wfDir = path.join(root, ".github/workflows");
 // Other intel work (CI intelligence records, #1076) may appear in production
 // workflows by owner decision; the deploy plumbing of this change may not.
 const prodWorkflows = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) && f !== path.basename(WF_PATH));
-const DEPLOY_PLUMBING = new RegExp([path.basename(WF_PATH), DEPLOY.environment, DEPLOY.credential.name, ...DEPLOY.variables.map((v) => v.name), "INTEL_DEPLOY_", "tools/intel/infra", "tools/intel/migrations", "intel-deploy-gate", "intel-infra-check", DEPLOY.worker].map((x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|"));
+const DEPLOY_PLUMBING = new RegExp([path.basename(WF_PATH), DEPLOY.environment, DEPLOY.credential.name, ...DEPLOY.variables.map((v) => v.name), "INTEL_DEPLOY_", "tools/intel/infra", "intel-deploy-gate", "intel-infra-check", DEPLOY.worker].map((x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|"));
 const plumbed = prodWorkflows.filter((f) => DEPLOY_PLUMBING.test(fs.readFileSync(path.join(wfDir, f), "utf8")));
 check("production workflows: none names the intel deploy workflow, environment, credential, config, migrations, gate or Worker", plumbed.length === 0, plumbed);
 check("production wrangler.jsonc names no intel resource (intel-*, INTEL_*, tools/intel)", !/intel-|INTEL_|tools\/intel/.test(read("wrangler.jsonc")));
@@ -426,7 +636,8 @@ check("isolation: the Jekyll build excludes tools/ and the publish manifest does
   /^\s*-\s*tools\s*$/m.test(read("_config.yml")) && !JSON.parse(read("scripts/publish-manifest.json")).top_level.includes("tools"));
 const doc = read("docs/intel/infrastructure.md");
 check("docs/intel/infrastructure.md names the gate reasons, the confirmation, the owner actions and the dry-run command",
-  DEPLOY_REASONS.every((r) => doc.includes(`\`${r}\``)) && doc.includes("--confirm-phrase") && doc.includes("wrangler deploy --dry-run") && doc.includes(DEPLOY.credential.name));
+  DEPLOY_REASONS.every((r) => doc.includes(`\`${r}\``)) && doc.includes("--confirm-phrase") && doc.includes("wrangler deploy --dry-run") && doc.includes(DEPLOY.credential.name)
+  && !doc.includes("wrangler.intel.jsonc") && !/intel-ingest-endpoint/.test(doc));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

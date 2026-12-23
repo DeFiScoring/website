@@ -141,6 +141,8 @@ async function menu(browser, base, vp) {
   ok(`${vp.name} open live view: URL is the canonical link plus the view marker; same rows as the direct link`, new URL(page.url()).search === "?band=low&sort=name&view=vw_low" && JSON.stringify(await rowIds(page)) === JSON.stringify(direct), page.url());
   await page.waitForSelector("[data-vw-name]");
   ok(`${vp.name} applied: name in the menu, announced`, (await page.textContent("[data-vw-name]")) === "Low risk by name" && await page.waitForFunction(() => /View Low risk by name applied\. \S/.test(document.querySelector("#research-index [data-defi-live]").textContent)).then(() => true, () => false));
+  const opens = () => writes(st).filter((c) => c.method === "PATCH");
+  ok(`${vp.name} open live view: the server is told once, for this view only`, opens().length === 1 && opens()[0].path === "/api/v1/views/vw_low" && JSON.stringify(opens()[0].body) === '{"opened":true}', opens());
   await page.selectOption("#rs-band", "moderate");
   await page.click('#rs-filters button[type="submit"]');
   await page.waitForSelector("[data-vw-modified]");
@@ -257,6 +259,18 @@ async function listPage(browser, base, vp) {
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+
+  const brokenPin = clone(F.answer);
+  const broken = brokenPin.views.find((v) => v.id === "vw_pinned");
+  broken.pinned_as_of = "invalid";
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/views/", stub({ answer: brokenPin })));
+  await settledList(page);
+  const brokenRow = page.locator('[data-view-id="vw_pinned"]');
+  ok(`${vp.name} invalid pin: the list renders other views without a live substitute`,
+    /no valid snapshot date/.test(await brokenRow.innerText()) &&
+    await brokenRow.locator("th a").count() === 0 &&
+    await page.locator('[data-view-id="vw_low"] th a').count() === 1 && !errors.length);
   await ctx.close();
 
   // N38: signed in but refused (403): "Not permitted", no outage wording, no rename/delete/duplicate controls.

@@ -1,0 +1,86 @@
+{
+ "schema": "intel.rejected-solution/1",
+ "id": "rs1:fa783b0bfef7da00a096d31b93f029ec256615cd69fae5c32d40131641c76a37",
+ "polarity": "rejected",
+ "knowledge_state": "knowledge-candidate",
+ "problem": {
+  "summary": "Make the freshness budget inclusive at stale_after (owner decision on #759).",
+  "issues": [
+   "#759",
+   "#362"
+  ],
+  "fingerprint": null,
+  "regression_fixture": null
+ },
+ "approach": {
+  "summary": "Make both freshness boundaries inclusive: a value exactly at withhold_after is still stale, not expired.",
+  "change": "worker/lib/freshness.js: `a < b.withhold_after_ms ? FRESHNESS.STALE` changed to `a <= b.withhold_after_ms ? FRESHNESS.STALE` (line 149)",
+  "status": "tried"
+ },
+ "context": {
+  "revision": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "files": [
+   {
+    "path": "worker/lib/freshness.js",
+    "sha256": "697d0838204ca33fbbb3fa1bd06b172ea466805f40764dfe2654b06ee5fe7e91"
+   }
+  ],
+  "environment": "Node 22, offline, test/lib/net-guard.mjs preloaded"
+ },
+ "reason": {
+  "code": "regressed",
+  "detail": "The owner decision covers stale_after only. Extending it to withhold_after serves values the release gate requires to be withheld: at exactly the withhold age they stay usable instead of expired.",
+  "evidence": [
+   {
+    "kind": "test_run",
+    "ref": "node test/release-candidates.mjs at 681edb54 with the one-line change",
+    "observed": "exit 1; 8 unresolved #362 findings (one per dataset at withhold_after), e.g. freshness(wallet_score, at withhold): age 14.0d >= withhold 14.0d but status stale",
+    "verification": "re_run"
+   },
+   {
+    "kind": "test_run",
+    "ref": "node test/freshness.mjs at 681edb54 with the one-line change",
+    "observed": "64/66; 'scoreFreshness: at the withhold budget it is expired' and the 56-case boundary table fail",
+    "verification": "re_run"
+   },
+   {
+    "kind": "commit",
+    "ref": "10440bcdbbd853a74d4546b963bd1786d0b6c8d7",
+    "observed": "commit message: 'The withhold limit is unchanged.'",
+    "verification": "recorded"
+   }
+  ]
+ },
+ "invalidation": {
+  "criteria": [
+   {
+    "kind": "file_changed",
+    "path": "worker/lib/freshness.js"
+   },
+   {
+    "kind": "decision_reversed",
+    "ref": "#759 owner decision 2026-12-16 (inclusive at stale_after only)"
+   },
+   {
+    "kind": "review_after",
+    "at": "2027-06-19T00:00:00Z"
+   }
+  ]
+ },
+ "alternative": {
+  "summary": "Change only the stale_after comparison to inclusive and leave the withhold_after comparison unchanged.",
+  "ref": "commit 10440bcdbbd853a74d4546b963bd1786d0b6c8d7 (PR #906)"
+ },
+ "applicability_limits": "Covers the withhold_after comparison in worker/lib/freshness.js. Says nothing against an inclusive stale_after, which the owner decided on #759.",
+ "provenance": {
+  "recorded_by": "DFS-20261219-INT-S14",
+  "recorded_at": "2026-12-22T14:39:45Z",
+  "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
+  "source_refs": [
+   "#759",
+   "PR #906",
+   "experiment re-run 2026-12-19 by DFS-20261219-INT-S14",
+   "supersedes rs1:b73447005a9af52837b223902e33ff82ae54d130a9864105ed5b0cad2646da13 (recorded 2026-12-19; alternative and applicability limits added)"
+  ]
+ }
+}

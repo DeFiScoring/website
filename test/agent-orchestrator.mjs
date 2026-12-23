@@ -1,8 +1,11 @@
+import { SOURCES as NEWS_SOURCES } from '../assets/js/pro/news-samples.js';
+import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
 import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
 import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
 
 let pass = 0, fail = 0;
@@ -52,10 +55,11 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
-const planFor = (o) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true, news_rights: true }, ...o }).plan;
+const news = reviewedNews(view, inputs.dated_claims);
+const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
 const single = planFor({ mode: "single", specialists: ["portfolio"] });
-const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, rights: { news: true }, ledgerFacts: facts,
+const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
   current_view: view, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 30, qualified_override: true, ...o });
 
 console.log("#862 one book and one revision for every task");
@@ -89,6 +93,40 @@ const first = await O.runPlan(store, base({ binding: b3, ledger: L3, current_vie
 const again = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
 check("resuming the same quote returns the stored result: no new call, no second charge", again.resumed && b3.calls.length === 4 && L3.statement().exact_nano === first.charge.charged_nano, { calls: b3.calls.length });
 
+console.log("#858 asynchronous payer authority and dispatch");
+const unavailableBinding = mock();
+const unavailableRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, ledger: payerLedgerClient(null, "pay_1"), binding: unavailableBinding }));
+check("unavailable payer authority fails before model dispatch", unavailableRun.reason === "authority_unavailable" && unavailableBinding.calls.length === 0, unavailableRun);
+const authorityLedger = mkLedger();
+let omitSettlementReply = true;
+const remote = {
+  reserve: async (args) => authorityLedger.reserve(args),
+  allocate: async (key, tasks) => authorityLedger.allocate(key, tasks),
+  dispatch: async (key) => authorityLedger.dispatch(key),
+  async settle(key, priced, now) {
+    const result = authorityLedger.settle(key, priced, now);
+    if (omitSettlementReply) {
+      omitSettlementReply = false;
+      return { ok: false, code: "authority_unavailable" };
+    }
+    return result;
+  },
+};
+let signalStarted, finishModel;
+const modelStarted = new Promise((resolve) => { signalStarted = resolve; });
+const modelResult = new Promise((resolve) => { finishModel = resolve; });
+const gated = mock({ behaviour: { portfolio: () => { signalStarted(); return modelResult; } } });
+const asyncStore = O.emptyRunStore();
+const asyncContext = base({ plan: single, current_view: cv, ledger: remote, binding: gated, timeout_ms: 1000 });
+const running = O.runPlan(asyncStore, asyncContext);
+await modelStarted;
+const overlap = await O.runPlan(asyncStore, asyncContext);
+check("inference begins after dispatch and overlapping requests cannot repeat it", authorityLedger.jobs.get("q1")?.state === "dispatched" && overlap.status === "already_running" && gated.calls.length === 1, overlap);
+finishModel({ choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } });
+const pending = await running;
+const recovered = await O.runPlan(asyncStore, asyncContext);
+check("a lost settlement reply retries the same capture without repeating the model call", pending.status === "settlement_pending" && recovered.charge?.charged_nano === 2_525_000n && gated.calls.length === 1 && authorityLedger.journal.filter((entry) => entry.kind === "capture").length === 1, { pending, recovered });
+
 console.log("#863 forbidden output, envelope, epoch");
 const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));
 check("an output that asks to act (transfer/approve) is rejected and not charged", evil.tasks[0].state === "rejected" && evil.tasks[0].reason === "forbidden_field_actions" && evil.charge.charged_nano === 0n, evil.tasks);
@@ -98,8 +136,15 @@ const fat = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view
 check("a call over its token envelope is rejected and not charged", fat.tasks[0].reason === "token_envelope_exceeded" && fat.charge.charged_nano === 0n, fat);
 let epoch = 1;
 const be = mock({ behaviour: { portfolio: () => { epoch = 2; return { choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } } });
-const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch }));
+const supersededLedger = mkLedger();
+const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch, ledger: supersededLedger }));
 check("a superseded epoch halts later tasks", ep.status === "halted" && ep.reason === "superseded_epoch" && be.calls.length === 1, { status: ep.status, calls: be.calls.map((c) => c.task) });
+check("accepted work withheld after an epoch change is waived and recorded as provider usage", ep.charge.charged_nano === 0n && ep.charge.reason === "output not delivered" && supersededLedger.journal.find((e) => e.kind === "usage").attempts[0].vendor_neurons === 46, ep.charge);
+const revokedLedger = mkLedger();
+const settleBeforeRevocation = revokedLedger.settle.bind(revokedLedger);
+revokedLedger.settle = (key, priced, now) => settleBeforeRevocation(key, { ...priced, permission_ok: false }, now);
+const revokedResult = await O.runPlan(O.emptyRunStore(), base({ current_view: cv, ledger: revokedLedger }));
+check("permission loss after results are ready releases the hold and withholds the report", revokedResult.status === "halted" && revokedResult.charge.charged_nano === 0n && revokedResult.narrative == null && revokedResult.verification == null && revokedLedger.committed() === 0n, revokedResult);
 
 console.log("#863 timeout with uncertain completion");
 const slowStore = O.emptyRunStore();
@@ -113,10 +158,49 @@ const callsBefore = bs.calls.length;
 const u2 = await O.runPlan(slowStore, base({ plan: single, binding: bs, ledger: Ls, current_view: cv }));
 check("on resume the completion is reconciled from the receipt log, not repeated", bs.calls.length === callsBefore && u2.status === "complete" && u2.charge.charged_nano === 5n * 505_000n, { calls: bs.calls.length, u2: u2.charge });
 
+const wire = { ...NEWS_SOURCES.find((source) => source.source_id === "src_wire") };
+wire.rights = { ...wire.rights, model_ingestion: { audiences: ["owner"], territories: ["GB"] } };
+const mixed = {
+  ...news, sources: [...news.sources, wire],
+  claims: [...news.claims,
+    { id: "wire", source: wire.source_id, first_observed_at: "2026-12-02T00:00:00Z", text: "restricted-wire", allowed_use: true },
+    { id: "unknown", source: "unknown", first_observed_at: "2026-12-02T00:00:00Z", text: "unknown-source" },
+    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-observation" },
+    { id: "late-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+    { id: "undated-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "unknown", text: "undated-correction" },
+  ],
+};
+const mixedPlan = planFor({ mode: "single", specialists: ["source"] }, mixed);
+const mixedBinding = mock();
+await O.runPlan(O.emptyRunStore(), base({
+  plan: mixedPlan, reviewedNews: mixed, current_view: cv, binding: mixedBinding,
+  inputs: { ...inputs, dated_claims: [{ id: "c1", source: "src-1", text: "caller-substitution", allowed_use: true }] },
+}));
+check("only reviewed claims known at the cutoff reach the model, even with caller overrides",
+  mixedBinding.calls[0]?.body.input.claims.map((c) => c.id).join() === "c1,c2", mixedBinding.calls);
+check("licensed reporting without a checked ingestion licence has a prequote exclusion",
+  mixedPlan.news.decisions.some((d) => d.source_id === wire.source_id && d.reason === "licence_not_checked"), mixedPlan.news);
+const removed = { ...mixed, sources: mixed.sources.map((source) => ({ ...source, removed_at: "2026-12-16T00:00:00Z" })) };
+const afterRemoval = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: mixedPlan, reviewedNews: removed, current_view: cv, binding: afterRemoval }));
+check("withdrawal after planning prevents the model call", afterRemoval.calls.length === 0, afterRemoval.calls);
+
+const sourceOnly = { mode: "single", specialists: ["source"] };
+const originalPlan = planFor(sourceOnly, news);
+const corrected = { ...news, claims: news.claims.map((claim) => ({ ...claim, corrected_at: "2026-12-10T00:00:00Z" })) };
+const correctedPlan = planFor(sourceOnly, corrected);
+const correctedBinding = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: correctedPlan, reviewedNews: corrected, current_view: cv, binding: correctedBinding }));
+check("corrections known at the cutoff remain eligible and change the plan's evidence digest",
+  correctedBinding.calls[0]?.body.input.claims.length === news.claims.length && correctedPlan.news.digest && correctedPlan.news.digest !== originalPlan.news.digest);
+const correctedAfterQuote = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: originalPlan, reviewedNews: corrected, current_view: cv, binding: correctedAfterQuote }));
+check("a correction added after planning prevents use of the earlier evidence digest", correctedAfterQuote.calls.length === 0);
+
 console.log("#863 failure simulations keep the deterministic report");
 const sims = [
-  ["source loss", base({ current_view: cv, inputs: { ...inputs, dated_claims: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "source_lost"],
-  ["denied rights", base({ current_view: cv, rights: { news: false } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
+  ["source loss", base({ current_view: cv, reviewedNews: { ...news, claims: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
+  ["denied rights", base({ current_view: cv, reviewedNews: { ...news, sources: [] } }), (r) => r.tasks.find((t) => t.task === "source").reason === "rights_denied"],
   ["unavailable model", base({ current_view: cv, plan: single, binding: mock({ behaviour: { portfolio: () => { throw new Error("model unavailable"); } } }) }), (r) => r.tasks[0].reason === "rejected" && r.charge.charged_nano === 0n],
   ["cancellation", base({ current_view: cv, signal: AbortSignal.abort() }), (r) => r.reason === "canceled" && r.charge.charged_nano === 0n],
   ["empty result", base({ current_view: cv, plan: single, binding: mock({ outputs: { ...good, portfolio: { claims: [], summary: "" } } }) }), (r) => r.tasks[0].reason === "empty_result" && r.charge.charged_nano === 0n],

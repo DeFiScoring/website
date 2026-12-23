@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { mock } from "node:test";
 import * as H from "../tools/intel/runtime/hardware.mjs";
 import { collectProbe } from "../tools/intel/runtime/hardware-node.mjs";
 
@@ -103,6 +104,32 @@ check("contract: GPU report command matches", contract.gpu_report.command_run_by
   check("container: an invalid limit is noted, not used", junk.profile.unknowns.includes("cgroup-limit-invalid") && junk.profile.memory.total_bytes === 64 * G);
 }
 {
+  mock.method(os, "platform", () => "linux");
+  mock.method(os, "arch", () => "x64");
+  mock.method(os, "cpus", () => fx["linux-container-cgroup"].probe.cpus);
+  mock.method(os, "totalmem", () => 64 * G);
+  const hostFree = mock.method(os, "freemem", () => 50 * G);
+  mock.method(process, "constrainedMemory", () => 8 * G);
+  const processFree = mock.method(process, "availableMemory", () => 4 * G);
+  try {
+    const busy = H.discover(collectProbe());
+    check("collector: container budget uses remaining process memory", busy.profile.memory.total_bytes === 8 * G
+      && busy.profile.memory.available_bytes === 4 * G
+      && budgetOf(busy.budget, "cpu") === Math.floor(2 * G * 0.85), busy.profile.memory);
+    processFree.mock.mockImplementation(() => 0);
+    const full = H.discover(collectProbe());
+    check("collector: no process memory means refusal even with free host RAM", full.profile.memory.available_bytes === 0
+      && full.budget.status === "refused" && full.budget.max_model_bytes === 0, full.budget);
+    processFree.mock.mockImplementation(() => 4 * G);
+    hostFree.mock.mockImplementation(() => 3 * G);
+    const busyHost = H.discover(collectProbe());
+    check("collector: lower host memory still constrains the budget", busyHost.profile.memory.available_bytes === 3 * G
+      && busyHost.budget.status === "refused", busyHost.profile.memory);
+  } finally {
+    mock.restoreAll();
+  }
+}
+{
   const { profile, budget } = run("linux-arm64-cpu");
   check("linux arm64: family arm64, cpu only, no metal", profile.cpu.family === "arm64" && JSON.stringify(profile.backends) === '["cpu"]' && budget.status === "ok");
 }
@@ -145,6 +172,8 @@ for (const [name, reason] of [["unknown-riscv", "arch-unknown"], ["unknown-windo
     ["empty", "", "gpu-report-unparseable"],
     ["free above total", "NVIDIA GeForce RTX 4090, 1000, 2000", "gpu-inconsistent"],
     ["zero total", "NVIDIA GeForce RTX 4090, 0, 0", "gpu-inconsistent"],
+    ["VRAM above the sanity cap", "NVIDIA A100, 999999999, 999999999", "gpu-inconsistent"],
+    ["invalid first row in a multi-GPU report", "NVIDIA A100, 0, 0\nNVIDIA A100, 81920, 81000", "gpu-inconsistent"],
     ["too many GPUs", Array(17).fill("NVIDIA A100, 81920, 81000").join("\n"), "gpu-limit-exceeded"],
   ];
   for (const [label, text, code] of reports) {
@@ -157,6 +186,9 @@ for (const [name, reason] of [["unknown-riscv", "arch-unknown"], ["unknown-windo
   check("gpu: an NVIDIA report on darwin is ignored", !mac.profile.backends.includes("cuda"));
   const two = H.discover({ ...base, gpu_report: { kind: "nvidia-smi-csv", text: "NVIDIA A100, 81920, 81000\r\nNVIDIA A100, 81920, 1000\n" } });
   check("gpu: two devices, the busy one below the minimum is not offered", two.budget.budgets.filter((b) => b.backend === "cuda").length === 1 && budgetOf(two.budget, "cuda", 0) > 0, two.budget);
+  const secondFits = H.discover({ ...base, gpu_report: { kind: "nvidia-smi-csv", text: "NVIDIA A100, 81920, 1000\nNVIDIA A100, 81920, 81000" } });
+  check("gpu: a valid but busy first row preserves the second device's index",
+    H.placeModel(secondFits.budget, { bytes: 16 * G, backends: ["cuda"] })?.device === 1);
 }
 
 // ---------------------------------------------------------------- invariants over every fixture
@@ -179,6 +211,7 @@ for (const [name, f] of Object.entries(fx)) {
   const names = {
     "Apple M2 Pro": "Apple M2 Pro", "Apple M2 Pro SN C02XL0GHJGH5": "Apple M2 Pro SN", "Intel(R) Core(TM) i9-13900K": "Intel Core i9-13900K",
     "Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz": "Intel Xeon Gold 6338", "QEMU Virtual CPU version 2.5+": null, "Intel /home/jdoe": null,
+    "Intel 192.0.2.1": null, "AMD 2001:db8::1": null, "NVIDIA 02-00-5E-10-00-00": null,
     "0123456789abcdef": null, "NVIDIA GeForce RTX 4090 GPU-5f8e9c2a-1b2c-4d5e-8f90-123456789abc": "NVIDIA GeForce RTX 4090", ["x".repeat(300)]: null,
   };
   for (const [raw, want] of Object.entries(names)) check(`sanitize: ${JSON.stringify(raw.slice(0, 40))} → ${JSON.stringify(want)}`, H.sanitizeModelName(raw) === want, H.sanitizeModelName(raw));

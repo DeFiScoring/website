@@ -24,6 +24,47 @@
 const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
 const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
 
+const ACCOUNT_RISK_DELETES = [
+  ["asset_watchlist_items", "DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)"],
+  ["asset_watchlists", "DELETE FROM asset_watchlists WHERE user_id = ?"],
+  ["asset_watchlist_visits", "DELETE FROM asset_watchlist_visits WHERE user_id = ?"],
+  ["subject_alert_rules", "DELETE FROM subject_alert_rules WHERE user_id = ?"],
+  ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
+];
+
+const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
+
+/**
+ * Delete migration 0060 and 0064 data atomically before the route revokes the
+ * session. Each migration is checked on its own, so an installation that has
+ * one and still awaits the other can delete accounts.
+ */
+export async function eraseAccountRiskData(db, userId) {
+  const present = [];
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES]) {
+    const schema = await db.prepare(
+      `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
+    ).bind(...group.map(([table]) => table)).first();
+    if (schema?.n === 0) continue;
+    if (schema?.n !== group.length) throw new Error("Incomplete account risk schema");
+    present.push(...group);
+  }
+  if (!present.length) return {};
+  const results = await db.batch(present.map(([, sql]) => db.prepare(sql).bind(userId)));
+  return Object.fromEntries(present.map(([table], i) => [table, results[i].meta.changes]));
+}
+
+/** Leave the account and session in place so the caller can retry. */
+export function accountRiskDeleteFailure() {
+  return {
+    success: false,
+    deleted: {},
+    wallets_erased: [],
+    notes: [],
+    errors: { account_risk: "delete_query_failed" },
+  };
+}
+
 // [label (table), statement]. Every statement binds the user id once.
 export const USER_SCOPED = [
   ["alert_deliveries", "DELETE FROM alert_deliveries WHERE user_id = ?"],
@@ -51,11 +92,8 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
-  ["asset_watchlist_items", "DELETE FROM asset_watchlist_items WHERE list_id IN (SELECT id FROM asset_watchlists WHERE user_id = ?)"],
-  ["asset_watchlists", "DELETE FROM asset_watchlists WHERE user_id = ?"],
-  ["asset_watchlist_visits", "DELETE FROM asset_watchlist_visits WHERE user_id = ?"],
-  ["subject_alert_rules", "DELETE FROM subject_alert_rules WHERE user_id = ?"],
-  ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
+  ...ACCOUNT_RISK_DELETES,
+  ...SAVED_VIEW_DELETES,
 ];
 
 // Tables that predate the user model and key on the address itself; erased

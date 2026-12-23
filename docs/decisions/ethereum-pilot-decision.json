@@ -316,12 +316,13 @@
       "title": "Machine-readable coverage matrix for the 25 candidates; Ethereum candidate-only; test scopes separate",
       "reviewer": null,
       "revision": null,
-      "status": "blocked",
+      "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "PR #884 docs/decisions/cloudflare-network-admission.json (open)"
+        "docs/decisions/cloudflare-network-admission.json",
+        "test/gateway-eligibility.mjs"
       ],
-      "blocker": "#884 is open; no admission reviewer or date (#785, #786 owner gates)",
+      "blocker": "Account-specific rights, review and expiry are unresolved (#785, #786)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -329,12 +330,15 @@
       "title": "Qualification cases: identity, history, finality, log ranges, proofs, duplicates, branch replacement, stalls, unsupported methods",
       "reviewer": null,
       "revision": null,
-      "status": "blocked",
+      "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "PR #884 test/strict-gateway.mjs, test/ingest-outbox.mjs, test/fork-recovery.mjs (open)"
+        "test/strict-gateway.mjs",
+        "test/ingest-outbox.mjs",
+        "test/fork-recovery.mjs",
+        "test/qualification-gaps.mjs"
       ],
-      "blocker": "#884 is open; live qualification needs approved test access (#787)",
+      "blocker": "Approved live test access and measured archive, recovery and finality are outstanding (#787–#789)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -342,12 +346,12 @@
       "title": "Trace one Aave V3 Core position at a single block; reject mixed heights and unknown upgrades",
       "reviewer": null,
       "revision": null,
-      "status": "blocked",
+      "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "PR #955 test/lending-pilot.mjs C6 (draft)"
+        "test/lending-pilot.mjs C6"
       ],
-      "blocker": "#955 draft; lineage records wait on #175/#179 (#930)",
+      "blocker": "No approved deployment-era snapshot or independently reconciled live position (#790)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -358,10 +362,11 @@
       "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
+        "test/position-math.mjs",
         "test/loan-health.mjs",
         "test/pro-acceptance.mjs"
       ],
-      "blocker": null,
+      "blocker": "Repeat the arithmetic reconciliation at the admitted deployment and revision (#791)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -369,12 +374,13 @@
       "title": "Alert lead time, unusable coverage, false alarms and misses: shared repricing vs periodic checks",
       "reviewer": null,
       "revision": null,
-      "status": "blocked",
+      "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "PR #955 test/fixtures/lending-pilot/alert-scenarios.json (draft)"
+        "test/lending-pilot.mjs C8",
+        "test/fixtures/lending-pilot/alert-scenarios.json"
       ],
-      "blocker": "#955 draft; historical incident evidence not collected (#792)",
+      "blocker": "Licensed historical incident replay and actual delivery latency are outstanding (#792)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -382,12 +388,14 @@
       "title": "Four 36-month load profiles: amplification, backlog, storage growth, p95 latency, restore time",
       "reviewer": null,
       "revision": null,
-      "status": "blocked",
+      "status": "fixture",
       "stage": "synthetic_research",
       "evidence": [
-        "PR #884 test/cost-model.mjs (open)"
+        "test/cost-model.mjs",
+        "scripts/validation/lending-storage-bench.mjs",
+        "docs/validation/risk/session-11-lending-qualification.md"
       ],
-      "blocker": "#884 is open; unquoted source fees stay unknown (#793)",
+      "blocker": "Account billing, RPC fees, queue age, retry rates and production timings are unmeasured (#793)",
       "reassess_on": "2027-01-15"
     },
     {
@@ -505,8 +513,9 @@
     "note": "No live test log: no approved test access."
   },
   "capacity_assumptions": {
-    "status": "missing",
-    "note": "Load profiles are in #884 (open); not on this revision."
+    "status": "fixture",
+    "location": "docs/architecture/pilot-cost-profiles.json",
+    "note": "Synthetic 36-month activity and local D1/R2 benchmark. Hosted capacity, storage retention and source charges remain unverified."
   },
   "proposed_decision": "not_yet_decidable",
   "signature": null,

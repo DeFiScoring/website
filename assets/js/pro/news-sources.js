@@ -35,16 +35,24 @@ const LICENCE_CHANNEL = { internal_display: "page", derived_summary: "page", quo
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const OPAQUE = /^ev_[A-Za-z0-9_-]{4,64}$/;
+const named = (value) => typeof value === "string" && value.trim().length > 0;
+const values = (value) => Array.isArray(value) && value.length > 0 && value.every(named);
+
+function timestamp(value) {
+  if (typeof value !== "string" || !ISO.test(value)) return NaN;
+  const at = Date.parse(value);
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;
+}
 
 export function validateSource(s) {
   const p = [];
   if (!s || typeof s !== "object") return ["not a source record"];
-  if (typeof s.source_id !== "string" || !s.source_id) p.push("missing source_id");
+  if (!named(s.source_id)) p.push("missing source_id");
   if (!SOURCE_KINDS.includes(s.kind)) p.push("unknown source kind");
-  if (!s.reviewed || !s.reviewed.by || !ISO.test(s.reviewed.at || "")) p.push("not reviewed");
+  if (!named(s.reviewed?.by) || !Number.isFinite(timestamp(s.reviewed.at))) p.push("not reviewed");
   if (!RETRIEVAL.includes(s.retrieval_policy)) p.push("retrieval policy not allowed");
   if (!Number.isInteger(s.retention_days) || s.retention_days < 0) p.push("missing retention");
-  if (!ISO.test(s.revision_at || "")) p.push("missing revision time");
+  if (!Number.isFinite(timestamp(s.revision_at))) p.push("missing revision time");
   if (!OPAQUE.test(s.evidence_ref || "")) p.push("evidence reference is not opaque");
   if (s.kind === "licensed_reporting" && !s.licence_id) p.push("licensed reporting without a licence id");
   for (const u of Object.keys(s.rights || {})) if (!USES.includes(u)) p.push(`unknown use ${u}`);
@@ -64,16 +72,25 @@ export function decideUse(source, { use, audience, territory, at } = {}, { licen
   if (source.removed_at) return { allowed: false, reason: "source_removed" };
   const r = source.rights?.[use];
   if (!r) return { allowed: false, reason: "permission_missing" };
-  if (!Array.isArray(r.audiences) || !r.audiences.includes(audience)) return { allowed: false, reason: "audience_not_granted" };
-  if (Array.isArray(r.territories) && !r.territories.includes("*") && !r.territories.includes(territory)) return { allowed: false, reason: "territory_not_granted" };
-  if (!ISO.test(at || "")) return { allowed: false, reason: "time_unknown" };
-  if (r.from && at < r.from) return { allowed: false, reason: "right_not_yet_valid" };
-  if (r.until && at > r.until) return { allowed: false, reason: "right_expired" };
+  if (!named(audience) || !values(r.audiences) || !r.audiences.includes(audience)) return { allowed: false, reason: "audience_not_granted" };
+  if (!named(territory) || !values(r.territories) || (!r.territories.includes("*") && !r.territories.includes(territory))) return { allowed: false, reason: "territory_not_granted" };
+  const useTime = timestamp(at);
+  if (!Number.isFinite(useTime)) return { allowed: false, reason: "time_unknown" };
+  for (const bound of [r.from, r.until]) {
+    if (bound != null && !Number.isFinite(timestamp(bound))) {
+      return { allowed: false, reason: "right_time_invalid" };
+    }
+  }
+  if (r.from != null && useTime < Date.parse(r.from)) return { allowed: false, reason: "right_not_yet_valid" };
+  if (r.until != null && useTime >= Date.parse(r.until)) return { allowed: false, reason: "right_expired" };
+  if (timestamp(source.reviewed.at) > useTime || timestamp(source.revision_at) > useTime) return { allowed: false, reason: "source_not_known_at_cutoff" };
   if (source.kind === "licensed_reporting") {
     const channel = LICENCE_CHANNEL[use];
     if (!channel || typeof licenceCheck !== "function") return { allowed: false, reason: "licence_not_checked" };
     const d = licenceCheck(source.licence_id, channel, at);
-    if (!d || d.decision === "withheld") return { allowed: false, reason: `licence_${d?.reason || "withheld"}` };
+    if (d?.decision !== "permitted" && !(d?.decision === "permitted_with_attribution" && named(d.attribution))) {
+      return { allowed: false, reason: `licence_${d?.reason || "withheld"}` };
+    }
     return { allowed: true, attribution: d.attribution || null };
   }
   return { allowed: true };
@@ -81,19 +98,18 @@ export function decideUse(source, { use, audience, territory, at } = {}, { licen
 
 /** Each time on its own. A missing or malformed time is "unknown", never filled from another. */
 export function itemTimes(item) {
-  return Object.fromEntries(TIME_FIELDS.map((f) => [f, ISO.test(item?.[f] || "") ? item[f] : "unknown"]));
+  return Object.fromEntries(TIME_FIELDS.map((f) => [f, Number.isFinite(timestamp(item?.[f])) ? item[f] : "unknown"]));
 }
 
 /**
  * The news comparison for a view. Without an admitted external source it is
  * "unavailable", and the permitted on-chain and internal evidence stays.
  */
-export function newsComparison(register, items, { audience, territory, at, licenceCheck = null } = {}) {
-  const byId = new Map(register.map((s) => [s.source_id, s]));
-  const allowed = (it) => { const s = byId.get(it.source_id); return s && decideUse(s, { use: "internal_display", audience, territory, at }, { licenceCheck }).allowed; };
-  const visible = items.filter(allowed);
-  const external = visible.filter((it) => !FIRST_PARTY.includes(byId.get(it.source_id).kind));
-  const firstParty = visible.filter((it) => FIRST_PARTY.includes(byId.get(it.source_id).kind));
+export function newsComparison(register, items, ctx = {}) {
+  const { items: visible } = outputItems({ sources: register }, items, "display", ctx);
+  const firstPartyIds = new Set(register.filter((source) => FIRST_PARTY.includes(source?.kind)).map((source) => source.source_id));
+  const external = visible.filter((it) => !firstPartyIds.has(it.source_id));
+  const firstParty = visible.filter((it) => firstPartyIds.has(it.source_id));
   const hidden = items.length - visible.length;
   if (!external.length) {
     return { state: "unavailable", reason: "No external news source is admitted for this view.", evidence: firstParty, external: [], hidden_items: hidden, remote_browsing: false };
@@ -111,23 +127,53 @@ export function registerState(sources, caches = {}) {
  * returned by key, so recaps, exports and model contexts are rebuilt without it.
  */
 export function removeSource(state, source_id, at, items = []) {
-  const sources = state.sources.map((s) => (s.source_id === source_id ? { ...s, removed_at: at } : s));
-  const gone = new Set(items.filter((i) => i.source_id === source_id).map((i) => i.item_id));
-  const invalidated = Object.keys(state.caches).filter((k) => state.caches[k].some((id) => gone.has(id))).sort();
-  const caches = Object.fromEntries(Object.entries(state.caches).filter(([k]) => !invalidated.includes(k)));
-  return { state: { sources, caches }, invalidated };
+  if (!state.sources.some((s) => s.source_id === source_id)) return { state, invalidated: [] };
+  const removal = timestamp(at);
+  if (!Number.isFinite(removal)) throw new TypeError("Removal requires a valid timestamp");
+  const sources = state.sources.map((s) => s.source_id === source_id && !(timestamp(s.removed_at) <= removal) ? { ...s, removed_at: at } : s);
+  const sourceByItem = new Map();
+  for (const item of items) {
+    const current = named(item.source_id) ? item.source_id : null;
+    if (sourceByItem.has(item.item_id) && sourceByItem.get(item.item_id) !== current) sourceByItem.set(item.item_id, null);
+    else sourceByItem.set(item.item_id, current);
+  }
+  // Keep a cache only when every dependency is known to come from another source.
+  const kept = [];
+  const invalidated = [];
+  for (const [key, ids] of Object.entries(state.caches)) {
+    if (ids.some((id) => !sourceByItem.get(id) || sourceByItem.get(id) === source_id)) invalidated.push(key);
+    else kept.push([key, ids]);
+  }
+  invalidated.sort();
+  return { state: { sources, caches: Object.fromEntries(kept) }, invalidated };
 }
 
 /** Items allowed into one output. A removed or restricted item never reappears here. */
-export function outputItems(state, items, output, { audience, territory, at, licenceCheck = null } = {}) {
-  const use = OUTPUT_USE[output];
+export function outputItems(state, items, output, { audience, territory, at, cutoff = at, licenceCheck = null } = {}) {
+  const use = Object.hasOwn(OUTPUT_USE, output) ? OUTPUT_USE[output] : null;
   if (!use) return { items: [], denied: items.map((i) => ({ item_id: i.item_id, reason: "unknown_output" })) };
-  const byId = new Map(state.sources.map((s) => [s.source_id, s]));
+  const byId = new Map();
+  for (const source of state.sources) {
+    if (named(source?.source_id)) byId.set(source.source_id, byId.has(source.source_id) ? null : source);
+  }
+  const asOf = timestamp(cutoff);
+  if (!Number.isFinite(asOf) || asOf > timestamp(at)) return { items: [], denied: items.map((i) => ({ item_id: i.item_id, reason: "cutoff_unknown" })) };
   const out = [], denied = [];
   for (const it of items) {
     const s = byId.get(it.source_id);
-    const d = s ? decideUse(s, { use, audience, territory, at }, { licenceCheck }) : { allowed: false, reason: "source_unknown" };
-    if (d.allowed) out.push(it); else denied.push({ item_id: it.item_id, reason: d.reason });
+    const d = s ? decideUse(s, { use, audience, territory, at }, { licenceCheck })
+      : { allowed: false, reason: byId.has(it.source_id) ? "source_ambiguous" : "source_unknown" };
+    let reason = d.reason;
+    if (d.allowed && (timestamp(s.reviewed.at) > asOf || timestamp(s.revision_at) > asOf)) reason = "source_not_known_at_cutoff";
+    if (d.allowed && (!(timestamp(it.first_observed_at) <= asOf) || (it.corrected_at != null && !(timestamp(it.corrected_at) <= asOf)))) {
+      reason ||= "item_not_known_at_cutoff";
+    }
+    if (!reason && output === "recap" && !named(it.derived_summary)) reason = "summary_unavailable";
+    if (reason) denied.push({ item_id: it.item_id, reason });
+    else {
+      const item = output === "recap" ? { item_id: it.item_id, source_id: it.source_id, ...itemTimes(it), derived_summary: it.derived_summary } : it;
+      out.push(d.attribution ? { ...item, attribution: d.attribution } : item);
+    }
   }
   return { items: out, denied };
 }

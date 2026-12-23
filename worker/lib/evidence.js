@@ -91,7 +91,11 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 // Credentials must never reach a locator, a log line or a stored envelope.
 const CREDENTIAL_PATTERNS = [
   /[?&;][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
-  /\/v[23]\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(\/|$)/, // Alchemy-style key in the path (an address segment is not a key)
+  // Alchemy-style key in the path (an address segment is not a key). The text
+  // can be a body, an envelope or a sentence, so whatever follows the key is
+  // irrelevant (#1352), and JSON may write the slashes as "\/", with more
+  // backslashes when nested.
+  /\/v[23]\\*\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}/,
   /\/nft\/v3\/[A-Za-z0-9_-]{16,}/,
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
@@ -220,7 +224,7 @@ export const CALL_SITES = Object.freeze({
   "worker/index.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
   "worker/index.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
   "worker/index.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
-  "worker/index.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
+  "worker/handlers/gas.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
   "worker/index.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
   "worker/handlers/auth-google.js#googleSubject": { type: "non_evidence", note: "Google OAuth signing keys" },
   "worker/handlers/auth-google.js#handleGoogleCallback": { type: "non_evidence", note: "Google OAuth token exchange" },

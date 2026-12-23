@@ -427,10 +427,10 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   background: var(--defi-bg); padding: 1px 4px; border-radius: 3px; white-space: nowrap;
 }
 
-.defi-band--Excellent { background: rgba(43, 212, 164, 0.15); color: var(--defi-good); }
-.defi-band--Good { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
-.defi-band--Fair { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
-.defi-band--Poor { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
+.defi-band--Excellent, .defi-alignment--on-target { background: rgba(43, 212, 164, 0.15); color: var(--defi-good); }
+.defi-band--Good, .defi-alignment--slight-drift { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
+.defi-band--Fair, .defi-alignment--drifting { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
+.defi-band--Poor, .defi-alignment--off-target { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
 .defi-heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 /* When the heatmap renders its empty-state placeholder, let it span every
    column so the message reads as a normal sentence instead of one word per
@@ -574,7 +574,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-sidebar { width: 200px; }
   .defi-content { padding: 22px 20px; }
   .defi-topbar { padding: 16px 20px; flex-wrap: wrap; gap: 12px; }
-  .defi-topbar__actions { flex-wrap: wrap; }
+  .defi-topbar__actions { flex-wrap: wrap; max-width: 100%; }
 }
 
 /* Phone: hamburger drawer + clean stacked topbar. */

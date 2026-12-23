@@ -176,7 +176,7 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 - A gap in history gives `blocked_empirical` with the blocker named.
 - The reduced slice is reportable only as synthetic.
 
-**Masked-loss limits.** `runStudy` returns `masked_loss` from `maskedLossLimits`. Only a liquidation is an observed loss, so the study bounds the number of loss-bearing positions and reports no loss amount.
+**Masked-loss limits.** `runStudy` returns `masked_loss` from `maskedLossLimits`. Liquidations are the visible outcome in these position-count bounds. The study reports no loss amount.
 
 | Path | What it can hide | Evidence that would resolve it |
 |---|---|---|
@@ -188,7 +188,9 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 
 - Lower bound: the liquidated positions (2 in the slice, 1 with residual debt).
 - Upper bound: the liquidated positions plus every position on a masking path (10 in the slice).
-- `amount` is always `null`. While any path is open, `estimate` is `not_estimable`. When no path is open, the bounds meet and `estimate` is `bounded_by_observation`.
+- `visible` separates known positive, observed zero and unknown residual debt. Missing or invalid residuals are `null` in the position row and its ID appears in `friction.missing_residual_debt`.
+- `residual_debt_positions` counts known positives as its lower bound and all positives plus unknowns as its upper bound.
+- `amount` is always `null`. An open masking path or an unknown residual keeps `estimate` at `not_estimable`. Otherwise it is `bounded_by_observation`.
 - **Limits:** the bounds count positions, not value. A masked-loss rate needs the evidence named for each path, and none of it is in the slice. The feasibility answer for a real run is therefore: positions can be bounded, but loss amounts cannot be estimated without rescue-funding and destination-outcome sources.
 
 **Exclusions.** The module writes no R2 partitions and no D1 manifest. The manifest is the proposed D1 row shape. A real run waits for #748, #789, #790 and #746, plus owner clearance (D12 in the packet).

@@ -59,16 +59,20 @@ limits. A task that the router would reject cannot be benchmarked.
 
 ## Dataset and held-out isolation
 
-INT-062 (#1130) will own held-out isolation and is not built yet. Until then,
-the harness enforces an interim rule, written in the contract under `isolation`.
+INT-062 pins separate task and answer artifacts and gates access to each.
+The harness enforces the content rules below, recorded under `isolation`
+in its contract. [Held-out dataset isolation](./heldout-datasets.md)
 
 - **Separate files.** Task inputs and expected answers are in different files.
   `loadDataset()` refuses a task file that has any answer-like key (`answer`,
   `expected`, `solution`, `canary`, `gold`, `label`) at any depth.
+- **Validated snapshot.** The loader copies and freezes the tasks, metadata
+  and expected answers. It returns a separate copy of the answer map on each
+  read so that later edits cannot change the answers used for scoring.
 - **Required flags.** Both files' metadata must say `split: "heldout"`,
   `may_train: false`, `may_index: false` and `may_retrieve: false`, or the
-  dataset is refused. The metadata must also say `synthetic: true`. Non-synthetic
-  data is refused until INT-062 can admit it. Both files also carry a `$comment`
+  dataset is refused. The metadata must also say `synthetic: true`. Both files
+  also carry a `$comment`
   that tells any future indexer or trainer not to use them.
 - **Leak check at load.** The dataset is refused (`heldout_leak`) if any of
   these appears in any task's prompt, context or choice descriptions:
@@ -95,8 +99,8 @@ the harness enforces an interim rule, written in the contract under `isolation`.
   - an id may not contain any other answer literal (a free-text exact answer, a
     citation, a list or a regex example) from any task.
 
-  These are literal checks. They cannot show that a model has not seen
-  semantically equivalent data; that is INT-062.
+  These are literal checks. Semantically equivalent data requires separate
+  contamination review.
 - **Self-consistent answer key.** The answer key must score its own canonical
   answer as correct, or the dataset is refused (`invalid_answer`). For example, a
   regex answer's `example` must match its own pattern. A regex answer must have
@@ -144,12 +148,12 @@ keys, no whitespace) is hashed as `protocol_sha256`.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `task_order` | dataset order | Fixed; the list of task ids |
-| `seed` | 1122 | Sent to the runtime in `params.seed` |
+| `seed` | 1122 | Sent to the runtime in `params.seed`. A conflicting seed in `params` is refused. |
 | `warmup_runs` | 1 | Calls on the first task before measurement, excluded from every metric |
 | `repetitions` | 3 | Trials per task |
-| `params` | `{}` + seed | Sampling parameters such as temperature, passed unchanged to the runtime and recorded as given |
-| `max_prompt_bytes` | 65536 | A longer rendered prompt refuses the run |
-| `max_output_bytes` | 4096 | A longer output is `output_limit_exceeded`; scoring reads at most this much |
+| `params` | `{}` + seed | An immutable snapshot of sampling parameters, shared by the runtime calls and the protocol record |
+| `max_prompt_bytes` | 65536 | A positive safe integer. A longer rendered prompt refuses the run. |
+| `max_output_bytes` | 4096 | A positive safe integer. A longer output produces `output_limit_exceeded`. |
 | `scorers` | all four | Scorer set version |
 
 The dataset is identified by `dataset_sha256`, the canonical JSON of the task
@@ -206,11 +210,12 @@ the INT-051 registry.
 
 | Field | Rule |
 | --- | --- |
-| `measured` | `true` only if all three hold: the runtime is non-mock, the clock is the real monotonic one, and the hardware metadata was not injected |
+| `measured` | Requires the built-in monotonic clock and collected hardware metadata. Mock, test-double, replay and unknown runtime kinds are unmeasured. |
 | `runtime_kind` | The adapter's self-declared `kind`. An adapter with no `kind` is `unknown` and is treated as non-mock |
 | `authorization` | The reference given for a non-mock run, otherwise null |
 | `authorization_verified` | `true` only when the caller's injected `verifyAuthorization(ref, {runtime_kind, model_id})` returned exactly `true`. No verifier, `false`, a throw or any other value: `false` |
-| `qualification_eligible` | `measured` AND `authorization_verified` AND `runtime_kind` is not `mock`, `test-double`, `replay` or `unknown` |
+| `clock` | `monotonic` for the built-in clock, `fake` for a caller-supplied clock marked fake, or `injected` for any other caller-supplied clock |
+| `qualification_eligible` | Both `measured` and `authorization_verified` |
 | `evidence_status` | `not_capability_evidence` or `candidate_pending_independent_review` |
 
 `qualification_eligible: true` means the record may be submitted for independent

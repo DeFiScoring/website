@@ -19,10 +19,11 @@ name: Intel infrastructure
 #   for the exact config bytes and commit (`node scripts/intel-infra-check.mjs
 #   --confirm-phrase --commit <main SHA>`), no placeholder id is left, the
 #   config path wrangler is given (INTEL_DEPLOY_CONFIG) is the one the deploy
-#   contract pins, and the intel credential and account are set. The phrase
-#   guards against a mistaken dispatch; it is not an approval. Until the owner
-#   provisions the resources (docs/intel/infrastructure.md) every deploy is
-#   refused before Cloudflare is called. Remote D1 migrations are not applied
+#   contract pins, the config binds exactly the five provisioned resources with
+#   ingestion stopped, and the intel credential and account are set. The phrase
+#   guards against a mistaken dispatch; it is not an approval. While the
+#   contract's deployment_hold is true, and while the target account is the
+#   production account, every deploy is refused before Cloudflare is called. Remote D1 migrations are not applied
 #   here: as for production (test/toolchain.mjs), the owner applies them.
 
 on:
@@ -62,7 +63,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ""
       WRANGLER_SEND_METRICS: "false"
-      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.jsonc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,7 +106,7 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
       # The one path both the gate and wrangler read; the gate refuses unless
       # it is the path the deploy contract pins.
-      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.intel.jsonc
+      INTEL_DEPLOY_CONFIG: tools/intel/infra/wrangler.jsonc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,4 +134,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INTEL_CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG" --message "intel-infrastructure.yml ${GITHUB_SHA} run ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
+        # Exactly INTEL_DEPLOY_ARGV (tools/intel/lib/infra.mjs), which INT-003's
+        # deployArgsProblems allows: no flag that could override the checked config.
+        run: npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG"

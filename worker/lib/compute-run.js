@@ -2,8 +2,10 @@
  * verified import (#529). Contract: docs/data-contracts/compute-run.md.
  *
  * Store-agnostic. Every write goes through a `store` with create-only
- * semantics (see memoryStore in scripts/compute/local-runner.mjs); a D1
- * store follows once #200 allocates the migration slot. Nothing here reaches
+ * semantics: memoryStore in scripts/compute/local-runner.mjs, or the D1 and
+ * evidence-store one in worker/lib/compute-run-d1.js. A store changes a run's
+ * state only together with its transition row, and refuses (`state_conflict`)
+ * when another writer moved the run first. Nothing here reaches
  * the model registry or a published snapshot: an imported result publishes
  * nothing and enters model change control (#185) and lineage (#175).
  *
@@ -31,7 +33,7 @@ export const REJECTION_REASONS = Object.freeze([
   'credential_missing', 'credential_invalid', 'credential_reused', 'credential_expired',
   'environment_digest_mismatch', 'input_manifest_mismatch', 'model_version_mismatch', 'params_hash_mismatch',
   'output_hash_mismatch', 'output_manifest_truncated', 'output_missing', 'output_conflicts_with_stored_object',
-  'conflicting_duplicate', 'result_not_succeeded', 'envelope_invalid',
+  'output_refused_by_store', 'conflicting_duplicate', 'result_not_succeeded', 'envelope_invalid',
 ]);
 
 export class ComputeRunError extends Error {
@@ -55,6 +57,7 @@ export const hashOf = (v) => hashBytes(canonical(v));
 
 const REQUIRED = ['run_id', 'idempotency_key', 'run_kind', 'model', 'code_revision', 'environment_digest', 'inputs', 'params_hash', 'seed', 'resource_class', 'deadline', 'requester_role'];
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/; // it is one segment of every output key
 // A manifest never holds a credential, wallet address or account identifier.
 const FORBIDDEN_KEY = /(secret|token|password|passphrase|api[_-]?key|private[_-]?key|credential|account[_-]?id|wallet|mnemonic|seed[_-]?phrase|authorization|cookie)/i;
 const FORBIDDEN_VALUE = [/\b0x[0-9a-fA-F]{40}\b/, /\b(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,62}\b/, /\b(sk|pk|rk)_(live|test)_[0-9A-Za-z]{8,}/, /\bBearer\s+\S+/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
@@ -75,6 +78,7 @@ export function manifestProblems(m) {
   const p = [];
   if (m.schema !== RUN_MANIFEST_SCHEMA) p.push('schema');
   for (const k of REQUIRED) if (m[k] == null || m[k] === '') p.push(`missing_${k}`);
+  if (m.run_id && !RUN_ID.test(m.run_id)) p.push('run_id_format');
   if (m.run_kind && !RUN_KINDS.includes(m.run_kind)) p.push('unknown_run_kind');
   if (m.model && !(m.model.family_id && m.model.version)) p.push('model_needs_family_and_version');
   if (m.environment_digest && !DIGEST.test(m.environment_digest)) p.push('environment_digest_format');
@@ -96,11 +100,10 @@ export function inputManifestHash(inputs) {
 
 // ── state machine (persisted before dispatch, append-only) ───────────────────────
 
-async function appendTransition(store, run, to, at, detail = null) {
+async function appendTransition(store, run, to, at, detail = null, imported = null) {
   if (!(TRANSITIONS[run.state] || []).includes(to)) throw new ComputeRunError('illegal_transition', `${run.state}>${to}`);
   const seq = (await store.transitions(run.run_id)).length;
-  await store.appendTransition({ run_id: run.run_id, seq, from: run.state, to, at, detail });
-  await store.setState(run.run_id, to, at);
+  await store.appendTransition({ run_id: run.run_id, seq, from: run.state, to, at, detail }, imported);
   return { ...run, state: to };
 }
 
@@ -112,17 +115,26 @@ export async function requestRun(store, manifest, at) {
   const p = manifestProblems(manifest);
   if (p.length) throw new ComputeRunError('manifest_invalid', p.join(','));
   const manifest_hash = hashOf(manifest);
-  const prior = await store.runByIdempotencyKey(manifest.idempotency_key);
-  if (prior) {
-    if (prior.manifest_hash !== manifest_hash) throw new ComputeRunError('idempotency_conflict', manifest.idempotency_key);
-    return { run: prior, created: false };
-  }
+  const stored = async () => {
+    const prior = await store.runByIdempotencyKey(manifest.idempotency_key);
+    if (prior && prior.manifest_hash !== manifest_hash) throw new ComputeRunError('idempotency_conflict', manifest.idempotency_key);
+    return prior ? { run: prior, created: false } : null;
+  };
+  const prior = await stored();
+  if (prior) return prior;
   const run = {
     run_id: manifest.run_id, idempotency_key: manifest.idempotency_key, manifest, manifest_hash,
     input_manifest_hash: inputManifestHash(manifest.inputs), state: 'requested', requested_at: at, updated_at: at,
   };
-  await store.createRun(run);
-  await store.appendTransition({ run_id: run.run_id, seq: 0, from: null, to: 'requested', at, detail: null });
+  try {
+    await store.createRun(run, { run_id: run.run_id, seq: 0, from: null, to: 'requested', at, detail: null });
+  } catch (e) {
+    // A concurrent request with this key may have won: answer with its run.
+    const winner = await stored();
+    if (winner) return winner;
+    if (await store.getRun(run.run_id)) throw new ComputeRunError('run_id_exists', run.run_id);
+    throw e;
+  }
   return { run, created: true };
 }
 
@@ -159,12 +171,24 @@ async function credentialFor(store, run_id, token) {
 
 // ── result envelope and verified import ──────────────────────────────────────────
 
+const OUTPUT_PATH = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
+
 export function envelopeProblems(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return ['not_an_object'];
   const p = [];
   if (e.schema !== RESULT_ENVELOPE_SCHEMA) p.push('schema');
   for (const k of ['run_id', 'status', 'started_at', 'finished_at', 'environment_digest', 'input_manifest_hash', 'model', 'params_hash', 'outputs', 'attempt']) if (e[k] == null) p.push(`missing_${k}`);
   if (e.status && !RESULT_STATUSES.includes(e.status)) p.push('unknown_status');
   if (e.outputs && !(Array.isArray(e.outputs.files) && Number.isInteger(e.outputs.declared_count))) p.push('outputs_shape');
+  if (e.outputs && Array.isArray(e.outputs.files)) {
+    const seen = new Set();
+    for (const [i, f] of e.outputs.files.entries()) {
+      if (!f || typeof f.path !== 'string' || f.path.length > 200 || !OUTPUT_PATH.test(f.path)) p.push(`outputs.files[${i}]:path`);
+      else if (seen.has(f.path)) p.push(`outputs.files[${i}]:duplicate_path`);
+      else seen.add(f.path);
+      if (!f || !DIGEST.test(f.sha256 || '')) p.push(`outputs.files[${i}]:sha256`);
+    }
+  }
   if (e.measured && !(Number.isFinite(e.measured.run_ms) && Number.isFinite(e.measured.peak_memory_mb))) p.push('measured_shape');
   return p;
 }
@@ -213,7 +237,11 @@ export async function importResult(store, envelope, { content = {}, credential =
       await store.recordRejection({ run_id: run.run_id, at: now, reason: why, detail: null, envelope_hash: eh });
       return { status: 'rejected', reason: why, run_id: run.run_id };
     }
-    await store.useCredential(cred.token_hash, now);
+    // Two deliveries can both read it unused; only one of them may use it.
+    if (!(await store.useCredential(cred.token_hash, now))) {
+      await store.recordRejection({ run_id: run.run_id, at: now, reason: 'credential_reused', detail: null, envelope_hash: eh });
+      return { status: 'rejected', reason: 'credential_reused', run_id: run.run_id };
+    }
   }
   if (run.state === 'cancelled') return reject('run_cancelled');
   if (run.state === 'expired') return reject('run_expired');
@@ -225,7 +253,7 @@ export async function importResult(store, envelope, { content = {}, credential =
   if (!['dispatched', 'running', 'succeeded'].includes(run.state)) return reject('run_not_awaiting_result', run.state);
 
   if (envelope.status !== 'succeeded') {
-    run = await appendTransition(store, run, 'failed', now, { result_status: envelope.status, failure_reason: envelope.failure_reason || null });
+    run = await appendTransition(store, run, 'failed', now, { result_status: envelope.status, failure_reason: envelope.failure_reason || null, measured: envelope.measured || null });
     return { status: 'recorded_failure', run_id: run.run_id, result_status: envelope.status };
   }
 
@@ -237,25 +265,28 @@ export async function importResult(store, envelope, { content = {}, credential =
     [envelope.params_hash !== m.params_hash, 'params_hash_mismatch'],
     [envelope.outputs.files.length !== envelope.outputs.declared_count || envelope.outputs.partial === true, 'output_manifest_truncated'],
   ];
-  if (run.state === 'running' || run.state === 'dispatched') run = await appendTransition(store, run, 'succeeded', now, { envelope_hash: eh });
+  if (run.state === 'running' || run.state === 'dispatched') run = await appendTransition(store, run, 'succeeded', now, { envelope_hash: eh, measured: envelope.measured || null });
   for (const [bad, reason] of checks) if (bad) return reject(reason);
 
   const verified = [];
   for (const f of envelope.outputs.files) {
-    const bytes = content[f.path];
+    const bytes = Object.hasOwn(content, f.path) ? content[f.path] : null;
     if (bytes == null) return reject('output_missing', f.path);
     const h = hashBytes(bytes);
     if (h !== f.sha256) return reject('output_hash_mismatch', f.path);
     const key = `artifacts/compute/${run.run_id}/${f.path}`;
     const existing = await store.getObject(key);
     if (existing && existing.sha256 !== h) return reject('output_conflicts_with_stored_object', key);
+    // The store may refuse the content itself (for example a credential in it): ask before the first write.
+    const refused = existing ? null : await store.refuseObject(h, bytes);
+    if (refused) return reject('output_refused_by_store', `${f.path}: ${refused}`);
     verified.push({ key, sha256: h, bytes, existing: !!existing });
   }
 
   // Every check passed: write create-only, then mark imported.
   for (const v of verified) if (!v.existing) await store.putObjectCreateOnly(v.key, { sha256: v.sha256, bytes: v.bytes });
-  await store.setImported(run.run_id, { envelope_hash: eh, envelope, objects: verified.map((v) => ({ key: v.key, sha256: v.sha256 })) });
-  run = await appendTransition(store, run, 'imported', now, { envelope_hash: eh, objects: verified.length });
+  run = await appendTransition(store, run, 'imported', now, { envelope_hash: eh, objects: verified.length },
+    { envelope_hash: eh, envelope, objects: verified.map((v) => ({ key: v.key, sha256: v.sha256 })) });
   return {
     status: 'imported', run_id: run.run_id, objects: verified.map((v) => v.key),
     publishes: false, next: 'model change control (#185) and lineage (#175); an import changes no active model version or snapshot',

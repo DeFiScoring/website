@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CHARTS = fs.readFileSync(new URL("../assets/js/charts.js", import.meta.url), "utf8");
 const SRC = fs.readFileSync(path.join(root, "assets/js/portfolio-rwa-exposure.js"), "utf8");
 const LIB = fs.readFileSync(path.join(root, "assets/js/rwa-report-snapshot.js"), "utf8");
 const GRADES = fs.readFileSync(path.join(root, "assets/js/rwa-grade-bands.js"), "utf8");   // #523: shared grade/tier table
@@ -22,19 +23,41 @@ function check(name, cond, detail) {
 }
 
 const WALLET = "0x0000000000000000000000000000000000000001";
-async function run({ wallet, walletAssets, walletScan }) {
+async function run({ wallet, walletAssets, walletScan, charts }) {
   const els = {};
   const el = (id) => (els[id] ||= { id, innerHTML: "", addEventListener() {}, style: {} });
-  const document = { readyState: "complete", getElementById: (id) => (id.includes("chart") ? null : el(id)), addEventListener() {} };
+  const document = { readyState: "complete", getElementById: (id) => {
+    if (id.includes("chart")) {
+      if (!charts || !el("portfolio-rwa-exposure-container").innerHTML.includes('id="' + id + '"')) return null;
+      const node = el(id);
+      node.parentElement ||= { style: {} };
+      return node;
+    }
+    return el(id);
+  }, addEventListener() {} };
   const window = { document, console, addEventListener() {} };
   window.window = window;
+  const specs = {}, plotted = {}, fallbacks = new Set();
+  if (charts) {
+    window.DefiChartTable = {
+      attach(canvas, spec) { specs[canvas.id] = spec; },
+      fallback(canvas) { fallbacks.add(canvas.id); },
+    };
+    if (charts !== "blocked") window.Chart = function (canvas, config) {
+      if (charts === "throw") throw new Error("fixture init failure");
+      plotted[canvas.id] = config.data;
+      this.destroy = () => {};
+    };
+  }
   if (wallet) window.DefiWallet = { address: wallet };
   if (walletAssets !== undefined || walletScan !== undefined) window.DefiRWAScore = { walletAssets, walletScan };
   vm.runInNewContext(GRADES, window);
   vm.runInNewContext(LIB, window);
+  vm.runInNewContext(CHARTS, window);
   vm.runInNewContext(SRC, window);
   await window.DefiPortfolioRWA.refresh();
   return { r: window.DefiPortfolioRWA.result(), html: el("portfolio-rwa-exposure-container").innerHTML,
+    specs, plotted, fallbacks, els,
     snap: window.DefiRwaReport.snapshot({ wallet: wallet || null, generated_at: "2026-12-09T00:00:00Z" }), window };
 }
 const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|C-)\b/.test(html.replace(/defi-chip[^>]*>[^<]*/g, ""));
@@ -148,6 +171,51 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("an empty holdings list never yields a numeric score (650 / B default removed)", r.score === null && r.status === "observed_zero", r);
 }
 check("source: no value ladder, no fallback profile", !/Math\.max\(10000|FALLBACK_PROFILE|score: 650/.test(SRC));
+
+// #137: the accessibility table receives the same labels and values as the
+// chart, independently of Chart.js. The real DOM/disclosure is exercised by
+// test/chart-tables-a11y.cjs.
+{
+  const div = "portfolio-diversification-chart", corr = "portfolio-correlation-chart";
+  const as_of = "2026-12-17T12:00:00Z";
+  const walletScan = { status: "observed", as_of, rows: [
+    { symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 3000 },
+    { symbol: "USDC", issuer: "Circle", value: 1000 },
+    { symbol: "ZERO", issuer: "Circle", value: 0 },
+    { symbol: "MISSING", issuer: "Ondo Finance" },
+    { symbol: "UNKNOWN", issuer: "Unknown Issuer", value: 500 },
+  ] };
+  const { specs, plotted, fallbacks } = await run({ wallet: WALLET, walletScan, charts: "drawn" });
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const [id, key] of [[div, "value"], [corr, "correlation"]]) {
+    check(id + ": exact plotted labels and values reach the table",
+      equal(specs[id].rows.map((r) => r.asset), plotted[id].labels) &&
+      equal(specs[id].rows.map((r) => r[key]), plotted[id].datasets[0].data), specs[id]);
+  }
+  check("diversification: observed zero kept; unpriced excluded and counted",
+    specs[div].rows.some((r) => r.asset === "ZERO" && r.value === 0 && r.share === 0) &&
+    !specs[div].rows.some((r) => r.asset === "MISSING") && /1 unpriced/.test(specs[div].summary));
+  check("diversification: observed scan date preserved", specs[div].asOf === as_of);
+  check("correlation: unassigned excluded and counted; static measurement date not invented",
+    !specs[corr].rows.some((r) => r.asset === "UNKNOWN") && /1 unassigned/.test(specs[corr].summary) &&
+    specs[corr].asOf == null && /measurement date unavailable/.test(specs[corr].universe));
+  check("valid charts need no fallback", fallbacks.size === 0);
+  for (const mode of ["blocked", "throw"]) {
+    const tested = await run({ wallet: WALLET, walletScan, charts: mode });
+    check(mode + ": tables unchanged and chart wrappers hidden",
+      equal(tested.specs, specs) && [div, corr].every((id) => tested.fallbacks.has(id) &&
+        tested.els[id].parentElement.style.display === "none"));
+  }
+  const demo = await run({ charts: "drawn" });
+  check("signed-out chart summaries say sample, and not a fabricated observation date",
+    [div, corr].every((id) => /Sample data, not your wallet/.test(demo.specs[id].summary) && demo.specs[id].asOf == null));
+  const zero = await run({ wallet: WALLET, walletAssets: [{ symbol: "ZERO", issuer: "Circle", value: 0 }], charts: "drawn" });
+  check("zero priced total: zero value, unavailable share; no empty doughnut",
+    zero.specs[div].rows[0].value === 0 && zero.specs[div].rows[0].share === null && zero.fallbacks.has(div));
+  const unknown = await run({ wallet: WALLET, walletAssets: [{ symbol: "UNKNOWN", issuer: "Unknown Issuer" }], charts: "drawn" });
+  check("no priced or assigned holdings: explanatory empty alternatives, not zeroes",
+    [div, corr].every((id) => unknown.specs[id].rows.length === 0 && unknown.specs[id].empty && unknown.fallbacks.has(id)));
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -8,9 +8,10 @@
 // Contract: docs/data-contracts/risk-synthetic-leverage.md.
 // ----------------------------------------------------------------------------
 
+import { SCENARIO_DISCLAIMER } from "../scenarios.js";
 import { Q } from "./liquidation-journal.js";
 
-export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/2";
+export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/3";
 const q = Q.of, ZERO = q(0);
 
 /**
@@ -76,8 +77,12 @@ export function stressMatched({ underlying_qty, long_qty, short_qty, price, fund
     funding_cost: funding.toString(), margin_after_funding: marginAfter.max(0).toString(),
     unavailable_margin: q(margin).min(owed).toString(), funding_uncovered: owed.sub(margin).max(0).toString(),
     funding_credit_unreconciled: receivable.toString(),
-    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days },
+    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days,
+      release_delay_days, settlement_due_days, days_late: Math.max(0, release_delay_days - settlement_due_days) },
+    // The settlement assumptions the result depends on travel with it (#771).
+    assumptions: { long_qty: String(long_qty ?? underlying_qty), short_qty: String(short_qty ?? underlying_qty), price: String(price), funding_rate_per_day: String(funding_rate_per_day), days, release_delay_days, settlement_due_days },
     default_forecast: null,
+    disclaimer: SCENARIO_DISCLAIMER,
   };
 }
 
@@ -88,7 +93,9 @@ export function stressMatched({ underlying_qty, long_qty, short_qty, price, fund
  * repeated edge stops the recursion and reports the remaining amount as
  * unresolved. A node with more than one outgoing edge also stops it
  * (`branch_not_traced`): following only one branch would drop the other's
- * debt or units without saying so (#771, S13). With anything unresolved,
+ * debt or units without saying so (#771, S13). A path still open at the
+ * 1,000-edge work bound is unresolved; its omitted exposure is unknown.
+ * With anything unresolved,
  * `net` is a figure for the traced part only and `complete` is false.
  */
 export function tracePtLoop({ edges, face_per_pt = "1", discount, expired, conversion_evidence, start }) {
@@ -108,6 +115,10 @@ export function tracePtLoop({ edges, face_per_pt = "1", discount, expired, conve
     if (e.kind === "buy") pt = pt.add(e.amount);
     if (e.kind === "borrow") debt = debt.add(e.amount);
     node = e.to;
+  }
+  if (unresolved === null && out.has(node) && steps === 1000) {
+    // Do not infer completeness or quantify an unvisited suffix.
+    unresolved = { at_node: node, reason: "step_limit", amount: null };
   }
   let ptValue, valueState;
   if (expired) {

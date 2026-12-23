@@ -25,6 +25,8 @@ Most of this page documents the **wallet score**, which is what the dashboard, t
 
 ## 1. Wallet Score (300–850)
 
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
+
 The wallet score is a FICO-style index computed from on-chain activity only. There is no off-chain data, no KYC, no self-reported input, and no manual override.
 
 ### 1.1 Chain coverage
@@ -288,6 +290,8 @@ A wallet score is an analytical signal, **not a creditworthiness guarantee and n
 ---
 
 ## 3. Protocol Safety Score (0–100)
+
+Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
 
 A separate, coarser score covering **protocols** rather than wallets, served from `GET /api/score/{slug}` and cached for six hours. **Higher means safer.** It is a point-in-time reading, not a forecast, and it is not on the wallet scale: a protocol at 80 and a wallet at 800 say nothing about each other. Coverage (the share of inputs observed) is a separate quantity again and is not model confidence.
 

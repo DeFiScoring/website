@@ -45,6 +45,7 @@ async function charts(browser, base) {
     window.Chart = class { constructor(c, cfg) { window.__cfg.push(cfg); } destroy() {} };
   });
   await page.addScriptTag({ url: base + "/assets/js/charts.js" });
+  await page.addScriptTag({ url: base + "/assets/js/charts-forms.js" });
   const draw = () => page.evaluate(() => {
     window.__cfg = [];
     const mk = (id) => { const c = document.createElement("canvas"); c.id = id; c.width = 300; c.height = 150; document.body.appendChild(c); return c; };

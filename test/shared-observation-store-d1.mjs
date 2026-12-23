@@ -47,6 +47,9 @@ async function fresh() {
 const count = (db, t, where = "1") => db.db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE ${where}`).get().n;
 async function book(ports, user, name) { return (await ports.createPortfolio(user, { name })).portfolio.portfolio_id; }
 async function join(members, user, pid, address, extra = {}) {
+  // A book holds only wallets the account already watches (#1024).
+  await members.db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'plus', 'active', 1, 1) ON CONFLICT DO NOTHING").bind(user).run();
+  await members.db.prepare("INSERT INTO watched_wallets (id, user_id, wallet, created_at) VALUES (?, ?, ?, 1) ON CONFLICT DO NOTHING").bind(user + address, user, address.toLowerCase()).run();
   const v = (await members.loadBook(user, pid)).book.version;
   const r = await members.applyChange(user, pid, { op: "join", chain: 1, address, source: "watched", effective_at: now, known_at: now, ...extra }, { expected_version: v });
   if (!r.ok) throw new Error(JSON.stringify(r));

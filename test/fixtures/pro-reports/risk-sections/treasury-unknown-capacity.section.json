@@ -29,6 +29,7 @@
       "shortfall_low": "0",
       "shortfall_high": "80000",
       "status": "unresolved_bound",
+      "due_at": "2026-12-12T00:00:00.000Z",
       "cutoff_utc": "2026-12-12T00:00:00.000Z",
       "cutoff_local": "2026-12-12 00:00 UTC",
       "settlement_tz": "UTC",
@@ -39,5 +40,5 @@
     }
   ],
   "revises": null,
-  "section_hash": "sha256:1cb34c347b566ef4ac8728ce3c97a87468973361f1e0e42ed85c0c0a377fc3b2"
+  "section_hash": "sha256:9489e205bc8b1294450f6f685945c5cb7b796a81e91f2344441457402ed4a849"
 }

@@ -85,5 +85,46 @@ console.log("check 23: deterministic models compared on identical inputs (#851)"
   check("one model at two horizons is refused as not like-for-like", C.compareRuns(d30, d90).problems?.includes("horizon differs for drawdown_hist"), null);
 }
 
+console.log("evidence coverage and immutable comparisons");
+{
+  const inputs = { rows: [{ value: "100" }] };
+  const complete = { ...base, inputs, baseline: "view-complete", exclusions: [],
+    coverage: { ok: 2, unread: 0, absent: 0 } };
+  const partial = { ...complete, baseline: "view-partial", exclusions: [{ kind: "wallet", key: "test-wallet", reason: "unread" }],
+    coverage: { ok: 1, unread: 1, absent: 0 } };
+  const model = (ctx) => ({ value: ctx.inputs.rows[0].value });
+  const a = C.runModel("leverage", model, complete);
+  const b = C.runModel("exposure", model, partial);
+  const diff = C.compareRuns(a, b);
+  check("different baseline, exclusions and coverage are named even when input hashes match",
+    !diff.ok && ["baseline differs", "exclusions differs", "coverage differs"].every((p) => diff.problems.includes(p)), diff);
+  const same = C.runModel("exposure", model, { ...complete, coverage: { absent: 0, unread: 0, ok: 2 } });
+  check("equal coverage with different object key order is comparable", C.compareRuns(a, same).ok, null);
+  const noCoverage = C.runModel("exposure", model, { ...complete, coverage: undefined });
+  check("one run without recorded coverage cannot be compared to a covered run",
+    C.compareRuns(a, noCoverage).problems?.includes("coverage missing"), null);
+  const noHashA = C.runModel("leverage", () => "1", base);
+  const noHashB = C.runModel("exposure", () => "2", base);
+  check("two label-only runs may be preflighted but cannot establish identical inputs",
+    C.incompatibilities(noHashA, noHashB).length === 0 &&
+    C.compareRuns(noHashA, noHashB).problems?.includes("input_hash missing"), null);
+  check("a failed or unexecuted model cannot become a comparison",
+    C.compareRuns(a, { ...same, ok: false }).ok === false, null);
+  check("modified stored result cannot be compared under its original digest",
+    C.compareRuns(a, { ...same, result: { value: "0" } }).problems?.includes("second run hash mismatch"), null);
+  const result = { value: "1.00", nested: { rows: ["synthetic"] } };
+  const run = C.runModel("leverage", () => result, complete);
+  result.nested.rows[0] = "changed";
+  complete.coverage.ok = 1;
+  check("run evidence is detached and deeply frozen",
+    run.result.nested.rows[0] === "synthetic" && run.coverage.ok === 2 && Object.isFrozen(run.result.nested.rows), run);
+  const comparison = C.compareRuns(a, same);
+  const pinned = C.pinComparison(null, comparison);
+  const hash = pinned.versions[0].hash;
+  try { comparison.runs[0].result.value = "0"; } catch {}
+  check("a pinned comparison owns immutable nested evidence",
+    pinned.versions[0].hash === hash && pinned.versions[0].comparison.runs[0].result.value === "100" &&
+    Object.isFrozen(pinned.versions[0].comparison.runs), pinned);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

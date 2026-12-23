@@ -1,38 +1,42 @@
-# Launch decisions: portfolio, Pro report, news, paid agents, connectors (#873)
+# Independent launch decisions · #873
 
-Prepared 2026-12-16. Machine-readable source: `launch-matrix.json`. Its integrity is checked by `test/launch-matrix.mjs` (15 checks).
+Evidence reviewed on 2026-12-22 against main `1baa42c4` and the pinned drafts below. All 15 rows remain pending owner review. Each row records its proposed purpose, review date, accountable role, blockers, flag and rollback. Approved purposes remain unset. Core portfolio review can advance independently of pricing, news licensing, model quality and third-party clients. [Canonical matrix](launch-matrix.json)
 
-**No row is approved.** Each row is decided by the owner on its own evidence. The core portfolio does not wait for pricing, news licensing, hosted-model quality or third-party hosts.
+| Decision | Evidence available for review | Remaining gate |
+|---|---|---|
+| Core portfolio | The shared #871/#872 fixture shows a scoped breach, receipt-linked wallet flow, a missing-source interruption and monitoring at zero AI budget. Closed #846 passed 38 proof-binding and 66 D1 cases on the reviewed revision. #848 passed 41 shared-observation store cases. | Live chooser and mobile return, routed exact-chain proof, live scheduling, the S18-F05 four-decimal tie, physical devices and participant comprehension. |
+| Personal Pro report | The built Reports route exports local JSON from the same sealed view. The #871 candidate also passes Chromium PDF/CSV parity, save, reopen and correction checks. | Draft and owner plan-wording review, physical device qualification and advisor export study. [#871 candidate](https://github.com/DeFiScoring/website/pull/1337) |
+| News metadata | Admitted headline and link have a distinct internal-display permission. | Source-specific rights and expiry. |
+| News derived summary | The incident fixture distinguishes disputed figures, date and measurement window. | Derivation, attribution and audience rights per source. [#855 candidate](https://github.com/DeFiScoring/website/pull/1298) |
+| News model ingestion | The source and plan fixtures check model-input permission. | Separate ingestion licence and the paid-analysis gate. |
+| News quote | Quotation has its own permission. The disputed-news fixture withholds restricted text. | Attribution, expiry, permitted audience and output tests. |
+| News redistribution | Export filters source rights independently of display. | Separate external-output terms and a denied-delivery retest. |
+| Workers AI 20b | Stubbed orchestration, receipts and held-out scores. | Qualified live model, owner-approved rights and invoicing, and measured quality benefit. |
+| Workers AI 120b | Stubbed larger-model comparator on the same held-out cases. | Independent live route and cost per accepted review. [#866 candidate](https://github.com/DeFiScoring/website/pull/1320) |
+| Billing settlement | Synthetic once-only capture, replay and statement checks. | Authoritative vendor receipts, commercial settlement terms, durable recovery trial and approved price acceptance. [#860 candidate](https://github.com/DeFiScoring/website/pull/1310) |
+| Scheduled review | Separate synthetic schedule, pause and revoked permission paths. | Scheduler binding, recurring approval and ceiling, and paid-analysis gate. [#861 candidate](https://github.com/DeFiScoring/website/pull/1313) |
+| ChatGPT | Mock web OAuth, scoped retrieval, and consent for a corrected revision. | Live host, workspace, account plan and device compatibility, plus a reviewer. [#868 candidate](https://github.com/DeFiScoring/website/pull/1328) |
+| Claude | Mock remote profile from desktop. Withdrawal ends its reads while other grants stay scoped and usable. | Live Claude account, workspace and device checks, plus a reviewer. [#872 rehearsal](https://github.com/DeFiScoring/website/pull/1339) |
+| Local MCP | User-operated reference transport reproduced allowed scoped facts, with no hosted inference. | Real installed client, supported OAuth and MCP configuration, and a reviewer. [#869 candidate](https://github.com/DeFiScoring/website/pull/1330) |
+| Offline file | Authorized packet from the fixture independently reproduces the cutoff and breach, and says current status is unknown offline. | Real-device replay, owner release review and issuer policy if signing is offered. [#870 candidate](https://github.com/DeFiScoring/website/pull/1333) |
 
-| Row | Flag | Main blocker | Rollback |
-|---|---|---|---|
-| Core portfolio | `pi_core` (proposed) | Private routes #255 and #745, a migration slot, #833 evidence, and real device checks | Turn the flag off; data is kept |
-| Pro report | `plan_rights_v2` (proposed) | #871 builder and exports. The public pricing table still lists PDF on Plus | Turning the flag off restores the public rights |
-| News: metadata / summary / text into analysis | proposed per permission | Per-source licences (#853–#855) | Fall back to metadata only, or mark the analyst unavailable |
-| gpt-oss-20b / 120b routes | `qualified=false` | Licence read and an owner-approved pilot. The live evaluation arms have not been run | Deterministic output only |
-| Billing settlement | collection disabled in code | Settlement terms, the DO binding (S03) and a backup drill | `collection_disabled` |
-| Scheduled review | proposed | The paid-analysis gate | Pause every schedule |
-| ChatGPT / Claude / local MCP | proposed per host | OAuth server, MCP deploy and real-account tests | Revoke grants |
-| Offline file | proposed | #833 frames and the issuer-signing decision | Remove the option; files already exported cannot be recalled |
+## Paid gate
 
-**Paid analysis stays disabled** until six conditions are met. Each one is false today, and the JSON records the evidence for each:
-- authoritative receipts;
-- rights;
-- verified journal recovery;
-- authorized settlement;
-- explicit price acceptance;
-- documented quality benefit.
+All six conditions remain unmet for live release. They are authoritative receipts, source and model rights, verified journal recovery, authorized commercial settlement, explicit price acceptance, and documented quality benefit. Collection remains disabled. The #872 mock capture after confirmation and the #860 receipt screens are evidence of fixture behavior.
 
-The panel must show both a 5 pp task improvement and a 15% cut in review time. Neither has been measured.
+The panel must improve task success by at least **5 percentage points** and reduce human review time by at least **15%**. The #866 panel stub gained **6.67 points** on 60 paired decomposable tasks against the stronger single stub. Its 95% interval ran from −3.33 to +16.67 points. Scripted reviewer time fell from 2,444,600 to 2,433,800 ms across the 120 cases, a **0.44%** reduction. That proxy missed 15%. Live model arms and human measurements are still unrun. The offline template remains the benchmark’s retained approach. [Pinned #866 results](https://github.com/DeFiScoring/website/blob/1ca89e96ac96a3a3164b7484bde0c85595b68d64/docs/models/heldout-evaluation-fixture-report.json)
 
-**Studies.** Four studies are recorded with their targets (10/12 in 45 s, 5/6 in 3 min, 3/4 integrators, panel review time). None has been run, and recruiting needs approval.
+## Participant studies
 
-**Release blockers.** Any of these blocks the affected release:
-- a mistaken reading of cross-account collateral;
-- a hidden cost;
-- an unauthorized disclosure;
-- false assurance.
+| Study | Prespecified target | Result |
+|---|---|---|
+| Non-engineer identifies the vulnerable loan | 10 of 12 within 45 seconds | Unrun |
+| Advisor exports the right book | 5 of 6 within 180 seconds | Unrun |
+| Integrator reproduces an authorized result | 3 of 4 | Unrun |
+| Panel improves task success and human review time | Both 5 percentage points and 15% | Unrun |
 
-A positive research result is not deployment approval.
+The linked moderator protocol records attempt time, assisted completion, wrong book or cutoff, disposition and critical misunderstandings. Recruitment approval is pending. Scripted Chromium outcomes and fixture review times do not count in these denominators. A misunderstanding of cross-account collateral, hidden cost, unauthorized disclosure or false assurance stops the affected release. Unsupported channels remain off. Deployment requires its own approval. [#805 study protocol](../design/issue-713/study-805-moderator.md) · [#834 product qualification](release-matrix.json)
 
-**Synthetic core demo.** It finds the breached scope W2 (HF 0.8000, deficit 500.00) and a flow-adjusted P&L of 150.00. It runs with no external call, no inference and no assistant. When a wallet source is missing, the view stays incomplete, so no live-data claim is made and nothing falls back to external data.
+## Rehearsal evidence
+
+The synthetic core returns Cold storage at HF 0.8000 with a USD 400 deficit, and Main wallet at HF 1.2500. The member gave 200 USDC. The separate 399.50 pool-leg total is venue activity. Removing the market receipt withholds both health factors and leaves the monitoring interruption visible. The browser walks from the fixture to the built Reports route and back, verifies local JSON, and observes no external data, inference or billing request. [#833 frames, roles, paths, and unrun states](../design/issue-713/launch-review/README.md)

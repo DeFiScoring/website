@@ -38,11 +38,17 @@ console.log("consent: public-only default, preview, cancel");
 const pub = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, scopes: ["rating:read"], expires_at: clock + 30 * DAY, now: clock, random, ownedBooks: ["book_north"] });
 check("default grant is public-only (no book)", pub.ok && pub.preview.mode === "public_only" && pub.preview.books.length === 0, pub.preview);
 check("the preview lists exactly what may leave and what never does", pub.preview.tools.join() === "get_rating" && pub.preview.outgoing_fields.get_rating.includes("rating.value") && pub.preview.never_shared.includes("wallet address"), pub.preview);
-G.cancelProposal(gs, pub.proposal_id);
+check("only the proposal owner may manage consent", !G.cancelProposal(gs, pub.proposal_id, { user: "usr_other" }).cancelled
+  && G.confirmGrant(gs, pub.proposal_id, { user: "usr_other", now: clock, random }).code === "not_proposal_owner", null);
+G.cancelProposal(gs, pub.proposal_id, { user: "usr_a" });
 check("cancelling the proposal issues nothing", G.confirmGrant(gs, pub.proposal_id, { user: "usr_a", now: clock, random }).code === "no_proposal" && gs.grants.size === 0, null);
 check("a book the user does not hold cannot be granted", G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: ["book_south"], scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: ["book_north"] }).code === "book_not_permitted", null);
 check("a strict tenant cannot grant an external host", G.proposeGrant(gs, { tenant: tenants.get("ten_strict"), user: "usr_s", host: claude, scopes: ["rating:read"], expires_at: clock + DAY, now: clock, random, ownedBooks: [] }).code === "strict_tenant_blocks_external_host", null);
 check("expiry above 90 days is refused", G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, scopes: ["rating:read"], expires_at: clock + 91 * DAY, now: clock, random, ownedBooks: [] }).code === "invalid_expiry", null);
+const shortProposal = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude,
+  scopes: ["rating:read"], expires_at: clock + 1000, now: clock, random, ownedBooks: [] });
+check("an expired grant cannot be issued by confirming its proposal",
+  G.confirmGrant(gs, shortProposal.proposal_id, { user: "usr_a", now: clock + 1000, random }).code === "proposal_expired", null);
 
 console.log("mock connect → ask → inspect → revoke → retry");
 const p1 = G.proposeGrant(gs, { tenant: tenants.get("ten_fixture_a"), user: "usr_a", host: claude, books: ["book_north"], scopes: ["rating:read", "evidence:read", "stress:run", "report:status"], expires_at: clock + 30 * DAY, now: clock, random, ownedBooks: ["book_north"] });
@@ -58,6 +64,12 @@ const ask = await call(tok, "stress_position", { position: S.position, shock_pct
 const rest = V.postStress(restCtx(["book_north"]), store, { position: S.position, shock_pct: "-15" });
 check("ask: −15% on EX-104 → 1.0625", ask.body.result.structuredContent.health_factor.value === "1.0625", ask.body);
 check("structured content equals the REST result (same digest, assumptions, evidence)", ask.body.result.structuredContent.digest === rest.body.digest && JSON.stringify(ask.body.result.structuredContent.assumptions) === JSON.stringify(rest.body.assumptions), null);
+const historicalStress = { position: S.position, shock_pct: "-15", as_of: new Date(clock - 1000).toISOString() };
+const restHistorical = await V.routeV2(new Request("https://sandbox.invalid/v2/stress", { method: "POST", body: JSON.stringify(historicalStress) }),
+  { store, ctxFor: () => restCtx(["book_north"]) });
+const mcpHistorical = await call(tok, "stress_position", historicalStress);
+check("historical stress has the same response through both adapters", restHistorical.ok
+  && JSON.stringify(await restHistorical.json()) === JSON.stringify(mcpHistorical.body.result.structuredContent), null);
 check("the text separates the deterministic number from any model explanation", /Deterministic health factor/.test(ask.body.result.content[0].text) && /not part of the DeFi Scoring result/.test(ask.body.result.content[0].text), ask.body.result.content[0].text);
 const rr = await call(tok, "get_rating", { kind: "asset", subject: S.asset });
 const restR = V.getRating(restCtx(["book_north"]), store, { kind: "asset", subject: S.asset });
@@ -68,6 +80,19 @@ const inspect = await call(tok, "get_evidence", { id: EX104 });
 check("inspect: evidence EX-104 via MCP equals REST", inspect.body.result.structuredContent.digest === V.getEvidence(restCtx(["book_north"]), store, { id: EX104 }).body.digest, null);
 const rep = await call(tok, "get_report_status", { report_id: "rpt_fixture_north_1" });
 check("report status returns only id, status and version", JSON.stringify(Object.keys(rep.body.result.structuredContent).sort()) === '["report_id","status","version"]', rep.body.result.structuredContent);
+const limited = createMcpServer({
+  resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"],
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1 }), now: () => clock,
+});
+const statusRequest = () => new Request("https://mcp.invalid/mcp", { method: "POST",
+  headers: { authorization: `Bearer ${tok}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "get_report_status", arguments: { report_id: "rpt_fixture_north_1" } } }),
+});
+const firstStatus = await (await limited.fetch(statusRequest())).json();
+const nextStatus = await (await limited.fetch(statusRequest())).json();
+check("report status observes the read quota", firstStatus.result.structuredContent.status
+  && nextStatus.result.structuredContent.error.code === "quota_exhausted"
+  && !("report_id" in nextStatus.result.structuredContent), null);
 G.revokeGrant(gs, c1.grant_id, { user: "usr_a", now: clock });
 const retry = await call(tok, "get_rating", { kind: "asset", subject: S.asset });
 check("revoke: the next call is refused with 401 and no payload", retry.status === 401 && !JSON.stringify(retry.body).includes("68.25"), retry);
@@ -135,6 +160,29 @@ check("every successful tool call logs how many fields left, equal to the struct
 check("every refusal and non-tool entry logs 0 fields", gs.log.filter((l) => l.outcome !== "ok" || !l.tool).every((l) => l.fields === 0) && gs.log.some((l) => l.outcome !== "ok"), gs.log.filter((l) => l.outcome !== "ok").map((l) => [l.tool, l.outcome, l.fields]));
 check("every entry carries an integer field count", gs.log.every((l) => Number.isInteger(l.fields) && l.fields >= 0), null);
 
+console.log("activity retention: 90 days (S06-4)");
+{
+  const rs = G.emptyGrantStore();
+  rs.grants.set("g_mine", { grant_id: "g_mine", user: "usr_a" });
+  rs.grants.set("g_other", { grant_id: "g_other", user: "usr_b" });
+  const t0 = T0;
+  G.recordActivity(rs, { grant_id: "g_mine", tool: "get_rating", outcome: "ok", fields: 4 }, t0);
+  G.recordActivity(rs, { grant_id: "g_other", tool: "get_rating", outcome: "ok", fields: 4 }, t0 + DAY);
+  G.recordActivity(rs, { grant_id: "g_mine", tool: "get_evidence", outcome: "ok", fields: 9 }, t0 + 89 * DAY);
+  check("the retention window is 90 days, the longest grant", G.ACTIVITY_RETENTION_MS === 90 * DAY && G.ACTIVITY_RETENTION_MS === G.MAX_GRANT_MS, G.ACTIVITY_RETENTION_MS);
+  check("an entry younger than 90 days is kept", G.listActivity(rs, "usr_a", t0 + 90 * DAY - 1).length === 2, rs.log);
+  check("an entry 90 days old is deleted, even with no new write", G.listActivity(rs, "usr_a", t0 + 90 * DAY).map((e) => e.tool).join() === "get_evidence" && rs.log.length === 2, rs.log);
+  check("recording prunes too: a write at day 91 leaves only entries inside the window",
+    (G.recordActivity(rs, { grant_id: "g_mine", tool: "get_rating", outcome: "denied_book" }, t0 + 91 * DAY), rs.log.map((e) => e.tool + "@" + e.at.slice(0, 10)).join()) === `get_evidence@${new Date(t0 + 89 * DAY).toISOString().slice(0, 10)},get_rating@${new Date(t0 + 91 * DAY).toISOString().slice(0, 10)}`, rs.log);
+  check("listActivity shows only the user's own grants, newest first, with the field count", (() => { const l = G.listActivity(rs, "usr_a", t0 + 91 * DAY); return l.length === 2 && l[0].outcome === "denied_book" && l[0].fields === 0 && l[1].fields === 9 && l.every((e) => e.grant_id === "g_mine"); })(), G.listActivity(rs, "usr_a", t0 + 91 * DAY));
+  check("pruneActivity returns how many entries it deleted and keeps the array in place", (() => { const ref = rs.log; const n = G.pruneActivity(rs, t0 + 200 * DAY); return n === 2 && rs.log === ref && ref.length === 0; })(), rs.log);
+  const before = gs.log.length, saved = clock;
+  clock = saved + 91 * DAY;
+  await rpc(null, "initialize", {});
+  check("the server prunes on write: after 91 days only the new entry remains", before > 1 && gs.log.length === 1 && gs.log[0].outcome === "invalid_token" && gs.log[0].fields === 0, { before, after: gs.log });
+  clock = saved;
+}
+
 console.log("compatibility table");
 const compat = readFileSync(new URL("../docs/api/v2/mcp.md", import.meta.url), "utf8");
 check("ChatGPT, Claude and a generic client are listed", /ChatGPT/.test(compat) && /Claude/.test(compat) && /[Gg]eneric/.test(compat), null);
@@ -145,6 +193,23 @@ console.log("versioned MCP contract");
 const { mcpSchema, SCHEMA_PATH } = await import("../scripts/mcp-schema.mjs");
 const committed = JSON.parse(readFileSync(new URL("../" + SCHEMA_PATH, import.meta.url), "utf8"));
 check("docs/api/v2/mcp-tools.schema.json matches the code (regenerate with node scripts/mcp-schema.mjs --write)", JSON.stringify(committed) === JSON.stringify(mcpSchema()), null);
+const openapi = JSON.parse(readFileSync(new URL("../docs/api/v2/openapi.json", import.meta.url), "utf8"));
+const operations = Object.values(openapi.paths).flatMap(Object.values);
+const byName = new Map(committed.tools.map((tool) => [tool.name, tool]));
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check("all three REST operations link to their read-only MCP contract", equal(operations.map((op) => op["x-mcp-tool"]),
+  ["get_rating", "get_evidence", "stress_position"]), null);
+for (const op of operations) {
+  const schema = byName.get(op["x-mcp-tool"])?.inputSchema;
+  const params = op.parameters?.map((p) => p.$ref ? openapi.components.parameters[p.$ref.split("/").at(-1)] : p);
+  const restInput = params ? {
+    required: params.filter((p) => p.required).map((p) => p.name),
+    properties: Object.fromEntries(params.map((p) => [p.name, p.schema])),
+  } : openapi.components.schemas.StressRequest;
+  const shapes = (input) => Object.fromEntries(Object.entries(input.properties).map(([k, { description, ...s }]) => [k, s]));
+  check(`${op.operationId}: REST and MCP agree on argument types and required fields`,
+    schema && equal(restInput.required, schema.required) && equal(shapes(restInput), shapes(schema)), null);
+}
 check("every tool in the contract has a scope, a closed input schema, listed outgoing fields and a read-only annotation",
   committed.tools.length === 10 && committed.tools.every((t) => t.scope && t.inputSchema.additionalProperties === false && t.outgoing_fields?.length && t.annotations.readOnlyHint === true), committed.tools.map((t) => t.name));
 check("the contract records the masked refusals and that paid inference is refused", committed.masked_refusals.answer === "not_available" && committed.masked_refusals.codes.includes("not_found") && /refuses/.test(committed.paid_inference), null);

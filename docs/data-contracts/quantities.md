@@ -1,6 +1,6 @@
 # Data contract: quantities, units, labels, direction and horizon
 
-Version: 1.1.0
+Version: 1.2.0
 Status: draft for review by risk research and product (#174). Machine form: [`worker/lib/quantity.js`](../../worker/lib/quantity.js). JSON Schema: [`schemas/quantity.schema.json`](schemas/quantity.schema.json). Tests: [`test/quantity.mjs`](../../test/quantity.mjs). Subjects: [`subjects.md`](subjects.md).
 
 The product publishes several numbers that look alike and mean different things. This contract gives each one exactly one **quantity**. Each quantity has its own field name, unit, label vocabulary, direction and horizon rule. No value in this document changes any number the API serves today.
@@ -12,10 +12,10 @@ The three tables marked GENERATED, and the JSON Schema file, are rendered from `
 <!-- BEGIN GENERATED: quantities -->
 | Quantity (canonical field) | Answers | Unit | Direction | Horizon | Subject types | Label vocabulary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `risk_severity` | How bad loss or impairment could be for this subject, per dimension or overall | severity level (ordinal, 5 levels) | `higher_is_more_risk`, stated on every present value | **Required**: ISO-8601 duration or `point_in_time` | `asset`, `deployment`, `protocol` | Low risk · Moderate risk · Elevated risk · High risk · Severe risk |
+| `risk_severity` | How bad loss or impairment could be for this subject, per dimension or overall | severity level (ordinal, 5 levels) | `higher_is_more_risk`, stated on every present value | **Required**: ISO-8601 duration or `point_in_time` | `asset`, `deployment`, `protocol`, `portfolio` | Low risk · Moderate risk · Elevated risk · High risk · Severe risk |
 | `model_confidence` | How far the model's own evidence supports its output | confidence level (ordinal, 3 levels) | `higher_is_more_supported`, stated on every present value | Not used: must be absent | `wallet`, `asset`, `deployment`, `protocol`, `nft_collection`, `portfolio` | Low confidence · Medium confidence · High confidence |
 | `coverage` | What share of required inputs was observed | fraction of required inputs observed (0–1) | `higher_is_more_observed`, stated on every present value | Not used: must be absent | `wallet`, `asset`, `deployment`, `protocol`, `nft_collection`, `portfolio` | fully observed · partly observed · nothing observed |
-| `market_size` | Capitalization, TVL or floor-based indicative value | currency amount (ISO 4217 code), number or exact decimal string | none (size is not good or bad); if stated, `none` | Not used: must be absent; `as_of` required instead | `asset`, `protocol`, `nft_collection` | none |
+| `market_size` | Capitalization, TVL or floor-based indicative value | currency amount (ISO 4217 code), number or exact decimal string | none (size is not good or bad); if stated, `none` | Not used: must be absent; `as_of` required instead | `asset`, `protocol`, `nft_collection`, `portfolio` | none |
 | `wallet_creditworthiness` | The existing 300–850 wallet index | index points, integer 300–850 | `higher_is_more_creditworthy`, stated on every present value | `point_in_time`: may be stated, nothing else may | `wallet` | Excellent · Good · Fair · Poor |
 <!-- END GENERATED: quantities -->
 
@@ -34,12 +34,12 @@ Rules that apply to all five:
 8. **Size is not safety.** No table or endpoint stores a severity and a market size in one value, or derives one from the other, unless the class model card (#186) says so explicitly. The validator rejects a severity value that carries `amount` or `currency`. The test scans `migrations/` and fails on a table that has both a severity column and a market-size column.
 9. **Exact money.** A market size `amount` is a non-negative number or an exact decimal string (the `cap-math.js` convention, for example `"125000000.50"`), with an ISO 4217 `currency` and an `as_of` timestamp.
 
-### Pending owner decisions
+### Owner decisions
 
-These are not decided here. They are recorded in [`subjects.md`](subjects.md#pending-owner-decisions).
+Decided on 22 December 2026, in full in [`subjects.md`](subjects.md#owner-decisions).
 
-- Which quantity a **portfolio aggregate** is. Until it is decided, only `coverage` and `model_confidence` accept a `portfolio` subject.
-- Whether **protocol** subjects get a conforming `risk_severity`. Until then, the legacy Protocol Safety Score stays inventoried under `risk_severity`, with its 0–100 legacy scale and its non-conforming `higher_is_safer` direction (inventory id `protocol_safety_score`).
+- A **portfolio aggregate** is two separate values: a `market_size` total and an aggregate `risk_severity`. They are never combined.
+- **Protocol** subjects keep only the legacy Protocol Safety Score, inventoried under `risk_severity` with its 0–100 legacy scale and its non-conforming `higher_is_safer` direction (inventory id `protocol_safety_score`). No conforming severity is published for a protocol; the type stays accepted for draft models.
 
 ## JSON Schema
 
@@ -101,5 +101,6 @@ Band cut-offs and abstention codes for asset risk (#178); legacy endpoint shapes
 
 ## History
 
+- 1.2.0: `risk_severity` and `market_size` accept a `portfolio` subject, as two separate values (owner decision of 22 December 2026, #156).
 - 1.1.0: each quantity gains `unit` and `horizon_rule`. `direction` is required on every present value of a directional quantity, not only on severity. The wallet index accepts `horizon: point_in_time` and no other horizon, matching this document and the model registry. A market size amount may be an exact decimal string. Subject types are the full #156 list, with `deployment` and `nft_collection` bound and `portfolio` pending. Adds the opt-in subject cross-check, the JSON Schema, generated tables, a wider inventory, and the size-and-severity migration scan.
 - 1.0.0: first version (#174).

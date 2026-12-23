@@ -6,8 +6,10 @@
 // goes into a content-keyed store, so a replay adds nothing twice. The cursor
 // is written after every run (onCheckpoint), so an interrupted backfill
 // resumes at the run it was on. Rate limits are waited out up to max_wait_s,
-// then the backfill pauses with resume_after. Every piece of evidence it could
-// not get is written down as a ci.evidence-gap record, never skipped silently.
+// then the backfill pauses with resume_after. A read or download that fails for a
+// reason that may pass (blocking_causes) stops the backfill as failed with the
+// cursor still on that run (CI24-06). Evidence that is gone or refused for good
+// is written down as a ci.evidence-gap record, never skipped silently.
 //
 // Contract: tools/intel/contracts/backfill-checkpoint.v1.json. Docs:
 // docs/intel/backfill.md. Nothing here runs on its own: fetchImpl, the clock,
@@ -17,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, isoTimeMs } from "./http.mjs";
+import { ciRunId, ciAttemptId } from "./ci-join.mjs";
 import { collectArtifact, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -210,7 +213,12 @@ function gap(ctx, scope, reason, cause = null, detail = "") {
 
 const provenance = (ctx) => ({ source: "github-actions-api", repo: ctx.cp.repo, fetched_at: iso(ctx.clock()) });
 const pickJob = (j) => ({ id: j.id, name: j.name ?? null, status: j.status ?? null, conclusion: j.conclusion ?? null, started_at: j.started_at ?? null, completed_at: j.completed_at ?? null });
-const ARTIFACT_GAPS = new Set(["expired", "not-found", "permission-denied", "fetch-failed"]);
+const ARTIFACT_GAPS = new Set(["expired", "not-found"]);
+const BLOCKING = new Set(CONTRACT.blocking_causes);
+// CI24-06: the cursor never passes an item whose retrieval may still succeed.
+function blockIfRetryable(kind, what) {
+  if (BLOCKING.has(kind)) throw new Stop("item-failed", `${kind}: ${what}`);
+}
 
 async function processRun(ctx, run) {
   const { cp } = ctx;
@@ -219,7 +227,7 @@ async function processRun(ctx, run) {
   if (run.path !== cp.workflow_path) { gap(ctx, `run:${run.id}`, "run-wrong-workflow", null, String(run.path)); return; }
   put(ctx, {
     kind: "ci.backfill-run", schema_version: SCHEMA_VERSION,
-    id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`,
+    id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`, ci_run: ciRunId(repo, run.id),
     repo, run_id: run.id, run_attempt: run.run_attempt ?? 1, workflow_path: run.path,
     event: run.event ?? null, status: run.status ?? null, conclusion: run.conclusion ?? null,
     head_sha: run.head_sha ?? null, head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
@@ -231,12 +239,14 @@ async function processRun(ctx, run) {
   for (let n = 1; n <= (run.run_attempt ?? 1); n++) {
     if (ctx.store.has(`attempt:${repo}:${run.id}:${n}`)) { ctx.cp.stats.duplicates++; continue; }
     const a = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/attempts/${n}`);
+    if (!a.ok) blockIfRetryable(a.kind, `run ${run.id} attempt ${n} (HTTP ${a.status})`);
     if (!a.ok) { gap(ctx, `run:${run.id}:attempt:${n}`, "attempt-unreadable", a.kind, `HTTP ${a.status}`); continue; }
     const jobs = [];
     let complete = true;
     for (let p = 1; ; p++) {
       if (p > ctx.limits.max_jobs_pages) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-truncated", null, `${jobs.length} jobs read`); complete = false; break; }
       const j = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/attempts/${n}/jobs?per_page=${ctx.limits.per_page}&page=${p}`);
+      if (!j.ok) blockIfRetryable(j.kind, `run ${run.id} attempt ${n} jobs page ${p} (HTTP ${j.status})`);
       if (!j.ok) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-unreadable", j.kind, `HTTP ${j.status}`); complete = false; break; }
       const page = j.json.jobs ?? [];
       jobs.push(...page);
@@ -245,7 +255,7 @@ async function processRun(ctx, run) {
     ctx.cp.stats.attempts++;
     put(ctx, {
       kind: "ci.backfill-attempt", schema_version: SCHEMA_VERSION,
-      id: `attempt:${repo}:${run.id}:${n}`,
+      id: `attempt:${repo}:${run.id}:${n}`, ci_attempt: ciAttemptId(repo, run.id, n),
       repo, run_id: run.id, attempt: n,
       status: a.json.status ?? null, conclusion: a.json.conclusion ?? null, run_started_at: a.json.run_started_at ?? null,
       jobs: [...new Map(jobs.map((x) => [x.id, pickJob(x)])).values()].sort((x, y) => x.id - y.id),
@@ -258,6 +268,7 @@ async function processRun(ctx, run) {
   for (let p = 1; ; p++) {
     if (p > ctx.limits.max_artifact_pages) { gap(ctx, `run:${run.id}`, "artifacts-truncated", null, `${artifacts.length} artifacts read`); break; }
     const l = await ghGet(ctx, `/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=${ctx.limits.per_page}&page=${p}`);
+    if (!l.ok) blockIfRetryable(l.kind, `run ${run.id} artifact list page ${p} (HTTP ${l.status})`);
     if (!l.ok) { gap(ctx, `run:${run.id}`, "artifacts-unreadable", l.kind, `HTTP ${l.status}`); return; }
     const page = l.json.artifacts ?? [];
     artifacts.push(...page);
@@ -271,6 +282,10 @@ async function processRun(ctx, run) {
       const id = `artifact:${repo}:${art.id}`;
       if (ctx.store.has(id)) { ctx.cp.stats.duplicates++; continue; }
       if (ctx.requestsThisCall + 2 > ctx.maxRequests) throw new Stop("budget", `request budget of ${ctx.maxRequests} used`);
+      // CI24-03: a cap on artifact bytes per call. One artifact always fits, so
+      // a call makes progress whatever the limit.
+      const listed = Number(art.size_in_bytes) || 0;
+      if (ctx.bytesThisCall > 0 && ctx.bytesThisCall + listed > ctx.limits.max_bytes_per_call) throw new Stop("budget", `artifact byte budget of ${ctx.limits.max_bytes_per_call} used`);
       const counting = async (u, init) => { ctx.requestsThisCall++; ctx.cp.stats.requests++; return ctx.fetchImpl(u, init); };
       const r = await ctx.collect({
         repo, run, artifact: art,
@@ -278,6 +293,9 @@ async function processRun(ctx, run) {
         fetchImpl: counting, apiBase: ctx.apiBase, token: ctx.token, now: iso(ctx.clock()),
         limits: { ...COLLECTOR.limits, max_age_days: ctx.limits.max_artifact_age_days },
       });
+      // A refused download may have read up to the collector's own cap.
+      ctx.bytesThisCall += r.state === "accepted" ? r.envelope.artifact.size_in_bytes
+        : ["tampered", "oversized"].includes(r.reason) ? COLLECTOR.limits.max_zip_bytes : listed;
       if (r.state === "accepted") {
         ctx.cp.stats.receipts++;
         put(ctx, {
@@ -288,6 +306,7 @@ async function processRun(ctx, run) {
       } else if (r.reason === "rate-limited") {
         throw new Stop("rate-limit", "rate limited on an artifact download", { resume_after: iso(ctx.clock() + ctx.limits.default_rate_limit_wait_s * 1000) });
       } else {
+        blockIfRetryable(r.reason, `artifact ${art.id} of run ${run.id} (${r.detail ?? ""})`);
         gap(ctx, `artifact:${art.id}`, ARTIFACT_GAPS.has(r.reason) ? r.reason : `rejected:${r.reason}`, r.reason, r.detail ?? "");
       }
     }
@@ -339,8 +358,8 @@ async function processWindow(ctx) {
  * input = { checkpoint, store, fetchImpl, token?, apiBase?, clock (ms), sleep(ms),
  *           maxRequests?, onCheckpoint?(cp), limits?, collect?, expect? }
  * Returns { state, checkpoint, problems?, detail? }. state is done, running
- * (budget used: call again), paused (resume_after), failed (listing failed:
- * call again) or refused (bad checkpoint; nothing was requested).
+ * (budget used: call again), paused (resume_after), failed (a listing, read
+ * or download failed; the cursor is unmoved: call again) or refused (bad checkpoint; nothing was requested).
  */
 export async function runBackfill(input) {
   const {
@@ -355,7 +374,7 @@ export async function runBackfill(input) {
   if (cp.state === "done") return { state: "done", checkpoint: cp, detail: "already done" };
   if (cp.resume_after && clock() < isoTimeMs(cp.resume_after)) return { state: "paused", checkpoint: cp, detail: `resume_after ${cp.resume_after} not reached` };
   cp.state = "running"; cp.resume_after = null; cp.last_error = null;
-  const ctx = { cp, store, fetchImpl, token, apiBase, clock, sleep, maxRequests, onCheckpoint, limits, collect, requestsThisCall: 0 };
+  const ctx = { cp, store, fetchImpl, token, apiBase, clock, sleep, maxRequests, onCheckpoint, limits, collect, requestsThisCall: 0, bytesThisCall: 0 };
   let detail = null;
   try {
     while (isoTimeMs(cp.cursor.window_start) < isoTimeMs(cp.range.to)) await processWindow(ctx);
@@ -364,7 +383,7 @@ export async function runBackfill(input) {
     if (!(e instanceof Stop)) throw e;
     detail = e.detail;
     if (e.kind === "rate-limit") { cp.state = "paused"; cp.resume_after = e.resume_after; }
-    else if (e.kind === "list-failed") { cp.state = "failed"; cp.last_error = e.detail; }
+    else if (e.kind === "list-failed" || e.kind === "item-failed") { cp.state = "failed"; cp.last_error = e.detail; }
     else cp.state = "running";
   }
   await persist(ctx);

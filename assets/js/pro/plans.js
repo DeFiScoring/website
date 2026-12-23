@@ -12,6 +12,7 @@
 //                                    plus seats, renewal, restoration and assistant (AI) usage, each kept apart
 //   seatState(seats)                 ok | full | over | unknown (seats never gate personal reports)
 //   aiUsage(ai)                      not_offered | available | exhausted | unknown; cost stays unknown unless priced
+//   planChange(from, to)             what a plan change ends, starts and keeps
 //   requestOnce(store, key, fn)      duplicate requests run once
 //
 // Reports are deterministic: building, previewing and exporting one never
@@ -55,7 +56,7 @@ export function reportButton(ctx) {
  * Synthetic records only; nothing here reads or changes a billing system.
  */
 export function billingState(record, { now } = {}) {
-  if (!record || typeof record !== "object" || !PLAN_CATALOG[record.plan]) {
+  if (!record || typeof record !== "object" || !Object.hasOwn(PLAN_CATALOG, record.plan ?? "")) {
     return { plan: record?.plan ?? null, local_exports_available: true, state: "unknown", invoice: "unknown",
       seats: seatState(null), renewal: { kind: "unknown" }, ai: aiUsage(undefined),
       message: "We could not confirm your plan. New report operations are paused; local files you already made are unaffected." };
@@ -66,7 +67,7 @@ export function billingState(record, { now } = {}) {
   if (record.status === "trialing") {
     const days = daysUntil(record.trial_ends_at, now);
     return { ...base, state: "trial", ends_at: record.trial_ends_at ?? null, days_left: days,
-      message: days == null ? "Trial end date unknown." : days <= 3 ? `Trial access ends in ${days} day${days === 1 ? "" : "s"}. Drafts on this device stay.` : undefined };
+      message: days == null ? "Trial end date unknown." : isPast(record.trial_ends_at, now) ? "The trial end date has passed. Access can stop at any time; drafts on this device stay." : days <= 3 ? `Trial access ends in ${days} day${days === 1 ? "" : "s"}. Drafts on this device stay.` : undefined };
   }
   if (record.status === "suspended") return { ...base, state: "suspended", message: "Your account is suspended. Previewed local work stays available." };
   if (record.status === "canceled" || record.status === "expired") return { ...base, state: "downgraded", message: "Pro has ended. Report creation is paused; drafts and files already on this device are kept." };
@@ -75,7 +76,7 @@ export function billingState(record, { now } = {}) {
   if (record.status != null && record.status !== "active") return { ...base, state: "unknown", message: "We could not confirm your plan. New report operations are paused; local files you already made are unaffected." };
   const restored = record.restored_at ? { restored: true, restored_at: record.restored_at,
     message: "Your plan is active again. Report creation is back; drafts kept on this device were not changed." } : {};
-  const allowance = record.allowance ? (record.allowance.remaining === 0 ? "exhausted" : record.allowance.remaining == null ? "unknown" : "available") : "not_metered";
+  const allowance = record.allowance ? (!Number.isFinite(record.allowance.remaining) ? "unknown" : record.allowance.remaining <= 0 ? "exhausted" : "available") : "not_metered";
   return { ...base, state: "active", allowance, ...restored };
 }
 
@@ -98,20 +99,22 @@ export function seatState(seats) {
 export function aiUsage(ai) {
   const note = "Reports are built without AI. Creating, previewing and exporting a report uses none of this.";
   if (ai === null || (ai && ai.included === null)) return { state: "not_offered", note };
-  if (!ai || !Number.isInteger(ai.used) || !Number.isInteger(ai.included)) return { state: "unknown", cost: "unknown", note, message: "Assistant usage could not be read. Assistant requests are paused; reports are unaffected." };
+  if (!ai || !Number.isInteger(ai.used) || !Number.isInteger(ai.included) || ai.used < 0 || ai.included < 0) return { state: "unknown", cost: "unknown", note, message: "Assistant usage could not be read. Assistant requests are paused; reports are unaffected." };
   const remaining = Math.max(0, ai.included - ai.used);
   const extra = Math.max(0, ai.used - ai.included);
-  const cost = extra === 0 ? "none" : typeof ai.unit_cost_nano === "number" ? { nano_usd: extra * ai.unit_cost_nano } : "unknown";
+  const cost = extra === 0 ? "none" : Number.isSafeInteger(ai.unit_cost_nano) && ai.unit_cost_nano >= 0 ? { nano_usd: extra * ai.unit_cost_nano } : "unknown";
   return { state: remaining === 0 ? "exhausted" : "available", used: ai.used, included: ai.included, remaining, extra, cost, note };
 }
 
 function renewalOf(r, now) {
   if (r.status === "canceled" || r.status === "expired") return { kind: "ended" };
   if (r.cancel_at_period_end) return r.period_end ? { kind: "ends", at: r.period_end, days_left: daysUntil(r.period_end, now) } : { kind: "unknown" };
+  if (r.renews_at && isPast(r.renews_at, now)) return { kind: "overdue", at: r.renews_at };
   if (r.renews_at) return { kind: "renews", at: r.renews_at };
   return { kind: r.plan === "free" ? "none" : "unknown" };
 }
 
+const isPast = (at, now) => Date.parse(at) < Date.parse(now);
 function daysUntil(at, now) {
   const a = Date.parse(at), n = Date.parse(now);
   if (!Number.isFinite(a) || !Number.isFinite(n)) return null;
@@ -122,5 +125,14 @@ export function requestOnce(store, key, fn) {
   if (store.has(key)) return { duplicate: true, result: store.get(key) };
   const result = fn();
   store.set(key, result);
+  // A failed request must not be handed back as the answer to the next try.
+  if (typeof result?.then === "function") result.then(undefined, () => { if (store.get(key) === result) store.delete(key); });
   return { duplicate: false, result };
+}
+
+/** What a move from one plan to another ends and keeps. Separate permissions are not part of a plan, so they are not listed. */
+export function planChange(from, to) {
+  const { rows } = comparisonRows([from, to]);
+  const pick = (a, b) => rows.filter((r) => r.cells[from] === a && r.cells[to] === b).map((r) => r.label);
+  return { ends: pick("included", "no"), starts: pick("no", "included"), keeps: from === to ? [] : ["Drafts and files already on this device"] };
 }

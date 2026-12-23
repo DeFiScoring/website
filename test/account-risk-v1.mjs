@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { D1 } from "./d1.mjs";
+import worker from "../worker/index.js";
 import { handleAccountRiskV1, matchAccountRiskRoute, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
 import { signSessionToken } from "../worker/lib/auth.js";
 import { D1RuleRepo } from "../worker/lib/alert-rules-store-d1.js";
@@ -34,6 +35,7 @@ import { MemoryRuleRepo, alertRulesService, availabilityFrom } from "../worker/l
 import { applyEvent, resolveTicker } from "../worker/lib/registry-lifecycle.js";
 import { quietState } from "../worker/lib/alert-delivery.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
+import { savedViewChecks } from "./lib/saved-views-checks.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -123,17 +125,21 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   const listId = c.body?.list?.list_id;
   check("create a list: 201 with an awl_ id", c.status === 201 && /^awl_[0-9a-z]{26}$/.test(listId), c);
   check("duplicate name: 409", (await call("POST", "/api/v1/watchlists/assets", { body: { name: "Stablecoins" } })).status === 409);
+  const { TIERS } = await import("../worker/lib/tiers.js");
+  const approved = TIERS.pro.limits["asset_watchlist.size"];
+  const gp = await call("GET", "/api/v1/watchlists/assets");
+  check("GET: the Pro plan's own limit applies (50, set by the owner on 2026-12-22)", approved === 50 && gp.body.quota.limit === 50 && gp.body.quota.status === "known", gp.body.quota);
+  delete TIERS.pro.limits["asset_watchlist.size"];
   const g0 = await call("GET", "/api/v1/watchlists/assets");
-  check("GET: lists, quota unknown with reason quota_not_configured (no value approved, #223)",
+  check("GET: lists, quota unknown with reason quota_not_configured when the value is missing",
     g0.status === 200 && g0.body.lists.length === 1 && g0.body.quota.key === "asset_watchlist.size" && g0.body.quota.reason === "quota_not_configured" && g0.body.quota.limit === null, g0.body);
-  check("GET: the first visit has no previous visit", g0.body.last_visit_at === null);
+  check("GET: the first visit has no previous visit", gp.body.last_visit_at === null);
   const p0 = await call("PUT", `/api/v1/watchlists/assets/${listId}/items/${TIC.A}`, { body: {} });
-  check("add with no approved quota value: 503 quota_not_configured, nothing written (never allowed by default)",
+  check("add with the quota value missing: 503 quota_not_configured, nothing written (never allowed by default)",
     p0.status === 503 && p0.body.error === "quota_not_configured" && db.db.prepare("SELECT COUNT(*) n FROM asset_watchlist_items").get().n === 0, p0);
   check("watched wallets are untouched by the asset list (separate quota key)", db.db.prepare("SELECT COUNT(*) n FROM watched_wallets").get().n === 0);
 
   // With a quota value supplied (test only), the registry decides what is added.
-  const { TIERS } = await import("../worker/lib/tiers.js");
   TIERS.pro.limits["asset_watchlist.size"] = 3;
   try {
     const p1 = await call("PUT", `/api/v1/watchlists/assets/${listId}/items/${TIC.A}`, { body: { note: "watch" } });
@@ -176,7 +182,7 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     check("delete list by the owner: 204", (await call("DELETE", `/api/v1/watchlists/assets/${listId}`)).status === 204 && db.db.prepare("SELECT COUNT(*) n FROM asset_watchlists").get().n === 0);
     check("wrong method: 405 with Allow", (await call("GET", `/api/v1/watchlists/assets/${listId}`)).status === 405);
   } finally {
-    delete TIERS.pro.limits["asset_watchlist.size"];
+    TIERS.pro.limits["asset_watchlist.size"] = approved;
   }
 }
 {
@@ -354,17 +360,46 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   check("the new sections carry no channel destination or token", secretFree(rulesText));
 }
 
-/* ---------- account deletion cascade ---------- */
+/* ---------- account deletion through the worker ---------- */
 {
   const db = await fresh();
-  db.db.exec(`INSERT INTO asset_watchlists VALUES ('awl_1','usr_a','L',1,1); INSERT INTO asset_watchlist_items VALUES ('awl_1','ast_${"a".repeat(26)}',NULL,1,NULL);
-    INSERT INTO alert_preferences VALUES ('usr_a','{}',1,1); INSERT INTO asset_watchlist_visits VALUES ('usr_a',1,NULL);`);
-  await new D1RuleRepo(db).insert({ id: "sar_x", user_id: "usr_a", subject_type: "asset", subject_id: "ast_x", metric: "coverage", comparator: "below", trigger: 1, clear: 1, channels: [], status: "active", version: 1, created_at: 1, updated_at: 1 });
-  db.db.exec("DELETE FROM users WHERE id = 'usr_a'");
-  const left = db.db.prepare(`SELECT (SELECT COUNT(*) FROM asset_watchlists) + (SELECT COUNT(*) FROM asset_watchlist_items) + (SELECT COUNT(*) FROM asset_watchlist_visits)
-    + (SELECT COUNT(*) FROM subject_alert_rules) + (SELECT COUNT(*) FROM alert_preferences) n`).get().n;
-  check("deleting the user removes every 0060 row (users(id) cascade)", left === 0, left);
+  db.db.exec("PRAGMA foreign_keys = OFF");
+  for (const user of ["usr_a", "usr_b"]) {
+    const list = `awl_${user}`;
+    db.db.prepare("INSERT INTO asset_watchlists VALUES (?, ?, 'List', 1, 1)").run(list, user);
+    db.db.prepare("INSERT INTO asset_watchlist_items VALUES (?, 'ast_fixture', NULL, 1, NULL)").run(list);
+    db.db.prepare("INSERT INTO alert_preferences VALUES (?, '{}', 1, 1)").run(user);
+    db.db.prepare("INSERT INTO asset_watchlist_visits VALUES (?, 1, NULL)").run(user);
+    await new D1RuleRepo(db).insert({ id: `sar_${user}`, user_id: user, subject_type: "asset", subject_id: "ast_x",
+      metric: "coverage", comparator: "below", trigger: 1, clear: 1, channels: [], status: "active",
+      version: 1, created_at: 1, updated_at: 1 });
+  }
+  const tables = ["asset_watchlist_items", "asset_watchlists", "asset_watchlist_visits", "subject_alert_rules", "alert_preferences"];
+  const counts = () => tables.map((t) => db.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n);
+  const erase = (sid) => worker.fetch(new Request("https://defiscoring.test/api/account/delete", {
+    method: "POST", headers: sid ? { cookie: cookie(sid) } : {},
+  }), { HEALTH_DB: db, SESSION_HMAC_KEY: KEY });
+  const denied = await erase(null);
+  check("account deletion refuses a signed-out caller without changing risk data", denied.status === 401 && counts().every((n) => n === 2));
+
+  db.db.exec("CREATE TRIGGER fail_prefs BEFORE DELETE ON alert_preferences BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+  const failed = await erase("ses_a");
+  const failure = await failed.json();
+  check("one failed delete rolls back all five risk deletes and preserves the session for retry",
+    failed.status === 207 && failure.errors?.account_risk === "delete_query_failed" &&
+    !failed.headers.has("set-cookie") && counts().every((n) => n === 2), failure);
+
+  db.db.exec("DROP TRIGGER fail_prefs");
+  const retried = await erase("ses_a");
+  const result = await retried.json();
+  check("retry deletes each caller-owned 0060 row even with foreign keys off",
+    retried.status === 200 && tables.every((t) => result.deleted?.[t] === 1), result);
+  check("account deletion preserves the second tenant's risk data and session",
+    counts().every((n) => n === 1) && (await makeCall(db)("GET", "/api/v1/watchlists/assets", { sid: "ses_b" })).status === 200);
 }
+
+/* ---------- saved views (#233, migration 0064) ---------- */
+await savedViewChecks(check, ROOT);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

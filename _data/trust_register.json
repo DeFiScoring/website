@@ -279,7 +279,7 @@
       "name": "Public blockchain RPC endpoints",
       "purpose": "Chain-state reads such as balances, positions and gas prices",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#ethCall", "worker/index.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
+      "call_sites": ["worker/lib/providers.js#ethCall", "worker/handlers/gas.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
       "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
       "hosts": ["publicnode.com"],
       "privacy_names": [],
@@ -347,7 +347,7 @@
       "snowtrace.io", "scrollscan.com", "polygonscan.com", "lineascan.build", "gnosisscan.io", "explorer.zksync.io",
       "bscscan.com", "basescan.org", "arbiscan.io", "optimistic.etherscan.io",
       "docs.zksync.io", "docs.scroll.io", "docs.polygon.technology", "docs.optimism.io", "docs.linea.build",
-      "docs.gnosischain.com", "docs.bnbchain.org", "docs.base.org", "docs.arbitrum.io", "build.avax.network"
+      "docs.gnosischain.com", "docs.bnbchain.org", "docs.base.org", "docs.arbitrum.io", "build.avax.network", "payer-ledger.internal"
     ]
   },
   "privacy_policy_drift": {

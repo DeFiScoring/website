@@ -1,13 +1,11 @@
 // Residual verification, S15 batch 2 (2026-12-16): S14's risk ledgers
 // (#761–#771, #783, #784) and the #509 liquidation reference case.
 //
-//   RISK_ROOT=<checkout of claude/gallant-clarke-365o9k-risk>   (S14, no PR)
-//   LIQ_ROOT=<checkout of DeFiScoring/website#704's head>        (S08, #509)
-//
-// A module found under neither root prints NOT RUN, never PASS. Expected
-// values are the issues' own numbers, recomputed here in exact rationals.
-// "[gap]" checks fail on the branch as it stands and pass with
-// docs/validation/residual/patches/s15/risk-ledgers-b2.patch applied.
+// The modules are on main since #966, and the fixes for the "[gap]" checks since
+// 2026-12-22. RISK_ROOT and LIQ_ROOT (the #509 reference) run the suite against
+// another checkout. A module found under neither root prints NOT RUN, never
+// PASS. Expected values are the issues' own numbers, recomputed here in exact
+// rationals.
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";

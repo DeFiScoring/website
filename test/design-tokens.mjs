@@ -118,7 +118,7 @@ check("translucent surfaces are composited over the page before measuring", DT.s
 }
 
 section("5. charts read tokens; no colour literal in chart code");
-const charts = read("assets/js/charts.js");
+const charts = read("assets/js/charts.js") + read("assets/js/charts-forms.js");
 const chartCounts = DT.countLiterals(charts.replace(/function riskColor[\s\S]*?\n  \}\n/, ""), "assets/js/charts.js");
 check("charts.js has no colour or font literal outside the heatmap scale", !chartCounts.colour && !chartCounts.font, chartCounts);
 check("charts.js reads --tok-chart-* at draw time", /getComputedStyle\(document\.documentElement\)\.getPropertyValue\("--tok-" \+ name\)/.test(charts) && /function scoreTrend[\s\S]*?const T = theme\(\)/.test(charts));

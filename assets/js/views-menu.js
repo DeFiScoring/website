@@ -95,6 +95,10 @@
       if (!v) { mark.textContent = ""; return; }
       var o = VS.open(kind, v), modified = !VS.equal(kind, o.params, currentParams(kind));
       mark.innerHTML = ': <span data-vw-name>' + esc(v.name) + "</span>" + (modified ? ' <span class="vw-mod" data-vw-modified>(modified)</span>' : "");
+      if (!o.href) {
+        banner.innerHTML = '<p role="status" data-banner="invalid-pin">' + esc(o.notes.join(" ")) + "</p>";
+        return;
+      }
       if (v.pin_mode === "pinned" && !modified) {
         var latest = Object.assign({}, o.params); delete latest.as_of;
         banner.innerHTML = '<div class="rs-historical" data-banner="pinned"><strong>Pinned view.</strong> “' + esc(v.name) + "” shows the snapshot of " + esc(v.pinned_as_of) +
@@ -118,7 +122,13 @@
         (n.querySelector("a[data-vw-nearest], a[data-vw-latest]") || n.querySelector("[data-banner]")).focus();
         return;
       }
-      var o = VS.open(kind, v), target = withView(o.href, v.id);
+      var o = VS.open(kind, v);
+      if (!o.href) {
+        n.innerHTML = '<p role="alert" tabindex="-1" data-banner="invalid-pin">' + esc(o.notes.join(" ")) + "</p>";
+        n.firstElementChild.focus();
+        return;
+      }
+      var target = withView(o.href, v.id);
       if (o.notes.length || o.dropped.length) {
         n.innerHTML = '<div class="rs-historical" data-banner="migrated" role="alert"><strong>This view was saved with older filters.</strong><ul>' +
           o.notes.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") +
@@ -179,9 +189,14 @@
       list().then(function (r) {
         if (bare && r.ok && Array.isArray(r.body.views)) {
           var d = r.body.views.find(function (x) { return x.is_default && !(x.pin_mode === "pinned" && x.retained === false); });
-          if (d) { root.location.replace(withView(VS.open(kind, d).href, d.id)); return; }
+          var target = d && VS.open(kind, d).href;
+          if (target) { root.location.replace(withView(target, d.id)); return; }
         }
         showApplied(r);
+        // Opening a live view moves the start of its "changed since" count.
+        // Nothing on this screen depends on the answer.
+        var opened = viewId && r.ok && Array.isArray(r.body.views) && r.body.views.find(function (x) { return x.id === viewId; });
+        if (opened && opened.pin_mode === "live") api("PATCH", "/" + encodeURIComponent(viewId), { opened: true });
       });
     }
   }

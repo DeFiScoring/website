@@ -1,6 +1,6 @@
 # Data contract: subject references
 
-Version: 1.1.0
+Version: 1.2.0
 Status: proposed (issue #156, parent #110). Risk-research review pending.
 Library: `worker/lib/subject.js` · Tests: `test/subject.mjs` · Identifiers: [`identifiers.md`](identifiers.md) · Quantities: [`quantities.md`](quantities.md)
 
@@ -41,10 +41,10 @@ The same check is available without id grammar as `validatePayload(payload, { re
 | `wallet` | EVM address, lower case | How creditworthy is this wallet's on-chain behaviour? | `wallet_creditworthiness` | `wallet_creditworthiness` | index points, integer 300–850 | higher_is_more_creditworthy | wallet-credit, wallet-health-legacy | asset, deployment, protocol, portfolio |
 | `asset` | `ast_…` | How severe could loss or impairment be for holders of this economic asset? | `asset_risk_severity` | `risk_severity` | severity level; cut-offs per model version (#178) | higher_is_more_risk | asset-risk, rwa-asset-risk, stablecoin-risk, rwa-asset-heuristic | wallet, protocol, portfolio |
 | `deployment` | `dep_…` | What additional risk does this specific chain deployment add (bridge, wrapper, contract)? | `deployment_risk_severity` | `risk_severity` | severity level; cut-offs per model version (#178) | higher_is_more_risk | deployment-risk | wallet, portfolio |
-| `protocol` | `prt_…` | How risky is it to deposit into this protocol? | `protocol_safety_legacy` | pending owner decision (inventoried as `risk_severity`, legacy scale) | 0–100 composite (legacy GET /api/score/{slug}) | higher_is_safer (legacy; opposite to risk_severity, non-conforming) | protocol-safety | wallet, asset, portfolio |
+| `protocol` | `prt_…` | How risky is it to deposit into this protocol? | `protocol_safety_legacy` | none published; the legacy number is inventoried as `risk_severity`, legacy scale | 0–100 composite (legacy GET /api/score/{slug}) | higher_is_safer (legacy; opposite to risk_severity, non-conforming) | protocol-safety | wallet, asset, portfolio |
 | `nft_collection` | `col_…` | How large and how liquid is this collection (indicative, #172)? | `nft_indicative_value` | `market_size` | currency amount, indicative, collection-level | none | nft-indicative | asset |
 | `entity` | `ent_…` (input alias `issuer`, deprecated) | Who controls issuance, freezing, upgrades and custody (facts, not a score)? | `none` | none (facts, #151) | facts (#151 control facets) | none | none | asset, protocol |
-| `portfolio` | `pfo_…` (minted by the portfolio feature) | What is the aggregate exposure of this set of holdings, looked through to assets? | `portfolio_aggregate` | pending owner decision | derived from looked-through holdings; never stored as a wallet score | not set until the quantity is decided | portfolio-aggregate | wallet, asset, protocol |
+| `portfolio` | `pfo_…` (minted by the portfolio feature) | What is the aggregate exposure of this set of holdings, looked through to assets? | `portfolio_aggregate` | `market_size` (portfolio_total_value) and `risk_severity` (portfolio_risk_severity), as separate values | derived from looked-through holdings; never stored as a wallet score | per value: none for the total, higher_is_more_risk for the risk | portfolio-aggregate | wallet, asset, protocol |
 <!-- END GENERATED: types -->
 
 **Wallet creditworthiness, asset risk severity, the protocol number and the portfolio aggregate are four different measures.** They never share a chart, a sort or a band.
@@ -57,12 +57,12 @@ Since 1.1.0 the type for `ent_…` ids is **`entity`**. That matches the `/api/v
 
 `fx_pair` appears in a `subject_type` column (`fx_observations`, `migrations/0027_cap_observations.sql`), but it is an **observation key, not a subject**: an FX rate keyed by `BASE/QUOTE`. It is listed in `NON_SUBJECT_KEYS` and `parseSubject` never accepts it.
 
-### Pending owner decisions
+### Owner decisions
 
-Two quantity bindings are not decided. They are recorded here, and in `SUBJECT_QUESTIONS[type].pending`, rather than decided silently:
+Decided by the owner on 22 December 2026 (#156), and recorded in `SUBJECT_QUESTIONS[type].decided`. Nothing is pending.
 
-- **`protocol`**: whether protocol subjects get a conforming `risk_severity` (`higher_is_more_risk`, horizon stated) or keep only the legacy Protocol Safety Score. Until then, the legacy number stays inventoried under `risk_severity` with its legacy 0–100 scale and its **non-conforming `higher_is_safer` direction** (`quantity.js` `LEGACY_INVENTORY` id `protocol_safety_score`). The library test checks that the two agree.
-- **`portfolio`**: which quantity a portfolio aggregate is: an aggregate `risk_severity` over looked-through assets, a `market_size` total, or both as separate values. Until then, only `coverage` and `model_confidence` accept a portfolio subject.
+- **`protocol`: legacy only.** The Protocol Safety Score stays the only published protocol number, labelled legacy. It stays inventoried under `risk_severity` with its 0–100 legacy scale and its **non-conforming `higher_is_safer` direction** (`quantity.js` `LEGACY_INVENTORY` id `protocol_safety_score`). No conforming `risk_severity` is published for a protocol. The quantity contract still accepts one, so draft models can be registered; publishing one needs a new owner decision and a validated model.
+- **`portfolio`: two separate values.** Total value is a `market_size`, and aggregate risk is a `risk_severity` over looked-through assets. Each carries its own quantity tag, and they are never combined into one score. This decides what the figures mean. It does not define how aggregate risk is computed, and no payload carries these tags yet.
 
 ### Portfolio
 
@@ -89,7 +89,7 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 | `POST /api/health-score`, `GET /api/health-score/{wallet}/history` | legacy wallet index (#173) | `wallet` | no `subject` field yet; additive, as for `/api/wallet-score` |
 | `GET /api/score-explanation`, `/badge/{wallet}`, `/card/{wallet}` | read the stored wallet index back | `wallet` | no `subject` field yet |
 | `/api/wallet-score` | multi-chain wallet score | `wallet` | carries `subject` (additive); validates |
-| `/api/score/{slug}` | 0–100 Protocol Safety Score, not stored, keyed by a third-party slug | `protocol` | no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null; wiring is requested from S03/S04 |
+| `/api/score/{slug}` | 0–100 Protocol Safety Score, not stored, keyed by a third-party slug | `protocol` | no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null. `serveLegacyProtocol` adds it when the route passes the slug and database; that route line is requested from S03 (#200) |
 | `assets/js/rwa-asset-score.js` | browser; reuses 300–850 for an asset; its subject switches between "user's largest RWA" and "market leader"; protocol rows are scored with the protocol's name passed as the issuer | two subjects: the user's held view (`wallet`) and the market row (`asset`); protocol rows are `protocol` | UI change is #108; withholding is #121 |
 | `alert_rules` in `migrations/0007_alerts.sql` | requires a wallet even for `price` and `protocol_event` alerts, whose real subject sits in `params_json` | `wallet` for wallet rules; price → `asset`, protocol → `protocol` | grandfathered; #116 |
 | `watchlists` in `migrations/0002_watchlists.sql` | free-text `protocol` / `token` item | `protocol` / `asset` | grandfathered; after #159 |
@@ -102,12 +102,12 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 | `risk_overrides` (`migrations/0034_risk_overrides.sql`) | severity floor per dimension | `asset` | subject columns; payload emits `{type, id}` (override owner) |
 | `correction_requests` (`migrations/0036_correction_requests.sql`) | requests against a subject | `asset`, `nft_collection`, `deployment`, `entity`, `protocol` | subject columns; CHECK uses canonical types |
 | NFT indicative value (`worker/lib/class-nft.js` `holdingsFigure`) | count × an indicative collection figure | `nft_collection` | class-nft.js writes `{type: asset, class: nft_collection}`; class owner to adopt the contract shape |
-| portfolio analysis, scenarios, report records (`worker/lib/portfolio-analysis.js`, `scenarios.js`, `report-record.js`) | derived figures | `portfolio` / `asset` | emit `{type, id}`; quantity binding of the portfolio aggregate is pending an owner decision |
+| portfolio analysis, scenarios, report records (`worker/lib/portfolio-analysis.js`, `scenarios.js`, `report-record.js`) | derived figures | `portfolio` / `asset` | emit `{type, id}`; total value and aggregate risk are separate values (owner decision 2026-12-22); the payloads do not carry the quantity tags yet |
 <!-- END GENERATED: inventory -->
 
 ### The protocol subject on `/api/score/{slug}`
 
-`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. Wiring it into `handleProtocolScore` (`worker/index.js`) belongs to S03, and the additive adapter (`legacy-additive.js`) to S04.
+`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. `serveLegacyProtocol` (`worker/lib/legacy-additive.js`) adds it at serve time, so stored copies never hold it, and only to a score-shaped answer. It needs the slug and the database from the route in `worker/index.js`, which S03 owns; until that line lands, no answer carries it.
 
 ## Storage rule
 
@@ -137,5 +137,6 @@ Payloads that today emit `subject: { type, id }` (snapshot items, overrides, por
 
 ## History
 
+- 1.2.0: records the owner decisions of 22 December 2026: `protocol` is legacy only, and `portfolio` takes a total value and an aggregate risk as two separate values (#156).
 - 1.1.0: `entity` is the canonical type for `ent_…` ids, and `issuer` becomes a deprecated input alias. `fx_pair` is documented as a non-subject key. `SUBJECT_QUESTIONS` gains `measure` and `binding`: every quantity is a #174 quantity key, `none`, or pending an owner decision (protocol, portfolio). Adds `validateQuantityPayload` (subject cross-check), `protocolSubjectForSlug`, a complete inventory, a stronger storage rule with explicit exceptions, and generated tables (#156).
 - 1.0.0: first version (#156).

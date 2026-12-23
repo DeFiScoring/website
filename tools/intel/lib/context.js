@@ -1,3 +1,5 @@
+import { isHeldoutRecord } from './heldout-policy.js';
+
 /*
  * Local retrieval context assembly for the isolated internal engineering-
  * intelligence system (INT-052, #1120). Pure ESM: no network, no imports from
@@ -33,7 +35,7 @@ export const EXCLUSIONS = Object.freeze([
   'rights_denied', 'class_not_releasable', 'provenance_invalid', 'duplicate_content', 'over_budget',
   'injection_excluded', 'delimiter_collision', 'malformed_hit',
 ]);
-export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query']);
+export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer']);
 
 /** Instruction-like text (T06). Flagged and kept as quoted data by default; never obeyed. */
 export const INJECTION_PATTERNS = Object.freeze([
@@ -103,13 +105,13 @@ export function escapeItemText(text) {
 
 export const injectionSuspect = (text) => INJECTION_PATTERNS.some((re) => re.test(text));
 
-function validProvenance(p, text) {
+function validProvenance(p, lineCount) {
   if (!p || typeof p !== 'object') return false;
-  if (typeof p.path !== 'string' || !p.path || p.path.length > 512 || p.path.startsWith('/') || p.path.split('/').includes('..') || /[\s<>\u0000-\u001f]/.test(p.path)) return false;
-  if (!COMMIT.test(p.commit || '')) return false;
-  if (!Number.isInteger(p.line_start) || !Number.isInteger(p.line_end) || p.line_start < 1 || p.line_end < p.line_start) return false;
-  // The text must be exactly the cited lines.
-  return text.split('\n').length === p.line_end - p.line_start + 1;
+  if (typeof p.path !== 'string' || p.path.length > 512 || /^[A-Za-z]:/.test(p.path) || /[\\\s<>\u0000-\u001f]/.test(p.path)
+    || p.path.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return false;
+  if (typeof p.commit !== 'string' || !COMMIT.test(p.commit)) return false;
+  if (!Number.isSafeInteger(p.line_start) || !Number.isSafeInteger(p.line_end) || p.line_start < 1 || p.line_end < p.line_start) return false;
+  return lineCount === p.line_end - p.line_start + 1;
 }
 
 const frameHeader = (nonce, g) => `<<CONTEXT ${nonce} generation=${g.generation_id} manifest=${g.manifest_sha256}>>\n` +
@@ -135,14 +137,25 @@ export function assembleContext({
   heldout = new Set(), on_injection = 'flag', min_item_tokens = 24,
 } = {}) {
   if (typeof query !== 'string' || !query.length || query.length > 4096) return { ok: false, code: 'invalid_query' };
-  if (!Number.isInteger(budget_tokens) || budget_tokens <= 0) return { ok: false, code: 'invalid_budget' };
+  if (!Number.isSafeInteger(budget_tokens) || budget_tokens <= 0) return { ok: false, code: 'invalid_budget' };
   const g = generation;
   if (!g || typeof g.generation_id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(g.generation_id) || !DIGEST.test(g.manifest_sha256 || '') || !Array.isArray(g.records)) return { ok: false, code: 'invalid_generation' };
   if (g.verified !== true) return { ok: false, code: 'generation_unverified' };
+  if (g.revoked !== undefined && typeof g.revoked !== 'boolean') return { ok: false, code: 'invalid_generation' };
   if (g.revoked === true) return { ok: false, code: 'generation_revoked' };
 
-  const revoked = new Set(g.revocations || []);
-  const byId = new Map(g.records.map((r) => [r.record_id, r]));
+  if (g.revocations !== undefined && !Array.isArray(g.revocations)) return { ok: false, code: 'invalid_generation' };
+  const revoked = new Set();
+  for (const ref of g.revocations ?? []) {
+    if (typeof ref !== 'string' || !ref) return { ok: false, code: 'invalid_generation' };
+    revoked.add(ref);
+  }
+  const byId = new Map();
+  for (const record of g.records) {
+    const id = record?.record_id;
+    if (typeof id !== 'string' || !id || byId.has(id)) return { ok: false, code: 'invalid_generation' };
+    byId.set(id, record);
+  }
   const sorted = (Array.isArray(hits) ? hits : [])
     .map((h, i) => ({ h, i }))
     .sort((a, b) => (Number(b.h?.score) || 0) - (Number(a.h?.score) || 0) || String(a.h?.record_id).localeCompare(String(b.h?.record_id)) || a.i - b.i)
@@ -150,7 +163,17 @@ export function assembleContext({
   const nonce = sha256Hex(`${g.manifest_sha256}\u0000${query}\u0000${sorted.map((h) => h?.record_id).join('\u0000')}`).slice(0, 16);
 
   const header = frameHeader(nonce, g); const footer = frameFooter(nonce);
-  const frameTokens = count_tokens(header + footer);
+  const invalidTokenizer = { ok: false, code: 'invalid_tokenizer' };
+  const measure = (text) => {
+    try {
+      const tokens = count_tokens(text);
+      return Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null;
+    } catch {
+      return null;
+    }
+  };
+  const frameTokens = measure(header + footer);
+  if (frameTokens === null) return invalidTokenizer;
   if (frameTokens > budget_tokens) return { ok: false, code: 'budget_too_small', frame_tokens: frameTokens };
 
   const excluded = [];
@@ -166,18 +189,19 @@ export function assembleContext({
     seenRecords.add(h.record_id);
     const r = byId.get(h.record_id);
     if (!r) { exclude(h.record_id, 'not_in_generation'); continue; }
-    if (typeof r.text !== 'string' || !DIGEST.test(r.digest || '') || digestOf(r.text) !== r.digest) { exclude(r.record_id, 'digest_mismatch'); continue; }
-    // Revocations first, then lifecycle state.
+    // Check revocations before processing the record text.
     if (revoked.has(r.record_id) || revoked.has(r.digest) || r.state === 'revoked') { exclude(r.record_id, 'revoked'); continue; }
+    if (typeof r.text !== 'string' || !DIGEST.test(r.digest || '') || digestOf(r.text) !== r.digest) { exclude(r.record_id, 'digest_mismatch'); continue; }
     if (r.state === 'quarantined') { exclude(r.record_id, 'quarantined'); continue; }
     if (r.state !== 'admitted') { exclude(r.record_id, 'not_admitted', { state: r.state ?? null }); continue; }
-    if (r.eval_holdout === true || heldout.has(r.record_id) || heldout.has(r.digest)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
-    const trust = CLASS_TRUST[r.class];
+    if (isHeldoutRecord(r, heldout)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
+    const trust = typeof r.class === 'string' && Object.hasOwn(CLASS_TRUST, r.class) ? CLASS_TRUST[r.class] : null;
     if (!trust) { exclude(r.record_id, 'class_not_releasable', { class: r.class ?? null }); continue; }
     let permitted = false;
     try { permitted = rights(r, 'rag') === true; } catch { permitted = false; }
     if (!permitted) { exclude(r.record_id, 'rights_denied'); continue; }
-    if (!validProvenance(r.provenance, r.text)) { exclude(r.record_id, 'provenance_invalid'); continue; }
+    const lines = escapeItemText(r.text).split('\n');
+    if (!validProvenance(r.provenance, lines.length)) { exclude(r.record_id, 'provenance_invalid'); continue; }
     if (seenDigests.has(r.digest)) { exclude(r.record_id, 'duplicate_content'); continue; }
     const suspect = injectionSuspect(r.text);
     if (suspect && on_injection === 'exclude') { exclude(r.record_id, 'injection_excluded'); continue; }
@@ -186,15 +210,25 @@ export function assembleContext({
     const p = r.provenance;
     const base = { record_id: r.record_id, digest: r.digest, trust, path: p.path, commit: p.commit, injection_suspect: suspect };
     const cid = `C${items.length + 1}`;
-    const lines = escapeItemText(r.text).split('\n');
     // Whole item, or the longest line-prefix that fits; never a partial line.
     let chosen = null;
     for (let k = lines.length; k >= 1; k--) {
       const it = { cid, ...base, line_start: p.line_start, line_end: p.line_start + k - 1, truncated: k < lines.length };
       const block = itemOpen(nonce, it) + lines.slice(0, k).join('\n') + itemClose(nonce, it);
-      const tokens = count_tokens(header + body + block + footer);
-      if (tokens <= budget_tokens) { if (k === lines.length || count_tokens(block) >= min_item_tokens) chosen = { it, block }; break; }
-      if (k === lines.length && count_tokens(header + body + itemOpen(nonce, it) + itemClose(nonce, it) + footer) > budget_tokens) break; // not even an empty block fits
+      const tokens = measure(header + body + block + footer);
+      if (tokens === null) return invalidTokenizer;
+      if (tokens <= budget_tokens) {
+        if (!it.truncated) { chosen = { it, block }; break; }
+        const itemTokens = measure(block);
+        if (itemTokens === null) return invalidTokenizer;
+        if (itemTokens >= min_item_tokens) chosen = { it, block };
+        break;
+      }
+      if (k === lines.length) {
+        const emptyTokens = measure(header + body + itemOpen(nonce, it) + itemClose(nonce, it) + footer);
+        if (emptyTokens === null) return invalidTokenizer;
+        if (emptyTokens > budget_tokens) break;
+      }
     }
     if (!chosen) { exclude(r.record_id, 'over_budget'); continue; }
     seenDigests.add(r.digest);
@@ -203,8 +237,8 @@ export function assembleContext({
   }
 
   const text = header + body + footer;
-  const tokens_used = count_tokens(text);
-  if (tokens_used > budget_tokens) throw new Error('internal: context exceeded its budget'); // invariant; tests fuzz it
+  const tokens_used = measure(text);
+  if (tokens_used === null || tokens_used > budget_tokens) return invalidTokenizer;
   return {
     ok: true, version: CONTEXT_VERSION, generation_id: g.generation_id, manifest_sha256: g.manifest_sha256, nonce,
     budget_tokens, tokens_used, text,

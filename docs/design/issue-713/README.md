@@ -77,6 +77,11 @@ adversarial reviewer. All are untested with people or devices.
 | `K4DOpsPhone` | 390 | U177, U183 | Read-only source policy and recovery rehearsals for operators, with desktop hand-offs |
 | `K4DResearchDesk` | 1440 | U012, U101, U126 | Saved comparisons with notes and sync, issuer review with two-person sign-off, and the RWA assistant with refusals |
 
+`S805Study` (22 Dec 2026) is the paired-study flow for #805: matched Books A and B, from watchlist to a
+read-only handoff, at 390, 320 and 1440. It serves no U-ID, so the coverage totals do not change. The
+moderator script and answer key are in [`study-805-moderator.md`](study-805-moderator.md); keep them
+away from participants.
+
 The watch boards also draw watchlist and escalation states that `pass5/P03` and `P05` cover; treat
 `pass5/` as the reference for those.
 
@@ -137,6 +142,8 @@ Known limits:
 
 ## Unresolved product decisions
 
+Options and recommendations for the open items: [owner decisions, 22 Dec 2026](../../decisions/design-owner-decisions-2026-12-22.md).
+
 | # | Decision | Where it shows | Issue |
 |---|---|---|---|
 | D1 | Resolved 18 Dec 2026: a client viewer sees only the book they were granted. Other books are not listed, named or counted. `pass2/AdvisorDesk?role=viewer` now matches `pass4/A07*`. | `pass2/AdvisorDesk`, `pass4/A07*` | #723 |
@@ -150,7 +157,7 @@ Known limits:
 | D9 | Link the passes so journeys can be run without a facilitator, or accept facilitator navigation in the study. | all hubs | #713, #741 |
 | D10 | Template gallery (U068): design it or remove the check. | — | #724 |
 | D11 | Overview at 768 px (`pass2/Tablet`): add a check for it or fold it into U042–U047. It says "Data gap" with no sentence saying it is not zero. | `pass2/Tablet` | #719 |
-| D12 | The 9-of-10 priced book that #805 needs is not in the fixture. | fixture | #805, #716 |
+| D12 | Resolved 22 Dec 2026: matched study Books A and B each have 9 of 10 positions priced and unknown monetary coverage. The study itself has not been run. | `S805Study` | #805, #716 |
 | D13 | `/research/` stays behind the `research_entry` flag (off). | `pass1/More`, `R13*?scenario=flag` | #728 |
 | D14 | #542: option A, B or C, segments, sessions per segment and who does outreach. Nothing in the protocol runs until this is recorded. | — | #542, #805 |
 

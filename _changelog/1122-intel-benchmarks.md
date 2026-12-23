@@ -14,7 +14,9 @@ results are marked as not capability evidence.
   receives answers.
 - Fixed protocol: task order, seed, warm-up excluded, repetitions and recorded
   parameters. The result is an `intel-bench-result/1` record with protocol and
-  dataset hashes. With a fake clock it is byte-identical across runs.
+  dataset hashes. Validated inputs and runtime parameters are held fixed during
+  the run. Deterministic mock runs produce byte-identical records.
+- Runs on an injected clock or a test-double runtime are marked unmeasured.
 - A non-mock runtime runs only after an injected verifier confirms its
   authorization, before the first runtime call. Otherwise the run is refused
   with nothing executed. No trusted verifier exists yet, so the CLI refuses

@@ -238,6 +238,15 @@ const gapSet = new Set(gaps.map((g) => `${g.scope}|${g.reason}`));
   check("reference: the token is in no record or checkpoint", !JSON.stringify(ref.store.toJSON()).includes(TOKEN) && !JSON.stringify(ref.checkpoint).includes(TOKEN));
   const schemaOk = recs.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify([...CONTRACT.record_kinds[r.kind]].sort()) && r.schema_version === SCHEMA_VERSION);
   check("reference: every record has exactly its contract fields", schemaOk, recs.find((r) => JSON.stringify(Object.keys(r).sort()) !== JSON.stringify([...CONTRACT.record_kinds[r.kind]].sort())));
+
+{
+  const { record } = await import("../tools/intel/ci/schema.mjs");
+  const runs = recs.filter((r) => r.kind === "ci.backfill-run"), atts = recs.filter((r) => r.kind === "ci.backfill-attempt");
+  const run7 = (r) => record("run", { repository: r.repo, run_id: String(r.run_id), workflow: null, commit: "0".repeat(40), event: "push" }).id;
+  check("INT-007 join: each backfill run carries the id INT-007 gives that run", runs.length > 0 && runs.every((r) => r.ci_run === run7(r)));
+  check("INT-007 join: each backfill attempt carries the id INT-007 gives that attempt", atts.length > 0 && atts.every((a) =>
+    a.ci_attempt === record("attempt", { run: run7(a), attempt: a.attempt, started_at: "2026-12-01T00:00:00Z", finished_at: null, conclusion: "success" }).id));
+}
   check("reference: a checkpoint left done does nothing", (await runBackfill({ checkpoint: ref.checkpoint, store: ref.store, fetchImpl: async () => { throw new Error("no request expected"); }, clock: () => NOW })).state === "done");
   const again = await runToEnd({ store: ref.store });
   check("replay: running the whole backfill again adds nothing", again.r.state === "done" && again.checkpoint.stats.added === 0 && again.checkpoint.stats.duplicates > 0 && JSON.stringify(ref.store.hashes()) === JSON.stringify(refHashes), again.checkpoint.stats);
@@ -310,13 +319,13 @@ for (const crashAt of [1, 9, 23, 40]) {
   check("transient 502 and a reset connection are retried without a gap", out.r.state === "done" && JSON.stringify(out.store.hashes()) === JSON.stringify(refHashes) && hx.sleeps.length === 2, hx.sleeps);
 }
 {
-  const hx = harness({ faults: [{ match: /\/runs\/101\/artifacts\?/, times: 3, status: 500 }, { match: /\/runs\/103\/attempts\/1\/jobs/, times: 1, status: 404 }, { match: /\/runs\/104\/attempts\/1$/, times: 1, status: 403 }] });
+  const hx = harness({ faults: [{ match: /\/runs\/101\/artifacts\?/, times: 1, status: 404 }, { match: /\/runs\/103\/attempts\/1\/jobs/, times: 1, status: 404 }, { match: /\/runs\/104\/attempts\/1$/, times: 1, status: 404 }] });
   const out = await runToEnd({ hx });
   const g = new Map(out.store.records().filter((r) => r.kind === "ci.evidence-gap").map((r) => [`${r.scope}|${r.reason}`, r]));
-  check("persistent 500 on an artifact list → artifacts-unreadable gap, cause fetch-failed", g.get("run:101|artifacts-unreadable")?.cause === "fetch-failed", [...g.keys()]);
+  check("404 on an artifact list → artifacts-unreadable gap, cause not-found", g.get("run:101|artifacts-unreadable")?.cause === "not-found", [...g.keys()]);
   check("404 on a jobs page → jobs-unreadable gap, cause not-found; attempt kept as incomplete",
     g.get("run:103:attempt:1|jobs-unreadable")?.cause === "not-found" && out.store.records().find((r) => r.id === `attempt:${REPO}:103:1`)?.jobs_complete === false);
-  check("403 without a rate limit on an attempt → attempt-unreadable gap, cause permission-denied", g.get("run:104:attempt:1|attempt-unreadable")?.cause === "permission-denied");
+  check("404 on an attempt → attempt-unreadable gap, cause not-found", g.get("run:104:attempt:1|attempt-unreadable")?.cause === "not-found");
   check("the backfill still finishes", out.r.state === "done");
 }
 {
@@ -328,6 +337,53 @@ for (const crashAt of [1, 9, 23, 40]) {
   check("a run listing that keeps failing stops as failed, keeping its cursor", r1.state === "failed" && saved.cursor.window_start === "2026-12-02T00:00:00Z" && /503/.test(saved.last_error), { state: r1.state, cursor: saved.cursor, err: saved.last_error });
   const r2 = await go();
   check("failed: calling again resumes to the same records", r2.state === "done" && JSON.stringify(store.hashes()) === JSON.stringify(refHashes));
+}
+
+// ── CI24-06: a failed item never lets the cursor pass ───────────────────────
+{
+  const last = history().artifacts.get(321)[0].id;
+  const cases = [
+    ["503 on the final artifact (the Wave 14 fixture)", new RegExp(`/artifacts/${last}/zip$`), 503, 321],
+    ["401 on an artifact download", /\/artifacts\/5002\/zip$/, 401, 103],
+    ["500 on an artifact list", /\/runs\/101\/artifacts\?/, 500, 101],
+    ["500 on a jobs page", /\/runs\/103\/attempts\/1\/jobs/, 500, 103],
+    ["403 without a rate limit on an attempt", /\/runs\/104\/attempts\/1$/, 403, 104],
+  ];
+  for (const [label, match, status, runId] of cases) {
+    const fault = { match, times: Infinity, status };
+    const hx = harness({ faults: [fault] });
+    const store = createMemoryStore();
+    let saved = fresh();
+    const persisted = [];
+    const go = () => runBackfill({ checkpoint: saved, store, fetchImpl: hx.net.fetchImpl, token: TOKEN, clock: hx.clock, sleep: hx.sleep, limits: LIMITS, onCheckpoint: (cp) => { persisted.push(cp); saved = cp; } });
+    const r1 = await go();
+    const before = persisted.at(-2)?.cursor ?? fresh().cursor;
+    check(`CI24-06: ${label} → failed, cursor unmoved, run named, no gap for it`,
+      r1.state === "failed" && JSON.stringify(saved.cursor) === JSON.stringify(before) && saved.last_error.includes(String(runId))
+      && !store.records().some((x) => x.kind === "ci.evidence-gap" && /fetch-failed|permission-denied/.test(`${x.reason} ${x.cause}`)), { state: r1.state, cursor: saved.cursor, before, err: saved.last_error });
+    const r2 = await go();
+    check(`CI24-06: ${label} → still failing, a second call stays put`, r2.state === "failed" && JSON.stringify(saved.cursor) === JSON.stringify(before));
+    fault.times = 0;
+    const r3 = await go();
+    check(`CI24-06: ${label} → once it recovers, the missing item is collected and the records match the reference`,
+      r3.state === "done" && JSON.stringify(store.hashes()) === JSON.stringify(refHashes) && store.conflicts.length === 0);
+  }
+}
+
+// ── CI24-03: artifact bytes per call ────────────────────────────────────────
+{
+  check("CI24-03: the default cap is 500 MiB per call", CONTRACT.limits.max_bytes_per_call === 500 * 1024 * 1024);
+  const hx = harness(), store = createMemoryStore();
+  const limits = { ...LIMITS, max_bytes_per_call: 300 };
+  let saved = fresh(), calls = 0, most = 0, state;
+  do {
+    const from = hx.net.calls.length;
+    state = (await runBackfill({ checkpoint: saved, store, fetchImpl: hx.net.fetchImpl, token: TOKEN, clock: hx.clock, sleep: hx.sleep, limits, onCheckpoint: (cp) => { saved = cp; } })).state;
+    const ids = hx.net.calls.slice(from).filter((c) => c.host === "store.blob.core.windows.net").map((c) => Number(c.url.split("/").pop()));
+    most = Math.max(most, ids.reduce((n, id) => n + hx.h.blobs.get(id).length, 0));
+  } while (state === "running" && ++calls < 100);
+  check("CI24-03: a call stops before the cap and the next resumes to the same records",
+    state === "done" && calls > 0 && most <= 300 && JSON.stringify(store.hashes()) === JSON.stringify(refHashes), { state, calls, most });
 }
 
 // ── checkpoint refusals ─────────────────────────────────────────────────────
@@ -390,7 +446,7 @@ for (const crashAt of [1, 9, 23, 40]) {
   check("…beyond 90 days they are recorded as rejected:stale gaps", r2.state === "done" && store2.records().some((x) => x.reason === "rejected:stale") && !store2.records().some((x) => x.kind === "ci.artifact-receipt"));
 }
 
-check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.0.0");
+check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.2.0");
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

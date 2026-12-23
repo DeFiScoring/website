@@ -21,6 +21,8 @@
 // ACCOUNT_RISK_API_ENABLED is "true"; otherwise
 // their paths get this dispatcher's typed 404, as before they existed. The
 // variable goes on once migration 0060 is applied (owner / session 03).
+// Saved views (#233, handleSavedViews, SAVED_VIEW_ROUTES) work the same way,
+// behind SAVED_VIEWS_API_ENABLED and migration 0064.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to
@@ -40,6 +42,7 @@ import { handleV1Directory } from './assets.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
+import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -68,8 +71,9 @@ export const V1_ROUTES = Object.freeze([
 // V1_ROUTES is the public read registry: the API client and the contract index
 // treat every entry as public and served. The signed-in routes (#226–#228) are
 // declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
-// ACCOUNT_RISK_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES };
+// ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
+// SAVED_VIEWS_API_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -80,6 +84,7 @@ const ORDER = [
   ['handleSnapshots', handleSnapshots],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
+  ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

@@ -89,11 +89,11 @@
       "scale": "0-100",
       "direction": "higher_is_more_aligned",
       "quantity": "none (portfolio alignment)",
-      "output": "label and wallet band class",
+      "output": "label and alignment-specific class",
       "model": "none",
       "state": "unregistered",
-      "proposed": "own class names; not defi-band--*",
-      "note": "Styles a non-wallet number with wallet band classes."
+      "proposed": "register or retire alignment heuristic; its styles are alignment-specific",
+      "note": "Only emits alignment for a complete priced distribution; uses alignment-specific classes."
     },
     {
       "site": "assets/js/profiler.js#localSummary",
@@ -131,7 +131,6 @@
     "assets/js/rwa-report-snapshot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number"
   },
   "wallet_band_class_files": {
-    "assets/js/dashboard-risk.js": "conflict: wallet band classes on the 0-100 portfolio alignment number",
     "assets/js/dashboard-watchlist.js": "wallet: band from window.DefiBands.forScore on a wallet score (note: the class value includes the glyph and a space)"
   },
   "removed_by_523": [

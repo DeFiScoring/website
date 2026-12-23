@@ -27,9 +27,14 @@
 //   7. identity holds ingest.submit (collector only)            → 403
 //   8. per-identity quota (INT-006, injected)                   → 429
 //   9. strict validation; provenance fields present             → 422
-//  10. classification: customer data refuses the batch          → 422
-//  11. create-only write of the exact bytes to quarantine, with
-//      provenance bound to the authenticated key                → 202 / 200
+//  10. classification: customer data refuses the batch; a known
+//      credential format in the header refuses it too            → 422
+//  11. credentials are removed: every restricted record is replaced by its
+//      redacted copy, and the result is validated and classified again
+//      (owner decision 2026-12-22, CI24-05)                      → 422
+//  12. create-only write to quarantine, with provenance bound to the
+//      authenticated key. A batch without a credential is stored as the
+//      exact signed bytes                                        → 202 / 200
 //
 // The response and the log carry a request id and fixed codes only. Bytes are
 // never logged or returned; a 401 never says why (the reason is logged).
@@ -39,7 +44,7 @@ import { verifyRequest, HEADERS as SIG_HEADERS } from "./signature.js";
 import { validateBatch, resolveLimits, CONTRACT_VERSION as VALIDATION_CONTRACT } from "./validate.js";
 import { classifyRecord, createLogger, CONTRACT_VERSION as REDACTION_CONTRACT } from "./redaction.js";
 
-export const CONTRACT_VERSION = "intel-ingest-api/1";
+export const CONTRACT_VERSION = "intel-ingest-api/2";
 export const DEFAULT_AUDIENCE = "intel-ingest";
 export const DEFAULT_PATH = "/ingest";
 export const SUBMIT_GRANT = "ingest.submit";
@@ -61,7 +66,7 @@ export const ERROR_STATUS = Object.freeze({
   misconfigured: 503, ingest_disabled: 503, not_found: 404, method_not_allowed: 405,
   unauthorized: 401, forbidden: 403, unsupported_media_type: 415, length_required: 411,
   bad_content_length: 400, batch_too_large: 413, too_many_requests: 429, invalid_batch: 422,
-  missing_provenance: 422, customer_data: 422, store_unavailable: 503, rejected_by_store: 409,
+  missing_provenance: 422, customer_data: 422, credential_in_header: 422, not_redactable: 422, store_unavailable: 503, rejected_by_store: 409,
 });
 export const ERROR_CODES = Object.freeze(Object.keys(ERROR_STATUS));
 
@@ -76,6 +81,34 @@ export function checkEnvironment(env) {
   // INT-006: any value but exactly "enabled" (missing, drain, stopped, typo) stops submissions.
   if (env.INTEL_INGEST_STATE !== "enabled") return { ok: false, code: "ingest_disabled", reason: "kill_switch" };
   return { ok: true };
+}
+
+const MAX_PASSES = 4;
+/**
+ * The bytes to store. Lines without a credential are kept byte for byte; a
+ * restricted record becomes its redacted copy. Redaction repeats until a pass
+ * finds nothing new, because one replacement can expose the next match.
+ */
+function redactBatch(bytes, classified, { registry, limits, allow }) {
+  if (!classified.some((c) => c.disposition === "quarantine")) return { ok: true, bytes, exact: true };
+  const lines = new TextDecoder().decode(bytes).split("\n");
+  let changed = false;
+  for (const [i, first] of classified.entries()) {
+    if (first.disposition !== "quarantine") continue;
+    let c = first, passes = 1;
+    while (c.findings.some((f) => f.action !== "none" && f.class === "restricted")) {
+      if (passes++ > MAX_PASSES) return { ok: false, line: i + 2, path: "", detector: "unstable" };
+      c = classifyRecord(c.value, { allow });
+    }
+    // Nothing was found beyond markers it already had: keep its bytes.
+    if (passes > 1) { lines[i + 1] = JSON.stringify(c.value); changed = true; }
+  }
+  if (!changed) return { ok: true, bytes, exact: true };
+  const out = new TextEncoder().encode(lines.join("\n"));
+  // A marker must still satisfy the record's schema, or no reader could open the batch.
+  const v = validateBatch(out, { registry, limits });
+  if (!v.ok) return { ok: false, line: v.error.line, path: v.error.path, detector: v.error.code };
+  return { ok: true, bytes: out, exact: false };
 }
 
 async function readCapped(body, cap) {
@@ -178,10 +211,21 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       const missing = ["source_run_id", "source_run_attempt", "source_workflow", "source_artifact"].find((k) => h[k] === undefined);
       if (missing) return refuse("missing_provenance", { path: missing }, { ...who, path: missing });
 
+      // The header is stored, logged and copied into provenance, and cannot be
+      // redacted without changing what the batch is. An uncertain token is not
+      // refused here: artifact and repository names can look like one.
+      const inHeader = classifyRecord(h, { allow }).findings.find((f) => f.class === "customer-data" || (f.class === "restricted" && f.detector !== "high_entropy"));
+      if (inHeader) {
+        const { path: p, detector } = inHeader;
+        return refuse(inHeader.class === "customer-data" ? "customer_data" : "credential_in_header", { line: 1, path: p, detector, contract: REDACTION_CONTRACT }, { ...who, line: 1, path: p, detector });
+      }
+
+      const classified = [];
       const counts = { accept: 0, accept_redacted: 0, quarantine: 0, refuse: 0 };
       for (let i = 0; i < val.records.length; i++) {
         const c = classifyRecord(val.records[i], { allow });
         counts[c.disposition]++;
+        classified.push(c);
         if (c.disposition === "refuse") {
           // The architecture stores customer data nowhere: refuse the batch.
           const f = c.findings.find((x) => x.class === "customer-data");
@@ -189,14 +233,24 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
         }
       }
 
+      const clean = redactBatch(bytes, classified, { registry, limits: lim, allow });
+      if (!clean.ok) {
+        const { line, path: p, detector } = clean;
+        return refuse("not_redactable", { reason: detector, line, path: p, contract: REDACTION_CONTRACT }, { ...who, line, path: p });
+      }
+
       const store = quarantine(env);
       const put = await store.put({
         identity: { role: v.identity, id: v.key_id },
-        bytes,
+        bytes: clean.bytes,
         provenance: {
           repository: h.source_repository, commit: h.source_commit, workflow: h.source_workflow,
           run_id: h.source_run_id, run_attempt: h.source_run_attempt, artifact: h.source_artifact,
-          collector: v.key_id, declared_digest: "sha256:" + request.headers.get(SIG_HEADERS.content_sha256),
+          collector: v.key_id,
+          // The signed digest describes the stored bytes only when they are the
+          // signed bytes. After redaction it is left out: a digest of text that
+          // held a weak password could be used to guess it.
+          ...(clean.exact ? { declared_digest: "sha256:" + request.headers.get(SIG_HEADERS.content_sha256) } : {}),
         },
       });
       if (!put.ok) {
@@ -204,8 +258,8 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       }
       const summary = { records: val.records.length, accepted: counts.accept, accepted_redacted: counts.accept_redacted, quarantined: counts.quarantine };
       return finish(put.created ? 202 : 200,
-        { batch_id: h.batch_id, digest: put.digest, object_key: put.key, duplicate: !put.created, ...summary },
-        { ...who, batch_id: h.batch_id, object_key: put.key, records: summary.records, quarantined: summary.quarantined, bytes: bytes.byteLength });
+        { batch_id: h.batch_id, digest: put.digest, object_key: put.key, duplicate: !put.created, exact: clean.exact, ...summary },
+        { ...who, batch_id: h.batch_id, object_key: put.key, records: summary.records, quarantined: summary.quarantined, bytes: clean.bytes.byteLength });
     },
   };
 }

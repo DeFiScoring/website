@@ -4,7 +4,7 @@
  * which is what dashboard-risk.js calls when the user clicks "Run risk profile".
  *
  * Two modes:
- *   1. LOCAL  – always runs. Computes alignment score, concentration,
+ *   1. LOCAL  – runs only with a complete, priced allocation. Computes alignment score, concentration,
  *               limit-breach checks, and a deterministic textual summary
  *               from the actual portfolio + the chosen target profile.
  *   2. AI     – if window.DEFI_RISK_WORKER_URL is set (e.g. the deployed
@@ -15,7 +15,7 @@
  *
  * Result shape (consumed by dashboard-risk.js):
  *   {
- *     score: 0-100,                       // alignment to target
+ *     score: 0-100 or null,                       // alignment to target
  *     summary: string,
  *     recommendations: string[],          // bulletable text recs
  *     limit_breaches: string[],
@@ -135,8 +135,34 @@
     }
   }
 
+  // An allocation needs a measured, non-zero denominator. A partial scan,
+  // native-only fallback or unpriced holding is not a complete distribution.
+  // Use the current portfolio contract; an older payload with no completeness
+  // evidence is insufficient for this browser-side diagnostic.
+  function allocationProblem(portfolio) {
+    if (window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired()) return "session_ended";
+    if (!portfolio || portfolio.partial || portfolio.unavailable || portfolio.stale ||
+        ["partial", "stale", "unavailable"].includes(portfolio.status) ||
+        portfolio.pricingStatus !== "complete" || portfolio.unpricedCount !== 0 ||
+        !Array.isArray(portfolio.chains) || !portfolio.chains.length ||
+        portfolio.chains.some(c => !c || c.error || (c.errors && c.errors.length)) ||
+        !Array.isArray(portfolio.positions)) return "incomplete_portfolio";
+    if (portfolio.positions.some(p => !p || p.price_status !== "priced" ||
+        typeof p.value_usd !== "number" || !Number.isFinite(p.value_usd) || p.value_usd < 0)) return "incomplete_portfolio";
+    const total = portfolio.positions.reduce((sum, p) => sum + p.value_usd, 0);
+    return Number.isFinite(total) && total > 0 ? null : "no_priced_allocation";
+  }
+
   async function profile({ wallet, portfolio, target, target_profile_id }) {
-    const positions = (portfolio && portfolio.positions) || [];
+    const problem = allocationProblem(portfolio);
+    if (problem) return {
+      wallet, target_profile_id, score: null, unavailable: true, reason: problem,
+      summary: problem === "session_ended" ? "Session ended. Sign in again to see your allocation."
+        : problem === "no_priced_allocation" ? "No positive priced allocation; alignment is undefined."
+        : "Complete, priced portfolio data is unavailable; alignment cannot be computed.",
+      recommendations: [], limit_breaches: [], concentration: {}, class_actual: {}, source: null,
+    };
+    const positions = portfolio.positions;
     const { breakdown: actual } = classBreakdown(positions);
     const concentration = concentrationByProtocol(positions);
 

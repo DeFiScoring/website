@@ -16,7 +16,8 @@
       "ratings_lookup",
       "portfolio_review"
     ],
-    "default_mode": "public_only"
+    "default_mode": "public_only",
+    "portfolio_revision": "one concrete revision per selected book"
   },
   "masked_refusals": {
     "codes": [
@@ -66,12 +67,12 @@
           },
           "subject": {
             "type": "string",
-            "pattern": "^subj_[0-9a-f]{16}$",
-            "description": "Opaque subject id"
+            "pattern": "^subj_[0-9a-f]{16}$"
           },
           "as_of": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$"
           }
         }
       },
@@ -165,12 +166,16 @@
         "properties": {
           "position": {
             "type": "string",
-            "pattern": "^subj_[0-9a-f]{16}$",
-            "description": "Opaque subject id"
+            "pattern": "^subj_[0-9a-f]{16}$"
           },
           "shock_pct": {
             "type": "string",
             "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$"
           }
         }
       },
@@ -255,21 +260,25 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
+        "coverage",
+        "cutoff",
+        "revision",
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
         "items[].book",
         "items[].alias",
         "items[].revision",
         "items[].cutoff",
-        "next_cursor",
-        "coverage",
-        "cutoff",
-        "revision",
-        "provenance",
-        "data_budget"
+        "items[].status",
+        "next_cursor"
       ],
       "data_budget": {
         "units": 1,
@@ -281,6 +290,11 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable"
       ]
     },
     {
@@ -305,15 +319,21 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
+        "coverage",
+        "cutoff",
+        "revision",
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
         "book",
         "alias",
-        "revision",
-        "cutoff",
         "holdings[].id",
         "holdings[].alias",
         "holdings[].asset",
@@ -322,13 +342,19 @@
         "holdings[].reason",
         "subtotal_usd",
         "unsupported",
-        "coverage",
-        "loans",
-        "flow",
-        "method",
-        "provenance",
-        "correction",
-        "data_budget"
+        "loans.breached",
+        "loans.cross_scope_health_factor",
+        "loans.coverage",
+        "loans.scopes[].scope",
+        "loans.scopes[].state",
+        "loans.scopes[].health_factor",
+        "loans.scopes[].deficit_usd",
+        "loans.scopes[].buffer_usd",
+        "flow.pnl_usd",
+        "flow.linked_return_pct",
+        "method.id",
+        "method.version",
+        "correction.status"
       ],
       "data_budget": {
         "units": 2,
@@ -340,6 +366,14 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable",
+        "stale_evidence",
+        "evidence_unavailable",
+        "result_exceeds_budget"
       ]
     },
     {
@@ -374,21 +408,44 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
-        "book",
-        "a",
-        "b",
-        "differences",
-        "incompatibilities",
         "coverage",
         "cutoff",
         "revision",
-        "provenance",
-        "data_budget"
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
+        "book",
+        "a.id",
+        "a.method.id",
+        "a.method.version",
+        "a.revision",
+        "a.cutoff",
+        "a.shock (by asset)",
+        "a.scopes[].scope",
+        "a.scopes[].state",
+        "a.scopes[].health_factor",
+        "b.id",
+        "b.method.id",
+        "b.method.version",
+        "b.revision",
+        "b.cutoff",
+        "b.shock (by asset)",
+        "b.scopes[].scope",
+        "b.scopes[].state",
+        "b.scopes[].health_factor",
+        "differences[].scope",
+        "differences[].a",
+        "differences[].b",
+        "differences[].state_a",
+        "differences[].state_b",
+        "incompatibilities"
       ],
       "data_budget": {
         "units": 2,
@@ -400,6 +457,14 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable",
+        "stale_evidence",
+        "evidence_unavailable",
+        "result_exceeds_budget"
       ]
     },
     {
@@ -433,11 +498,19 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
+        "coverage",
+        "cutoff",
+        "revision",
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
         "book",
         "items[].id",
         "items[].alias",
@@ -445,12 +518,7 @@
         "items[].asset",
         "items[].amount",
         "items[].tx_ref",
-        "next_cursor",
-        "coverage",
-        "cutoff",
-        "revision",
-        "provenance",
-        "data_budget"
+        "next_cursor"
       ],
       "data_budget": {
         "units": 1,
@@ -462,6 +530,14 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable",
+        "stale_evidence",
+        "evidence_unavailable",
+        "result_exceeds_budget"
       ]
     },
     {
@@ -486,22 +562,28 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
-        "book",
-        "claims[].claim_id",
-        "claims[].statement",
-        "claims[].class",
-        "claims[].disagreement",
-        "claims[].sources",
         "coverage",
         "cutoff",
         "revision",
-        "provenance",
-        "data_budget"
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
+        "book",
+        "claims_coverage",
+        "claims[].claim_id",
+        "claims[].subject",
+        "claims[].measure",
+        "claims[].class",
+        "claims[].disagreement",
+        "claims[].sources[].origin",
+        "claims[].sources[].value"
       ],
       "data_budget": {
         "units": 1,
@@ -513,6 +595,14 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable",
+        "stale_evidence",
+        "evidence_unavailable",
+        "result_exceeds_budget"
       ]
     },
     {
@@ -537,21 +627,26 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "outgoing_fields": [
         "status",
-        "run_id",
-        "book",
-        "price_version",
-        "lines",
-        "total",
         "coverage",
         "cutoff",
         "revision",
-        "provenance",
-        "data_budget"
+        "provenance[].id",
+        "provenance[].class",
+        "data_budget",
+        "retry_after_s",
+        "next_step",
+        "run_id",
+        "book",
+        "price_version",
+        "lines[].task",
+        "lines[].model",
+        "lines[].amount",
+        "total"
       ],
       "data_budget": {
         "units": 1,
@@ -563,6 +658,12 @@
         "cutoff",
         "revision",
         "provenance"
+      ],
+      "result_statuses": [
+        "ok",
+        "data_quota_exhausted",
+        "data_quota_unavailable",
+        "result_exceeds_budget"
       ]
     }
   ]
