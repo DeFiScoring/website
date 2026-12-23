@@ -1,6 +1,7 @@
 ## Unreleased — Internal intelligence: local model runtime abstraction (#1117)
 
 - `tools/intel/runtime/runtime.mjs` defines a provider-neutral local inference interface. It covers capability negotiation, cancellation and deadlines through `AbortSignal`, output validation and structured error codes. `generate()` never throws and never returns provider error text.
+- JSON output that repeats an object key is refused, because a reader and the parser could take different values.
 - Inference is local only:
   - in-process or loopback providers;
   - a remote provider needs an unexpired approval record naming it, and is used only when a request names it;
@@ -9,4 +10,3 @@
 - `tools/intel/runtime/contract-suite.mjs` holds ten provider contract checks. The mock runtimes pass all of them, and the deliberately broken mocks each fail the check aimed at them.
 - Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The mock runtime tests in `test/intel-runtime.mjs` run offline.
 - No model or runtime is acquired, installed or run.
-- JSON output that repeats an object key is refused, because a reader and the parser could take different values.
