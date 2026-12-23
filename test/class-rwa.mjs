@@ -241,6 +241,18 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("#190 NAV: 5 minutes past the disclosed bound is overdue and withholds NAV", navDim(overdue).nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && overdue.display.size.nav_total === null, navDim(overdue));
   const abst = ev(withNav("rwa_nav_abstain_5min", 10 + fiveMin, { frequency_days: 30 }));
   check("#190 NAV: 5 minutes past the abstention limit is stale", navDim(abst).nav_stale_reason === "nav_age_past_abstention_limit", navDim(abst));
+  // Owner decisions 2026-12-23 (#190): later-dated and conflicting NAVs support no figure.
+  const later = ev(withNav("rwa_nav_later", 1, { frequency_days: 7, valuation_at: daysBefore(-1) }));
+  check("#190 NAV: valued after the evaluation time is insufficient, with no age and no total", navDim(later).state === "insufficient" && navDim(later).reason === "nav_valued_after_evaluation_time"
+    && later.display.nav_age_days === null && later.display.size.nav_total === null && later.display.nav_total_withheld === "nav_valued_after_evaluation_time" && later.display.size.distributed === 1_000_000, navDim(later));
+  check("#190 NAV: a later-dated valuation is not rated", run(withNav("rwa_nav_later_dec", 1, { frequency_days: 7, valuation_at: daysBefore(-1) })).dec?.state !== "rated");
+  const bad = ev(withNav("rwa_nav_baddate", 1, { frequency_days: 7, valuation_at: "last week" }));
+  check("#190 NAV: a valuation time that is not a date is insufficient, never fresh", navDim(bad).state === "insufficient" && navDim(bad).reason === "nav_valuation_time_invalid" && bad.display.size.nav_total === null, navDim(bad));
+  const second = (id, patch, finding) => complete(id, {}, (l) => { const e = l.find((x) => x.factor === "nav_valuation"); return [...l, { ...e, id: "e_nav_second", finding: { ...e.finding, ...finding }, ...patch }]; });
+  const clash = ev(second("rwa_nav_clash", {}, { frequency_days: 7 }));
+  check("#190 NAV: two different findings on one date conflict and withhold the total", navDim(clash).state === "conflicting" && clash.display.size.nav_total === null && clash.display.nav_total_withheld === "nav_conflicting", navDim(clash));
+  const same = ev(second("rwa_nav_same", {}, {}));
+  check("#190 NAV: two documents that agree still show the total", navDim(same).state === "assessed" && same.display.size.nav_total === 1_150_000 && same.display.nav_total_withheld === null, navDim(same));
   const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
   check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
 }
