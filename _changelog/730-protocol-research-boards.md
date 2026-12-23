@@ -16,7 +16,18 @@
 - Withdrawal liquidity is listed per reserve and no longer summed.
 - The phone has its own contract detail: version intervals, dependencies, oracle
   configuration, audits and affected positions.
-- Coverage register: U021 is now in part, because the phone has no
-  cross-protocol audit directory. 198 of 203 entries are designed on phone and
-  desktop, and 5 are in part.
+- The phone has the cross-protocol audit directory and the comparison, so
+  coverage entry U021 stays designed on both viewports (199 of 203).
+- When oracles differ, supply, debt and utilization are shown as a range, so
+  neither price is picked.
+- Each protocol opens with what changed, who it reaches and what is not known.
+- An audit with the same version label as the live code reads as "code match not
+  verified". Each audit and version opens a provenance record, and an audit
+  without a recorded scope reads as unknown.
+- New states: Loading, Offline, Access denied and Audits unavailable. Access
+  denied shows the same message whether or not positions exist.
+- Boundary blocks carry UTC dates, and incidents no longer predate the contracts
+  they concern.
+- The phone board scrolls with the page. Changing state returns to its top, and
+  Retry moves focus to the result.
 - New browser suite `test/prototype-713-p15.cjs`.

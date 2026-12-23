@@ -22,8 +22,8 @@ const { chromium } = require("playwright");
 
 const si = process.argv.indexOf("--shots");
 const SHOTS = si > 0 ? path.resolve(process.argv[si + 1]) : null;
-const LIST = ["observed", "frozen", "oracle", "conflict", "notapproved", "proxy", "failed", "stale", "noinc"];
-const DETAIL = ["observed", "frozen", "proxy", "oracle", "failed", "stale"];
+const LIST = ["observed", "frozen", "oracle", "conflict", "notapproved", "proxy", "failed", "audfail", "stale", "offline", "loading", "denied", "noinc"];
+const DETAIL = ["observed", "frozen", "proxy", "oracle", "failed", "audfail", "stale", "offline", "loading", "denied"];
 const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 320, height: 568 }, D1440 = { id: "1440", width: 1440, height: 900 };
 
 (async () => {
@@ -44,7 +44,11 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
     r.text = async () => (await r.page.locator("#dc-root").innerText()).split("\nState table")[0];
     r.btn = (name) => r.page.locator("#dc-root").getByRole("button", { name }).first();
     r.link = (name) => r.page.locator("#dc-root").getByRole("link", { name }).first();
-    r.on = () => r.page.locator('#dc-root nav[aria-label="Prototype state"] button[aria-pressed="true"]').innerText();
+    // The phone picks its state from a list, the desktop boards from buttons.
+    r.on = () => r.page.evaluate(() => { const s = document.getElementById("sc15"); return s ? s.selectedOptions[0].text : document.querySelector('#dc-root nav[aria-label="Prototype state"] button[aria-pressed="true"]').innerText; });
+    r.pick = async (label) => { await r.page.focus("#sc15"); await r.page.selectOption("#sc15", { label }); };
+    r.say = () => r.page.locator('#dc-root [role="status"]').first().textContent();
+    r.top = (id) => r.page.evaluate((i) => Math.round(document.getElementById(i).getBoundingClientRect().top), id);
     r.focus = () => r.page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
     return r;
   }
@@ -55,30 +59,44 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
   for (const s of DETAIL) for (const c of ["pool", "conf", "orc", "lst", "dex", "base"]) { CASES.push(["P15Phone", `scenario=${s}&contract=${c}`, P390], ["P15Contract", `scenario=${s}&contract=${c}`, D1440]); }
   for (const s of LIST) CASES.push(["P15Phone", `scenario=${s}`, P320]);
   for (const s of DETAIL) CASES.push(["P15Phone", `scenario=${s}&contract=lst`, P320]);
+  for (const s of LIST) for (const view of ["aud", "cmp"]) CASES.push(["P15Phone", `scenario=${s}&view=${view}`, P390]);
+  for (const view of ["aud", "cmp"]) CASES.push(["P15Phone", `view=${view}`, P320]);
   const bad = [];
-  for (const [b, q, v] of CASES) {
+  const check = async ([b, q, v]) => {
     const r = await open(b, q, v);
     const t = await r.text(), at = `${b}?${q} @${v.id}`;
     const m = await r.page.evaluate(() => {
       const root = document.getElementById("dc-root"), rb = root.firstElementChild.getBoundingClientRect();
-      const inX = (el) => { for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth && p.id !== "scr15") return true; return false; };
+      const inX = (el) => { for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) return true; return false; };
       return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, out: [...root.querySelectorAll("*")].filter((el) => { const x = el.getBoundingClientRect(); return x.width && !inX(el) && x.right > rb.right + 1; }).length,
-        small: [...root.querySelectorAll("button,a[href]")].filter((el) => { const h = el.getBoundingClientRect().height; return h && h < 43.5; }).length, unnamed: [...root.querySelectorAll("button,a[href]")].filter((el) => !(el.getAttribute("aria-label") || el.innerText).trim()).length };
+        small: [...root.querySelectorAll("button,a[href],select,summary")].filter((el) => { const h = el.getBoundingClientRect().height; return h && h < 43.5; }).length, unnamed: [...root.querySelectorAll("button,a[href]")].filter((el) => !(el.getAttribute("aria-label") || el.innerText).trim()).length,
+        live: root.querySelectorAll("[aria-live],[role=status],[role=alert]").length };
     });
+    if (m.live !== 1) bad.push([at, `${m.live} live regions`]);
     if (m.over > 0 || m.out || m.small || m.unnamed) bad.push([at, m]);
     if (r.errors.length) bad.push([at, r.errors]);
     if (/undefined|\bNaN\b|\{\{|\[object/.test(t)) bad.push([at, "raw value"]);
     if (/71 of 100|all inputs passed|Score 71/.test(t)) bad.push([at, "score published"]);
     if (/143,160,500/.test(t)) bad.push([at, "liquidity summed"]);
     if (/scenario=failed/.test(q) && /bytecode matches|· matched|Covers the (live|deployed|current)|is live|\(now\)|1\.21875|1 of 3|None recorded/.test(t)) bad.push([at, "reads as current after a failed read"]);
-    if (/scenario=stale/.test(q) && /· matched|bytecode matches|– now|\(now\)|sSTK-B now|1 of 3|Covers the|0\.05% apart/.test(t)) bad.push([at, "reads as current while stale"]);
+    if (/Covers (the|configurator)|picked at/.test(t)) bad.push([at, "a version label read as coverage"]);
+    if (/scenario=(failed|stale|offline)/.test(q) && /nothing has changed yet|pending, not executed/.test(t)) bad.push([at, "a pending change read as confirmed"]);
+    if (/scenario=failed/.test(q) && /Open record EX/.test(t)) bad.push([at, "a record link that opens nothing"]);
+    if (/\.\.(\s|$)/m.test(t)) bad.push([at, "doubled full stop"]);
+    if (/scenario=(stale|offline)/.test(q) && /· matched|bytecode matches|– now|\(now\)|sSTK-B now|1 of 3|Covers the|0\.05% apart/.test(t)) bad.push([at, "reads as current while stale"]);
     if (/scenario=proxy/.test(q) && (/1\.21875|1 of 3|v2\.1 · matched/.test(t) || !/unknown/i.test(t)) && !/contract=base/.test(q)) bad.push([at, "unknown implementation not carried"]);
-    if (SHOTS && /observed|proxy|failed|stale|frozen/.test(q) && !/contract=(orc|dex|base|conf)|tab=dex/.test(q)) {
-      if (b === "P15Phone") await r.page.addStyleTag({ content: "#dc-root>div{height:auto!important}#scr15{overflow:visible!important}" });
+    // The engineering notes describe rules for the builder, so only the reader's part is checked here.
+    if (/scenario=denied/.test(q) && /P-0\d|Book North|EX-104|1\.21875|computable/.test(t.split("Engineering")[0])) bad.push([at, "positions disclosed without access"]);
+    if (/scenario=loading/.test(q) && (!/Loading/.test(t) || /\$\d|HF 1|matched|No protocol safety score/.test(t.split("Engineering")[0]))) bad.push([at, "a value shown while loading"]);
+    if (/scenario=audfail/.test(q) && /AU-\d|No audit record|0 of 0|no audit covers/.test(t.split("Engineering")[0])) bad.push([at, "unavailable audits read as absent"]);
+    if (/scenario=oracle/.test(q) && /tab=lend|view=cmp/.test(q) && !(t.includes("$282,581,750 to $283,481,000") && t.includes("49.50% to 49.64%"))) bad.push([at, "one oracle picked for a total"]);
+    if (SHOTS && !/contract=(orc|dex|base)|tab=dex|notapproved|noinc/.test(q)) {
       await r.page.screenshot({ path: path.join(SHOTS, `${b}-${q.replace(/scenario=|&/g, "").replace(/=/g, "-")}-${v.id}.png`), fullPage: true });
     }
     await r.ctx.close();
-  }
+  };
+  const queue = CASES.slice();
+  await Promise.all([1, 2, 3, 4].map(async () => { while (queue.length) await check(queue.shift()); }));
   ok(`${CASES.length} board states render, fit, name controls at 44 px, publish no score and never read as current when they are not`, bad.length === 0, bad);
 
   // ------------------------------------------------------------- journeys
@@ -108,10 +126,10 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
   await r.ctx.close();
 
   r = await open("P15Phone", "scenario=proxy", P390);
-  await r.page.locator("#scr15").evaluate((e) => { e.scrollTop = 900; });
+  await r.page.evaluate(() => window.scrollTo(0, 900));
   await r.btn("Contract detail: sSTK-A proxy").click();
   t = await r.text();
-  ok("phone: contract detail opens in place, at the top, with focus on its heading", (await r.focus()) === "cd15" && (await r.page.locator("#scr15").evaluate((e) => e.scrollTop)) === 0 && (await r.on()) === "Unknown proxy");
+  ok("phone: contract detail opens in place, at the top, with focus on its heading", (await r.focus()) === "cd15" && Math.abs(await r.top("ph15")) <= 1 && (await r.on()) === "Unknown proxy");
   ok("phone detail: versions, dependencies, oracle, audits and affected positions", ["Version intervals", "0x…c9e1 matches no known version", "Admin and dependencies", "Oracle configuration", "Audit provenance", "affected positions", "0 of 3 positions computable"].every((x) => t.includes(x)));
   await r.link(/^Desktop page for this contract/).click();
   await r.page.waitForSelector("#bn15");
@@ -130,23 +148,116 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
   r = await open("P15Contract", "scenario=stale", D1440);
   await r.btn("Check again for newer data").click();
   ok("contract, stale: Check again reports the result and moves focus to it", /Checked again at 12:02:05 UTC/.test(await r.text()) && (await r.focus()) === "bn15");
+  await r.btn(/^Export/).click();
+  ok("contract: export reports what it prepared", /prepared on this device/.test(await r.text()));
   await r.btn("Source failed").click();
   t = await r.text();
+  ok("contract: the export message clears when the state changes", !/prepared on this device/.test(t));
   ok("contract, failed: coverage and P-01 not confirmed", /Coverage of the live version cannot be confirmed/.test(t) && /P-01 health factor not shown/.test(t) && /0 of 3 positions computable/.test(t));
   await r.btn("Retry").click();
   ok("contract: Retry restores the values and moves focus to the result", /1\.21875/.test(await r.text()) && (await r.focus()) === "bn15");
   await r.ctx.close();
 
+  // ------------------------------------------------- medium review findings
+  r = await open("P15Phone", "tab=lend", P320);
+  await r.page.evaluate(() => window.scrollTo(0, 1500));
+  await r.pick("Source failed");
+  t = await r.text();
+  ok("phone: a new state starts at its banner, keeps focus on the picker and is announced once", Math.abs(await r.top("ph15")) <= 1 && (await r.focus()) === "sc15" && /Protocol read failed/.test(await r.say()), [await r.top("ph15"), await r.focus(), await r.say()]);
+  await r.btn("Retry").click();
+  ok("phone: Retry moves focus to the result and dates it 12:00:31", (await r.focus()) === "bn15" && /Recovered/.test(await r.page.locator("#bn15").innerText()) && /read at 12:00:31 UTC/.test(await r.text()));
+  await r.btn("Compare protocols").click();
+  t = await r.text();
+  ok("phone: the comparison opens in place with the three protocols on each row", (await r.focus()) === "cx15" && ["Latest implementation change", "Oracle adapter v1.1", "1,313.02 not covered", "DX governance controls the fee switch"].every((x) => t.includes(x)));
+  await r.page.reload(); await r.page.waitForSelector("#cx15");
+  ok("phone: the address keeps the comparison open after a reload", /view=cmp/.test(r.page.url()));
+  await r.btn(/^← Back/).click();
+  await r.btn("Audit directory").click();
+  t = await r.text();
+  ok("phone: the audit directory lists every audit with scope, date and coverage", ["AU-04", "AU-11", "AU-22", "AU-27", "AU-31", "Scope not recorded", "5 of 5 audits shown", "code match is not verified"].every((x) => t.includes(x)));
+  await r.btn("LS-1").click();
+  ok("phone: the protocol filter narrows the directory and announces the count", /2 of 5 audits shown/.test(await r.say()) && !/AU-11/.test(await r.text()));
+  await r.btn("Open provenance: AU-27").click();
+  await r.page.locator("summary", { hasText: "AU-27 provenance" }).click();
+  t = await r.text();
+  ok("phone: provenance opens and names what is not recorded", ["Reviewed commit", "Reviewed bytecode hash", "Not recorded", "[AUDIT SOURCE]"].every((x) => t.includes(x)));
+  await r.btn(/^← Back to audit directory/).click();
+  ok("phone: Back returns to the audit directory", (await r.focus()) === "ax15");
+  await r.ctx.close();
+
+  r = await open("P15Desk", "scenario=offline&tab=lend", D1440);
+  await r.btn("Try again").click();
+  ok("desk, offline: Try again says it is still offline and moves focus to it", /Still offline at 12:02:35 UTC/.test(await r.text()) && (await r.focus()) === "bn15");
+  await r.btn("Audits unavailable").click();
+  t = await r.text();
+  ok("desk: an unavailable audit directory gives a reason, a retry and a way back", /The audit directory is unavailable/.test(t) && /Coverage is unknown, not absent/.test(t) && (await r.btn(/^Back to/).count()) === 1);
+  await r.btn("Retry audit records").click();
+  ok("desk: retrying audits brings the directory back", /5 of 5 shown/.test(await r.text()) && (await r.focus()) === "bn15");
+  await r.btn(/^Liquid staking/).click();
+  ok("desk: choosing a tab keeps focus on it and announces the protocol", /LS-1/.test(await r.say()) && (await r.page.evaluate(() => /^Liquid staking/.test(document.activeElement.innerText))));
+  await r.ctx.close();
+
+  r = await open("P15Contract", "", { id: "768", width: 768, height: 900 });
+  await r.btn(/^sSTK-A token proxy/).click();
+  ok("contract, one column: choosing a contract brings its detail into view with focus", (await r.focus()) === "cd15" && (await r.top("cd15")) >= (await r.page.evaluate(() => document.querySelector(".p713-bar").getBoundingClientRect().bottom)) && (await r.top("cd15")) < 300, [await r.focus(), await r.top("cd15")]);
+  await r.page.locator("summary", { hasText: "EX-204 record for v2.1" }).click();
+  ok("contract: a version record opens with address, hashes and source", ["Implementation address", "Deployed bytecode hash", "Synthetic record EX-204"].every(((x) => (y) => x.includes(y))(await r.text())));
+  await r.btn(/^Price oracle adapter/).click();
+  ok("contract: a record opened for one contract is not open on the next", (await r.page.locator("details[open]").count()) === 0);
+  await r.btn("Oracles differ").click();
+  await r.page.locator("summary", { hasText: "EX-202 record for v1.0" }).click();
+  await r.btn("Unknown proxy").click();
+  ok("contract: nor after a state button changes the contract", (await r.page.locator("details[open]").count()) === 0 && /^sSTK-A/.test(await r.page.locator("#cd15").innerText()));
+  await r.ctx.close();
+
+  for (const b of ["P15Phone", "P15Desk", "P15Contract"]) for (const [sc, name, times] of [["stale", "Check again for newer data", ["12:02:05", "12:02:35"]], ["offline", "Try again", ["12:02:35", "12:03:05"]]]) {
+    r = await open(b, `scenario=${sc}`, b === "P15Phone" ? P390 : D1440);
+    const seen = [];
+    for (const at of times) { await r.btn(name).click(); t = await r.text(); seen.push(t.includes(`clock ${at} UTC`) && (await r.page.locator("#bn15").innerText()).includes(`at ${at} UTC`)); }
+    ok(`${b}, ${sc}: the check can be repeated, and the clock agrees with it`, seen.every(Boolean), seen);
+    await r.ctx.close();
+  }
+
+  r = await open("P15Phone", "tab=lend&view=aud", P390);
+  await r.btn("Open provenance: AU-27").click();
+  await r.page.reload(); await r.page.waitForSelector("#cd15");
+  await r.btn(/^← Back to audit directory/).click();
+  await r.btn(/^← Back to Aave V3 Core/).click();
+  ok("phone: Back from a record and its directory returns to the protocol the reader came from", /^Aave V3 Core/.test(await r.page.locator("#pn15").innerText()));
+  await r.btn("Open record EX-202").click();
+  ok("phone: an implementation change opens its record", /^Price oracle adapter/.test(await r.page.locator("#cd15").innerText()));
+  await r.pick("Loading");
+  ok("phone: loading names the view that is open, with a way back", /^Price oracle adapter/.test(await r.page.locator("#ld15").innerText()) && /^Price oracle adapter/.test(await r.say()) && (await r.btn(/^← Back/).count()) === 1);
+  await r.ctx.close();
+
+  for (const b of ["P15Phone", "P15Desk", "P15Contract"]) {
+    r = await open(b, "scenario=observed", b === "P15Phone" ? P390 : D1440);
+    await r.page.locator("summary", { hasText: "EX-104 record" }).first().click();
+    const shown = /12,500 × 0\.78 ÷ 8,000 = 1\.21875/.test(await r.text());
+    await r.page.goto(r.page.url().replace("observed", "failed"));
+    await r.page.waitForSelector("#dc-root > *");
+    ok(`${b}: the P-01 record opens, and is absent after a failed read`, shown && !/EX-104 record/.test(await r.text()));
+    await r.ctx.close();
+  }
+
+  r = await open("P15Phone", "scenario=failed&tab=lend", P390);
+  await r.btn("Retry").click();
+  await r.link("Hub").click();
+  await r.page.waitForURL(/Main/);
+  await r.page.goBack(); await r.page.waitForSelector("#sc15");
+  ok("phone: after Retry, leaving and browser Back, the picker matches the state shown", (await r.on()) === "Observed" && !/Protocol read failed/.test(await r.text()), await r.on());
+  await r.ctx.close();
+
   // ------------------------------------------------------------ keyboard
-  for (const [b, q, v] of [["P15Phone", "contract=pool", P390], ["P15Phone", "", P390], ["P15Contract", "scenario=stale", D1440]]) {
+  for (const [b, q, v] of [["P15Phone", "contract=pool", P390], ["P15Phone", "", P390], ["P15Phone", "view=aud", P320], ["P15Contract", "scenario=stale", D1440]]) {
     r = await open(b, q, v);
     const stops = [];
     for (let i = 0; i < 45; i++) {
       await r.page.keyboard.press("Tab");
-      const f = await r.page.evaluate(() => { const el = document.activeElement; if (!el || !document.getElementById("dc-root").contains(el)) return null; const c = getComputedStyle(el); return { n: el.id || el.innerText.slice(0, 30), o: c.outlineStyle !== "none" && parseFloat(c.outlineWidth) >= 2, native: !/^(A|BUTTON)$/.test(el.tagName) }; });
+      const f = await r.page.evaluate(() => { const el = document.activeElement; if (!el || !document.getElementById("dc-root").contains(el)) return null; const c = getComputedStyle(el); return { n: el.id || el.innerText.slice(0, 30), o: c.outlineStyle !== "none" && parseFloat(c.outlineWidth) >= 2, hid: (() => { const f = document.querySelector("#ph15 > div:last-of-type"), x = el.getBoundingClientRect(); return !!f && !f.contains(el) && x.bottom > f.getBoundingClientRect().top + 1; })(), native: !/^(A|BUTTON|SELECT|SUMMARY)$/.test(el.tagName) }; });
       if (f && !f.native) stops.push(f);
     }
-    ok(`${b}?${q}: ${stops.length} button and link stops, each with a 2px focus outline`, stops.length > 8 && stops.every((s) => s.o), stops.filter((s) => !s.o));
+    ok(`${b}?${q}: ${stops.length} control stops, each with a 2px focus outline and clear of the sticky footer`, stops.length > 8 && stops.every((s) => s.o && !s.hid), stops.filter((s) => !s.o || s.hid));
     await r.ctx.close();
   }
 
