@@ -1,6 +1,6 @@
 {
  "schema": "intel.rejected-solution/1",
- "id": "rs1:2049305415eeaee1636b37e3518647d972ca2faf9fa62b7512d29c28fdbb9af4",
+ "id": "rs1:6137e754de7db7f6685ebd6cf8773c1a8f45a9ed4b49c320fcc5ec1e216b3545",
  "polarity": "rejected",
  "knowledge_state": "knowledge-candidate",
  "problem": {
@@ -52,13 +52,19 @@
    }
   ]
  },
+ "alternative": {
+  "summary": "Write last_value only when the rule did not fire, or after a dispatch that was not deferred.",
+  "ref": "commit 11df31d54f0a4c5c16becb64b32563372e40f2fc (PR #906)"
+ },
+ "applicability_limits": "Covers alert rules whose channels can be deferred, as in worker/handlers/cron.js. Recorded from history; the failure was not re-run.",
  "provenance": {
   "recorded_by": "DFS-20261219-INT-S14",
-  "recorded_at": "2026-12-19T16:30:00Z",
+  "recorded_at": "2026-12-22T14:39:45Z",
   "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
   "source_refs": [
    "#757",
-   "PR #906"
+   "PR #906",
+   "supersedes rs1:2049305415eeaee1636b37e3518647d972ca2faf9fa62b7512d29c28fdbb9af4 (recorded 2026-12-19; alternative and applicability limits added)"
   ]
  }
 }
