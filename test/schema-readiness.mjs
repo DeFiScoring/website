@@ -161,7 +161,7 @@ try {
 
   // Out-of-order histories, as production may have them: a later slot
   // recorded before earlier ones that landed after it.
-  const M18 = bySlot("0018"), M19 = bySlot("0019"), M20 = bySlot("0020"), M23 = bySlot("0023"), M24 = bySlot("0024"), M25 = bySlot("0025");
+  const M18 = bySlot("0018"), M19 = bySlot("0019"), M23 = bySlot("0023"), M25 = bySlot("0025");
   let needs = {};
   await attempt("prerequisites: filename order applies; what each file needs is found by applying it without earlier files (0025 needs 0019)", async () => {
     const bad = firstFailure(files);
@@ -215,14 +215,21 @@ try {
   });
 
   // The record faults again, in the 0018+ range (the cases above stop at 0014).
+  // The example is a file that creates one table and that no later file needs:
+  // with a needed one missing, the replay stops there instead (the 0019 case below).
+  const needed = new Set(Object.values(needs).flat());
+  const tablesOf = (f) => [...sql[f].matchAll(/^CREATE TABLE (?:IF NOT EXISTS )?(\w+)/gm)].map((m) => m[1]);
+  const LEAF = files.find((f) => slot(f) >= "0018" && !needed.has(f) && tablesOf(f).length === 1);
+  const LEAF_TABLE = LEAF ? tablesOf(LEAF)[0] : null;
+  await attempt("the example for the 0018+ cases exists: one table, needed by no later file", async () => [!!LEAF && needs[M25].includes(M19), LEAF]);
   await attempt("drift (0018+): a migration missing from the record, later ones recorded: its table is unexpected, naming the file, and it is pending but must not be applied", async () => {
-    const r = await run({ record: files.filter((f) => f !== M24) });
-    return [r.state === "drift" && has(r, "unexpected-table", `inclusion_decisions exists but its migration ${M24} is not recorded`) &&
-      r.pending.join() === M24 && (r.collides[M24] ?? []).includes("inclusion_decisions"), { drift: r.drift, pending: r.pending, collides: r.collides }];
+    const r = await run({ record: files.filter((f) => f !== LEAF) });
+    return [r.state === "drift" && has(r, "unexpected-table", `${LEAF_TABLE} exists but its migration ${LEAF} is not recorded`) &&
+      r.pending.join() === LEAF && (r.collides[LEAF] ?? []).includes(LEAF_TABLE), { drift: r.drift, pending: r.pending, collides: r.collides }];
   });
   await attempt("drift (0018+): a recorded migration that was never applied: its table is missing", async () => {
-    const r = await run({ apply: files.filter((f) => f !== M24), record: files });
-    return [r.state === "drift" && r.drift.length === 1 && has(r, "missing-table", "inclusion_decisions (created by a recorded migration)") && r.pending.length === 0, r];
+    const r = await run({ apply: files.filter((f) => f !== LEAF), record: files });
+    return [r.state === "drift" && r.drift.length === 1 && has(r, "missing-table", `${LEAF_TABLE} (created by a recorded migration)`) && r.pending.length === 0, r];
   });
   await attempt("drift (0018+): a recorded migration whose file is gone: the name has no file and its table has no migration", async () => {
     const gone = "0022_withdrawn_example.sql";
@@ -232,11 +239,11 @@ try {
     return [r.state === "drift" && r.drift.length === 2 && has(r, "recorded-without-file", `${gone} is in d1_migrations but not in migrations/`) &&
       has(r, "unexpected-table", "withdrawn_example is not created by any migration") && r.pending.length === 0, r];
   });
-  await attempt("drift (0018+): a renamed migration (0020): the old name has no file, the file is pending and collides with its own tables", async () => {
-    const old = M20.replace(/\.sql$/, "_v2.sql");
-    const r = await run({ record: swap(files, M20, old) });
+  await attempt("drift (0018+): a renamed migration that no later one needs: the old name has no file, the file is pending and collides with its own tables", async () => {
+    const old = LEAF.replace(/\.sql$/, "_v2.sql");
+    const r = await run({ record: swap(files, LEAF, old) });
     return [r.state === "drift" && has(r, "recorded-without-file", `${old} is in d1_migrations`) && !kinds(r).includes("unreplayable-history") &&
-      r.pending.join() === M20 && (r.collides[M20] ?? []).includes("observations") && summaryMarkdown(r).includes(`\`${M20}\` — do not apply yet: it creates`),
+      r.pending.join() === LEAF && (r.collides[LEAF] ?? []).includes(LEAF_TABLE) && summaryMarkdown(r).includes(`\`${LEAF}\` — do not apply yet: it creates`),
       { drift: r.drift.slice(0, 3), pending: r.pending, collides: r.collides }];
   });
   await attempt("drift (0018+): a renamed migration that a later one needs (0019): the replay stops at 0025 and the report says which recorded name has no file", async () => {

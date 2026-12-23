@@ -151,7 +151,9 @@ export function workdir({ siteDir, migrationsDir = path.join(ROOT, "migrations")
 
 function wrangler(args, cwd, env = {}) {
   const t = Date.now();
-  const r = spawnSync(BIN, args, { cwd, env: { ...WR_ENV, ...env }, encoding: "utf8", timeout: 180_000 });
+  // wrangler reprints its whole status table after every migration, so the output of a full apply
+  // passes Node's default 1 MiB at about 66 files, and Node then kills wrangler midway.
+  const r = spawnSync(BIN, args, { cwd, env: { ...WR_ENV, ...env }, encoding: "utf8", timeout: 180_000, maxBuffer: 64 * 1024 * 1024 });
   return { status: r.status, out: (r.stdout || "") + (r.stderr || ""), ms: Date.now() - t };
 }
 
