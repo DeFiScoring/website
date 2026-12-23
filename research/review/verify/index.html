@@ -13,7 +13,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="report-verify">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Verify a report</p>
+  {% include research-crumbs.html current="Verify a report" %}
   <h1>Verify a report</h1>
   <p class="rs-lede">Paste the report id and content hash printed on a report. We say whether we issued it. Nothing else about the report is shown.</p>
   <form id="rv-form" novalidate>

@@ -18,3 +18,8 @@
   archive-class tables untouched (old rows seeded), prunes `health_scores` as the
   control, and none of those tables has a wallet, address or user column.
   Provisional until #114 adds the durable archive table.
+
+**Market ingestion needs its evidence store.** Without one, a run used to write
+prices and supplies with only a hash of the source body. It now fails as
+`evidence_unavailable` before any request, and the market sink refuses the
+write. Market ingestion is off, so nothing changes today.
