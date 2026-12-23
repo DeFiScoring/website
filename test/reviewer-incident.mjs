@@ -29,6 +29,7 @@ const P = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sb = { window: {} };
 vm.createContext(sb);
+vm.runInContext(readFileSync(path.join(ROOT, "assets/js/data-table.js"), "utf8"), sb); // the page loads it first (#535)
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/reviewer-incident.js"), "utf8"), sb);
 const V = sb.window.DefiReviewerIncident;
 const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ").trim();

@@ -126,6 +126,7 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} item tombstoned: kept, successor linked, no alert-rule entry`, row(F.ids.KELOLD).succ === "/research/asset/?id=" + F.full.lists[0].items[3].lifecycle.successor_id && !row(F.ids.KELOLD).rule);
   ok(`${vp.name} loaded: threshold-rule entry point on live items (#227)`, rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.rule));
   ok(`${vp.name} loaded: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  ok(`${vp.name} loaded: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   // One formatter per quantity (#535): the same asset's cap reads the same on
   // the watchlist, the public index and the comparison.
   if (vp.name === VIEWPORTS[0].name) {
