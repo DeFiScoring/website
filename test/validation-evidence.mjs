@@ -127,9 +127,34 @@ check("browser list: no step in the pull-request browser job has continue-on-err
   check("browser list: rehearsal runs count separately; non-browser .mjs is ignored; continue-on-error is flagged",
     got.map((b) => b.id).join() === "test/a-a11y.cjs,test/b-a11y.cjs,rehearsal:test/a-a11y.cjs" && got[1].continue_on_error === true, got);
 }
-const deployList = new Set(browserScripts(DEPLOY, "build").map((b) => b.id));
-const notOnCandidate = prList.map((b) => b.id).filter((id) => !deployList.has(id));
-console.log(`NOTE  deploy candidate runs ${deployList.size} of the ${prList.length} pull-request browser scripts; not yet on the candidate (#571 acceptance, open): ${notOnCandidate.length}`);
+// The deploy runs the pull-request browser job itself, and `build` refuses to
+// start without its evidence. Each edit below must be noticed.
+{
+  const covered = (d, t) => {
+    const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:jekyll-build/.test(st.run || ""));
+    const ver = b.steps[at], stamp = b.steps.findIndex((st) => /release\.json/.test(st.run || ""));
+    const dl = b.steps.findIndex((st) => (st.with?.["artifact-ids"] || "") === "${{ needs.browser.outputs.site_evidence_artifact_id }}" && st.with["digest-mismatch"] === "error");
+    const outs = t.on.workflow_call.outputs || {}, site = t.jobs["jekyll-build"];
+    return j.uses === "./.github/workflows/tests.yml" && j.with?.scope === "site" && !j.secrets && j.if === "${{ !inputs.verify_only }}" &&
+      [].concat(b.needs).includes("browser") && dl >= 0 && at > dl && at < stamp && !ver.if && !ver["continue-on-error"] &&
+      /--sha "\$GITHUB_SHA"/.test(ver.run) && /--lockfile package-lock\.json/.test(ver.run) && /--digest "\$EVIDENCE_DIGEST"/.test(ver.run) && /--run-id "\$GITHUB_RUN_ID"/.test(ver.run) &&
+      /--attempt "\$EVIDENCE_ATTEMPT"/.test(ver.run) && /--require-prereq job\b/.test(ver.run) && ver.env?.EVIDENCE_DIGEST === "${{ needs.browser.outputs.site_evidence_digest }}" &&
+      ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.jekyll-build.outputs.evidence_${k} }}` && site.outputs?.[`evidence_${k}`]) &&
+      !site.if && /tests-site-\{0\}', github\.run_id/.test(t.concurrency.group);
+  };
+  check(`deploy: all ${prList.length} pull-request browser scripts run on the commit being deployed, and build verifies their evidence first`, covered(DEPLOY, TESTS), DEPLOY.jobs.browser);
+  const edit = (f) => { const d = structuredClone(DEPLOY), t = structuredClone(TESTS); f(d, t); return covered(d, t); };
+  const verStep = (d) => d.jobs.build.steps.find((st) => /--require-browser-from/.test(st.run || ""));
+  check("deploy: removing the browser job, its evidence check or its own concurrency group is noticed", [
+    (d) => { delete d.jobs.browser; }, (d) => { d.jobs.build.needs = ["test"]; }, (d) => { d.jobs.browser.with.scope = "all"; },
+    (d) => { verStep(d)["continue-on-error"] = true; }, (d) => { verStep(d).run = verStep(d).run.replace(/--require-browser-from \S+/, ""); },
+    (d, t) => { t.concurrency.group = "tests-${{ github.ref }}"; }, (d, t) => { t.jobs["jekyll-build"].if = "false"; },
+  ].every((f) => !edit(f)));
+  const CI = wf("ci.yml");
+  check("pull requests: ci.yml calls tests.yml with no scope, so both jobs and Tests result always run",
+    CI.jobs.tests.uses === "./.github/workflows/tests.yml" && CI.jobs.tests.with === undefined && TESTS.on.workflow_call.inputs.scope.default === "all" &&
+    TESTS.jobs["worker-tests"].if === "inputs.scope != 'site'" && TESTS.jobs.required.if === "always() && inputs.scope != 'site'", CI.jobs.tests);
+}
 
 // ── Workflow wiring ──────────────────────────────────────────────────────────
 const stepIndex = (job, pred) => (job.steps || []).findIndex(pred);
@@ -194,6 +219,8 @@ try {
   check("CLI write: create-only, an existing record is never overwritten", r.status !== 0 && JSON.parse(fs.readFileSync(path.join(tmp, "ev.json"), "utf8")).digest === ev.digest, r.stderr);
   r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", ev.digest, "--run-id", "77", "--attempt", "1", "--suites-from", "run.mjs", "--require-prereq", "suite");
   check("CLI verify: the record it wrote is accepted", r.status === 0 && /accepted/.test(r.stdout), r.stdout + r.stderr);
+  r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", "", "--run-id", "77", "--attempt", "1");
+  check("CLI verify: an empty --digest (a lost job output) → exit 1, not skipped", r.status === 1 && /digest-not-expected/.test(r.stdout), r.stdout);
   fs.writeFileSync(path.join(tmp, "package-lock.json"), '{"lockfileVersion":3,"changed":true}\n');
   r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", ev.digest, "--run-id", "77", "--attempt", "1");
   check("CLI verify: a changed lockfile → exit 1, named", r.status === 1 && /::error title=validation evidence lockfile-mismatch::/.test(r.stdout), r.stdout);

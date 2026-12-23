@@ -280,6 +280,41 @@ const PEG = { template_id: "peg_loss", template_version: 1, parameters: { asset_
   check("a JS number price is refused", refused);
 }
 
+/* ---------- currency and relationship cutoff (contract 1.2.0) ---------- */
+{
+  const eur = new Reader();
+  eur.getPortfolio = async (id) => ({ portfolio_id: id, base_currency: "EUR", name: "Fixture" });
+  const run = async (fx, o = {}) => (await analyzePortfolio(eur, { ...OPTS, scenario: PEG, ...(fx ? { fx } : {}), ...o })).analysis;
+  const usd = (await analyzePortfolio(new Reader(), { ...OPTS, scenario: PEG })).analysis;
+  const plain = await run();
+  check("USD prices are never labelled EUR: amounts stay in USD and say so", plain.inputs.base_currency === "USD" && plain.inputs.requested_currency === "EUR"
+    && plain.totals.valued === "1760.2495" && plain.converted.valued === null && plain.converted.reason === "no_fx_rate", plain.inputs);
+  check("…and the missing conversion is listed as an uncertainty", plain.uncertainty.some((u) => u.code === "base_currency_not_converted" && u.amounts_in === "USD"));
+  check("a portfolio in the price currency has no converted block", !("converted" in usd) && !("requested_currency" in usd.inputs));
+  const fx = { pair: "USD/EUR", rate: "0.92", as_of: "2026-06-01T23:00:00Z", source: "fixture", version: "fx_test_1" };
+  const conv = await run(fx);
+  // Hand computation: 1760.2495 × 0.92 = 1619.42954
+  check("a dated rate converts the total exactly, beside the USD figure", conv.converted.valued === "1619.42954" && conv.totals.valued === "1760.2495" && conv.converted.fx.version === "fx_test_1", conv.converted);
+  check("conversion changes no share, leg or scenario figure", JSON.stringify([conv.concentration, conv.lookthrough, conv.scenario.results]) === JSON.stringify([usd.concentration, usd.lookthrough, usd.scenario.results]));
+  check("the rate is part of the analysis id", conv.analysis_id !== plain.analysis_id && conv.analysis_id !== (await run({ ...fx, rate: "0.93" })).analysis_id);
+  const reason = async (o) => (await run({ ...fx, ...o })).converted.reason;
+  check("a rate dated after as_of is not used; one dated exactly at as_of is", await reason({ as_of: "2026-06-02T00:00:01Z" }) === "fx_rate_after_as_of" && (await run({ ...fx, as_of: AS_OF })).converted.valued === "1619.42954");
+  check("a rate at the age limit is used, one second older is stale", (await run({ ...fx, as_of: "2026-06-01T00:00:00Z" })).converted.valued === "1619.42954" && await reason({ as_of: "2026-05-31T23:59:59Z" }) === "stale_fx_rate");
+  check("a reversed pair, a zero rate, a number and an unsourced rate are refused", await reason({ pair: "EUR/USD" }) === "fx_pair_mismatch"
+    && await reason({ rate: "0" }) === "invalid_fx_rate" && await reason({ rate: 0.92 }) === "invalid_fx_rate" && await reason({ source: "" }) === "fx_rate_undated_or_unsourced");
+  const none = new Reader();
+  none.positions = [FAILED]; none.getPortfolio = eur.getPortfolio;
+  const unread = (await analyzePortfolio(none, { ...OPTS, fx })).analysis;
+  check("when nothing was read, the converted total is null too, never 0", unread.totals.valued === null && unread.converted.valued === null && unread.converted.reason === "nothing_was_read");
+
+  const dated = (as_of) => { const r = new Reader(); r.getGraph = async (v) => ({ registry_version: v, graph: { ...GRAPH, [A.WSTAB]: { ...GRAPH[A.WSTAB], to: [{ ...GRAPH[A.WSTAB].to[0], as_of }] } } }); return r; };
+  const later = (await analyzePortfolio(dated("2026-06-02T00:00:01Z"), OPTS)).analysis;
+  const at = (await analyzePortfolio(dated(AS_OF), OPTS)).analysis;
+  check("a wrapper link recorded after as_of is not used: its 510 stays opaque and the total holds", later.totals.opaque === "510" && later.totals.valued === "1760.2495", later.totals);
+  check("…and the later link is listed", later.uncertainty.find((u) => u.code === "relationship_after_as_of")?.relationships[0].from === A.WSTAB);
+  check("a link recorded exactly at as_of is used", at.totals.opaque === "0");
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

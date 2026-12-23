@@ -82,7 +82,8 @@ unchanged, with no numbers.
 `uncertainty` codes: `unpriced_positions`, `price_after_as_of`,
 `stale_prices`, `unknown_assets`, `unavailable_reads`, `opaque_value`,
 `max_depth_hit`, `cycles`, `duplicates_removed`,
-`scenario_range_not_available`.
+`scenario_range_not_available`, `relationship_after_as_of`,
+`base_currency_not_converted`.
 
 The same inputs give byte-identical output and the same `analysis_id`. The
 output is deeply frozen.
@@ -93,6 +94,21 @@ position is a failed read, `totals.valued` is `null`, with
 holdings that were read. With at least one successful read, `valued` is the
 subtotal of what was read and priced, and `unavailable_count` says how much is
 missing. The page shows "No subtotal" with the reason, never $0.
+
+**Currency (contract 1.2.0).** Every amount is in the currency of the price
+snapshot (`currency`, `USD` when it states none), and `inputs.base_currency`
+names that currency. Before 1.2.0 it named the portfolio's own setting, so USD
+totals of a EUR portfolio were shown as EUR. When the two differ,
+`inputs.requested_currency` holds the setting, and `converted` holds
+`{ currency, valued, opaque, fx }`. The caller supplies the rate as
+`fx: { pair: "USD/EUR", rate, as_of, source, version? }`. It must be a positive
+decimal string dated at or before `as_of` and within `max_price_age_ms`.
+Otherwise `converted.valued` is `null` with a `reason`. The product is exact and
+not rounded. Shares do not depend on the currency.
+
+**Relationship cutoff (contract 1.2.0).** A relationship dated after `as_of` was
+not known then. It is not followed, so its share is opaque, and
+`relationship_after_as_of` lists it. One dated exactly at `as_of` is used.
 
 ## Golden output
 
@@ -119,8 +135,9 @@ covers these states:
 - a scenario with a range;
 - the disclaimer.
 
-The fields are stable at contract version 1.1.0. The only change from 1.0.0
-is the nullable `valued` described above; 1.0.0 payloads still render.
+The fields are stable at contract version 1.2.0. Since 1.0.0, `valued` can be
+null, and `converted` and `requested_currency` appear when the portfolio is kept
+in another currency. Older payloads still render.
 
 ## D1 persistence: `worker/lib/portfolio-store-d1.js` (#229)
 

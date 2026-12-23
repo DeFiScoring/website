@@ -231,7 +231,7 @@ function mandateData() {
   const frozen = [...positions];
   const unknownDenom = [...positions, { position_id: "Unpriced vault share", value: null, groups: { issuer: "Issuer C" } }];
   const ev = evaluatePolicy(prior, frozen, { at });
-  const ex = withExceptions(ev, [{ id: "EX-12", key: "Issuer A", policy_version: "v3", assigned_to: "Reviewer R-4", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace: [{ at: "2026-12-02", by: "M-2", action: "requested" }, { at: "2026-12-03", by: "R-4", action: "approved" }] }], { now: at });
+  const ex = withExceptions(ev, [{ id: "EX-12", key: "Issuer A", policy_id: "POL-7", policy_version: "v3", assigned_to: "Reviewer R-4", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace: [{ at: "2026-12-02", by: "M-2", action: "requested" }, { at: "2026-12-03", by: "R-4", role: "Risk committee", action: "approved" }] }], { now: at });
   return { at, prior, next, positions, current: ex, dry: dryRun(prior, next, frozen, { at }), unknown: evaluatePolicy(prior, unknownDenom, { at }),
     preview: { value: "Compare a draft investment policy against the current revision and export the decision record." },
     evidence_ids: ["EV-X7-EXPOSURE", "EV-X7-POLICY"],

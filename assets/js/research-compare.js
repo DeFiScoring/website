@@ -56,14 +56,14 @@
   var NONE = function (text) { return S.badge("unavailable", { text: text || "No value" }); };
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
-  function cite(assetId, g, name, snapAsOf) {
+  function cite(assetId, g, name, snapAsOf, condition) {
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
-      snapshot_as_of: snapAsOf }, { name: name }) : "";
+      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
   }
   function ratingCell(x, asOf) {
     var g = x.rating || {};
-    var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of);
+    var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of, x.critical_condition);
     var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
     if (g.value == null) {
       return S.badge(g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient",

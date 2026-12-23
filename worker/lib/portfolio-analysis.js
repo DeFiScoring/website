@@ -26,17 +26,26 @@
  *   - A failed read is never a zero total. When every stored position is a
  *     failed read, totals.valued is null, with valued_status "unavailable"
  *     and a reason; "0" is reserved for holdings that were read.
+ *   - A relationship dated after `as_of` was not known then. It is not
+ *     followed: its share stays opaque, and the reason is listed.
+ *   - Every amount is in the currency of the prices, which `base_currency` in
+ *     the output names. A portfolio kept in another currency gets its total in
+ *     that currency as a separate `converted` block, and only from a dated
+ *     rate the caller supplies. Without one, nothing is relabelled.
  *   - The output is deeply frozen.
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
-import { lookThrough, concentration, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
+import { lookThrough, concentration, DEFAULT_MAX_DEPTH, graphKnownBy } from "./lookthrough.js";
 import { runScenario, canonicalJson } from "./scenarios.js";
 
 // 1.1.0 (#229): when no position was read at all (every read failed), the
 // valued total is null with valued_status "unavailable" and a reason, never "0".
-export const ANALYSIS_CONTRACT_VERSION = "1.1.0";
+// 1.2.0 (#230): inputs.base_currency is the currency of the amounts, not the
+// portfolio's setting; `converted` and `requested_currency` cover the rest.
+// Relationships dated after as_of are not followed.
+export const ANALYSIS_CONTRACT_VERSION = "1.2.0";
 export const READ_METHODS = Object.freeze(["getPortfolio", "listPositions", "getPrices", "getGraph"]);
 export const DEFAULT_DIMENSIONS = Object.freeze(["underlying", "issuer", "bridge", "chain"]);
 export const DEFAULT_MAX_PRICE_AGE_MS = 24 * 3600_000;
@@ -65,12 +74,15 @@ export function readOnly(reader, allowed = READ_METHODS) {
  *   getPortfolio(id)            → { portfolio_id, base_currency, name? } | null
  *   listPositions(id)           → [{ position_id, source_id, holder_ref, chain, asset_id|null,
  *                                    quantity, read: "ok"|"failed", provenance, oracle_feeds?, lending? }]
- *   getPrices(snapshot_id)      → { snapshot_id, as_of, prices: { [asset_id]: { price, as_of, source } } } | null
+ *   getPrices(snapshot_id)      → { snapshot_id, as_of, currency? (default USD), prices: { [asset_id]: { price, as_of, source } } } | null
  *   getGraph(registry_version)  → { registry_version, graph } | null
  * }
  * opts: { portfolio_id, as_of (ISO), price_snapshot_id, registry_version,
  *         dimensions?, max_depth?, max_price_age_ms?, scenario?: { template_id,
- *         template_version, horizon?, parameters, thresholds? }, evidence? }
+ *         template_version, horizon?, parameters, thresholds? }, evidence?,
+ *         fx?: { pair: "USD/EUR", rate, as_of, source, version? } }
+ * fx.rate is the price of one unit of the price currency in the portfolio's
+ * currency. It values a total; it is not a price anyone can trade at.
  *
  * Returns { ok: true, analysis } (frozen) or { ok: false, error, http, … }.
  */
@@ -90,6 +102,8 @@ export async function analyzePortfolio(reader, opts) {
   const registry = await r.getGraph(registry_version);
   if (!registry) return fail("insufficient_inputs", 422, { missing: [{ input: "registry", id: registry_version ?? null }] });
   const stored = await r.listPositions(portfolio_id);
+  const priceCurrency = snapshot.currency ?? "USD";
+  const wantedCurrency = portfolio.base_currency ?? "USD";
 
   const uncertainty = [];
   const note = (code, detail) => uncertainty.push({ code, ...detail });
@@ -120,7 +134,10 @@ export async function analyzePortfolio(reader, opts) {
     priced.push(row);
   }
 
-  const lt = lookThrough(priced, registry.graph, {
+  const known = graphKnownBy(registry.graph, asOfMs);
+  if (known.later.length) note("relationship_after_as_of", { count: known.later.length, relationships: known.later, effect: "not followed; its share is opaque" });
+
+  const lt = lookThrough(priced, known.graph, {
     maxDepth: opts.max_depth ?? DEFAULT_MAX_DEPTH,
     inputs: { registry_version: registry.registry_version, price_snapshot_id: snapshot.snapshot_id },
   });
@@ -147,7 +164,12 @@ export async function analyzePortfolio(reader, opts) {
   if (lt.duplicates.length) note("duplicates_removed", { count: lt.duplicates.length, duplicates: lt.duplicates });
 
   const conc = {};
-  for (const by of dims) conc[by] = concentration(lt, by, registry.graph);
+  for (const by of dims) conc[by] = concentration(lt, by, known.graph);
+
+  const nothingRead = stored.length > 0 && stored.every((x) => x.read === "failed");
+  const converted = wantedCurrency === priceCurrency ? null
+    : convertTotals(nothingRead ? null : lt.totals, priceCurrency, wantedCurrency, opts.fx, { asOfMs, maxAge });
+  if (converted?.valued === null) note("base_currency_not_converted", { requested: wantedCurrency, amounts_in: priceCurrency, reason: converted.reason });
 
   let scenario = null;
   if (opts.scenario) {
@@ -165,7 +187,8 @@ export async function analyzePortfolio(reader, opts) {
   }
 
   const inputs = {
-    portfolio_id, as_of, base_currency: portfolio.base_currency ?? "USD",
+    portfolio_id, as_of, base_currency: priceCurrency,
+    ...(converted ? { requested_currency: wantedCurrency } : {}),
     price_snapshot: { id: snapshot.snapshot_id, as_of: snapshot.as_of },
     registry_version: registry.registry_version,
     max_depth: opts.max_depth ?? DEFAULT_MAX_DEPTH, max_price_age_ms: maxAge,
@@ -173,7 +196,6 @@ export async function analyzePortfolio(reader, opts) {
       [...stored].sort((a, b) => (a.position_id < b.position_id ? -1 : 1)))))),
     position_count: stored.length,
   };
-  const nothingRead = stored.length > 0 && stored.every((x) => x.read === "failed");
   const analysis = {
     contract_version: ANALYSIS_CONTRACT_VERSION,
     analysis_id: null,
@@ -185,6 +207,7 @@ export async function analyzePortfolio(reader, opts) {
       unpriced_count: lt.totals.unpriced_count, unknown_count: lt.totals.unknown_count,
       unavailable_count: lt.totals.unavailable_count, duplicate_count: lt.totals.duplicate_count,
     },
+    ...(converted ? { converted } : {}),
     lookthrough: { lookthrough_id: lt.lookthrough_id, legs: lt.legs, edges: lt.edges, guards: lt.guards, duplicates: lt.duplicates },
     concentration: conc,
     scenario,
@@ -192,9 +215,24 @@ export async function analyzePortfolio(reader, opts) {
     uncertainty,
   };
   analysis.analysis_id = "pfa_" + hex(sha256(new TextEncoder().encode(canonicalJson({
-    inputs, lookthrough_id: lt.lookthrough_id, scenario_run_id: scenario?.run_id ?? null,
+    inputs, ...(converted ? { converted } : {}), lookthrough_id: lt.lookthrough_id, scenario_run_id: scenario?.run_id ?? null,
   })))).slice(0, 32);
   return { ok: true, analysis: deepFreeze(analysis) };
+}
+
+/** Totals in the portfolio's own currency, or null with the reason. Exact: no rounding. */
+function convertTotals(totals, from, to, fx, { asOfMs, maxAge }) {
+  const refuse = (reason) => ({ currency: to, valued: null, opaque: null, reason });
+  if (!totals) return refuse("nothing_was_read");
+  if (!fx) return refuse("no_fx_rate");
+  if (fx.pair !== `${from}/${to}`) return refuse("fx_pair_mismatch");
+  if (!D.isDecimal(fx.rate) || D.cmp(fx.rate, "0") <= 0) return refuse("invalid_fx_rate");
+  const at = Date.parse(fx.as_of);
+  if (!Number.isFinite(at) || !fx.source) return refuse("fx_rate_undated_or_unsourced");
+  if (at > asOfMs) return refuse("fx_rate_after_as_of");
+  if (asOfMs - at > maxAge) return refuse("stale_fx_rate");
+  return { currency: to, valued: D.mul(totals.valued, fx.rate), opaque: D.mul(totals.opaque, fx.rate),
+    fx: { pair: fx.pair, rate: D.normalize(fx.rate), as_of: fx.as_of, source: fx.source, version: fx.version ?? null } };
 }
 
 function deepFreeze(o) {
