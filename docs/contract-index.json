@@ -548,6 +548,14 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
+  },
+  {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
   }
  ],
  "tables": [
