@@ -263,8 +263,12 @@
       " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
       (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
       (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Live: the API's own file, built by this module on the server with the licence register applied.
+      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
+        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
+      }).join(" ") + "</p></section>" :
       '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>";
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
   }
 
   function download(name, type, text) {

@@ -1,0 +1,305 @@
+/* DeFi Scoring – research-live.js
+ *
+ * Live half of research-source.js (#217, #218, #220): reads the public read API
+ * (docs/data-contracts/read-api-v1.md) through DefiApi and answers in the
+ * shape the research pages render. research-source.js loads this file, and
+ * api-client.js, only when window.DEFI_RESEARCH_LIVE is true.
+ *
+ * Rules:
+ *   - A field the API does not serve is reported as not served. It is never
+ *     filled from the demo fixtures, guessed, or shown as zero.
+ *   - "not-found" needs the API's own not_found answer. An outage, a refusal
+ *     (401/403/429), a timeout or an unreadable body is "unavailable".
+ *   - Order comes from the API. A cohort is sorted or searched here only once
+ *     every row of the snapshot has been read, as the demo source does.
+ *
+ * Not served today, so said on the page: ratings in the ranking list, the
+ * timeline, peers, comparison, methodology changes (DefiApi.PENDING).
+ *
+ *   DefiResearchLive.create({ api, toolkit }) → { rankings, asset, bySymbol,
+ *     peers, compare, rating, changelog, licences }
+ */
+(function (root) {
+  "use strict";
+
+  var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var ID_RE = /^(ast|col)_[0-9a-hjkmnp-tv-z]{26}$/;
+  var EVIDENCE = "/api/v1/assets/{id}/evidence";
+  // Reads are capped: a cohort or directory larger than this is refused or
+  // left unnamed, never shown as if it were complete.
+  var RANK_LIMIT = 500, MAX_RANK_READS = 10, NAME_LIMIT = 200, MAX_NAME_READS = 10;
+  // The nft cohort is ranked by an indicative value, not a capitalization
+  // (#172), so the capitalization index does not list it.
+  var COHORTS = [{ id: "fungible", label: "Fungible tokens" }, { id: "rwa", label: "Real-world assets" }];
+  var RANK_REASON = {
+    "stale-input": "A price or supply reading is out of date",
+    "conflicting-sources": "Sources disagree beyond tolerance",
+    "no-attributable-supply": "Circulating supply is not published, so there is no capitalization to rank by",
+    "unreconciled-representation": "Wrapped or bridged supply is not reconciled yet",
+    "under-correction": "Under correction",
+    "licence-restricted": "Withheld under a source licence",
+    licence: "Withheld under a source licence",
+    "no-price": "No price observation",
+    "observed-zero": "The observed value is zero",
+    "cap-not-computed": "The capitalization could not be computed",
+    "inclusion-policy": "Excluded by the inclusion policy",
+    "inclusion-pending": "Inclusion decision pending",
+    tombstoned: "Asset merged, migrated or removed",
+    "not-in-this-snapshot": "Not in this ranking snapshot",
+    "not-in-a-published-snapshot": "Not in a published ranking snapshot",
+  };
+  var RELATION = { issued_by: "Issued by", custodied_by: "Custodied by", wraps: "Wraps", bridged_from: "Bridged from", migrated_to: "Migrated to", underlying_of: "Underlying of", receipt_of: "Receipt for",
+    redenominated_to: "Redenominated to", merged_into: "Merged into", split_into: "Split into" };
+
+  function day(iso) { return iso ? String(iso).slice(0, 10) : null; }
+  function endOf(d) { return d ? d + "T23:59:59.999Z" : null; }
+  function shortId(id) { return id.slice(0, 8) + "…" + id.slice(-4); }
+  function words(code) { return code ? RANK_REASON[code] || String(code).replace(/[-_]/g, " ").replace(/^./, function (c) { return c.toUpperCase(); }) : null; }
+  // "8500000.000000" → "8500000": the same published value without padding.
+  function plain(dec) { return dec == null ? null : String(dec).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""); }
+  function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+
+  // Why there is no answer, in words. Never the raw server message for an
+  // outage; the API's own text only where it describes the request.
+  function why(what, e) {
+    if (e.kind === "rate_limited") return what + " refused this request because too many were sent. Try again" + (e.retryAfter ? " in " + e.retryAfter + " seconds." : " in a minute.");
+    if (e.kind === "timeout") return what + " did not answer in time.";
+    if (e.kind === "network") return what + " could not be reached.";
+    if (e.kind === "aborted") return what + " request was interrupted.";
+    if (e.kind === "schema") return what + " answered in a form this page cannot read.";
+    if (e.kind === "unserved") return "This part of the read API is not available yet.";
+    if (e.httpStatus === 401 || e.httpStatus === 403) return what + " refused this request (HTTP " + e.httpStatus + ").";
+    return what + " did not answer" + (e.httpStatus ? " (HTTP " + e.httpStatus + ")." : ".");
+  }
+  function down(what, e, more) { return Object.assign({ ok: false, reason: "unavailable", message: why(what, e) }, more || {}); }
+  function gone(message, more) { return Object.assign({ ok: false, reason: "not-found", message: message }, more || {}); }
+
+  function create(opts) {
+    var api = opts.api, kit = opts.toolkit;
+
+    // Every page of a cursor list, or { complete: false } at the cap. `pin`
+    // must be the same on every page, or the walk is an error.
+    async function walk(read, q, max, pin) {
+      var data = [], first = null, cursor = null;
+      for (var i = 0; i < max; i++) {
+        var r = await read(Object.assign({}, q, cursor ? { cursor: cursor } : {}));
+        if (!r.ok) return r;
+        if (first && pin && pin(r) !== pin(first)) return { ok: false, error: { kind: "schema", message: "the pages came from different snapshots" } };
+        first = first || r;
+        data = data.concat(r.data);
+        var next = r.links && r.links.next;
+        cursor = next ? new URLSearchParams(String(next).split("?")[1] || "").get("cursor") : null;
+        if (!cursor) return { ok: true, data: data, meta: first.meta, status: first.status, complete: !next };
+      }
+      return { ok: true, data: data, meta: first.meta, status: first.status, complete: false };
+    }
+
+    function named(item) {
+      var id = item.id || item.subject.subject_id;
+      return { name: item.display_name || item.ticker || shortId(id), symbol: item.ticker || "", classes: item.class ? [item.class] : [] };
+    }
+
+    // ---- Index --------------------------------------------------------------
+    function inputDate(r) {
+      var at = [r.inputs && r.inputs.price_observed_at, r.inputs && r.inputs.supply_observed_at].filter(Boolean).sort();
+      return at[0] || null; // the older of the two: the value is no fresher than that
+    }
+    function row(r, names, snapAt) {
+      var id = r.subject.subject_id, n = names[id] || { name: shortId(id), symbol: "", classes: [] };
+      var cap = r.circulating_market_cap || {};
+      return {
+        asset_id: id, name: n.name, symbol: n.symbol, classes: n.classes, rank: r.rank,
+        rank_status: r.rank == null ? r.rank_status : r.tie ? "tied" : "ranked",
+        rank_reason: r.rank == null ? words(r.reason || cap.reason) || "No reason recorded" : null,
+        cap_usd: plain(cap.value), cap_status: cap.value == null ? "unavailable" : "observed", cap_as_of: cap.value == null ? null : inputDate(r) || snapAt,
+        rating: { status: "not_listed", value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null, confidence: null, coverage: null },
+      };
+    }
+
+    async function rankings(q) {
+      var known = COHORTS.filter(function (c) { return c.id === q.cohort; })[0];
+      if (q.cohort === "nft") return gone("NFT collections are ranked by an indicative value, not by capitalization, so this index does not list them.");
+      if (!known) return gone("No cohort named '" + q.cohort + "'.");
+      if (q.as_of && !DAY_RE.test(q.as_of)) return gone("'" + q.as_of + "' is not a date (YYYY-MM-DD).");
+      var at = endOf(q.as_of);
+      var got = await Promise.all([
+        walk(function (p) { return api.rankings(q.cohort, p); }, { include: "all", limit: RANK_LIMIT, as_of: at }, MAX_RANK_READS,
+          function (r) { return ((r.meta.coverage || {}).snapshot || {}).snapshot_id; }),
+        api.rankingSnapshots(q.cohort, {}),
+        walk(function (p) { return api.assets(p); }, { limit: NAME_LIMIT, as_of: at }, MAX_NAME_READS),
+      ]);
+      var rk = got[0], list = got[1], dir = got[2];
+      var dates = list.ok ? uniq(list.data.map(function (s) { return day(s.snapshot_at); })) : [];
+      if (!rk.ok) {
+        if (rk.error.kind === "not_found" || rk.error.kind === "invalid") return gone("The rankings service has no answer for this request: " + rk.error.message, { snapshots: dates });
+        return down("The rankings service", rk.error, { lastGood: dates.filter(function (d) { return !q.as_of || d < q.as_of; })[q.as_of ? 0 : 1] || null });
+      }
+      var snap = (rk.meta.coverage || {}).snapshot;
+      if (rk.status === "none-yet" || !snap) {
+        return gone(q.as_of ? "No " + known.label + " snapshot was published on or before " + q.as_of + "." : "No ranking has been published for " + known.label + " yet.", { snapshots: dates });
+      }
+      if (!rk.complete) return { ok: false, reason: "unavailable", message: "This cohort has more rows than this page reads, so it is not shown in part." };
+
+      var names = {}, c = snap.universe || rk.meta.coverage;
+      if (dir.ok) dir.data.forEach(function (x) { names[x.id] = named(x); });
+      var rows = rk.data.map(function (r) { return row(r, names, snap.snapshot_at); });
+      var unnamed = rows.filter(function (r) { return !names[r.asset_id]; }).length;
+      var shown = day(snap.snapshot_at);
+      if (dates.indexOf(shown) < 0) dates = uniq([shown].concat(dates)).sort().reverse();
+
+      var notices = [{ title: "Ratings", detail: "The ranking list does not carry risk ratings, so severity cannot be filtered or sorted here.",
+        rely: "Ranks and capitalizations are as published. Open an asset for its rating record." }];
+      if (rk.status === "partial") notices.push({ title: "Ranking", detail: "Part of this cohort is ranked.", missing: c.withheld + " of " + c.catalogued + " assets have no published rank", rely: "They stay listed with the reason." });
+      if (unnamed) notices.push({ title: "Names", missing: dir.ok ? unnamed + " assets have no directory record at this date" : why("The asset directory", dir.error),
+        rely: "Those assets are shown by identifier, and a search finds them only by identifier." });
+
+      var tie = snap.tie_policy || {};
+      var page = kit.page(rows, Object.assign({}, q, { band: null, status: null, sort: /severity$/.test(q.sort || "") ? "rank" : q.sort }), true);
+      return Object.assign(page, {
+        ok: true, demo: false, status: rk.status, notices: notices, unsupported: ["band", "status", "severity"],
+        snapshot: {
+          id: snap.snapshot_id, cohort: snap.cohort, as_of: snap.snapshot_at, published_at: snap.published_at, demo: false, model_version: null,
+          universe_count: c.ranked, universe_note: c.wording || "",
+          coverage: { note: c.ranked + " ranked, " + c.withheld + " withheld, " + c.excluded + " excluded, " + c.pending + " pending, of " + c.catalogued + " catalogued" },
+          tie_policy: tie.equal_values === "distinct-ranks" ? "Assets with the same published value get separate ranks, in identifier order." : tie.equal_values || "",
+          corrections: snap.restatement_note ? [{ date: day(snap.published_at), note: snap.restatement_note }] : [],
+        },
+        latest: shown === dates[0], snapshots: dates, requested_as_of: q.as_of && q.as_of !== shown ? q.as_of : null,
+        cohorts: COHORTS, classes: uniq(rows.reduce(function (a, r) { return a.concat(r.classes); }, [])).sort(),
+      });
+    }
+
+    // ---- Asset detail ---------------------------------------------------------
+    async function bySymbol(symbol) {
+      var r = await api.resolve({ ticker: symbol });
+      if (!r.ok) {
+        if (r.error.kind === "not_found" || r.error.kind === "invalid") return [];
+        throw new Error(why("The asset directory", r.error));
+      }
+      var ids = ((r.data && r.data.candidates) || []).map(function (c) { return c.id; });
+      return Promise.all(ids.map(async function (id) {
+        var a = await api.asset(id);
+        var n = a.ok && a.data.status !== "tombstoned" ? named(a.data) : { name: shortId(id), symbol: symbol, classes: [] };
+        return { asset_id: id, name: n.name, symbol: n.symbol || symbol, classes: n.classes, cohort: null };
+      }));
+    }
+
+    async function unknown(id, message) {
+      var c = [];
+      if (id && !ID_RE.test(id)) { try { c = await bySymbol(id); } catch (e) { c = []; } }
+      return gone(message + (c.length ? " Assets with the ticker " + id.toUpperCase() + ": " + c.map(function (x) { return x.name + " (" + x.asset_id + ")"; }).join(", ") + "."
+        : " Search by name or ticker on the research index."), { candidates: c, resolver: "/research/?q=" + encodeURIComponent(id || "") });
+    }
+
+    function record(d) {
+      var n = named(d);
+      var a = { asset_id: d.id, subject_type: d.subject.subject_type, name: n.name, symbol: n.symbol, classes: n.classes, lifecycle: { status: d.lifecycle || d.status } };
+      if (d.status === "tombstoned" || d.status === "delisted") {
+        var t = d.tombstone || {};
+        a.lifecycle = { status: "tombstoned", reason: "It was " + String(t.reason || d.status).replace(/[-_]/g, " "), date: day(t.effective_at) || "an unrecorded date", successor_id: t.successor || null };
+        return a;
+      }
+      a.deployments = (d.deployments || []).map(function (x) { return { chain: x.chain, natural_key: x.natural_key }; });
+      if (d.issuer) a.issuer = { name: "Registry entity", entity_id: d.issuer.id };
+      a.relationships = (d.relationships || []).filter(function (r) { return ID_RE.test(r.from === d.id ? r.to : r.from); }).map(function (r) {
+        var out = r.from === d.id, other = out ? r.to : r.from;
+        return { type: (RELATION[r.kind] || String(r.kind).replace(/_/g, " ")) + (out ? "" : " (from the other asset)"), asset_id: other, name: shortId(other) };
+      });
+      return a;
+    }
+
+    // The evidence body is already in the page's shape except for these.
+    function span(w) { return w && typeof w === "object" ? (day(w.start) || "?") + " to " + (day(w.end) || "?") : w; }
+    // A coded unit ("1 EOA holds upgrade, 0 not") goes in brackets, so the value
+  // before it is not read as part of it.
+  function unit(u) { return u && /^\d/.test(u) ? "(" + u + ")" : u; }
+  function published(s) {
+      s.dimensions = (s.dimensions || []).map(function (d) {
+        d.features = (d.features || []).map(function (f) {
+          return Object.assign({}, f, { label: String(f.label || f.key).replace(/[._]/g, " "), window: span(f.window), unit: unit(f.unit),
+            status: f.withheld_under_licence ? "unavailable" : f.status,
+            source: f.withheld_under_licence ? f.source + " (withheld under source licence)" : [].concat(f.source || []).join(" + ") || "No source recorded" });
+        });
+        d.evidence_ids = uniq(d.evidence_ids || []); // one observation can feed several inputs
+        return d;
+      });
+      s.evidence = (s.evidence || []).map(function (e) {
+        return Object.assign({}, e, { summary: (e.summary || "").replace(/: (-?[\d.]+) (\d.*)$/, ": $1 ($2)") || "Value withheld under source licence: " + e.licence });
+      });
+      s.rating = Object.assign({}, s.rating, { snapshot_id: s.snapshot_id, model_version: s.model_version });
+      return s;
+    }
+    function hasSnapshot(d) {
+      return d && d.asset && d.snapshot && typeof d.snapshot.snapshot_id === "string" && d.snapshot.rating && Array.isArray(d.snapshot.dimensions) ? null : "no rating snapshot in the body";
+    }
+    function capOf(cap) {
+      var none = function (reason) { return { rank: null, rank_status: "unavailable", rank_reason: reason, cap_usd: null, cap_status: "unavailable", cap_as_of: null }; };
+      if (!cap.ok) return none(cap.error.kind === "not_found" ? "Not in a published ranking snapshot" : why("The capitalization service", cap.error));
+      var d = cap.data, m = d.circulating_market_cap;
+      if (!m) return none("Ranked by an indicative value, not by capitalization");
+      var at = [d.price && d.price.observed_at, d.supply && d.supply.observed_at].filter(Boolean).sort()[0] || d.effective_at;
+      return { rank: d.rank, rank_status: d.rank == null ? d.rank_status : "ranked", rank_reason: d.rank == null ? words(d.reason || m.reason) : null, rank_as_of: d.effective_at,
+        cap_usd: plain(m.value), cap_status: m.value == null ? "unavailable" : "observed", cap_as_of: m.value == null ? null : at };
+    }
+
+    async function asset(id, asOf) {
+      if (!ID_RE.test(id || "")) return unknown(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
+      if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
+      var q = { as_of: endOf(asOf) };
+      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), api.get(EVIDENCE, { id: id }, q, { check: hasSnapshot }), api.capitalizationHistory(id, { limit: 500 })]);
+      var rec = got[0], ev = got[2], hist = got[3];
+      if (!rec.ok) {
+        if (rec.error.kind === "not_found" || rec.error.kind === "invalid") return unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
+        return down("The asset service", rec.error);
+      }
+      var a = record(rec.data);
+      var line = { events: [], coverage: null, unavailable: root.DefiApi.PENDING["/api/v1/assets/{id}/timeline"] ? "The history timeline is not served by the read API yet." : null };
+      if (a.lifecycle.status === "tombstoned") return { ok: true, demo: false, asset: a, snapshot: null, snapshots: [], latest: true, timeline: line, superseded_by: null };
+
+      var cap = capOf(got[1]), snap, downloads = null;
+      if (ev.ok) {
+        snap = Object.assign(published(ev.data.snapshot), cap);
+        if (!a.classes.length) a.classes = ev.data.asset.classes || [];
+        var file = function (f) { return "/api/v1/assets/" + id + "/evidence?format=" + f + "&snapshot=" + encodeURIComponent(snap.snapshot_id); };
+        downloads = { json: file("json"), csv: file("csv") };
+      } else {
+        var none = ev.error.kind === "not_found";
+        snap = Object.assign({ snapshot_id: null, as_of: cap.rank_as_of || endOf(asOf) || rec.meta.as_of, model_version: null, dimensions: [], evidence: [],
+          rating: { status: none ? "not_published" : "unreadable", value: null, band: null, message: none
+            ? "No rating of this asset " + (asOf ? "was published on or before " + asOf + "." : "is in force.") : why("The rating record", ev.error) } }, cap);
+      }
+      var dates = uniq((hist.ok ? hist.data.map(function (p) { return day(p.snapshot_at); }) : []).concat(ev.ok ? [day(snap.as_of)] : [])).sort().reverse();
+      return { ok: true, demo: false, asset: a, snapshot: snap, snapshots: dates, latest: !asOf || !dates.length || asOf >= dates[0],
+        timeline: line, superseded_by: ev.ok ? ev.data.superseded_by || null : null, downloads: downloads };
+    }
+
+    // ---- Rating record (#220) ---------------------------------------------------
+    async function rating(id, snapshotId) {
+      if (!ID_RE.test(id || "")) return gone(id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
+      var got = await Promise.all([api.get(EVIDENCE, { id: id }, { snapshot: snapshotId }, { check: hasSnapshot }), api.asset(id), api.corrections(id)]);
+      var ev = got[0], n = got[1].ok && got[1].data.status !== "tombstoned" ? named(got[1].data) : { name: shortId(id), symbol: "", classes: [] };
+      var a = { asset_id: id, subject_type: "asset", name: n.name, symbol: n.symbol, classes: n.classes };
+      if (!ev.ok) {
+        if (ev.error.kind === "not_found" || ev.error.kind === "invalid") return gone(snapshotId ? "No rating of " + a.name + " was published in snapshot " + snapshotId + "." : "No rating of " + a.name + " has been published.");
+        return down("The rating service", ev.error);
+      }
+      var s = published(ev.data.snapshot);
+      if (!snapshotId) return { ok: false, reason: "choose", asset: a, message: "A rating record is one published snapshot. The one in force is below.", snapshots: [{ snapshot_id: s.snapshot_id, as_of: s.as_of }] };
+      // Corrections to the asset's record that were applied after this rating was published.
+      var fixes = got[2].ok ? (got[2].data.entries || []).filter(function (e) { return e.state === "accepted" && e.recorded_at > s.published_at; }).map(function (e) {
+        return { id: e.request_id, occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at, summary: "Registry field corrected: " + String(e.field).replace(/_/g, " ") }; }) : [];
+      return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, corrections: fixes, changelog: [], changelog_ok: false, changelog_unserved: "The methodology changelog is not served by the read API yet." };
+    }
+
+    function unserved(message) { return function () { return Promise.resolve({ ok: false, reason: "unavailable", unserved: true, message: message }); }; }
+    return {
+      rankings: rankings, asset: asset, bySymbol: bySymbol, rating: rating,
+      peers: unserved("Peer groups are not served by the read API yet."),
+      compare: unserved("Comparison is not served by the read API yet, so nothing is compared here."),
+      changelog: unserved("The methodology changelog is not served by the read API yet."),
+      licences: unserved("The licence register is not served by the read API. Use the API's own export, which applies it."),
+    };
+  }
+
+  root.DefiResearchLive = { create: create, COHORTS: COHORTS.map(function (c) { return c.id; }) };
+})(typeof window !== "undefined" ? window : globalThis);

@@ -37,7 +37,7 @@
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
     return int + out + (parts[1] ? "." + parts[1] : "");
   }
-  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  function pct(frac) { var n = frac == null || frac === "" ? NaN : Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
 
   function readQuery() {
     var p = new URLSearchParams(location.search);
@@ -152,7 +152,8 @@
     var ans = await SRC.compare(q.ids, q.as_of);
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
-      S.render(body, "unavailable", { title: "Comparison", missing: ans.message, rely: "No values are shown rather than guessed.", view: view, action: { label: "Try again", href: location.href } });
+      S.render(body, "unavailable", { title: "Comparison", detail: ans.unserved ? ans.message : undefined, missing: ans.unserved ? undefined : ans.message, rely: "No values are shown rather than guessed.", view: view,
+        action: ans.unserved ? undefined : { label: "Try again", href: location.href } });
       return;
     }
     var shown = ans.subjects.map(function (x) { return x.asset_id; });

@@ -63,7 +63,7 @@
           title: "Rating", detail: g.status === "partially_assessed" ? "Partially assessed: no overall rating was published in this snapshot." : "No rating was published in this snapshot.",
           missing: C.text(cite).split("; ")[0].replace(/^.*?: /, ""), rely: "The dated record and its model version below." }) + "</div>";
     var dl = [
-      ["Subject", "Asset · " + esc(ans.asset.name) + " (" + esc(ans.asset.symbol || "") + ")"],
+      ["Subject", "Asset · " + esc(ans.asset.name) + (ans.asset.symbol && ans.asset.symbol !== ans.asset.name ? " (" + esc(ans.asset.symbol) + ")" : "")],
       ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
       ["Rating as of", t(g.as_of)],
       ["Model version", esc(cite.model_version || "not recorded") + ' · <a href="' + esc(C.methodology ? C.methodology(cite) : "/methodology/") + '" data-methodology>Methodology</a>'],
@@ -88,7 +88,7 @@
 
   function changes(ans) {
     var h = '<section aria-labelledby="rr-cl-h" data-section="changelog"><h2 id="rr-cl-h">Methodology changes behind this rating</h2>';
-    if (!ans.changelog_ok) return h + S.block("unavailable", { title: "Changelog", missing: "The changelog could not be loaded.", rely: "The record above." }) + "</section>";
+    if (!ans.changelog_ok) return h + S.block("unavailable", { title: "Changelog", detail: ans.changelog_unserved, missing: ans.changelog_unserved ? undefined : "The changelog could not be loaded.", rely: "The record above." }) + "</section>";
     if (!ans.changelog.length) return h + S.block("empty", { title: "Changelog", detail: "No changelog entry names this model version or asset." }) +
       '<p><a href="/research/changelog/">Full changelog</a></p></section>';
     return h + '<ul class="rl-list">' + ans.changelog.map(function (e) {
@@ -128,7 +128,7 @@
     var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
     $("rr-title").textContent = name;
     $("rr-crumb").textContent = name;
-    document.title = name + " (demo) · DeFi Scoring";
+    document.title = name + (ans.demo ? " (demo)" : "") + " · DeFi Scoring";
     $("rr-banners").innerHTML = banners(ans);
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);
     S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : "") + ".");

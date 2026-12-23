@@ -184,21 +184,28 @@ async function states(browser, base, vp) {
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
   await o.ctx.close();
 
-  // Live mode: the page shows the API's order, whatever it is, and a stale
-  // non-demo snapshot gets the stale banner.
+  // Live mode: the page shows the API's order, whatever it is, and a snapshot
+  // the API calls stale gets the stale banner. The real handlers are driven in
+  // test/research-live-a11y.cjs.
   const shuffled = [FIX.rows[3], FIX.rows[0], FIX.rows[29], FIX.rows[1], FIX.rows[2]];
   const apiCalls = [];
-  o = await open(browser, base, vp, "/research/?sort=severity", { live: true, route: { api: (u, route) => {
+  const env = (data, status, coverage) => JSON.stringify({ data, status, links: { self: "/x", next: null }, meta: { as_of: "2026-12-01T00:00:00Z", known_at: "2026-12-01T00:00:00Z",
+    generated_at: "2026-12-01T00:00:00Z", schema_version: "1.0.0-beta", policy_version: null, methodology_url: "/methodology/", license_notice: "", coverage: coverage || null } });
+  const counts = { catalogued: 5, ranked: 5, withheld: 0, excluded: 0, pending: 0 };
+  o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => {
     apiCalls.push(u.pathname + u.search);
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      snapshot: { ...FIX.snapshot, demo: false, id: "snap-live-test", as_of: "2026-12-01T00:00:00Z", freshness_budget_hours: 24, corrections: [] },
-      rows: shuffled, total: 5, unfiltered: 30, page: 1, pages: 1, latest: true, snapshots: ["2026-12-01"],
-      cohorts: [{ id: "fungible", label: "Fungible tokens" }], classes: ["native"] }) });
+    const body = u.pathname === "/api/v1/rankings/fungible"
+      ? env(shuffled.map((r) => ({ subject: { subject_type: "asset", subject_id: r.asset_id }, rank: r.rank, rank_status: r.rank == null ? "withheld" : "ranked", reason: r.rank == null ? "no-price" : null,
+          circulating_market_cap: { value: r.cap_usd, unit: "USD", reason: null }, inputs: { price_observed_at: r.cap_as_of, supply_observed_at: r.cap_as_of } })), "stale",
+        { ...counts, snapshot: { snapshot_id: "snap-live-test", cohort: "fungible", snapshot_at: "2026-12-01T00:00:00Z", published_at: "2026-12-01T00:00:00Z", universe: counts } })
+      : u.pathname === "/api/v1/assets" ? env(shuffled.map((r) => ({ id: r.asset_id, ticker: r.symbol, display_name: r.name, class: r.classes[0] })), "populated")
+      : env([], "populated");
+    return route.fulfill({ contentType: "application/json", body });
   } } });
   await settled(o.page);
-  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)));
-  ok(`${vp.name} live: sort and cohort are sent to the API`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /sort=severity/.test(c)), apiCalls);
-  ok(`${vp.name} live: an old non-demo snapshot shows the stale banner and no demo label`,
+  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)), await rowIds(o.page));
+  ok(`${vp.name} live: asks the served route, with no parameter it does not accept`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?")) && !apiCalls.some((c) => /[?&](sort|page|band|status|class|q)=/.test(c)), apiCalls);
+  ok(`${vp.name} live: a snapshot the API calls stale shows the stale banner and no demo label`,
     !!(await o.page.$('#rs-banners [data-state="stale"]')) && !(await o.page.$('#rs-banners [data-state="demo"]')));
   await o.ctx.close();
 

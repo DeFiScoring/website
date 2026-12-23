@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+// The research pages in live mode (#217, #218, #220, #139) in a real Chromium,
+// signed out, against the real /api/v1 handlers over a synthetic database
+// (test/lib/research-live-world.mjs): 320, 390, 768 and 1280px, and 200% zoom.
+//
+// Journey by keyboard: index → asset → rating record. Then each state a live
+// source can be in: denied, empty, stale, interrupted and recovered, withheld
+// under licence. Emulated browser evidence only: no device, no screen reader.
+//
+// Not part of `npm test` (needs a built site and a browser):
+//   npm run build && node test/research-live-a11y.cjs
+"use strict";
+
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const VPS = [{ name: "320px", width: 320, height: 640 }, { name: "390px", width: 390, height: 844 }, { name: "768px", width: 768, height: 1024 },
+  { name: "1280px", width: 1280, height: 900 }, { name: "200% zoom", width: 640, height: 400 }];
+let world, answer;
+
+// over(url) may return { status, body } or "abort"; anything else is the real handler.
+async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
+  const api = async (u, route) => {
+    const o = over(u);
+    if (o === "abort") return route.abort("connectionreset");
+    if (o) return route.fulfill({ status: o.status, contentType: "application/json", body: o.body || "{}" });
+    const r = await answer(world, u.pathname + u.search, { cleared });
+    return route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() });
+  };
+  const o = await H.newPage(browser, base, { width: vp.width, height: vp.height, api });
+  await o.ctx.addInitScript(() => { window.DEFI_RESEARCH_LIVE = true; });
+  o.fixtures = [];
+  o.page.on("request", (r) => { if (r.url().includes("/assets/fixtures/")) o.fixtures.push(r.url()); });
+  await o.page.goto(base + url);
+  await settled(o.page);
+  return o;
+}
+const settled = (page) => page.waitForFunction(() => {
+  const r = document.querySelector("#rs-results, #ra-body, #rr-body, #rc-body");
+  return r && !r.hasAttribute("aria-busy") && r.innerHTML.trim() !== "" && !document.querySelector('[data-state="loading"]');
+}, null, { timeout: 15000 });
+const text = (page) => page.innerText("[data-defi-view]");
+
+async function sound(o, vp, what) {
+  const wide = await o.page.evaluate(() => {
+    const w = document.documentElement.clientWidth;
+    return document.documentElement.scrollWidth <= w ? null : [...document.querySelectorAll("main *")].filter((e) => e.getBoundingClientRect().right > w + 1 && !e.closest(".dt-scroll")).slice(0, 3).map((e) => e.outerHTML.slice(0, 90));
+  });
+  ok(`${vp.name} ${what}: no sideways page scroll`, !wide, wide);
+  ok(`${vp.name} ${what}: no script error, no demo fixture read, no demo label`, !o.errors.length && !o.fixtures.length && !(await o.page.$('[data-state="demo"]')), { e: o.errors, f: o.fixtures });
+  const t = await text(o.page);
+  ok(`${vp.name} ${what}: no undefined, null, NaN or "[object" on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b).{10}/));
+}
+
+async function journey(browser, base, vp) {
+  const o = await open(browser, base, vp, "/research/"), page = o.page;
+  await sound(o, vp, "index");
+  const t = await text(page);
+  ok(`${vp.name} index: says ratings are not in this list, and prints no 0% coverage`, /does not carry risk ratings/.test(t) && !/(^|\s)0%/.test(t));
+  ok(`${vp.name} index: severity filters are off and severity has no sort button`, await page.isDisabled("#rs-band") && await page.isDisabled("#rs-status") && !(await page.$('#rs-table th[data-key="severity"] button')));
+  const overlap = await page.evaluate(() => [...document.querySelectorAll("#rs-table tbody tr")].filter((tr) => {
+    const b = tr.querySelector('[data-label="Rank"] .defi-state-badge'), a = tr.querySelector("th a");
+    if (!b || !a) return false;
+    const x = b.getBoundingClientRect(), y = a.getBoundingClientRect();
+    return x.right > y.left && x.left < y.right && x.bottom > y.top && x.top < y.bottom;
+  }).length);
+  ok(`${vp.name} index: the Unranked badge does not cover the asset name`, overlap === 0, overlap);
+
+  // Keyboard: Tab to the first asset's link and follow it.
+  let on = null;
+  for (let i = 0; i < 60 && on !== world.rated; i++) {
+    await page.keyboard.press("Tab");
+    on = await page.evaluate(() => { const a = document.activeElement, tr = a.closest && a.closest("#rs-table tbody tr"); return tr && a.matches("th a") ? tr.dataset.asset : null; });
+  }
+  ok(`${vp.name} keyboard: Tab reaches the first asset's link`, on === world.rated, on);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/research\/asset\//);
+  await settled(page);
+  ok(`${vp.name} keyboard: Enter opens that asset at the date of the ranking on screen`, page.url().includes(world.rated) && /as_of=2026-11-02/.test(page.url()), page.url());
+  ok(`${vp.name} asset on a date before any rating: says none was published, keeps the rank`, /No rating of this asset was published on or before 2026-11-02/.test(await text(page)) && /#1/.test(await text(page)));
+  await sound(o, vp, "asset, past date");
+  await o.ctx.close();
+}
+
+async function asset(browser, base, vp) {
+  const o = await open(browser, base, vp, "/research/asset/?id=" + world.rated), page = o.page;
+  await sound(o, vp, "asset");
+  const t = await text(page);
+  ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
+  ok(`${vp.name} asset: peers and timeline say they are not served, once each`, (t.match(/not served by the read API/g) || []).length === 2, t.match(/not served.{0,20}/g));
+  const dl = await page.$$eval("a[download]", (as) => as.map((a) => { const s = getComputedStyle(a); return { h: a.getAttribute("href"), c: s.color, b: s.backgroundColor }; }));
+  ok(`${vp.name} asset: both downloads are links to this snapshot, with readable text`, dl.length === 2 && dl.every((d) => d.h.endsWith(world.riskSnapshot) && d.c !== d.b), dl);
+  const thin = await page.$$eval("#ra-dims-table td, #ra-evidence-table td, #ra-evidence-table th", (c) => c.filter((e) => e.offsetParent && e.getBoundingClientRect().width < 60).length);
+  ok(`${vp.name} asset: no table cell is squeezed below 60px`, thin === 0, thin);
+  const [link] = await page.$$eval("a.defi-cite__link", (a) => a.map((x) => x.getAttribute("href")));
+  await page.goto(base + link);
+  await settled(page);
+  await sound(o, vp, "rating record");
+  ok(`${vp.name} rating record: opens the snapshot that was cited`, (await text(page)).includes(world.riskSnapshot));
+  await o.ctx.close();
+}
+
+async function states(browser, base, vp) {
+  const V = (page, sel) => page.$(sel).then(Boolean);
+  for (const [name, status] of [["denied (403)", 403], ["too many requests (429)", 429], ["down (503)", 503]]) {
+    const o = await open(browser, base, vp, "/research/", { over: () => ({ status }) });
+    ok(`${vp.name} index ${name}: unavailable, no table, a way to try again`, await V(o.page, '#rs-results [data-state="unavailable"]') && !(await V(o.page, "#rs-table")) && await V(o.page, '#rs-results a:has-text("Try again")'));
+    await sound(o, vp, "index " + name);
+    await o.ctx.close();
+  }
+  let o = await open(browser, base, vp, "/research/?cohort=rwa");
+  ok(`${vp.name} index with no published ranking: says so, not an outage`, /No ranking has been published for Real-world assets/.test(await text(o.page)) && !(await V(o.page, '#rs-results [data-state="unavailable"]')));
+  await sound(o, vp, "index, empty");
+  await o.ctx.close();
+
+  let cut = true;
+  o = await open(browser, base, vp, "/research/asset/?id=" + world.rated, { over: () => cut ? "abort" : null });
+  ok(`${vp.name} asset, connection cut: unavailable, not "not found", no figure`, await V(o.page, '#ra-body [data-state="unavailable"]') && !/not recorded|\/100/.test(await text(o.page)));
+  cut = false;
+  await o.page.reload(); await settled(o.page);
+  ok(`${vp.name} asset, connection back: a reload recovers`, /The worst dimension sets this rating/.test(await text(o.page)));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?id=" + world.stale);
+  ok(`${vp.name} asset with a stale input: no overall figure, reason in words`, /no overall rating/.test(await text(o.page)) && /out of date/.test(await text(o.page)) && !(await V(o.page, ".ra-big")));
+  await sound(o, vp, "asset, stale");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?id=" + world.rated, { cleared: false });
+  ok(`${vp.name} asset under the deployed licence register: values withheld and said so`, /withheld under source licence/i.test(await text(o.page)));
+  await sound(o, vp, "asset, licence-withheld");
+  await o.ctx.close();
+
+  for (const [name, url, re] of [["retired asset", "/research/asset/?id=" + world.tomb, /identifier is retired/], ["unknown asset", "/research/asset/?id=ast_00000000000000000000000000", /is recorded|No asset/],
+    ["compare", `/research/compare/?ids=${world.rated},${world.stale}`, /Comparison is not served/], ["changelog", "/research/changelog/", /not served/]]) {
+    if (name === "changelog") {
+      const p = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+      await p.ctx.addInitScript(() => { window.DEFI_RESEARCH_LIVE = true; });
+      await p.page.goto(base + url); await p.page.waitForSelector('#rl-body [data-state="unavailable"]', { timeout: 8000 }).catch(() => {});
+      ok(`${vp.name} changelog: says it is not served`, re.test(await text(p.page)));
+      await p.ctx.close(); continue;
+    }
+    o = await open(browser, base, vp, url);
+    ok(`${vp.name} ${name}: explained`, re.test(await text(o.page)), (await text(o.page)).slice(0, 300));
+    await sound(o, vp, name);
+    await o.ctx.close();
+  }
+}
+
+(async () => {
+  H.requireBuilt("research/asset/index.html");
+  const L = await import("./lib/research-live-world.mjs");
+  world = await L.buildLiveWorld(); answer = L.answer;
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); }
+    }));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
