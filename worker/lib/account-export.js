@@ -129,6 +129,12 @@ export const SECTIONS = {
     read: async (db, u) => (await all(db, "SELECT prefs_json, version, updated_at FROM alert_preferences WHERE user_id = ?", u))
       .map(({ prefs_json, ...r }) => ({ prefs: parse(prefs_json), ...r })),
   },
+  // Saved views (#233, migration 0064): names and screen parameters.
+  saved_views: {
+    tables: ["saved_views"],
+    read: async (db, u) => (await all(db, "SELECT id, kind, name, params_json, params_schema_version, pin_mode, pinned_as_of, pinned_snapshot_id, is_default, last_opened_at, created_at, updated_at FROM saved_views WHERE user_id = ? ORDER BY created_at, id", u))
+      .map(({ params_json, is_default, ...r }) => ({ ...r, params: parse(params_json), is_default: is_default === 1 })),
+  },
   // Kept outside the portfolio rows so a restored book can be reconciled
   // (#844); it outlives a deleted portfolio, so it is its own section.
   // Shared observations (#848, migration 0059): what each book subscribes to

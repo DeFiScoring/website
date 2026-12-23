@@ -66,12 +66,16 @@ const WALLET = "0x00000000000000000000000000000000000001A6";
   // ---- binding to the quantity contract (#174) -------------------------------
   check("quantity.js SUBJECT_TYPES mirrors this library exactly", JSON.stringify(QUANTITY_SUBJECT_TYPES) === JSON.stringify(SUBJECT_TYPES));
   check("bindingProblems() is empty", bindingProblems().length === 0, bindingProblems());
-  check("every SUBJECT_QUESTIONS quantity is a quantity key, 'none', or null while pending",
-    SUBJECT_TYPES.every((t) => { const q = SUBJECT_QUESTIONS[t]; return QUANTITY_KEYS.includes(q.quantity) || q.quantity === "none" || (q.quantity === null && q.binding === BINDING.pending); }));
+  check("every SUBJECT_QUESTIONS quantity is a quantity key, 'none', or null when undecided or several",
+    SUBJECT_TYPES.every((t) => { const q = SUBJECT_QUESTIONS[t]; return QUANTITY_KEYS.includes(q.quantity) || q.quantity === "none" || (q.quantity === null && [BINDING.pending, BINDING.separate].includes(q.binding)); }));
   check("every QUANTITIES subject type is a subject type here",
     QUANTITY_KEYS.every((k) => QUANTITIES[k].subject_types.every((s) => SUBJECT_TYPES.includes(s))));
-  check("the protocol and portfolio bindings are recorded as pending owner decisions, not decided",
-    ["protocol", "portfolio"].every((t) => SUBJECT_QUESTIONS[t].binding === BINDING.pending && /^Owner decision/.test(SUBJECT_QUESTIONS[t].pending)));
+  check("the protocol and portfolio bindings carry their dated owner decision, and nothing is pending",
+    SUBJECT_QUESTIONS.protocol.binding === BINDING.legacy && SUBJECT_QUESTIONS.portfolio.binding === BINDING.separate
+    && ["protocol", "portfolio"].every((t) => /^Owner decision 2026-12-22/.test(SUBJECT_QUESTIONS[t].decided))
+    && SUBJECT_TYPES.every((t) => SUBJECT_QUESTIONS[t].binding !== BINDING.pending));
+  check("a portfolio's total value and aggregate risk are two values with different quantities",
+    SUBJECT_QUESTIONS.portfolio.values.map((v) => v.quantity).join() === "market_size,risk_severity" && SUBJECT_QUESTIONS.portfolio.quantity === null);
   check("the protocol number keeps its legacy scale and non-conforming direction",
     SUBJECT_QUESTIONS.protocol.legacy?.direction === "higher_is_safer" && SUBJECT_QUESTIONS.protocol.legacy.conforms === false
     && /legacy/.test(SUBJECT_QUESTIONS.protocol.unit) && /non-conforming/.test(SUBJECT_QUESTIONS.protocol.direction));
@@ -199,7 +203,7 @@ const WALLET = "0x00000000000000000000000000000000000001A6";
     const m = doc.match(blockRe(name));
     check(`${DOC} block "${name}" equals the rendered table (run \`node test/subject.mjs --write\`)`, m && m[2] === md + "\n");
   }
-  check("contract records the pending owner decisions", /Pending owner decisions/.test(doc) && doc.includes("`higher_is_safer`"));
+  check("contract records the dated owner decisions", /### Owner decisions/.test(doc) && !/Pending owner decisions/.test(doc) && doc.includes("22 December 2026") && doc.includes("`higher_is_safer`"));
 
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);

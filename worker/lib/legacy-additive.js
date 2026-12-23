@@ -18,12 +18,13 @@
  * ruling, 2026-12-18: the legacy protocol payload carries no `quantity`;
  * `scale.direction` says how the number reads.
  *
- * `subject` is not added here. The wallet payload already carries it as
+ * The pure adapters add no `subject`. The wallet payload already carries it as
  * `{ subject_type, subject_id }`, set by the handler (#156, worker/lib/subject.js),
  * and it passes through untouched like every other key the body has. The
- * protocol payload gets none until a slug maps to a `prt_` registry id (#159);
- * when it does, the reference is built with worker/lib/subject.js, never as
- * `{ type, id }`.
+ * protocol `subject` needs the registry, so only serveLegacyProtocol adds it,
+ * when the route passes it the slug and the database: the slug's `prt_` id from
+ * its current registry mapping (#159, protocolSubjectForSlug), never as
+ * `{ type, id }`. A slug with no current mapping gets no `subject`.
  *
  * Served (#180): GET /api/wallet-score returns walletAdditive(body), and the
  * /api/score/{slug} route passes its body through serveProtocolAdditive at
@@ -33,6 +34,7 @@
  * Asset risk severity never appears here (it lives only under /api/v1).
  */
 import { LEGACY_INVENTORY } from './quantity.js';
+import { protocolSubjectForSlug } from './subject.js';
 
 /** What each payload may gain here. The wallet payload already has its own `model` (a version string). */
 export const ADDITIVE_KEYS = Object.freeze({
@@ -97,10 +99,20 @@ export function serveProtocolAdditive(body) {
   return protocolAdditive(body);
 }
 
-/** GET /api/score/{slug} Response → the same Response, its score-shaped body with scale and model added. Status and headers kept. */
-export async function serveLegacyProtocol(res) {
+/**
+ * GET /api/score/{slug} Response → the same Response, its score-shaped body with
+ * scale and model added. Status and headers kept.
+ *
+ * With { slug, db } it also states the protocol `subject` (#156), when the slug
+ * has a current registry mapping. The lookup is one indexed read and is made
+ * only for a score-shaped body. No mapping, no database or a failed read all
+ * leave the answer as it is without a subject: the score is never held back.
+ */
+export async function serveLegacyProtocol(res, { slug = null, db = null } = {}) {
   const body = await res.clone().json().catch(() => null);
   const out = serveProtocolAdditive(body);
   if (out === body) return res;
-  return new Response(JSON.stringify(out), { status: res.status, headers: res.headers });
+  // The route accepts a slug in any case and keys its caches in lower case.
+  const subject = typeof slug === 'string' ? await protocolSubjectForSlug(db, slug.toLowerCase()) : null;
+  return new Response(JSON.stringify(subject ? add(out, { subject }) : out), { status: res.status, headers: res.headers });
 }

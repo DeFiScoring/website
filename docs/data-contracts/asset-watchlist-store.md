@@ -42,8 +42,8 @@ does not depend on foreign-key enforcement.
   `asset_watchlist_items` rows and nothing else. Watched wallets keep
   `watchlist.size` (`worker/handlers/quota.js` counts `watched_wallets`); the
   test fills one and shows the other still accepts writes. The limit is passed
-  in by the caller. **No value is approved (#223)**, so `worker/lib/tiers.js`
-  has none; with no finite limit every add is refused as
+  in by the caller from `worker/lib/tiers.js` (5, 50, 500 or 100000 by plan,
+  set by the owner on 2026-12-22). With no finite limit every add is refused as
   `503 quota_not_configured`, never allowed by default. Over the limit:
   `402 { error: "limit_reached", quota_key: "asset_watchlist.size", current, used, limit }`
   (read by `assets/js/access-state.js` as `quota_exhausted`). The count and the

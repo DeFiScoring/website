@@ -52,6 +52,21 @@ An insufficient series gives no feature value. It gives the reason and the linea
 
 The common-dimension features `realized_volatility` and `max_drawdown` (`worker/lib/common-dimensions.js`, #177) are wired to the builder. `realizedVolatility(series, { periods_per_year })` and `maxDrawdown(series)` called with a builder series delegate to `seriesVolatility` and `seriesDrawdown`. An outage gap is then reported in the lineage and never bridged, and a redenomination is applied as a ratio, so it makes no return. Any other object answers `insufficient` with `series_not_from_builder`. A bare price array keeps the reference behaviour in `docs/models/oracles.md`: it has no gaps by construction, and on a gap-free series both paths agree to 1e-12. `test/common-dimensions.mjs` checks all three cases (DeFiScoring/website#512).
 
+## Feature record
+
+`seriesFeature(feature_key, series, { metric_key, computed_at, periods_per_year })` returns the #175 record for `realized_volatility` or `max_drawdown`. `recordFeature` (`worker/lib/lineage.js`) stores it, and `lineageChain` returns it with the evaluation. No new table or column is needed.
+
+| Field | Holds |
+| :--- | :--- |
+| `status` | `observed`; `partial` when any point was excluded or missing; `insufficient`, with no value, when the series gives none |
+| `sampling` | Expected and used points, the gap runs, and under `series` the lineage above: excluded counts and reasons, volume findings, flag states, applied edges, excluded observation ids. A drawdown adds its peak, trough and `spans_gap`. |
+| `missingness` | One entry per exclusion reason and for gaps, with its count, and one per check that was not made or only partly made (`not_evaluated`, `partial`). An unchecked flag is therefore never read as passed. |
+| `definition_version` | The builder version and the configuration version |
+
+Only the used observations are linked as inputs. When a registry edge joins two subjects, the feature belongs to the successor and each link keeps its own subject. `recordFeature` accepts another subject's observation only when the caller names it in `predecessors`.
+
+No scheduled job calls this yet: with the shipped limits every series is `insufficient` (`min_points_unset`).
+
 ## Configuration and change control
 
 - `configProblems(config)` refuses a configuration with:

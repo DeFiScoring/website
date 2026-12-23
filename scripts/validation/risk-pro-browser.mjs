@@ -3,19 +3,32 @@
 // and denied roles, and the export-retry path. Prints PASS/FAIL lines.
 //   node scripts/build-prototype-risk-pro.mjs && node scripts/validation/risk-pro-browser.mjs [outdir]
 import { chromium } from "playwright";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const url = (f, q = "") => "file://" + path.join(root, "prototype/risk-pro", f) + q;
 const shots = process.argv[2] || null;
 let failed = 0, n = 0;
 const check = (name, ok, d) => { n++; if (!ok) failed++; console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(d))); };
 
 const NEW = ["mobile-review.html", "assistant.html", "parity.html", "annex.html", "assurance.html"];
+const fixtures = ["treasury.html", "performance.html", "mandate.html", "fx-calendar.html", ...NEW];
+const server = createServer(async (request, response) => {
+  const file = new URL(request.url, "http://localhost").pathname.slice(1);
+  if (!fixtures.includes(file)) {
+    response.writeHead(404).end();
+    return;
+  }
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.end(await readFile(path.join(root, "prototype/risk-pro", file)));
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const url = (f, q = "") => `http://127.0.0.1:${server.address().port}/${f}${q}`;
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
 for (const [w, h] of [[390, 844], [320, 568], [1440, 900]]) {
-  for (const f of ["treasury.html", "performance.html", "mandate.html", "fx-calendar.html", ...NEW]) {
+  for (const f of fixtures) {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     const errors = []; page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(url(f));
@@ -81,6 +94,57 @@ for (const [w, h] of [[390, 844], [320, 568], [1440, 900]]) {
   await page.goto(url("mandate.html"));
   await page.locator("#grp").focus(); await page.keyboard.press("ArrowDown");
   check("mandate keyboard: regrouping by custodian with the keyboard announces the change", /Grouped by custodian/.test(await page.locator("#live").innerText()) && /Custodian K/.test(await page.locator("#exp").innerText()));
+  const limit = page.getByRole("textbox", { name: "Limit (%)" });
+  await limit.fill("80 bps");
+  check("mandate draft: editing disables exports until the comparison is current", await page.locator("#decision-pair").isDisabled());
+  await limit.press("Enter");
+  check("mandate draft: a limit with units is refused and focus returns to the field", await limit.getAttribute("aria-invalid") === "true"
+    && await limit.evaluate((input) => input === document.activeElement));
+  await limit.fill("80.04");
+  await page.getByLabel("Comparison").selectOption("gt");
+  await limit.press("Enter");
+  check("mandate draft: exact limit clears the draft while the original breach stays visible",
+    /Issuer A: clear/.test(await page.locator("#next").innerText()) && /Issuer A: breach/.test(await page.locator("#prior").innerText()));
+  await page.getByRole("button", { name: "Keep revision for review" }).press("Enter");
+  const save = page.waitForEvent("download");
+  await page.locator("#decision-pair").press("Enter");
+  const file = await save;
+  const pair = JSON.parse(await readFile(await file.path(), "utf8"));
+  check("mandate download: comparison keeps the two versions, evidence and original exception trace",
+    file.suggestedFilename() === "mandate-decision-comparison.json" && pair.review_state === "pending_review"
+    && pair.original.policy_version === "v3" && pair.revised.policy_version === "v4 (proposed)"
+    && pair.rows.some((r) => r.original_exception?.assigned_to === "Reviewer R-4" && r.revised_state === "clear")
+    && pair.evidence_ids.includes("EV-X7-EXPOSURE"));
+  await page.getByRole("button", { name: "Add to Pro report" }).press("Enter");
+  const attached = await page.locator("#attached-report").innerText();
+  await limit.fill("79");
+  await limit.press("Enter");
+  check("mandate report: changes to the draft leave the attached evidence and paired decisions frozen",
+    attached.includes("EV-X7-EXPOSURE") && attached === await page.locator("#attached-report").innerText()
+    && /Issuer A: breach/.test(await page.locator("#next").innerText()));
+  await page.locator("#import-review summary").press("Enter");
+  await page.getByRole("textbox", { name: "Quantity" }).fill("2");
+  await page.getByRole("button", { name: "Add row to CSV" }).press("Enter");
+  await page.locator("#review-csv").press("Enter");
+  check("mandate CSV: manual entry identifies a duplicate and requires confirmation", await page.locator("#use-csv").isDisabled()
+    && /Duplicate asset/.test(await page.locator("#import-notes").innerText()));
+  await page.locator("#undo-csv").press("Enter");
+  check("mandate CSV: undo restores the prior rows without changing the frozen positions", (await page.locator("#csv").inputValue()).split("\n").length === 3
+    && /2 of 2/.test(await page.locator("#coverage").innerText()));
+  await page.locator("#csv").fill("asset_id,quantity\nast_aaa,9 USD\n");
+  await page.locator("#review-csv").press("Enter");
+  check("mandate CSV: invalid quantity reports the row and leaves the frozen comparison intact", await page.locator("#use-csv").isDisabled()
+    && /Row 1, quantity: not decimal/.test(await page.locator("#import-notes").innerText()) && /2 of 2/.test(await page.locator("#coverage").innerText()));
+  await page.locator("#cancel-csv").press("Enter");
+  check("mandate CSV: cancel restores reviewed input and focuses it", await page.locator("#csv").evaluate((input) => input === document.activeElement)
+    && /positions are unchanged/.test(await page.locator("#live").innerText()));
+  await page.locator("#csv").fill("asset_id,quantity\nast_aaa,1\nast_aaa,2\nast_zzz,1\n");
+  await page.locator("#review-csv").press("Enter");
+  await page.locator("#keep-duplicates").press("Space");
+  await page.locator("#use-csv").press("Enter");
+  check("mandate CSV: confirmed duplicate lots and unknown identifiers remain visible, with indeterminate limits",
+    /2 of 3/.test(await page.locator("#coverage").innerText()) && /ast_zzz/.test(await page.locator("#exp").innerText())
+    && /Issuer A: indeterminate/.test(await page.locator("#next").innerText()));
   await page.goto(url("fx-calendar.html"));
   await page.locator("#agenda summary").first().focus(); await page.keyboard.press("Enter");
   check("fx keyboard: an obligation opens with Enter and shows rate and side", /buy base at ask|sell base at bid/.test(await page.locator("#agenda details").first().innerText()));
@@ -150,5 +214,6 @@ for (const f of ["treasury.html", "performance.html", "mandate.html", "fx-calend
   await page.close();
 }
 await browser.close();
+server.close();
 console.log(`\n${n - failed}/${n} passed`);
 process.exit(failed ? 1 : 0);

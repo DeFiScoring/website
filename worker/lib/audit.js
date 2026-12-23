@@ -81,6 +81,9 @@ export const ACTIONS = Object.freeze({
   "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
   "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
   "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  // Offline computation results (#529, worker/handlers/admin/compute-import.js):
+  // outputs go to the evidence bucket, so an intent row precedes the import.
+  "compute.run.import": { criticality: "critical", resource: "compute_run", fields: ["state", "model_family", "model_version", "envelope_hash", "result", "objects", "error"], external: true },
 });
 
 export const REASON_MAX = 500;
