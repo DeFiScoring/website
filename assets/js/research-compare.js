@@ -202,7 +202,7 @@
         " side by side" + (q.as_of ? " as published on or before " + esc(q.as_of) : ", most recent snapshots") +
         (mark ? ". Rows whose values differ are marked “Differs”." : ok.length >= 2 ? ". Differences are not marked because a comparability check failed." : ".") + "</caption>" +
         '<thead><tr><th scope="col">Measure</th>' + ok.map(function (x) {
-          return '<th scope="col" data-subject="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + '">' + esc(x.name) + "</a>" +
+          return '<th scope="col" data-subject="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + (q.as_of ? "&amp;as_of=" + esc(q.as_of) : "") + '">' + esc(x.name) + "</a>" +
             '<span class="rs-sub">' + esc(x.symbol) + ' · <span class="rs-id">' + esc(x.asset_id.slice(0, 8)) + "…</span></span>" +
             (window.DefiWatch ? window.DefiWatch.html({ asset_id: x.asset_id, name: x.name }) : "") +
             '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button></th>";

@@ -76,6 +76,7 @@
     });
     var url = location.pathname + (p.toString() ? "?" + p.toString() : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
+    remember();
     view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
   }
 
@@ -284,8 +285,15 @@
   }
 
   var seq = 0;
+  // This tab's index view, so the breadcrumb on the next pages can bring the
+  // reader back to it (research-trail.js, #536). Public filters only.
+  function remember() {
+    try { sessionStorage.setItem("defi.research.index", location.search.slice(1)); } catch (e) { /* storage blocked: the link opens the default view */ }
+  }
+
   async function load(push) {
     var q = readQuery();
+    remember();
     var my = ++seq;
     var results = $("rs-results");
     results.setAttribute("aria-busy", "true");

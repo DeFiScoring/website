@@ -1,0 +1,15 @@
+{%- comment -%}
+  The one breadcrumb of the research pages (issue 536). Parameters:
+    current        text of this page (required)
+    current_id     id for that text, when a script names the subject later
+    parent, parent_href, parent_id   one level between Research and this page
+    top            true on /research/ itself: no Research link, no script
+  assets/js/research-trail.js puts the date and the reader's index filters back
+  on the links. Without it every link still works and opens the default view.
+{%- endcomment -%}
+<nav class="rs-crumbs" aria-label="Breadcrumb" data-rs-crumbs><a href="/">Home</a> <span aria-hidden="true">›</span>
+{%- unless include.top %} <a href="/research/" data-crumb="index">Research</a> <span aria-hidden="true">›</span>{% endunless -%}
+{%- if include.parent %} <a href="{{ include.parent_href }}" data-crumb="parent"{% if include.parent_id %} id="{{ include.parent_id }}"{% endif %}>{{ include.parent }}</a> <span aria-hidden="true">›</span>{% endif %} <span aria-current="page"{% if include.current_id %} id="{{ include.current_id }}"{% endif %}>{{ include.current }}</span></nav>
+{%- unless include.top %}
+<script src="{{ '/assets/js/research-trail.js' | relative_url }}" defer></script>
+{%- endunless %}
