@@ -1,4 +1,4 @@
-## Unreleased — Research pages can read the public API (#217, #218, #220)
+## Unreleased — Research pages can read the public API (#1387, #217, #218, #220)
 
 Nothing changes for visitors yet: the research pages still show dated demo
 data, and the switch to live data stays off.
