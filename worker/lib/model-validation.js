@@ -146,6 +146,9 @@ export function policyProblems(policy) {
   return p;
 }
 
+/** The record that governs. Equal times: the later row, so a failure recorded in the same second as a pass is not lost. */
+const governing = (records) => records.reduce((a, b) => (ms(b.at) >= ms(a.at) ? b : a));
+
 /**
  * The gate. `version` is { version_id, params_hash, author_ref }. Returns a
  * list of missing items; empty means promotion may proceed on validation.
@@ -165,8 +168,7 @@ export function validationMissing({ policy, tier, version, records = [], now, ou
     const why = [...new Set(mine.flatMap((r) => validationRecordProblems(r, { outcome_tests_permitted })))];
     return [`validation_record_invalid (${why.join(', ')})`];
   }
-  // Equal times: the later row governs, so a failure recorded in the same second as a pass is not lost.
-  const latest = wellFormed.reduce((a, b) => (ms(b.at) >= ms(a.at) ? b : a));
+  const latest = governing(wellFormed);
   const out = [];
   if (latest.params_hash !== version.params_hash) out.push('validation_stale_params');
   if (version.author_ref && latest.validator_ref === version.author_ref) out.push('validator_is_author');
@@ -205,10 +207,9 @@ export function validationStatement({ policy, records = [], version_id }) {
   if (!policy || policy.decided !== true) {
     return 'Not independently validated: who validates a model is not yet decided (#527). Not validated against outcomes.';
   }
-  const mine = records.filter((r) => r?.version_id === version_id && validationRecordProblems(r).length === 0)
-    .sort((a, b) => ms(b.at) - ms(a.at));
+  const mine = records.filter((r) => r?.version_id === version_id && validationRecordProblems(r).length === 0);
   if (!mine.length) return 'Not independently validated. Not validated against outcomes.';
-  const r = mine[0];
+  const r = governing(mine);
   const who = { second_role: 'internally by a second role', separate_person: 'by a person who did not author it',
     external_reviewer: 'by an external methodology reviewer', review_group: 'by the standing review group' }[r.independence];
   const what = r.scopes.filter((s) => s !== 'outcome_test').map((s) => s.replace(/_/g, ' ')).join(', ');

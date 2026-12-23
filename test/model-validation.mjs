@@ -131,6 +131,10 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   const s1 = V.validationStatement({ policy: POLICY, records: [REC()], version_id: "stablecoin-risk@1.0.0" });
   check("a pass is stated with who, when and what, and says outcomes were not validated",
     s1 === "Reviewed by a person who did not author it on 2026-12-02 (conceptual soundness, implementation check); passed. Not validated against outcomes.", s1);
+  const pass = REC(), fail = REC({ outcome: "failed", findings: ["synthetic finding"] });
+  const st = (records) => V.validationStatement({ policy: POLICY, records, version_id: "stablecoin-risk@1.0.0" });
+  check("at the same instant the card states the record that governs the gate, not the one before it",
+    /did not pass/.test(st([pass, fail])) && /; passed\./.test(st([fail, pass])), [st([pass, fail]), st([fail, pass])]);
   check("no statement uses a refused word", [s0, s1].every((s) => !V.validationRecordProblems(REC({ statement: s })).some((p) => p.startsWith("claim_not_permitted"))));
   check("the statement satisfies the class-gate card rule ('not yet validated against outcomes' or equivalent)",
     /Not validated against outcomes/.test(s1));

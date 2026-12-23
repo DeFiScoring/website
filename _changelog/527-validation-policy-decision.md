@@ -8,3 +8,4 @@
 - An AI session is not a validator. A person records the outcome.
 - `INSERT OR REPLACE` can no longer turn a failed validation record into a passed one (0065).
 - A validation record needs readable dates (0065). A failed one with an unreadable date used to sort below an older pass and be ignored by the database check.
+- When a pass and a failure carry the same time, the model card now names the later record, as the promotion check already did.
