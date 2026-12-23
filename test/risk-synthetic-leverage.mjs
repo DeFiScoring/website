@@ -152,6 +152,19 @@ function check(name, cond, detail) {
   check("256 seeded balance sets: exact ceiling, duplicate and permutation invariance (1,024 assessed, 768 refused)",
     failures.length === 0, failures.slice(0, 2));
 }
+// Boundaries (version 4).
+{
+  const base = { underlying_qty: "10", price: "100", funding_rate_per_day: "0.001", days: 5, margin: "100", custodian_claim: "50", release_delay_days: 9, settlement_due_days: 9 };
+  check("release on the settlement day is in time", stressMatched(base).custodian.missed_settlement === false && stressMatched({ ...base, release_delay_days: 10 }).custodian.missed_settlement === true);
+  for (const [field, value] of [["release_delay_days", undefined], ["release_delay_days", "10"], ["settlement_due_days", null], ["days", -1], ["margin", "-1"], ["price", null], ["custodian_claim", undefined], ["funding_rate_per_day", undefined]]) {
+    const r = stressMatched({ ...base, [field]: value });
+    check(`${field} = ${JSON.stringify(value) ?? "missing"}: invalid_input and no figure`, r.state === "invalid_input" && r.fields.join() === field && r.custodian === null && r.margin_after_funding === null, r);
+  }
+  const reb = (rebates) => retentionBuffer({ notional: "1000", retention_rate: "0.1", remaining_margin: "50", rebates });
+  const row = { id: "r1", amount: "50", reconciled_receipt: "rcpt_test_1" };
+  check("one rebate listed twice counts once", reb([row, { ...row }]).buffer === "0" && reb([row, { ...row, id: "r2" }]).buffer === "50");
+  check("one rebate id with two amounts, or two receipt states, is refused in either order", [[row, { ...row, amount: "51" }], [{ ...row, amount: "51" }, row], [row, { ...row, reconciled_receipt: false }]].every((x) => reb(x).state === "conflicting_rebate" && reb(x).buffer === null));
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
