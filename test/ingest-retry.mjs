@@ -65,7 +65,7 @@ globalThis.fetch = async (input) => {
 };
 
 const src = (...partitions) => [{ source_id: "fx", adapter: "fixture", partitions }];
-const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", ...extra });
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ENVIRONMENT: "production", INGEST_ENABLED: "1", ...extra });
 const tick = (env, sources, now) => quiet(() => runScheduledIngest(env, null, { sources, now }));
 const status = async (env, sources) => Object.fromEntries((await ingestStatus(env, sources)).map((s) => [s.partition.split(":")[1], s]));
 const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
