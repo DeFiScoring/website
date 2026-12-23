@@ -400,6 +400,22 @@ check("the dispatcher passes no register, so the endpoint reads the channel regi
   check("#754 control: before the withdrawal every read is 200, cacheable and has an ETag", Object.values(before).every((r) => r.status === 200 && /public/.test(r.headers.get("cache-control")) && r.headers.get("etag")),
     Object.entries(before).map(([p, r]) => [p, r.status, r.headers.get("cache-control")]));
   const version = (await (await send(itemUrl)).json()).item.model_version;
+  // One redacted row per case, from the real dispatcher: ids are aliases, and no body is kept.
+  const table = [];
+  const alias = (id) => (id === S1.snapshot_id ? "A" : id === S2.snapshot_id ? "B" : id ? "other" : null);
+  async function row(id, what, p, { headers = {}, method = "GET", via = send } = {}) {
+    const r = await via(p, headers, method), t = await r.text();
+    let b = null; try { b = JSON.parse(t); } catch { /* no body, or CSV */ }
+    const snap = b?.data?.snapshot ?? b?.snapshot ?? null, err = b?.data?.error ?? b?.error ?? null;
+    table.push({ case: id, what, route: p.split("?")[0].replace(S2.snapshot_id, "{B}").replace(S1.snapshot_id, "{A}"), selector: /snapshot=|snapshots\/snap/.test(p) || p.includes(S2.snapshot_id) ? "named" : "current", method, conditional: !!headers["if-none-match"],
+      http: r.status, cache_control: r.headers.get("cache-control"), etag: !!r.headers.get("etag"), body: t ? (err ? (err.reason ?? err.code ?? err) : "result") : "none",
+      package: alias(snap?.snapshot_id), superseded: b?.data?.superseded_by != null || undefined, withdrawn: snap?.model_withdrawn === true || b?.item?.model_withdrawn === true || undefined });
+  }
+  const tagA = (await send(path_("tok_full", `?snapshot=${S1.snapshot_id}`))).headers.get("etag"), tagB = before[path_("tok_full")].headers.get("etag");
+  await row("R01", "B is current", path_("tok_full"));
+  await row("R02", "B unchanged, revalidated", path_("tok_full"), { headers: { "if-none-match": tagB } });
+  await row("R03", "current read holding A's validator after B's promotion", path_("tok_full"), { headers: { "if-none-match": tagA } });
+  await row("R04", "A by name, superseded", path_("tok_full", `?snapshot=${S1.snapshot_id}`));
   // The authority record cannot be read: nobody knows whether the rating still stands.
   const dark = { prepare: (sql) => { if (/FROM model_versions/.test(sql)) throw new Error("D1_ERROR: authority read failed: secret-detail"); return db.prepare(sql); }, batch: (b) => db.batch(b) };
   const down = (p, headers = {}, method = "GET") => handleV1(new Request("https://x.test" + p, { headers, method }), { HEALTH_DB: dark }, { now: () => NOW });
@@ -416,11 +432,33 @@ check("the dispatcher passes no register, so the endpoint reads the channel regi
     } finally { console.error = err; } }
   check("#754: while the authority record cannot be read, GET, HEAD and a conditional read of every rating route are 503 no-store (HEAD of a snapshot route stays 405), never 200 or 304, with no value and no error detail", outage.length === 0, outage);
   check("snapshots: a path that cannot be decoded is 400, not an outage", (await send("/api/v1/snapshots/%E0%A4%A")).status === 400);
+  { const err = console.error; console.error = () => {};
+    try {
+      await row("R05", "authority record unreadable", path_("tok_full"), { via: down });
+      await row("R06", "authority record unreadable, conditional", path_("tok_full"), { via: down, headers: { "if-none-match": tagB } });
+    } finally { console.error = err; } }
   check("#754: once it can be read again, the same conditional read revalidates", (await send(named, { "if-none-match": before[named].headers.get("etag") })).status === 304);
 
   // The read only looks at the version's state; the rollback path itself is test/model-change.mjs.
   db.db.exec("DROP TRIGGER model_versions_state_follows_transition");
   db.db.prepare("UPDATE model_versions SET state = 'rolled_back' WHERE version_id = ?").run(version);
+
+  await row("R07", "B withdrawn, conditional current read", path_("tok_full"), { headers: { "if-none-match": tagB } });
+  await row("R08", "B withdrawn, HEAD", path_("tok_full"), { method: "HEAD" });
+  await row("R09", "B withdrawn, read by name with its old validator", named, { headers: { "if-none-match": before[named].headers.get("etag") } });
+  await row("R10", "B withdrawn, snapshot item", itemUrl);
+  {
+    const file = path.join(root, "test/fixtures/publication-authority/route-verdicts.json");
+    const text = JSON.stringify({ note: "Real /api/v1 routes over synthetic snapshots A and B (#754). Aliases and outcomes only. Regenerate: node test/v1-evidence.mjs --write", rows: table }, null, 1) + "\n";
+    if (process.argv.includes("--write")) fs.writeFileSync(file, text);
+    check("#754: the committed table of ten serving cases matches the real routes", fs.existsSync(file) && fs.readFileSync(file, "utf8") === text, table);
+    const of = (id) => table.find((r) => r.case === id);
+    check("#754: only the unchanged current package gives a 304", table.filter((r) => r.http === 304).map((r) => r.case).join() === "R02");
+    check("#754: A by name says it is superseded", of("R04").superseded === true && of("R04").package === "A", of("R04"));
+    check("#754: A's validator never confirms a current read of B", of("R03").http === 200 && of("R03").package === "B");
+    check("#754: unreadable or withdrawn cases are never stored and carry no validator that could be confirmed later", ["R05", "R06", "R07", "R08", "R09", "R10"].every((id) => of(id).cache_control === "no-store"), table);
+    check("#754: the table holds no score, subject body or raw snapshot id", !text.includes(S1.snapshot_id) && !text.includes(S2.snapshot_id) && !/severity|overall/.test(text));
+  }
 
   const cond = (p) => ({ "if-none-match": before[p]?.headers.get("etag") });
   const now1 = await send(path_("tok_full"), cond(path_("tok_full"))), nb = await now1.json();

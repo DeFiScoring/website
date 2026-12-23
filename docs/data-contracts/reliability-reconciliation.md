@@ -82,6 +82,7 @@ Version 1.1.0 (2026-12-16):
   - A private variant is sent `private, max-age=0, must-revalidate` with `Vary: Authorization, Cookie`.
   - Callers that pass nothing behave exactly as before. No v1 handler passes it yet: the asset-rating and report handlers still need an authority record (#179, #198).
 - `test/fixtures/publication-authority/verdicts.json` is the redacted table for P01–P10: route, method, conditional, HTTP status, cache header, body status, package and verdict. It is regenerated with `node test/reliability-authority.mjs --write`. P01–P10 are synthetic stand-ins for the F01–F10 serving fixtures, which wait on #179/#198.
+- `test/fixtures/publication-authority/route-verdicts.json` holds ten cases (R01–R10) served by the real `/api/v1` dispatcher: current, revalidated, promoted, superseded, authority unreadable and withdrawn. It is regenerated with `node test/v1-evidence.mjs --write`. The original F01–F10 definitions are not in this repository, so the ids are not claimed to match.
 
 Not covered: Pages routing (the site is static, and no Pages function serves these reads), the handlers passing an authority record, and the Design frames.
 

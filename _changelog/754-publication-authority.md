@@ -25,3 +25,4 @@
 - A reconstruct read of a rating from a withdrawn model version, and the JSON
   and CSV exports of it, now say `model_withdrawn`. They used to serve it
   unmarked, and the reconstruct read was cacheable.
+- A committed table records how ten serving cases answer on the real API routes, including a withdrawn rating and an unreadable authority record.
