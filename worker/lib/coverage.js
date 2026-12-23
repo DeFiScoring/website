@@ -1,8 +1,8 @@
 // worker/lib/coverage.js — entity and cap-weighted coverage (#167).
 // ----------------------------------------------------------------------------
 // Pure kernel: snapshot rows + chain legs + reference totals -> metric rows.
-// Plus two thin D1 helpers (persistCoverage, coverageSeries) that the caller
-// may use. Contract: docs/data-contracts/capitalization.md, "Coverage".
+// Plus two thin D1 helpers (persistCoverage, coverageSeries). publication-gate.js
+// stores the rows when it publishes. Contract: docs/data-contracts/capitalization.md, "Coverage".
 //
 // Wording rule: coverage is "of the catalogue" or "of the stated reference",
 // never a share of "the market" without the reference named.
