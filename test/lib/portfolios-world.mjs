@@ -24,6 +24,7 @@ export function world({ tier = "pro", linked = ["a1", "a2"], watched = ["d1", "d
   }
   const link = (h, n, label = null) => sql("INSERT INTO wallet_connections (user_id, wallet_address, label, is_primary, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_a', ?, ?, ?, '', '', ?, 1)", W(h), label, h === "a1" ? 1 : 0, n);
   linked.forEach((h, i) => link(h, i + 1, h === "a2" ? "Cold <b>store</b>" : null));
+  sql("INSERT INTO wallet_connections (user_id, wallet_address, is_primary, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_b', ?, 1, '', '', 1, 1)", W("b1"));
   watched.forEach((h, i) => sql("INSERT INTO watched_wallets (id, user_id, wallet, label, created_at) VALUES (?, 'usr_a', ?, ?, ?)", "w" + h, W(h), h === "d1" ? "Treasury" : null, i + 1));
   const env = { HEALTH_DB: db, SESSION_HMAC_KEY: KEY, PORTFOLIO_API_ENABLED: "true" };
 

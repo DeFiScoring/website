@@ -15,11 +15,12 @@ noindex: true
      connection and no signature. -->
 {% include dashboard/pro-styles.html %}
 <style>
+  #pf-root [hidden]{display:none}
   .pf-pick{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
   .pf-pick input{width:20px;height:20px;flex:none}
   .pf-pick input:focus-visible,#pf-root [tabindex="-1"]:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pf-addr{font-family:ui-monospace,Menlo,Consolas,monospace}
-  .pf-set{border:0;padding:0;margin:0;min-width:0}
+  .pf-set{border:0;padding:0;margin:8px 0 0;min-width:0}.pf-set legend{padding:0}
   .pf-row{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end}
   .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
   .pr-input[aria-invalid="true"]{border-color:#ff9a9a}

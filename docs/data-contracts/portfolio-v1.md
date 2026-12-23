@@ -92,3 +92,20 @@ it. The rules are those of `sealView()`:
 - The database refuses updates to jobs and views, and refuses a skipped version.
 
 Account export (`portfolio_snapshots`) and deletion cover both tables.
+
+## The page (#845)
+
+`/dashboard/portfolios/` is built only when `portfolios_page` is `true` in
+`_config.yml`. Code: `assets/js/pro/portfolios-app.js` and
+`portfolios-view.js`. Tests: `test/portfolios-page.mjs`, and
+`test/portfolios-browser.mjs` in Chromium at 1280, 390 and 320 px.
+
+- A wallet is added only when the person ticks it. The active wallet never
+  decides anything, and changing it keeps the open portfolio and the ticks.
+- Watching a pasted address needs no connection and no signature. Text that
+  looks like a private key or a recovery phrase is cleared and never sent.
+- A removal, a deletion and a smaller plan say what stops and what is kept first.
+- Ticks survive a trip to a wallet app for 15 minutes, in the same tab, unless
+  the portfolio changed meanwhile.
+- Not on the page yet: file imports, and control proof (#846).
+- Not tested: a real phone, a real wallet app, a screen reader.

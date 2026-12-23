@@ -35,7 +35,8 @@ const at = (tail = "") => `/portfolios/${encodeURIComponent(id)}${tail}`;
 function say(text, bad = false) {
   msg.textContent = text; msg.className = bad ? "pr-warn" : "pr-ok"; msg.hidden = !text;
 }
-function whole(html) { main.hidden = true; state.hidden = false; state.removeAttribute("aria-busy"); state.innerHTML = html; }
+/** Replaces the page. What was on it is removed, not only hidden: the session may have ended. */
+function whole(html) { turn++; id = null; ticked.clear(); main.hidden = true; main.replaceChildren(); state.hidden = false; state.removeAttribute("aria-busy"); state.innerHTML = html; }
 const signIn = `<div class="pr-card" data-state="signed-out"><h2 class="pr-h">Sign in to see your portfolios</h2><p>Portfolios are private to your account.</p><p><a class="pr-btn" href="/account/?next=${encodeURIComponent("/dashboard/portfolios/" + location.search)}">Sign in</a></p></div>`;
 /** Refused for a reason that ends the page: true when handled. */
 function ended(r) { if (r.status !== 401) return false; whole(signIn); return true; }
@@ -58,7 +59,7 @@ function draw() {
   $("#pf-pick").innerHTML = books.map((b) => `<option value="${esc(b.portfolio_id)}"${b.portfolio_id === id ? " selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#pf-capacity").textContent = V.capacityLine(capacity);
   $("#pf-review").innerHTML = V.capacityReview(capacity, labels);
-  $("#pf-members").innerHTML = open ? V.membersHtml(members, labels) : `<p data-state="none">Create a portfolio below to group your wallets.</p>`;
+  $("#pf-members").innerHTML = open ? V.membersHtml(members, labels, !!capacity?.selection_required) : `<p data-state="none">Create a portfolio below to group your wallets.</p>`;
   $("#pf-snaps").innerHTML = V.snapshotsHtml(jobs);
   for (const el of [$("#pf-add-card"), $("#pf-snap-card"), $('[data-act="delete"]')]) el.hidden = !open;
   drawChoices();

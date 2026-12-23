@@ -75,18 +75,19 @@ export function capacityReview(c, labels = {}) {
 }
 
 /** What one wallet's row says about being read. */
-export function readState(m) {
+export function readState(m, onHold = false) {
   const { chain } = splitAccount(m.account_id);
   if (m.source === "imported") return { word: "Not read", why: "it came from a file" };
   if (!isSupported(chain)) return { word: "Not read", why: "this network is not supported yet" };
+  if (onHold && m.source === "linked" && m.monitored) return { word: "On hold", why: "choose which linked wallets to keep" };
   return m.monitored ? { word: "Monitored", why: "" } : { word: "Paused", why: "no new reads until it is resumed" };
 }
 
-export function membersHtml(members, labels = {}) {
+export function membersHtml(members, labels = {}, onHold = false) {
   if (!members.length) return `<p data-state="empty">No wallet is in this portfolio yet. Add one below.</p>`;
   return `<table class="pr-table pr-stack"><caption class="sr-only">Wallets in this portfolio</caption>
     <thead><tr><th scope="col">Wallet</th><th scope="col">Network</th><th scope="col">Source</th><th scope="col">In totals</th><th scope="col">Reading</th><th scope="col">Actions</th></tr></thead><tbody>${members.map((m) => {
-    const { chain, address } = splitAccount(m.account_id), s = readState(m), name = `${labels[address] || short(address)} on ${networkName(chain)}`;
+    const { chain, address } = splitAccount(m.account_id), s = readState(m, onHold), name = `${labels[address] || short(address)} on ${networkName(chain)}`;
     const button = (act, text) => `<button type="button" class="pr-btn" data-act="${act}" data-account="${esc(m.account_id)}" aria-label="${esc(`${text}: ${name}`)}">${text}</button>`;
     return `<tr><th scope="row" data-label="Wallet">${labels[address] ? `${esc(labels[address])} ` : ""}<span class="pf-addr" title="${esc(address)}">${esc(short(address))}</span>${m.role === "primary_login" ? ` <span class="pr-muted">sign-in wallet</span>` : ""}</th>
       <td data-label="Network">${esc(networkName(chain))}</td><td data-label="Source">${SOURCE[m.source] || "Unknown"}${m.proven ? ", control proven" : ""}</td>
