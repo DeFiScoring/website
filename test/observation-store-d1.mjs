@@ -177,9 +177,12 @@ async function both(p, items, ctx) {
   const writers = walk("worker").filter((f) => WRITE_RE.test(fs.readFileSync(path.join(root, f), "utf8")));
   check("only the D1 store module holds observation write SQL", canonical(writers) === canonical([path.join("worker", "lib", "observation-store-d1.js")]), writers);
   const users = walk("worker").filter((f) => !f.endsWith("observation-store-d1.js") && /d1ObservationStore\b/.test(fs.readFileSync(path.join(root, f), "utf8")));
-  const lineage = fs.readFileSync(path.join(root, "worker/lib/lineage.js"), "utf8");
-  check("the store's only user (lineage.js) hands it to applyBatch and calls none of its methods",
-    canonical(users) === canonical([path.join("worker", "lib", "lineage.js")]) && /applyBatch\(store,/.test(lineage) && !/store\.(batch|scanAll)\(/.test(lineage), users);
+  const src = (f) => fs.readFileSync(path.join(root, "worker/lib", f), "utf8");
+  const direct = /store\.(batch|scanAll)\(|d1ObservationStore\([^()]*\)\s*\./;
+  check("the store's only users (the ingestion contract sink and lineage.js) hand it to applyBatch and call none of its methods",
+    canonical(users.sort()) === canonical(["ingest-contract-sink.js", "lineage.js"].map((f) => path.join("worker", "lib", f))) &&
+    /applyBatch\(store,/.test(src("lineage.js")) && /applyBatch\(d1ObservationStore\(env\.HEALTH_DB\),/.test(src("ingest-contract-sink.js")) &&
+    !users.some((f) => direct.test(fs.readFileSync(path.join(root, f), "utf8"))) && direct.test("d1ObservationStore(env.HEALTH_DB).batch("), users);
 }
 
 const failed = results.filter((r) => !r.ok).length;

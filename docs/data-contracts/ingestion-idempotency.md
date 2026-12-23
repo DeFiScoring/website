@@ -69,5 +69,5 @@ Every replayed request must match its dataset. The suite fails if any request is
 ## Not in this version
 
 - The migration (#175 table, #200 slot).
-- Wiring into scheduled jobs (session 07, #142–#146).
+- Wiring into backfill. Forward ingestion has the `contract` sink ([`ingest.md`](ingest.md#the-contract-sink)); backfill still writes `ingest_staging`.
 - Exporting to `pit-archive/1` JSONL, offered to #245.
