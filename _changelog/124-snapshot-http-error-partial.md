@@ -16,3 +16,13 @@
     an abstention, rather than the 1800 s score TTL. The TTL is set in
     `worker/index.js`, which is shared, so the code change and its test are
     requested from S03 on #200.
+
+**Wallet scanner: an outage is not a clean result**
+
+- The scanner no longer says "Safety verified" when a protocol has no score, or
+  "no interactions" when the chains could not be read. It names the chains it
+  could not read and counts the protocols it could not score.
+- Each row without a score says why.
+- **Added:** `status`, `reason`, `as_of`, `source` and `coverage` on
+  `POST /api/exposure`. Existing fields are unchanged.
+- A scan with a failed chain is no longer cached for ten minutes.
