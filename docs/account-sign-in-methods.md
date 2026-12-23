@@ -14,7 +14,7 @@ records the recovery and collision flows that are designed but not built.
 | Remove a wallet | `handleWalletUnlink` (`worker/handlers/wallets.js`) | `DELETE /api/wallets/{address}` | live on `main` |
 | Remove email or Google | `handleIdentityUnlink` (`worker/handlers/account-session.js`) | `DELETE /api/auth/identities/{provider}` | route and account page |
 | Sign out everywhere | `handleSignOutAll` (`worker/handlers/account-session.js`) | `POST /api/auth/sessions/revoke-all` | route and account page |
-| Complete delete list | `eraseAccount` (`worker/lib/account-delete.js`) | `POST /api/account/delete` | helper and tests only; the handler change is requested from session 03 (#200) |
+| Complete delete list | `eraseAccount` (`worker/lib/account-delete.js`) | `POST /api/account/delete` | live |
 | Recover a lost method | none | none | designed below, not built; not advertised in the UI |
 | Identity-collision recovery | none | none | designed below, not built; not advertised in the UI |
 
