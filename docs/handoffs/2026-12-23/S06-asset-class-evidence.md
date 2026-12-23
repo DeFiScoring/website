@@ -12,18 +12,16 @@
 
 Merge #1362 first. It is another session's fix for a duplicate changelog id, and each PR below contains it. After that the order does not matter: all six were merged together locally without a conflict.
 
-| PR or branch | Issues | What it does |
+| PR | Issues | What it does |
 |---|---|---|
 | #1377 | #187–#192 | Class evidence fields |
 | #1406 | #506, #507 | Migrations 0051 and 0052, their stores, and the loss-event review feed |
-| `claude/s06-513-attributions-1798039874` | #513 | Migration 0068 and the attribution store |
-| `claude/s06-514-network-oracle-1798040209` | #514 | Hidden disagreements read as `conflicting`; independent oracle |
-| `claude/s06-521-dependency-facts-1798040692` | #521 | Bridge total no longer depends on row order |
-| `claude/s06-814-rwa-export-1798040465` | #814 | RWA export survives a blocked PDF library; announced status; tables scroll |
+| #1429 | #513 | Migration 0068 and the attribution store |
+| #1431 | #514 | Hidden disagreements read as `conflicting`; independent oracle |
+| #1434 | #521 | Bridge total no longer depends on row order |
+| #1436 | #814 | RWA export survives a blocked PDF library; announced status; tables scroll |
 
 **Whole suite on the six branches together:** 437 of 439 suites pass. The two failures come from the container it ran in: `browser-env` finds Playwright 1.65.2 where the lockfile pins 1.66.0, and `risk-pro-prototype` fails when `node_modules` is a link to another folder (64/64 with a real one).
-
-A branch is listed where GitHub's limit on new content had not yet let the PR be opened.
 
 ## Issues
 
@@ -35,12 +33,12 @@ A branch is listed where GitHub's limit on new content had not yet let the PR be
 | #505 | Draft on `main` | Reviewer sign-off and thresholds |
 | #506, #507 | Storage in #1406 | Security and independent review; approved sources; an analyst to curate events. Signer independence and bug-bounty records have no table yet |
 | #508 | Job and migration 0043 on `main` | A deployment catalogue and a log source. Owner: apply the patch in `docs/handoffs/2026-12-19/` |
-| #513 | Storage in the attribution branch | Independent review. Owner: approve an attribution source |
-| #514 | Corrected in the network branch | Card review and a licence decision per source |
-| #521 | Corrected in the dependency branch | Card review by risk research |
+| #513 | Storage in #1429 | Independent review. Owner: approve an attribution source |
+| #514 | Corrected in #1431 | Card review and a licence decision per source |
+| #521 | Corrected in #1434 | Card review by risk research |
 | #747 | Engineering on `main` | Owner: a permitted source, then a retest |
 | #813 | Built behind a flag | Design frames (#833); real devices, screen readers and print |
-| #814 | Export corrected in the export branch | Same as #813 |
+| #814 | Export corrected in #1436 | Same as #813 |
 | #823 | On `main`; 12 indicators unverified | Qualified legal review |
 
 ## Owner decisions waiting
