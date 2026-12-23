@@ -38,7 +38,7 @@ Status: **beta; handler module only.**
 |---|---|
 | `GET /api/v1/assets` | Catalogued subjects valid at `as_of`, in canonical-id order. Filters: `class`, `chain` (CAIP-2), `issuer` (entity id), `decision` (`included` / `unranked` / `excluded` / `pending`), `q` (ticker or display name). Also `limit` (1–200, default 50) and `cursor`. |
 | `GET /api/v1/assets/{id}` | One subject with deployments, issuer, labels, control facets, relationships, inclusion decision and a `corrections` marker. The marker is `null` with reason `not-available` until #158. |
-| `GET /api/v1/resolve` | `?chain=&address=[&standard=]`, `?provider=&provider_id=` or `?ticker=`. Outcome is `resolved`, `resolved-historical`, `ambiguous`, `tombstoned` or `not-found`. |
+| `GET /api/v1/resolve` | `?chain=&address=[&standard=]`, `?address=` alone (EVM), `?provider=&provider_id=`, `?ticker=` or `?name=`. Outcome is `resolved`, `resolved-historical`, `ambiguous`, `tombstoned` or `not-found`. |
 | `GET /api/v1/excluded` | The current excluded and unranked queue, with reasons, policy version and decision date. Filters: `reason`, `class`, `chain`. |
 | `GET /api/v1/entities/{id}` | An issuer, custodian or other entity, and the assets linked to it (`issued_by`, `custodied_by`). |
 | `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Takes `since`, `limit` and `cursor`. |
@@ -48,6 +48,11 @@ All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults
 ### Rules
 - **Tombstones are 200.** A retired, merged, redenominated or delisted id returns `status: tombstoned` (or `delisted`) with the reason, effective time and successor links. A `404` means only a well-formed id that was never issued, or one not yet valid at `as_of`.
 - **A ticker never yields one guess.** When several subjects hold a ticker at `as_of`, the answer is `ambiguous` with every candidate and `subject_id: null`.
+- **Neither does a name or a bare address.**
+  - `?name=` matches a whole display or legal name, ignoring ASCII case, of any kind of subject: asset, collection, entity or protocol. A protocol has no read by id under `/api/v1`, so its candidate has `canonical_path: null`.
+  - `?address=` without a chain looks at every EVM chain. Each candidate lists its `matches[] { chain, resolution }`. The same address held by two assets is `ambiguous`; add the chain to settle it.
+  - At most 50 matches are read.
+- **Lifecycle is dated.** `lifecycle` and `status` are those that held at `as_of`, as known at `known_at`, in the list and in the detail. An asset delisted in March reads `active` for February. The `corrections` marker follows `known_at`.
 - **Provisional deployments are never public.** Resolving one answers `not-found`.
 - **Coverage wording.** Every list reports `meta.coverage`:
   - `scope: "catalogue"`;
@@ -83,7 +88,7 @@ Module `worker/handlers/v1/rankings.js`, `handleV1Rankings(request, env, opts{no
 
 | Route | Answers |
 |---|---|
-| `GET /api/v1/rankings/{cohort}` | Rows of one snapshot (`fungible`, `nft`, `rwa`). Default: the latest published snapshot. `?snapshot=` addresses one revision; `?as_of=` (and optional `?known_at=`) picks one in time. `include=withheld,excluded,pending,tombstoned` or `all` adds non-ranked rows. Also `limit` (1–500, default 100) and `cursor`. |
+| `GET /api/v1/rankings/{cohort}` | Rows of one snapshot (`fungible`, `nft`, `rwa`). Default: the latest published snapshot. `?snapshot=` addresses one revision; `?as_of=` (and optional `?known_at=`) picks one in time. `include=withheld,excluded,pending,tombstoned` or `all` adds non-ranked rows. Filters: `class`, `backing` (`fiat_backed`, `crypto_collateralized`, `algorithmic`; stablecoins only) and `chain` (CAIP-2). Also `limit` (1–500, default 100) and `cursor`. |
 | `GET /api/v1/rankings/{cohort}/snapshots` | Every public revision, newest first, with counts, hash, restatement links and a link to its rows. |
 | `GET /api/v1/assets/{id}/capitalization` | The subject's row in the latest published snapshot that includes it. With `?snapshot=`, `?as_of=` or `?known_at=`, the row is taken from the snapshot those select, using the same rule as the rankings read. A subject that has since left eligibility keeps the rank it had in that snapshot. If the subject is not in the selected snapshot, `rank_status` is `not-catalogued` and the reason is `not-in-this-snapshot`. The response includes price, supply and FX summaries walked to their observation rows, staleness, source verdict, a divergent-definitions block, netted representations, and FDV under its own key. |
 | `GET /api/v1/assets/{id}/capitalization/history` | One point per snapshot time, oldest first, each with rank, rank status, and cap value or reason. Each point uses the latest revision public at `?known_at=` (default: now). Pages use `?limit=` (default 100, max 500) and `links.next`. The cursor carries the known-at time, so a snapshot or restatement published mid-walk neither appears in the walk nor shifts its pages. |
@@ -91,6 +96,7 @@ Module `worker/handlers/v1/rankings.js`, `handleV1Rankings(request, env, opts{no
 Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombstoned` / `pending`), `tie` (another ranked row has the same published value; the #165 tie policy still gives distinct ranks, broken by subject id), `previous_rank`, `reason`, `circulating_market_cap {value, unit, reason, cap_status}` and the input observation ids.
 
 ### Rules
+- **A filter selects rows and changes no rank.** `rank`, `tie`, `previous_rank` and the universe counts stay those of the whole cohort. `meta.coverage.snapshot.filter` states the filter and `matched`. Labels and deployments are read as of the snapshot's time and as known at its publication, so a label recorded later does not change the page.
 - **No zero for missing data.** A withheld, excluded or tombstoned row has `rank: null` and `circulating_market_cap.value: null` with a reason. A subject in no published snapshot reads `not-in-a-published-snapshot`.
 - **Snapshot-addressed reads are byte-identical.** With `?snapshot=` (or an explicit `as_of` and `known_at`, neither in the future), `generated_at` and `known_at` are the snapshot's own `published_at` and `age_seconds` is `null`. The body and its strong ETag therefore do not change when newer snapshots are published, and the response is cached for a day. Only a restatement of that revision changes its `status` and `superseded_by`; its rows never change. The capitalization read is stamped and cached the same way, for a subject in the snapshot and for one that is not (`not-in-this-snapshot`).
 - **FDV at a snapshot (#587).** FDV is not part of the hashed snapshot rows, so a snapshot-addressed capitalization read fixes it with a knowledge cutoff: the snapshot's `published_at`. `fully_diluted_valuation` is the latest `computed` FDV row effective at or before the snapshot time that was recorded by then (`recorded_at <= published_at`) and that no row recorded by then supersedes.
@@ -164,10 +170,10 @@ Reproduce with `node test/read-api-v1.mjs`; it prints a `MEASURE` line. Syntheti
 
 | Catalogue | List bytes | List D1 statements | List time (shim) | Detail bytes |
 |---|---|---|---|---|
-| 25 assets | ~22.6 KB | 6 (was 127) | ~2 ms | ~2.0 KB |
-| 100 assets | ~88.8 KB | 6 (was 502) | ~4–8 ms | ~2.0 KB |
+| 25 assets | ~22.6 KB | 7 (was 127) | ~2 ms | ~2.0 KB |
+| 100 assets | ~88.8 KB | 7 (was 502) | ~4–8 ms | ~2.0 KB |
 
-The list loads names, labels, published deployments and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
+The list loads names, labels, published deployments, lifecycle events and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
