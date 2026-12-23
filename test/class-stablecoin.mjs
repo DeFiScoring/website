@@ -260,6 +260,13 @@ for (const g of PEER_GROUPS) {
   const unsourced = E({ ...fiat, attestations: (fiat.attestations || []).map((a) => { const x = { ...a }; delete x.source; return x; }) });
   check("#189: attestations without a source are not reserve evidence → reserve_evidence insufficient", (fiat.attestations || []).length > 0 &&
     dimOf(unsourced, "reserve_evidence")?.state === "insufficient" && unsourced.features.reserve?.reason === "no_dated_reserve_evidence", dimOf(unsourced, "reserve_evidence"));
+  const one = { date: fiat.attestations[0].date, source: "test-report-a", type: "audit" }, two = { ...one, source: "test-report-b", type: "self_reported" };
+  const orders = [[one, two], [two, one]].map((l) => dimOf(E({ ...fiat, attestations: l }), "reserve_evidence"));
+  check("#189: reports on the same latest date with different types → conflicting with no severity, in either order",
+    orders.every((x) => x?.state === "conflicting" && x.severity === undefined), orders);
+  const agree = [[one, { ...two, type: "audit" }], [{ ...two, type: "audit" }, one]].map((l) => E({ ...fiat, attestations: l }));
+  check("…the same type from two sources is one reading, and input order does not change it",
+    agree.every((x) => dimOf(x, "reserve_evidence").state === "assessed") && JSON.stringify(agree[0]) === JSON.stringify(agree[1]), agree.map((x) => x.features.reserve));
   check("…the sourced fixture is still assessed", dimOf(E(fiat), "reserve_evidence")?.state === "assessed");
   const nofreeze = E({ ...fiat, freeze: undefined });
   check("#189: an absent freeze fact is shown as freeze_controls insufficient (freeze_fact_missing), not omitted",
