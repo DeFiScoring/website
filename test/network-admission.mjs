@@ -151,6 +151,17 @@ const strict = (input) => decideSource(doc, { mode: "strict", ...input });
   check("scripts/network-admission-view.mjs --check passes on the committed files", run.status === 0, run.stderr);
 }
 
+// ---- an admitted network still needs a signed, current revision ----
+{
+  const d = clone(); d.production[0].decision = "admitted";
+  const ask = (extra) => decideSource(d, { mode: "strict", network: "ethereum", ...extra });
+  const none = ask({});
+  check("admitted with no routing revision → routing_revision_missing, not live", none.reason === "routing_revision_missing" && none.effective_source === "none" && !none.live_ingestion && !none.establishes_coverage, none);
+  check("a revision object is not enough: unsigned and obsolete still refuse",
+    ask({ revision: { id: "r1" }, activeRevisionId: "r1" }).reason === "routing_revision_unsigned" && ask({ revision: { id: "r0", signed: true }, activeRevisionId: "r1" }).reason === "routing_revision_obsolete");
+  check("only a signed, current revision selects the source", ask({ revision: { id: "r1", signed: true }, activeRevisionId: "r1" }).live_ingestion === true);
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

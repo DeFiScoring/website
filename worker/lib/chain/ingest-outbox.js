@@ -127,6 +127,9 @@ export function createQueue({ settings = SETTINGS, clock }) {
 export async function ingestWindow({ coord, stores, queue, fence, partition, window, filterVersion = "f1", schema = "chain-window/1", crashAt = null }) {
   if (!coord.valid(fence)) throw new Refused("expired_writer", { fence });
   const { from, to, block_hash, events = [] } = window;
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || typeof block_hash !== "string" || !block_hash) {
+    throw new Refused("invalid_window", { from, to, block_hash: block_hash ?? null });
+  }
   // A window already recorded for this partition must arrive again with the
   // same range and block hash. Anything else is a fork signal: refused before
   // any byte is written, recorded, and handed to fork classification (#789).
@@ -142,8 +145,24 @@ export async function ingestWindow({ coord, stores, queue, fence, partition, win
     stores.d1.fork_signals.push(signal);
     throw new Refused(signal.kind, signal);
   }
+  // A partition holds one filter version. Accepting another one here would
+  // match the recorded window and never be processed.
+  if (prior && prior.filter_version !== filterVersion) {
+    throw new Refused("filter_version_changed", { partition, range: [from, to], held: prior.filter_version, incoming: filterVersion });
+  }
   const bytes = JSON.stringify({ partition, from, to, block_hash, events });
   const digest = await digestOf(bytes);
+  // The same blocks with other contents: one of the two answers was wrong,
+  // and nothing here can tell which. Refused and recorded, never dropped.
+  if (prior && prior.digest !== digest) {
+    const signal = {
+      kind: "conflicting_payload", chain: coord.chain, partition, range: [from, to], block_hash,
+      held_digest: prior.digest, incoming_digest: digest, held_events: prior.event_count, incoming_events: events.length,
+      generation: coord.generation, route: "source-review",
+    };
+    stores.d1.fork_signals.push(signal);
+    throw new Refused(signal.kind, signal);
+  }
   const key = `${stores.prefix}${coord.chain}/${partition}/${digest}`;
   stores.received.set(`${partition}:${from}`, { partition, from, to });
   stores.putObject(key, bytes, digest);
@@ -153,7 +172,7 @@ export async function ingestWindow({ coord, stores, queue, fence, partition, win
   // One D1 batch: manifest (empty windows included), digest and pending work.
   const mkey = `${partition}:${from}`;
   if (!stores.d1.manifests.has(mkey)) {
-    stores.d1.manifests.set(mkey, { partition, from, to, block_hash, digest, key, op_id, event_count: events.length, generation: coord.generation, fence, stage: "decoded" });
+    stores.d1.manifests.set(mkey, { partition, from, to, block_hash, digest, key, op_id, filter_version: filterVersion, event_count: events.length, generation: coord.generation, fence, stage: "decoded" });
     stores.d1.pending.set(op_id, { ref, state: "pending" });
   }
   if (crashAt === "before_enqueue") throw new Crash(crashAt);

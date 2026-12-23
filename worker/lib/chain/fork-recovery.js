@@ -39,24 +39,33 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
   const tip = stored[stored.length - 1];
   if (incoming.number === tip.number + 1 && incoming.parentHash === tip.hash) return { kind: "none" };
   const byNumber = new Map(stored.map((h) => [h.number, h]));
-  const replaced = [];
+  if (byNumber.get(incoming.number)?.hash === incoming.hash) return { kind: "none", ancestor: incoming.number, replaced: [] };
+  // The hash each height has on the incoming branch: the new header itself at
+  // its own height, the source's current view elsewhere (null: no block yet).
+  const theirsAt = (n) => (n === incoming.number ? incoming.hash : source.header(n)?.hash ?? null);
+  const replacedFrom = (n) => stored.filter((h) => h.number >= n).map((h) => ({ number: h.number, old_hash: h.hash, new_hash: theirsAt(h.number) }));
+  const parent = source.header(incoming.number - 1);
+  if (parent && parent.hash !== incoming.parentHash) return { kind: "unknown_ancestor", reason: "incoming_parent_not_in_source_view", at: incoming.number - 1, replaced: [] };
   for (let n = Math.min(tip.number, incoming.number - 1); n >= stored[0].number; n--) {
     const ours = byNumber.get(n), theirs = source.header(n);
-    if (!theirs) return { kind: "unknown_ancestor", reason: "source_has_no_header", at: n, replaced };
+    if (!ours) return { kind: "unknown_ancestor", reason: "held_header_missing", at: n, replaced: replacedFrom(n + 1) };
+    if (!theirs) return { kind: "unknown_ancestor", reason: "source_has_no_header", at: n, replaced: replacedFrom(n + 1) };
     if (ours.hash === theirs.hash) {
-      const descendants = replaced.map((r) => r.number).sort((a, b) => a - b);
-      if (descendants.length && descendants[0] <= finalized) return { kind: "finalized_conflict", ancestor: n, replaced: replaced.reverse(), finalized };
-      return { kind: replaced.length ? "shallow_reorg" : "none", ancestor: n, replaced: replaced.reverse() };
+      // Every held block above the ancestor is replaced or retracted, the
+      // ones at and above the incoming height included.
+      const replaced = replacedFrom(n + 1);
+      if (replaced.length && replaced[0].number <= finalized) return { kind: "finalized_conflict", ancestor: n, replaced, finalized };
+      return { kind: replaced.length ? "shallow_reorg" : "none", ancestor: n, replaced };
     }
-    replaced.push({ number: n, old_hash: ours.hash, new_hash: theirs.hash });
   }
-  return { kind: "unknown_ancestor", reason: "beyond_held_ancestry", earliest_held: stored[0].number, replaced: replaced.reverse() };
+  return { kind: "unknown_ancestor", reason: "beyond_held_ancestry", earliest_held: stored[0].number, replaced: replacedFrom(stored[0].number) };
 }
 
 /** Quarantine lifts only with a review by someone other than the operator who raised it. */
 export function releaseReview(quarantine, { reviewer, decision }) {
   if (!QUARANTINE_KINDS.includes(quarantine.kind)) throw new Error("not_quarantined");
-  if (!reviewer || reviewer === quarantine.raised_by) return { released: false, reason: "independent_reviewer_required" };
+  // Without a recorded raiser nobody can be shown to be independent of them.
+  if (!reviewer || !quarantine.raised_by || reviewer === quarantine.raised_by) return { released: false, reason: "independent_reviewer_required" };
   if (decision !== "release") return { released: false, reason: "review_declined" };
   return { released: true, reviewer };
 }
@@ -97,6 +106,10 @@ export async function rebuild({ state, fork, fetchBlock, threshold }) {
   for (let n = fork.ancestor + 1; n <= tipNumber; n++) {
     const b = fetchBlock(n);
     if (!b) return { complete: false, reason: "gap", at: n };
+    // A source that moves while it is read can hand back blocks of two
+    // branches; each must link to the one before it.
+    const prev = fresh.at(-1) ?? kept.at(-1);
+    if (b.number !== n || (prev && b.parentHash !== prev.hash)) return { complete: false, reason: "unlinked_branch", at: n };
     fresh.push(b);
   }
   const blocks = [...kept, ...fresh];
@@ -135,7 +148,9 @@ export function activate({ state, candidate, independentDigest, receipts, requir
   if (!candidate.complete) return { switched: false, reason: "partial_range_unpublished" };
   const missing = requiredShards.filter((s) => !receipts.includes(s));
   if (missing.length) return { switched: false, reason: "shard_receipt_missing", missing };
-  if (authorityEpoch !== currentEpoch) return { switched: false, reason: "authority_epoch_stale" };
+  // Another rebuild may have been activated since this one was planned.
+  if (candidate.generation !== state.generation + 1) return { switched: false, reason: "stale_candidate", generation: candidate.generation, current: state.generation };
+  if (authorityEpoch == null || authorityEpoch !== currentEpoch) return { switched: false, reason: "authority_epoch_stale" };
   if (independentDigest !== candidate.digest) return { switched: false, reason: "digest_mismatch" };
   return { switched: true, state: { generation: candidate.generation, blocks: candidate.blocks, projection: candidate.projection, digest: candidate.digest } };
 }
@@ -176,6 +191,9 @@ export async function runRange({ from, to, fetchRange, filters = ["all"], checkp
     }
     if (failed) { if (size > settings.min) { size = Math.max(settings.min, Math.floor(size / 2)); continue; } return { status: "stopped", reason: failed, at: a, checkpoint, calls, recovered, pages }; }
     if (splitAt === a) got = mergeSplit(got);
+    // An answer that leaves out a block is a gap, whatever its status says.
+    const hole = firstHole(got, a, b);
+    if (hole != null) return { status: "stopped", reason: "unresolved_gap", at: hole, checkpoint, calls, recovered, pages };
     sink(got);
     pages.push({ from: a, to: b, size });
     recovered += b - a + 1;
@@ -183,6 +201,15 @@ export async function runRange({ from, to, fetchRange, filters = ["all"], checkp
   }
   const ms = clock() - t0;
   return { status: "complete", checkpoint, calls, recovered, pages, replay_ms: ms, calls_per_block: recovered ? calls / recovered : null };
+}
+
+/** The first height of [from, to] that `blocks` does not hold exactly once, or null. */
+function firstHole(blocks, from, to) {
+  const seen = new Map();
+  for (const b of blocks) seen.set(b.number, (seen.get(b.number) ?? 0) + 1);
+  for (let n = from; n <= to; n++) if (seen.get(n) !== 1) return n;
+  for (const n of seen.keys()) if (n < from || n > to) return n;
+  return null;
 }
 
 function mergeSplit(parts) {

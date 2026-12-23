@@ -75,11 +75,11 @@
   "observed_at": 1797379200000,
   "usage": {
     "day": 20803,
-    "count": 40,
+    "count": 46,
     "refused": 0,
     "byMethod": {
       "eth_chainId": 8,
-      "eth_getBlockByNumber": 19,
+      "eth_getBlockByNumber": 25,
       "eth_getLogs": 7,
       "eth_getBalance": 5,
       "eth_blockNumber": 1
