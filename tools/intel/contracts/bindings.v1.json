@@ -12,9 +12,8 @@
     "crons": []
   },
   "account": {
-    "mode": "separate",
-    "account_id": "UNPROVISIONED-intel-account",
-    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account. On 2026-12-20 the owner instead provisioned five intel resources in the existing Default account (#1073); INT-005 refuses every deploy to that account (deployment_hold and the account-boundary denial) until a separately reviewed decision. account_id stays a placeholder."
+    "mode": "shared",
+    "decision": "decided 2026-12-22 by the designated owner: shared account (option B), dedicated intel-* resources in the existing Default account that also holds the production site; supersedes the 2026-12-19 separate-account decision. No account id is recorded (this repository is public): the deploy environment's INTEL_CLOUDFLARE_ACCOUNT_ID supplies it, and INT-003 (preflight) and INT-005 (gate) require it to equal the production site's account. See docs/intel/architecture.md, Owner decision: account."
   },
   "environments": ["intel-production", "intel-staging"],
   "local_environment": "intel-local",
@@ -26,7 +25,6 @@
         "intel-metadata-db": "intel-metadata-db-staging",
         "intel-quarantine": "intel-quarantine-staging",
         "intel-artifact-store": "intel-artifact-store-staging",
-        "intel-release-channel": "intel-release-channel-staging",
         "intel-work-queue": "intel-work-queue-staging",
         "intel-work-queue-dlq": "intel-work-queue-staging-dlq"
       },
@@ -64,15 +62,6 @@
       "resource_class": "artifact-store",
       "purpose": "Validated, redacted, content-addressed evidence (INT-020).",
       "data_classes": ["ci-public", "ci-internal"],
-      "public": false
-    },
-    {
-      "binding": "INTEL_RELEASES",
-      "type": "r2",
-      "resource": "intel-release-channel",
-      "resource_class": "release-channel",
-      "purpose": "Signed release manifests and released objects (INT-027), read by the sync identity only.",
-      "data_classes": ["admitted-knowledge"],
       "public": false
     },
     {

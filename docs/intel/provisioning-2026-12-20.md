@@ -61,7 +61,9 @@ deployed or applied:
   five resources above. The INT-002 config still binds the unprovisioned
   `intel-release-channel` bucket, so it is refused today. The account id and
   the staging resources remain placeholders.
-- **Still open, for the owner:**
+- **Later (2026-12-22):** the owner chose the shared account and dropped the
+  release bucket from the INT-002 config. See `infrastructure.md`.
+- **Still open, for the owner (as of this receipt):**
   - account isolation (separate account recommended);
   - the token decision;
   - the release bucket and staging resources;

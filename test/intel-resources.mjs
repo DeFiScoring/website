@@ -3,7 +3,7 @@
 // no persistence, outbound refused).
 //
 // Positive: the config declares exactly the inventory; the Worker boots with
-// every binding; D1, the three private R2 buckets, the processing queue and
+// every binding; D1, the two private R2 buckets, the processing queue and
 // its DLQ work locally.
 // Negative: no production identifier, name, route, cron or binding type;
 // placeholders only; buckets isolated from each other; the Worker reads no
@@ -33,14 +33,16 @@ console.log("binding inventory");
 const got = configBindings(cfg).map(key).sort();
 const want = inv.bindings.map(key).sort();
 check("config declares exactly the inventory's bindings (type, name, resource)", JSON.stringify(got) === JSON.stringify(want), { got, want });
-check("inventory: D1, three R2 buckets, one queue producer and its consumer", JSON.stringify(inv.bindings.map((b) => b.type).sort()) === JSON.stringify(["d1", "queue-consumer", "queue-producer", "r2", "r2", "r2"]));
+check("inventory: D1, two R2 buckets, one queue producer and its consumer", JSON.stringify(inv.bindings.map((b) => b.type).sort()) === JSON.stringify(["d1", "queue-consumer", "queue-producer", "r2", "r2"]));
 const consumer = cfg.queues.consumers[0];
 const invConsumer = inv.bindings.find((b) => b.type === "queue-consumer");
 check("the consumer reads the producer's queue and has a distinct DLQ, bounded retries and batch",
   consumer.queue === cfg.queues.producers[0].queue && consumer.dead_letter_queue && consumer.dead_letter_queue !== consumer.queue
   && consumer.dead_letter_queue === invConsumer.dead_letter_queue && consumer.max_retries === invConsumer.max_retries && consumer.max_retries > 0 && consumer.max_retries <= 10 && consumer.max_batch_size === invConsumer.max_batch_size);
 const buckets = cfg.r2_buckets.map((b) => b.bucket_name);
-check("R2: quarantine, artifact store and release channel are three distinct buckets", new Set(buckets).size === 3 && ["intel-quarantine", "intel-artifact-store", "intel-release-channel"].every((s) => buckets.includes(s)), buckets);
+check("R2: exactly quarantine and artifact store; the release bucket is bound in no environment (owner decision 2026-12-22)",
+  JSON.stringify([...buckets].sort()) === JSON.stringify(["intel-artifact-store", "intel-quarantine"])
+  && !/INTEL_RELEASES|intel-release-channel/.test(JSON.stringify([cfg, inv])), buckets);
 check("R2: every bucket is private in the inventory (public: false)", inv.bindings.filter((b) => b.type === "r2").every((b) => b.public === false));
 check("no forbidden binding type in the config", configBindings(cfg).every((b) => !inv.forbidden_binding_types.includes(b.type)));
 check("vars are exactly the inventory's (no secret-looking value)", JSON.stringify(cfg.vars) === JSON.stringify(inv.vars));
@@ -54,13 +56,15 @@ check("worker name, main, workers_dev, preview_urls match the inventory",
   cfg.name === inv.worker.name && cfg.main === inv.worker.main && cfg.workers_dev === false && cfg.preview_urls === false);
 check("no routes, no custom domain, no cron", Array.isArray(cfg.routes) && cfg.routes.length === 0 && !cfg.route && (cfg.triggers?.crons || []).length === 0);
 const placeholder = inv.placeholder_prefix;
-const ids = [cfg.account_id, ...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
+const ids = [...[cfg, ...Object.values(cfg.env || {})].flatMap((c) => (c.d1_databases || []).map((d) => d.database_id))];
 // The owner provisioned the production D1 database on 2026-12-20 (#1073); its
-// id is the one pinned in INT-005's allowlist. The account and every staging
-// id stay placeholders.
+// id is the one pinned in INT-005's allowlist. Every staging id stays a
+// placeholder. The account is shared (owner decision 2026-12-22): neither the
+// config nor the inventory names it.
 const PROVISIONED_D1 = JSON.parse(read("tools/intel/infra/deploy.v1.json")).provisioned_resources.d1[0];
-check(`the account and every staging id are ${placeholder} placeholders; the production D1 id is the owner-provisioned one`,
-  ids[0].startsWith(placeholder) && ids[1] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.slice(2).every((i) => typeof i === "string" && i.startsWith(placeholder)), ids);
+check(`every staging id is an ${placeholder} placeholder; the production D1 id is the owner-provisioned one; no account id is recorded (shared account)`,
+  ids[0] === PROVISIONED_D1.id && cfg.d1_databases[0].database_name === PROVISIONED_D1.name && ids.length > 1 && ids.slice(1).every((i) => typeof i === "string" && i.startsWith(placeholder))
+  && !("account_id" in cfg) && inv.account.mode === "shared" && !("account_id" in inv.account), ids);
 const prodTokens = [prod.name, prod.account_id, ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.binding]), ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.binding]), ...(prod.routes || []).map((r) => r.pattern.split("/")[0])].filter(Boolean);
 const intelText = read("tools/intel/infra/wrangler.jsonc") + read("tools/intel/contracts/bindings.v1.json");
 const prodHits = prodTokens.filter((t) => new RegExp(`(^|[^A-Za-z0-9_-])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`).test(intelText));
@@ -128,8 +132,8 @@ try {
   await mf.ready;
   const res = await mf.dispatchFetch("http://intel.local/healthz");
   const body = await res.json();
-  check(`GET /healthz: 200 with all five bindings present and environment ${inv.local_environment} (emulation)`,
-    res.status === 200 && body.ok === true && body.environment === inv.local_environment && Object.keys(body.bindings).length === 5 && Object.values(body.bindings).every(Boolean), body);
+  check(`GET /healthz: 200 with all four bindings present and environment ${inv.local_environment} (emulation)`,
+    res.status === 200 && body.ok === true && body.environment === inv.local_environment && Object.keys(body.bindings).length === 4 && Object.values(body.bindings).every(Boolean), body);
   const r404 = await mf.dispatchFetch("http://intel.local/api/score");
   check("an unknown path is 404 (no production route is served)", r404.status === 404);
   const ing = await mf.dispatchFetch("http://intel.local/ingest", { method: "POST", body: "{}" });
@@ -144,11 +148,10 @@ try {
 
   const q = await mf.getR2Bucket("INTEL_QUARANTINE", cfg.name);
   const e = await mf.getR2Bucket("INTEL_EVIDENCE", cfg.name);
-  const r = await mf.getR2Bucket("INTEL_RELEASES", cfg.name);
   await q.put("probe/x", "quarantine-bytes");
   const qGet = await (await q.get("probe/x"))?.text();
   check("R2 quarantine: put and get round-trip", qGet === "quarantine-bytes");
-  check("R2 buckets are isolated: an object in quarantine is absent from evidence and releases", (await e.get("probe/x")) === null && (await r.get("probe/x")) === null);
+  check("R2 buckets are isolated: an object in quarantine is absent from evidence", (await e.get("probe/x")) === null);
   const again = await q.put("probe/x", "overwrite", { onlyIf: { etagDoesNotMatch: "*" } });
   check("R2 create-only put (etagDoesNotMatch *) refuses an overwrite", again === null && (await (await q.get("probe/x")).text()) === "quarantine-bytes");
 

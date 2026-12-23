@@ -18,7 +18,6 @@ export const BINDINGS = Object.freeze({
   INTEL_DB: "d1",
   INTEL_QUARANTINE: "r2",
   INTEL_EVIDENCE: "r2",
-  INTEL_RELEASES: "r2",
   INTEL_PROCESSING: "queue-producer",
 });
 

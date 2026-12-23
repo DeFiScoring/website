@@ -111,10 +111,10 @@ No identity is shared across zones. No intelligence identity holds a production 
 
 | Resource | Intelligence | Production | Rule |
 |---|---|---|---|
-| Cloudflare account | separate (decided 2026-12-19; see the owner decision below) | the production account | INT-003 refuses the production account id |
+| Cloudflare account | shared (decided 2026-12-22; see the owner decision below) | the production account | the config names no account; the INT-003 preflight and INT-005 gate require the deploy account to be the production one, and the allowlists and deny-list hold the resources apart |
 | Worker | `intel-engine`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
 | D1 | `INTEL_DB` → `intel-metadata-db` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
-| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES` → `intel-quarantine`, `intel-artifact-store`, `intel-release-channel`, all private | none today | no public bucket, no custom domain |
+| R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE` → `intel-quarantine`, `intel-artifact-store`, both private; a release bucket (`INTEL_RELEASES`) is designed but not bound until INT-027 (owner decision 2026-12-22) | none today | no public bucket, no custom domain |
 | Queues | `intel-work-queue`, `intel-work-queue-dlq` | none today | consumer only in the intelligence Worker |
 | KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
 | Code | `tools/intel/` | `worker/` | no import in either direction, checked on the resolved module graph (T15) |
@@ -132,24 +132,23 @@ So before INT-013 gives ingest a live route, the Worker is split into:
 
 The binding inventory then names the allowed bindings per Worker, and INT-003 checks each config against its own entry. This is threat T17, test NT-T17-a.
 
-### Owner decision: account (decided: separate account)
-
-**Superseding owner decision, 2026-12-20:** choose the existing Default account (option B), with dedicated intel resources and no production modifications. See [verified provisioning receipt](provisioning-2026-12-20.md) and issue #1073. The previous decision and offline contract below remain as historical context and as a conservative technical guard until INT-002/003/005 are reconciled; they no longer express the owner's selected hosting account. Remote deploy is held. No account-wide credential may be created for intel in the shared account.
+### Owner decision: account (decided: shared account)
 
 | Option | Isolation | Cost and operations |
 |---|---|---|
-| **A. Separate Cloudflare account** (recommended) | Account-level. A leaked intelligence token cannot name a production resource. Billing and audit logs are separate. | A second account to administer, and its own plan for Queues and R2. |
-| B. Dedicated resources in the production account | Resource-level only. API tokens must be scoped per resource, and a mis-scoped token reaches production. | One bill. Lower set-up cost. |
+| A. Separate Cloudflare account (recommended by the reviews) | Account-level. A leaked intelligence token cannot name a production resource. Billing and audit logs are separate. | A second account to administer, and its own plan for Queues and R2. |
+| **B. Dedicated resources in the production account** | Resource-level only. API tokens must be scoped per resource, and a mis-scoped token reaches production. | One bill. Lower set-up cost. |
 
-Status: **decided, option A (separate Cloudflare account)**, by the designated owner on 2026-12-19. The decision was given in session `DFS-20261219-INT-S01` and is recorded on #1069.
+Status: **decided, option B (shared account)**, by the designated owner on 2026-12-22, superseding option A (decided 2026-12-19 in session `DFS-20261219-INT-S01`, recorded on #1069). The owner had provisioned the intel resources in the existing Default account on 2026-12-20 (#1073). The decision was given in session `DFS-20261219-INT-S17`, after the token risk below was stated.
 
 Consequences:
-- the intelligence resources are created in a new Cloudflare account that holds no production resource;
-- INT-003 keeps account mode `separate`: the production account is denied, and the intelligence account id is the only one allowed;
-- provisioning is approved by the designated owner. The real account and resource ids replace the `UNPROVISIONED-` placeholders in both `tools/intel/contracts/bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`, and the INT-003 preflight must pass before any deploy;
-- deploys still go only through INT-005's gated workflow.
+- the intelligence resources are dedicated `intel-*` resources in the production site's account;
+- INT-003 account mode is `shared`: the config and the inventory name no account id (this repository is public), and every production name and id in `./wrangler.jsonc` stays denied;
+- the INT-003 preflight and INT-005's gate require the deploy environment's `INTEL_CLOUDFLARE_ACCOUNT_ID` to equal the production account, and the gate requires the deploy contract and the inventory to record the same mode;
+- accepted risk: an account-level deploy token reaches production resources; Cloudflare offers per-Worker scoping but no per-database or per-queue scope (docs/intel/infrastructure.md, Credential scope);
+- deploys still go only through INT-005's gated workflow, and its deployment hold stays until a separate, independently reviewed change clears it.
 
-Option B is not used. Changing to it would need a new recorded owner decision and a change to the INT-003 allowlist.
+Option A remains implemented (mode `separate`). Returning to it needs a new recorded owner decision and a reviewed edit to both the inventory and the deploy contract.
 
 ## Failure modes
 
