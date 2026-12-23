@@ -83,7 +83,7 @@ const REGISTER = { schema: "source-licences/1", licences: [{
   licence_id: "lic-ok", source: "src-a", state: "active", redistribution: "api", attribution: null, upstreams: ["src-a-upstream"],
   effective: "2026-12-01", expires: null, decision_ref: "#195-fixture", reviewer: "data_steward" }] };
 const ACTIVATION = { admission: { decision: "admitted" }, gates: [{ id: "rights.public_rating", status: "pass" }],
-  packet: { decisions: [{ id: "fixture-decision", required_for: ["live_activation"], decided_on: "2026-12-02" }] } };
+  packet: { decisions: [{ id: "fixture-decision", required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits" }] } };
 const SOURCE_DEPS = { register: REGISTER, activation: ACTIVATION };
 
 const exclude = (over = {}) => ({ kind: "subject.set", base_version: 1, subject: SUBJ, decision: "excluded",

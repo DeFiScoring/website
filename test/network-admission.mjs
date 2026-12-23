@@ -43,7 +43,8 @@ check("the other 24 are blocked with no source and no methods",
   doc.production.filter((r) => r.slug !== "ethereum").every((r) => r.decision === "blocked" && r.effective_source === "none" && r.method_set.length === 0 && r.reason === "no_cloudflare_native_source"));
 check("every decision carries requested source, effective source and a reason from the closed set",
   doc.production.every((r) => r.requested_source && r.effective_source && REASONS.includes(r.reason)));
-check("no decision is admitted and no reviewer has signed (owner action)", doc.production.every((r) => r.decision !== "admitted" && r.reviewer === null));
+check("the owner signed all 25 decisions as recorded on 2026-12-23, and none is admitted", doc.production.every((r) => r.decision !== "admitted" && r.reviewer === "role:owner" && r.reviewed_on === "2026-12-23"));
+check("a finality rule is approved for Ethereum only", doc.production.filter((r) => r.finality.approved_by).map((r) => r.slug).join() === "ethereum");
 check("Sepolia and the fixture chain are in test namespaces, not production",
   doc.test_namespaces.map((t) => `${t.slug}:${t.namespace}`).join() === "sepolia:test,fixture-chain:fixture"
     && !doc.production.some((r) => /sepolia|fixture/.test(r.slug)));

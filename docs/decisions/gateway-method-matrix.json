@@ -93,8 +93,8 @@
     {
       "method": "eth_getTransactionReceipt",
       "use": "receipt joins",
-      "expected": "excluded_until_allowlisted",
-      "fixture": "refused_by_allowlist",
+      "expected": "required",
+      "fixture": "untested",
       "test": "unverified",
       "test_evidence": null,
       "mainnet": "unverified",

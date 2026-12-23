@@ -61,7 +61,7 @@ const register = {
 const ACTIVATION = {
   admission: { decision: "admitted" },
   gates: [{ id: "rights.public_rating", status: "pass" }, { id: "rights.institutional_api", status: "pass" }],
-  packet: { decisions: [{ id: "fixture-decision", required_for: ["live_activation"], decided_on: "2026-12-02" }] },
+  packet: { decisions: [{ id: "fixture-decision", required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits" }] },
 };
 const source = (licence_id, enabled = {}) => ({ version: 4, source: { source_id: "src-a", licence_id, enabled } });
 const enable = (use = "public_rating") => ({ kind: "source.enable", base_version: 4, source_id: "src-a", use });

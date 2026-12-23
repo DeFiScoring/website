@@ -229,8 +229,9 @@ const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8"));
   check("the matrix lists every allowlisted read method", READ_METHODS.every((m) => matrix.methods.some((r) => r.method === m)), READ_METHODS);
   check("the matrix fixture column equals what this run observed", matrix.methods.every((r) => r.fixture === observed[r.method]),
     matrix.methods.filter((r) => r.fixture !== observed[r.method]).map((r) => [r.method, r.fixture, observed[r.method]]));
-  check("methods outside the allowlist (receipts, proofs, traces) are refused before sending",
+  check("methods outside the allowlist (proofs, traces) are refused before sending",
     matrix.methods.filter((r) => !READ_METHODS.includes(r.method)).every((r) => r.fixture === "refused_by_allowlist") && typeof adapter.sendRaw === "undefined");
+  check("owner decision D08: receipts are allowlisted, eth_getProof is not", READ_METHODS.includes("eth_getTransactionReceipt") && !READ_METHODS.includes("eth_getProof"));
   check("every test and mainnet cell is unverified with no evidence (no live run has happened)",
     matrix.methods.every((r) => r.test === "unverified" && r.mainnet === "unverified" && r.test_evidence === null && r.mainnet_evidence === null));
 }

@@ -27,6 +27,7 @@ import { ChainError, defineAdapter } from "../interface.js";
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+  "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
 ]);
 
 export const ENDPOINT_STATES = Object.freeze([

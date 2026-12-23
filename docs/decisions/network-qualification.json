@@ -9,7 +9,7 @@
     "methods": "docs/decisions/gateway-method-matrix.json",
     "fixture": "docs/decisions/gateway-qualification-fixture.json",
     "registry": "migrations/0017_provider_registry.sql",
-    "admission_revision": "2026-12-16.1"
+    "admission_revision": "2026-12-23.1"
   },
   "summary": {
     "networks": 25,
@@ -42,9 +42,9 @@
         "rule": {
           "value": "finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md",
           "status": "recorded",
-          "note": "no finality policy approved (owner action)"
+          "note": "rule approved by the owner (D07); lag not measured yet"
         },
-        "policy": "not_approved"
+        "policy": "approved_not_registered"
       },
       "registry_chain": "ethereum",
       "adapter": "worker/lib/chain/adapters/https-rpc.js",
@@ -75,14 +75,13 @@
         "test_access"
       ],
       "missing": [
-        "approved_finality_policy",
+        "finality_policy_row",
         "gateway_gates",
         "test_network_measurement",
         "mainnet_measurement",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "Admission requires C2 gates passed with reviewer and expiry, C3 qualification on chain 1 recorded, and owner sign-off."
     },
@@ -127,8 +126,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -173,8 +171,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -219,8 +216,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -265,8 +261,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -311,8 +306,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -357,8 +351,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -403,8 +396,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -451,8 +443,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -499,8 +490,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -545,8 +535,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -592,8 +581,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -640,8 +628,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -688,8 +675,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -736,8 +722,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -783,8 +768,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -830,8 +814,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -877,8 +860,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -923,8 +905,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -969,8 +950,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -1015,8 +995,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -1061,8 +1040,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -1107,8 +1085,7 @@
         "approved_finality_policy",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -1155,8 +1132,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     },
@@ -1203,8 +1179,7 @@
         "adapter",
         "archive_depth",
         "source_rights",
-        "source_cost",
-        "reviewer"
+        "source_cost"
       ],
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
     }

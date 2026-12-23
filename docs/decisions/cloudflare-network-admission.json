@@ -2,7 +2,7 @@
   "schema": "network-admission/1",
   "issue": 785,
   "pilot": 712,
-  "revision": "2026-12-16.1",
+  "revision": "2026-12-23.1",
   "policy": {
     "id": "cloudflare-strict-source",
     "mode": "strict",
@@ -46,12 +46,14 @@
         "eth_getBlockByHash",
         "eth_getLogs",
         "eth_call",
-        "eth_getProof"
+        "eth_getTransactionReceipt"
       ],
       "finality": {
         "value": "finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md",
         "status": "recorded",
-        "note": "no finality policy approved (owner action)"
+        "note": "rule approved by the owner (D07); lag not measured yet",
+        "approved_by": "role:owner",
+        "approved_on": "2026-12-23"
       },
       "trust": "single_gateway_unverified",
       "history": {
@@ -68,8 +70,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "Admission requires C2 gates passed with reviewer and expiry, C3 qualification on chain 1 recorded, and owner sign-off.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "arbitrum-one",
@@ -111,8 +113,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "base",
@@ -154,8 +156,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "bnb-smart-chain",
@@ -197,8 +199,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "solana",
@@ -240,8 +242,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "polygon-pos",
@@ -283,8 +285,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "op-mainnet",
@@ -326,8 +328,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "avalanche-c-chain",
@@ -369,8 +371,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "sui",
@@ -413,8 +415,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "aptos",
@@ -457,8 +459,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "bitcoin",
@@ -500,8 +502,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "cosmos-hub",
@@ -543,8 +545,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "ton",
@@ -587,8 +589,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "tron",
@@ -631,8 +633,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "hyperliquid",
@@ -675,8 +677,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "plasma",
@@ -719,8 +721,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "monad",
@@ -763,8 +765,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "x-layer",
@@ -807,8 +809,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "gnosis",
@@ -850,8 +852,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "mantle",
@@ -893,8 +895,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "unichain",
@@ -936,8 +938,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "linea",
@@ -979,8 +981,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "scroll",
@@ -1022,8 +1024,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "stellar",
@@ -1066,8 +1068,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     },
     {
       "slug": "xrp-ledger",
@@ -1110,8 +1112,8 @@
       },
       "cost_status": "unknown",
       "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification.",
-      "reviewer": null,
-      "reviewed_on": null
+      "reviewer": "role:owner",
+      "reviewed_on": "2026-12-23"
     }
   ],
   "test_namespaces": [

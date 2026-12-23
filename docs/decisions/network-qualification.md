@@ -4,7 +4,7 @@
 
 **0 of 25 networks are admitted.** 1 is a candidate only and 24 are blocked. No network has a live measurement.
 
-The adapter column says which existing code could read the network, not that it has. Every row also needs the owner to approve its finality policy.
+The adapter column says which existing code could read the network, not that it has. The owner has approved a finality rule only for a network whose list below asks for its registry row; every other network still needs one.
 
 | Network | Decision | Chain id | Genesis | Registry row | Adapter | Evidence |
 |---|---|---|---|---|---|---|
@@ -36,12 +36,12 @@ The adapter column says which existing code could read the network, not that it 
 
 ## What each network still needs
 
-- **Ethereum:** an approved finality policy; the Gateway gates (#786); test-network measurements (#787); mainnet measurements (#787); archive depth; source rights; source cost; a named reviewer.
-- **Arbitrum One, Base, BNB Smart Chain, Polygon PoS, OP Mainnet, Avalanche C-Chain, Gnosis, Mantle, Unichain, Linea, Scroll:** a Cloudflare-native source; genesis or equivalent; a finality rule; an approved finality policy; archive depth; source rights; source cost; a named reviewer.
-- **Solana, Bitcoin:** a Cloudflare-native source; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost; a named reviewer.
-- **Sui, TON, TRON, Hyperliquid:** a Cloudflare-native source; network identity; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost; a named reviewer.
-- **Aptos, Cosmos Hub, Stellar, XRP Ledger:** a Cloudflare-native source; genesis or equivalent; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost; a named reviewer.
-- **Plasma, Monad, X Layer:** a Cloudflare-native source; network identity; a finality rule; an approved finality policy; archive depth; source rights; source cost; a named reviewer.
+- **Ethereum:** its approved finality policy written to the registry; the Gateway gates (#786); test-network measurements (#787); mainnet measurements (#787); archive depth; source rights; source cost.
+- **Arbitrum One, Base, BNB Smart Chain, Polygon PoS, OP Mainnet, Avalanche C-Chain, Gnosis, Mantle, Unichain, Linea, Scroll:** a Cloudflare-native source; genesis or equivalent; a finality rule; an approved finality policy; archive depth; source rights; source cost.
+- **Solana, Bitcoin:** a Cloudflare-native source; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost.
+- **Sui, TON, TRON, Hyperliquid:** a Cloudflare-native source; network identity; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost.
+- **Aptos, Cosmos Hub, Stellar, XRP Ledger:** a Cloudflare-native source; genesis or equivalent; a finality rule; an approved finality policy; a read adapter; archive depth; source rights; source cost.
+- **Plasma, Monad, X Layer:** a Cloudflare-native source; network identity; a finality rule; an approved finality policy; archive depth; source rights; source cost.
 
 ## Conditions to reopen
 

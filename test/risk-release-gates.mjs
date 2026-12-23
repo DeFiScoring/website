@@ -26,7 +26,9 @@ const codes = (ps) => ps.map((p) => p.code);
     at(rec, 'ethereum').evidence.kind === 'fixture' && at(rec, 'ethereum').live_methods.test === 0 && at(rec, 'ethereum').live_methods.mainnet === 0 && rec.summary.live_evidence === 0, at(rec, 'ethereum'));
   check('network qualification: a non-EVM network has no adapter and no registry row, even with a numeric id',
     ['aptos', 'xrp-ledger', 'solana'].every((x) => at(rec, x).adapter === null && at(rec, x).registry_chain === null && at(rec, x).missing.includes('adapter')));
-  check('network qualification: every network needs an approved finality policy and a reviewer', rec.networks.every((n) => n.missing.includes('approved_finality_policy') && n.missing.includes('reviewer')));
+  check('network qualification: Ethereum still needs its finality policy row, the other 24 an approved policy', rec.networks.every((n) => n.missing.includes(n.slug === 'ethereum' ? 'finality_policy_row' : 'approved_finality_policy')));
+  check('network qualification: a finality approval without a date does not count', (() => { const i = clone(input); delete i.admission.production[0].finality.approved_on; return at(NQ.build(i), 'ethereum').missing.includes('approved_finality_policy'); })());
+  check('network qualification: a decision without a reviewer or a date still needs one', ['reviewer', 'reviewed_on'].every((k) => { const i = clone(input); i.admission.production[0][k] = null; return at(NQ.build(i), 'ethereum').missing.includes('reviewer'); }));
   const edit = (slug, patch) => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === slug), patch); return codes(NQ.problems(NQ.build(i))); };
   check('network qualification: admitting a network without its evidence is a problem', edit('ethereum', { decision: 'admitted' }).includes('admitted_with_missing_evidence'));
   check('network qualification: a blocked network with any source is a problem', edit('base', { effective_source: 'fixture' }).includes('blocked_network_with_source') && edit('base', { effective_source: 'rpc' }).includes('live_source_without_admission'));

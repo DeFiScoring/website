@@ -8,7 +8,8 @@
 //                  Gateway rights gate for the use (#786)
 //   activation     may live ingestion start: the network's admission
 //                  decision (#785), every Gateway gate passed and unexpired
-//                  (#786), and each owner decision in the packet recorded
+//                  (#786), and each owner decision in the packet answered
+//                  in a way that permits it
 //
 // Reachability is reported and never consulted for the other two: a source
 // that answers is not thereby licensed, and a licensed source that is
@@ -25,7 +26,8 @@ const expired = (g, now) => g.expires_on != null && Date.parse(g.expires_on + "T
 
 /**
  * ctx: { register, licence_id, reachability, admission: { decision }, gates: [...],
- *        packet: { decisions: [{ id, required_for: [...], decided_on, value }] } }
+ *        packet: { decisions: [{ id, required_for: [...], decided_on,
+ *        effect: "permits" | "withholds", networks? }] } }
  * q:   { use, now }
  */
 export function evaluateSource(ctx, { use, now }) {
@@ -51,7 +53,11 @@ export function evaluateSource(ctx, { use, now }) {
   }
   if (licence.decision === "withheld") blockers.push(`licence_${licence.reason}`);
   for (const d of ctx.packet?.decisions ?? []) {
-    if ((d.required_for ?? []).includes("live_activation") && !d.decided_on) blockers.push(`owner_decision_${d.id}`);
+    if (!(d.required_for ?? []).includes("live_activation")) continue;
+    // A date says the owner answered, not that the answer was yes.
+    if (!d.decided_on) blockers.push(`owner_decision_${d.id}`);
+    else if (d.effect !== "permits") blockers.push(`owner_decision_${d.id}_${d.effect === "withholds" ? "withholds" : "effect_unrecorded"}`);
+    else if (d.networks && !d.networks.includes(ctx.admission?.slug)) blockers.push(`owner_decision_${d.id}_other_network`);
   }
   return {
     use, reachability: reach,

@@ -1,7 +1,7 @@
 <!-- Generated from cloudflare-network-admission.json by scripts/network-admission-view.mjs. Do not edit by hand. -->
 # Cloudflare network admission (#785)
 
-Record revision `2026-12-16.1` · schema `network-admission/1` · pilot #712
+Record revision `2026-12-23.1` · schema `network-admission/1` · pilot #712
 
 **Policy `cloudflare-strict-source` (strict).** Every hosted service and every chain read source is Cloudflare-native. A network without such a source is blocked.
 
@@ -17,31 +17,31 @@ blocked: 24 · candidate-only: 1
 
 | Network | Family | Chain ID | Decision | Requested | Effective | Reason | Reviewer |
 |---|---|---|---|---|---|---|---|
-| Ethereum | evm-l1 | 1 | candidate-only | `cloudflare_ethereum_gateway` | `fixture` | `candidate_not_admitted` | unassigned |
-| Arbitrum One | arbitrum-nitro | 42161 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Base | op-stack | 8453 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| BNB Smart Chain | bsc | 56 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Solana | solana | unverified (cluster identity: genesis hash) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Polygon PoS | polygon-pos | 137 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| OP Mainnet | op-stack | 10 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Avalanche C-Chain | avalanche | 43114 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Sui | sui | unverified (chain identifier) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Aptos | aptos | 1 (Aptos mainnet chain id) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Bitcoin | bitcoin | unverified (no numeric chain id; identity is the genesis block) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Cosmos Hub | cosmos-sdk | cosmoshub-4 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| TON | ton | unverified (workchain and zerostate) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| TRON | tron | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Hyperliquid | hyperliquid | unverified (HyperCore and HyperEVM are separate identities) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Plasma | evm-l1 | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Monad | monad | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| X Layer | evm-l2 | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Gnosis | evm-l1 | 100 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Mantle | evm-l2 | 5000 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Unichain | op-stack | 130 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Linea | evm-l2 | 59144 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Scroll | evm-l2 | 534352 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| Stellar | stellar | Public Global Stellar Network ; September 2015 (network passphrase) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
-| XRP Ledger | xrpl | 0 (network id) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | unassigned |
+| Ethereum | evm-l1 | 1 | candidate-only | `cloudflare_ethereum_gateway` | `fixture` | `candidate_not_admitted` | role:owner |
+| Arbitrum One | arbitrum-nitro | 42161 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Base | op-stack | 8453 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| BNB Smart Chain | bsc | 56 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Solana | solana | unverified (cluster identity: genesis hash) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Polygon PoS | polygon-pos | 137 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| OP Mainnet | op-stack | 10 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Avalanche C-Chain | avalanche | 43114 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Sui | sui | unverified (chain identifier) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Aptos | aptos | 1 (Aptos mainnet chain id) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Bitcoin | bitcoin | unverified (no numeric chain id; identity is the genesis block) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Cosmos Hub | cosmos-sdk | cosmoshub-4 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| TON | ton | unverified (workchain and zerostate) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| TRON | tron | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Hyperliquid | hyperliquid | unverified (HyperCore and HyperEVM are separate identities) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Plasma | evm-l1 | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Monad | monad | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| X Layer | evm-l2 | unverified (to be pinned at qualification) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Gnosis | evm-l1 | 100 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Mantle | evm-l2 | 5000 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Unichain | op-stack | 130 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Linea | evm-l2 | 59144 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Scroll | evm-l2 | 534352 | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| Stellar | stellar | Public Global Stellar Network ; September 2015 (network passphrase) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
+| XRP Ledger | xrpl | 0 (network id) | blocked | `cloudflare_native` | `none` | `no_cloudflare_native_source` | role:owner |
 
 ### Per-network detail
 
@@ -50,8 +50,8 @@ blocked: 24 · candidate-only: 1
 - **genesis:** 0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3
 - **client:** Cloudflare Ethereum Gateway (managed; client not disclosed)
 - **source_mode:** cloudflare_ethereum_gateway
-- **method_set:** `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getLogs`, `eth_call`, `eth_getProof`
-- **finality:** finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md (no finality policy approved (owner action))
+- **method_set:** `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getLogs`, `eth_call`, `eth_getTransactionReceipt`
+- **finality:** finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md (rule approved by the owner (D07); lag not measured yet)
 - **trust:** single_gateway_unverified
 - **history:** unverified (archive depth per method is measured in C3 (#787))
 - **gap_handling:** contiguous ranges only; a gap stops the partition (C4, #788)
