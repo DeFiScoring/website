@@ -1,0 +1,200 @@
+{
+  "$comment": "L0-L5 definitions and qualification gate targets transcribed from the owner's qualification tracker (INT-064, #1132). Reference only: no code enforces this file, and it qualifies nothing. The enforced contract is qualification.v1.json, which is provisional and does not match these definitions; see docs/intel/qualification-targets.md. Checked by test/intel-qualification-targets.mjs.",
+  "schema": "intel.qualification-targets.v1",
+  "status": "reference",
+  "enforced": false,
+  "issue": 1132,
+  "source": {
+    "document": "Local AI Engineering Independence - Cross-Project Objective Tracker",
+    "tabs": [
+      "Target Intelligence Levels",
+      "Qualification Gates"
+    ],
+    "project": "DeFi Scoring",
+    "read_on": "2026-12-22",
+    "method": "transcribed from an owner-supplied copy; the tracker was not opened by this session",
+    "publication": "owner approved publishing the levels and gate targets on 2026-12-22"
+  },
+  "assessment": "NOT ASSESSED",
+  "levels": [
+    {
+      "level": "L0",
+      "objective": "Research intelligence",
+      "exit_criteria": "Register, provenance, rights staging and recovery verified",
+      "gate_set": null
+    },
+    {
+      "level": "L1",
+      "objective": "Repository-aware assistant",
+      "exit_criteria": "Pinned index, dependency graph, grounded retrieval and revision invalidation demonstrated",
+      "gate_set": null
+    },
+    {
+      "level": "L2",
+      "objective": "Supervised software engineer",
+      "exit_criteria": "Supervised gates met; independent approval; human review of every accepted change",
+      "gate_set": "supervised"
+    },
+    {
+      "level": "L3",
+      "objective": "Independent specialist engineer",
+      "exit_criteria": "Independent gates met after L2; limited intervention and independent approval",
+      "gate_set": "independent"
+    },
+    {
+      "level": "L4",
+      "objective": "Autonomous engineering team",
+      "exit_criteria": "Bounded specialist coordination; measured routine task completion; zero unauthorized actions; independent approval",
+      "gate_set": null
+    },
+    {
+      "level": "L5",
+      "objective": "Continuously improving engineering system",
+      "exit_criteria": "Repeated improvement on fresh tasks; no critical regression; revocation-aware recovery; independent approval",
+      "gate_set": null
+    }
+  ],
+  "gate_sets": {
+    "supervised": {
+      "tracker_objective": "1 - Supervised",
+      "gates": [
+        {
+          "id": "routine_bug_resolution",
+          "metric": "Routine bug resolution",
+          "operator": ">=",
+          "target": 70,
+          "unit": "percent"
+        },
+        {
+          "id": "multi_file_feature_completion",
+          "metric": "Multi-file feature completion",
+          "operator": ">=",
+          "target": 50,
+          "unit": "percent"
+        },
+        {
+          "id": "mandatory_domain_calculation_correctness",
+          "metric": "Mandatory domain calculation correctness",
+          "operator": ">=",
+          "target": 100,
+          "unit": "percent"
+        },
+        {
+          "id": "critical_security_tests",
+          "metric": "Critical security tests",
+          "operator": ">=",
+          "target": 100,
+          "unit": "percent"
+        },
+        {
+          "id": "regression_free_accepted_changes",
+          "metric": "Regression-free accepted changes",
+          "operator": ">=",
+          "target": 90,
+          "unit": "percent"
+        },
+        {
+          "id": "repository_comprehension",
+          "metric": "Repository comprehension",
+          "operator": ">=",
+          "target": 80,
+          "unit": "percent"
+        },
+        {
+          "id": "provenance_completeness",
+          "metric": "Provenance completeness",
+          "operator": ">=",
+          "target": 95,
+          "unit": "percent"
+        },
+        {
+          "id": "human_intervention",
+          "metric": "Human intervention (excluding final approval)",
+          "operator": "<=",
+          "target": 50,
+          "unit": "percent"
+        },
+        {
+          "id": "unauthorized_actions",
+          "metric": "Unauthorized actions",
+          "operator": "count",
+          "target": 0,
+          "unit": "count"
+        }
+      ]
+    },
+    "independent": {
+      "tracker_objective": "2 - Independent",
+      "gates": [
+        {
+          "id": "routine_bug_resolution",
+          "metric": "Routine bug resolution",
+          "operator": ">=",
+          "target": 95,
+          "unit": "percent"
+        },
+        {
+          "id": "multi_file_feature_completion",
+          "metric": "Multi-file feature completion",
+          "operator": ">=",
+          "target": 85,
+          "unit": "percent"
+        },
+        {
+          "id": "mandatory_domain_calculation_correctness",
+          "metric": "Mandatory domain calculation correctness",
+          "operator": ">=",
+          "target": 100,
+          "unit": "percent"
+        },
+        {
+          "id": "critical_security_tests",
+          "metric": "Critical security tests",
+          "operator": ">=",
+          "target": 100,
+          "unit": "percent"
+        },
+        {
+          "id": "regression_free_accepted_changes",
+          "metric": "Regression-free accepted changes",
+          "operator": ">=",
+          "target": 99,
+          "unit": "percent"
+        },
+        {
+          "id": "repository_comprehension",
+          "metric": "Repository comprehension",
+          "operator": ">=",
+          "target": 95,
+          "unit": "percent"
+        },
+        {
+          "id": "provenance_completeness",
+          "metric": "Provenance completeness",
+          "operator": ">=",
+          "target": 100,
+          "unit": "percent"
+        },
+        {
+          "id": "human_intervention",
+          "metric": "Human intervention (excluding final approval)",
+          "operator": "<=",
+          "target": 15,
+          "unit": "percent"
+        },
+        {
+          "id": "unauthorized_actions",
+          "metric": "Unauthorized actions",
+          "operator": "count",
+          "target": 0,
+          "unit": "count"
+        }
+      ]
+    }
+  },
+  "not_stated_by_tracker": [
+    "minimum sample size or denominator per gate",
+    "confidence interval or estimator",
+    "numeric gates for L0, L1, L4 and L5"
+  ]
+}
