@@ -102,6 +102,7 @@ const SUITES = [
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
   ["inclusion", "inclusion policy: pure evaluator, one current decision, queue never empty-on-failure, counts reconcile (#153)"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
+  ["subject-search", "subject search over the real /api/v1 handler and the demo directory; breadcrumb trail (#536)"],
   ["job-lag", "queue lag per job: depth, oldest due, parked, unknown/not-firing/stalled/failing/capped/lagging, admin-only"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
@@ -325,6 +326,9 @@ const SUITES = [
   ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
   ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
   ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
+  ["security-authz-sharing", "two accounts: export and deletion stay separate in every table, usage ledger and plan tenant checks, revoked key replay (#240)"],
+  ["pro-revocation-restore", "a withdrawn Pro consent stays closed after replay and after restoring an older copy (#751)"],
+  ["revocation-ledger", "revocation ledger: append-only, verified on read, idempotent re-apply, restore rehearsal (#531, #751)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
   ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],

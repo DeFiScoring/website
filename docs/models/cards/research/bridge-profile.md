@@ -14,7 +14,8 @@ A bridge profile is a set of dated facts and findings about one bridge and what 
 Each fact is read from dated observations `{ key, value, as_of, source, evidence_id }`.
 - Only observations at or before the evaluation time are visible.
 - The latest date decides.
-- A fact's state is `value`, `none` (a recorded absence, such as no rate limit), `unknown` (nothing observed), `stale` (older than its age limit) or `conflicting` (two sources disagree at the latest date, in either order).
+- A fact's state is `value`, `none` (a recorded absence, such as no rate limit), `unknown` (nothing observed), `stale` (older than its age limit) or `conflicting` (two sources disagree at the latest date, in either order). The order of keys inside a value does not matter.
+- An observation with no value records nothing.
 
 | Fact | Unit | Evidence type (#194) | Source class | Availability |
 |---|---|---|---|---|
@@ -48,9 +49,9 @@ Each fact is read from dated observations `{ key, value, as_of, source, evidence
 `bridgeExposure(view, bridge_id, caps, { as_of, contract_balance })` adds up the total value of all representations resting on the bridge.
 
 - **Which representations.** The representations are the subjects with a current `depends_on` edge, `dependency_type: bridge`, to the bridge, in the #517 as-of view. Each counts once, however many edges or observations it has. Closed and disputed edges are not followed.
-- **Values.** Values are capitalization observations (#111). For each representation, its latest observation at or before `as_of` is used. A representation without a value is listed under `unpriced`, and the unpriced share is shown by count, because its value is unknown.
+- **Values.** Values are capitalization observations (#111). For each representation, its latest observation at or before `as_of` is used. Different values at that date are `conflicting`, and neither is picked. A negative value is not a value. A representation without one value is listed under `unpriced`, and the unpriced share is shown by count, because its value is unknown.
 - **Contract balance.** The bridge contract balance is shown beside the total. Neither is derived from the other.
-- **Backing.** `reconcileBacking({ escrowed, minted })` returns `unreconciled`, with the gap, when escrow is below minted supply (the #164 state).
+- **Backing.** `reconcileBacking({ escrowed, minted })` returns `unreconciled`, with the gap, when escrow is below minted supply (the #164 state). A negative supply is `unknown`.
 
 **Fixture.** Two priced representations on one bridge (1000 and 250.5) give 1250.5. A third representation is unpriced, so the unpriced share by count is 0.333333333333. An asset on another bridge is not counted. An escrow of 990 against 1000 minted gives `unreconciled` with a gap of 10.
 
@@ -98,3 +99,4 @@ Edge storage (#517), collectors (#182, #115), monitoring the platform's own sour
 ## Change history
 
 - 0.1.0-draft (2026-12-15): facts, exposure, backing reconciliation, failure paths and critical findings. Reference functions and synthetic fixtures only.
+- 2026-12-23: two values for one date no longer depend on the order they arrive in, an observation without a value is ignored instead of failing, and a negative supply is `unknown` (#521).

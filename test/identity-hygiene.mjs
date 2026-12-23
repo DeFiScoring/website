@@ -133,10 +133,17 @@ check("the governed process files pass the check in full", governedFindings.leng
   check("docs/CONTRIBUTING.md carries the hygiene rule, the private-triage route and the check command",
     contributing.includes("the designated owner") && contributing.includes("docs/identity-hygiene.md") && contributing.includes("SECURITY.md") &&
     contributing.includes("scripts/identity-hygiene-check.mjs") && contributing.includes("IDENTITY_HYGIENE_BASE"));
+  const template = fs.readFileSync(".github/pull_request_template.md", "utf8");
+  const copy = fs.readFileSync("docs/process/pull-request-template.md", "utf8");
+  check("the pull request template GitHub shows is the reviewed copy, with the identity checklist",
+    copy.replace(/^<!--[\s\S]*?-->\s*/, "") === template && template.includes("scripts/identity-hygiene-check.mjs"));
+  const noComment = (f) => fs.readFileSync(f, "utf8").replace(/^#.*\n/gm, "");
+  check("the issue-template config GitHub uses is the reviewed copy, with the private reporting link",
+    noComment("docs/process/issue-template-config.yml") === noComment(".github/ISSUE_TEMPLATE/config.yml") && noComment(".github/ISSUE_TEMPLATE/config.yml").includes("/security/advisories/new"));
   const tpl = fs.existsSync("docs/process/pull-request-template.md") ? fs.readFileSync("docs/process/pull-request-template.md", "utf8") : "";
   check("the PR template draft carries the hygiene checklist", /designated owner/.test(tpl) && tpl.includes("scripts/identity-hygiene-check.mjs") && /private vulnerability reporting/.test(tpl));
 }
-// (2) Lines added since IDENTITY_HYGIENE_BASE (CI sets it to the merge base).
+// (2) Lines added since IDENTITY_HYGIENE_BASE.
 //     Without it the diff scan is not run and the suite says so; it never
 //     passes silently on a missing base.
 {
@@ -145,7 +152,7 @@ check("the governed process files pass the check in full", governedFindings.leng
     const r2 = spawnSync(process.execPath, ["scripts/identity-hygiene-check.mjs", "--base", base], { encoding: "utf8" });
     check(`lines added since ${base.slice(0, 12)} pass the check (exit 0)`, r2.status === 0, (r2.stdout + r2.stderr).split("\n").slice(0, 20).join("\n"));
   } else {
-    console.log("NOTE  diff scan not run: IDENTITY_HYGIENE_BASE is unset (CI sets it to the merge base; see docs/CONTRIBUTING.md)");
+    console.log("NOTE  diff scan not run: IDENTITY_HYGIENE_BASE is unset (see docs/CONTRIBUTING.md)");
   }
 }
 

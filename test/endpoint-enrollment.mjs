@@ -167,6 +167,10 @@ check("registrant cannot approve their own endpoint, even once granted owner (tr
 check("analyst cannot approve", (await code(() => approveCanary(env, N, H, { reason: "x" }))) === "forbidden");
 r = await approveCanary(env, P, H, { reason: "shadow report clean" });
 check("approver grants canary at the first rung (100 bps)", r.state === "canary" && (await bps(H)) === 100);
+const canaryTransition = (await history(db, H)).find(row => row.kind === "approve_canary");
+const atCanary = await versionAt(db, "endpoint", H, canaryTransition.created_at);
+check("the active registry configuration agrees with the canary transition",
+  atCanary?.version === canaryTransition.endpoint_version && JSON.parse(atCanary.snapshot_json).traffic_bps === 100, atCanary);
 check("canary endpoint is routable for its verified capability", await routableFor(H));
 r = await increase(env, P, H, { reason: "canary healthy" });
 check("increase 1 → serving 1000 bps", r.state === "serving" && (await bps(H)) === 1000);
@@ -219,8 +223,13 @@ check("approver recorded separately from registrant", hist.find((h) => h.kind ==
 check("canary approval links the shadow report", hist.find((h) => h.kind === "approve_canary").evidence_ref === "shadow:" + rep.id);
 check("verification step links its evidence", /^verification:/.test(hist.find((h) => h.kind === "verification_passed").evidence_ref || ""));
 check("each transition is a registry version with attribution", (await db.prepare("SELECT COUNT(*) n FROM provider_registry_versions WHERE entity_type='endpoint' AND entity_id = ?").bind(H).first()).n === hist.length);
-const atCanary = await versionAt(db, "endpoint", H, hist.find((h) => h.kind === "approve_canary").created_at);
-check("configuration in force at the canary approval is recoverable", JSON.parse(atCanary.snapshot_json).traffic_bps === 100, atCanary);
+// Several transitions can share one millisecond. The transition's version
+// identifies the exact approval snapshot after subsequent writes.
+const recordedCanary = await db.prepare(
+  "SELECT snapshot_json FROM provider_registry_versions WHERE entity_type = 'endpoint' AND entity_id = ? AND version = ?"
+).bind(H, canaryTransition.endpoint_version).first();
+check("the canary approval still identifies its exact configuration after subsequent transitions",
+  !!recordedCanary && JSON.parse(recordedCanary.snapshot_json).traffic_bps === 100, recordedCanary);
 check("transition history is append-only", /enrollment_history_append_only/.test(await code(() => run("UPDATE endpoint_transitions SET reason = 'x' WHERE endpoint_id = ?", H)) || ""));
 check("history line count matches", hist.length === 10, hist.length);
 
