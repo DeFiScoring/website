@@ -74,7 +74,10 @@ console.log("I5 immutable, versioned price books (#857)");
   check("I5 the same revision with any changed rate is refused", reg.register({ ...next, models: { [M20]: { ...next.models[M20], output_usd_per_m: "0.36" } } }).code === "revision_content_changed", null);
   check("I5 the same revision with a changed qualification is refused", reg.register({ ...next, models: { [M20]: { ...next.models[M20], qualified: true } } }).code === "revision_content_changed", null);
   check("I5 a second revision on the same effective date is refused", reg.register({ ...next, revision: "synthetic-2027-01-01b" }).code === "effective_from_taken", null);
+  check("I5 an equivalent ISO timestamp cannot register a second effective revision", reg.register({ ...next, revision: "same-instant", effective_from: "2027-01-01T00:00:00.000Z" }).code === "effective_from_taken", null);
   check("I5 a rate that is not a whole nano-USD per token is refused", reg.register({ ...next, revision: "x", effective_from: "2027-02-01T00:00:00Z", models: { [M20]: { input_usd_per_m: "0.0000001", output_usd_per_m: "0.1", qualified: false } } }).code === "rate_not_whole_nano", null);
+  const validateRate = (input_usd_per_m) => reg.register({ ...next, revision: "bad-rate", effective_from: "2027-03-01T00:00:00Z", models: { [M20]: { ...next.models[M20], input_usd_per_m } } });
+  check("I5 negative, malformed and sub-nano amounts cannot register after decimal truncation", ["-0.20", "1.2.3", "0.2000000001"].every((rate) => validateRate(rate).code === "rate_not_whole_nano") && P.nanoPerToken("1.125000") === 1125n, null);
   let threw = false; try { reg.get("synthetic-2027-01-01").models[M20].input_usd_per_m = "0.01"; } catch { threw = true; }
   check("I5 a stored record is deeply frozen (strict-mode write throws)", threw && reg.get("synthetic-2027-01-01").models[M20].input_usd_per_m === "0.25", null);
   next.models[M20].input_usd_per_m = "9.99";
@@ -186,7 +189,7 @@ console.log("I10–I13 cancellation, partial failure, retry and reversal (#859)"
   run(L, "r", baseScope({ acceptance: accepted }));
   const rc = (attempt, status) => ({ request_id: "q", attempt, model: M20, status, usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" }, rate_revision: REV });
   const pr = P.priceRun([rc(1, "complete"), rc(2, "complete"), rc(2, "complete")], P.PRICE_BOOK, { qualified_override: true });
-  check("I12 a request retried after a completed attempt is charged once; the duplicate delivery is a duplicate", pr.nano === 505_000n && pr.lines.map((l) => l.reason).join("|") === "complete|request already charged|duplicate receipt", pr.lines);
+  check("I12 only the latest attempt is charged and its redelivery is a duplicate", pr.nano === 505_000n && pr.lines.map((l) => l.reason).join("|") === "superseded internal retry: vendor cost only|complete|duplicate receipt", pr.lines);
   const s1 = L.settle("r", priced(pr.nano, { cb: "r1" }), NOW + 1);
   const s2 = L.settle("r", priced(pr.nano, { cb: "r1" }), NOW + 2);
   const s3 = L.settle("r", priced(pr.nano, { cb: "r2" }), NOW + 3);
@@ -306,6 +309,23 @@ console.log("I16 provider usage reconciled with customer receipts (fixtures)");
   const out = reconcileProvider({ provider_rows: fx.base.provider_rows, receipts: fx.base.receipts, ledger: L, books, qualified_override: true });
   check("I16 matched: run1 captured 0.0145125 and run2 0.0018, both equal the provider recomputation", out.jobs.map((j) => `${j.job_key}:${P.usd(j.captured_nano)}=${P.usd(j.recomputed_nano)}`).join(" ") === "run1:0.0145125=0.0145125 run2:0.0018=0.0018", out.jobs);
   check("I16 matched: vendor neurons include the retried and timed-out attempts the customer never paid for", out.totals.vendor_neurons === fx.base.provider_rows.reduce((t, r) => t + r.neurons, 0) && out.totals.vendor_neurons > expectedNeurons(M20, 2000, 350) * 4, out.totals);
+  check("I16 matched: each captured attempt records the matching provider evidence", out.jobs.flatMap((j) => j.provider_evidence).length === 5 && out.jobs.every((j) => j.provider_evidence.every((e) => e.counts_match && e.request_id && e.usage.source === "provider")), out.jobs);
+  const compare = (provider_rows, receipts) => reconcileProvider({ provider_rows, receipts, ledger: L, books, qualified_override: true });
+  const rows = fx.base.provider_rows;
+  const receipts = fx.base.receipts;
+  const dup = compare([...rows, rows[0]], [...receipts, receipts[0]]);
+  check("I16 exact duplicate provider and receipt deliveries cannot inflate wholesale or customer totals", dup.ok && dup.totals.vendor_neurons === 365 && dup.totals.recomputed_nano === out.totals.recomputed_nano && dup.findings.some((f) => f.kind === "duplicate_provider_row"), dup);
+  const conflicting = compare([...rows, { ...rows[0], completion_tokens: 351 }], receipts);
+  check("I16 conflicting provider copies are excluded from both totals and freeze paid dispatch", conflicting.freeze && conflicting.totals.vendor_neurons === 319 && conflicting.findings.some((f) => f.kind === "unusable_provider_row"), conflicting);
+  for (const row of [{ ...rows[0], prompt_tokens: -1 }, { ...rows[0], model: M120 }]) {
+    const unusable = compare([row, ...rows.slice(1)], receipts);
+    check("I16 invalid counts or mismatched models cannot verify a captured attempt", unusable.freeze && unusable.findings.some((f) => f.kind === "unusable_provider_row"), unusable);
+  }
+  const estimate = { ...receipts[0], usage: { ...receipts[0].usage, source: "estimate" } };
+  for (const receipt of [estimate, { ...receipts[0], status: "missing_usage", usage: null }]) {
+    const unverified = compare(rows, [receipt, ...receipts.slice(1)]);
+    check("I16 a provider export cannot retroactively price missing or estimated receipt usage", unverified.freeze && unverified.totals.recomputed_nano === out.totals.recomputed_nano - 2_525_000n, unverified);
+  }
   const unknown = mk(); run(unknown, "run1", sized(22_950_000n)); unknown.settle("run1", priced(2_902_500n, { cb: "u" }), NOW + 1);
   check("I16 a job on a revision no book holds cannot be reconciled and freezes", reconcileProvider({ provider_rows: fx.base.provider_rows, receipts: fx.base.receipts, ledger: unknown, books: [], qualified_override: true }).findings.some((f) => f.kind === "unknown_revision"), null);
 }

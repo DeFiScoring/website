@@ -23,7 +23,7 @@ const cases = {
 };
 const cl = Object.fromEntries(Object.entries(cases).map(([k, r]) => [k, P.classifyReceipt(r, P.PRICE_BOOK, Q)]));
 check("complete is billable", cl.complete.billable, cl.complete);
-check("truncated is billable only if the output is accepted", cl.truncated.billable && cl.truncated.accept_required, cl.truncated);
+check("truncated is billable only if the output is accepted", !cl.truncated.billable && cl.truncated.accept_required && P.classifyReceipt({ ...cases.truncated, output_accepted: true }, P.PRICE_BOOK, Q).billable, cl.truncated);
 for (const k of ["canceled", "timed_out", "rejected", "cached", "retried", "missing_usage"]) check(`${k} is not billable`, !cl[k].billable && cl[k].nano === 0n, cl[k]);
 check("an estimated token count is never charged", !P.classifyReceipt(rc("e1", M20, 10, 10, { usage: { prompt_tokens: 10, completion_tokens: 10, source: "estimate" } }), P.PRICE_BOOK, Q).billable, null);
 check("a double-counted receipt is charged once", P.priceRun([rc("d", M20, 1000, 0), rc("d", M20, 1000, 0)], P.PRICE_BOOK, Q).nano === 200_000n, null);

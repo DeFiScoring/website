@@ -255,7 +255,7 @@ async function executeRun(run, ctx, readNews) {
   if (ctx.signal?.aborted) run.halted ??= 'canceled';
   if (ctx.currentEpoch() !== run.epoch) run.halted ??= 'superseded_epoch';
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
-  const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id));
+  const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id)).map((r) => ({ ...r, output_accepted: true }));
   const priced = priceRun(billable, PRICE_BOOK, { qualified_override: ctx.qualified_override === true });
   const anyAccepted = acceptedIds.size > 0;
   const uncertain = [...run.tasks.values()].some((x) => x.state === 'uncertain');
