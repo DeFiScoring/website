@@ -1071,6 +1071,7 @@ GET /api/v1/registry/changes?limit=1
     {
       "seq": 1,
       "op": "create-asset",
+      "subject": { "subject_type": "asset", "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6" },
       "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
       "reason": "list A",
       "effective_at": "2023-11-14T22:13:20.000Z",

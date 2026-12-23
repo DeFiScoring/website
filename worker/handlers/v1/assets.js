@@ -35,6 +35,8 @@ const PREFIX = '/api/v1';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const SUBJECT_TYPE = { fungible: 'asset', nft_collection: 'nft_collection' };
+// Subject type of a canonical id, by its kind (#156). An id of another kind keeps its own name.
+const KIND_SUBJECT = { collection: 'nft_collection' };
 // Inclusion decision → item status.
 const DECISION_STATUS = { included: 'active', unranked: 'unranked', excluded: 'excluded', pending: 'pending' };
 
@@ -452,6 +454,12 @@ async function getEntity(ctx, raw) {
   return respond(body, { explicitAsOf: ctx.explicitAsOf, request: ctx.request });
 }
 
+/** { subject_type, subject_id } of a canonical registry id, or null when it is not one. */
+function subjectOfId(id) {
+  const p = parseId(id);
+  return p.status === PARSE_STATUS.valid ? { subject_type: KIND_SUBJECT[p.kind] ?? p.kind, subject_id: p.id } : null;
+}
+
 async function changes(ctx) {
   const q = ctx.url.searchParams;
   const lim = limitOf(ctx);
@@ -472,7 +480,7 @@ async function changes(ctx) {
   const data = page.map((e) => {
     const after = e.after_json ? JSON.parse(e.after_json) : {};
     return {
-      seq: e.id, op: e.op, subject_id: e.subject_id, reason: e.reason,
+      seq: e.id, op: e.op, subject: subjectOfId(e.subject_id), subject_id: e.subject_id, reason: e.reason,
       effective_at: iso(after.effective_at ?? after.valid_from ?? e.observed_at), recorded_at: iso(e.recorded_at),
       evidence_locator: e.evidence_locator,
     };

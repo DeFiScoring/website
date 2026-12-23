@@ -41,7 +41,7 @@ Status: **beta; handler module only.**
 | `GET /api/v1/resolve` | `?chain=&address=[&standard=]`, `?address=` alone (EVM), `?provider=&provider_id=`, `?ticker=` or `?name=`. Outcome is `resolved`, `resolved-historical`, `ambiguous`, `tombstoned` or `not-found`. |
 | `GET /api/v1/excluded` | The current excluded and unranked queue, with reasons, policy version and decision date. Filters: `reason`, `class`, `chain`. |
 | `GET /api/v1/entities/{id}` | An issuer, custodian or other entity, and the assets linked to it (`issued_by`, `custodied_by`). |
-| `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Takes `since`, `limit` and `cursor`. |
+| `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Each names its `subject`; the flat `subject_id` holds the same id. Takes `since`, `limit` and `cursor`. |
 
 All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults to now and is clamped to now), except the queue and the change feed, which are current. `as_of` alone can still change when a retroactive correction is recorded, so it is cached for 60 s like a current read. A read with both `as_of` and `known_at` set is immutable and is cached for a day. To see what was published before a correction, pass a `known_at` just before the correction's lifecycle event was recorded.
 
