@@ -116,12 +116,18 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.waitForFunction(() => !/Checking/.test(document.getElementById("tc-rows").textContent));
       const t = await r.page.locator("#tc-rows").innerText();
       ok("trust: no health evidence → every component Unknown, none Operational", !/Operational/.test(t) && (t.match(/Unknown/g) || []).length === 6);
-      ok("trust: current scores paused banner shown when feeds lack evidence", /Current scores are paused/.test(await r.page.locator("#tc-banner").innerText()));
+      const bt = await r.page.locator("#tc-banner").innerText();
+      ok("trust: feeds without evidence are not confirmed, and no pause is claimed", /We cannot confirm that price feeds and scoring are working now/.test(bt) && !/paused/i.test(bt), bt);
+      ok("trust: a corrections list that cannot be read is said so, never shown as none", /could not be loaded/.test(await r.page.locator("#tc-corrections").innerText()));
+      await r.ctx.route("**/api/v1/corrections**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: fs.readFileSync(path.join(__dirname, "fixtures/trust/corrections.json"), "utf8") }));
       await r.ctx.route("**/health", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
       await r.page.getByRole("button", { name: "Check again" }).click();
       await r.page.waitForFunction(() => /Operational/.test(document.getElementById("tc-rows").textContent));
       const t2 = await r.page.locator("#tc-rows").innerText();
       ok("trust: healthy site with no feed evidence → site Operational, feeds Unknown", /Website\s+Operational/.test(t2) && /Price feeds\s+Unknown/.test(t2));
+      await r.page.waitForSelector("#tc-corrections li");
+      ok("trust: accepted corrections are listed with a date, rejected ones are not", (await r.page.locator("#tc-corrections li").count()) === 1 && /2026-11-02 · ticker: “abc” replaced by “ABD”/.test(await r.page.locator("#tc-corrections").innerText()));
+      for (const w of [320, 390, 768, 1280]) { await r.page.setViewportSize({ width: w, height: 800 }); ok(`trust: no sideways scroll at ${w}px`, await r.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
       ok("trust: no private scope on the page", !/0x[0-9a-f]{6}|book|wallet address/i.test(await r.page.locator(".tc").innerText()));
       ok("trust: keyboard reaches the retry control", await (async () => { for (let i = 0; i < 40; i++) { await r.page.keyboard.press("Tab"); if (await r.page.evaluate(() => document.activeElement?.id === "tc-retry")) return true; } return false; })());
       await r.ctx.close();

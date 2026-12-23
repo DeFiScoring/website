@@ -8,6 +8,7 @@
 //
 //   publicStatus(health, { now })         → per-component state + suppress_current_scores
 //   scoreDisplay(score, status)           → what a card/chart/badge/embed may show
+//   correctionRows(entries)                → accepted corrections as dated lines
 //   correctionLink(result)                → replacement link and prior-copy limitation
 //   RECOVERY_STATES                       reusable 403/404/offline/stale/rate-limited/unsupported/unavailable/superseded
 //   recoveryFor(code, { returnTo })       → copy, primary action and a safe return path
@@ -31,7 +32,31 @@ export function publicStatus(health = {}, { now, staleAfterMs = 15 * 60e3 } = {}
   const scoring = comps.find((c) => c.component === "scoring");
   const suppress = feed.state !== "operational" || scoring.state !== "operational";
   return { generated_at: now, components: comps, suppress_current_scores: suppress,
-    banner: suppress ? `Current scores are paused. Last verified ${feed.last_verified_at || "unknown"}.` : null };
+    banner: suppress ? bannerFor([feed, scoring]) : null };
+}
+
+const NAME = { price_feeds: "price feeds", scoring: "scoring" };
+// Says only what the evidence says: a stopped component is interrupted, and one
+// with no evidence is not confirmed. Neither is a claim about other pages.
+function bannerFor(comps) {
+  const list = (state) => comps.filter((c) => c.state === state);
+  const names = (cs) => cs.map((c) => NAME[c.component]).join(" and ");
+  const last = (c) => (c.last_verified_at ? ` Last verified ${c.last_verified_at}.` : " No earlier check is recorded.");
+  const out = [];
+  for (const c of list("interrupted")) out.push(`Interrupted: ${NAME[c.component]}.${last(c)}`);
+  for (const c of list("degraded")) out.push(`Degraded: ${NAME[c.component]}.${last(c)}`);
+  const unknown = list("unknown");
+  if (unknown.length) out.push(`We cannot confirm that ${names(unknown)} ${unknown.length > 1 || unknown[0].component === "price_feeds" ? "are" : "is"} working now.`);
+  return out.join(" ");
+}
+
+/** Accepted corrections from GET /api/v1/corrections, newest first, as text. */
+export function correctionRows(entries) {
+  const value = (v) => (v && v.value != null ? `“${v.value}”` : "no value");
+  return (entries || []).filter((e) => e.state === "accepted")
+    .map((e) => ({ id: e.request_id, subject_id: e.subject_id, at: e.effective_at || e.recorded_at,
+      text: `${String(e.field).replace(/_/g, " ")}: ${value(e.old_value)} replaced by ${value(e.new_value)}` }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
 export function scoreDisplay(score, status) {
@@ -44,7 +69,7 @@ export function scoreDisplay(score, status) {
 
 export function correctionLink(result) {
   if (!result.replaced_by) return null;
-  return { replacement: `/research/?id=${encodeURIComponent(result.replaced_by)}`,
+  return { replacement: `/research/asset/?id=${encodeURIComponent(result.replaced_by)}`,
     limitation: "Copies of the earlier result that were already shared or downloaded are not updated automatically.",
     corrected_at: result.corrected_at };
 }

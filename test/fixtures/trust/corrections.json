@@ -1,0 +1,82 @@
+{
+ "data": [
+  {
+   "request_id": "crq_hwqexpqx278cda5cckwcxa5j6d",
+   "subject": {
+    "subject_type": "asset",
+    "subject_id": "ast_7mvm03n55bqa28jw889c5502rj"
+   },
+   "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
+   "subject_type": "asset",
+   "field": "ticker",
+   "state": "accepted",
+   "reason_category": "applied-as-requested",
+   "old_value": {
+    "value": "abc"
+   },
+   "new_value": {
+    "value": "ABD",
+    "corrects": 2
+   },
+   "effective_at": "2026-11-02T02:00:00.000Z",
+   "recorded_at": "2026-11-02T02:00:00.000Z",
+   "received_at": "2026-11-02T00:00:00.000Z",
+   "lifecycle_event_key": "corr:crq_hwqexpqx278cda5cckwcxa5j6d",
+   "evidence_locator": "fixture:v1-payloads#corr",
+   "restatement_ref": null,
+   "reporter_kind": "anonymous",
+   "known_at": "2026-11-02T02:00:01.000Z",
+   "links": {
+    "before": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584800999",
+    "after": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584801000"
+   }
+  },
+  {
+   "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
+   "subject": {
+    "subject_type": "asset",
+    "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+   },
+   "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+   "subject_type": "asset",
+   "field": "issuer",
+   "state": "rejected",
+   "reason_category": "evidence-insufficient",
+   "old_value": null,
+   "new_value": null,
+   "effective_at": null,
+   "recorded_at": "2026-11-02T01:00:00.000Z",
+   "received_at": "2026-11-02T00:00:00.000Z",
+   "lifecycle_event_key": null,
+   "evidence_locator": null,
+   "restatement_ref": null,
+   "reporter_kind": "anonymous",
+   "known_at": null,
+   "links": null
+  }
+ ],
+ "meta": {
+  "as_of": "2026-11-04T00:00:00.000Z",
+  "known_at": "2026-11-04T00:00:00.000Z",
+  "generated_at": "2026-11-04T00:00:00.000Z",
+  "schema_version": "1.0.0-beta",
+  "policy_version": null,
+  "methodology_url": "/methodology/corrections/",
+  "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+  "coverage": {
+   "scope": "corrections",
+   "open": 0,
+   "accepted": 1,
+   "rejected": 1,
+   "duplicate": 0,
+   "withdrawn": 0,
+   "total": 2,
+   "median_handling_ms": 5400000
+  }
+ },
+ "status": "populated",
+ "links": {
+  "self": "/api/v1/corrections",
+  "next": null
+ }
+}

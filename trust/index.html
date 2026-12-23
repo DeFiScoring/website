@@ -12,7 +12,7 @@ sitemap: false
 <style>
   .tc{max-width:900px;margin:0 auto;padding:24px 16px;overflow-wrap:anywhere}
   .tc h1{font-size:28px;margin:0 0 8px}.tc h2{font-size:20px;margin:28px 0 8px}
-  .tc table{width:100%;border-collapse:collapse}.tc th,.tc td{text-align:left;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.12);vertical-align:top}
+  .tc table{width:100%;border-collapse:collapse}.tc th,.tc td{text-align:left;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.12);vertical-align:top;overflow-wrap:break-word}
   .tc .st{font-weight:700}.tc .st--operational{color:#7fe7a0}.tc .st--degraded,.tc .st--interrupted{color:#ffd166}.tc .st--unknown{color:#cfd8e3}
   .tc .banner{border-left:4px solid #ffd166;padding:8px 12px;background:rgba(255,209,102,.08);margin:12px 0}
   .tc a:focus-visible,.tc button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
@@ -29,6 +29,10 @@ sitemap: false
   <p>A component shows <strong>Unknown</strong> when we have no current health evidence for it. That does not mean it is working.</p>
   <h2>Corrections and replaced results</h2>
   <p>When a published result is corrected, it links to its replacement. Copies of the earlier result that were already shared or downloaded are not updated automatically.</p>
+  <h3 id="tc-corr-h">Accepted corrections to asset records</h3>
+  <div id="tc-corrections" aria-labelledby="tc-corr-h" role="region"><p>Checking…</p></div>
+  <h2>Incident history</h2>
+  <p>We have not published an incident history yet. This is not a statement that there were no incidents.</p>
   <h2>Methods and coverage</h2>
   <p><a href="/methodology/">Methodology</a> explains how scores are produced and when we abstain. Unsupported networks, protocols and assets are not scored, and nothing is inferred about them.</p>
   <h2>Help and challenges</h2>
@@ -38,8 +42,9 @@ sitemap: false
     <li>Accessibility: if any page cannot be used with a keyboard, a screen reader or at 200% text, <a href="/dashboard/report-issue/">tell us</a>.</li>
   </ul>
 </div>
+<script src="{{ '/assets/js/api-client.js' | relative_url }}"></script>
 <script type="module">
-  import { publicStatus, COMPONENTS } from "{{ '/assets/js/pro/trust.js' | relative_url }}";
+  import { publicStatus, correctionRows } from "{{ '/assets/js/pro/trust.js' | relative_url }}";
   const LABEL = { site: "Website", price_feeds: "Price feeds", chain_reads: "Chain reads", scoring: "Scoring", report_exports: "Report exports (server)", issued_reports: "Issued reports" };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   async function load() {
@@ -52,8 +57,19 @@ sitemap: false
     const s = publicStatus(health, { now });
     document.getElementById("tc-rows").innerHTML = s.components.map((c) =>
       `<tr><th scope="row">${esc(LABEL[c.component])}</th><td><span class="st st--${esc(c.state)}">${esc(c.label)}</span></td><td>${c.last_verified_at ? esc(new Date(c.last_verified_at).toUTCString()) : "No evidence"}</td></tr>`).join("");
-    document.getElementById("tc-banner").innerHTML = s.banner ? `<p class="banner">${esc(s.banner)} Scores shown elsewhere are dated, not current.</p>` : "";
+    document.getElementById("tc-banner").innerHTML = s.banner ? `<p class="banner">${esc(s.banner)} Check the date shown with each score.</p>` : "";
   }
-  document.getElementById("tc-retry").addEventListener("click", load);
-  load();
+  // A failed read is unavailable; only the API's own empty log means "none".
+  async function corrections() {
+    const box = document.getElementById("tc-corrections");
+    const r = window.DefiApi ? await window.DefiApi.create({ mode: "live" }).correctionsLog() : { ok: false };
+    if (!r.ok) { box.innerHTML = "<p>The corrections list could not be loaded. Use Check again above to retry.</p>"; return; }
+    const rows = correctionRows(r.data);
+    box.innerHTML = !rows.length ? "<p>No correction is in the published list" + (r.links.next ? " read so far" : "") + ".</p>"
+      : "<ul>" + rows.map((c) => `<li data-correction="${esc(c.id)}"><time datetime="${esc(c.at)}">${esc(String(c.at).slice(0, 10))}</time> · ${esc(c.text)} · <span>${esc(c.subject_id)}</span></li>`).join("") + "</ul>" +
+        (r.links.next ? "<p>Only the first part of the list is shown.</p>" : "");
+  }
+  const check = () => Promise.all([load(), corrections()]);
+  document.getElementById("tc-retry").addEventListener("click", check);
+  check();
 </script>

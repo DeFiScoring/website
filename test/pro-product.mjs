@@ -19,7 +19,7 @@ import { PLAN_FIXTURES } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
-import { publicStatus, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
+import { publicStatus, correctionRows, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
 import { previewModel, defaultLayout } from "../assets/js/pro/composer.js";
 
 const results = [];
@@ -465,11 +465,18 @@ check("#818 audit has no credential or raw input", !JSON.stringify(state.audit).
 /* ============ #820 trust center ============ */
 const ok = { state: "ok", last_verified_at: "2026-12-10T11:55:00Z" };
 const ps = publicStatus({ site: ok, price_feeds: { state: "stopped", since: "2026-12-10T11:00:00Z", last_verified_at: "2026-12-10T10:59:00Z" }, chain_reads: ok, scoring: ok, report_exports: ok }, { now: NOW });
-check("#820 healthy site, stopped feed → interruption with last verified time", ps.components.find((c) => c.component === "site").state === "operational" && ps.components.find((c) => c.component === "price_feeds").state === "interrupted" && /Last verified 2026-12-10T10:59:00Z/.test(ps.banner));
+check("#820 healthy site, stopped feed → interruption with last verified time", ps.components.find((c) => c.component === "site").state === "operational" && ps.components.find((c) => c.component === "price_feeds").state === "interrupted" && /^Interrupted: price feeds\. Last verified 2026-12-10T10:59:00Z\.$/.test(ps.banner), ps.banner);
 const sd = scoreDisplay({ value: 72, as_of: "2026-12-10T10:00:00Z" }, ps);
 check("#820 current scores suppressed on cards, charts, badges and embeds", !sd.show_value && sd.surfaces.join() === "card,chart,badge,embed");
 check("#820 missing health evidence is unknown, never operational", ps.components.find((c) => c.component === "issued_reports").state === "unknown" && publicStatus({}, { now: NOW }).components.every((c) => c.state === "unknown"));
-check("#820 corrected public result links its replacement and states the limitation", /replacement|research/.test(correctionLink({ replaced_by: "asset-1@v2", corrected_at: NOW }).replacement) && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+check("#820 with no evidence the banner says it cannot confirm, and claims no pause", /^We cannot confirm that price feeds and scoring are working now\.$/.test(publicStatus({}, { now: NOW }).banner) && publicStatus({}, { now: NOW }).suppress_current_scores === true, publicStatus({}, { now: NOW }).banner);
+check("#820 healthy feed and scoring → no banner", publicStatus({ price_feeds: ok, scoring: ok }, { now: NOW }).banner === null);
+{
+  const rows = correctionRows([{ request_id: "a", state: "accepted", field: "ticker", subject_id: "s1", old_value: { value: "abc" }, new_value: { value: "ABD" }, effective_at: "2026-11-01T00:00:00Z" },
+    { request_id: "b", state: "rejected", field: "issuer", subject_id: "s2" }, { request_id: "c", state: "accepted", field: "display_name", subject_id: "s3", old_value: null, new_value: { value: "X" }, effective_at: "2026-11-05T00:00:00Z" }]);
+  check("#820 corrections: accepted only, newest first, a missing earlier value is said", rows.map((r) => r.id).join() === "c,a" && rows[1].text === "ticker: “abc” replaced by “ABD”" && /no value replaced by/.test(rows[0].text), rows);
+}
+check("#820 corrected public result links its replacement and states the limitation", correctionLink({ replaced_by: "asset-1@v2", corrected_at: NOW }).replacement === "/research/asset/?id=asset-1%40v2" && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
 check("#820 public status never reveals a private scope", !JSON.stringify(ps).match(/book|wallet|0x[0-9a-f]{6}/i));
 check("#820 reusable recovery states with safe return", ["403", "404", "offline", "stale", "rate_limited", "unsupported", "unavailable", "superseded"].every((c) => RECOVERY_STATES[c]) && recoveryFor(404, { returnTo: "https://evil.test" }).return_to === "/dashboard/" && recoveryFor("weird").code === "unknown");
 
