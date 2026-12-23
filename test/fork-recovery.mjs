@@ -144,6 +144,46 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
   check("the backfill checkpoint object is not the forward checkpoint", cp !== forward && forward.next === 1000);
 }
 
+// ---- forks at or below the tip, and inputs that must not pass ----
+{
+  const ours = makeChain(100), held = headers(ours), tip = 99;
+  const at = (forkAt, incoming, finalized, stored = held) => {
+    const theirs = makeChain(101, { forkAt });
+    return { theirs, f: classifyFork({ stored, incoming: theirs[incoming], source: src(theirs), finalized }) };
+  };
+  const same = at(tip, tip, 90);
+  check("a competing block at the tip's own height → shallow_reorg of one block", same.f.kind === "shallow_reorg" && same.f.ancestor === 98 && same.f.replaced.length === 1
+    && same.f.replaced[0].old_hash === ours[tip].hash && same.f.replaced[0].new_hash === same.theirs[tip].hash, same.f);
+  const lagging = classifyFork({ stored: held, incoming: same.theirs[tip], source: src(same.theirs.slice(0, tip)), finalized: 90 });
+  check("the incoming header names its own block's new hash even before the source lists it", lagging.kind === "shallow_reorg" && lagging.replaced[0].new_hash === same.theirs[tip].hash, lagging);
+  check("the same block below finality → finalized_conflict", at(tip, tip, tip).f.kind === "finalized_conflict");
+  const mid = at(95, 97, 90);
+  check("a new header below our tip retracts every held block above the ancestor", mid.f.replaced.map((r) => r.number).join() === "95,96,97,98,99" && mid.f.replaced.every((r) => r.new_hash === mid.theirs[r.number].hash), mid.f);
+  check("a header we already hold, seen again → none", classifyFork({ stored: held, incoming: ours[97], source: src(ours), finalized: 90 }).kind === "none");
+  const stray = classifyFork({ stored: held, incoming: { number: 100, hash: h("stray"), parentHash: h("nowhere") }, source: src(ours), finalized: 90 });
+  check("a header whose parent the source does not have → quarantine, not none", stray.kind === "unknown_ancestor" && stray.reason === "incoming_parent_not_in_source_view", stray);
+  const hole = at(90, 100, 80, held.filter((b) => b.number !== 94)).f;
+  check("a missing held header → quarantine, not an exception", hole.kind === "unknown_ancestor" && hole.reason === "held_header_missing" && hole.at === 94, hole);
+  check("a quarantine with no recorded raiser cannot be released", releaseReview({ kind: "finalized_conflict" }, { reviewer: "operator-1", decision: "release" }).released === false);
+
+  const { theirs, f } = at(95, 100, 90);
+  const state = { generation: 1, blocks: ours };
+  const mixed = makeChain(101, { forkAt: 95, branch: "c" });
+  const torn = await rebuild({ state, fork: f, fetchBlock: (n) => (n < 98 ? theirs[n] : mixed[n]) });
+  check("a rebuild that reads two branches is refused at the break", !torn.complete && torn.reason === "unlinked_branch" && torn.at === 98, torn);
+  const candidate = await rebuild({ state, fork: f, fetchBlock: (n) => theirs[n] });
+  const go = { candidate, independentDigest: candidate.digest, receipts: ["s"], requiredShards: ["s"], authorityEpoch: 4, currentEpoch: 4 };
+  check("a candidate planned on an older generation cannot be activated", activate({ ...go, state: { generation: 2 } }).reason === "stale_candidate" && activate({ ...go, state }).switched);
+  check("missing authority epochs do not count as equal", activate({ ...go, state, authorityEpoch: undefined, currentEpoch: undefined }).reason === "authority_epoch_stale");
+
+  const ranged = (edit) => runRange({ from: 0, to: 49, fetchRange: async (a, b) => ({ ok: true, blocks: edit(ours.slice(a, b + 1)) }) });
+  const short = await ranged((bs) => bs.filter((b) => b.number !== 30));
+  check("an ok answer that omits a block stops at that block", short.status === "stopped" && short.reason === "unresolved_gap" && short.at === 30 && short.recovered === 0 && short.checkpoint.next === 0, short);
+  check("an ok answer with a repeated block stops too", (await ranged((bs) => [...bs, bs[3]])).at === 3);
+  check("an ok answer with a block outside the range stops too", (await ranged((bs) => [...bs, ours[70]])).at === 70);
+  check("a full answer still completes", (await ranged((bs) => bs)).status === "complete");
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -179,6 +179,27 @@ for (const point of CRASH_POINTS) {
   check("the module has no env binding access and no fetch", !/\benv\./.test(src) && !/\bfetch\s*\(/.test(src));
 }
 
+// ---- windows that must be refused, never dropped ----
+{
+  const w = world();
+  const { token } = w.coord.acquire("worker-a");
+  const base = { coord: w.coord, stores: w.stores, queue: w.queue, fence: token, partition: "p0" };
+  await ingestWindow({ ...base, window: win(0, 10, []) });
+  const objects = w.stores.r2.size;
+  check("the same block hash with other events is refused (conflicting_payload)", await throwsCode(() => ingestWindow({ ...base, window: win(0, 10, [{ i: 1 }]) }), "conflicting_payload"));
+  const s = w.stores.d1.fork_signals.at(-1);
+  check("and recorded with both digests and event counts, before any object is written",
+    s.kind === "conflicting_payload" && s.held_digest !== s.incoming_digest && s.held_events === 0 && s.incoming_events === 1 && w.stores.r2.size === objects, s);
+  check("a new filter version on a recorded window is refused instead of never being processed", await throwsCode(() => ingestWindow({ ...base, window: win(0, 10, []), filterVersion: "f2" }), "filter_version_changed"));
+  await ingestWindow({ ...base, window: win(0, 10, []) });
+  check("an exact redelivery is still idempotent", w.queue.depth === 1 && w.stores.d1.pending.size === 1 && w.stores.d1.manifests.size === 1);
+  await ingestWindow({ ...base, partition: "p0-f2", window: win(0, 10, []), filterVersion: "f2" });
+  check("the new filter version is processed in its own partition", w.queue.depth === 2);
+  for (const [name, window] of [["inverted", { ...win(20), to: 12 }], ["negative", { ...win(20), from: -1 }], ["fractional", { ...win(20), from: 20.5 }], ["hashless", { ...win(20), block_hash: undefined }]]) {
+    check(`a window that is ${name} → invalid_window, nothing written`, await throwsCode(() => ingestWindow({ ...base, window }), "invalid_window") && w.stores.d1.manifests.size === 2);
+  }
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

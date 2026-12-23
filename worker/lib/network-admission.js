@@ -22,6 +22,7 @@ export const REASONS = Object.freeze([
   "unknown_network",
   "test_namespace_not_production",
   "bridge_event_not_destination_coverage",
+  "routing_revision_missing",
   "routing_revision_unsigned",
   "routing_revision_obsolete",
   "no_cloudflare_native_source",
@@ -129,6 +130,8 @@ export function decideSource(doc, { mode = "default", network, event = null, rev
   if (STRICT_EXCLUSIONS.includes(rec.source_mode)) return own(rec.requested_source, "none", "excluded_source_mode");
   if (rec.decision === "blocked") return own(rec.requested_source, "none", "no_cloudflare_native_source");
   if (rec.decision === "candidate-only") return own(rec.requested_source, "fixture", "candidate_not_admitted");
+  // Live reads need a signed, current revision; its absence is not consent.
+  if (!revision) return own(rec.requested_source, "none", "routing_revision_missing");
   return own(rec.requested_source, rec.source_mode, "admitted", true);
 }
 
