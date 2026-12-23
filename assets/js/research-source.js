@@ -10,9 +10,10 @@
  *              it applies the API's filter, sort and pagination to the fixture
  *              so the page code is the same in both modes. Every answer is
  *              marked demo, and the pages label it so.
- *   "live"     GET /api/v1/rankings/{cohort} (contract in #217, owned by
- *              #111/#110). Off until those ship: enable with
- *              window.DEFI_RESEARCH_LIVE = true. Nothing else changes.
+ *   "live"     the served public API, read by research-live.js, which this
+ *              file loads only when window.DEFI_RESEARCH_LIVE = true. Off
+ *              today. A part the API does not serve is reported as missing,
+ *              never filled from a fixture.
  *
  * Answer shape (both modes):
  *   { ok: true, snapshot, rows, total, page, pages, cohorts, snapshots, demo }
@@ -69,7 +70,7 @@
     var key = desc ? sort.slice(1) : sort;
     var val = function (r) {
       if (key === "rank") return r.rank;
-      if (key === "severity") return r.rating.value;
+      if (key === "severity") return r.rating && r.rating.value;
       return norm(r.name);
     };
     return rows.map(function (r, i) { return { r: r, i: i }; }).sort(function (a, b) {
@@ -124,25 +125,46 @@
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }).sort(); }
 
   // ---- Live API ---------------------------------------------------------------
-
-  async function liveRankings(q) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    var p = new URLSearchParams();
-    ["as_of", "band", "status", "sort", "q"].forEach(function (k) { if (q[k]) p.set(k, q[k]); });
-    if (q.cls) p.set("class", q.cls);
-    if (q.page > 1) p.set("page", String(q.page));
-    try {
-      var j = await getJson(base + "/api/v1/rankings/" + encodeURIComponent(q.cohort) + "?" + p.toString());
-      return Object.assign({ ok: true, demo: !!(j.snapshot && j.snapshot.demo) }, j);
-    } catch (e) {
-      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rankings service did not answer (" + e.message + ")." };
+  // research-live.js reads the served /api/v1. It and api-client.js are fetched
+  // on the first live call, from the folder this script came from, so the demo
+  // build carries neither.
+  var SELF = typeof document !== "undefined" && document.currentScript ? document.currentScript.src : "";
+  function script(name) {
+    return new Promise(function (resolve, reject) {
+      var el = document.createElement("script");
+      el.src = SELF ? SELF.replace(/[^/]*$/, name) : "/assets/js/" + name;
+      el.onload = resolve;
+      el.onerror = function () { el.remove(); reject(new Error(name + " did not load")); };
+      document.head.appendChild(el);
+    });
+  }
+  var readerP = null;
+  function reader() {
+    if (!readerP) {
+      readerP = (async function () {
+        if (!root.DefiApi) await script("api-client.js");
+        if (!root.DefiResearchLive) await script("research-live.js");
+        var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+        return root.DefiResearchLive.create({ api: root.DefiApi.create({ mode: "live", base: base }), base: base,
+          matches: matches, sortRows: sortRows, pageSize: PAGE_SIZE, idPattern: ID_RE });
+      })().catch(function (e) { readerP = null; throw e; });
     }
+    return readerP;
+  }
+  function fromApi(method, args, what) {
+    return reader().then(function (r) { return r[method].apply(null, args); }).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: what + " could not be read (" + e.message + ")." };
+    });
   }
 
   // q: { cohort, as_of, cls, band, status, q, sort, page }
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
-    return live() ? liveRankings(q) : fixtureRankings(q).catch(function (e) {
+    if (live()) {
+      if (SORTS.indexOf(q.sort) < 0) q.sort = "rank";
+      return fromApi("rankings", [q], "The ranking");
+    }
+    return fixtureRankings(q).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "The demo snapshot index could not be loaded (" + e.message + ")." };
     });
   }
@@ -196,26 +218,13 @@
       superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
   }
 
-  async function liveAsset(id, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    var q = asOf ? "?as_of=" + encodeURIComponent(asOf) : "";
-    try {
-      var parts = await Promise.all([
-        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + q),
-        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/timeline"),
-      ]);
-      return Object.assign({ ok: true, demo: false }, parts[0], { timeline: parts[1] });
-    } catch (e) {
-      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The asset service did not answer (" + e.message + ")." };
-    }
-  }
-
-  function asset(id, asOf) { return live() ? liveAsset(id, asOf) : fixtureAsset(id, asOf); }
+  function asset(id, asOf) { return live() ? fromApi("asset", [id, asOf], "The asset record") : fixtureAsset(id, asOf); }
 
   // Every asset that carries this ticker in the latest snapshot of each
   // cohort. A ticker is an attribute, never an identifier (#149): the page
   // lists the matches rather than choosing one.
   async function bySymbol(symbol) {
+    if (live()) return (await reader()).bySymbol(symbol);
     var sym = norm(symbol);
     var man = await manifest();
     var out = [];
@@ -327,37 +336,24 @@
       comparability: { comparable: checks.length > 0 && checks.every(function (c) { return c.ok; }), checks: checks } };
   }
 
-  async function liveCompare(ids, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    try {
-      var j = await getJson(base + "/api/v1/compare?ids=" + encodeURIComponent(ids.join(",")) + (asOf ? "&as_of=" + encodeURIComponent(asOf) : ""));
-      return Object.assign({ ok: true, demo: false }, j);
-    } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The comparison service did not answer (" + e.message + ")." };
-    }
-  }
-  async function livePeers(id, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    try {
-      return Object.assign({ ok: true }, await getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/peers" + (asOf ? "?as_of=" + encodeURIComponent(asOf) : "")));
-    } catch (e) { return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." }; }
-  }
   function compare(ids, asOf) {
-    return (live() ? liveCompare(ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
+    return (live() ? fromApi("compare", [ids], "The comparison") : fixtureCompare(ids, asOf)).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
     });
   }
   function peers(id, asOf) {
-    return (live() ? livePeers(id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
+    return (live() ? fromApi("peers", [id], "Peers") : fixturePeers(id, asOf)).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
     });
   }
 
   // Licence register (#195 stand-in): which sources may be redistributed in an
-  // export. Live mode reads the API's register when #195 publishes one.
+  // export. Live mode has no public register to read yet (#195): the export
+  // files the API builds apply it on the server.
   var licP = null;
   function licences() {
-    if (!licP) licP = getJson(live() ? (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/licences" : FIXTURES + "licences.json")
+    if (live()) return fromApi("licences", [], "The licence register");
+    if (!licP) licP = getJson(FIXTURES + "licences.json")
       .then(function (j) { return { ok: true, register: j }; })
       .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
     return licP;
@@ -365,34 +361,26 @@
 
   // ---- Methodology changelog and rating permalinks (#220) --------------------
   // changelog({ type }) → { ok, entries (newest first), types, demo }
-  //   live: GET /api/v1/methodology/changes?type=
+  //   live: not served yet, so the answer says so
   // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
   //   changelog (entries for its model version or naming the asset), demo }
-  //   live: GET /api/v1/ratings/{snapshot_id}?asset_id= (provisional, #220)
+  //   live: the evidence read of that snapshot (#222)
   var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
   async function changelog(q) {
     q = q || {};
+    if (live()) return fromApi("changelog", [], "The methodology change history");
     try {
-      var j = live()
-        ? await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/methodology/changes" + (q.type ? "?type=" + encodeURIComponent(q.type) : ""))
-        : await getJson(FIXTURES + "changelog.json");
+      var j = await getJson(FIXTURES + "changelog.json");
       var all = (j.entries || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
       var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
-      return { ok: true, demo: !live(), entries: entries, total: all.length, types: CL_TYPES };
+      return { ok: true, demo: true, entries: entries, total: all.length, types: CL_TYPES };
     } catch (e) {
       return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
     }
   }
   async function rating(id, snapshotId) {
+    if (live()) return fromApi("rating", [id, snapshotId], "The rating record");
     if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
-    if (live()) {
-      try {
-        return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +
-          encodeURIComponent(snapshotId) + "?asset_id=" + encodeURIComponent(id)));
-      } catch (e) {
-        return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rating service did not answer (" + e.message + ")." };
-      }
-    }
     var d;
     try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
     catch (e) {

@@ -229,9 +229,9 @@
         rank: str(r.rank), rank_status: str(r.rank_status), rank_reason: str(r.rank_reason),
         asset_id: str(r.asset_id), name: str(r.name), symbol: str(r.symbol), classes: (r.classes || []).join(" "),
         cap_usd: str(r.cap_usd), cap_unit: r.cap_usd == null ? "" : "USD", cap_status: str(r.cap_status), cap_as_of: str(r.cap_as_of),
-        rating_status: ratingStatus(g.status), rating_lifecycle: str(g.status),
+        rating_status: r.rating ? ratingStatus(g.status) : "", rating_lifecycle: str(g.status),
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
-        reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
+        reason: !r.rating ? "rating_not_in_this_list" : str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
       };
     });
@@ -263,8 +263,11 @@
       " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
       (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
       (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Files built by the API, which applies its licence register itself (#222).
+      (ans.export_urls ? '<p class="rc-picker"><a class="rs-btn" data-export-file="json" href="' + esc(ans.export_urls.json) + '">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a> " +
+        '<a class="rs-btn rs-btn--ghost" data-export-file="csv" href="' + esc(ans.export_urls.csv) + '">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a></p></section>" :
       '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>";
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
   }
 
   function download(name, type, text) {

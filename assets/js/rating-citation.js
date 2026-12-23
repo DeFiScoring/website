@@ -37,6 +37,7 @@
     missing_circulating_supply: "circulating supply not published",
   };
   var HORIZON = { P30D: "30-day horizon", P7D: "7-day horizon", P90D: "90-day horizon" };
+  function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return HORIZON[h] || (m ? m[1] + "-day horizon" : ""); }
   // Methodology section per subject type (methodology.md anchors). Asset
   // ratings have no per-version anchor yet; section 7 describes the model.
   var METHOD = { asset: "/methodology/#asset-risk" };
@@ -66,7 +67,7 @@
   function text(r, opts) {
     return (r.subject_type || "asset") + " rating" + (opts && opts.name ? " of " + opts.name : "") + ": " + outcome(r) +
       "; as of " + day(r.as_of) + (stale(r, opts) ? " (older than its snapshot)" : "") + "; " + model(r) +
-      (HORIZON[r.horizon] ? "; " + HORIZON[r.horizon] : "") + "; " + href(r) + "; methodology " + methodology(r);
+      (horizon(r.horizon) ? "; " + horizon(r.horizon) : "") + "; " + href(r) + "; methodology " + methodology(r);
   }
 
   function html(r, opts) {

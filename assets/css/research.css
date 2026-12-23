@@ -107,6 +107,12 @@ html { scroll-padding-top: 88px; }
   .rs-table tr > [data-label="Asset"] { width: calc(100% - 5em); }
   .rs-more { display: block; }
 }
+/* Eight columns need about 850px: between the stacked layout and that, the
+   secondary columns move into each row's "More" (#139, tablet width). */
+@media (max-width: 960px) {
+  .rs-table .rs-secondary { display: none; }
+  .rs-more { display: block; }
+}
 .rs-historical { padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
 
 /* ---- Asset detail (#218) ---- */
@@ -120,6 +126,7 @@ html { scroll-padding-top: 88px; }
 .ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim); }
 .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .ra-lead { max-width: 75ch; }
+.ra-lead .rs-id { overflow-wrap: anywhere; }
 .ra-scroll { overflow-x: auto; max-width: 100%; }
 .ra-table td, .ra-table th { overflow-wrap: anywhere; }
 .ra-filter { border: 1px solid var(--ds-border); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -133,15 +140,6 @@ html { scroll-padding-top: 88px; }
 .ra-attr { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
 .ra-disambig li { margin-bottom: 6px; }
 .ra-asof { max-width: 260px; }
-@media (max-width: 760px) {
-  .ra-table thead { position: static; width: auto; height: auto; clip: auto; clip-path: none; }
-  .ra-table, .ra-table tbody, .ra-table tr, .ra-table caption { display: table-row-group; }
-  .ra-table { display: table; }
-  .ra-table caption { display: table-caption; }
-  .ra-table tr { display: table-row; border: 0; padding: 0; margin: 0; }
-  .ra-table th, .ra-table td { display: table-cell; padding: 6px; }
-}
-
 /* ---- Compare (#219) ---- */
 .rc-checks { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
 .rc-checks li { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ds-border); overflow-wrap: anywhere; }

@@ -33,36 +33,40 @@ with the flag off, which is the expected result, not a failure.
 
 The public read API is served by `worker/handlers/v1/index.js` (`V1_ROUTES`).
 Every response is the envelope `{ data, meta, status, links }`
-(`worker/lib/read-envelope.js`). `research-source.js` live mode
-(`DEFI_RESEARCH_LIVE`, off) was written against the #217–#220 proposals and
-does **not** read that envelope. Live mode therefore cannot work as written.
+(`worker/lib/read-envelope.js`). Live mode (`DEFI_RESEARCH_LIVE`, off) reads
+it through `api-client.js` in `assets/js/research-live.js`, which
+`research-source.js` loads on the first live call.
 
-| Page need | Proposed route used by research-source live mode | Served on main | Gap |
-|---|---|---|---|
-| index rows | `/api/v1/rankings/{cohort}?sort=&page=&band=&status=&class=&q=` | `/api/v1/rankings/{cohort}?limit=&cursor=&include=&as_of=&snapshot=` | Served paging is a cursor, not page numbers; there is no server sort, band, status, class or text filter. Rows carry `subject`, `rank`, `rank_status`, `reason`, `circulating_market_cap`, `tie` and `previous_rank`, but no name, symbol, classes or rating. |
-| asset detail | `/api/v1/assets/{id}` + `/timeline` | `/api/v1/assets/{id}`, `/capitalization`, `/capitalization/history`, `/corrections` | No timeline route, and no rating or drivers on v1. |
-| compare / peers | `/api/v1/compare`, `/assets/{id}/peers` | none | Not served. Comparability flags exist only in the fixture stand-in. |
-| rating permalink | `/api/v1/ratings/{snapshot_id}` | none | Not served (S08 registry). |
-| changelog | `/api/v1/methodology/changes` | none (`/registry/changes` is registry lifecycle, not methodology) | Not served. |
-| licences | `/api/v1/licences` | none | Not served (#195). |
-| symbol search | `bySymbol()` walks fixture pages | `/api/v1/resolve` | `resolve` exists with `resolved / ambiguous / tombstoned / not-found`. Search (#536) should use it. |
+| Page need | Read in live mode | Not served, and what the page says |
+|---|---|---|
+| index rows | `/rankings/{cohort}/snapshots`, then every page of `/rankings/{cohort}?include=all`, joined with `/assets` as recorded for the snapshot. Search, class filter and sort run over the whole list | No rating in a ranking: cells say "Not in this list"; band and status filters and the severity sort are off. NFT collections are ranked by an indicative value, so that cohort is not offered |
+| asset detail | `/assets/{id}`, `/assets/{id}/evidence`, `/assets/{id}/capitalization/history`, `/assets/{id}/corrections` | Timeline: only accepted corrections, labelled partial. No rating published: said so |
+| evidence export | `/assets/{id}/evidence?snapshot=&format=json\|csv`, linked directly, so the server applies the licence register | none |
+| rating permalink | `/assets/{id}/evidence?snapshot=` | Corrections and methodology changes behind the rating |
+| compare, peers | none | "not served yet". Comparability must come from the server (#219) |
+| changelog, licences | none | "not served yet" (#112, #195) |
+| symbol search | `/resolve?ticker=` | none; several matches are listed, never guessed |
+
+A list longer than 20 reads (10,000 ranked rows, 4,000 directory names) is
+reported as unavailable (rows) or shown by identifier (names). Before a
+universe of that size, the ranking needs server-side search and sort.
+`test/research-live.mjs` and `test/research-live-a11y.cjs` run this against
+the real handlers.
 
 `assets/js/api-client.js` (#538) records the served routes as `ROUTES`
 (kept equal to `V1_ROUTES` by `test/api-client.mjs`) and the proposed ones
 as `PENDING`. A pending route answers `unserved` without a request, so a page
 never reads a missing route as "this asset does not exist".
 
-## Decisions needed before live mode (owner / S07 / S08)
+## Before live mode can be switched on
 
-1. **Index contract (#217 vs. served rankings).** Either the rankings route
-   gains server sort, filters and the display fields (name, symbol, classes,
-   published rating), or the index joins `/api/v1/assets/{id}` per row. A
-   per-row join means up to 25 requests per page. Recommendation: extend the
-   rankings rows server-side, so order and denominators stay server-owned.
-2. **Rating on v1 (S08).** Detail, compare and rating pages need the published
-   rating and its withheld reason. No v1 route serves them.
-3. **Compare (#219).** Comparability flags must come from the server. Until a
-   route exists, compare stays fixture-only and labelled demo.
+1. **Rating in the ranking read (S07/S08).** The index can show severity, band
+   and rated coverage only when the ranking rows carry them.
+2. **Compare and peers (#219).** Both need a server route with comparability
+   flags. Until then those pages say "not served yet".
+3. **Staleness limit.** The Worker sets no `staleAfterSeconds` for rankings, so
+   the API never calls a snapshot stale and the page claims nothing.
+4. **The switch itself** (`DEFI_RESEARCH_LIVE`, `research_entry`) is the owner's.
 
 ## Shared modules
 

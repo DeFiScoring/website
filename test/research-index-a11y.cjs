@@ -184,24 +184,7 @@ async function states(browser, base, vp) {
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
   await o.ctx.close();
 
-  // Live mode: the page shows the API's order, whatever it is, and a stale
-  // non-demo snapshot gets the stale banner.
-  const shuffled = [FIX.rows[3], FIX.rows[0], FIX.rows[29], FIX.rows[1], FIX.rows[2]];
-  const apiCalls = [];
-  o = await open(browser, base, vp, "/research/?sort=severity", { live: true, route: { api: (u, route) => {
-    apiCalls.push(u.pathname + u.search);
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      snapshot: { ...FIX.snapshot, demo: false, id: "snap-live-test", as_of: "2026-12-01T00:00:00Z", freshness_budget_hours: 24, corrections: [] },
-      rows: shuffled, total: 5, unfiltered: 30, page: 1, pages: 1, latest: true, snapshots: ["2026-12-01"],
-      cohorts: [{ id: "fungible", label: "Fungible tokens" }], classes: ["native"] }) });
-  } } });
-  await settled(o.page);
-  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)));
-  ok(`${vp.name} live: sort and cohort are sent to the API`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /sort=severity/.test(c)), apiCalls);
-  ok(`${vp.name} live: an old non-demo snapshot shows the stale banner and no demo label`,
-    !!(await o.page.$('#rs-banners [data-state="stale"]')) && !(await o.page.$('#rs-banners [data-state="demo"]')));
-  await o.ctx.close();
-
+  // Live mode over the served API is test/research-live-a11y.cjs; here only the outage.
   o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => route.fulfill({ status: 503, body: "{}" }) } });
   await settled(o.page);
   ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));

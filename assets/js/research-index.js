@@ -87,10 +87,10 @@
     el.innerHTML =
       item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
       item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
-      item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(pct(c.cap_weighted) || "n/a") +
+      item("Coverage", c.entities_total == null ? "Not stated<span class=\"rs-sub\">" + esc(c.note || "") + "</span>" : esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(pct(c.cap_weighted) || "n/a") +
         " of cohort capitalization<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
       item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
-      item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
+      item("Model", s.model_version ? '<span class="rs-id">' + esc(s.model_version) + "</span>" : "None: this is a ranking by capitalization");
     el.hidden = false;
   }
 
@@ -156,7 +156,12 @@
       snapshot_as_of: snapAsOf }, { name: name }) : "";
   }
   function ratingCell(r, snap) {
-    var g = r.rating || {};
+    // The source did not read a rating for this list: that is not "not scored".
+    if (!r.rating) {
+      return '<td data-label="Risk severity"><span class="rs-reason" data-rating="not-listed">Not in this list</span> <a class="rs-sub" href="' + esc(detailHref(r, snap)) +
+        '">Open the asset for its rating<span class="defi-sr-only">: ' + esc(r.name) + "</span></a></td>";
+    }
+    var g = r.rating;
     var dated = cite(r.asset_id, g, r.name, snap.as_of);
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
@@ -170,6 +175,7 @@
 
   function secondary(r) {
     var g = r.rating || {};
+    if (!r.rating) return { classes: r.classes.join(", ") || "Not recorded", confidence: "Not in this list", coverage: "Not in this list", status: "Not in this list" };
     return {
       classes: r.classes.join(", "),
       confidence: CONF[g.confidence] || g.confidence || "n/a",
@@ -196,7 +202,7 @@
       esc(day(s.as_of)) + " · universe of " + esc(s.universe_count) + " assets · showing " + ans.rows.length + " of " + ans.total +
       (ans.total < ans.unfiltered ? " matching" : "") + "</caption><thead><tr>",
       header("Rank", "rank", sort), header("Asset", "name", sort), header("Classes", "classes", sort, "rs-secondary"),
-      header("Circulating cap (USD)", "cap", sort, "num"), header("Risk severity", "severity", sort),
+      header("Circulating cap (USD)", "cap", sort, "num"), header("Risk severity", s.coverage && s.coverage.entities_total == null ? "unsorted" : "severity", sort),
       header("Confidence", "confidence", sort, "rs-secondary"), header("Coverage", "coverage", sort, "rs-secondary"),
       header("Status", "status", sort, "rs-secondary"), "</tr></thead><tbody>"];
     ans.rows.forEach(function (r) {
@@ -278,6 +284,9 @@
     }).join("");
     var cls = $("rs-class");
     cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
+    // Band, status and severity order need ratings; without them in the list the controls are off.
+    var rated = !ans.snapshot.coverage || ans.snapshot.coverage.entities_total != null;
+    ["rs-band", "rs-status"].forEach(function (id) { $(id).disabled = !rated; $(id).title = rated ? "" : "This list carries no ratings"; });
     $("rs-band").value = q.band || "";
     $("rs-status").value = q.status || "";
     $("rs-q").value = q.q || "";

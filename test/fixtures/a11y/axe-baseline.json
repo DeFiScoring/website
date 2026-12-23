@@ -13,7 +13,7 @@
       "target-size": {
         "impact": "serious",
         "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 34,
+        "nodes": 28,
         "examples": [
           "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
           "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
@@ -47,7 +47,7 @@
       "target-size": {
         "impact": "serious",
         "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 30,
+        "nodes": 27,
         "examples": [
           "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
           "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",

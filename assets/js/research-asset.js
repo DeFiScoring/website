@@ -101,7 +101,7 @@
     var item = function (k, v) { rows.push("<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"); };
     item("Identifier", '<span class="rs-id">' + esc(a.asset_id) + "</span>");
     item("Subject type", esc(a.subject_type || "asset"));
-    item("Classes", esc((a.classes || []).join(", ")));
+    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
     if (a.deployments && a.deployments.length) {
       item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
     }
@@ -113,7 +113,7 @@
     if (snap) {
       item("Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
-        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.as_of) + "</span>");
+        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
       item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
     }
@@ -134,8 +134,8 @@
     var meta = '<dl class="ra-rating__meta">' +
       "<div><dt>Subject</dt><dd>asset</dd></div>" +
       "<div><dt>Direction</dt><dd>Higher severity means more risk</dd></div>" +
-      "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || g.horizon) + "</dd></div>" +
-      "<div><dt>Confidence</dt><dd>" + esc(g.confidence) + "</dd></div>" +
+      "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || span(g.horizon)) + "</dd></div>" +
+      "<div><dt>Confidence</dt><dd>" + esc(g.confidence || "Not stated") + "</dd></div>" +
       "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
       // Kept when the score is withheld: the method still applies to this asset.
       '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
@@ -152,6 +152,13 @@
     }
     return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta +
       '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of) + "</div></section>";
+  }
+
+  // No rating has been published for this asset: there is nothing to cite,
+  // break down or export, and the page says that instead of "Not scored".
+  function noRating() {
+    return '<section class="ra-rating" aria-labelledby="ra-rating-h" data-rating="not-published"><h2 id="ra-rating-h">Rating</h2>' +
+      S.block("empty", { title: "Rating", detail: "No rating of this asset has been published" + (qs().get("as_of") ? " for this date" : "") + ". Its rank and capitalization above do not depend on one." }) + "</section>";
   }
 
   // ---- Drivers ------------------------------------------------------------------
@@ -210,7 +217,7 @@
           return esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
             '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree; } },
         { key: "evidence", label: "Evidence", cell: function (d) {
-          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
+          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id"' + (id.length > 40 ? ' title="' + esc(id) + '">' + esc(id.slice(0, 12)) + "…" : ">" + esc(id)) + "</a>"; }).join("<br>")
             : S.badge(stateOf(d) || "insufficient", { text: "No evidence" }); } },
       ],
     };
@@ -261,7 +268,13 @@
     var events = (tl && tl.events) || [];
     var gaps = (tl && tl.coverage && tl.coverage.gaps) || [];
     var h = ['<section aria-labelledby="ra-tl-h"><h2 id="ra-tl-h">Timeline</h2>'];
-    if (!events.length && !gaps.length) {
+    // A source that serves only part of the history says which part (#218).
+    if (tl && tl.complete === false) {
+      h.push(S.block("partial", { title: "Timeline",
+        detail: tl.corrections_read ? (events.length ? "Only accepted corrections to the asset's record are listed." : "No correction to this asset's record has been accepted.") : "The corrections to this asset's record could not be read.",
+        missing: "Rating, model and evidence events are not served yet" }));
+      if (!events.length) return h.join("") + "</section>";
+    } else if (!events.length && !gaps.length) {
       h.push(S.block("empty", { title: "Timeline", detail: "Nothing has been recorded for this asset yet." }));
       return h.join("") + "</section>";
     }
@@ -338,7 +351,7 @@
 
   function asOfSelector(ans) {
     if (!ans.snapshots || ans.snapshots.length < 2) return "";
-    var cur = ans.snapshot ? day(ans.snapshot.as_of) : "";
+    var cur = ans.snapshot ? day(ans.snapshot.rank_as_of || ans.snapshot.as_of) : "";
     return '<div class="rs-field ra-asof"><label for="ra-asof">Snapshot</label><select id="ra-asof">' + ans.snapshots.map(function (d, i) {
       return '<option value="' + esc(d) + '"' + (d === cur ? " selected" : "") + ">" + esc(d) + (i === 0 ? " (most recent)" : "") + "</option>";
     }).join("") + "</select></div>";
@@ -398,13 +411,15 @@
     dimsSpec = null;
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
-      html.push(rating(snap, ans), drivers(snap), evidence(snap));
+      var unrated = snap.rating_published === false;
+      if (unrated) html.push(noRating());
+      else html.push(rating(snap, ans), drivers(snap), evidence(snap));
       // Peers load on their own (#537): on a phone their requests took ~2.5 s
       // after the asset answer, and the whole page waited for them. The section
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
+      if (window.DefiResearchExport && !unrated) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");
@@ -424,7 +439,7 @@
     }
     var dimsHost = $("ra-dims");
     if (dimsHost && dimsSpec) window.DefiTable.mount(dimsHost, dimsSpec);
-    S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");
+    S.announce(view, a.name + " loaded" + (snap && snap.as_of ? ", snapshot " + day(snap.as_of) : "") + ".");
   }
 
   view.addEventListener("change", function (e) {
