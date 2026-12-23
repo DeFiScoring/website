@@ -166,6 +166,7 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
   // ttl:      a local KV that stores { v, exp } and honours expirationTtl
   // nostore:  put stores nothing, so there is nothing to expire
   // untimed:  stores without TTL, but the case never moves the clock
+  // fails:    put always throws (an injected outage), so nothing is stored
   // other:    not a KV (an R2 or evidence-store fake with a put)
   const KNOWN = {
     "test/causal-outage.mjs": "ttl", "test/cohorts.mjs": "ttl", "test/legacy-row-carryover.mjs": "ttl",
@@ -178,6 +179,9 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
     "test/pro-acceptance.mjs": "other", "test/pro-review.mjs": "other",
     "test/provider-matrix.mjs": "untimed",
     "test/workerd-evidence.mjs": "other", "test/evidence-runtime.mjs": "other", "test/lib/replay.mjs": "other", "test/lib/fake-r2.mjs": "other",
+    "test/gas-route.mjs": "untimed", "test/lib/cohorts-d1-checks.mjs": "fails",
+    "test/intel-collector.mjs": "other", "test/intel-ingest.mjs": "other", "test/intel-quarantine.mjs": "other", "test/intel-r2-cas.mjs": "other",
+    "test/pro-revocation-restore.mjs": "other", "test/revocation-ledger.mjs": "other", "test/security-authz-sharing.mjs": "other",
     "test/d1.mjs": "shared",
   };
   const files = [];

@@ -19,6 +19,7 @@ import { requireSession, newId } from "../lib/auth.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
 import { validateWebhookUrl } from "../lib/webhook.js";
 import { CHAINS_BY_ID } from "../lib/chains.js";
+import { allWithOptionalColumns } from "../lib/schema-window.js";
 
 const VALID_KINDS = new Set([
   "health_factor", "price", "score_change",
@@ -333,11 +334,12 @@ export async function handleAlertDeliveriesList(request, env) {
   const url = new URL(request.url);
   const limit = Math.max(1, Math.min(200, parseInt(url.searchParams.get("limit") || "50", 10)));
 
-  const { results } = await env.HEALTH_DB.prepare(
-    `SELECT id, rule_id, channel_id, fired_at, status, reason, payload_json, error_message, delivered_at
+  // `reason` arrives with migration 0040; before it, no delivery has one (#82).
+  const { result: { results } } = await allWithOptionalColumns((col) => env.HEALTH_DB.prepare(
+    `SELECT id, rule_id, channel_id, fired_at, status, ${col("reason")}, payload_json, error_message, delivered_at
      FROM alert_deliveries WHERE user_id = ?
      ORDER BY fired_at DESC LIMIT ?`
-  ).bind(auth.user.id, limit).all();
+  ).bind(auth.user.id, limit).all(), ["reason"]);
 
   return json({
     success: true,
