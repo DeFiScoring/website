@@ -131,7 +131,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
         <div style="font-size: 13px; color: #A3A3A3">Selected · {{ selA.id }} · {{ selA.chain }} · ownership: {{ selA.own }}</div>
         <div style="font-family: ui-monospace, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere">{{ selA.addr }}</div>
-        <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button>
+        <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button>
         <label for="lbl" style="font-size: 14px; color: #C4C4C4">Private label</label>
         <div style="display: flex; gap: 6px">
           <input id="lbl" type="text" maxlength="40" value="{{ draft }}" onChange="{{ onDraft }}" style="flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
@@ -223,7 +223,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           <div style="font-size: 13px; color: #A3A3A3">Allowance detail · {{ al.token }} → {{ al.spender }}</div>
           <h3 id="alD" style="margin: 0; font-size: 16px">{{ al.amtLong }}</h3>
           <dl style="margin: 0; display: grid; grid-template-columns: minmax(110px, 32%) 1fr; gap: 4px 12px; font-size: 14px">
-            <dt style="color: #A3A3A3">Spender contract</dt><dd style="margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start"><span style="font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere">{{ al.addr }}</span><button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button></dd>
+            <dt style="color: #A3A3A3">Spender contract</dt><dd style="margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start"><span style="font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere">{{ al.addr }}</span><button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button></dd>
             <dt style="color: #A3A3A3">Contract details</dt><dd style="margin: 0">{{ al.details }}</dd>
             <dt style="color: #A3A3A3">Granted</dt><dd style="margin: 0">{{ al.granted }}</dd>
             <dt style="color: #A3A3A3">Read</dt><dd style="margin: 0">{{ al.read }}</dd>

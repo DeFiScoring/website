@@ -144,6 +144,19 @@ if (fs.existsSync(ev)) {
   check("P-02's figures agree with its price and its recorded 14 Dec health factor", p2.toFixed(2) === "1024.46" && ((p2 / 0.9542) * 0.8 / 600).toFixed(2) === "1.43" && text("pass3/V19Desk").includes("'1.43'"));
 }
 
+// A button that shows or shortens an address or value changes its label, so its state is aria-expanded (Q12Handoff, FullValue).
+// With aria-pressed as well, a screen reader hears the change twice: "Shorten values, pressed".
+{
+  const src = path.join(root, "docs/design/issue-713");
+  const pressed = [], expanded = [];
+  for (const f of fs.readdirSync(src, { recursive: true }).map(String).filter((x) => x.endsWith(".dc.html"))) {
+    const s = fs.readFileSync(path.join(src, f), "utf8");
+    const labels = new Set([...s.matchAll(/(\w+): [^,'\n]+ \? '(?:Show|Hide|Shorten|Abbreviate)[^']*' : '(?:Show|Hide|Shorten|Abbreviate)[^']*'/g)].map((m) => m[1]));
+    for (const [, tag, label] of s.matchAll(/<button\b([^>]*)>\s*\{\{ (?:\w+\.)*(\w+) \}\}\s*<\/button>/g)) if (labels.has(label)) (/aria-pressed=/.test(tag) ? pressed : /aria-expanded=/.test(tag) ? expanded : []).push(f);
+  }
+  check("buttons that show or shorten a value use aria-expanded, not aria-pressed", pressed.length === 0 && expanded.length >= 18, { pressed, expanded: expanded.length });
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall prototype checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

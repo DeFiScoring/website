@@ -62,7 +62,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     <sc-if value="{{ showFullBtn }}" hint-placeholder-val="{{ false }}">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
         <span style="font-size: 14px; color: #A3A3A3">Addresses and hashes are shortened</span>
-        <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="flex: none; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; cursor: pointer">{{ fullLabel }}</button>
+        <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="flex: none; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; cursor: pointer">{{ fullLabel }}</button>
       </div>
     </sc-if>
 

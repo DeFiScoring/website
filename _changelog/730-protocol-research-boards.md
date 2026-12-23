@@ -57,3 +57,7 @@
   2 px focus outline.
 - The desktop notes give the keyboard order, focus targets, what was tested and
   what the phone leaves out.
+- The buttons that show or shorten an address or value now report themselves as
+  expanded or collapsed on eight more boards (prompts 13, 14, 23 and K4 among
+  them), as the handoff board documents. They used to say "pressed" while their
+  label also changed.

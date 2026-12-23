@@ -116,7 +116,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <tbody><sc-for list="{{ ev }}" as="e" hint-placeholder-count="10"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500; color: #A3A3B2; white-space: nowrap">{{ e.k }}</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; word-break: break-all">{{ e.v }}</td></tr></sc-for></tbody>
             </table></div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-              <button type="button" aria-pressed="{{ fullOn }}" onClick="{{ toggleFull }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">{{ fullLabel }}</button>
+              <button type="button" aria-expanded="{{ fullOn }}" onClick="{{ toggleFull }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">{{ fullLabel }}</button>
               <button type="button" onClick="{{ copy }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Copy table as text</button>
             </div>
             <p role="status" style="margin: 0; font-size: 14px; color: #A3A3B2">{{ copyMsg }}</p>

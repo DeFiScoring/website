@@ -209,7 +209,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
               <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 8px 6px 0">Contract</th><td style="padding: 6px 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere">{{ d.addr }}</td></tr>
             </tbody>
           </table>
-          <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
+          <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
           <h3 style="margin: 4px 0 0 0; font-size: 15px">Historical capitalization</h3>
           <div style="overflow-x: auto">
             <table class="t" style="width: 100%; min-width: 460px; font-size: 13px">
