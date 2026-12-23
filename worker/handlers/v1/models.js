@@ -24,6 +24,7 @@ const FAMILY_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export async function handleV1Models(request, env, opts = {}) {
   const url = new URL(request.url);
   if (url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return null;
+  if (url.pathname === PREFIX + '/history') return null;   // handleV1History (#252)
   const now = (opts.now || Date.now)();
   const self = url.pathname + url.search;
   const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });

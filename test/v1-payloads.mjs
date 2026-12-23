@@ -159,6 +159,12 @@ function requests(w) {
     g("model-transitions", "/api/v1/models/wallet-credit@2026.11/transitions"),
     g("model-changelog", "/api/v1/models/changelog?family=wallet-credit"),
     { ...g("models-unavailable", "/api/v1/models"), broken: true },
+    // Model history, coverage history and revisions (#252). No risk snapshot
+    // exists here; populated bodies are checked in test/model-history.mjs.
+    g("model-history", "/api/v1/models/history?family=wallet-credit"),
+    g("coverage-history-none", "/api/v1/coverage/history?cohort=fungible"),
+    g("revisions-none", "/api/v1/revisions?cohort=fungible"),
+    { ...g("revisions-unavailable", "/api/v1/revisions?cohort=fungible"), broken: true },
     // Snapshot reads (#179): routed, own body shape (not the envelope) until
     // S03 rules. No risk snapshot exists in this world, so these pin the
     // empty and unknown answers; populated bodies are pinned by test/snapshot.mjs.
