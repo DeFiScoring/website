@@ -287,6 +287,23 @@ await knownGap("aggregate:pages.yml", "pages.yml: \"Pages result\" runs always()
   return [/node scripts\/pages-outcome\.mjs --event "\$GITHUB_EVENT_NAME"/.test(s.run) && s.env?.NEEDS === "${{ toJSON(needs) }}", s];
 });
 
+// #572: the Pages build and parity reach CI verdict through tests.yml. The
+// same commands as pages.yml's own jobs, in a step that can fail the job.
+{
+  const covers = (steps) => {
+    const i = steps.findIndex((x) => /node scripts\/parity\.mjs/.test(x.run || "")), s = steps[i];
+    const dry = steps.findIndex((x) => /check-dryrun\.mjs --run/.test(x.run || ""));
+    return !!s && dry >= 0 && dry < i && !s.if && !s["continue-on-error"] && !/\|\|/.test(s.run) &&
+      ["npm run build", "node scripts/publish-manifest.mjs --dir dist --target pages", "node scripts/parity.mjs"].every((c) => s.run.includes(c));
+  };
+  const steps = W["tests.yml"].jobs["jekyll-build"].steps, at = steps.findIndex((x) => /parity\.mjs/.test(x.run || ""));
+  check("tests.yml: the Pages build, its publish list and parity run in the browser job, inside CI verdict (#572)", covers(steps), steps[at]);
+  const edit = (f) => { const c = structuredClone(steps); f(c); return covers(c); };
+  check("…and the check refuses the step when it is removed, soft-failed, conditional or loses a command",
+    [(c) => c.splice(at, 1), (c) => { c[at]["continue-on-error"] = true; }, (c) => { c[at].if = "github.event_name == 'push'"; },
+      (c) => { c[at].run = c[at].run.replace("npm run build", "true"); }, (c) => { c[at].run += " || true"; }].every((f) => !edit(f)));
+}
+
 // ---------------------------------------------------------------- 7. head guards, executed
 const A = "a".repeat(40), B = "b".repeat(40);
 const T = standIns();
