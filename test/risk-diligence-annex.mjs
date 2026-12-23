@@ -66,6 +66,15 @@ check('core Pro report is usable without the module', D.buildReport({ id: 'rep1'
   const w = D.buildReport(core, { annex, entitled: true }), wo = D.buildReport(core);
   const strip = ({ appendix, annex_status, ...r }) => JSON.stringify(r);
   check('the annex never changes the base report claims (#808 residual)', JSON.stringify(core) === before && strip(w) === strip(wo) && w.core_digest === wo.core_digest && w.annex_status === 'appended');
+  const dg = (c) => D.buildReport(c).core_digest;
+  const claim = (over) => ({ ...core, claims: [{ ...core.claims[0], ...over }] });
+  check('core_digest changes when a nested claim value changes', dg(claim({ text: 'Health factor 1.12 as of the cutoff' })) !== dg(core));
+  check('core_digest changes when a nested key is added, or a claim is added, removed or reordered',
+    new Set([core, claim({ withdrawn: true }), { ...core, claims: [] }, { ...core, claims: [...core.claims, { id: 'c2' }] }, { ...core, claims: [{ id: 'c2' }, ...core.claims] }].map(dg)).size === 5);
+  check('core_digest does not depend on key order at any depth',
+    dg({ claims: [{ text: core.claims[0].text, id: 'c1' }], subjects: core.subjects, as_of: core.as_of, id: core.id }) === dg(core));
+  check('core_digest is a SHA-256, not a copy of the report', /^sha256:[0-9a-f]{64}$/.test(dg(core)));
+  check('a core holding a number JSON cannot carry is refused, not digested as null', (() => { try { dg(claim({ value: NaN })); return false; } catch (e) { return e instanceof TypeError; } })());
   check('an annex cannot overwrite a core field (#808 residual)', D.buildReport({ ...core, appendix: 'core-owned' }, { annex, entitled: true }).appendix === 'core-owned');
   check('an annex dated after the report cutoff is withheld (#808 residual)', D.buildReport({ ...core, as_of: '2026-12-10' }, { annex, entitled: true }).annex_reason === 'annex_after_report_cutoff');
   check('an annex covering a subject outside the report scope is withheld (#808 residual)', D.buildReport({ ...core, subjects: ['NAT'] }, { annex, entitled: true }).annex_reason === 'annex_subject_outside_report_scope');
