@@ -7,17 +7,11 @@
     "admin.js": 4,
     "api-keys.js": 1,
     "approvals-checker.js": 1,
-    "asset-watchlist.js": 1,
     "dashboard-watchlist.js": 1,
-    "portfolio-analysis.js": 4,
     "portfolio-import.js": 2,
     "portfolio-rwa-exposure.js": 1,
-    "research-compare.js": 1,
-    "research-index.js": 1,
-    "reviewer-incident.js": 2,
     "reviewer-report.js": 2,
     "rwa-asset-score.js": 1,
-    "rwa-report-snapshot.js": 2,
-    "views-list.js": 1
+    "rwa-report-snapshot.js": 2
   }
 }

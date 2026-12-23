@@ -40,7 +40,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { eip191Digest, verifySessionToken } from "../worker/lib/auth.js";
-import { createIdentityCookie, handleIdentityUnlink, handleSignOutAll } from "../worker/handlers/account-session.js";
+import { createIdentityCookie } from "../worker/handlers/account-session.js";
 import { accountWallets, eraseAccount, hashedWallet, RETAINED, USER_SCOPED, WALLET_SCOPED } from "../worker/lib/account-delete.js";
 
 const results = [];
@@ -172,8 +172,8 @@ const COMBOS = [
 // here fails; when the fix lands, the note below asks for this list to shrink.
 // worker/lib/account-delete.js is the complete list (checked below with
 // foreign keys off); the handler calls it once S03 wires it in.
-const FK_OFF_KNOWN = new Set(["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "admin_notes",
-  "alert_events", "alert_observations", "alert_rule_state", "portfolio_positions", "portfolio_import_runs"]);
+// Empty since the route uses the complete list: a table left behind fails.
+const FK_OFF_KNOWN = new Set();
 const built = { linking: new Set(), export: new Set(), delete: new Set() };
 const misses = { fkOn: {}, fkOff: {} };
 
@@ -253,7 +253,7 @@ for (const fkOn of [true, false]) {
     if (fkOn) check(`${label} [FK on]: no row tied to the account remains (every user_id table, wallet tables, FK children)`, !Object.keys(left).length, left);
     else {
       const fresh = Object.keys(left).filter((t) => !FK_OFF_KNOWN.has(t.split(".")[0]));
-      check(`${label} [FK off]: no row remains outside the known handler gap (${[...FK_OFF_KNOWN].join(", ")})`, !fresh.length, fresh);
+      check(`${label} [FK off]: the route leaves no row behind without cascades`, !fresh.length, fresh);
     }
     check(`${label} [FK ${fkOn ? "on" : "off"}]: the bystander account and its data are untouched`,
       (await h.me(bystander)) === byId && h.one("SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?", byId).n === 1 && h.one("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ?", byId).n === 1, null);
@@ -327,17 +327,30 @@ for (const [ci, combo] of COMBOS.entries()) {
   check(`${label} [helper, FK off]: the old session no longer resolves`, (await h.me(cookie)) === null, null);
 }
 
+// ── The route when something is missing or unreadable ──
+{
+  const h = harness(true);
+  h.db.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE saved_views; DROP TABLE wallet_proofs;");
+  const c = await h.walletSignIn(90);
+  const del = await h.call("POST", "/api/account/delete", c);
+  check("delete on a database that awaits a migration: 200, the absent tables are not reported as failures", del.status === 200 && !del.json.errors && (await h.me(c)) === null, del.json);
+}
+{
+  const h = harness(true);
+  const c = await h.walletSignIn(91);
+  const uid = await h.me(c);
+  const prepare = h.db.prepare;
+  h.db.prepare = function (sql) { if (/^SELECT wallet_address FROM wallet_connections WHERE user_id/.test(sql)) throw new Error("D1_ERROR: fixture"); return prepare.call(this, sql); };
+  const del = await h.call("POST", "/api/account/delete", c);
+  h.db.prepare = prepare;
+  check("delete when the linked wallets cannot be read: 503, nothing erased, the session still works", del.status === 503 && del.json.error === "wallets_unavailable" && (await h.me(c)) === uid && h.one("SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?", uid).n === 1, del);
+}
+
 // ── Unlink (email, Google) and sign out everywhere ──
-// Driven through the exported handlers until the routes exist (S03, #200).
-console.log("\n── unlink and sign out everywhere (handlers in worker/handlers/account-session.js)");
-const unlink = async (h, cookie, provider) => {
-  const res = await handleIdentityUnlink(new Request(ORIGIN + "/api/auth/identities/" + provider, { method: "DELETE", headers: { cookie, origin: ORIGIN } }), h.env, provider);
-  return { status: res.status, json: await res.json(), cache: res.headers.get("cache-control") };
-};
-const signOutAll = async (h, cookie) => {
-  const res = await handleSignOutAll(new Request(ORIGIN + "/api/auth/sessions/revoke-all", { method: "POST", headers: { cookie, origin: ORIGIN } }), h.env);
-  return { status: res.status, json: await res.json(), setCookie: res.headers.get("set-cookie") };
-};
+// Driven through the routes of the Worker.
+console.log("\n── unlink and sign out everywhere (DELETE /api/auth/identities/{provider}, POST /api/auth/sessions/revoke-all)");
+const unlink = (h, cookie, provider) => h.call("DELETE", "/api/auth/identities/" + provider, cookie);
+const signOutAll = (h, cookie) => h.call("POST", "/api/auth/sessions/revoke-all", cookie);
 const sessionIdOf = (cookie) => verifySessionToken(cookie.slice("ds_session=".length), KEY);
 for (const [ci, combo] of COMBOS.entries()) {
   const h = harness(true);
@@ -384,7 +397,7 @@ for (const [ci, combo] of COMBOS.entries()) {
         h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND wallet_address IS NULL", uid).n === walletlessBefore, r);
       continue;
     }
-    check(`${label}: removing ${p}: 200 no-store, the identity is gone`, r.status === 200 && r.json.success && r.json.removed === p && /no-store/.test(r.cache || "") && linked === 0, r);
+    check(`${label}: removing ${p}: 200 no-store, the identity is gone`, r.status === 200 && r.json.success && r.json.removed === p && /no-store/.test(r.headers["cache-control"] || "") && linked === 0, r);
     const ident = (await h.call("GET", "/api/auth/identities", cookie)).json;
     check(`${label}: after removing ${p} the account no longer lists it, and the current session still works`, ident[p] === false && (await h.me(cookie)) === uid, ident);
     const walletSession = combo.includes("wallet") ? await h.me(others.wallet) : uid;
@@ -428,7 +441,7 @@ for (const tag of ["fkOn", "fkOff"]) {
   if (closed.length) console.log(`note  the delete handler now erases ${closed.join(", ")} itself: remove ${closed.length === 1 ? "it" : "them"} from FK_OFF_KNOWN`);
 }
 console.log(`export covers: ${misses.exportSections || "profile, sign-in identities, linked wallets (personal-feature data once worker/lib/account-export.js is wired in, #255)"}; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.`);
-console.log("built as handlers, routes requested from S03 (#200): unlinking an email or Google method with the last-method guard (handleIdentityUnlink); sign out of all sessions (handleSignOutAll); the complete explicit delete list (worker/lib/account-delete.js).");
+console.log("built and routed (#255): unlinking an email or Google method with the last-method guard; sign out of all sessions; the complete delete list.");
 console.log("proposed in #255, not built: account recovery for a lost method; identity-collision recovery (docs/account-sign-in-methods.md).");
 
 const failed = results.filter((x) => !x).length;

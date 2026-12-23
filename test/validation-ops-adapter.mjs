@@ -81,7 +81,9 @@ check("adapter: the budget is an argument; the same sample under a 10-minute bud
 const s1 = await collectSeries(), s2 = await collectSeries();
 const r1 = adaptSamples(s1.samples, BUDGET), r2 = adaptSamples(s2.samples, BUDGET);
 check("series: reproducible (same seed → identical adapted records)", contentHash(r1.records) === contentHash(r2.records));
-check("series: one request every 15 min for 48 h, one upstream cycle per hour (cache TTL honoured)", s1.samples.length === 192 && s1.upstream_calls === 48 * 15, { n: s1.samples.length, up: s1.upstream_calls });
+// #198: inside the hour, a protocol whose read failed is read again on its own; the others are not.
+const reread = s1.samples.slice(1).reduce((n, x, i) => n + (x.body.cached ? s1.samples[i].body.protocols.filter((p) => p.defillama === null).length : 0), 0);
+check("series: one request every 15 min for 48 h, one upstream cycle per hour plus one read per failed protocol", s1.samples.length === 192 && reread > 0 && s1.upstream_calls === 48 * 15 + reread, { n: s1.samples.length, up: s1.upstream_calls, reread });
 const ws = calibrationWorksheet(r1.records, { window: s1.window, candidates: [600, 1800, 3600], min_samples: 100, source: "local_sample" });
 const row = ws.rows[0];
 check("worksheet: reports sample size, answered and gaps per class", ws.rows.length === 1 && row.sample_size === 192 && row.answered === 192 && row.measurement_gaps.no_observation_time === 0, row);
