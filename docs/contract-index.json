@@ -381,10 +381,10 @@
   {
    "slot": "0044",
    "file": "0044_compute_runs.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 529,
-   "pr": 663,
-   "note": "allocated by session 03 on #200 for session 09's request 7715343738; DDL in docs/data-contracts/compute-run.md, the PR adds the file under this name"
+   "note": "allocated by session 03 on #200 for session 09's request 7715343738; claimed for #529 by DFS-20261222-S08 on #200 (issuecomment-7965021627); the owner kept the slot on 2026-12-22 although later slots had landed; additive, independent of order",
+   "sha256": "33a2c36acf9fdb928e2f28dd2250615a75b63e5b614330648ac3b6a35a1e13c5"
   },
   {
    "slot": "0045",
@@ -1295,25 +1295,31 @@
    "name": "compute_runs",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_transitions",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_credentials",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_rejections",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
+  },
+  {
+   "name": "compute_run_outputs",
+   "owner_issue": 529,
+   "migration": "0044",
+   "status": "implemented"
   },
   {
    "name": "model_version_reviews",
