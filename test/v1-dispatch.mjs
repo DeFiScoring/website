@@ -34,9 +34,9 @@ const fill = (p) => p.startsWith("/api/v1/snapshots/")
   : p.startsWith("/api/v1/models/") ? p.replace("{id}", "wallet-credit@2026.11")
   : p.replace("{list_id}", "awl_" + "0".repeat(26)).replace("{asset_id}", "ast_" + "0".repeat(26))
     .replace("/views/{id}", "/views/vw_" + "0".repeat(26)).replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handleReportRecords, handleReportRecords };
-const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" })), ...REPORT_RECORD_ROUTES.map((r) => ({ ...r, handler: "handleReportRecords" })), ...REPORT_RECORD_ROUTES.map((r) => ({ ...r, handler: "handleReportRecords" }))];
-const SIGNED_IN = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES, ...REPORT_RECORD_ROUTES, ...REPORT_RECORD_ROUTES]; // off by default; the report check needs no session // off by default; the report check needs no session
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handleReportRecords };
+const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" })), ...REPORT_RECORD_ROUTES.map((r) => ({ ...r, handler: "handleReportRecords" }))];
+const SIGNED_IN = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES, ...REPORT_RECORD_ROUTES]; // off by default; the report check needs no session
 // The signed-in routes (#226–#228) answer only with this variable set; the
 // probes below are signed out, so they get the session check's 401.
 const ON = { ACCOUNT_RISK_API_ENABLED: "true", SAVED_VIEWS_API_ENABLED: "true", REPORT_RECORDS_ENABLED: "true" };
