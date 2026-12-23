@@ -164,6 +164,8 @@ row per leg). `D1PortfolioStore` methods:
 - `loadLookthroughRun` returns the stored legs in `lookThrough()` shape.
 - `latestLookthroughRun(…, {as_of})` returns the latest run at or before
   `as_of`, for historical reads.
+- A relationship dated after the run's `as_of` is not followed
+  (`graphKnownBy`): its share is opaque, on save and on recompute.
 - `recomputeLookthroughRun(…, {graph})` recomputes from the stored inputs and
   reports `identical`.
 
