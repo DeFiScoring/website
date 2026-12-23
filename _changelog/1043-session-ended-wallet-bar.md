@@ -27,3 +27,9 @@ score was fixed in #1234; these surfaces still read as empty:
 
 The community votes script now loads only on the risk profiler, the one page
 that shows the widget.
+
+A dashboard page could miss the signed-in wallet when the session check
+answered before `dashboard.js` had loaded. My Score then told a signed-in user,
+or one whose session had ended, to sign in with their wallet. A signed-out
+visitor could keep the wallet saved by the last session in that browser. Both
+now follow the session, whichever loads first.

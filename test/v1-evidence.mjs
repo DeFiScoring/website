@@ -170,6 +170,15 @@ const mkt = fullLiq.filter((f) => f.sources.includes("synthetic_market"));
 check("licence: inputs from the display-only source carry no value, an explicit marker and the licence name",
   mkt.length === 3 && mkt.every((f) => f.value === null && f.withheld_under_licence === true && f.source === "synthetic_market" && f.licence === "Synthetic vendor terms (display only)" &&
   f.observations.every((o) => o.value === null && o.withheld_under_licence)), mkt);
+{
+  const all = [...feats({ data: d }), ...feats({ data: d }).flatMap((f) => f.observations), ...d.snapshot.evidence];
+  const held = all.filter((x) => x.withheld_under_licence), shown = all.filter((x) => !x.withheld_under_licence);
+  const zeros = (await db.prepare("SELECT observation_id FROM observations WHERE source_id = 'synthetic_market' AND status = 'observed_zero'").all()).results.map((r) => r.observation_id);
+  check("licence: the fixture withholds a value that is zero", held.some((x) => zeros.includes(x.observation_id || x.id)));
+  check("licence: a withheld value's status never says it was zero", held.every((x) => x.status !== "observed_zero" && x.feature_status !== "observed_zero"),
+    held.filter((x) => x.status === "observed_zero").map((x) => x.key || x.observation_id || x.id));
+  check("licence: a published zero keeps observed_zero", shown.some((x) => x.status === "observed_zero"));
+}
 check("licence: no observation evidence summary from that source is published", d.snapshot.evidence.filter((e) => e.source === "synthetic_market").every((e) => e.summary === null && e.withheld_under_licence));
 const openFull = (await get(path_("tok_full"), { register: OPEN })).body.data;
 check("licence: allowing the source in the register puts its values back (the register decides, not code)",
