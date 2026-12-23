@@ -63,6 +63,12 @@ ul, ol { padding-inline-start: 1.3rem; }
 .receipt .meta { font-size: .875rem; color: var(--muted); }
 aside > .muted { margin-top: .7rem; }
 .workspace section + section { margin-top: 1.35rem; }
+.offline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.35rem; }
+input[type=file] { display: block; max-width: 100%; width: 100%; font: inherit; margin-block: .4rem; }
+input[type=file]::file-selector-button {
+  min-height: 2.75rem; padding: .45rem .65rem; font: inherit; margin-inline-end: .55rem;
+  background: #17191f; color: #f5f5f5; border: 1px solid #626977; border-radius: .4rem;
+}
 footer { margin-top: 1.75rem; padding-top: .85rem; border-top: 1px solid var(--line); font-size: .875rem; }
 @media (max-width: 64rem) { .workspace { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 38rem) { .host-list { grid-template-columns: minmax(0, 1fr); } }

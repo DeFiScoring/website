@@ -312,6 +312,20 @@ ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from thi
 
 /* ---------------- delivery ---------------- */
 
+export function browserDownload(name, mime, text) {
+  return new Promise((resolve) => {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: mime }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: name, rel: "noopener" });
+      if (!("download" in a)) { URL.revokeObjectURL(url); resolve("blocked"); return; }
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      // A browser click requests a download; it cannot confirm a saved file.
+      resolve("requested");
+    } catch { resolve("blocked"); }
+  });
+}
+
 /**
  * env = { download(name, mime, text) → Promise<"saved"|"requested"|"cancelled"|"blocked">, print?() }
  * Only "saved" counts as delivered. Anything else leaves the draft untouched

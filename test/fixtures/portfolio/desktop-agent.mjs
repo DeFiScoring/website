@@ -1,9 +1,8 @@
 // A synthetic desktop profile on the same OAuth and MCP fixture as Connections.
-import { buildPacket } from "../../../worker/lib/offline-packet.js";
 import { checkDesktopPortfolio } from "../../../scripts/mcp-desktop-integration.mjs";
-import { POSITIONS, VALUATION, PERIODS } from "./book.mjs";
 import { hostConnections } from "./host-connections.mjs";
 import { mcpEnv } from "./mcp-env.mjs";
+import { offlineExportFixture } from "./offline-export.mjs";
 
 const CLIENT = "reference_client";
 const BOOK = "book_north";
@@ -19,7 +18,7 @@ export function desktopAgent({ scenario = "owner", env = mcpEnv() } = {}) {
   const book = env.pstore.books.get(BOOK);
   const rev = book.revisions.at(-1);
   // This entitlement is intentionally independent of the external grant.
-  const exportPolicy = { export: scenario === "strict_no_export" ? "denied" : "allowed", addresses: "denied" };
+  const file = offlineExportFixture({ scenario, book, now: env.clock });
 
   return {
     setup: () => connections.card(CLIENT, "portfolio"), begin: () => connections.begin(CLIENT, "portfolio"),
@@ -28,8 +27,7 @@ export function desktopAgent({ scenario = "owner", env = mcpEnv() } = {}) {
     deny: () => connections.denyBook(CLIENT), history: () => connections.receipts(CLIENT),
     setOnline: (value) => { online = value; },
     read: () => checkDesktopPortfolio({ call: (tool, args) => connections.read(CLIENT, tool, args), book: BOOK, baseline: "base", scenario: "ethx_-15" }),
-    fileScope: { alias: book.mcp_alias, revision: rev.revision, cutoff: rev.cutoff, allowed: exportPolicy.export === "allowed" },
-    exportFile: () => buildPacket({ book: { alias: book.mcp_alias }, rev, positions: POSITIONS, valuation: VALUATION,
-      returnPeriods: PERIODS, latest_revision: book.revisions.at(-1).revision, now: env.clock }, exportPolicy),
+    fileScope: { alias: book.mcp_alias, revision: rev.revision, cutoff: rev.cutoff, allowed: file.preview().ok },
+    exportFile: file.download,
   };
 }

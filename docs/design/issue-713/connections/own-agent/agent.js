@@ -1,4 +1,5 @@
 import { desktopAgent } from "../../../../../test/fixtures/portfolio/desktop-agent.mjs";
+import { browserDownload, deliver } from "../../../../../assets/js/pro/export.js";
 
 const scenarioField = document.querySelector("#scenario");
 const params = new URLSearchParams(location.search);
@@ -168,7 +169,7 @@ setup.addEventListener("click", async (event) => {
   }
 });
 
-offline.addEventListener("click", (event) => {
+offline.addEventListener("click", async (event) => {
   const id = event.target.closest("[data-action]")?.dataset.action;
   if (!id) return;
   state.confirmFile = id === "export";
@@ -177,13 +178,9 @@ offline.addEventListener("click", (event) => {
   } else if (id === "download") {
     const result = agent.exportFile();
     if (!result.ok) { fileFeedback.textContent = "File export is not permitted."; renderFile(); return; }
-    const url = URL.createObjectURL(new Blob([JSON.stringify(result.packet, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `north-${result.packet.revision}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    fileFeedback.textContent = "Synthetic packet downloaded.";
+    const download = await deliver({ download: browserDownload }, result.file);
+    fileFeedback.textContent = download.delivered || download.outcome === "requested"
+      ? "Download requested. Check your browser downloads." : "The browser did not start the download. Review the export and retry.";
   } else {
     fileFeedback.textContent = "Export cancelled.";
   }
