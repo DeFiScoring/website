@@ -1,6 +1,6 @@
 # Handoff: model registry and risk validation, Session 05 (`DFS-20261223-S05`)
 
-Checked against `main` @ `266da9dd` on 2026-12-23. All data used was synthetic. Nothing was merged, deployed or applied to production, and no person's approval was simulated.
+Issues checked against `main` @ `266da9dd` on 2026-12-23. All data used was synthetic. Nothing was merged, deployed or applied to production, and no person's approval was simulated.
 
 ## Result
 - **Closed:** #524, after every acceptance item was checked on `main`.
@@ -23,9 +23,10 @@ All seven merge together without a conflict. Other sessions also edit `docs/cont
 **Slots:** 0066 is not used here (Session 07 has it), and 0067 is free.
 
 ## Tests
-- **All seven branches merged together locally (not pushed):** the full run passed 435 of 439 suites. One failure was real: `account-risk-v1` used a snapshot fixture without a subject count, which migration 0047 refuses. It is fixed in #1393, and that suite then passed on the merged tree (119/119). The full run was not repeated after that one-line fixture change.
-- **The other three failures** (`changelog`, `browser-env`, `risk-pro-prototype`) also occur on unmodified `main` in the same container.
-- **CI on #1368, #1369, #1370, #1378 and #1409:** 438 of 439 suites pass. Only `changelog` fails, because #156 has three notes on `main`. **#1362 fixes that and must merge first**; then the checks need to run again.
+- **All seven branches merged together locally on `main` @ `92d2a056` (not pushed):** 437 of 439 suites pass.
+- **The other two** (`browser-env`, `risk-pro-prototype`) also fail on unmodified `main` in that container, and passed in the earlier CI runs of these pull requests.
+- An earlier combined run found one real failure: `account-risk-v1` wrote a snapshot without a subject count, which migration 0047 refuses. It is fixed in #1393.
+- **CI:** earlier runs failed only on `changelog`. #1362 fixed that on `main`, and every branch now includes it.
 
 ## Decisions for the owner
 1. **#527:** how long a validation stays valid; a named person to validate; whether tiers 2 and 3 may be lighter; whether going without legal advice is accepted.
