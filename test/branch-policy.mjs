@@ -24,7 +24,9 @@ check("policy: the one required check is CI verdict, from GitHub Actions", POLIC
   POLICY.required_checks[0].producer === "github-actions" && POLICY.required_checks[0].integration_id === ACTIONS_APP_ID);
 check("policy: its name is the verdict name in .github/ci-verdict.json", POLICY.required_checks[0].name === readRules(ROOT).verdict_name && POLICY.required_checks[0].job === readRules(ROOT).verdict_job);
 check("policy: Workers Builds is listed as not required", POLICY.not_required.some((n) => n.name === "Workers Builds: defiscoring"));
-check("policy: owner decisions stay open (approvals, up to date vs queue) and the queue is off", POLICY.required_approvals.decision === "owner" && POLICY.strict_up_to_date.decision === "owner" && POLICY.merge_queue.enabled === false);
+check("policy: approvals stay an open owner decision", POLICY.required_approvals.decision === "owner" && POLICY.required_approvals.value === null, POLICY.required_approvals);
+check("policy: the owner chose up-to-date branches (2026-12-16, confirmed 2026-12-23), so the queue stays off (#549)", POLICY.strict_up_to_date.value === true && POLICY.strict_up_to_date.decision === "owner" &&
+  POLICY.strict_up_to_date.decided_on === "2026-12-16" && POLICY.strict_up_to_date.confirmed_on === "2026-12-23" && POLICY.merge_queue.enabled === false, POLICY.strict_up_to_date);
 const bad = (mut) => { const p = clone(POLICY); mut(p); return codes(validatePolicy(p)); };
 check("policy rejects: a check not pinned to GitHub Actions", bad((p) => { p.required_checks[0].integration_id = 1; }).includes("check-not-pinned-to-actions"));
 check("policy rejects: a name both required and not required", bad((p) => { p.not_required.push({ name: "CI verdict", reason: "conflicting entry here" }); }).includes("required-and-not-required"));

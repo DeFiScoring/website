@@ -31,6 +31,14 @@ approving review from someone other than its author.
   155763686524 on the head of DeFiScoring/website#1160, app id 15368, success
   (2026-12-19 11:33 UTC).
 
+## State on 2026-12-23 (read-only)
+
+The ruleset exists and is active (id `30212571`), as in option 1b with one
+difference: `strict_required_status_checks_policy` is `false`. `compare`
+reports only `not-up-to-date-and-no-queue`. To finish, open the ruleset in
+Settings → Rules → Rulesets and tick "Require branches to be up to date
+before merging". The owner confirmed that choice on 2026-12-23.
+
 ## Preconditions
 
 - [ ] `node scripts/branch-policy.mjs shape` prints `ok` on the current `main`.

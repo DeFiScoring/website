@@ -256,14 +256,18 @@ each one is safe on its own.
    `.github/ci-verdict.json` failed, was cancelled, was skipped without a rule
    allowing it, or is missing. Do not require the individual job names: on a
    pull request they read "Tests / Worker integration suite" and so on, and
-   they change when a job moves. Choose up-to-date branches or a merge queue;
-   leave the queue off until the verdict has run on a real queue commit.
-   Today `main` has no protection and no ruleset: the API reports
-   `protected: false`, and that is how red commits landed.
+   they change when a job moves. Turn on **"Require branches to be up to date
+   before merging"** on that check: the owner chose it over a merge queue on
+   16 December 2026 and confirmed it on 23 December, after three pull requests
+   that were each green turned `main` red together. Leave the queue off.
 
-   The proposed policy is data in `docs/branch-policy.json`; the values that
-   are `null` there (required approvals, up-to-date versus queue) are the
-   owner's decisions. Rehearse first on an isolated branch with one clean
+   State on 23 December 2026: the ruleset is active with a pull request,
+   `CI verdict` from GitHub Actions, no deletion, no force push and an empty
+   bypass list. Up-to-date branches was not on yet, and `compare` below
+   reports that as `not-up-to-date-and-no-queue`.
+
+   The policy is data in `docs/branch-policy.json`; a value that is `null`
+   there (required approvals) is a decision the owner has not made. Rehearse first on an isolated branch with one clean
    pull request and one with a deliberately failing test. To check the
    result, save three read-only responses and compare them offline:
 
@@ -766,7 +770,7 @@ them one by one; the order is in §3.
 | Cloudflare → My Profile → API Tokens | Issue a new token (Edit Workers, defiscoring account only); revoke the old one after cutover | The environment-scoped secret replaces the repository-wide one |
 | GitHub → Settings → Environments → `production` | Deployment branches: `main` only; optional required reviewers; secret `CLOUDFLARE_API_TOKEN` | The environment's branch policy backs the in-workflow ref guard |
 | GitHub → Settings → Secrets and variables → Actions | Delete the repository-level `CLOUDFLARE_API_TOKEN` | Only `production` jobs on `main` can read the token |
-| GitHub → Settings → Rules (main) | Require "Worker integration suite" and "Site build, deploy dry-run and browser checks", with branches up to date or a merge queue | `main` is unprotected today |
+| GitHub → Settings → Rules (main) | On the `CI verdict` check, turn on "Require branches to be up to date before merging" (#549) | Ruleset active since 23 December; this is the one setting left |
 | GitHub → Settings → Pages | Record on #583 whether GitHub Pages is unused or a fallback. If unused: confirm DNS has no `github.io` record for apex and `www` and Pages has no custom domain, then set the source to None | It deploys every `main` push to `github-pages` (§1 update). Gate and closure windows: the `github-pages-legacy` row of `docs/publishers.json` |
 | GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote`. For `main` at `df2de95d`, after a full migration: `0001-0028,0032,0034,0036-0039` (20 files pending on the 12-13 record) | Enforces the D1 readiness gate (§7) |
 | (After the #86 cutover) Pages project settings | Production branch `main`; no Git-integration builds alongside `pages.yml` | One Pages publisher (#81) |
