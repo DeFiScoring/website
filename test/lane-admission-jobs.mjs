@@ -58,7 +58,7 @@ function makeAdapter({ throwOn = null } = {}) {
     },
   };
 }
-const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", INGEST_SUBREQUEST_BUDGET: "100", ...extra });
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ENVIRONMENT: "production", INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", INGEST_SUBREQUEST_BUDGET: "100", ...extra });
 const sources = [{ source_id: "prov-a", adapter: "fx", partitions: ["p1", "p2", "p3"] }];
 const POL = policy({ providers: { "prov-a": { limit: 10 } } }); // reserve 4, background 6, backfill 3, pressure 3
 const ingest = (env, adapter, now, admission) => quiet(() => runScheduledIngest(env, {}, { adapters: { fx: adapter }, sources, now, backfill: false, ...(admission ? { admission } : {}) }));

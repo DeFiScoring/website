@@ -273,6 +273,17 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
   check("#621: a floor dated after the evaluation time is unavailable", fl[0].state === "unavailable" && fl[0].reason === "observed_after_evaluation_time", fl);
 }
 
+// ── review state of an exclusion (#172, #192) ───────────────────────────────
+{
+  const spam = FIXTURES.find((f) => evaluateNftCollection(f.dossier, FIXTURE_PARAMS, { as_of: AS_OF }).subject_state === "excluded").dossier;
+  const review = (r) => evaluateNftCollection({ ...spam, review: r }, FIXTURE_PARAMS, { as_of: AS_OF }).review;
+  check("#192: an exclusion nobody reviewed says unreviewed", review(undefined).state === "unreviewed" && review(undefined).reviewed_at === null, review(undefined));
+  check("#192: a review state with no date is not accepted as a review", review({ state: "confirmed" }).state === "unreviewed", review({ state: "confirmed" }));
+  const ok = review({ state: "confirmed", reviewed_at: "2026-11-20T00:00:00.000Z", reviewer_role: "nft-steward" });
+  check("#192: a recorded review keeps its state, date and role", ok.state === "confirmed" && ok.reviewed_at === "2026-11-20T00:00:00.000Z" && ok.reviewer_role === "nft-steward", ok);
+  check("#192: a review recorded after the evaluation time is not known yet", review({ state: "confirmed", reviewed_at: "2027-01-01T00:00:00.000Z" }).state === "unreviewed", null);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

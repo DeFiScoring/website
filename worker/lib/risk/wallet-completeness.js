@@ -31,14 +31,18 @@ export function countPositions(positions = []) {
  * history. Slots beyond the reader's limit are `not_attempted`: always
  * reported, never credited as read, but no reason to exclude the scan, because
  * no retry would ever read them. `count_unread` names chains whose position
- * count itself could not be read.
+ * count itself could not be read: a failed read (`lpCountFailed`, or an error
+ * on the row or the chain) excludes the scan, a chain with no provider to read
+ * it from (`lpCountUnread`) is only reported. Neither is ever "0 held, complete".
  */
 export function lpCoverage(defiByChain = []) {
   const slots = [], count_unread = [];
-  let held = 0;
-  for (const c of defiByChain ?? []) for (const p of c?.protocols ?? []) {
+  let held = 0, failed = false;
+  for (const c of defiByChain ?? []) if (c?.error) { count_unread.push(c.chain); failed = true; }
+  for (const c of defiByChain ?? []) for (const p of c?.error ? [] : c?.protocols ?? []) {
     if (p?.protocol !== "uniswap-v3-lp") continue;
-    if (p.lpCountFailed) { count_unread.push(p.chain ?? c.chain); continue; }
+    if (p.lpCountFailed || p.error) { count_unread.push(p.chain ?? c.chain); failed = true; continue; }
+    if (p.lpCountUnread) { count_unread.push(p.chain ?? c.chain); continue; }
     const n = p.lpCount ?? 0, read = p.positionsRead ?? 0, active = p.activeLpCount ?? 0;
     held += n;
     for (let i = 0; i < Math.max(p.positionsAttempted ?? 0, read); i++) {
@@ -46,12 +50,12 @@ export function lpCoverage(defiByChain = []) {
     }
   }
   const attempted = countPositions(slots);
-  if (count_unread.length) attempted.complete = false;
+  if (failed) attempted.complete = false;
   const not_attempted = Math.max(0, held - attempted.total);
   return {
     attempted,
     summary: { held, active: attempted.active, closed: attempted.closed, unknown: attempted.unknown + not_attempted,
-      read_failed: attempted.unknown, not_attempted, count_unread, complete: attempted.complete && not_attempted === 0 },
+      read_failed: attempted.unknown, not_attempted, count_unread, complete: attempted.complete && not_attempted === 0 && count_unread.length === 0 },
   };
 }
 

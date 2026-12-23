@@ -23,7 +23,7 @@
 
 import { circulatingCapUsd, sumCaps, parseDecimal, formatFixed, roundHalfEven, CAP_STATUS } from './cap-math.js';
 
-export const COHORT_TRANSFORMS_VERSION = '2.0.0';
+export const COHORT_TRANSFORMS_VERSION = '2.1.0';
 
 // RWA (rules 2.0.0, docs/methodology/rwa-cohorts.md): both RWA cohorts rank
 // one value, supply x issuer NAV per token, as RWA.xyz's bridged token value
@@ -186,28 +186,30 @@ export function rankCohort(cohort, rows, { asOf, reference, referenceBudgetMs } 
 
 // ---- RWA (#171) ------------------------------------------------------------------
 
-function curatedProblem(c) {
+function curatedProblem(c, asOf) {
   if (!c) return null;
   if (!c.steward_role || !ROLE_RE.test(c.steward_role)) return 'curated-without-steward-role';
   if (!c.document_ref || !String(c.document_ref).trim()) return 'curated-without-document';
   if (!Number.isInteger(c.review_date)) return 'curated-without-review-date';
+  // A review recorded after the snapshot was not known at it: the snapshot is rebuilt without it.
+  if (asOf != null && c.review_date > asOf) return 'curated-reviewed-after-snapshot';
   return null;
 }
 
 /** An asset's tokenization type, or the reason it cannot be placed in a cohort. */
-export function tokenizationType(asset) {
+export function tokenizationType(asset, { asOf } = {}) {
   const t = asset.tokenizationType;
   if (!TOKENIZATION_TYPES.includes(t)) return { type: null, reason: t == null ? 'type-not-declared' : 'type-unknown' };
-  const p = curatedProblem(asset.typeEvidence);
+  const p = curatedProblem(asset.typeEvidence, asOf);
   if (!asset.typeEvidence || p) return { type: null, reason: p ? p.replace('curated', 'type') : 'type-without-evidence' };
   return { type: t, evidence: { stewardRole: asset.typeEvidence.steward_role, documentRef: asset.typeEvidence.document_ref, reviewDate: asset.typeEvidence.review_date } };
 }
 
-const usable = (o) => {
+const usable = (o, asOf) => {
   if (!o) return 'no-observation';
   if (o.status === 'empty') return 'empty-feed';
   if (o.status === 'unavailable') return 'source-unavailable';
-  const cp = curatedProblem(o.curated);
+  const cp = curatedProblem(o.curated, asOf);
   if (cp) return cp;
   if (!o.curated && (!o.source || !o.evidence)) return 'no-evidence';
   return null;
@@ -240,21 +242,21 @@ function perTokenValue(supply, perToken, fx, measure) {
  */
 export function rwaRow(asset, observations, { asOf, navBudgetMs } = {}) {
   const measure = MEASURE.rwaNavValue;
-  const tt = tokenizationType(asset);
+  const tt = tokenizationType(asset, { asOf });
   const base = { id: asset.id, measure, tokenizationType: tt.type, ...(tt.evidence ? { typeEvidence: tt.evidence } : {}) };
   // RWA.xyz excludes stablecoins from RWA figures; they are counted once, in the fungible total.
   if (asset.assetClass === 'stablecoin') return { ...base, status: ROW_STATUS.excludedStablecoin, reason: 'stablecoin-counted-in-fungible-total' };
   if (!tt.type) return { ...base, status: ROW_STATUS.typeUnclassified, reason: tt.reason };
 
   const so = latest(observations, asset.id, 'supply', asOf);
-  const sp = usable(so);
+  const sp = usable(so, asOf);
   if (sp) return { ...base, status: withheldStatus(sp), reason: `supply:${sp}` };
   if (so.curated && tt.type === 'distributed') return { ...base, status: ROW_STATUS.withheld, reason: 'supply:distributed-must-be-chain-observed' };
   const supply = { base: so.supply?.base, decimals: so.supply?.decimals, observedAt: so.observed_at, source: so.source ?? null,
     ...(so.curated ? { curated: { stewardRole: so.curated.steward_role, documentRef: so.curated.document_ref, reviewDate: so.curated.review_date } } : {}) };
 
   const no = latest(observations, asset.id, 'nav', asOf);
-  const np = usable(no);
+  const np = usable(no, asOf);
   if (np) return { ...base, supply, status: withheldStatus(np), reason: `nav:${np}` };
   const nt = no.navPerToken;
   if (!nt || !ISO.test(String(nt.currency || ''))) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:currency-invalid' };
@@ -280,13 +282,13 @@ function rwaComparisons(asset, row, observations, asOf) {
   const out = { id: asset.id };
   const supply = row.supply && { base: row.supply.base, decimals: row.supply.decimals };
   const po = latest(observations, asset.id, 'price', asOf);
-  if (supply && po && !usable(po) && !po.curated) {
+  if (supply && po && !usable(po, asOf) && !po.curated) {
     const m = perTokenValue(supply, po.price, po.fx, MEASURE.rwaMarketValue);
     if (m.value) out.marketValue = { measure: MEASURE.rwaMarketValue, value: m.value.value, observedAt: po.observed_at };
     if (m.value && row.value) out.marketToNavValue = ratio6(m.value, row.value);
   }
   const fo = latest(observations, asset.id, 'fund_nav', asOf);
-  if (fo && !usable(fo) && fo.amount && Number.isInteger(fo.valuation_date)) {
+  if (fo && !usable(fo, asOf) && fo.amount && Number.isInteger(fo.valuation_date)) {
     const f = amountUsd(fo.amount.value, fo.amount.currency, fo.fx, MEASURE.rwaFundNav);
     if (f.status === CAP_STATUS.computed) {
       out.fundNav = { measure: MEASURE.rwaFundNav, value: f.value, valuationDate: fo.valuation_date };
@@ -381,7 +383,14 @@ function floorUsd(floor, observations, asOf, budgetMs) {
 export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevels = DEFAULT_BID_LEVELS } = {}) {
   const measure = MEASURE.nftIndicative;
   const base = { id: collection.id, measure, label: 'indicative', identity: { contract: collection.contract ?? null, tokenRange: collection.tokenRange ?? null } };
-  if (collection.inclusion && collection.inclusion.status === 'excluded') return { ...base, status: ROW_STATUS.excludedSpam, reason: collection.inclusion.reason || 'excluded-by-inclusion-policy' };
+  if (collection.inclusion && collection.inclusion.status === 'excluded') {
+    // Listed with its reason and its review state (#153 queue): never shown as confirmed when no one reviewed it.
+    // A review needs a date, and one recorded after the snapshot was not known at it.
+    const inc = collection.inclusion;
+    const known = !!inc.review_state && Number.isInteger(inc.reviewed_at) && !(asOf != null && inc.reviewed_at > asOf);
+    return { ...base, status: ROW_STATUS.excludedSpam, reason: inc.reason || 'excluded-by-inclusion-policy',
+      review: known ? { state: inc.review_state, reviewedAt: inc.reviewed_at, reviewerRole: inc.reviewer_role ?? null } : { state: 'unreviewed', reviewedAt: null, reviewerRole: null } };
+  }
   if (collection.identity !== 'resolved' || !collection.contract) return { ...base, status: ROW_STATUS.identityUnresolved, reason: 'collection identity not resolved to a contract' };
 
   const fl = latest(observations, collection.id, 'floor', asOf);

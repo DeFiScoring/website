@@ -204,12 +204,12 @@ export async function currentState(db, requestId) {
 }
 
 /** none | correction-open | disputed, for a subject. */
-export async function subjectMarker(db, subjectId) {
+export async function subjectMarker(db, subjectId, { knownAt = Number.MAX_SAFE_INTEGER } = {}) {
   const { results } = await db.prepare(
     `SELECT a.state, a.disputed FROM correction_requests q
-       JOIN correction_actions a ON a.action_id = (SELECT MAX(action_id) FROM correction_actions WHERE request_id = q.request_id)
+       JOIN correction_actions a ON a.action_id = (SELECT MAX(action_id) FROM correction_actions WHERE request_id = q.request_id AND recorded_at <= ?)
       WHERE q.subject_id = ? AND q.duplicate_of IS NULL`,
-  ).bind(subjectId).all();
+  ).bind(knownAt, subjectId).all();
   const open = results.filter((r) => OPEN_STATES.includes(r.state));
   if (open.some((r) => r.disputed)) return 'disputed';
   return open.length ? 'correction-open' : 'none';

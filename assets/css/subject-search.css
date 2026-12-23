@@ -1,0 +1,23 @@
+/* Subject search in both layouts (#536). Colours come from tokens.css, which
+   landing.css and dashboard.css both load. */
+.ss { width: 100%; max-width: 1200px; margin: 0 auto; padding: 12px 24px; color: var(--tok-text); font-size: 14px; position: relative; z-index: 1; }
+.ss-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ss-row label { font-weight: 600; }
+.ss-row input { flex: 1 1 260px; min-width: 0; min-height: 40px; padding: 8px 12px; font: inherit; color: var(--tok-text); background: var(--tok-bg-1); border: 1px solid var(--tok-text-muted); border-radius: 8px; }
+.ss-row button { min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; color: var(--tok-text); background: var(--tok-surface-2); border: 1px solid var(--tok-text-muted); border-radius: 8px; cursor: pointer; }
+.ss-row input:focus-visible, .ss-row button:focus-visible, .ss a:focus-visible { outline: 2px solid var(--tok-accent); outline-offset: 2px; }
+.ss-hint { margin: 6px 0 0; font-size: 12px; color: var(--tok-text-dim); }
+.ss-status { margin: 8px 0 0; }
+.ss-status:empty { margin: 0; }
+.ss-list { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--tok-border); border-radius: 8px; background: var(--tok-bg-1); }
+.ss-item { padding: 10px 12px; overflow-wrap: anywhere; }
+.ss-item + .ss-item { border-top: 1px solid var(--tok-border); }
+.ss a { display: inline-block; padding: 2px 0; color: var(--tok-accent); text-decoration: underline; text-underline-offset: 2px; }
+.ss-type { display: inline-block; margin-right: 6px; font-size: 12px; font-weight: 600; color: var(--tok-text-dim); }
+.ss-id { font-family: var(--tok-font-mono); font-size: 12px; color: var(--tok-text-dim); }
+.ss-note { display: block; margin-top: 4px; font-size: 13px; color: var(--tok-text-dim); }
+@media (max-width: 480px) {
+  .ss { padding: 12px 16px; }
+  .ss-row label { flex-basis: 100%; }
+  .ss-row input { flex-basis: 160px; }
+}
