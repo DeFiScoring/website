@@ -57,7 +57,7 @@ function attempt(over = {}) {
   const w = over.world || world();
   const req = over.req || request(w.base_sha);
   const ctx = {
-    policy: POLICY, approvers: APPROVERS, submitter: SUBMITTER, now: NOW, audit: over.audit || createAudit(), used: over.used || new Set(),
+    policy: POLICY, approvers: APPROVERS, submitter: SUBMITTER, now: "now" in over ? over.now : NOW, audit: over.audit || createAudit(), used: over.used || new Set(),
     verification: "verification" in over ? over.verification : verify(req),
     approval: "approval" in over ? over.approval : approve(req),
     client: over.client || restrictedClient(w.gh, over.token || w.T.submit, POLICY),
@@ -119,6 +119,26 @@ const refusedNoWrite = (name, over, reason) => {
   refusedNoWrite("an approval valid for longer than 60 minutes", { world: w, req, approval: approve(req, { approved_at: "2026-12-19T11:00:00Z", expires_at: "2026-12-19T13:00:00Z" }) }, "approval_schema");
   refusedNoWrite("an unsigned approval", { world: w, req, approval: { ...a, signature: undefined } }, "approval_schema");
 }
+for (const [name, now] of [["no caller clock", undefined], ["an invalid caller clock", "unknown"]]) {
+  refusedNoWrite(name, { now }, "approval_clock_invalid");
+}
+{
+  const { w, ctx } = attempt({ now: undefined });
+  check("an invalid clock is audited without inventing a timestamp or reading GitHub", w.gh.calls.length === 0
+    && ctx.used.size === 0 && ctx.audit.entries[0].at === null && verifyAudit(ctx.audit.entries).ok);
+}
+refusedNoWrite("an approval at its exact expiry", { now: "2026-12-19T12:20:00Z" }, "approval_expired");
+for (const [name, expires_at] of [["a zero-duration approval", NOW], ["an expiry before approval", "2026-12-19T11:59:59Z"]]) {
+  const w = world();
+  const req = request(w.base_sha);
+  refusedNoWrite(name, { world: w, req, approval: approve(req, { approved_at: NOW, expires_at }) }, "approval_schema");
+}
+{
+  const w = world();
+  const req = request(w.base_sha);
+  const { res } = attempt({ world: w, req, now: "2026-12-19T11:30:00Z" });
+  check("an approved request can submit at the start of its validity window", res.ok && w.gh.pulls.length === 1);
+}
 {
   const w = world();
   const req = request(w.base_sha);
@@ -127,6 +147,60 @@ const refusedNoWrite = (name, over, reason) => {
   const first = attempt({ world: w, req, approval: appr, used });
   const second = attempt({ world: w, req: { ...req }, approval: appr, used });
   check("approval is single-use: a replay is refused (approval_reused)", first.res.ok && !second.res.ok && second.res.reason === "approval_reused" && w.gh.pulls.length === 1);
+}
+{
+  const w = world();
+  const req = request(w.base_sha);
+  const audit = createAudit();
+  const used = new Set();
+  const approval = approve(req);
+  const diagnostic = "fixture transport diagnostic";
+  // A mock service failure follows the acknowledged branch creation.
+  const client = restrictedClient({
+    ...w.gh,
+    createPull() { throw Object.assign(new Error(diagnostic), { code: diagnostic }); },
+  }, w.T.submit, POLICY);
+  const { res } = attempt({ world: w, req, client, audit, used, approval });
+  const [entry] = audit.entries;
+  check("a draft creation failure retains the acknowledged commit and branch in the audit", !res.ok
+    && res.reason === "github_error" && res.failed_step === "create_pull"
+    && res.commit === w.gh.refs()[req.head] && res.head_created === true && w.gh.pulls.length === 0
+    && entry.commit === res.commit && entry.head_created === true && entry.failed_step === res.failed_step
+    && w.gh.refs().main === w.base_sha && verifyAudit(audit.entries).ok, res);
+  check("transport diagnostics are summarized without raw exception text", res.github === "transport_error"
+    && !JSON.stringify(audit.entries).includes(diagnostic) && !JSON.stringify(res).includes(diagnostic));
+  const before = w.gh.calls.length;
+  const again = attempt({ world: w, req, client, audit, used, approval }).res;
+  check("a partially completed submission retains its single-use approval", !again.ok
+    && again.reason === "approval_reused" && w.gh.calls.length === before && verifyAudit(audit.entries).ok);
+}
+{
+  const w = world();
+  const req = request(w.base_sha);
+  const client = restrictedClient({
+    ...w.gh,
+    createRef() { throw Object.assign(new Error("mock head creation failed"), { code: "ref_exists" }); },
+  }, w.T.submit, POLICY);
+  const { res, ctx } = attempt({ world: w, req, client });
+  check("a branch creation failure records the commit without claiming the branch was created", !res.ok
+    && res.failed_step === "create_head" && !!w.gh.commit(res.commit)
+    && res.head_created === undefined && w.gh.refs()[req.head] === undefined
+    && ctx.audit.entries[0].commit === res.commit && res.github === "ref_exists", res);
+}
+{
+  const w = world();
+  const req = request(w.base_sha);
+  const client = restrictedClient({
+    ...w.gh,
+    createRef(token, args) {
+      w.gh.createRef(token, args);
+      throw new Error("fixture acknowledgment unavailable");
+    },
+  }, w.T.submit, POLICY);
+  const { res, ctx } = attempt({ world: w, req, client });
+  check("a lost branch acknowledgment records the uncertain step and leaves the scoped branch untouched", !res.ok
+    && res.failed_step === "create_head" && res.head_created === undefined && w.gh.refs()[req.head] === res.commit
+    && ctx.used.size === 1 && w.gh.pulls.length === 0 && w.gh.refs().main === w.base_sha, res);
 }
 {
   const w = world();
