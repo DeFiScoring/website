@@ -558,6 +558,7 @@ async function capitalization(ctx, raw) {
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    netting_status: inputs.netting_status ?? null, netting_reason: inputs.netting_reason ?? null,
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
     fully_diluted_valuation: fdv,

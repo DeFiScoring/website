@@ -109,6 +109,29 @@ check("bridge edge with an empty evidence locator → backing-unknown, nothing n
   check("a bridged leg backed by another asset's deployment is not netted", r.status === NETTING_STATUS.backingUnknown && r.reasons.includes(REASONS.bridgeTarget), r.reasons);
 }
 
+// ---- a representation is "counted via" its canonical asset only when that asset is counted ----
+{
+  const at = AS_OF, leg = (id) => ({ id, decimals: 0 });
+  const obs = (subject_id, base, measure = "circulating") => ({ subject_id, measure, base, decimals: 0, observed_at: at, status: "observed" });
+  const edge = (kind, from_id, to_id) => ({ kind, from_id, to_id, state: "current", evidence_locator: "fixture:edge", valid_from: "2020-01-01T00:00:00.000Z" });
+  const usd = (amount) => ({ price: { amount, currency: "USD" } });
+  const CAN = { id: "ast_CAN", deployments: [leg("d1"), leg("d2")] }, W1 = { id: "ast_W1", deployments: [leg("d3")] }, W2 = { id: "ast_W2", deployments: [leg("d4")] };
+  const edges = [edge("bridged_from", "d2", "d1"), edge("wraps", "ast_W1", "ast_CAN"), edge("wraps", "ast_W2", "ast_W1")];
+  const seen = [obs("d1", "1000"), obs("d2", "300"), obs("d2", "300", "escrow"), obs("d3", "200"), obs("d4", "50")];
+  const all = { ast_CAN: usd("2"), ast_W1: usd("2"), ast_W2: usd("2") };
+  const at2 = (can, o, p) => { const u = nettedUniverse([can, W1, W2], edges, o, p, { asOf: at }); return { total: u.total.value, of: (id) => u.notInTotal.find((n) => n.assetId === id) }; };
+  const good = at2(CAN, seen, all);
+  check("canonical counted: a wrapper and a wrapper of the wrapper are both counted via it", good.total === "2000.000000" &&
+    good.of("ast_W1").counted_via === "ast_CAN" && good.of("ast_W2").reason === REASONS.representation, [good.of("ast_W1"), good.of("ast_W2")]);
+  const cases = [["has no price", CAN, seen, { ast_W1: usd("2"), ast_W2: usd("2") }], ["is excluded by policy", { ...CAN, exclusion: { reason: "policy" } }, seen, all],
+    ["is withheld as unreconciled", CAN, seen.map((o) => (o.measure === "escrow" ? { ...o, base: "10" } : o)), all]];
+  for (const [what, can, o, p] of cases) {
+    const u = at2(can, o, p);
+    check(`canonical ${what}: its wrappers are not said to be counted, and nothing enters the total`, u.total === "0.000000" &&
+      ["ast_W1", "ast_W2"].every((id) => u.of(id).reason === REASONS.underlyingNotCounted && !("counted_via" in u.of(id))) && u.of("ast_W1").underlying === "ast_CAN", [u.of("ast_W1"), u.of("ast_W2")]);
+  }
+}
+
 // ---- exclusions, reconciliation, partial, cycles -------------------------------------
 check("inclusion-policy exclusion: out of total and naive total, listed with its reason",
   !row(ids.spam).inUniverseTotal && uni.notInTotal.some((x) => x.assetId === ids.spam && x.reason === REASONS.excludedByPolicy));

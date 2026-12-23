@@ -200,6 +200,8 @@
         "source_policy_version": { "type": ["string", "null"] },
         "divergent_definitions": { "type": ["object", "null"] },
         "representations_netted": { "type": "array" },
+        "netting_status": { "type": ["string", "null"] },
+        "netting_reason": { "type": ["string", "null"] },
         "netting_policy_version": { "type": ["string", "null"] },
         "fully_diluted_valuation": {
           "type": ["object", "null"], "required": ["value", "unit", "effective_at", "fdv_id"],
