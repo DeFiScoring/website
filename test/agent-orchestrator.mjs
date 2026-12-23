@@ -123,7 +123,9 @@ const mixed = {
   claims: [...news.claims,
     { id: "wire", source: wire.source_id, first_observed_at: "2026-12-02T00:00:00Z", text: "restricted-wire", allowed_use: true },
     { id: "unknown", source: "unknown", first_observed_at: "2026-12-02T00:00:00Z", text: "unknown-source" },
-    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-observation" },
+    { id: "late-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+    { id: "undated-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "unknown", text: "undated-correction" },
   ],
 };
 const mixedPlan = planFor({ mode: "single", specialists: ["source"] }, mixed);
@@ -140,6 +142,18 @@ const removed = { ...mixed, sources: mixed.sources.map((source) => ({ ...source,
 const afterRemoval = mock();
 await O.runPlan(O.emptyRunStore(), base({ plan: mixedPlan, reviewedNews: removed, current_view: cv, binding: afterRemoval }));
 check("withdrawal after planning prevents the model call", afterRemoval.calls.length === 0, afterRemoval.calls);
+
+const sourceOnly = { mode: "single", specialists: ["source"] };
+const originalPlan = planFor(sourceOnly, news);
+const corrected = { ...news, claims: news.claims.map((claim) => ({ ...claim, corrected_at: "2026-12-10T00:00:00Z" })) };
+const correctedPlan = planFor(sourceOnly, corrected);
+const correctedBinding = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: correctedPlan, reviewedNews: corrected, current_view: cv, binding: correctedBinding }));
+check("corrections known at the cutoff remain eligible and change the plan's evidence digest",
+  correctedBinding.calls[0]?.body.input.claims.length === news.claims.length && correctedPlan.news.digest && correctedPlan.news.digest !== originalPlan.news.digest);
+const correctedAfterQuote = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: originalPlan, reviewedNews: corrected, current_view: cv, binding: correctedAfterQuote }));
+check("a correction added after planning prevents use of the earlier evidence digest", correctedAfterQuote.calls.length === 0);
 
 console.log("#863 failure simulations keep the deterministic report");
 const sims = [

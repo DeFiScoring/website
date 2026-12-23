@@ -6,32 +6,40 @@ internal engineering intelligence system only.
 | | |
 |---|---|
 | Importer | `tools/intel/lib/register.mjs` |
-| Contract | `tools/intel/contracts/master-register.v1.json` (expected sheets, columns, types, deviation severities, row policy) |
+| Contract | `tools/intel/contracts/master-register.v2.json` (expected sheets, columns, types, deviation severities, row policy) |
 | Storage | migration `tools/intel/infra/migrations/0003_intel_register.sql` (`ei_register_*`); raw bytes via `cas.mjs` (#1088) in the evidence bucket |
 | Tests | `test/intel-master-register.mjs`; fixtures in `test/fixtures/intel-register/{v1,v2,deviant}` |
 
 ## What is and is not known about the register
 
 The Local AI Intelligence Master Register is a Google Sheet outside this
-repository. This session could not read it: no Google credentials may be used,
-and the network does not reach docs.google.com.
+repository. No Google credentials may be used here, so this repository never
+reads it. On 2026-12-22 the owner's browser session read the sheet names, the
+header rows and the row counts. No cell values were read. Contract version 2
+uses those headers; version 1 had assumed columns and matched no real sheet.
 
-- **Sheet names** come from the register sections that earlier sessions named in
-  `docs/verification/2026-12-18-s28-validation-oracle.md`:
-  - Evidence Log
-  - Test Inventory
-  - Regression Library
-  - Verification Oracles
-  - Coverage Intelligence
-  - Domain Intelligence
-  - Research Gaps
-  - Agent Evaluations
-- **Column names and types are assumed.** The contract says so (`columns_source`).
+| Sheet | Id column | Data rows on 2026-12-22 |
+|---|---|---|
+| Evidence Log | `Entry ID` | 1179 |
+| Test Inventory | `Test ID` | 0 |
+| Regression Library | `Fixture ID` | 0 |
+| Verification Oracles | `Oracle ID` | 0 |
+| Research Gaps | `Gap ID` | 12 |
+| Agent Evaluations | `Evaluation ID` | 10 |
 
-The importer is built for that situation. It reports every difference between
-a real export and the contract as a schema deviation. The first approved export
-therefore tells the owner exactly what to change in the contract. To see the
-differences without writing anything, run:
+Two sheets from version 1 are left out (`sheets_not_imported` in the contract):
+
+- **Coverage Intelligence** exists, but it has no id column, so its rows can't be reconciled by id. It had no data rows.
+- **Domain Intelligence** doesn't exist in the register.
+
+The register has 95 sheets. The others are outside this contract.
+
+**Column types and required columns are still assumed**, because no values were
+read. A wrong type is a warning, and the row is still imported. A missing
+required column blocks its sheet.
+
+The importer reports every difference between an export and the contract as a
+schema deviation. To see them without writing anything, run:
 
 ```bash
 node tools/intel/lib/register.mjs check <export-dir>
@@ -51,7 +59,7 @@ node tools/intel/lib/register.mjs check <export-dir>
      "method": "offline-export",
      "exported_at": "2026-12-19T09:00:00Z",
      "exported_by": "owner",
-     "contract_version": 1,
+     "contract_version": 2,
      "sheets": [ { "name": "Evidence Log", "file": "evidence-log.csv", "sha256": "<hex>", "rows": 3, "bytes": 412 } ]
    }
    ```
@@ -177,7 +185,7 @@ What the suite covers:
 - **The v1 import** reconciles counts and ids against an independent read of the fixture files.
 - **Idempotency:** re-importing writes nothing to R2 or D1.
 - **v2:**
-  - one row added (EL-004), one changed (EL-002's title, which has quotes and a newline) and one removed (EL-003);
+  - one row added (EL-004), one changed (EL-002's claim, which has quotes and a newline) and one removed (EL-003);
   - only two new versions;
   - only two R2 writes.
 - **An older export imported later:**
@@ -197,6 +205,9 @@ What the suite covers:
   - the version trigger, the update and delete guards, and foreign keys;
   - the 0002 → 0003 upgrade keeps prior rows;
   - index use on hot lookups.
+- **The live register's shape:**
+  - header-only sheets, the unkeyed Coverage Intelligence sheet;
+  - the contract's columns equal the live header rows.
 - **Static checks:**
   - no network, Google or environment code;
   - the CLI;
@@ -204,7 +215,9 @@ What the suite covers:
 
 ## Limitations and owner actions
 
-- **Blocker (owner):** confirm the real sheet and column names, either by running `check` on an approved export or by sharing the header rows. Then update `master-register.v1.json` (bump `version` if columns change meaning) and replace the fixtures' columns.
-- **Row ids:** the id column is assumed to be `ID` in every sheet. If the register has no stable id column, a sheet can't be reconciled by id, and a decision is needed (for example, a synthetic id from key columns).
+- **Owner:** run `check` on a first approved export. It confirms the assumed types and required columns against real values.
+- **Owner decision, Coverage Intelligence:** add an id column to the sheet, or approve a key built from `Run reference` + `Commit` + `File`. Until then an export that includes it keeps the raw file and imports no rows.
+- **Not covered:** the other register sheets, including Knowledge Records and the resource sheets. Adding one means adding its header row to the contract.
+- **If columns change meaning later:** bump `version` and replace the fixtures' columns.
 - **Size limits:** 8 MiB per file and 20,000 rows per sheet. Each import is one D1 batch; a very large register may need chunking, which is not implemented.
 - **Not exercised:** a real D1, R2 or Google Sheet; only the D1 shim and the R2 double were used. Nothing is provisioned (#1070).

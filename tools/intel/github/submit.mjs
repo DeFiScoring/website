@@ -27,7 +27,7 @@ export const REASONS = Object.freeze([
   // patch
   "patch_digest_mismatch", "not_verified", "verification_digest_mismatch", "verifier_not_independent",
   // approval
-  "approval_missing", "approval_schema", "approver_unknown", "approver_not_authorized", "approver_is_submitter",
+  "approval_missing", "approval_schema", "approval_clock_invalid", "approver_unknown", "approver_not_authorized", "approver_is_submitter",
   "approval_signature_invalid", "approval_mismatch", "approval_expired", "approval_not_yet_valid", "approval_reused",
   // GitHub and client
   "stale_base", "head_exists", "operation_not_allowed", "github_error", "token_scope_excessive", "token_scope_missing",
@@ -130,7 +130,9 @@ export function checkPolicy(req, policy) {
   return null;
 }
 
-function checkApproval(req, approval, { approvers, submitter, now, used, policy }) {
+const parseClock = (now) => typeof now === "string" ? Date.parse(now) : now instanceof Date ? now.getTime() : NaN;
+
+function checkApproval(req, approval, { approvers, submitter, time, used, policy }) {
   if (!approval) return "approval_missing";
   if (approval.schema !== APPROVAL_SCHEMA || typeof approval.signature !== "string" || typeof approval.approval_id !== "string") return "approval_schema";
   const who = approvers[approval.approver];
@@ -141,13 +143,22 @@ function checkApproval(req, approval, { approvers, submitter, now, used, policy 
   try { ok = crypto.verify(null, Buffer.from(approvalPayload(approval)), who.public_key, Buffer.from(approval.signature, "base64")); } catch { ok = false; }
   if (!ok) return "approval_signature_invalid";
   for (const k of ["repository", "base", "base_sha", "head", "patch_digest"]) if (approval[k] !== req[k]) return "approval_mismatch";
-  const t = Date.parse(now), a = Date.parse(approval.approved_at), x = Date.parse(approval.expires_at);
-  if (!Number.isFinite(a) || !Number.isFinite(x) || x - a > policy.approval.max_age_minutes * 60000) return "approval_schema";
-  if (t < a) return "approval_not_yet_valid";
-  if (t > x) return "approval_expired";
+  if (!Number.isFinite(time)) return "approval_clock_invalid";
+  const a = typeof approval.approved_at === "string" ? Date.parse(approval.approved_at) : NaN;
+  const x = typeof approval.expires_at === "string" ? Date.parse(approval.expires_at) : NaN;
+  if (!Number.isFinite(a) || !Number.isFinite(x) || x <= a || x - a > policy.approval.max_age_minutes * 60000) return "approval_schema";
+  if (time < a) return "approval_not_yet_valid";
+  if (time >= x) return "approval_expired";
   if (used.has(approval.approval_id)) return "approval_reused";
   return null;
 }
+
+// Keep arbitrary transport diagnostics out of receipts and audit records.
+const TRANSPORT_CODES = new Set([
+  "operation_not_allowed", "bad_credentials", "repository_not_accessible",
+  "insufficient_permission:contents", "insufficient_permission:pull_requests",
+  "ref_not_found", "ref_exists", "object_not_found", "head_equals_base", "workflow_permission_required",
+]);
 
 /**
  * submitPullRequest(request, { policy, approval, verification, approvers,
@@ -155,11 +166,13 @@ function checkApproval(req, approval, { approvers, submitter, now, used, policy 
  * request: { repository, base, base_sha, head, files: [{ path, content|null }],
  *            title, body, patch_digest }
  * used: a Set of approval ids already consumed (persisted by the caller).
- * Returns { ok, reason, pull?, commit? }.
+ * Returns { ok, reason, pull?, commit?, head_created?, failed_step? }.
  */
 export function submitPullRequest(req, ctx) {
   const { policy, approval, verification, submitter, client, now, audit, used } = ctx;
-  const record = (outcome, reason, extra = {}) => { audit.append({ at: now, actor: submitter, action: "submit_pull_request", repository: req.repository, base: req.base, head: req.head, patch_digest: req.patch_digest ?? null, approval_id: approval?.approval_id ?? null, approver: approval?.approver ?? null, outcome, reason, ...extra }); return { ok: outcome === "allowed", reason, ...extra }; };
+  const time = parseClock(now);
+  const at = Number.isFinite(time) ? (typeof now === "string" ? now : new Date(time).toISOString()) : null;
+  const record = (outcome, reason, extra = {}) => { audit.append({ at, actor: submitter, action: "submit_pull_request", repository: req.repository, base: req.base, head: req.head, patch_digest: req.patch_digest ?? null, approval_id: approval?.approval_id ?? null, approver: approval?.approver ?? null, outcome, reason, ...extra }); return { ok: outcome === "allowed", reason, ...extra }; };
 
   const p = checkPolicy(req, policy);
   if (p) return record("refused", p);
@@ -167,23 +180,34 @@ export function submitPullRequest(req, ctx) {
   if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest) return record("refused", "not_verified");
   if (verification.digest !== sha256(canonical({ ...verification, digest: undefined }))) return record("refused", "verification_digest_mismatch");
   if (!verification.verifier || verification.verifier === submitter) return record("refused", "verifier_not_independent");
-  const a = checkApproval(req, approval, { ...ctx, policy });
+  const a = checkApproval(req, approval, { ...ctx, time });
   if (a) return record("refused", a);
   // The approval is consumed before any write, so a failure below cannot be replayed.
   used.add(approval.approval_id);
 
+  const acknowledged = {};
+  let step = "read_base";
   try {
     const cur = client.getRef({ repo: req.repository, ref: req.base });
     if (cur.sha !== req.base_sha) return record("refused", "stale_base");
+    step = "read_head";
     let exists = true;
-    try { client.getRef({ repo: req.repository, ref: req.head }); } catch (e) { if (e.code === "ref_not_found") exists = false; else throw e; }
+    try { client.getRef({ repo: req.repository, ref: req.head }); } catch (e) { if (e?.code === "ref_not_found") exists = false; else throw e; }
     if (exists) return record("refused", "head_exists");
     const changes = Object.fromEntries(req.files.map((f) => [f.path, f.content]));
+    step = "create_commit";
     const commit = client.createCommit({ repo: req.repository, parent: req.base_sha, changes, message: req.title });
+    acknowledged.commit = commit.sha;
+    step = "create_head";
     client.createRef({ repo: req.repository, ref: req.head, sha: commit.sha });
+    acknowledged.head_created = true;
+    step = "create_pull";
     const pr = client.createPull({ repo: req.repository, head: req.head, base: req.base, title: req.title, body: req.body + "\n\nApproved by " + approval.approver + " (approval " + approval.approval_id + "), patch " + req.patch_digest + "." });
     return record("allowed", "submitted", { pull: pr.number, commit: commit.sha });
   } catch (e) {
-    return record("refused", e.code === "operation_not_allowed" ? "operation_not_allowed" : "github_error", { github: e.code || String(e.message).slice(0, 200) });
+    const code = e?.code;
+    const github = TRANSPORT_CODES.has(code) ? code : "transport_error";
+    return record("refused", code === "operation_not_allowed" ? "operation_not_allowed" : "github_error",
+      { ...acknowledged, failed_step: step, github });
   }
 }

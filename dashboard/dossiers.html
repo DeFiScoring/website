@@ -9,13 +9,35 @@ description: "Protocol dossiers, asset class sections and exposure look-through 
 sitemap: false
 noindex: true
 ---
+{% if site.pro_shell %}
 <!-- Pro dossiers (#813), class sections and peer comparison (#814) and
      exposure look-through (#815), and news impact with corrections (#853–#855). Behind the `pro_shell` flag: linked only
      from the Pro navigation. It runs on synthetic sample data until the
      research services exist, and says so. -->
 {% include dashboard/pro-styles.html %}
+<style>
+  #panel-news{display:grid;gap:16px}
+  #panel-news[hidden]{display:none}
+  #panel-news :is(p,dl){margin-block:4px}
+  .pd-news-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  .pd-news-grid .pr-card{min-width:0}
+  .pd-news-value{font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums;color:#f5f9ff}
+  .pd-news-value small{font-size:.8rem;color:#a9b4c6}
+  .pd-news-grid dd,.pd-news-grid code{overflow-wrap:anywhere}
+  #panel-news .pr-btn{min-width:44px}
+  .pd-news-summary{min-height:44px;padding:10px 0;cursor:pointer}
+  .pd-news-summary:focus-visible,.pd-news-back:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pd-news-back{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline}
+  .pd-news-scroll{scroll-margin:140px 0 20px}
+  .pd-news-dialog{box-sizing:border-box;width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#0b1624;color:#f5f9ff}
+  .pd-news-dialog::backdrop{background:rgba(0,0,0,.66)}
+  #pd-news-receipt:empty{display:none}
+  #pd-news-evidence table{min-width:30rem}
+  @media(min-width:900px){.pd-news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:720px){.pd-news-scroll{scroll-margin-top:12px}}
+</style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
-<div class="pw" id="pd-root">
+<div class="pw" id="pd-root" data-news-reports="{{ site.pro_reports }}">
   <section class="pr-card" aria-labelledby="pd-h">
     <h2 class="pr-h" id="pd-h">Dossiers <span class="pr-sample">Sample</span></h2>
     <p class="pr-muted" id="pd-notice"></p>
@@ -33,3 +55,10 @@ noindex: true
 </div>
 <noscript><p>Dossiers are built in your browser and need JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/dossiers-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="pd-disabled">
+  <h2 id="pd-disabled">Dossiers preview unavailable</h2>
+  <p>Portfolio events are disabled in this build.</p>
+  <p><a href="{{ '/dashboard/portfolio/' | relative_url }}">Return to Portfolio</a></p>
+</section>
+{% endif %}

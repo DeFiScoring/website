@@ -29,7 +29,7 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
 
 ## Submission steps
 
-`submitPullRequest(request, ctx)` returns `{ ok, reason, pull?, commit? }`. The request is `{ repository, base, base_sha, head, files: [{ path, content | null }], title, body, patch_digest }`. The steps run in order, and the first refusal stops the submission.
+`submitPullRequest(request, ctx)` returns `{ ok, reason, pull?, commit?, head_created?, failed_step? }`. The request is `{ repository, base, base_sha, head, files: [{ path, content | null }], title, body, patch_digest }`. The steps run in order, and the first refusal stops the submission.
 
 1. **Policy:**
    - the repository and base are allowed, and the head matches `^intel/[a-z0-9][a-z0-9._-]{2,80}$`;
@@ -51,7 +51,7 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
    - it is **signed with Ed25519** by an approver in the registry who has the `pr-approver` role;
    - the approver is not the submitter;
    - it is signed over exactly the repository, base, `base_sha`, head and patch digest;
-   - it is valid at most 60 minutes, and not before its `approved_at`;
+   - it is valid for a positive interval of at most 60 minutes, starting at `approved_at` and ending just before `expires_at`. The caller supplies a valid timestamp;
    - it is **single-use**: its id is consumed before any write, so a failure later cannot be replayed.
 4. **GitHub:**
    - `main` must still be at `base_sha`;
@@ -59,6 +59,8 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
    - then one commit, one branch and one draft pull request are created.
 
    The pull request body names the approver, the approval id and the patch digest.
+
+   A transport failure records the step that failed, plus the commit SHA and branch creation when the transport acknowledged those operations. Without acknowledgment, the affected operation may require inspection. The caller can inspect the named head before authorizing further work. The original approval stays consumed. Receipts and audit entries retain recognized transport error codes or the generic `transport_error` category.
 
 Every attempt, allowed or refused, is appended to a **hash-chained audit log** (`intel.pr-audit.v1`). Each entry records `seq`, `prev`, the actor, the approver, the approval id, the patch digest, the outcome and the reason. `verifyAudit` detects any edited, removed or reordered entry. Token values appear neither in the audit log nor in the mock's call log.
 
@@ -69,7 +71,7 @@ Every attempt, allowed or refused, is appended to a **hash-chained audit log** (
 | `submitted` | Success |
 | `repository_not_allowed`, `base_not_allowed`, `head_not_allowed`, `head_is_protected`, `path_denied`, `path_invalid`, `too_many_files`, `too_large`, `title_invalid`, `body_invalid`, `no_changes` | Policy |
 | `patch_digest_mismatch`, `not_verified`, `verification_digest_mismatch`, `verifier_not_independent` | Patch |
-| `approval_missing`, `approval_schema`, `approver_unknown`, `approver_not_authorized`, `approver_is_submitter`, `approval_signature_invalid`, `approval_mismatch`, `approval_expired`, `approval_not_yet_valid`, `approval_reused` | Approval |
+| `approval_missing`, `approval_schema`, `approval_clock_invalid`, `approver_unknown`, `approver_not_authorized`, `approver_is_submitter`, `approval_signature_invalid`, `approval_mismatch`, `approval_expired`, `approval_not_yet_valid`, `approval_reused` | Approval |
 | `stale_base`, `head_exists`, `operation_not_allowed`, `github_error` | GitHub and client |
 | `token_scope_excessive`, `token_scope_missing` | `checkTokenScope`. A token must hold exactly `contents: write` and `pull_requests: write`, plus read-only metadata. `administration`, `workflows`, `secrets`, `actions`, `environments`, `deployments` or any other write permission is excessive. |
 
