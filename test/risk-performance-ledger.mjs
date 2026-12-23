@@ -1,5 +1,5 @@
 // Risk R8 (#767): investor P&L, time-weighted return, rewards, wrappers, roll-forward. Synthetic.
-import { returns, pathFromReturns, moneyWeighted, rewardStep, netReturn, wrapperAttribution, rollForward, holdBenchmark, realizedFromQuote } from "../worker/lib/risk/performance-ledger.js";
+import { returns, pathFromReturns, moneyWeighted, rewardStep, netReturn, wrapperAttribution, rollForward, holdBenchmark, flowMatchedBenchmark, comparePerformance, realizedFromQuote } from "../worker/lib/risk/performance-ledger.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -62,6 +62,17 @@ const V = { source: "src_test_1", charges: "chg_test_1", benchmark: "bm_test_hol
   check("zero starting capital also withholds time-weighted return", returns({ opening: "0", periods: [{ end_value: "5" }] }).withheld?.includes("zero_starting_capital"));
   check("a missing mark withholds time-weighted return", returns({ opening: "10", periods: [{ end_value: null }] }).withheld?.includes("missing_flow_mark"));
   check("a quoted APY never becomes realized performance", realizedFromQuote({ apy: "0.12" }).withheld[0] === "quoted_apy_is_not_realized_performance");
+}
+// Flow-matched benchmark (#767): 100, +20%, +900, −10% against a basket at 1 → 1.1 → 1.
+{
+  const path = pathFromReturns("100", [{ r: "0.2" }, { flow: "900" }, { r: "-0.1" }]);
+  const b = flowMatchedBenchmark({ opening: "100", basket: { x: "1" }, marks: [{ x: "1" }, { x: "1.1" }, { x: "1" }], flows_after: ["0", "900"] });
+  const c = comparePerformance(path, b);
+  check("the benchmark gets the same flows: closing 10,100/11, P&L −900/11, excess 2/25 and −2/11", b.closing === "10100/11" && b.investor_pnl === "-900/11" && c.state === "comparable" && c.excess_time_weighted === "2/25" && c.excess_pnl === "-2/11", [b, c]);
+  const late = flowMatchedBenchmark({ opening: "100", basket: { x: "1" }, marks: [{ x: "1" }, { x: "1.1" }, { x: "1" }], flows_after: ["0", "0", "900"] });
+  check("flows at other marks withhold the comparison", comparePerformance(path, late).reasons?.join() === "flow_timing_mismatch");
+  const zero = flowMatchedBenchmark({ opening: "100", basket: { x: "1" }, marks: [{ x: "1" }, { x: "0" }] });
+  check("a zero benchmark price is withheld, not a crash", zero.withheld?.[0] === "invalid_benchmark_price:x@1", zero);
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

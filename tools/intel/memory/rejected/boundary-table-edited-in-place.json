@@ -1,6 +1,6 @@
 {
  "schema": "intel.rejected-solution/1",
- "id": "rs1:f6677a79aeb6ecc8c346ba25920da6caf14bebaa13a162e0e310adc7d405e4aa",
+ "id": "rs1:b6afe7cae769505d9e3c6b2209ecd560ae5c35173ccd6dce937a9b85607534ff",
  "polarity": "rejected",
  "knowledge_state": "knowledge-candidate",
  "problem": {
@@ -61,14 +61,20 @@
    }
   ]
  },
+ "alternative": {
+  "summary": "Add a version-2 table and leave the version-1 table unchanged.",
+  "ref": "commit 10440bcdbbd853a74d4546b963bd1786d0b6c8d7 (PR #906)"
+ },
+ "applicability_limits": "Covers boundary tables whose digest is frozen by test/score-boundaries.mjs. Does not cover adding a new table version.",
  "provenance": {
   "recorded_by": "DFS-20261219-INT-S14",
-  "recorded_at": "2026-12-19T16:30:00Z",
+  "recorded_at": "2026-12-22T14:39:45Z",
   "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
   "source_refs": [
    "#592",
    "#759",
-   "experiment re-run 2026-12-19 by DFS-20261219-INT-S14"
+   "experiment re-run 2026-12-19 by DFS-20261219-INT-S14",
+   "supersedes rs1:f6677a79aeb6ecc8c346ba25920da6caf14bebaa13a162e0e310adc7d405e4aa (recorded 2026-12-19; alternative and applicability limits added)"
   ]
  }
 }

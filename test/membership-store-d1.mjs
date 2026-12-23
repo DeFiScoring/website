@@ -38,6 +38,12 @@ async function fresh() {
   const db = new D1(MIGRATIONS);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
     ('usr_a', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_b', '0x00000000000000000000000000000000000000b2', 1, 1)`);
+  // A book holds only wallets on the account (#1024), so the account has them.
+  db.db.exec(`INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_a', 'plus', 'active', 1, 1), ('usr_b', 'plus', 'active', 1, 1)`);
+  for (const h of ["a1", "b2", "c3", "d4", "e5"]) {
+    db.db.prepare("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_a', ?, '', '', 1, 1)").run(ADDR(h));
+    for (const u of ["usr_a", "usr_b"]) db.db.prepare("INSERT INTO watched_wallets (id, user_id, wallet, created_at) VALUES (?, ?, ?, 1)").run(u + h, u, ADDR(h));
+  }
   const clock = () => now;
   const ports = new D1PortfolioStore(db, { clock, random });
   const store = new D1MembershipStore(db, { clock, random });

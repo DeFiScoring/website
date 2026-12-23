@@ -85,6 +85,7 @@ Every result carries `{ decision, reason, policy_id, policy_version, replay_clas
 - A tenant that is not authorized is denied, with no field detail.
 - A plan that is not entitled is denied.
 - Data rights stay per field.
+- Data rights fail closed. Missing, empty or non-object `rights` are denied as `rights_missing`. A field whose decision is absent, or is not exactly `allow`, `redact`, `withhold` or `deny`, denies the whole request as `field_decision_unknown` and is named.
 - A paid plan never upgrades a data right. The test drives a Pro entitlement over production-mode decisions, and every field stays withheld.
 
 ## What a recipient sees

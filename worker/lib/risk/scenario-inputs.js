@@ -33,6 +33,7 @@ export const FAILURE = Object.freeze({
   AVAILABLE_BEFORE_EFFECTIVE: "available_before_effective",
   SOURCE_MISSING: "source_missing",
   UNIT_MISSING: "unit_missing",
+  UNIT_MISMATCH: "unit_mismatch",                      // not the declared unit, or units mixed within one leg and kind
   NOT_DECIMAL: "not_decimal",
   UNKNOWN_KIND: "unknown_kind",
   CONFLICTING: "conflicting",                          // same leg, kind and time, different values
@@ -61,7 +62,7 @@ const isDec = (v) => typeof v === "string" && D.isDecimal(v);
  *   ok: rejected.length === 0
  * }
  */
-export function validateScenarioInputs(observations = [], { cutoff } = {}) {
+export function validateScenarioInputs(observations = [], { cutoff, units = null } = {}) {
   const cut = ms(cutoff);
   if (cut == null) throw new TypeError("cutoff (ISO time or epoch ms) required");
   const list = (observations || []).map((o, i) => ({ ...o, id: o?.id ?? `obs_${i}` }));
@@ -77,9 +78,20 @@ export function validateScenarioInputs(observations = [], { cutoff } = {}) {
     if (avail != null && avail > cut) fail(o, FAILURE.AVAILABLE_AFTER_CUTOFF);
     if (eff != null && avail != null && avail < eff) fail(o, FAILURE.AVAILABLE_BEFORE_EFFECTIVE);
     if (typeof o.source_id !== "string" || !o.source_id) fail(o, FAILURE.SOURCE_MISSING);
-    if (o.kind !== "loan" && (typeof o.unit !== "string" || !o.unit)) fail(o, FAILURE.UNIT_MISSING);
+    // Every quantity carries a unit, loans included (collateral and debt are
+    // compared in it). A declared unit per kind (opts.units) must match (#761).
+    if (typeof o.unit !== "string" || !o.unit) fail(o, FAILURE.UNIT_MISSING);
+    else if (units?.[o.kind] && o.unit !== units[o.kind]) fail(o, FAILURE.UNIT_MISMATCH);
     kindChecks(o, fail);
   }
+  // One leg and kind in two units cannot be resolved by recency or by summing:
+  // every such reading is refused until the units are reconciled (#761).
+  const unitsSeen = new Map();
+  for (const o of list) if (typeof o.unit === "string" && o.unit && KINDS.includes(o.kind)) {
+    const k = `${o.leg_id ?? "(none)"}\u0000${o.kind}`;
+    (unitsSeen.get(k) ?? unitsSeen.set(k, []).get(k)).push(o);
+  }
+  for (const group of unitsSeen.values()) if (new Set(group.map((o) => o.unit)).size > 1) for (const o of group) fail(o, FAILURE.UNIT_MISMATCH);
   ownershipChecks(list, fail);
   conflictChecks(list, codes, fail);
 
@@ -223,9 +235,21 @@ export function lendingCoverage(loans = [], opts = {}) {
  * then runs scenarios.js only if every observation used was admissible.
  * Refusal: { ok: false, http: 422, error: "inadmissible_inputs", failures }.
  */
-export function runScenarioAdmitted(request, inputs, observations) {
-  const v = validateScenarioInputs(observations, { cutoff: request?.as_of });
+export function runScenarioAdmitted(request, inputs, observations, { units = null } = {}) {
+  const v = validateScenarioInputs(observations, { cutoff: request?.as_of, units });
   if (!v.ok) return { ok: false, http: 422, error: "inadmissible_inputs", cutoff: v.cutoff, failures: v.rejected, legs: v.legs };
+  // The engine computes from inputs.evidence, so each evidence item must be one
+  // of the admitted observations (same source, time and value, on a leg that
+  // holds that asset); otherwise clean observations could vouch for different
+  // numbers (#761).
+  const unbound = [];
+  for (const [asset, e] of Object.entries(inputs?.evidence?.depth ?? {})) {
+    const legIds = new Set((inputs.legs ?? []).filter((l) => l.underlying_id === asset || (l.path ?? []).includes(asset)).map((l) => l.position_id));
+    const match = v.admitted.some((o) => o.kind === "depth" && o.source_id === e?.source && ms(o.effective_at) === ms(e?.as_of) &&
+      typeof o.value === "string" && typeof e?.value === "string" && D.isDecimal(e.value) && D.cmp(o.value, e.value) === 0 && (!legIds.size || legIds.has(o.leg_id)));
+    if (!match) unbound.push({ kind: "depth", asset_id: asset, as_of: e?.as_of ?? null, source: e?.source ?? null });
+  }
+  if (unbound.length) return { ok: false, http: 422, error: "inputs_not_admitted", cutoff: v.cutoff, unbound };
   const out = runScenario(request, inputs);
   return out.ok ? { ...out, input_validation: { version: v.version, cutoff: v.cutoff, admitted: v.admitted.map((o) => o.id).sort() } } : out;
 }

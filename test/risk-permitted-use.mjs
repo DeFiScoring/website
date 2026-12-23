@@ -4,7 +4,7 @@ import { CANDIDATE_INDICATORS, reconcileIndicators, indicatorSummary, decide, re
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 300)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail ?? null).slice(0, 300)));
 }
 const now = "2026-12-15T00:00:00Z";
 {
@@ -68,6 +68,18 @@ const matrix = [
   check("external distribution spelling cannot bypass missing review", run({ review_ref: null }, { distribution: " External " }).reason === "external_distribution_requires_qualified_dated_review");
   check("dated synthetic review with an unexpired assessment remains eligible", run({}, { distribution: "external" }).decision === "permitted");
   check("redistribution requires explicit boolean permission", run({ redistribution_permitted: "false" }, { redistribution: true }).reason === "redistribution_not_permitted");
+  // Residual spellings found when S18 re-verified the fix (#823).
+  for (const kind of ["automated credit decision", "Automated-Credit-Decision", "automated\u200b_credit_decision", "ａｕｔｏｍａｔｅｄ_credit_decision"]) {
+    check(`credit prohibition holds for kind ${JSON.stringify(kind)}`, run({}, { kind }).decision === "prohibited");
+  }
+  check("personal advice spelled with spaces stays unanswered", run({}, { kind: "Personal advice" }).decision === "unanswered");
+  check("a non-string request kind is blocked", run({}, { kind: ["automated_credit_decision"] }).reason === "request_kind_invalid");
+  for (const claim of ["Guaranteed\u00a0returns", "Guaranteed  returns", "Guaran\u200bteed returns", "ＧＵＡＲＡＮＴＥＥＤ returns"]) {
+    check(`disallowed claim matches ${JSON.stringify(claim)}`, run({ disallowed_claims: ["guaranteed returns"] }, { claims: [claim] }).reason === "disallowed_claim");
+  }
+  check("a non-string distribution is blocked", run({ review_ref: null }, { distribution: ["external"] }).reason === "distribution_invalid");
+  check("two matrix rows for one gate are blocked, whatever their order", decide([base, { ...base, state: "prohibited" }], req, { now }).reason === "gate_ambiguous" && decide([{ ...base, state: "prohibited" }, base], req, { now }).reason === "gate_ambiguous");
+  check("an absent kind and distribution still permit a reviewed use", run({}, { kind: null, distribution: null }).decision === "permitted");
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

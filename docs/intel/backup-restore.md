@@ -16,40 +16,19 @@ for R2.
 
 ## 1. Open dependencies
 
-- **INT-019 (#1087), the D1 intelligence schema.** It is open in PR #1143
-  (Session 07) and not merged. The library takes the table list as an
-  **argument**: each entry gives `{ name, primary_key, references? }`.
-  - **Table list.** The rehearsal declares the nine #1143 tables:
-    `ei_schema_versions`, `ei_artifacts`, `ei_provenance`, `ei_evidence`,
-    `ei_candidates`, `ei_candidate_evidence`, `ei_admission_decisions`,
-    `ei_releases` and `ei_release_members`, each with its primary key
-    (`ei_artifacts` is keyed by `(bucket, digest)`).
-  - **Which schema is applied.** The rehearsal looks for the #1143 migration
-    files, in this order:
-    1. `--schema-dir DIR`;
-    2. the `INTEL_D1_MIGRATIONS_DIR` variable.
-
-    The canonical schema is `tools/intel/infra/migrations/`. It is not the
-    default yet: run against it, the rehearsal reports the five INT-021
-    register tables as `table_not_in_spec` (not backed up). Adding them to
-    the backup table list is an INT-024 follow-up. The retired
-    `tools/intel/migrations/` held a different, synthetic schema.
-
-    When it finds them, it applies them unchanged. Otherwise it falls back to
-    a **stand-in schema** inside the script. The stand-in has the same tables,
-    columns, keys and foreign keys, and only a subset of the checks and
-    triggers. The report's `schema.source` says which schema ran
-    (`int-019-migrations` or `fixture-stand-in`), and the test prints it on
-    its first line.
-  - **No copy here.** This branch carries no copy of the migration files,
-    because #1143 owns them.
-  - **Later.** When #1143 lands, its contract
-    (`tools/intel/contracts/d1-schema.v1.json`) should supply the table list.
-    A source table missing from the list is reported as `table_not_in_spec`
-    and is never skipped silently.
-- **INT-020 (#1088), the content-addressed R2 layout.** Also claimed by
-  Session 07, and also not landed. The snapshot works for any key and any
-  number of buckets. The rehearsal uses the layout #1143 encodes:
+- **INT-019 (#1087) and INT-021 (#1089), the D1 schema.** Landed through
+  #1143. The library takes the table list as an **argument**: each entry gives
+  `{ name, primary_key, references? }`. The rehearsal declares all 14 tables of
+  `tools/intel/infra/migrations/` and applies those migrations by default.
+  `--schema-dir DIR` or the `INTEL_D1_MIGRATIONS_DIR` variable selects another
+  directory, and the report's `schema` says which files ran.
+  - A source table missing from the list is reported as `table_not_in_spec`
+    and is never skipped silently. `test/intel-verification-020-024.mjs` fails
+    when a migration adds a table that the list does not cover.
+  - Table names must match the source exactly, including case
+    (`table_missing` otherwise).
+- **INT-020 (#1088), the content-addressed R2 layout.** Landed through #1143.
+  The snapshot works for any key and any number of buckets. The rehearsal uses:
   - three logical buckets: `quarantine`, `evidence` and `releases`;
   - keys of the form `sha256/<digest>`.
 
@@ -97,12 +76,12 @@ r2/objects/<sha256>           the bytes of every object, named by digest
   an object. A reference with `bucket_column` must resolve in the bucket its
   row names.
 
-  For the #1143 tables, every `ei_artifacts` row must find its object at
+  For the `ei_*` tables, every `ei_artifacts` row must find its object at
   `object_key` (`sha256/<digest>`) in its own bucket. That object's bytes
   must hash to the row's `digest` (otherwise `reference_digest_mismatch`), and
   its length must equal `size_bytes` (otherwise `reference_size_mismatch`).
   The digest columns of `ei_provenance`, `ei_evidence`, `ei_candidates` and
-  `ei_releases` must also find an object in the bucket their row names.
+  `ei_releases`, and those of the register snapshots and sheets, must also find an object in the bucket their row names.
 
   Foreign keys are checked by `PRAGMA foreign_key_check`
   (`fk_violation`). These include provenance → artifact, evidence →
@@ -153,7 +132,8 @@ restore into an isolated target only:
 1. **Choose the bundle and its pin.** Take the bundle directory and the
    `manifest_sha256` that was recorded out of band when the backup was taken
    (for example, in the issue or the run log). A bundle without a pin is
-   checked only against itself. A fully re-sealed forgery passes that check;
+   checked only against itself, and the restore report then carries the warning
+   `manifest_not_pinned`. A fully re-sealed forgery passes that check;
    the test `forgery: a fully re-sealed bundle passes …` shows this.
 2. **Check the bundle before touching any target.** Run
    `verifyBundle(bundle, { expectedManifestSha256 })`. It checks:
@@ -197,8 +177,7 @@ restore into an isolated target only:
 node scripts/intel-backup-rehearsal.mjs
 ```
 
-The command builds the synthetic D1 (the #1143 `ei_*` schema, or the
-stand-in) and the three synthetic buckets, takes a backup, verifies the
+The command builds the synthetic D1 (the canonical `ei_*` schema) and the three synthetic buckets, takes a backup, verifies the
 bundle, restores it into a fresh in-memory target named `intel-rehearsal`,
 verifies the restore and prints the JSON report. It exits 0 only when every
 step passes. All of its data is synthetic and labelled as such.
@@ -206,7 +185,7 @@ step passes. All of its data is synthetic and labelled as such.
 ```
 node scripts/intel-backup-rehearsal.mjs --out DIR          # also write the bundle (DIR must not exist)
 node scripts/intel-backup-rehearsal.mjs --from DIR --pin SHA256
-node scripts/intel-backup-rehearsal.mjs --schema-dir DIR             # apply the #1143 migrations from DIR
+node scripts/intel-backup-rehearsal.mjs --schema-dir DIR             # apply other migrations from DIR
 INTEL_D1_MIGRATIONS_DIR=DIR node test/intel-backup.mjs               # run the tests on them
 ```
 
@@ -229,9 +208,6 @@ and it exits 1 on any finding of severity error.
   affinity would store an integer, and the export would still be identical.
 - Views and virtual tables are not backed up. The #1143 schema has none.
 - Trigger-enforced invariants are not re-validated on restore (section 4).
-- Until #1143 merges, the default run uses the stand-in schema. The
-  migrations themselves are exercised only when a copy is supplied with
-  `--schema-dir` or `INTEL_D1_MIGRATIONS_DIR`.
 - The manifest is not signed, by owner decision. A fully consistent forgery is caught only by the pin recorded outside the bundle (section 1).
 
 ## 7. RPO and RTO

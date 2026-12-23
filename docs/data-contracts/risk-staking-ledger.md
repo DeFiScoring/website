@@ -11,3 +11,7 @@ Module `worker/lib/risk/staking-ledger.js` (`staking-ledger/1`); test `test/risk
 - `exitAlternatives` gives a secondary sale (market discount) and a protocol redemption (time to cash) as mutually exclusive routes. `chooseExit` refuses to take both.
 - `restakingAllocation` flags allocations to several operators that reuse the same underlying.
 - `UNSUPPORTED_CASES` is published. No frequency estimate and no live product admission follow from fixtures.
+
+## Residual additions (S15 batch 2, 2026-12-16)
+
+`restakingAllocation` states `economic_exposure` equal to the underlying. The allocated total is slashing exposure, not additional capital.

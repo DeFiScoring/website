@@ -68,7 +68,7 @@
     {
       "id": "S33-F06",
       "title": "distributionGate proceeds when rights are missing or a decision is unrecognised",
-      "status": "open_reported_to_owner_branch",
+      "status": "fixed_in_follow_up",
       "severity": "medium",
       "issue": "#744",
       "owner": "S14, draft PR #940 (claude/gallant-clarke-365o9k-gov @ 11e38cd3)",
@@ -76,6 +76,7 @@
       "inputs": "distributionGate with tenant and entitlement allowed and rights omitted / null / {decision:'maybe'} / {} / {decision:'Deny'}",
       "expected": "blocked in all five cases",
       "observed": { "pr_940_merged_with_main": "proceed in all five; only the exact string 'deny' blocks" },
+      "follow_up": "fixed on main after #940 merged (2026-12-22): missing rights deny as rights_missing, unrecognised decisions as field_decision_unknown; 14/14 probes pass; test/field-permissions.mjs 250/250",
       "suggested_fix": "require rights to be a non-empty object whose every decision is one of DECISIONS; treat anything else as deny",
       "evidence": "docs/verification/s33/probe-744-distribution-gate.mjs (9 gate probes, 5 fail; 5 evaluateField probes pass)"
     },

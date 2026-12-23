@@ -32,6 +32,7 @@
     "breached_hf",
     "breached_deficit_usd",
     "pnl_usd",
+    "linked_return_pct",
     "unsupported",
     "evidence",
     "stress_scope_a_-15"
@@ -43,7 +44,7 @@
     "host_chatgpt": "sha256:64567c71bf57b884e8ad0ef51397112463cc38c3c5ff4c8e840d8e51691a62d3",
     "host_claude": "sha256:37fae92d551c6bc8ea5af344ac2bf119c8a83c435b2ce145678729fa7a54aee6",
     "local_mcp": "sha256:68876c4beea13d032cdc900adceb7c1c6968989d5f5e091f498551ca05390b90",
-    "offline_packet": "sha256:7dd975856781bffbf0c3b9306837ab71bdef86e68410def0d443beaf62ac9c0c"
+    "offline_packet": "sha256:f50056bd95845e1af2372ef020dde94cca58d917b37755debe8d9a11211a8fa8"
   },
   "cases": [
     {
@@ -95,6 +96,12 @@
     {
       "channel": "hosted_explanation",
       "fact": "pnl_usd",
+      "result": "omitted_by_policy",
+      "reason": "trade-flow specialist not in the single-specialist plan"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "linked_return_pct",
       "result": "omitted_by_policy",
       "reason": "trade-flow specialist not in the single-specialist plan"
     },
@@ -161,6 +168,12 @@
     {
       "channel": "rest",
       "fact": "pnl_usd",
+      "result": "omitted_by_policy",
+      "reason": "same"
+    },
+    {
+      "channel": "rest",
+      "fact": "linked_return_pct",
       "result": "omitted_by_policy",
       "reason": "same"
     },
@@ -250,6 +263,14 @@
     },
     {
       "channel": "host_chatgpt",
+      "fact": "linked_return_pct",
+      "result": "equal",
+      "expected": "1.4764",
+      "observed": "1.4764",
+      "sign_ok": true
+    },
+    {
+      "channel": "host_chatgpt",
       "fact": "unsupported",
       "result": "equal",
       "expected": "H-04",
@@ -338,6 +359,14 @@
     },
     {
       "channel": "host_claude",
+      "fact": "linked_return_pct",
+      "result": "equal",
+      "expected": "1.4764",
+      "observed": "1.4764",
+      "sign_ok": true
+    },
+    {
+      "channel": "host_claude",
       "fact": "unsupported",
       "result": "equal",
       "expected": "H-04",
@@ -426,6 +455,14 @@
     },
     {
       "channel": "local_mcp",
+      "fact": "linked_return_pct",
+      "result": "equal",
+      "expected": "1.4764",
+      "observed": "1.4764",
+      "sign_ok": true
+    },
+    {
+      "channel": "local_mcp",
       "fact": "unsupported",
       "result": "equal",
       "expected": "H-04",
@@ -510,6 +547,14 @@
       "result": "equal",
       "expected": "150.00",
       "observed": "150.00",
+      "sign_ok": true
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "linked_return_pct",
+      "result": "equal",
+      "expected": "1.4764",
+      "observed": "1.4764",
       "sign_ok": true
     },
     {
@@ -670,12 +715,21 @@
       "channel": "hosted_explanation",
       "action": "rejected_draft",
       "debit": false
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "host_read",
+      "debit": false
     }
   ],
   "mid_session": {
     "claude_after_withdrawal": "revoked",
-    "chatgpt_revision": "pr-north-3",
-    "local_revision": "pr-north-3",
+    "chatgpt_revision": "pr-north-2",
+    "local_revision": "pr-north-2",
+    "chatgpt_correction": "superseded",
+    "local_correction": "superseded",
+    "chatgpt_consented_revision": "pr-north-3",
+    "chatgpt_revision_after_consent": "pr-north-3",
     "offline": {
       "revision": "pr-north-2",
       "freshness": "historical",

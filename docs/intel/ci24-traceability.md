@@ -159,18 +159,13 @@ in the collector's process, with no separate sandbox, CPU or wall-time limit.
 - **Collector (#1079):** the collector does not redact. It forwards the
   artifact's records to the ingest Worker, which classifies each record with
   INT-015 (`classifyRecord`).
-- **Open conflict, not in these modules.** `docs/intel/ingest-api.md` says:
-  "Records with a credential (`restricted`) are stored. Quarantine is the one
-  place the architecture allows them … The processor (INT-017) redacts before
-  writing evidence." The architecture document's §07 says: "Store only
-  sanitized evidence. Quarantine means unqualified, not permission to persist
-  secrets." Register row W14-CI24-05 also asks to review "quarantine
-  persistence before qualification". The specification says a suspected secret
-  "causes raw-content quarantine and write block" and "No raw content leaves
-  quarantine", which reads as allowing raw content inside quarantine. The
-  documents disagree. The owner
-  should decide, and the decision belongs to INT-013 (#1081) and INT-015
-  (#1083).
+- **Quarantine (#1081, #1083):** the documents disagreed on whether raw
+  credentials may be stored in quarantine. The owner decided on 2026-12-22:
+  they are removed first. The ingest handler now replaces each record with a
+  detected credential by its redacted copy before the write, and refuses the
+  batch when it cannot. Tested in `test/intel-ingest.mjs` ("no credential
+  reaches the quarantine store"). Only what INT-015 detects is removed; the
+  remaining limits are in `docs/intel/ingest-api.md`.
 
 ### CI24-06 Checkpoint integrity
 
@@ -221,11 +216,12 @@ What `tools/intel/lib/backfill.mjs` does:
   duplicate key is refused, not resolved last-wins".
 - **Failure and backfill records:** both have closed schemas. Unknown fields,
   kinds or versions are refused.
-- **Open gap, owned by INT-014 (#1082) and INT-013 (#1081):** the ingest
-  validator routes each record on `record_type`, `schema_version` and
-  `record_id`, and no INT-007 kind is registered. The real handler therefore
-  refuses INT-007 records at line 2. Test: "INT-013 handler: INT-007 records
-  are refused today (422)".
+- **INT-007 records through the ingest validator (since 1.2.0):** the
+  collector sends them in the INT-014 envelope (`tools/intel/lib/ci-envelope.js`),
+  and the real handler accepts them when the INT-007 kinds are registered.
+  Tests: "INT-013 handler: accepts INT-007 records (202), all 8 clean" and the
+  "envelope:" checks. The ingest Worker is not wired yet, so its registry is
+  still to be set up.
 
 ### CI24-08 Run, attempt and artifact attribution
 
@@ -276,5 +272,6 @@ These are not in INT-010, INT-011 or INT-012:
    download, zip traversal and bombs, secret leakage, a restart, malformed
    JSONL, an identity mismatch, a sidecar failure, a duplicate assertion, an
    invalid fixture and a stale patch.
-3. Get the owner's decision on storing credentials in quarantine (CI24-05).
+3. Review the redaction before quarantine (CI24-05), decided by the owner on
+   2026-12-22.
 4. Only then update the register rows, with the reviewer's evidence.

@@ -9,16 +9,26 @@ description: "Wallet flow explorer with receipt evidence (Pro preview)."
 sitemap: false
 noindex: true
 ---
-<!-- Flow explorer (#852). Behind the `pro_shell` flag: linked only from the
-     Pro navigation. It shows the frozen output of the reconcile and trace
-     contracts for synthetic movements (assets/js/pro/flow-sample.js), and
-     says so. -->
+{% if site.pro_shell %}
+<!-- Flow explorer (#852). Shows the frozen reconcile and trace output for synthetic movements. -->
 {% include dashboard/pro-styles.html %}
 <style>
   .pf-filters{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
-  .pf-drawer{max-width:min(640px,calc(100vw - 24px));width:100%;box-sizing:border-box;background:#0b1624;color:#f5f9ff;border:1px solid rgba(0,245,255,.35);border-radius:12px;padding:16px}
+  .pf-drawer{max-width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);width:100%;box-sizing:border-box;background:#0b1624;color:#f5f9ff;border:1px solid rgba(0,245,255,.35);border-radius:12px;padding:16px;overflow-wrap:anywhere}
   .pf-drawer::backdrop{background:rgba(0,0,0,.6)}
   .pf-legs summary{cursor:pointer;min-height:24px}
+  .pf-route-link{display:inline-flex;align-items:center;text-decoration:underline}
+  .pf-chart-summary{min-height:44px;cursor:pointer;font-weight:700;padding:8px 0;color:#f5f9ff}
+  .pf-timeline{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
+  .pf-day{min-width:0;border:1px solid var(--defi-border,rgba(255,255,255,.14));padding:9px;border-radius:8px}
+  .pf-day-label{display:block;font-weight:700;color:#f5f9ff}
+  .pf-count{display:block;color:var(--defi-text-dim,#a9b4c6);font-size:.82rem;margin:1px 0 4px}
+  .pf-day meter{display:block;width:100%;height:8px;accent-color:#00f5ff}
+  .pf-markers{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 0}
+  .pf-markers button{margin:0;max-width:100%;min-width:44px;padding:6px 8px;font-size:.85rem;text-align:left}
+  .pf-selection{white-space:nowrap}
+  .pf-selection:focus,.pf-chart-summary:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  #pf-flows tr:focus-within{background:rgba(0,245,255,.05)}
   /* Phone reflow: each flow is a card with labelled fields, not a squeezed five-column table. */
   @media (max-width:640px){
     #pf-flows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -31,8 +41,14 @@ noindex: true
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw" id="pf-root">
-  <section class="pr-card" aria-labelledby="pf-h">
+  <section class="pr-card" id="pf-book-unavailable" aria-labelledby="pf-book-unavailable-h" hidden>
+    <h2 class="pr-h" id="pf-book-unavailable-h" tabindex="-1">Book unavailable</h2>
+    <p class="pr-muted">This preview has one sample book. The requested book has no matching flow evidence.</p>
+    <a class="pr-btn pf-route-link" href="/dashboard/flows/">Open the sample book</a>
+  </section>
+  <section class="pr-card" aria-labelledby="pf-h" data-pf-content>
     <h2 class="pr-h" id="pf-h">Flows <span class="pr-sample">Sample</span></h2>
+    <p id="pf-book"></p>
     <p class="pr-muted" id="pf-notice"></p>
     <p class="pr-warn" id="pf-range"></p>
     <form class="pf-filters" id="pf-filters" aria-label="Filter flows">
@@ -40,29 +56,39 @@ noindex: true
       <div><label class="pr-label" for="pf-from">From</label><input class="pr-input" type="date" id="pf-from"></div>
       <div><label class="pr-label" for="pf-to">To</label><input class="pr-input" type="date" id="pf-to"></div>
       <div><label class="pr-label" for="pf-asset">Asset</label><select class="pr-input" id="pf-asset"></select></div>
+      <div><label class="pr-label" for="pf-protocol">Protocol</label><select class="pr-input" id="pf-protocol"></select></div>
       <div><label class="pr-label" for="pf-rev">Revision</label><select class="pr-input" id="pf-rev"></select></div>
     </form>
     <p class="pr-muted" id="pf-membership"></p>
   </section>
-  <section class="pr-card" aria-labelledby="pf-sum-h">
-    <h3 class="pr-h3" id="pf-sum-h">Summary for this view</h3>
+  <section class="pr-card" aria-labelledby="pf-sum-h" data-pf-content>
+    <h3 class="pr-h3" id="pf-sum-h">Book-classified totals for these rows</h3>
+    <p class="pr-muted" id="pf-summary-boundary" hidden>Totals use the combined book boundary. The rows explain the selected wallet’s boundary separately.</p>
     <dl class="pr-kv" id="pf-summary"></dl>
   </section>
-  <section class="pr-card" aria-labelledby="pf-table-h">
-    <h3 class="pr-h3" id="pf-table-h">Flows</h3>
+  <details class="pr-card" id="pf-timeline" open data-pf-content>
+    <summary class="pf-chart-summary">Flow timeline</summary>
+    <p class="pr-muted">Bars count flow rows by day. Select a flow to find its evidence action in the table.</p>
+    <a class="pr-btn pf-route-link" id="pf-table-link" href="#pf-table-h">Go to flow table</a>
+    <div id="pf-chart"></div>
+  </details>
+  <section class="pr-card" aria-labelledby="pf-table-h" data-pf-content>
+    <h3 class="pr-h3" id="pf-table-h" tabindex="-1">Flows</h3>
     <div id="pf-table"></div>
   </section>
-  <section class="pr-card" aria-labelledby="pf-cmp-h">
+  <section class="pr-card" aria-labelledby="pf-cmp-h" data-pf-content>
     <h3 class="pr-h3" id="pf-cmp-h">Superseded revision</h3>
     <button type="button" class="pr-btn" id="pf-compare" aria-expanded="false" aria-controls="pf-cmp">Compare with the superseded revision</button>
     <div id="pf-cmp" hidden></div>
   </section>
-  <section class="pr-card" aria-labelledby="pf-rep-h">
+  {% if site.pro_reports %}
+  <section class="pr-card" aria-labelledby="pf-rep-h" data-pf-content>
     <h3 class="pr-h3" id="pf-rep-h">Report</h3>
     <p class="pr-muted">Adds the rows in this view, with their units, fees and what was left out, to a local report. Nothing leaves this browser.</p>
     <button type="button" class="pr-btn pr-btn--primary" id="pf-report">Add these flows to a report</button>
     <p class="pr-muted" id="pf-report-status" role="status"></p>
   </section>
+  {% endif %}
 </div>
 <dialog class="pf-drawer" id="pf-drawer" aria-labelledby="pf-drawer-h">
   <h3 class="pr-h3" id="pf-drawer-h">Evidence</h3>
@@ -71,3 +97,10 @@ noindex: true
 </dialog>
 <noscript><p>The flow explorer is built in your browser and needs JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/flows-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="pf-disabled-h">
+  <h2 id="pf-disabled-h">Flow preview unavailable</h2>
+  <p>The flow explorer is disabled in this build.</p>
+  <p><a href="/dashboard/portfolio/">Return to portfolio</a></p>
+</section>
+{% endif %}

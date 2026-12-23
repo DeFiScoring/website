@@ -8,6 +8,10 @@ dashboard_subtitle: Per-protocol exposure colored by risk (green = low, red = hi
 sitemap: false
 ---
 
+{% if site.pro_shell %}
+<p><a class="defi-btn defi-btn--ghost" id="port-events" href="{{ '/dashboard/dossiers/#news' | relative_url }}">Portfolio events</a></p>
+{% endif %}
+
 <div id="port-empty" class="defi-empty">
   Connect a wallet to map your portfolio.
 </div>
