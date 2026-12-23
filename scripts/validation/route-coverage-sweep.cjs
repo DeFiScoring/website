@@ -12,7 +12,8 @@
 // Per load it records:
 //   overflow   document wider than the viewport, and the widest offenders
 //   h1/main    one h1 and a <main> landmark
-//   skip       first Tab stop is a skip link
+//   skip       first Tab stop is a skip link, or is already inside <main>
+//              (nothing to skip, or the page put focus on its heading)
 //   focus      Tab stops (first 15) with no visible focus indicator, or
 //              focus landing on an invisible element
 //   names      buttons/links without an accessible name, inputs without a
@@ -44,6 +45,11 @@ const VIEWPORTS = [
   { id: "320", width: 320, height: 568 },
   { id: "390", width: 390, height: 844 },
   { id: "1440", width: 1440, height: 900 },
+  // The other widths of #833, loaded once per route with its last persona: they test layout, not access.
+  { id: "360", width: 360, height: 740, once: true },
+  { id: "375", width: 375, height: 667, once: true },
+  { id: "430", width: 430, height: 932, once: true },
+  { id: "768", width: 768, height: 1024, once: true },
 ];
 
 const WALLET = "0x" + "a1".repeat(20);
@@ -224,7 +230,7 @@ function focusState() {
   if (el.id) d += "#" + el.id;
   const cls = (typeof el.className === "string" ? el.className : "").trim().split(/\s+/).filter(Boolean).slice(0, 2);
   if (cls.length) d += "." + cls.join(".");
-  return { el: d, text: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40), visible, indicator: outline || shadow, offscreen: r.top > innerHeight * 4 };
+  return { el: d, text: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40), visible, inMain: !!el.closest("main"), indicator: outline || shadow, offscreen: r.top > innerHeight * 4 };
 }
 
 async function runOne(browser, base, route, persona, vp) {
@@ -275,7 +281,7 @@ async function runOne(browser, base, route, persona, vp) {
     }
   } catch (e) { errors.push("keyboard: " + e.message.slice(0, 100)); }
   res.status = status;
-  res.skip = stops.length > 0 && /skip/i.test(stops[0].text);
+  res.skip = stops.length > 0 && (/skip/i.test(stops[0].text) || stops[0].inMain);
   res.focusStops = stops.length;
   res.focusNoIndicator = [...new Set(stops.filter((s) => s.visible && !s.indicator).map((s) => s.el + (s.text ? ` "${s.text}"` : "")))].slice(0, 6);
   res.focusInvisible = [...new Set(stops.filter((s) => !s.visible).map((s) => s.el))].slice(0, 6);
@@ -295,7 +301,7 @@ async function main() {
   const jobs = [];
   for (const route of listRoutes()) {
     if (ONLY && !ONLY.test(route)) continue;
-    for (const persona of personasFor(route)) for (const vp of VIEWPORTS) jobs.push({ route, persona, vp });
+    for (const [k, persona] of personasFor(route).entries()) for (const vp of VIEWPORTS) if (!vp.once || k === personasFor(route).length - 1) jobs.push({ route, persona, vp });
   }
   const results = [];
   let i = 0;
@@ -311,13 +317,25 @@ async function main() {
   await browser.close();
   server.close();
   results.sort((a, b) => (a.route + a.persona + a.viewport).localeCompare(b.route + b.persona + b.viewport));
+  // ONLY retests some routes: the committed results of the other routes stay.
+  let retests = [];
+  if (ONLY && fs.existsSync(OUT)) {
+    const prev = JSON.parse(fs.readFileSync(OUT, "utf8"));
+    const swept = new Set(results.map((r) => r.route));
+    results.push(...prev.results.filter((r) => !swept.has(r.route)));
+    results.sort((a, b) => (a.route + a.persona + a.viewport).localeCompare(b.route + b.persona + b.viewport));
+    retests = [...(prev.retests || []), { revision: process.env.REVISION || null, routes: [...swept].sort() }];
+    Object.assign(process.env, { SESSION: prev.session, REVISION: prev.revision || "" });
+  }
   const out = {
     version: "route-coverage-sweep/1",
-    session: "DFS-20261218-S38",
+    session: process.env.SESSION || "DFS-20261218-S38",
+    revision: process.env.REVISION || null,
     environment: "Emulated Chromium (Playwright), deviceScaleFactor 1, /api/* stubbed. Not a physical device, not a screen reader, not a real backend.",
     viewports: VIEWPORTS,
     personas: Object.keys(PERSONAS),
     loads: results.length,
+    retests,
     results,
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
