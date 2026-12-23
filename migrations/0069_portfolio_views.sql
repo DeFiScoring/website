@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS portfolio_view_jobs (
   required_json       TEXT NOT NULL CHECK (json_valid(required_json)),
   created_at          INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_portfolio_view_jobs_portfolio ON portfolio_view_jobs (portfolio_id, cutoff);
-CREATE INDEX IF NOT EXISTS idx_portfolio_view_jobs_user ON portfolio_view_jobs (user_id);
+CREATE INDEX IF NOT EXISTS idx_portfolio_view_portfolio ON portfolio_view_jobs (portfolio_id, cutoff);
+CREATE INDEX IF NOT EXISTS idx_portfolio_view_user ON portfolio_view_jobs (user_id);
 
 CREATE TABLE IF NOT EXISTS portfolio_views (
   job_id      TEXT NOT NULL REFERENCES portfolio_view_jobs(job_id) ON DELETE CASCADE,
