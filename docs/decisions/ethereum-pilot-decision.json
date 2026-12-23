@@ -336,7 +336,8 @@
         "test/strict-gateway.mjs",
         "test/ingest-outbox.mjs",
         "test/fork-recovery.mjs",
-        "test/qualification-gaps.mjs"
+        "test/qualification-gaps.mjs",
+        "test/pilot-rehearsal.mjs"
       ],
       "blocker": "Approved live test access and measured archive, recovery and finality are outstanding (#787–#789)",
       "reassess_on": "2027-01-15"
@@ -395,6 +396,7 @@
       "evidence": [
         "test/cost-model.mjs",
         "scripts/validation/lending-storage-bench.mjs",
+        "docs/rehearsals/2026-12-23-pilot-pipeline.json",
         "docs/validation/risk/session-11-lending-qualification.md"
       ],
       "blocker": "Account billing, RPC fees, queue age, retry rates and production timings are unmeasured (#793)",
@@ -452,8 +454,8 @@
   },
   "evaluation": {
     "test_access": {
-      "state": "not_granted",
-      "note": "No approved test access; fixtures only."
+      "state": "approved_not_provisioned",
+      "note": "Sepolia test access approved 2026-12-23 (D06). The test_access gate is unresolved and no endpoint or credential exists; fixtures only."
     },
     "source_terms": {
       "state": "unresolved",
@@ -512,7 +514,7 @@
   ],
   "test_log": {
     "status": "missing",
-    "note": "No live test log: no approved test access."
+    "note": "No live test log: the approved Sepolia endpoint does not exist yet."
   },
   "capacity_assumptions": {
     "status": "fixture",
