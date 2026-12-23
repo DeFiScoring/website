@@ -16,7 +16,7 @@
 //         gh api repos/{owner}/{repo}/branches/main/protection    > protection.json   (often 403)
 //       Findings (attention): main-unprotected, pull-request-not-required,
 //       required-check-missing:<name>, required-check-wrong-producer:<name>,
-//       not-up-to-date-and-no-queue, force-push-allowed, deletion-allowed,
+//       not-up-to-date-and-no-queue, up-to-date-on-but-not-agreed, force-push-allowed, deletion-allowed,
 //       not-required-is-required:<name>. Findings (unknown): <source>-unreadable.
 //       Exit 0 unless --strict and a finding exists (then 1).
 //
@@ -120,7 +120,10 @@ export function compare({ policy, branch, rules, protection }) {
   for (const n of policy.not_required || []) if (required.has(n.name)) f("attention", `not-required-is-required:${n.name}`, n.reason);
   const strict = rule("required_status_checks").some((r) => r.parameters?.strict_required_status_checks_policy === true) || classic.strict === true;
   const queue = rule("merge_queue").length > 0;
-  if (required.size && !strict && !queue) f("attention", "not-up-to-date-and-no-queue");
+  // `false` is the owner's recorded choice: a base may be behind. Then turning
+  // the setting on is the drift, not leaving it off. Undecided stays a finding.
+  if (required.size && policy.strict_up_to_date?.value === false) { if (strict) f("attention", "up-to-date-on-but-not-agreed"); }
+  else if (required.size && !strict && !queue) f("attention", "not-up-to-date-and-no-queue");
   if (policy.block_force_pushes && rulesOk && !rule("non_fast_forward").length && !(protection && !isError(protection) && protection.allow_force_pushes?.enabled === false)) f("attention", "force-push-allowed");
   if (policy.restrict_deletions && rulesOk && !rule("deletion").length && !(protection && !isError(protection) && protection.allow_deletions?.enabled === false)) f("attention", "deletion-allowed");
   if (queue && !policy.merge_queue?.enabled) f("attention", "merge-queue-on-but-not-agreed");
