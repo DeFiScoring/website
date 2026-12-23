@@ -61,6 +61,13 @@ export function runCheck(rootDir, opts = {}) {
   const contract = validateDeployContract(deploy, identities);
   const extra = [];
   if (cfg.name !== deploy.worker) extra.push({ rule: "worker-name-differs-from-contract", detail: `${cfg.name} != ${deploy.worker}` });
+  // Which Worker holds which verifier. Moving one changes who can check, and so who can be fooled.
+  const HOLDS = { collector: ["intel-ingest", "intel-engine"], reviewer: ["intel-engine"], sync: ["intel-release"] };
+  for (const [role, i] of Object.entries(identities.identities)) for (const c of i.credentials || []) {
+    if (c.verifier?.store !== "cloudflare-worker-secret") continue;
+    const at = [c.verifier.scope, c.verifier.also].filter(Boolean);
+    if (at.join() !== (HOLDS[role] || []).join()) extra.push({ rule: "verifier-on-wrong-worker", detail: `${role} ${c.verifier.name}: ${at.join(", ")}` });
+  }
   const scopes = new Set(Object.values(identities.identities).flatMap((i) => (i.credentials || []).map((c) => c.verifier).filter((v) => v?.store === "cloudflare-worker-secret").flatMap((v) => [v.scope, v.also].filter(Boolean))));
   const workers = inventoryWorkers(inventory);
   const known = [...workers.map((w) => w.name), ...Object.keys(inventory.planned_workers || {})];

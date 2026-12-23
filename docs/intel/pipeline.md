@@ -64,7 +64,7 @@ quarantine" remains.
 |---|---|
 | `done`, `staged` | The whole artifact is evidence. |
 | `done`, `held` | A credential was found (`restricted`), ingest removed one, so the stored bytes are no longer the signed ones (`altered`), or a redaction leaves no valid record. The artifact stays in quarantine and is never evidence. |
-| `done`, `waiting` | One batch of a split artifact. The batch that completes the set stages the whole. |
+| `done`, `waiting` | One batch of a split artifact. The batch that completes the set stages the whole. If one of them is held as `altered`, it cannot claim its part and the others stay `waiting`: look for the held batch of the same run. |
 | `dead` | It can never succeed (`artifact_rejected`, for example a bad signature, or the quarantined object is missing or changed), or it failed three times over about six minutes. A dead-letter row records it. Sending the batch again does not revive it; that takes a reviewer's replay, or collecting the artifact again under a new batch id. |
 
 - **Split artifacts.** The collector splits a large artifact into batches named
@@ -103,8 +103,8 @@ bucket, continuing where it stopped:
 
 | Prefix | Rule |
 |---|---|
-| `quarantine/` | INT-006's decision: removed after 14 days, unless admitted evidence was made from it, or a legal hold names it. Evidence still waiting for a decision does not keep it: the whole artifact is already in the evidence bucket. |
-| `inbox/` | Removed when recorded in D1, or after 14 days. |
+| `quarantine/` | INT-006's decision: removed after 14 days, unless admitted evidence was made from it, or a legal hold names it. Evidence still waiting for a decision does not keep it: the whole artifact is already in the evidence bucket. A batch with a receipt or open work is kept until that is done. |
+| `inbox/` | Removed when recorded in D1, or after 14 days once the ledger has the work. A receipt the ledger has never seen is queued again however old it is, so a long stop loses nothing. An unreadable one is reported and removed. |
 | `nonce/` | Removed after a day; a request is only valid for 30 minutes at most. |
 | `quota/` | Removed after two days; the longest window is one day. |
 | `smoke/` | Removed after 14 days. |
@@ -169,6 +169,13 @@ marker to the quarantine bucket.
 
 ## Limitations
 
+- **An unsigned copy can block a genuine batch.** A taken-over ingest Worker that
+  stores a real batch's bytes without its signature makes that batch `held`, and
+  sending the same bytes again does not change it. Collecting the artifact again
+  does. The recorded sender is `unverified`, never a name the ingest Worker chose.
+- **A removal hides a later loss.** Once retention has removed a batch, neither
+  the backup check nor reconcile reports that digest as missing, also when the
+  batch was sent again and then lost.
 - **A held batch has no way forward yet.** An `altered` or `restricted` batch
   waits for a reviewer, but no tool shows it to one. It expires after 14 days.
 - **Quota entries are counted by listing them.** Near the limit, many requests at

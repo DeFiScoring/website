@@ -89,6 +89,7 @@ export function createReviewHandler({ role, now = () => Date.now(), log = () => 
       const known = new Set([...inbox.keys.map((k) => PREFIX.objects + k.slice(PREFIX.inbox.length)), ...removed.map((r) => PREFIX.objects + r.digest)]);
       return { keys: objects.keys.filter((k) => !known.has(k)), complete: objects.complete && inbox.complete };
     },
+    objectExists: async (key) => (await env.INTEL_QUARANTINE.head(key)) !== null,
     listObjectRows: () => d1Manifest(env.INTEL_DB).objectRows(MAX_OBJECTS),
   });
 

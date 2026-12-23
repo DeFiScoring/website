@@ -43,6 +43,7 @@ export const REASONS = Object.freeze([
   "release-refused",
   "notice-invalid",
   "generation-revoked",
+  "rights-not-permitted",
   "candidate-malformed",
   "candidate-mismatch",
   "candidate-blocked",
@@ -86,6 +87,8 @@ function parseCandidate(bytes) {
 }
 
 /**
+ * rightsPermit: (subject, uses, at) -> { permitted } (INT-023), asked again now: a right can be
+ *            withdrawn between the build and the publication. Required.
  * release:   signed INT-027 envelope
  * verify:    { trustedKeys, current }  passed to verifyRelease
  * log:       the INT-025 admission log
@@ -95,10 +98,10 @@ function parseCandidate(bytes) {
  * evidence:  Map digest -> { bytes, trust };  acks, canaries: see candidate-check.mjs
  * signer:    { keyId, privateKey } of the release identity;  now: ISO time;  policy: client policy
  */
-export async function publishChannel({ release, verify = {}, log, getObject, channel, notice, evidence = new Map(), acks = [], canaries = [], signer, now, policy } = {}) {
+export async function publishChannel({ release, verify = {}, log, getObject, rightsPermit, channel, notice, evidence = new Map(), acks = [], canaries = [], signer, now, policy } = {}) {
   const no = (reason, detail) => ({ ok: false, reason, ...(detail === undefined ? {} : { detail }) });
   const nowS = Math.floor(Date.parse(now) / 1000);
-  if (!Number.isFinite(nowS) || typeof getObject !== "function" || !isObj(channel) || channel.previous === undefined || !isObj(signer) || !(evidence instanceof Map)) return no("malformed-input");
+  if (!Number.isFinite(nowS) || typeof getObject !== "function" || typeof rightsPermit !== "function" || !isObj(channel) || channel.previous === undefined || !isObj(signer) || !(evidence instanceof Map)) return no("malformed-input");
   let pol;
   try { pol = resolvePolicy(policy || {}); } catch { return no("malformed-input", "policy"); }
 
@@ -125,6 +128,9 @@ export async function publishChannel({ release, verify = {}, log, getObject, cha
 
   const records = [], admissions = new Map(), files = new Map(), objects = [];
   for (const e of m.entries) {
+    let rights = null;
+    try { rights = rightsPermit({ kind: e.kind, id: e.id, digest: e.digest, data_class: e.data_class }, m.release_uses, now); } catch { rights = null; }
+    if (rights?.permitted !== true) return no("rights-not-permitted", e.item_id);
     const cand = parseCandidate(await getObject(e.digest));
     if (!cand) return no("candidate-malformed", e.item_id);
     if (cand.record_id !== e.id || cand.kind !== e.kind) return no("candidate-mismatch", e.item_id);

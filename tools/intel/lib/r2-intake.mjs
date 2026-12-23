@@ -19,6 +19,8 @@ import { keyFor, sha256Hex } from "./quarantine.js";
 
 export const PREFIX = Object.freeze({ inbox: "inbox/", nonce: "nonce/", quota: "quota/", incident: "incident/", smoke: "smoke/", objects: "quarantine/sha256/" });
 export const RECEIPT_VERSION = 1;
+/** Receipts and incidents are small. A larger object under those names is not read. */
+export const MAX_NOTE_BYTES = 64 * 1024;
 const CREATE_ONLY = Object.freeze({ onlyIf: Object.freeze({ etagDoesNotMatch: "*" }) });
 const hexOf = (digest) => digest.replace(/^sha256:/, "");
 export const receiptKey = (digest) => PREFIX.inbox + hexOf(digest);

@@ -313,6 +313,23 @@ let sameContent;
   check('the rule holds whichever side merged first and whichever survives', two.say(two.cand('a', 'c'), 'merge', two.id.a, T(3)).rejection?.code === 'distinct_conflict');
 }
 
+// ── What a split leaves behind, and `distinct` for two that are already one ──
+{
+  const s = createStore();
+  const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
+  const cand = (x, y) => [...s.candidates.values()].find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y])).candidate_id;
+  const say = (candidate_id, decision, survivor, reviewer, at) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at }, { authorize: () => true });
+  const ab = cand('a', 'b'), bc = cand('b', 'c'), ac = cand('a', 'c');
+  say(ab, 'merge', id.a, 'reviewer-1', T(1)); say(bc, 'merge', id.b, 'reviewer-1', T(2));
+  const before = snapshot(s);
+  check('distinct is refused for two that are one through a third', say(ac, 'distinct', null, 'reviewer-1', T(3)).rejection?.code === 'already_merged' && snapshot(s) === before);
+  const r = say(ab, 'split', null, 'reviewer-2', T(4));
+  check('a split names the merges whose reviewed pair it took apart', r.recheck.unsupported_merges.join() === bc && resolve(s, id.c).canonical_id === id.a, JSON.stringify(r.recheck));
+  const r2 = say(bc, 'split', null, 'reviewer-2', T(5));
+  check('splitting those too leaves every item on its own', r2.ok && r2.recheck.unsupported_merges.length === 0 && ['a', 'b', 'c'].every((n) => resolve(s, id[n]).canonical_id === id[n]));
+  check('now distinct is accepted', say(ac, 'distinct', null, 'reviewer-1', T(6)).ok);
+}
+
 // ── A pinned name seen on the losing source again always has an open question (regression) ─
 {
   const s = createStore();

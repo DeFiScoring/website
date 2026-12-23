@@ -76,6 +76,8 @@ const configs = (single ? [{ config: single }] : inventoryWorkers(inventory))
 const problems = [];
 for (const { cfg, config, name, configDir } of configs) {
   const found = validate(cfg, { inventory, production, mode: opt.preflight ? "preflight" : "config", env: opt.env, configDir, ...(opt.accountFromEnv ? { deployAccount: process.env.CLOUDFLARE_ACCOUNT_ID ?? "" } : {}) });
+  // Only the processor's config is deployable (deploy.v1.json); another Worker's must not pass for it.
+  if (single && (opt.preflight || deployArgs) && cfg.name !== inventory.worker.name) found.push({ code: "wrong-name", path: "name", detail: `only ${inventory.worker.name} has a deploy preflight` });
   if (name && cfg.name !== name) found.push({ code: "wrong-name", path: "name", detail: `the inventory gives this file to ${name}` });
   problems.push(...found.map((p) => (configs.length > 1 ? { ...p, path: `${config}: ${p.path}` } : p)));
 }

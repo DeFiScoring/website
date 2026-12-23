@@ -14,17 +14,17 @@ import CI_CONTRACT from "../contracts/ci-records.v1.json" with { type: "json" };
 import COLLECTOR from "../contracts/collector-upload.v1.json" with { type: "json" };
 import { validateArtifact } from "../ci/schema.mjs";
 import { rekey } from "../ci/rekey.mjs";
-import { DEFAULT_AUDIENCE, DEFAULT_PATH, SUBMITTERS } from "./ingest.js";
+import { DEFAULT_AUDIENCE, DEFAULT_PATH, SUBMITTERS, UNVERIFIED } from "./ingest.js";
 import { fromEnvelope, CI_ALLOW } from "./ci-envelope.js";
 import { REGISTRY } from "./ci-registry.mjs";
-import { validateBatch } from "./validate.js";
+import { LIMITS as BATCH_LIMITS, validateBatch } from "./validate.js";
 import { classifyRecord } from "./redaction.js";
 import { CONTRACT_MAX_AGE_S, CONTRACT_MAX_SKEW_S, loadKeyring, verifyRequest } from "./signature.js";
 import { QUARANTINE_CONTRACT_VERSION, createQuarantine, defaultQuarantinePolicy, keyFor, provenanceId, r2Objects, sha256Hex, validateProvenance } from "./quarantine.js";
 import { createConsumer, PermanentError, TransientError, DEFAULT_CONSUMER_IDENTITY } from "./queue.js";
 import { createCas, storeArtifact } from "./cas.mjs";
 import { d1Manifest, d1Ledger, d1DeadLetters, d1Audit, prune } from "./d1-stores.mjs";
-import { RECEIPT_VERSION, receiptKey } from "./r2-intake.mjs";
+import { MAX_NOTE_BYTES, RECEIPT_VERSION, receiptKey } from "./r2-intake.mjs";
 import { sweepBucket } from "./upkeep.mjs";
 
 export const EVIDENCE_KIND = "ci-artifact";
@@ -71,7 +71,8 @@ const refuse = (message, reason = "artifact_rejected") => { throw new PermanentE
  * The signature is checked at the moment R2 stored the receipt (R2's clock, not
  * the ingest Worker's), so an old request or an expired key is refused here
  * too. A batch from which ingest removed credentials no longer has the signed
- * bytes: it is recorded without a declared digest, and never becomes evidence.
+ * bytes: it is recorded without a declared digest or a sender, claims no part of
+ * a split artifact, and never becomes evidence.
  */
 export function createIntake({ bucket, manifest, keyring, now }) {
   return async ({ digest, provenance_id }) => {
@@ -81,13 +82,15 @@ export function createIntake({ bucket, manifest, keyring, now }) {
     const incident = (kind) => manifest.recordIncident({ kind, digest, key: keyFor(hex), detail: "found by the processor's intake", recorded_at: isoOf(now()) });
     if (!object) { await incident("missing"); refuse("quarantine: missing", "artifact_missing"); }
     if (!receipt) throw new TransientError("quarantine: no receipt yet");
+    if (object.size > BATCH_LIMITS.maxBatchBytes || receipt.size > MAX_NOTE_BYTES) refuse("quarantine: too large to be a batch");
     const bytes = new Uint8Array(await object.arrayBuffer());
     if (await sha256Hex(bytes) !== hex) { await incident("tampered"); refuse("quarantine: tampered"); }
     let r;
     try { r = JSON.parse(await receipt.text()); } catch { r = null; }
     if (r?.v !== RECEIPT_VERSION) refuse("receipt: unreadable");
     const at = receipt.uploaded.getTime();
-    let collector = r.row?.collector;
+    // Without a signature nothing says who sent it: a claim in the receipt is not recorded as a fact.
+    let collector = UNVERIFIED;
     if (r.signed) {
       let kr;
       try { kr = keyring(); } catch { throw new TransientError("the collectors' keys cannot be read"); }
@@ -112,8 +115,9 @@ export function createIntake({ bucket, manifest, keyring, now }) {
     const part = partOf(h);
     await manifest.recordIntake({
       object: { digest, key: keyFor(hex), size: bytes.byteLength }, provenance: { ...p.value, provenance_id }, signed: r.signed ?? null,
+      // Only a signed batch may claim a part, or an invented one could spoil a genuine artifact.
       // A part number out of range is not recorded; that batch alone is refused below.
-      part: part.series && part.part <= part.total ? part : null, contract_version: QUARANTINE_CONTRACT_VERSION, at,
+      part: r.signed && part.series && part.part <= part.total ? part : null, contract_version: QUARANTINE_CONTRACT_VERSION, at,
     });
     // Recorded: upkeep removes the receipt if this fails.
     try { await bucket.delete(receiptKey(digest)); } catch { /* upkeep */ }
@@ -162,7 +166,8 @@ function checkBinding(text, h) {
  *   held     it stays in quarantine for a reviewer: a credential was found in it
  *            (restricted), ingest removed one, so the bytes are not the signed
  *            ones (altered), or no valid record can carry the redaction
- *   waiting  other batches of the same artifact have not arrived; the last one stages it
+ *   waiting  other batches of the same artifact have not arrived; the last one stages it.
+ *            If one of them is held as altered, the others stay waiting
  * Anything that can never succeed throws PermanentError and becomes a dead letter.
  */
 export function createProcessor({ db, evidence, quarantine, manifest, intake, now = () => Date.now() }) {
@@ -249,7 +254,7 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
   const manifest = d1Manifest(db), ledger = d1Ledger(db), dlq = d1DeadLetters(db);
   const clock = () => isoOf(now());
   const quarantine = createQuarantine({
-    objects: r2Objects(bucket), manifest, now: clock,
+    objects: r2Objects(bucket, { maxBytes: BATCH_LIMITS.maxBatchBytes }), manifest, now: clock,
     authorize: (id, action) => id.role === "processor" && id.id === DEFAULT_CONSUMER_IDENTITY.id && defaultQuarantinePolicy(id, action),
   });
   const intake = createIntake({ bucket, manifest, keyring: () => loadKeyring(JSON.parse(keys)), now });

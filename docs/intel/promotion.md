@@ -49,9 +49,11 @@ INT-067, INT-064, INT-066 and INT-040 each have their own report shape. `tools/i
 - `comparisonEvidence` recomputes the INT-067 comparison from its input.
 - `qualificationEvidence` runs INT-064's own `assess()` for the requested level and every level below it.
 - `negativeEvidence` checks the report's digest. A mandatory test that is missing, or that the report calls optional, counts as `not_run`.
-- `fixtureEvidence` needs exactly one replay result for every fixture in the library.
+- `fixtureEvidence` needs exactly one replay result for every fixture in the installed library.
+- A comparison in which too many held-out tasks were excluded (`too_many_exclusions`) is refused: errors are left out of the verdict, so they can hide a regression.
+- Qualification evidence carries the digest of the contract it was assessed with. It counts only if that is the installed, accepted contract. Which level a promotion needs is not decided: that belongs to INT-064 (#1132).
 
-Each part keeps the producer's `source_digest`, which the decision and the log entry carry as `evidence_sources`. The report's subject must be the candidate's digest.
+Each part keeps the producer's `source_digest` and the `input_digests` behind it (runs, cohorts, gate evidence), which the decision and the log entry carry as `evidence_sources`. The report's subject must be the candidate's digest.
 
 ### Blockers
 

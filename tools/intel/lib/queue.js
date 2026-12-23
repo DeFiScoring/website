@@ -872,6 +872,8 @@ async function readListing(fn, field) {
 
 /**
  * reconcile({ identity, authorize, inventory, ledger, dlq, now })
+ *   inventory.objectExists(key), when given, is asked again before an object is called missing:
+ *   a batch stored between the two listings has a row and no listed key.
  *   inventory: { listObjectKeys() -> string[] | { keys, complete }, listObjectRows() -> [{ digest, key, size }] | { rows, complete } }
  * The inventory is read first; if either listing failed or is incomplete nothing is
  * changed and the result is inventory_incomplete (a partial listing would make
@@ -914,10 +916,11 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
     const keySet = new Set(keys);
     const rowDigests = new Set(rows.map((r) => r.digest));
 
+    const foreign = [], orphans = [];
     for (const key of keys) {
       if (!RX_QKEY.test(key)) {
         report.foreign_keys.found++;
-        if (await ledger.recordFinding({ kind: "foreign_key", key, digest: null, at })) report.foreign_keys.recorded++;
+        foreign.push({ kind: "foreign_key", key, digest: null, at });
         continue;
       }
       const digest = "sha256:" + key.slice(key.lastIndexOf("/") + 1);
@@ -927,12 +930,15 @@ export async function reconcile({ identity, authorize, inventory, ledger, dlq, n
       // retry of the same upload completes the row.
       report.orphans.found++;
       report.orphans.items.push(digest);
-      if (await ledger.recordFinding({ kind: "orphan_object", key, digest, at })) report.orphans.recorded++;
+      orphans.push({ kind: "orphan_object", key, digest, at });
     }
+    // Together, not one by one: whoever can write to the bucket can make any number of these.
+    report.foreign_keys.recorded = await ledger.recordFindings(foreign);
+    report.orphans.recorded = await ledger.recordFindings(orphans);
 
     const effects = await ledger.listEffects();
     for (const row of rows) {
-      if (keySet.has(row.key)) continue;
+      if (keySet.has(row.key) || (await inventory.objectExists?.(row.key))) continue;
       // (b) manifest row without object.
       report.missing.found++;
       report.missing.items.push(row.digest);
@@ -1102,6 +1108,7 @@ export function memoryLedger() {
       findings.set(id, { kind, key, digest, first_seen_at: at });
       return true;
     },
+    async recordFindings(list) { let n = 0; for (const f of list) if (await this.recordFinding(f)) n++; return n; },
     async listFindings() { guard(); return [...findings.values()].map(clone); },
     snapshot() { return { effects: [...effects.values()].map(clone).sort((a, b) => a.effect_key.localeCompare(b.effect_key)), messages: [...messages.values()].map(clone), findings: [...findings.values()].map(clone) }; },
     setFailing(v = true) { failing = v; },

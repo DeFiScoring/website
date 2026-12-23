@@ -471,6 +471,12 @@ check("intel-infra-check: an unknown argument is a usage error (2)", node(["scri
     put(INGEST, read(INGEST).replace('"name": "intel-ingest"', '"name": "intel-other"'));
     check("runCheck: an ingest config under another Worker's name is refused", without("worker-name-differs-from-inventory"));
     put(INGEST, read(INGEST));
+    const ids = "tools/intel/contracts/identities.v1.json";
+    for (const [name, change] of [["the reviewers' tokens on the ingest Worker", (x) => { x.identities.reviewer.credentials[0].verifier.scope = "intel-ingest"; }], ["the reviewers' tokens on both", (x) => { x.identities.reviewer.credentials[0].verifier.also = "intel-ingest"; }], ["the collectors' keys missing from the processor", (x) => { delete x.identities.collector.credentials[0].verifier.also; }]]) {
+      const x = JSON.parse(read(ids)); change(x); put(ids, JSON.stringify(x));
+      check(`runCheck: ${name}: refused`, without("verifier-on-wrong-worker"), runCheck(tmp).errors);
+    }
+    put(ids, read(ids));
     put("tools/intel/infra/wrangler.third.jsonc", read(INGEST));
     check("runCheck: a config the inventory does not name is refused", without("second-intel-config"));
     fs.rmSync(path.join(tmp, "tools/intel/infra/wrangler.third.jsonc"));

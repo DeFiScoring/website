@@ -451,6 +451,11 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   check("link: a 200-character id is linked, and rows with only an id are not copies of each other", rh.linked === 3 && rh.duplicates.length === 0, rh);
 }
 
+{
+  const e = await env();
+  const r = await importSnapshot({ db: e.db, cas: e.cas, bundle: await load("v1"), contract: { ...CONTRACT, export: { ...CONTRACT.export, max_rows_per_sheet: 1 } }, now: () => T });
+  check("a sheet over the row limit is reported and none of its rows are imported", (await count(e.db, "ei_register_deviations", "WHERE code = 'row-count-mismatch'")) > 0 && (await count(e.db, "ei_register_rows")) < (await count(db, "ei_register_rows")), r);
+}
 const nfail = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

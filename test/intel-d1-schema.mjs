@@ -333,6 +333,14 @@ function seedCore(db, tag = "x") {
   many.db.exec("DROP TRIGGER trg_ei_event_log_no_update; DROP TRIGGER trg_ei_event_log_no_delete");
   many.db.exec("DELETE FROM ei_event_log WHERE seq > 1100");
   check("event log: a truncated log is found when a head was recorded elsewhere", !(await throws(many)) && await throws(many, { expect: h }));
+  {
+    // An event with a valid hash of its own, but written on top of another history.
+    const [r] = many.db.prepare("SELECT * FROM ei_event_log WHERE seq = 1100").all(), prev = "c".repeat(64);
+    many.db.prepare("UPDATE ei_event_log SET prev_hash = ?, hash = ? WHERE seq = 1100").run(prev, hex(`rights\n1100\n${prev}\n${r.event_json}`));
+    check("event log: an event from another history is found", await throws(many));
+    many.db.prepare("UPDATE ei_event_log SET prev_hash = ?, hash = ? WHERE seq = 1100").run(r.prev_hash, r.hash);
+    check("event log: and the restored one verifies", !(await throws(many)));
+  }
   many.db.exec("UPDATE ei_event_log SET event_json = '{\"i\":-1}' WHERE seq = 700");
   check("event log: a changed event is found", await throws(many));
   check("event log: the streams are the table's", STREAMS.every((x) => readFileSync(path.join(DIR, "0005_intel_event_log.sql"), "utf8").includes(`'${x}'`)) && STREAMS.length === 4);

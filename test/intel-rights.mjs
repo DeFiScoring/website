@@ -214,6 +214,23 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('reasons are declared', USES.every((u) => REASONS.includes(evaluate(L, xw, doc, u, T(4)).reason)));
 }
 
+// ── A denial of a group, one side re-granted after a split, then merged again ─
+{
+  const { xw, add, doc, L } = world();
+  const copy = add('resource', 'copy', 'doc://synthetic/again', 'handbook');
+  const say = (candidate_id, decision, who, at) => decide(xw, { candidate_id, decision, reviewer: who, reason: 'synthetic', at, survivor: doc }, { authorize: () => true });
+  const first = [...xw.candidates.keys()][0];
+  grant(L, xw, doc, 'storage'); grant(L, xw, copy, 'storage', { licence_ref: 'LIC-SYN-002' });
+  say(first, 'merge', 'reviewer-1', T(2));
+  grant(L, xw, doc, 'storage', { state: 'denied', valid_from: T(3), recorded_at: T(3) });
+  say(first, 'split', 'reviewer-2', T(4));
+  grant(L, xw, doc, 'storage', { licence_ref: 'LIC-SYN-003', valid_from: T(5), recorded_at: T(5) });
+  check('after the split only the re-granted side is permitted', evaluate(L, xw, doc, 'storage', T(6)).permitted && evaluate(L, xw, copy, 'storage', T(6)).reason === 'denied');
+  const again = ingest(xw, { kind: 'resource', agent_id: 'collector-a', agent_ref: 'copy', source: { system: 'synthetic', uri: 'doc://synthetic/again' }, source_revision: 'r2', content_digest: dg('handbook'), observed_at: T(6) });
+  check('setup: merged again', say(again.candidates[0], 'merge', 'reviewer-1', T(7)).ok);
+  check('merging them again does not revive the grant that was denied', [doc, copy].every((id) => evaluate(L, xw, id, 'storage', T(8)).reason === 'denied'));
+}
+
 // ── Reviewed splits preserve rights attribution (#1166) ─────────────────────
 {
   const { xw, add, doc, ev, note, L } = world();
@@ -331,6 +348,9 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('the revocation follows the member into the group', evaluate(w.L, w.xw, w.doc, 'storage', T(4)).reason === 'revoked');
   const re = grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-NEW', valid_from: T(5), recorded_at: T(5) });
   check('an accepted re-grant on the group lifts it from its start date', re.ok && evaluate(w.L, w.xw, copy, 'storage', T(6)).permitted && evaluate(w.L, w.xw, copy, 'storage', T(4)).reason === 'revoked');
+  // A later record that starts before the revocation (recordRight refuses one; a hand-made ledger could hold it).
+  const backdated = { ...w.L, log: w.L.log.map((e) => (e === w.L.log.at(-1) ? { ...e, valid_from: T(1) } : e)) };
+  check('a right that starts before the revocation does not lift it', evaluate(backdated, w.xw, copy, 'storage', T(6)).reason === 'revoked');
   revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic again', revoked_by: 'rights-steward', at: T(7) }, steward);
   check('a later revocation applies again', evaluate(w.L, w.xw, copy, 'storage', T(8)).reason === 'revoked');
 }

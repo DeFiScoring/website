@@ -340,6 +340,16 @@ console.log("the ingest Worker (T17)");
     const inv = clone(baseInv); inv.other_workers[0].bindings.push(b);
     check(`an inventory that gives ingest ${b} is itself refused`, inventoryProblems(inventoryForWorker(inv, "intel-ingest")).some((p) => p.code === "separation") && codes(cfg, inv).includes("separation"));
   }
+  {
+    const relabel = clone(baseInv); relabel.bindings.find((b) => b.binding === "INTEL_EVIDENCE").resource_class = "quarantine"; relabel.other_workers[0].bindings.push("INTEL_EVIDENCE");
+    check("another label on the evidence bucket does not help", inventoryProblems(inventoryForWorker(relabel, "intel-ingest")).some((p) => p.code === "separation"));
+    const renamed = clone(baseInv); renamed.other_workers[0].name = "intel-gateway"; renamed.other_workers[0].bindings.push("INTEL_DB");
+    check("nor does another name for the Worker", inventoryProblems(inventoryForWorker(renamed, "intel-gateway")).some((p) => p.code === "separation"));
+    const nomain = clone(baseInv); delete nomain.other_workers[0].main;
+    check("a Worker without an entry point, or with an unknown binding, is refused", codes(cfg, nomain).includes("inventory") && (() => { const i = clone(baseInv); i.other_workers[0].bindings.push("INTEL_TYPO"); return codes(cfg, i).includes("inventory"); })());
+    const pre = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--no-imports", "--config", "tools/intel/infra/wrangler.ingest.jsonc"], { cwd: root, encoding: "utf8" });
+    check("the ingest config has no deploy preflight", pre.status !== 0 && /wrong-name/.test(pre.stdout), pre.stdout);
+  }
   check("an unknown Worker name gets no inventory of its own", inventoryForWorker(baseInv, "intel-other") === baseInv && codes({ ...clone(cfg), name: "intel-other" }).includes("wrong-name"), codes({ ...clone(cfg), name: "intel-other" }));
   check("the inventory names two configs, and both exist", JSON.stringify(inventoryWorkers(baseInv).map((w) => w.config)) === JSON.stringify(["tools/intel/infra/wrangler.jsonc", "tools/intel/infra/wrangler.ingest.jsonc"]) && inventoryWorkers(baseInv).every((w) => fs.existsSync(path.join(root, w.config))));
   const cli = (inventory) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "intel-t17-")), "inventory.json"); fs.writeFileSync(f, JSON.stringify(inventory)); const r = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--inventory", f, "--no-imports"], { cwd: root, encoding: "utf8" }); fs.rmSync(path.dirname(f), { recursive: true }); return r; };

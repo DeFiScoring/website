@@ -52,6 +52,8 @@ export const DEFAULT_AUDIENCE = "intel-ingest";
 export const DEFAULT_PATH = "/ingest";
 export const SUBMIT_GRANT = "ingest.submit";
 // INT-004: the only identity granted ingest.submit.
+/** The collector recorded for a batch whose stored bytes nobody signed: ingest says who sent it, but cannot show it. */
+export const UNVERIFIED = "unverified";
 export const SUBMITTERS = Object.freeze(["collector"]);
 
 // What the ingest Worker may hold (T17): the quarantine bucket, the queue's
@@ -261,13 +263,15 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
 
       const signed = { query: url.search, content_type: request.headers.get("content-type"), headers: Object.fromEntries(Object.values(SIG_HEADERS).map((n) => [n, request.headers.get(n)])) };
       const store = quarantine(env, clean.exact ? signed : null);
+      // Redacted bytes are not the signed ones, so the processor could not check who sent them.
+      const sender = clean.exact ? v.key_id : UNVERIFIED;
       const put = await store.put({
-        identity: { role: v.identity, id: v.key_id },
+        identity: { role: v.identity, id: sender },
         bytes: clean.bytes,
         provenance: {
           repository: h.source_repository, commit: h.source_commit, workflow: h.source_workflow,
           run_id: h.source_run_id, run_attempt: h.source_run_attempt, artifact: h.source_artifact,
-          collector: v.key_id,
+          collector: sender,
           // The signed digest describes the stored bytes only when they are the
           // signed bytes. After redaction it is left out: a digest of text that
           // held a weak password could be used to guess it.

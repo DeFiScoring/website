@@ -78,7 +78,7 @@ async function releaseAt(at, list) {
   const b = await M.buildManifest({ admission: adm, items: list, generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest }, created_at: iso(at), expires_at: iso(at + 14 * DAY) }, { rightsPermit, getObject });
   const signed = await M.signManifest(b.manifest, signer);
   const notice = await noticeAt(at);
-  const p = await P.publishChannel({ release: signed, verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: adm.log, getObject, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice: notice.payload, signer, now: iso(at) });
+  const p = await P.publishChannel({ release: signed, verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice: notice.payload, signer, now: iso(at) });
   if (!p.ok) throw new Error(`publish ${generation}: ${p.reason} ${p.detail}`);
   const r = { generation, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256, files: p.files, notice, at, records: p.records };
   REL.push(r);
@@ -185,7 +185,8 @@ async function scenarios(be) {
     await be.damage(b, key, enc("{}"));
     refused(`a corrupt ${name} pointer without a repair request`, await write(b, r3, { floor }), "channel-corrupt", key);
     refused(`a corrupt ${name} pointer with a repair request but no floor`, await write(b, r3, { repair: true }), "channel-corrupt", key);
-    const w = await write(b, r3, { floor, repair: true });
+    if (name === "notice") refused("a repair without the recorded notice", await write(b, r3, { floor, repair: true }), "floor-notice-needed");
+    const w = await write(b, r3, { floor, repair: true, floorNotice: r2.notice.bytes });
     t(`a corrupt ${name} pointer is repaired from the recorded floor`, w.ok && w.floor.release.generation === 3 && (await client(b, { now: r3.at + 60e3 }).sync()).generation === 3, w);
   }
   {
@@ -197,8 +198,51 @@ async function scenarios(be) {
     refused("a notice pointer put back to an older signed notice", await write(b, r3, { floor }), "channel-rolled-back", PATHS.revocation);
     await b.delete(PATHS.revocation);
     refused("a deleted notice pointer", await write(b, r3, { floor }), "channel-rolled-back", PATHS.revocation);
-    refused("a repair with a next notice that forks from the recorded one", await write(b, r3, { floor, repair: true, notice: forkedNext }), "succession-refused", V.REASONS.NOTICE_ROLLBACK);
+    refused("a repair with a next notice that forks from the recorded one", await write(b, r3, { floor, repair: true, notice: forkedNext, floorNotice: r2.notice.bytes }), "succession-refused", V.REASONS.NOTICE_CHAIN);
     refused("a repair may not go below the floor either", await write(b, r1, { floor, repair: true }), "succession-refused");
+  }
+
+  {
+    // The damaged pointer held a revocation: a repair must not drop it, at any later sequence.
+    const { b, floor } = await at(3), now = iso(T0 + 5 * HOUR);
+    const w4 = await writeChannel({ bucket: b, notice: revokeOne.bytes, keyring, channel: CHANNEL, now: iso(T0 + 4 * HOUR), floor });
+    const base = { bucket: b, keyring, channel: CHANNEL, now, floor: w4.floor, repair: true };
+    const emptied = (sequence, over = {}) => signed({ ...revokeOne.payload, sequence, previous_notice_sha256: w4.floor.notice.notice_sha256, revoked_records: [], issued_at: now, expires_at: iso(T0 + DAY), ...over });
+    await b.delete(PATHS.revocation);
+    for (const seq of [5, 6]) {
+      refused(`a repair with notice ${seq} that forgets a revocation`, await writeChannel({ ...base, notice: await emptied(seq), floorNotice: revokeOne.bytes }), "succession-refused", V.REASONS.NOTICE_DROPS_ENTRY);
+      refused(`the same without the recorded notice`, await writeChannel({ ...base, notice: await emptied(seq) }), "floor-notice-needed");
+      refused(`or with another notice in its place`, await writeChannel({ ...base, notice: await emptied(seq), floorNotice: r3.notice.bytes }), "floor-notice-needed");
+    }
+    // The signing key is revoked: the live notice no longer verifies, but it is still the recorded one.
+    await b.put(PATHS.revocation, revokeOne.bytes);
+    const k2 = { "release-two": { ...keyring[KEY], public_key: other.public_key }, [KEY]: { ...keyring[KEY], status: "revoked" } }, two = { keyId: "release-two", privateKey: other.privateKey };
+    const next = (records) => emptied(5, { revoked_records: records }).then(async () => V.signNotice({ ...revokeOne.payload, sequence: 5, previous_notice_sha256: w4.floor.notice.notice_sha256, revoked_records: records, issued_at: now, expires_at: iso(T0 + DAY) }, two));
+    const rotate = { ...base, keyring: k2, floor: { release: null, notice: w4.floor.notice } };
+    await b.delete(PATHS.manifest);
+    refused("after a key change, a notice that forgets a revocation", await writeChannel({ ...rotate, notice: await next([]) }), "succession-refused", V.REASONS.NOTICE_DROPS_ENTRY);
+    t("after a key change, a notice that keeps it is accepted", (await writeChannel({ ...rotate, notice: await next(revokeOne.payload.revoked_records) })).ok);
+    const many = Array.from({ length: 9900 }, (_, i) => ({ record_id: `rec_${String(i).padStart(24, "0")}${"x".repeat(20)}`, digest: `sha256:${"0".repeat(64)}`, reason_code: "poisoned" }));
+    const big = await signed({ ...r1.notice.payload, revoked_records: many });
+    refused(`a notice of ${big.length} bytes, more than a client reads`, await writeChannel({ bucket: await be.fresh(), notice: big, keyring, channel: CHANNEL, now: iso(r1.at) }), "notice-refused");
+    if (big.length <= V.POLICY_DEFAULTS.max_notice_bytes) throw new Error("not a large notice");
+  }
+
+  {
+    // A bucket that says "stored" and serves something else.
+    const lying = (b, key) => ({ get: async (k) => { const o = await b.get(k); return o && k === key ? { etag: o.etag, arrayBuffer: async () => enc("other").buffer } : o; }, put: (k, v, o) => b.put(k, v, o) });
+    for (const [what, key] of [["an object", objectKeys(r1.files)[0]], ["the notice", PATHS.revocation], ["the manifest", PATHS.manifest]]) {
+      const w = await write(lying(await be.fresh(), key), r1);
+      t(`${what} that does not read back as written stops the release`, w.ok === false && w.reason === "read-back-mismatch" && w.detail === key && (key === PATHS.manifest || !w.wrote.includes(PATHS.manifest)), w);
+    }
+    // Another publisher creates the first pointer between the check and the write.
+    const first = await be.fresh();
+    const w = await write({ get: (k) => first.get(k), put: async (k, v, o) => { if (k === PATHS.revocation) await first.put(k, r1.notice.bytes); return first.put(k, v, o); } }, r1);
+    t("a first pointer that appeared meanwhile is not overwritten", w.ok === false && w.reason === "conflict" && !w.wrote.includes(PATHS.manifest), w);
+    // Same sequence, other content, against the floor.
+    const { b, floor } = await at(1);
+    await be.damage(b, PATHS.revocation, await signed({ ...r1.notice.payload, expires_at: iso(r1.at + DAY) }));
+    refused("a notice of the recorded number with other content", await write(b, r2, { floor }), "channel-rolled-back", PATHS.revocation);
   }
 
   // 5. rollback, forks and competing publishers
@@ -245,6 +289,15 @@ async function scenarios(be) {
     const same = new Map(r2.files), k0 = objectKeys(r2.files)[0];
     same.set(k0, enc(new TextDecoder().decode(r2.files.get(k0)).replace("synthetic", "Synthetic")));
     await bad("a valid record of the same size with one letter changed", "object-refused", { files: same });
+    {
+      // Correct digest and size, listed and signed, but not a record the client would accept.
+      const m = JSON.parse(Buffer.from(JSON.parse(new TextDecoder().decode(r2.files.get(PATHS.manifest))).payload, "base64url").toString()), o = m.objects[0];
+      const text = new TextDecoder().decode(r2.files.get(PATHS.object(o.digest.slice(7)))).replace('"class":"admitted-knowledge"', '"class":"unadmitted-knowledg"'), hex = createHash("sha256").update(text).digest("hex");
+      const odd = await resign(r2.files, (x) => { x.objects = x.objects.map((y) => (y.digest === o.digest ? { ...y, digest: `sha256:${hex}`, size: enc(text).length } : y)).sort((p, q) => (p.digest < q.digest ? -1 : 1)); });
+      odd.delete(PATHS.object(o.digest.slice(7))); odd.set(PATHS.object(hex), enc(text));
+      if (text === new TextDecoder().decode(r2.files.get(PATHS.object(o.digest.slice(7))))) throw new Error("record not changed");
+      await bad("a signed object that is not a valid record", "object-refused", { files: odd });
+    }
     await bad("a release whose generation the notice revokes", "revoked-content", { notice: revokeGen2 });
     const gone = new Map(r2.files); gone.delete(objectKeys(r2.files)[0]);
     await bad("a missing object", "object-refused", { files: gone });

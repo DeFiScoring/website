@@ -126,9 +126,11 @@ export function inventoryFor(inventory, envName = null) {
 }
 
 // What a Worker may never bind, whatever the inventory says (T17). The exposed
-// ingest Worker gets no database, no evidence and no queue to consume.
-export const NEVER_BINDS = Object.freeze({
-  "intel-ingest": Object.freeze({ classes: ["metadata-db", "artifact-store", "release-channel", "release-manifest"], types: ["d1", "queue-consumer"] }),
+// ingest Worker gets no database, no evidence and no queue to consume. Keyed by
+// the code that runs, so another name changes nothing, and by resource name, so
+// neither does another label.
+export const ONLY_BINDS = Object.freeze({
+  "ingest.js": Object.freeze(["r2:intel-quarantine", "queue-producer:intel-work-queue"]),
 });
 
 // Every Worker the inventory names, the processor first, with its config file.
@@ -141,11 +143,12 @@ export const inventoryWorkers = (inventory) => [{ name: inventory.worker.name, c
 export function inventoryForWorker(inventory, name) {
   const w = (inventory.other_workers || []).find((x) => x.name === name);
   if (!w) return inventory;
+  const unknown = w.bindings.filter((n) => n === null || !inventory.bindings.some((b) => b.binding === n));
   const bindings = inventory.bindings.filter((b) => b.binding !== null && w.bindings.includes(b.binding));
   const used = new Set(bindings.map((b) => b.resource));
   const pick = (o = {}) => Object.fromEntries(Object.entries(o).filter(([k]) => used.has(k)));
   return {
-    ...inventory, worker: { ...inventory.worker, name: w.name, main: w.main }, bindings,
+    ...inventory, worker: { ...inventory.worker, name: w.name, main: w.main }, bindings, unknown_bindings: unknown,
     environment_resources: Object.fromEntries(Object.entries(inventory.environment_resources || {}).map(([e, o]) => [e, typeof o === "string" ? o : { ...o, resources: pick(o.resources), ids: pick(o.ids) }])),
   };
 }
@@ -166,10 +169,12 @@ export function inventoryProblems(inventory) {
     }
     for (const b of inv.bindings) if (b.type === "d1" && (b.id == null || b.id === "")) out.push({ code: "inventory", path: `environment_resources.${env}.ids`, detail: `no id for ${b.resource}` });
   }
-  const never = NEVER_BINDS[inventory.worker.name];
-  for (const b of never ? inventory.bindings : []) {
-    if (never.classes.includes(b.resource_class) || never.types.includes(b.type)) out.push({ code: "separation", path: `bindings.${b.binding ?? b.resource}`, detail: `${inventory.worker.name} may never bind ${b.resource_class} (${b.type})` });
+  const only = ONLY_BINDS[String(inventory.worker.main).split("/").at(-1)];
+  for (const b of only ? inventory.bindings : []) {
+    if (!only.includes(`${b.type}:${b.resource}`)) out.push({ code: "separation", path: `bindings.${b.binding ?? b.resource}`, detail: `${inventory.worker.main} may never bind ${b.resource} (${b.type})` });
   }
+  if (typeof inventory.worker.main !== "string" || !inventory.worker.main) out.push({ code: "inventory", path: "worker.main", detail: `${inventory.worker.name} has no entry point` });
+  for (const n of inventory.unknown_bindings || []) out.push({ code: "inventory", path: `bindings.${n}`, detail: `${inventory.worker.name} lists a binding the inventory does not have` });
   if (inventory.account?.mode === "shared" && inventory.account.account_id !== undefined) out.push({ code: "inventory", path: "account.account_id", detail: "a shared-account inventory records no account id (it would be the production account's)" });
   return out;
 }

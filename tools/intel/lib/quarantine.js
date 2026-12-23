@@ -521,12 +521,14 @@ export function createQuarantine({ objects, manifest, authorize, now = () => new
  * requested with onlyIf etagDoesNotMatch "*" and R2 verifies the body against
  * `sha256`; createQuarantine also reads back and re-hashes after every create,
  * so an adapter that ignored the condition is still caught. */
-export function r2Objects(bucket) {
+export function r2Objects(bucket, { maxBytes = Infinity } = {}) {
   return {
     async put(key, bytes, opts) { return bucket.put(key, bytes, opts); },
     async get(key) {
       const o = await bucket.get(key);
       if (!o) return null;
+      // Never read into memory what cannot be a stored batch.
+      if (o.size > maxBytes) throw new Error("object too large");
       return { bytes: new Uint8Array(await o.arrayBuffer()), customMetadata: o.customMetadata || {} };
     },
     async head(key) { const h = await bucket.head(key); return h ? { size: h.size, customMetadata: h.customMetadata || {} } : null; },

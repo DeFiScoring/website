@@ -15,10 +15,11 @@
 import { reproduce, DEFAULTS as EVAL_DEFAULTS, REPORT_SCHEMA } from "../eval/longitudinal.mjs";
 import { assess, evidenceDigest } from "../qualify/gates.mjs";
 import { TESTS } from "../assurance/negative-tests.mjs";
+import { loadFixtures } from "../regression/replay.mjs";
 import { digestOf } from "./consolidate.mjs";
 
 export const ADAPTER_CODES = Object.freeze([
-  "malformed", "not_reproducible", "other_candidate", "weaker_method", "evaluators_differ",
+  "malformed", "not_reproducible", "other_candidate", "weaker_method", "evaluators_differ", "too_many_exclusions",
   "unknown_level", "report_invalid", "fixtures_missing",
 ]);
 
@@ -27,6 +28,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const no = (code, detail) => ({ ok: false, code, ...(detail === undefined ? {} : { detail }) });
 const seal = (e) => ({ ok: true, evidence: { ...e, digest: digestOf(e) } });
+const unique = (x, i, a) => a.indexOf(x) === i;
 const seconds = (iso) => iso.replace(/\.\d+Z$/, "Z");
 
 /** "sha256:<hex>" -> "<hex>"; "baseline:unchanged" -> "baseline-unchanged". */
@@ -48,16 +50,20 @@ export function comparisonEvidence({ report, baseline, candidate, cohorts, candi
   if (!(o.alpha > 0 && o.alpha <= EVAL_DEFAULTS.alpha) || !(o.min_pairs >= EVAL_DEFAULTS.min_pairs) || !(o.max_excluded_share >= 0 && o.max_excluded_share <= EVAL_DEFAULTS.max_excluded_share)) return no("weaker_method");
   // Promotion compares the approver with one evaluator, so there must be only one.
   if (report.baseline.evaluator !== report.candidate.evaluator) return no("evaluators_differ");
+  // Tasks the candidate errored on are left out of the comparison, so many of them can hide a regression.
+  if (report.splits.heldout.warnings.includes("exclusions_high")) return no("too_many_exclusions");
   const older = [report.baseline.started_at, report.candidate.started_at].sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return seal({ schema: REPORT_SCHEMA, candidate_digest, baseline_digest, verdict: report.verdict, source_kinds: [report.baseline.source_kind, report.candidate.source_kind],
-    evaluator: report.candidate.evaluator, produced_at: seconds(older), source_digest: `sha256:${report.digest}` });
+    evaluator: report.candidate.evaluator, produced_at: seconds(older), source_digest: `sha256:${report.digest}`,
+    input_digests: [baseline.digest, candidate.digest, report.baseline.cohort.digest, report.candidate.cohort.digest].map((d) => `sha256:${d}`).filter(unique) });
 }
 
 const GATE_STATUS = { pass: "passed", fail: "failed", rejected: "failed", missing: "not_run" };
 /**
  * INT-064. The assessment is computed here from the contract and the gate
  * evidence, for every level up to `level`. contract_status is `qualified` only
- * for an accepted contract; promotion.mjs also checks the installed one.
+ * for an accepted contract. promotion.mjs also checks the installed one, and that
+ * contract_digest is its digest: a contract the caller made up qualifies nothing.
  */
 export function qualificationEvidence({ contract, evidence, level, now, datasets, operators, candidate_digest }) {
   if (!isObj(contract) || !Array.isArray(contract.levels) || !DIGEST.test(candidate_digest ?? "") || typeof now !== "string" || !ISO.test(now)) return no("malformed");
@@ -66,7 +72,8 @@ export function qualificationEvidence({ contract, evidence, level, now, datasets
   let a;
   try { a = assess({ contract, subject: candidate_digest, evidence, now, datasets, operators }); } catch { return no("malformed"); }
   const gates = a.levels.slice(0, at + 1).flatMap((l) => l.gates.map((g) => ({ id: `${l.level}:${g.gate}`, mandatory: g.mandatory, status: GATE_STATUS[g.status] ?? "failed", reason: g.reason })));
-  return seal({ candidate_digest, level, contract_status: contract.status === "accepted" ? "qualified" : "provisional", gates, produced_at: seconds(now), source_digest: `sha256:${a.digest}` });
+  return seal({ candidate_digest, level, contract_status: contract.status === "accepted" ? "qualified" : "provisional", gates, produced_at: seconds(now), source_digest: `sha256:${a.digest}`,
+    contract_digest: digestOf(contract), input_digests: a.levels.slice(0, at + 1).flatMap((l) => l.gates.map((g) => g.evidence)).filter((d) => typeof d === "string").map((d) => `sha256:${d}`).filter(unique) });
 }
 
 /** INT-066. Every mandatory test of the installed suite must appear; one the report omits, or calls optional, is not_run. */
@@ -81,10 +88,11 @@ export function negativeEvidence({ report, candidate_digest }) {
   return seal({ candidate_digest, details, produced_at: seconds(report.produced_at), source_digest: `sha256:${report.digest}` });
 }
 
-/** INT-040. `results` are replayFixture() outputs; every fixture in the library must have exactly one. */
-export function fixtureEvidence({ results, fixtures, replayed_at, candidate_digest }) {
-  if (!Array.isArray(results) || !results.every(isObj) || !Array.isArray(fixtures) || !fixtures.length || !DIGEST.test(candidate_digest ?? "") || typeof replayed_at !== "string" || !ISO.test(replayed_at)) return no("malformed");
+/** INT-040. `results` are replayFixture() outputs; every fixture in the installed library must have exactly one. */
+export function fixtureEvidence({ results, replayed_at, candidate_digest }) {
+  if (!Array.isArray(results) || !results.every(isObj) || !DIGEST.test(candidate_digest ?? "") || typeof replayed_at !== "string" || !ISO.test(replayed_at)) return no("malformed");
+  const fixtures = loadFixtures().map((x) => x.fixture);
   const missing = fixtures.filter((f) => results.filter((r) => r.id === f.id && r.slug === f.slug).length !== 1).map((f) => f.slug);
-  if (missing.length || results.length !== fixtures.length) return no("fixtures_missing", missing);
+  if (!fixtures.length || missing.length || results.length !== fixtures.length) return no("fixtures_missing", missing);
   return seal({ candidate_digest, results: results.map((r) => ({ slug: r.slug, id: r.id, verdict: r.verdict })), produced_at: seconds(replayed_at) });
 }

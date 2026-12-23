@@ -227,6 +227,16 @@ export function d1Ledger(db) {
     async recordFinding({ kind, key, digest, at }) {
       return changed(await db.prepare("INSERT INTO ei_queue_findings (kind, key, digest, first_seen_at) VALUES (?, ?, ?, ?) ON CONFLICT (kind, key) DO NOTHING").bind(kind, key, digest ?? null, ms(at)).run());
     },
+    /** Many findings of one time in few statements. Returns how many were new. */
+    async recordFindings(list) {
+      let n = 0;
+      for (let i = 0; i < list.length; i += 1000) {
+        const part = list.slice(i, i + 1000).map((f) => [f.kind, f.key, f.digest ?? null, ms(f.at)]);
+        n += (await db.prepare(`INSERT INTO ei_queue_findings (kind, key, digest, first_seen_at)
+          SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(?1) WHERE true ON CONFLICT (kind, key) DO NOTHING`).bind(JSON.stringify(part)).run()).meta.changes;
+      }
+      return n;
+    },
     async listFindings() { return (await db.prepare("SELECT * FROM ei_queue_findings ORDER BY kind, key").all()).results.map((r) => ({ kind: r.kind, key: r.key, digest: r.digest, first_seen_at: iso(r.first_seen_at) })); },
   };
 }

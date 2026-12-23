@@ -52,6 +52,7 @@
   "release-refused",
   "notice-invalid",
   "generation-revoked",
+  "rights-not-permitted",
   "candidate-malformed",
   "candidate-mismatch",
   "candidate-blocked",
@@ -190,6 +191,7 @@
    "generation-rollback",
    "previous-mismatch",
    "succession-refused",
+   "floor-notice-needed",
    "conflict",
    "read-back-mismatch"
   ]

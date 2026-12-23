@@ -160,7 +160,7 @@ try {
   check("redact first: the stored records are still restricted, so never released", now.slice(1, -1).map((l) => classifyRecord(JSON.parse(l)).disposition).join() === "accept,quarantine,quarantine,accept_redacted");
   check("redact first: the response says the stored bytes are not the signed ones", r.body.exact === false, r.body);
   const prov = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
-  check("accept: provenance row binds repository, commit, run, workflow, artifact and the verified key", prov.length === 1 && prov[0].collector === "collector-1" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
+  check("accept: provenance row binds repository, commit, run, workflow and artifact; the sender of redacted bytes is not recorded as verified", prov.length === 1 && prov[0].collector === "unverified" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
   check("redact first: the signed digest is not kept when the bytes changed", prov[0].declared_digest === null, prov);
   check("accept: response carries no canary", leaked(JSON.stringify(r.body)).length === 0);
 

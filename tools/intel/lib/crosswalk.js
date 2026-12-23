@@ -37,7 +37,7 @@ export const REJECTIONS = Object.freeze([
   'invalid_kind', 'invalid_field', 'invalid_digest', 'invalid_time',
   'unknown_candidate', 'already_decided', 'reviewer_is_proposer', 'reviewer_not_authorized',
   'invalid_decision', 'kind_mismatch', 'merge_cycle', 'missing_reason',
-  'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer', 'distinct_conflict',
+  'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer', 'distinct_conflict', 'already_merged',
 ]);
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -302,6 +302,9 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     if (!c.alias && !(store.aliases.get(alias) || []).some((id) => [c.a, c.b].some((side) => follow(store, side)[0] === follow(store, id)[0]))) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     if (![c.a, c.b].includes(survivor) || !alias || (c.alias && alias !== c.alias) || !store.aliases.has(alias)) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     Object.assign(ev, { survivor, alias });
+  } else if (follow(store, c.a)[0] === follow(store, c.b)[0]) {
+    // The two are one item through others. Calling them distinct would change nothing; split first.
+    return { ok: false, rejection: { code: 'already_merged' } };
   }
   apply(store, ev);
   return { ok: true, candidate_id, decision };
@@ -342,7 +345,11 @@ function splitMerge(store, c, { reviewer, reason, at }) {
     }
     if (options.size > 1 || pendingAlias(store, alias).length) pending_aliases.push(alias);
   }
-  return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases } };
+  // Merges whose own two items are no longer one item: what they joined to the group now rests on
+  // no reviewed link. A reviewer should split these too.
+  const unsupported_merges = [...store.merge_candidates].map(([, id]) => store.candidates.get(id))
+    .filter((m) => m && [m.a, m.b].some((id) => affected.has(id)) && follow(store, m.a)[0] !== follow(store, m.b)[0]).map((m) => m.candidate_id).sort();
+  return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases, unsupported_merges } };
 }
 
 function pendingAlias(store, alias) {

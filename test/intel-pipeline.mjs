@@ -371,7 +371,7 @@ console.log("split artifacts");
       if (order === "held part first") g.q.sent.unshift(g.q.sent.pop());
     }
     await g.deliver();
-    check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().length === parts.length && g.effects().at(-1).result?.state === "held" && g.effects().every((z) => ["held", "waiting"].includes(z.result?.state)), g.effects().map((z) => [z.state, z.result]));
+    check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().length === parts.length && g.effects().some((z) => z.result?.state === "held") && g.effects().every((z) => ["held", "waiting"].includes(z.result?.state)), g.effects().map((z) => [z.state, z.result]));
   }
 
   const big = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7900, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } },
@@ -570,12 +570,47 @@ console.log("a taken-over ingest Worker (T17)");
   for (const o of late.bucket.map.values()) o.uploaded = new Date(Date.now() + 3600_000);
   await late.deliver();
   check("an old signature on a new receipt: refused by R2's own clock", refused(late));
-  // One part without its signature holds the whole artifact.
+  // One part without its signature: no evidence. It cannot claim the part, so it cannot spoil the artifact either.
   const parts = batchesFor({ run_id: 7951, tests: 1500 });
   const mixed = system();
   for (const [i, x] of parts.entries()) await mixed.forge(x, { signed: i === 1 ? null : envelopeOf(await signed(x)) });
   await mixed.deliver();
-  check("one unsigned part holds the whole artifact", nothing(mixed) && mixed.effects().slice(1).every((e) => e.result?.state === "held"), mixed.effects().map((e) => e.result));
+  check("an artifact with one unsigned part never becomes evidence", nothing(mixed) && mixed.effects().every((e, i) => e.result?.state === (i === 1 ? "held" : "waiting")), mixed.effects().map((e) => e.result));
+  for (const first of [true, false]) {
+    const spoil = system(), fake = edit(parts[0], (t) => t.replace("boom", "fake"));
+    if (first) await spoil.forge(fake, { signed: null, row: { collector: "totally-fake" } });
+    for (const x of parts) await spoil.post(x);
+    if (!first) await spoil.forge(fake, { signed: null });
+    await spoil.deliver();
+    check(`an invented unsigned part (${first ? "first" : "last"}) does not stop the genuine artifact`, spoil.evidence().length === 1 && spoil.rows("SELECT * FROM ei_quarantine_parts").length === parts.length, spoil.effects().map((e) => [e.state, e.result, e.last_error]));
+    check("and its claimed sender is not recorded as a fact", spoil.rows("SELECT collector FROM ei_quarantine_provenance WHERE declared_digest IS NULL").map((r) => r.collector).join() === "unverified");
+  }
+  // Sizes are checked before anything is read into memory.
+  const large = system(); await large.forge(body, { signed: env });
+  const realGet = large.bucket.get.bind(large.bucket); let reads = 0;
+  large.bucket.get = async (k) => { const o = await realGet(k); return o && k.startsWith("quarantine/") ? { ...o, size: 5e9, arrayBuffer: async () => { reads++; throw new Error("read"); } } : o; };
+  await large.deliver();
+  check("an object too large to be a batch: refused unread", refused(large) && reads === 0, large.effects()[0]);
+  // Junk among the ingest Worker's records does not stop the walk, or lost work from being found.
+  const w = system(); await w.post(body); w.q.sent.length = 0;
+  for (let i = 0; i < 25; i++) await w.bucket.put(`inbox/${String(i).padStart(64, "0")}`, i % 2 ? "{nope" : JSON.stringify({ row: { provenance_id: 7 } }));
+  await w.bucket.put("inbox/not-a-digest", "x"); await w.bucket.put("quarantine/sha256/zz", "x");
+  await w.bucket.put("incident/a", JSON.stringify({ kind: "tampered", digest: [0, 0, 0, 0, 0, 0, 0, "c".repeat(64)], detail: "x", recorded_at: "2026-12-23T00:00:00Z" }));
+  await w.bucket.put("incident/b", JSON.stringify({ kind: "tampered", digest: "sha256:" + "c".repeat(64), detail: "x", recorded_at: "1960-12-23T00:00:00Z" }));
+  await w.bucket.put("incident/c", JSON.stringify({ kind: "tampered", digest: "sha256:" + "d".repeat(64), detail: "genuine", recorded_at: "2026-12-23T00:00:00Z" }));
+  w.bucket.map.get("quarantine/sha256/zz").uploaded = new Date(Date.now() - 20 * 86400_000);
+  w.ageObjects("inbox/", STRANDED_AFTER_S + 1); await w.upkeep(); w.ageObjects("inbox/", -STRANDED_AFTER_S - 1);
+  check("junk receipts do not keep a lost batch from being sent again, and are removed", w.q.sent.length === 1 && w.bucket.keys("inbox/").length === 2, [w.q.sent.length, w.bucket.keys("inbox/")]);
+  check("junk incidents are dropped, a genuine one is kept", w.bucket.keys("incident/").length === 0 && w.rows("SELECT digest FROM ei_quarantine_incidents").length === 1);
+  check("an old object under a name that is no digest is removed", !w.bucket.map.has("quarantine/sha256/zz"));
+  await w.deliver();
+  check("the lost batch is then processed", w.evidence().length === 1, w.effects());
+  // One step that always fails: the others still run and the walk moves on.
+  const stuck = system(); await stuck.post(body); stuck.q.sent.length = 0; stuck.ageObjects("nonce/", 3 * 86400);
+  const p1 = stuck.d1.prepare.bind(stuck.d1);
+  stuck.d1.prepare = (sql) => { if (/ei_retention_holds/.test(sql)) throw new Error("d1 unavailable"); return p1(sql); };
+  await stuck.strand(); delete stuck.d1.prepare;
+  check("a step that fails does not stop the others", stuck.q.sent.length === 1 && stuck.bucket.keys("nonce/").length === 0);
   const junk = system(); await junk.forge(body, { signed: env });
   await junk.bucket.put(receiptKey("sha256:" + sha256(body)), "{nope"); await junk.deliver();
   check("an unreadable receipt: refused", refused(junk));
@@ -636,6 +671,16 @@ console.log("a reviewer's replay and reconcile");
   await c.bucket.put(`quarantine/sha256/${"d".repeat(64)}`, "x");
   await c.bucket.delete(c.bucket.keys()[0]);
   const found = await c.review("/review/reconcile", {}, token);
+  // A batch stored between the two listings has a row and no listed key.
+  const race = system(list({ "rk-1": entry(token) })); await race.post(body); await race.deliver();
+  const realList = race.bucket.list.bind(race.bucket);
+  race.bucket.list = async (o) => ({ ...(await realList(o)), objects: [] });
+  check("reconcile: an object the listing missed is looked up before it is called missing", (await race.review("/review/reconcile", {}, token)).status === 200 && race.rows("SELECT * FROM ei_queue_findings").length === 0);
+  const flood = system(list({ "rk-1": entry(token) }));
+  for (let i = 0; i < 1500; i++) flood.bucket.map.set(`quarantine/sha256/junk-${i}`, { bytes: new Uint8Array(), uploaded: new Date() });
+  let statements = 0; const fp = flood.d1.prepare.bind(flood.d1); flood.d1.prepare = (q) => { statements++; return fp(q); };
+  const flooded = await flood.review("/review/reconcile", {}, token);
+  check("reconcile: 1500 junk objects are recorded in a few statements", flooded.body.foreign_keys?.recorded === 1500 && statements < 40, [statements, flooded]);
   check("reconcile: an unexplained object and a missing one are both reported", found.status === 200 && c.rows("SELECT DISTINCT digest FROM ei_queue_findings").length === 2, [found, c.rows("SELECT * FROM ei_queue_findings")]);
 }
 
@@ -665,6 +710,17 @@ console.log("retention");
   await s.post(body); await s.deliver();
   check("the same batch sent again after its removal makes no second evidence", s.evidence().length === 1);
   check("reconcile: nor once it was sent again", (await reconciled()).status === 200 && s.rows("SELECT * FROM ei_queue_findings").length === 0);
+
+  // Stored 15 days ago and sent again today, or never processed at all (a long stop): not removed under the work.
+  const late = system(); await late.post(body); await late.deliver(); late.ageObjects("quarantine/", 15 * DAY);
+  late.d1.db.prepare("INSERT INTO ei_queue_effects (effect_key, kind, digest, provenance_id, state, attempts, message_id, first_seen_at, updated_at) SELECT kind || ':x', kind, digest, provenance_id, 'retry', 1, message_id, 1, 1 FROM ei_queue_effects").run();
+  await late.upkeep();
+  check("a batch with open work is kept past its time", late.bucket.map.has(key));
+  const stopped = system(); await stopped.post(body); stopped.q.sent.length = 0;
+  stopped.ageObjects("quarantine/", 15 * DAY); stopped.ageObjects("inbox/", 15 * DAY); await stopped.upkeep();
+  check("a batch never processed is queued after 15 days, not removed", stopped.bucket.map.has(key) && stopped.q.sent.length === 1);
+  await stopped.deliver();
+  check("and it ends in the ledger, where a reviewer can see it", stopped.effects().length === 1, stopped.effects());
 
   const parts = batchesFor({ run_id: 7991, tests: 1500 }), a = system();
   for (const x of parts) await a.post(x);
