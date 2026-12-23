@@ -1,4 +1,4 @@
-## Unreleased — Protocol scores can state which protocol they are about (#156)
+## Unreleased — Protocol scores can state which protocol they are about (#1354, #156)
 
 - `serveLegacyProtocol()` adds `subject { subject_type: "protocol", subject_id: "prt_…" }`
   to a `GET /api/score/{slug}` answer when the slug has a current registry

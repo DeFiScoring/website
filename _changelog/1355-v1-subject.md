@@ -1,4 +1,4 @@
-## Unreleased — Corrections and evidence state their subject in the standard shape (#156)
+## Unreleased — Corrections and evidence state their subject in the standard shape (#1355, #156)
 
 - **Added:** `subject { subject_type, subject_id }` on each entry of
   `GET /api/v1/corrections` and `GET /api/v1/assets/{id}/corrections`, on the
