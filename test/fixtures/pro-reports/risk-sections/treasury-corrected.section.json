@@ -25,6 +25,7 @@
       "shortfall_low": "0",
       "shortfall_high": "0",
       "status": "covered_settled",
+      "due_at": "2026-12-01T22:00:00.000Z",
       "cutoff_utc": "2026-12-01T22:00:00.000Z",
       "cutoff_local": "2026-12-01 17:00 America/New_York",
       "settlement_tz": "America/New_York",
@@ -41,6 +42,7 @@
       "shortfall_low": "25000",
       "shortfall_high": "25000",
       "status": "short",
+      "due_at": "2026-12-03T22:00:00.000Z",
       "cutoff_utc": "2026-12-03T22:00:00.000Z",
       "cutoff_local": "2026-12-03 17:00 America/New_York",
       "settlement_tz": "America/New_York",
@@ -51,7 +53,7 @@
     }
   ],
   "revises": {
-    "section_hash": "sha256:d9cea77a3970944c1d4e847e830000fa4417ac5acf20f8da16e59303b1ac0352"
+    "section_hash": "sha256:2d5e475e6767f95e92ef04b4b67c71b31cd8bad1b0451be1bfea082ee0154a96"
   },
-  "section_hash": "sha256:2c4a2f3fb7c56091f4818fbf8733c362c6385a3306eaab4eb55d3bfaac931ec9"
+  "section_hash": "sha256:fd22e8b26dc71c197dfa4467903f5a9d41f068056aad8a7374fc8a9502172857"
 }

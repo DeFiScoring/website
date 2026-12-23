@@ -95,9 +95,9 @@ export function buildStatement(ledger, { viewer, subscription, api_quota, credit
   const held = [...ledger.jobs.values()].filter((j) => ['reserved', 'dispatched', 'uncertain'].includes(j.state));
   const lines = [];
   for (const e of ledger.journal) {
-    if (e.kind !== 'capture' && e.kind !== 'reversal') continue;
+    if (!['capture', 'reversal', 'adjustment'].includes(e.kind)) continue;
     const d = disputes.find((x) => x.job_id === e.job_id);
-    lines.push({ seq: e.seq, kind: e.kind === 'capture' ? 'billed_usage' : 'reversal', job_id: e.job_id, amount: money(e.nano),
+    lines.push({ seq: e.seq, kind: e.kind === 'capture' ? 'billed_usage' : e.kind, job_id: e.job_id, amount: money(e.nano),
       rate_revision: e.rate_revision, disputed: d ? { reference: d.reference, state: d.state } : null });
   }
   const st = ledger.statement();

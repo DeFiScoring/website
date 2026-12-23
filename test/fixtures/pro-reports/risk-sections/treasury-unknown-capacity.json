@@ -1,7 +1,7 @@
 {
   "schema": "report-export/1",
-  "revision_id": "rev_ffa6750863d7b69fda4a199d",
-  "revision_digest": "sha256:ffa6750863d7b69fda4a199d4dac229f021627d7db8558af8dcb2538544dc10f",
+  "revision_id": "rev_0de63073feecb59212ddc519",
+  "revision_digest": "sha256:0de63073feecb59212ddc519877a447532ef3a72bf853ba705216ec664228dda",
   "parent_revision": null,
   "output_mode": "exceptions_only",
   "output_label": "Exceptions-only report — not a complete book",
@@ -74,7 +74,7 @@
   "attachments": [
     {
       "as_of": "2026-12-10T12:00:00Z",
-      "id": "att_treasury_f6a3a3fe9e8f23e1",
+      "id": "att_treasury_c40006c4fc5de9e4",
       "kind": "treasury_schedule",
       "notes": [
         "Read-only schedule. No payment, withdrawal or transfer is initiated from this report.",
@@ -157,7 +157,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:1cb34c347b566ef4ac8728ce3c97a87468973361f1e0e42ed85c0c0a377fc3b2",
+          "reason": "sha256:9489e205bc8b1294450f6f685945c5cb7b796a81e91f2344441457402ed4a849",
           "state": "original",
           "value": null
         }
@@ -179,6 +179,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:00c0f2795e7b9713b631cf287fc59a9544e5cbd91478a7e9976372217caa9ecf"
+    "content_digest": "sha256:26fae8dec3fdb5bda48021bce74b37c7c48bbcc18c8f780a93dcf0ea7cbb81f0"
   }
 }

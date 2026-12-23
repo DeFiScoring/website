@@ -95,6 +95,8 @@ html { scroll-padding-top: 88px; }
   .rs-table thead tr::before { content: "Sort by"; color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; margin-right: 2px; }
   .rs-table thead th { display: block; padding: 0; border: 0; }
   .rs-table thead th:not([data-sort]) { display: none; }
+  /* Nothing to sort: no empty "Sort by" bar. */
+  .rs-table:not(:has(thead [data-sort])) thead { display: none; }
   .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
   .rs-table, .rs-table tbody, .rs-table tr, .rs-table caption { display: block; width: 100%; }
   .rs-table tr { border: 1px solid var(--ds-border); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
@@ -332,17 +334,12 @@ html { scroll-padding-top: 88px; }
 /* Dependency explorer (#518) */
 .dx-copy { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--ds-border-hi); max-width: 75ch; }
 .dx-note { margin: 6px 0; font-size: 13px; color: var(--ds-text-dim); max-width: 75ch; overflow-wrap: anywhere; }
-.dx-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .dx-tree ul { list-style: disc; margin: 4px 0 4px 1.2rem; padding: 0; }
 .dx-tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .dx-flag { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--ds-border-hi); border-radius: 8px; white-space: nowrap; }
 .dx-paths { list-style: none; margin: 0; padding: 0; }
 .dx-paths li { margin: 0 0 4px; overflow-wrap: anywhere; }
 .dx-meta dd .rs-id, .dx-tree .rs-id { overflow-wrap: anywhere; }
-@media (max-width: 760px) {
-  /* Nothing to sort: no empty "Sort by" bar; each stacked cell carries its data-label. */
-  .rs-table.dx-nosort thead { display: none; }
-}
 
 /* ---- Shared table (#535, assets/js/data-table.js) --------------------------
  * Wide tables scroll inside their own focusable region, never the page.

@@ -23,6 +23,10 @@
 // Synthetic fixtures only. fetch is replaced by a function that fails the
 // suite. No Workers AI binding, no billing, no wallet, no network.
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { D1PortfolioStore } from "../worker/lib/portfolio-store-d1.js";
+import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
 import * as M from "../worker/lib/portfolio-membership.js";
 import * as V from "../worker/lib/portfolio-cutoff.js";
 import * as L from "../worker/lib/loan-health.js";
@@ -143,24 +147,26 @@ section("§3 entitlement: plan rights (#856) ↔ capabilities (#774) ↔ publish
   const disagree = (flag) => {
     const d = [];
     for (const [k, [plan, st]] of Object.entries(kinds)) for (const [a, ca] of Object.entries(actions)) {
-      const pr = PR.decide(k, a, { flag });
-      const c = CAP.can({ account: { id: "u1", plan, plan_status: st }, book: { id: "b", owner_id: "u1", kind: "personal", purpose: "personal_review" } }, ca);
+      const pr = PR.decide(k, a, { flags: { pro_reports: flag } });
+      const c = CAP.can({ account: { id: "u1", plan, plan_status: st }, flags: { pro_reports: flag }, book: { id: "b", owner_id: "u1", kind: "personal", purpose: "personal_review" } }, ca);
       if (pr.allowed !== c.ok) d.push(`${k}.${a}: plan-rights=${pr.allowed} capabilities=${c.ok}`);
     }
     return d;
   };
-  pass("3.1", "with plan_rights_v2 on, both deciders agree on every personal report action", disagree(true).length === 0, disagree(true));
+  pass("3.1", "with pro_reports on, both deciders agree on every personal report action", disagree(true).length === 0, disagree(true));
   const off = disagree(false);
-  gap("3.2", "#1019", "with the flags off, capabilities allow Pro save/export while plan rights refuse them", off.some((x) => x.startsWith("pro.report_export_pdf")), off);
+  pass("3.2", "with pro_reports off, both deciders agree on every personal report action", off.length === 0, off);
   const html = readFileSync(new URL("../pricing/index.html", import.meta.url), "utf8");
   const cfg = readFileSync(new URL("../_config.yml", import.meta.url), "utf8");
   const publishedOff = /^pro_reports:\s*false/m.test(cfg);
   const legacyRow = /<th>PDF report export<\/th><td[^>]*>—<\/td><td data-tier-label="Pro">—<\/td>/.test(html);
   const capPro = CAP.can({ account: { id: "u1", plan: "pro", plan_status: "active" } }, "export_pdf").ok;
-  gap("3.3", "#1019", "the published pricing table (pro_reports: false) shows Pro without PDF export, while the server capability answer grants it",
-    publishedOff && legacyRow && capPro === true, { publishedOff, legacyRow, capPro });
-  gap("3.4", "#1019", "plan rights name the top plan `organization`; capabilities and the subscriptions row use `enterprise` (no shared mapping)",
-    PR.decide("enterprise", "report_save", { flag: true }).reason === "unknown_account" && CAP.PLAN_CATALOG.enterprise !== undefined, null);
+  pass("3.3", "the published pricing table (pro_reports: false) and the server capability answer both leave PDF export out of Pro",
+    publishedOff && legacyRow && capPro === false, { publishedOff, legacyRow, capPro });
+  pass("3.4", "both deciders recognize an enterprise subscription and plan rights still accept organization",
+    CAP.planStateOf({ id: "u1", plan: "enterprise", plan_status: "active" }) === "active"
+    && PR.decide("enterprise", "report_save", { flags: { pro_reports: true } }).allowed
+    && PR.decide("organization", "report_save", { flags: { pro_reports: true } }).allowed, null);
   // Paid AI: plan rights need a reservation before they allow; the reservation needs a permission. Neither calls the other.
   const before = PR.decide("pro", "hosted_specialist_run", { flag: true, hosted_opt_in: true, reservation_ok: false });
   gap("3.5", "#1020", "hosted runs: plan rights refuse until a reservation exists, and PayerLedger.reserve takes `permission` as a caller boolean (no binding between them)",
@@ -263,16 +269,21 @@ section("§6 external and local assistant boundary (#867–#870)");
 // ── §7 capacity ────────────────────────────────────────────────────────────
 section("§7 membership capacity (#844) ↔ plan capacity (#856)");
 {
-  // A Free account may link one wallet (tiers.js). The membership book applies no plan limit.
-  let fb = M.emptyBook("book_free", "tenant_free");
+  // A Free account may link one wallet (tiers.js). The account tables are the
+  // count (#1024), and the store checks them before it writes.
+  const db = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
+  db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('usr_free', '${WA}', 1, 1);
+    INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_free', '0x${"1".padStart(40, "0")}', '', '', 1, 1)`);
+  const store = new D1MembershipStore(db);
+  const book_id = (await new D1PortfolioStore(db).createPortfolio("usr_free", { name: "Free" })).portfolio.portfolio_id;
+  const joins = [];
   for (let i = 1; i <= 4; i++) {
-    const addr = "0x" + String(i).padStart(40, "0");
-    fb = M.applyChange(fb, { op: "join", chain: 1, address: addr, source: "linked", effective_at: T0 - DAY, known_at: T0 - DAY }, { tenant_id: "tenant_free", expected_version: fb.version }).book;
+    const { book: b } = await store.loadBook("usr_free", book_id);
+    joins.push(await store.applyChange("usr_free", book_id, { op: "join", chain: 1, address: "0x" + String(i).padStart(40, "0"), source: "linked", effective_at: T0 - DAY, known_at: T0 - DAY }, { expected_version: b.version }));
   }
-  const linked = M.snapshotAt(fb, T0).members.filter((m) => m.source === "linked").length;
-  const cc = PR.capacityChange({ linked: M.snapshotAt(fb, T0).members.map((m) => m.account_id), watched: [], scheduled: [] }, "free");
-  gap("7.1", "#1024", "a Free book holds four linked members; the membership log never consults the plan's linked-wallet limit (capacity is checked only on caller-supplied lists)",
-    linked === 4 && cc.ok === false && cc.code === "selection_required", { linked, cc });
+  const { members } = await store.members("usr_free", book_id);
+  pass("7.1", "a Free book holds one linked member; three more are refused as limit_reached before anything is written",
+    joins[0].ok && joins.slice(1).every((r) => r.error === "limit_reached" && r.quota_key === "wallets.linked") && members.length === 1, { joins, members });
 }
 
 // ── summary ────────────────────────────────────────────────────────────────

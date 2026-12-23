@@ -334,7 +334,8 @@
           Math.max.apply(null, gaps.map((g) => g.days)) + " days, shown as a break in the line." : "");
     }
     window.DefiChartTable.attach(canvas, {
-      title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
+      entry: "trend", title: "Score trend", unit: "score, 300–850", asOf: last,
+      period: rows.length && rows[0].date ? rows[0].date + " to " + rows[rows.length - 1].date : "no snapshots yet", source: "DeFiScoring snapshots", summary: summary, expanded: expanded,
       empty: "No snapshots yet.",
       columns: [
         { key: "date", label: "Date (UTC)", rowHeader: true },
@@ -430,6 +431,7 @@
         const xScale = chart.scales.x;
         if (!area || !xScale) return;
         const c = chart.ctx;
+        const marker = window.DefiCharts.theme().series[1];
         c.save();
         modelMarkers.forEach(function (m) {
           const x = xScale.getPixelForValue(m.index);
@@ -437,13 +439,13 @@
           c.beginPath();
           c.setLineDash([4, 4]);
           c.lineWidth = 1;
-          c.strokeStyle = "rgba(168,85,247,0.55)";
+          c.strokeStyle = marker;
           c.moveTo(x, area.top);
           c.lineTo(x, area.bottom);
           c.stroke();
           c.setLineDash([]);
           c.font = "600 10px Inter, system-ui, sans-serif";
-          c.fillStyle = "rgba(168,85,247,0.9)";
+          c.fillStyle = marker;
           c.textBaseline = "top";
           const label = "model " + m.label;
           const w = c.measureText(label).width;
@@ -454,16 +456,16 @@
       },
     };
 
-    const ctx = canvas.getContext("2d");
     try {
-      window._trendChart = new Chart(ctx, {
+      const T = window.DefiCharts.theme();
+      window._trendChart = window.DefiCharts.construct(canvas, "trend", {
         type: "line",
         plugins: [modelChangePlugin],
         data: {
           labels: labels,
           datasets: [{
             label: "Score", data: history.map((p) => p.score),
-            borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
+            borderColor: T.line, backgroundColor: T.areaBottom,
             fill: true, tension: 0.35, pointRadius: 3,
           }],
         },
@@ -481,8 +483,8 @@
             },
           },
           scales: {
-            x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+            x: { ticks: { color: T.dim }, grid: { color: T.grid } },
+            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: T.dim }, grid: { color: T.grid } },
           },
         },
       });

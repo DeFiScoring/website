@@ -183,7 +183,7 @@ export function buildReturnSeries(spec, observations) {
     points.push({
       t: iso(t), state, flags, volume_flags: volumeFlags, ...(unchecked.length ? { unchecked } : {}),
       value: state === "excluded" ? null : value, stored_value_text: cand.value_text,
-      observation_id: cand.observation_id ?? null, subject_id: cand.subject_id,
+      observation_id: cand.observation_id ?? null, subject_id: cand.subject_id, observed_at: cand.observed_at,
       ...(ratio === 1 ? {} : { applied_ratio: owner.ratio_text, edge_ids: owner.edge_ids }),
       ...extra,
     });
@@ -341,3 +341,61 @@ export function seriesDrawdown(series) {
   }
   return { state: "assessed", ...best, spans_gap: series.gaps.some((g) => g.from > best.peak_at && g.to < best.trough_at), lineage };
 }
+
+export const SERIES_FEATURES = Object.freeze(["realized_volatility", "max_drawdown"]);
+
+/**
+ * The #175 feature record of one series feature, for lineage.recordFeature():
+ *
+ *   const r = seriesFeature("max_drawdown", series, { metric_key, computed_at });
+ *   await recordFeature(db, r.feature, r.input_observation_ids, { predecessors: r.predecessors });
+ *
+ * `sampling` holds what the series used, excluded and missed, with the reasons,
+ * the flag states and the excluded observation ids. `missingness` lists each
+ * reason with its count, and each check that was not (fully) made, so an
+ * unchecked flag is never read as passed. The status is `partial` when a point
+ * was excluded or missing, and `insufficient` with no value when the series
+ * gives none. Volatility needs `periods_per_year`.
+ */
+export function seriesFeature(feature_key, series, { metric_key, computed_at, periods_per_year }) {
+  requireSeries(series);
+  if (!SERIES_FEATURES.includes(feature_key)) throw new TypeError(`market-quality: unknown series feature ${feature_key}`);
+  if (!metric_key || !Number.isFinite(Date.parse(computed_at))) throw new TypeError("market-quality: metric_key and computed_at are required");
+  const r = feature_key === "max_drawdown" ? seriesDrawdown(series) : seriesVolatility(series, { periods_per_year });
+  const { input_observation_ids, excluded_observation_ids, ...counts } = r.lineage;
+  const pts = series.points.filter(usable);
+  if (pts.some((p) => !p.observation_id)) throw new TypeError("market-quality: every used point needs its stored observation_id");
+  const assessed = r.state === "assessed";
+  const newest = pts.reduce((m, p) => Math.max(m, Date.parse(p.observed_at)), -Infinity);
+  const at = series.expressed_in.indexOf(":");
+  if (at < 1) throw new TypeError("market-quality: the series subject must be type:id");
+  const missingness = [
+    ...(assessed ? [] : [{ metric_key, status: "insufficient", reason: r.reason }]),
+    ...Object.entries(counts.excluded.reasons).map(([reason, count]) => ({ metric_key, status: "excluded", reason, count })),
+    ...(counts.gaps.intervals ? [{ metric_key, status: "unavailable", reason: FLAGS.VENUE_OUTAGE_GAP, count: counts.gaps.intervals }] : []),
+    ...Object.entries(series.flags).filter(([, f]) => f.state !== "evaluated")
+      .map(([flag, f]) => ({ metric_key, status: f.state, flag, ...(f.reason ? { reason: f.reason } : { count: f.points_unchecked }) })),
+  ];
+  return {
+    feature: {
+      subject_type: series.expressed_in.slice(0, at), subject_id: series.expressed_in.slice(at + 1),
+      feature_key, definition_version: `${series.version}+${series.config_version}`,
+      value_text: assessed ? decimalText(r[feature_key]) : null, unit: "ratio",
+      status: !assessed ? "insufficient" : counts.excluded.count || counts.gaps.intervals ? "partial" : "observed",
+      window_start: series.window_start, window_end: series.window_end,
+      sampling: {
+        interval_seconds: series.interval_seconds, expected: counts.expected, present: counts.used, gaps: series.gaps,
+        series: { ...counts, primary_source: series.primary_source, requested_subject: series.subject_id, excluded_observation_ids,
+          ...(feature_key === "max_drawdown" && assessed ? { peak_at: r.peak_at, trough_at: r.trough_at, spans_gap: r.spans_gap } : {}) },
+      },
+      computed_at, age_seconds: pts.length ? Math.max(0, Math.round((Date.parse(computed_at) - newest) / 1000)) : 0,
+      missingness, disagreement: null,
+    },
+    input_observation_ids,
+    // Subjects joined by an applied registry edge; an input may belong to one of them.
+    predecessors: [...new Set(pts.map((p) => p.subject_id))].filter((s) => s !== series.expressed_in).sort(),
+  };
+}
+
+// Twelve decimals, without exponent or trailing zeros: the lineage tables take decimal strings only.
+function decimalText(v) { return v.toFixed(12).replace(/\.?0+$/, ""); }

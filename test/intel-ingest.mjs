@@ -23,6 +23,7 @@ import { generateSigningKeyPair, signRequest, loadKeyring, memoryNonceStore } fr
 import { createQuarantine, memoryObjects, memoryManifest, defaultQuarantinePolicy } from "../tools/intel/lib/quarantine.js";
 import { createIngestHandler, checkEnvironment, ALLOWED_ENV, ERROR_CODES, CONTRACT_VERSION } from "../tools/intel/lib/ingest.js";
 import { createRegistry } from "../tools/intel/lib/validate.js";
+import { classifyRecord } from "../tools/intel/lib/redaction.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -148,22 +149,43 @@ try {
 
   const body = batch([rec("clean-1"), rec("secret-1", { log: `push failed with ${ghCanary}` }), rec("field-1", { api_key: apiCanary }), rec("chain-1", { log: "deployer 0x" + "Ab".repeat(20) })]);
   r = await send(mf, await signed(body));
-  const sha = crypto.createHash("sha256").update(body).digest("hex");
   check("accept: valid batch → 202 with counts (restricted records counted as quarantined)", r.status === 202 && r.body.records === 4 && r.body.accepted === 1 && r.body.quarantined === 2 && r.body.accepted_redacted === 1 && r.body.duplicate === false, r);
-  check("accept: stored under INT-016's content address", r.body.object_key === `quarantine/sha256/${sha}` && r.body.digest === `sha256:${sha}`, r.body);
   const stored = Buffer.from(await (await mf.dispatchFetch("http://test-control.invalid/object?key=" + encodeURIComponent(r.body.object_key))).arrayBuffer()).toString("utf8");
-  check("accept: quarantine holds the exact signed bytes (restricted stays in quarantine only)", stored === body);
+  const sha = crypto.createHash("sha256").update(stored).digest("hex");
+  check("accept: stored under INT-016's content address of the stored bytes", r.body.object_key === `quarantine/sha256/${sha}` && r.body.digest === `sha256:${sha}`, r.body);
+  const was = body.split("\n"), now = stored.split("\n");
+  check("redact first: no credential reaches the quarantine store (CI24-05)", leaked(stored).length === 0 && leaked(body).length === 2, now.slice(2, 4));
+  check("redact first: only the two records with a credential change; every other line is byte for byte", now.length === was.length && now.every((l, i) => (l === was[i]) === (i !== 2 && i !== 3)), now);
+  check("redact first: the redacted records keep their other fields", now[2] === was[2].replace(ghCanary, "[REDACTED:github_token]") && now[3] === was[3].replace(apiCanary, "[REDACTED:secret_field]"), now.slice(2, 4));
+  check("redact first: the stored records are still restricted, so never released", now.slice(1, -1).map((l) => classifyRecord(JSON.parse(l)).disposition).join() === "accept,quarantine,quarantine,accept_redacted");
+  check("redact first: the response says the stored bytes are not the signed ones", r.body.exact === false, r.body);
   const prov = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
   check("accept: provenance row binds repository, commit, run, workflow, artifact and the verified key", prov.length === 1 && prov[0].collector === "collector-1" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
+  check("redact first: the signed digest is not kept when the bytes changed", prov[0].declared_digest === null, prov);
   check("accept: response carries no canary", leaked(JSON.stringify(r.body)).length === 0);
 
   const body2 = batch([rec("second-collector")]);
   r = await send(mf, await signed(body2, { key: collector2, key_id: "collector-2" }));
   const prov2 = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
+  const sha2 = crypto.createHash("sha256").update(body2).digest("hex");
+  check("accept: a batch without a credential is stored as the exact signed bytes, with the signed digest", r.body.exact === true && r.body.digest === `sha256:${sha2}` && prov2[0].declared_digest === `sha256:${sha2}`, prov2);
   check("accept: provenance names the key that signed (a second collector key)", r.status === 202 && prov2.length === 1 && prov2[0].collector === "collector-2", prov2);
 
   r = await send(mf, await signed(body));
   check("idempotent: same bytes, new signature → 200 duplicate, still one object for them", r.status === 200 && r.body.duplicate === true && (await ctl(mf, "/list")).filter((k) => k.endsWith(sha)).length === 1, r);
+
+  // Nothing with a credential is stored when it cannot be replaced.
+  const before = (await ctl(mf, "/list")).length;
+  r = await send(mf, await signed(batch([rec("ok-1"), rec(ghCanary)])));
+  check("redact first: a credential in a field that cannot hold a marker (record_id) → 422 not_redactable", r.status === 422 && r.body.error.code === "not_redactable" && r.body.error.line === 3 && r.body.error.path === "record_id", r);
+  r = await send(mf, await signed(batch([rec("ok-1")], { source_artifact: ghCanary })));
+  check("redact first: a credential in the batch header → 422 credential_in_header", r.status === 422 && r.body.error.code === "credential_in_header" && r.body.error.path === "source_artifact", r);
+  r = await send(mf, await signed(batch([rec("ok-1")], { batch_id: "8.8.4.4" })));
+  check("redaction: customer data (a public address) in the batch header → 422 customer_data", r.status === 422 && r.body.error.code === "customer_data" && r.body.error.line === 1, r);
+  check("redact first: none of the three stored anything or echoed the value", (await ctl(mf, "/list")).length === before);
+  const marked = batch([rec("m-1", { log: "push with [REDACTED:github_token]" })]);
+  r = await send(mf, await signed(marked));
+  check("redact first: a record redacted by its sender keeps its bytes and is counted as quarantined", r.status === 202 && r.body.exact === true && r.body.quarantined === 1 && r.body.digest === "sha256:" + crypto.createHash("sha256").update(marked).digest("hex"), r);
 
   const logs = await ctl(mf, "/logs");
   const all = logs.join("\n");

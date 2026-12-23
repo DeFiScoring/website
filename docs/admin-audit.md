@@ -70,6 +70,7 @@ entries through `presentAuditRow` is requested from the owner of
 | `universe.subject.set` | `POST /api/admin/universe/changes` (`subject.set`; #241, not yet routed) | critical | — |
 | `universe.source.enable` | `POST /api/admin/universe/changes` (`source.enable`; #241, not yet routed) | critical | — |
 | `universe.source.disable` | `POST /api/admin/universe/changes` (`source.disable`; #241, not yet routed) | critical | — |
+| `compute.run.import` | `POST /api/admin/compute-runs/{run_id}/import` (#529, not yet routed) | critical | evidence bucket |
 
 A future control-plane mutation must get a row here and in `ACTIONS`. The
 test fails for a mutating admin handler that does not commit through
@@ -113,16 +114,13 @@ reference, so occurrences can be correlated without storing the value.
   long-term storage is #114's decision, and the chain must still verify
   afterwards.
 
-## Shared-secret route
+## Shared-secret route (retired)
 
-`POST /api/account/retention/run` (header `X-Admin-Token`) mutates with no
-attributable principal. **Decision: retire it** in favour of the session-gated
-`POST /api/admin/retention/run`, which is audited. The route lives in
-`worker/index.js`, which belongs to S03. Removal is requested from S03 (the
-contract index already lists "retire shared-secret POST
-/api/account/retention/run" as requested). `ADMIN_TOKEN` stays, because
-`/api/intel/*` still uses it. Until the route is removed it is the one
-unattributed mutation path, and it is listed here so it is not forgotten.
+`POST /api/account/retention/run` (header `X-Admin-Token`) pruned data with no
+attributable principal. It is removed; the path answers 404. Use the
+session-gated `POST /api/admin/retention/run`, which is audited. The daily
+prune still runs from the cron. `ADMIN_TOKEN` stays, because `/api/intel/*`
+still uses it.
 
 ## History
 

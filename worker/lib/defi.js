@@ -524,14 +524,22 @@ export async function getUniV3LpCount(chain, env, wallet) {
   }
   const data = abiEncodeSingleAddr(SEL_BALANCE_OF, wallet);
   const r = await ethCall(chain, env, UNI_V3_POSITION_MANAGER, data);
-  if (!r || r === '0x') return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true };
+  const canEnumerate = !!(chain.alchemy && env.ALCHEMY_KEY);
+  if (!r || r === '0x') {
+    // null: every provider failed, so the count is unread, not zero (#760).
+    // Flagged only where the primary provider is configured; without it a
+    // chain may never be readable, which is a coverage limit, not an outage:
+    // lpCountUnread says so, and keeps the empty count from reading as zero.
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
+             ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
+  }
   const count = Number(abiHexWord(r, 0));
 
   // lpCount is NFTs held, which over-counts: closed positions keep their
   // token. Resolve how many are live where we can afford to.
   let live = null;
   let valued = null;
-  if (count > 0 && chain.alchemy && env.ALCHEMY_KEY) {
+  if (count > 0 && canEnumerate) {
     live = await getUniV3ActivePositions(chain, env, wallet, count).catch(() => null);
     if (live?.positions?.length) {
       valued = await valueUniV3Positions(chain, env, live.positions).catch(() => null);
@@ -553,6 +561,9 @@ export async function getUniV3LpCount(chain, env, wallet) {
     // scorer must be able to tell "none live" from "we couldn't check".
     activeLpCount:   live ? live.activeLpCount : null,
     positionsRead:   live ? live.positionsRead : null,
+    // Slots we tried to read. Attempted minus read is a failed read; held
+    // minus attempted is the enumeration limit (or no batch provider) (#760).
+    positionsAttempted: canEnumerate ? Math.min(count, UNI_V3_MAX_ENUMERATE) : 0,
     // True when the wallet holds more NFTs than we enumerate; activeLpCount
     // is then a floor, not a total.
     lpCountTruncated: live ? live.truncated : null,

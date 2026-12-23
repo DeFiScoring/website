@@ -5,7 +5,7 @@
   - in-process or loopback providers;
   - a remote provider needs an unexpired approval record naming it, and is used only when a request names it;
   - nothing falls back to another provider.
-- Every model passes a default-deny gate (`authorizeModel`). The model registry (INT-051, #1119) supplies the real gate.
+- Every model passes a default-deny gate (`authorizeModel`). Cancellation and deadlines also cover pending authorization. Remote approval is checked before each provider call. The model registry (INT-051, #1119) supplies the model gate.
 - `tools/intel/runtime/contract-suite.mjs` holds ten provider contract checks. The mock runtimes pass all of them, and the deliberately broken mocks each fail the check aimed at them.
-- Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The tests are in `test/intel-runtime.mjs` (125 checks, offline).
+- Contract `tools/intel/contracts/runtime.v1.json` and doc `docs/intel/runtime.md`. The mock runtime tests in `test/intel-runtime.mjs` run offline.
 - No model or runtime is acquired, installed or run.

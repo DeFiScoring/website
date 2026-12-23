@@ -21,7 +21,15 @@ one of these **invalidation criteria** holds.
 | `context` | full 40-hex revision, each file with its SHA-256 at that revision, optional dependency versions, environment |
 | `reason` | a code, detail, and at least one evidence item `{kind, ref, observed, verification}` |
 | `invalidation` | at least one criterion |
+| `alternative` (optional) | `{ summary, ref }`: what was done or decided instead, and where |
+| `applicability_limits` (optional) | what the rejection does not cover |
 | `provenance` | recorder, time, audited commit, source refs |
+
+Leave an optional field out when the answer is not known; `null` is refused. The id covers both
+fields when they are present, and a record without them keeps the id it always had.
+**An alternative is a pointer, not guidance.** It stays in the rejected channel, and `render()`
+labels it `alternative_not_guidance`. It can be recommended only through its own admitted
+guidance record.
 
 Reason codes: `incorrect_result`, `regressed`, `unsafe`, `violates_policy`,
 `superseded`, `not_reproducible`. Evidence kinds: `test_run`,
@@ -78,7 +86,9 @@ provisional INT-025 admission `{id, digest, state: "admitted", reviewer,
 submitter}` where the digest equals `contentDigest(record)` and the reviewer
 is neither the submitter nor the recorder. A reviewer can pass
 `includeCandidates` to see candidates, which are marked `admitted: false`.
-When INT-025 lands, its admission state replaces this check.
+A `revoked` admission for the same id always wins, whatever its position, case or digest, so an
+older `admitted` record cannot keep a revoked one in use. The shape matches the record that
+INT-025's `admissionRecord()` returns (PR #1307, open).
 
 ## Files
 
@@ -105,6 +115,10 @@ node tools/intel/memory/status.mjs --at 9a3165dc4800bd7a7b0b2cc4dd4d0c5bfe96a97a
 | `boundary-table-edited-in-place` | `violates_policy` | re-run: editing the frozen v1 freshness row failed `score-boundaries` 421/422 ("Frozen table … matches its recorded sha256"). At current HEAD this record is `stale`, because `test/score-boundaries.mjs` changed after the recorded revision. |
 | `alert-reference-advanced-before-dispatch` | `regressed` | recorded only (commit message and PR #906); not re-run |
 
+On 2026-12-22 the three records gained an alternative and applicability limits. That changed their
+ids; each record's `source_refs` names the id it supersedes, and its `recorded_at` is the time of
+the new version. No admission existed for the old ids.
+
 The scratch edits were reverted; nothing in the repository was changed by them.
 
 ## Limitations
@@ -123,5 +137,7 @@ The scratch edits were reverted; nothing in the repository was changed by them.
   not ranked. INT-042 evaluates retrieval.
 - Three seed records do not measure usefulness; nothing here claims a
   qualified capability.
-- The architecture and register documents linked from the issue were not
-  reachable from this session.
+- The linked documents were read from extracts the owner supplied on
+  2026-12-22. They name no requirement for INT-041, so the GitHub issue is the specification. The
+  architecture document is an older proposal with its own INT numbers: an INT number here always
+  means the GitHub issue.

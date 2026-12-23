@@ -1,18 +1,13 @@
 // Residual verification of the risk ledgers: #760–#762, #766–#768, #770,
 // #783 and #784, items 13–20 of the S15 residual batch (2026-12-16).
 //
-// The modules live on S14's branch `claude/gallant-clarke-365o9k-risk`
-// (no PR yet), not on main. This suite loads them from a checkout:
-//
-//   RISK_ROOT=<checkout of that branch> node test/residual-risk-ledgers.mjs
-//
-// Without RISK_ROOT it looks in this tree. A module found in neither place
-// prints NOT RUN, which is never counted as a pass. Every expected value is
-// computed here by an independent oracle (exact rationals below) from the
-// numbers and rules in the issue, never read back from the module under test.
-// "[gap]" checks state the behaviour the issue requires and that the
-// branch at 0b4a8d72 lacks. The patch for them is in
-// docs/validation/residual/patches/s15/risk-ledgers.patch.
+// The modules are on main since #966, and the fixes for the "[gap]" checks since
+// 2026-12-22. RISK_ROOT=<checkout> runs the suite against another tree. A
+// missing module prints NOT RUN, which is never counted as a pass. Every
+// expected value is computed here by an independent oracle (exact rationals
+// below) from the numbers and rules in the issue, never read back from the
+// module under test. "[gap]" checks state behaviour the issue requires that the
+// modules first lacked.
 
 import path from "node:path";
 import { existsSync } from "node:fs";

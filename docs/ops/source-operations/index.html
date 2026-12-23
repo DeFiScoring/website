@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Source operations rehearsal</title>
+<style>
+  body { margin: 0; background: #fff; color: #17222c; font: 1rem/1.6 system-ui, sans-serif; }
+  main { max-width: 65rem; margin: auto; padding: 1rem; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+  label { display: grid; }
+  button, select { min-height: 44px; padding: .35rem .65rem; font: inherit; }
+  :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+  .controls { margin: .75rem 0; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .45rem; border-bottom: 1px solid #767676; }
+  @media (max-width: 42rem) { .review-controls { display: none; } }
+</style>
+<a href="#main">Skip to content</a>
+<main id="main" tabindex="-1">
+  <h1>Source operations rehearsal</h1>
+  <p>Local admin console fixture. Actions change this rehearsal only. No live publication or routing is available.</p>
+  <p><a href="../node-activation.md">Activation runbook</a></p>
+  <section aria-labelledby="incident-title">
+    <h2 id="incident-title">Incident and publication state</h2>
+    <form id="selection">
+      <label>Incident
+        <select name="incident"><option value="fork">Fork</option><option value="stale">Stale source</option>
+          <option value="gap">Incomplete replay</option><option value="mismatch">Checksum mismatch</option></select>
+      </label>
+      <label>Fixture role
+        <select name="role"><option value="operator">Infrastructure operator</option><option value="owner">Super Admin</option>
+          <option value="reviewer">Independent Super Admin</option><option value="denied">Support</option></select>
+      </label>
+      <label class="review-controls">Fixture elevation
+        <select name="elevation"><option value="fresh">Fresh</option><option value="expired">Expired</option></select>
+      </label>
+      <button>Load incident</button>
+    </form>
+    <div id="actions" class="controls" hidden>
+      <button type="button" data-action="acknowledge">Acknowledge</button>
+      <span class="review-controls">
+        <button type="button" data-action="freeze">Freeze</button>
+        <button type="button" data-action="replay">Replay affected range</button>
+        <button type="button" data-action="review">Review checksum</button>
+        <button type="button" data-action="resume">Resume fixture publication</button>
+      </span>
+    </div>
+    <p id="message" role="status">Loading admission and incident fixtures…</p>
+    <dl id="incident"></dl>
+    <h3>Fixture audit trail</h3>
+    <ol id="audit"></ol>
+  </section>
+  <section aria-labelledby="catalog-title">
+    <h2 id="catalog-title">Network admission catalog</h2>
+    <p id="revision"></p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Production candidate table">
+      <table id="production">
+        <caption>Production candidates</caption>
+        <thead><tr><th scope="col">Network</th><th scope="col">Decision</th><th scope="col">Requested source</th><th scope="col">Effective source</th><th scope="col">Publication</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <h3>Separate test modes</h3>
+    <ul id="tests"></ul>
+  </section>
+</main>
+<script type="module" src="./view.js"></script>
+</html>

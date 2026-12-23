@@ -145,7 +145,7 @@ network call (`test/intel-infra.mjs` runs it under a network tripwire). Like
 production, the workflow never writes remote D1 and never runs
 `wrangler secret put`.
 
-## Credential scope (researched 2026-12-20)
+## Credential scope (researched 2026-12-20, verified 2026-12-22)
 
 The owner created `INTEL_CLOUDFLARE_DEPLOY_TOKEN` on 2026-12-20 as an
 account-level user token:
@@ -156,25 +156,28 @@ account-level user token:
 It is stored in `intel-production`. **It is not authorized for deployment.**
 An account-level token can reach every Worker, database, bucket and queue in
 the account, so it is no evidence of resource isolation. Nothing in this
-repository reads, uses, rotates or revokes it; revocation is an owner
-decision.
+repository reads, uses, rotates or revokes it. On 2026-12-22 the owner
+decided to keep it and leave it unused (#1073).
 
-What current Cloudflare documentation says about narrower credentials. Sources
-were retrieved on 2026-12-20 through Cloudflare's documentation search. Direct
-page fetches from this environment were blocked, so pages were not re-read in
-full.
+What current Cloudflare documentation says about narrower credentials. The
+first reading (2026-12-20) came through Cloudflare's documentation search,
+with a truncated permission table. On 2026-12-22 the owner re-read the full
+pages in a browser (read-only audit, linked from #1073) and confirmed it, with
+the corrections below.
 
 | Product | Resource-scoped token? | Source and limits |
 |---|---|---|
 | Workers | **Yes, per Worker**, on account-owned tokens: scope "Specified Workers", role Editor. | <https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/>, <https://developers.cloudflare.com/changelog/post/2026-09-15-granular-worker-permissions/>, <https://developers.cloudflare.com/workers/authorization/>. Creating a new Worker needs account-level Workers Admin. Custom Domains are not covered. `wrangler login` OAuth does not support it. The legacy "Workers Scripts Edit" permission (the owner's token) applies to all Workers. |
-| D1 | **No per-database scope documented.** | D1 permissions are shown account-wide only. This conclusion rests on absence; the permission table was returned truncated. |
-| Queues | **No per-queue scope documented.** | Queues permissions are account-level. Whether a per-Worker Editor can register a queue consumer is unverified. |
-| R2 | **Partial.** Object read/write can be limited to named buckets, through R2's S3-compatible API tokens only. | <https://developers.cloudflare.com/r2/api/tokens/>. "Workers R2 Storage" and bucket administration remain account-wide (<https://developers.cloudflare.com/r2/platform/troubleshooting/>). |
+| D1 | **No.** Account-wide only (verified 2026-12-22). | <https://developers.cloudflare.com/fundamentals/api/reference/permissions/>: "The applicable scope of account permissions is com.cloudflare.api.account." D1 Read/Edit have no per-database scope. A per-Worker Editor may still bind an existing D1 database to its Worker; direct D1 access needs the account permission. |
+| Queues | **No.** Account-wide only (verified 2026-12-22). | Same reference: Queues Read/Edit are account-scoped. **A per-Worker Editor cannot create a queue consumer**: the consumer-create endpoint accepts Workers Admin, Queues Write or Workers Scripts Write (<https://developers.cloudflare.com/api/queues/consumers/methods/create/>). |
+| R2 | **Partial.** Object read/write can be limited to named buckets, through R2's S3-compatible API tokens only (verified 2026-12-22). | <https://developers.cloudflare.com/r2/api/tokens/>. A bucket-scoped token does not constrain a Worker's R2 bindings. Bucket administration, including lifecycle rules, needs account-wide Workers R2 Storage Write. |
 
 Conclusion: **no token on the shared account can be limited to the five intel
-resources.** Deploying a Worker whose bindings already exist needs only Editor
-on that Worker. Applying remote D1 migrations and administering queues or
-buckets need account-wide permissions, which reach production.
+resources.** Deploying a Worker whose D1 and R2 bindings already exist needs
+only Editor on that Worker, but the intel config also declares a queue
+consumer, which needs an account-wide permission. Applying remote D1
+migrations and administering queues or buckets need account-wide permissions
+too, and those reach production.
 
 Two remaining defects need code beyond this change:
 - Wrangler auto-provisions a bound resource that has no id. Version 4.173.1
@@ -205,12 +208,42 @@ the owner's and none is authorized here:
 
 **B. Shared account, explicitly accepted residual risk.**
 - Use an account-owned token with Specified Workers → `intel-engine` Editor.
+  Creating the Worker the first time needs Workers Admin, so the owner would
+  bootstrap it by hand.
+- That token cannot create the queue consumer the config declares. The owner
+  would create the consumer by hand, or the token would need an account-wide
+  queue permission, which defeats the purpose.
 - Optionally add an R2 S3-API token limited to the two buckets.
 - The owner administers D1 and the queues by hand, as an accepted risk.
 - The account-boundary denial would then need a reviewed replacement: for
   example, an allowlist of the account plus proof of the token's scope.
 
-Option B is a weaker boundary than A, and it is not implemented.
+Option B is a weaker boundary than A, and it is not implemented. The audit
+also found an account-wide budget alert named "StudioOS" on the Default
+account. The name suggests that the account serves more than DeFiScoring,
+which the owner has not confirmed. If so, that strengthens option A.
+
+## Provisioned state (owner audit, 2026-12-22)
+
+Read-only, by the owner in a browser; no change was made. Dashboard URLs are
+not reproduced because they carry account identifiers.
+
+| Item | Observed | Contract or note |
+|---|---|---|
+| GitHub environments | `intel-production`, `intel-collector`, `intel-review`, `intel-release`: required reviewer guillaumelauzier, admin bypass off, deployment branches exactly `main`. Only `intel-production` holds a secret (`INTEL_CLOUDFLARE_DEPLOY_TOKEN`) and a variable (`INTEL_CLOUDFLARE_ACCOUNT_ID`). | As designed (#1072, #1073). |
+| Deploys | No deployment to `intel-production`. All 58 retained runs of the intel workflow are pull requests. The deploy job was skipped in the first and latest runs; the audit did not open the runs between. | As designed. |
+| Worker | No `intel-engine` Worker exists. | Not deployed. |
+| Queues | `intel-work-queue` and `intel-work-queue-dlq`: retention 345600 s (4 days), delivery delay 0, no consumer. **Each shows one HTTP Push producer entry.** | The provisioning receipt said zero producers. HTTP Push lets any holder of a token with Queues write (including the kept deploy token) put messages on the queue, bypassing the Worker's ingestion switch. Nothing consumes them today. Whether the entry is a default display or an enabled producer is unverified. |
+| Queue limits (docs) | Paid plan: retention 60 s to 14 days (1209600 s), default 4 days; retries default 3, max 100. Queues are on the free plan too since 2026-02-04 (24-hour fixed retention). | <https://developers.cloudflare.com/queues/platform/limits/>, <https://developers.cloudflare.com/queues/platform/pricing/>. The INT-006 14-day `dead-letter` class needs retention raised to 14 days, or a shorter class. |
+| R2 buckets | `intel-quarantine`, `intel-artifact-store`: public dev URL off, no custom domain, no CORS. Each has only the default rule that aborts incomplete multipart uploads after 7 days. | The INT-006 `quarantine` (14 d) and `rejected` (7 d) classes are not enforced. Lifecycle rules support prefix filters and age in days (<https://developers.cloudflare.com/r2/buckets/object-lifecycles/>). |
+| D1 | `intel-metadata-db`: 12.29 kB, 0 tables (no schema applied). Time Travel 30 days on the paid plan. | <https://developers.cloudflare.com/d1/reference/time-travel/>. |
+| Plan and spend | Workers Paid. Account-wide billing cycle Dec 8–22: about $18, almost all Workers build minutes; the audit did not separate intel usage. One budget alert, $100, account-wide, named "StudioOS". | `spending.authorized` stays `false` (#1074). |
+
+Owner decisions these findings raise (none taken here):
+- whether the queues' HTTP Push producers are enabled, and if so whether to disable them;
+- queue retention: raise to 14 days, or shorten the `dead-letter` class;
+- R2 expiry rules for quarantine and rejected objects;
+- an intel-specific budget; the only alert today is account-wide.
 
 ## Validation (dry-run and local emulation)
 
@@ -252,8 +285,7 @@ Nothing is applied to a remote database.
 
 - The ingestion endpoint is not implemented. The Worker refuses `/ingest`.
 - The environment's protection rules are GitHub settings that this repository
-  cannot test. The owner verified them in the browser on 2026-12-20. This
-  session could not read them (the environments API is not reachable from
-  here).
+  cannot test. The owner verified them in the browser on 2026-12-20 and again
+  on 2026-12-22.
 - The dry-run proves that the config bundles and that its bindings parse. It
   does not prove that the resources exist or what the token can reach.

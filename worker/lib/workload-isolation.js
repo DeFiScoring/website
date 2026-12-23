@@ -247,7 +247,7 @@ export async function reserve(store, pol, req, ctx = {}) {
 
   if (!pol.providers[provider]) return no(REASONS.UNKNOWN_PROVIDER);
   if ((lane === "ingest" || lane === "backfill") && ctx.transport !== "dataset"
-      && env.ENVIRONMENT && env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
+      && ctx.env && env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
     return no(REASONS.NON_PRODUCTION);
   }
 
@@ -389,6 +389,35 @@ export async function runReplay(ledger, pol, { op_id, now, ctx = {}, sinks = {} 
   if (!decision.admitted) return { ok: false, decision };
   if (!Object.prototype.hasOwnProperty.call(sinks, ctx.sink)) return { ok: false, decision: { ...decision, admitted: false, reason: REASONS.REPLAY_SINK } };
   return { ok: true, decision, result: await fn(sinks[ctx.sink]) };
+}
+
+/**
+ * Build an op id from parts: lower-cased, characters outside [a-z0-9:._-]
+ * replaced by "-", at most 128 characters. Parts are joined with ":".
+ */
+export function opId(...parts) {
+  let s = parts.map((p) => String(p ?? "")).join(":").toLowerCase().replace(/[^a-z0-9:._-]/g, "-");
+  if (!/^[a-z0-9]/.test(s)) s = "op" + s;
+  if (s.length < 3) s = s.padEnd(3, "-");
+  return s.slice(0, 128);
+}
+
+/**
+ * Optional admission around one provider call, for job loops.
+ * `admission` is { store, policy } or null/undefined. With none, returns
+ * null and the caller proceeds exactly as without lane admission.
+ * Otherwise returns reserve()'s decision; the caller makes the call only if
+ * decision.admitted, then calls settleCall() with what it used.
+ */
+export async function admitCall(admission, { lane, provider, cost, now, op }, ctx = {}) {
+  if (!admission) return null;
+  return reserve(admission.store, admission.policy, { op_id: op, lane, provider, cost, now }, { origin: "scheduled", ...ctx });
+}
+
+/** Settle an admitCall() decision. No-op when admission is off or the call was refused. */
+export async function settleCall(admission, decision, { now, used }) {
+  if (!admission || !decision || !decision.admitted || decision.degraded) return null;
+  return commit(admission.store, admission.policy, decision, { now, used });
 }
 
 /**

@@ -1,6 +1,8 @@
 // #847 sealed view with a common cutoff. Synthetic reads only.
 import * as M from "../worker/lib/portfolio-membership.js";
 import * as V from "../worker/lib/portfolio-cutoff.js";
+import { incidentState, newsIncidentAttachment } from "../assets/js/pro/news-impact.js";
+import { NEWS_BOOK, NEWS_CLAIMS } from "../assets/js/pro/news-samples.js";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
@@ -58,6 +60,12 @@ check("assistant projection of a partial view is labelled partial with its missi
 check("projections never carry tenant or account-holder identity beyond the account key", !JSON.stringify(pb).includes("tenant_a"), null);
 check("an unknown audience is refused", V.clientProjection(v1, "public").error === "unknown_audience", null);
 check("a different membership version is a different job", V.jobIdFor({ tenant_id: "tenant_a", book_id: "book_1", membership_version: 9, cutoff: T0, policy_revision: "pol-1" }) !== v1.job_id, null);
+const lateNews = { ...NEWS_CLAIMS[0], claim_id: "cl_late", observed_at: new Date(T0 + MIN).toISOString() };
+const incident = incidentState({ book: NEWS_BOOK, at: pb.cutoff, claims: [NEWS_CLAIMS[0], lateNews] });
+const incidentReport = newsIncidentAttachment(incident, { book_id: v1.book_id, at: pb.cutoff });
+check("#855 incident and report use the sealed cutoff and withhold a later observation",
+  incident.incidents.length === 1 && incident.incidents[0].impact.applied && incidentReport.as_of === pb.cutoff
+    && incidentReport.book_id === "book_1" && !incidentReport.rows.some((row) => row.label.includes("cl_late")), null);
 
 console.log("check 19: cross-tenant portfolio ids (#847)");
 {

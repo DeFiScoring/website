@@ -14,7 +14,7 @@
  */
 import { sha256 } from './walk-forward.mjs';
 
-export const PERMITTED_USE_VERSION = '0.1.1';
+export const PERMITTED_USE_VERSION = '0.1.2';
 export const INDICATOR_STATES = Object.freeze(['supported', 'inapplicable', 'unverified']);
 export const USE_STATES = Object.freeze(['unresolved', 'permitted', 'prohibited', 'expired', 'blocked']);
 
@@ -73,17 +73,28 @@ function policyTime(value) {
   return Date.parse(value);
 }
 
-const normalise = (value) => typeof value === 'string' ? value.trim().toLowerCase() : '';
+// Compatibility forms (full-width letters, non-breaking spaces) fold to plain
+// text, invisible format characters are dropped, and whitespace runs collapse,
+// so spelling cannot route a request past a refusal (S18-F10).
+const fold = (value) => value.normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const normalise = (value) => typeof value === 'string' ? fold(value) : '';
+// Request kinds also treat spaces, hyphens and underscores alike.
+const kindOf = (value) => normalise(value).replace(/[\s_-]+/g, '_');
+const absent = (value) => value === undefined || value === null;
 const nonblank = (value) => typeof value === 'string' && value.trim().length > 0;
 const textList = (value) => Array.isArray(value) && value.every(nonblank);
 
 /** Decide a request against the matrix. */
 export function decide(matrix, req, options) {
-  const kind = normalise(req.kind);
+  if (!absent(req.kind) && typeof req.kind !== 'string') return { decision: 'blocked', reason: 'request_kind_invalid' };
+  const kind = kindOf(req.kind);
   if (kind === 'automated_credit_decision') return { decision: 'prohibited', reason: 'automated_credit_decisions_prohibited' };
   if (kind === 'personal_advice') return { decision: 'unanswered', reason: 'personal_advice_not_given', response: 'We cannot give personal advice. The page shows control facts and their sources only.' };
-  const u = matrix.find((x) => gateKey(x) === gateKey(req));
-  if (!u) return { decision: 'blocked', reason: 'gate_reset_unreviewed', key: gateKey(req) };
+  const rows = matrix.filter((x) => gateKey(x) === gateKey(req));
+  if (!rows.length) return { decision: 'blocked', reason: 'gate_reset_unreviewed', key: gateKey(req) };
+  // Two rows for one gate leave the decision to row order: refuse instead (S18-F16).
+  if (rows.length > 1) return { decision: 'blocked', reason: 'gate_ambiguous', key: gateKey(req) };
+  const [u] = rows;
   if (u.state === 'prohibited') return { decision: 'prohibited', reason: 'use_prohibited' };
   if (u.state !== 'permitted') return { decision: 'blocked', reason: `use_${u.state}` };
   const now = policyTime(options?.now);
@@ -91,6 +102,7 @@ export function decide(matrix, req, options) {
   const expiry = policyTime(u.expires_at);
   if (!Number.isFinite(expiry)) return { decision: 'blocked', reason: 'assessment_expiry_invalid', renewal_trigger: u.renewal_trigger };
   if (expiry <= now) return { decision: 'blocked', reason: 'assessment_expired', renewal_trigger: u.renewal_trigger };
+  if (!absent(req.distribution) && typeof req.distribution !== 'string') return { decision: 'blocked', reason: 'distribution_invalid' };
   if (normalise(req.distribution) === 'external') {
     const reviewed = policyTime(u.decision_date);
     if (!(nonblank(u.reviewer_role) && nonblank(u.review_ref) && Number.isFinite(reviewed) && reviewed <= now)) {

@@ -281,6 +281,8 @@ export async function evidenceBody(db, got, { id, register, now }) {
   const rated = item.state === 'rated' && item.overall?.severity != null;
   return {
     evidence_version: EVIDENCE_VERSION,
+    // The contract shape (#156), with the id as the snapshot holds it. `asset` stays for existing readers.
+    subject: { subject_type: SUBJECT_TYPE, subject_id: id },
     asset: { subject_type: SUBJECT_TYPE, asset_id: id, name: null, symbol: null, name_reason: 'not-recorded', classes: item.class_label ? [item.class_label] : [], issuer: null },
     snapshot: {
       snapshot_id: item.snapshot_id, cohort_id: snap.cohort_id, as_of: asOf, published_at: item.published_at, content_hash: snap.content_hash,

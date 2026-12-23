@@ -271,7 +271,7 @@ function ingestAnswer(kind, partition, t) {
   return feedAnswer(kind);   // the same synthetic fault shapes as the sanctions feed
 }
 async function ingestCase(kind) {
-  const env = await freshEnv({ INGEST_ENABLED: "1" });
+  const env = await freshEnv({ ENVIRONMENT: "production", INGEST_ENABLED: "1" });
   const sources = [{ source_id: "fixture-prices", adapter: "fixture", partitions: ["hit", "ok"] }];
   const h = installProviderHarness();
   let calls = 0, tickT = ING_T;

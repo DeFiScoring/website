@@ -70,7 +70,7 @@ try {
           success: true, tier: plan, status: "active", complete: true, quotas: {},
         } });
         if (url.pathname === "/api/v2/reports/capabilities") return route.fulfill({ json: {
-          ...resolveCapabilities({ account: { id: "solo-fixture", plan, plan_status: "active" } }),
+          ...resolveCapabilities({ account: { id: "solo-fixture", plan, plan_status: "active" }, flags: { pro_reports: true } }),
           account_ref: "acct_fixture_solo", commentary_available: ai,
           ...(commentaryAllowed && url.searchParams.get("revision") === revision.digest ? { accepted_commentary: accepted } : {}),
         } });

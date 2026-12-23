@@ -234,7 +234,7 @@ check("a wrapper cycle is unresolved value shown as missing, never counted", cyc
 
 /* ================= §1 #743–#778 ================= */
 section("§1 #743–#778: create, save, reopen, preview and export locally");
-const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" } });
+const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } });
 check("a solo Pro account may do every personal action and no restricted one", PERSONAL_ACTIONS.every((a) => caps.allowed.includes(a)) && RESTRICTED_ACTIONS.every((a) => !caps.allowed.includes(a)));
 const store = memoryStorage({});
 const lib = createLibrary({ storage: store, accountId: "u_solo", now: () => "2026-12-02T09:00:00Z", random: (() => { let i = 0; return () => `r${++i}`; })() });
@@ -395,10 +395,10 @@ check("#782 a membership change between periods is attributed, not shown as perf
 section("§10 #871: personal Pro report acceptance");
 check("AC1 two-wallet fixture with one excluded asset: created, saved, reopened, previewed, exported", saved.ok && reopened && owner.status === "ready" && REV.positions.some((p) => p.reason === "excluded_by_owner") && REV.account_subtotals.length === 2);
 check("AC1 zero AI budget and no external host: no token, connection, archive or second seat is required",
-  networkCalls === 0 && can({ account: { id: "u_solo", plan: "pro", plan_status: "active", ai_balance: "0" } }, "export_pdf").ok && !caps.allowed.includes("archive") && !caps.allowed.includes("client_review"));
+  networkCalls === 0 && can({ account: { id: "u_solo", plan: "pro", plan_status: "active", ai_balance: "0" }, flags: { pro_reports: true } }, "export_pdf").ok && !caps.allowed.includes("archive") && !caps.allowed.includes("client_review"));
 check("AC1 #856 treats all three personal Pro report formats as zero-inference rights",
   ["pdf", "csv", "json"].every((format) => {
-    const right = planRight("pro", `report_export_${format}`, { flag: true, ai_balance_nano: 0 });
+    const right = planRight("pro", `report_export_${format}`, { flags: { pro_reports: true }, ai_balance_nano: 0 });
     return right.allowed && right.consumes === "none" && right.inference_tokens === 0;
   }));
 const all = [OUT.json, OUT.csv, OUT.pdf];

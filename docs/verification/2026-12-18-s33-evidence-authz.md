@@ -31,6 +31,7 @@ Still open for #751 as a whole: the #941 ledger, R2 provisioning, a real isolate
 ## #744 findings (for S14, draft #940)
 
 - **F06, `distributionGate` fails open.** When `rights` is omitted or null, or a field's decision is missing, unrecognised or `"Deny"`, the gate returns `proceed`. Only the exact string `deny` blocks. Criterion 1 says unknown terms block a use even on a paid plan. The evaluator itself passed every probe. Suggested fix: require `rights` to be a non-empty object whose every decision is in `DECISIONS`, and deny otherwise. Probe: `docs/verification/s33/probe-744-distribution-gate.mjs`.
+  - **Update 2026-12-22: fixed.** #940 merged with the defect. The gate now denies missing rights (`rights_missing`) and unrecognised decisions (`field_decision_unknown`), and all 14 probes pass.
 - **F07, three high CodeQL alerts** in `prototype/744/permissions-step.html` (lines 124, 129 and 131). Fixture values are set through `innerHTML`. This is #940's red CodeQL check.
 - API and MCP enforcement cannot be wired on main. Neither the MCP server nor the `ctx.rights` seam is there. No stand-in was built.
 

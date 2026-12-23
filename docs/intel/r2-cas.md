@@ -101,6 +101,8 @@ the test checks that the put, delete and row counts are unchanged.
 
 **Report shape:** `{ schema: "intel.cas-reconciliation", version: 1, bucket, generated_at, content_verified, ok, critical, counts, findings }`.
 
+**Incomplete listing:** if R2 reports a truncated listing without a new cursor, reconciliation stops with `list-incomplete`. A partial listing would otherwise report every unlisted object as missing.
+
 **Determinism:** findings are sorted, so the same state gives the same report.
 This also holds across page sizes.
 

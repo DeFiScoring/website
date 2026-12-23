@@ -1,0 +1,11 @@
+## Unreleased — Internal intelligence: qualified experience consolidation (#1138)
+
+- `tools/intel/experience/consolidate.mjs` (contract `tools/intel/contracts/experience-consolidation.v1.json`)
+  builds an immutable, digest-bound experience generation from admitted lessons. Each lesson
+  carries scope, provenance and dependencies; only admitted lessons with `rag` rights enter.
+- Contradictions stay visible: both sides are kept, marked contested and never served as guidance.
+  Revoked lessons, lessons from revoked sources and their dependents cannot enter a new generation,
+  and a revocation sequence can never go backwards.
+- Admissions are read in the shape INT-025 (PR #1307) returns: only state `admitted` enters, and a
+  revoked record for the same lesson always wins.
+- Internal tooling only; nothing is deployed or published.

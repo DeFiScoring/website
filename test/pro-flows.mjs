@@ -58,6 +58,17 @@ check("date and wallet filters combine", bOnly.rows.every((r) => r.wallets.inclu
 const eth = flowRows(S, { asset: "ast_eth" });
 check("an asset filter on the received token still finds the swap once", eth.rows.length === 1 && eth.rows[0].kind === "swap");
 check("rows are in date order", all.rows.every((r, i, xs) => i === 0 || xs[i - 1].at <= r.at));
+const dex = flowRows(S, { book: S.book.book_id, protocol: "sample_dex", from: "2026-11-08", to: "2026-11-08", wallet: "wal_a" });
+check("the protocol and date scope keeps one economic swap and its separate fee",
+  dex.rows.length === 2 && dex.rows.filter((r) => r.kind === "swap").length === 1
+  && dex.rows.every((r) => r.at === "2026-11-08" && r.protocol_label === "Sample DEX"), dex.rows);
+const bridgeOnly = flowRows(S, { protocol: "sample_bridge" });
+check("the bridge protocol scope still shows pending, never a received contribution",
+  bridgeOnly.rows.length === 1 && bridgeOnly.rows[0].kind === "unresolved" && /pending, not received/.test(bridgeOnly.rows[0].notes.join(" ")));
+check("a labelled exchange deposit belongs to the unattributed scope",
+  flowRows(S, { protocol: "unattributed" }).rows.some((r) => r.cites.includes(cex.cites[0]) && r.kind === "unresolved"));
+check("another book cannot fall back to the sample book's rows", flowRows(S, { book: "bk_other" }).rows.length === 0);
+check("chart point IDs stay unique in the current evidence revision", new Set(all.rows.map((r) => r.point_id)).size === all.rows.length);
 
 // Superseded revision.
 const c = compareRevisions(S, "rev_2", "rev_1");
@@ -66,6 +77,16 @@ check("the comparison names the replaced receipt on each side", c.added.length =
 check("both manifests are kept and differ", c.current.manifest_hash !== c.superseded.manifest_hash && /never merged/.test(c.note));
 check("the superseded revision can be viewed and is marked superseded", revisionOf(S, "rev_1").superseded === true && flowRows(S, { revision: "rev_1" }).rows.some((r) => r.cites[0] === "eip155:1:0xunk_old:0"));
 check("an unknown revision id falls back to the current one", revisionOf(S, "nope").revision_id === "rev_2");
+const dexCompare = compareRevisions(S, "rev_2", "rev_1", { protocol: "sample_dex" });
+check("revision comparison applies identical filters to both sides",
+  dexCompare.added.length === 0 && dexCompare.removed.length === 0 && dexCompare.changed.length === 0 && dexCompare.unchanged === 2, dexCompare);
+const corrected = structuredClone(S);
+const priorDeposit = corrected.revisions[1].rows.find((r) => r.kind === "contribution");
+priorDeposit.amount = "490";
+corrected.revisions[1].receipts[priorDeposit.cites[0]].amount = "490";
+const delta = compareRevisions(corrected, "rev_2", "rev_1");
+check("a corrected amount on the same receipt is reported as changed rather than unchanged",
+  delta.changed.length === 1 && delta.changed[0].current.amount === "500" && delta.changed[0].superseded.amount === "490", delta.changed);
 
 // Local report: currency, units, fees and omissions stay visible.
 const att = flowAttachment(S, a, { book_id: S.book.book_id });
@@ -83,6 +104,12 @@ const csv = parseCSV(toCSV(model));
 check("CSV carries the flow rows with evidence refs", csv.filter((r) => r.record_type === "attachment_row").length === att.rows.length && csv.some((r) => /eip155:1:0x/.test(r.detail || "")), csv.slice(0, 3));
 const allAtt = flowAttachment(S, all, { book_id: S.book.book_id });
 check("the combined report shows the swap once with its pool-leg row labelled", allAtt.rows.filter((r) => /Swap: gave/.test(r.label)).length === 1 && allAtt.rows.some((r) => /Pool-leg inputs/.test(r.label) && r.value === "399.50" && /not member volume/.test(r.state)));
+const dexAtt = flowAttachment(S, dex, { book_id: S.book.book_id });
+check("the report records the selected book, wallet, protocol, window and omitted rows",
+  /Book North, Wallet A, all assets, Sample DEX\. Filter window 2026-11-08 to 2026-11-08\. 9 row\(s\) outside/.test(dexAtt.notes.join(" ")), dexAtt.notes);
+const wider = flowAttachment(S, flowRows(S, { book: S.book.book_id, protocol: "sample_dex", wallet: "wal_a" }), { book_id: S.book.book_id });
+check("different filter scopes create distinct attachment IDs even if their rows match",
+  JSON.stringify(dexAtt.rows) === JSON.stringify(wider.rows) && dexAtt.id !== wider.id);
 const h = attachmentHandoff({ source: "flows", route: "/dashboard/flows/", book_id: S.book.book_id, cutoff: att.as_of, attachments: [att] });
 check("the hand-off is a valid report-handoff/1 for the same book", h.schema === "report-handoff/1" && h.view.book_id === h.input.book_id);
 

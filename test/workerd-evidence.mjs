@@ -19,6 +19,8 @@
  *      and bytes after the runtime is disposed and started again from disk.
  *   4. Replay after an out-of-order provider response: same refs, no new
  *      objects or rows, provenance from the first write kept.
+ *   5. An offline computation run (#529) goes requested to imported through
+ *      the D1 store, with its outputs in this evidence store.
  *
  * Offline: no outbound network, no production binding; synthetic data only.
  *   node test/workerd-evidence.mjs
@@ -30,7 +32,10 @@ import * as H from "../scripts/workerd-harness.mjs";
 import {
   OBJECT_STATE, OBJECT_CLASSES, READ_STATE, putObject, readObject, expire, publishWithEvidence, objectKey,
 } from "../worker/lib/evidence-store.js";
-import { createD1EvidenceManifest, createR2EvidenceBucket, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
+import { createD1EvidenceManifest, createR2EvidenceBucket, evidenceStoreFromEnv, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
+import { importResult } from "../worker/lib/compute-run.js";
+import { d1ComputeRunStore } from "../worker/lib/compute-run-d1.js";
+import { rehearse } from "../scripts/compute/rehearsal.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -244,6 +249,22 @@ rt = await boot();
   const row = await store.manifest.get(firstPass[0].ref);
   check("…and the first write's provenance is kept (ingested_at, observed_at not rewritten)",
     Number(row.ingested_at) === NOW + 100 && Number(row.observed_at) === pages[2].envelope.observed_at, row);
+}
+
+/* ---------- 5. an offline computation run (#529), requested to imported ---------- */
+{
+  const store = d1ComputeRunStore(rt.db, { evidence: evidenceStoreFromEnv({ HEALTH_DB: rt.db, [EVIDENCE_BUCKET_BINDING]: rt.r2 }) });
+  const run = await rehearse({ store });
+  const outputs = (await rt.db.prepare("SELECT path, ref FROM compute_run_outputs ORDER BY path").all()).results;
+  check("compute run: the local runner's result goes requested to imported on workerd's D1 and R2",
+    run.result.status === "imported" && run.transitions.map((x) => x.to).join(">") === "requested>dispatched>running>succeeded>imported"
+      && JSON.stringify(outputs.map((x) => [x.path, x.ref])) === JSON.stringify(run.envelope.outputs.files.map((f) => [f.path, f.sha256])), { log: run.transitions, outputs });
+  const bytes = await Promise.all(outputs.map((o) => readObject(evidenceStoreFromEnv({ HEALTH_DB: rt.db, [EVIDENCE_BUCKET_BINDING]: rt.r2 }), o.ref)));
+  check("…and every output reads back verified", bytes.length === 2 && bytes.every((b) => b.state === READ_STATE.OK), bytes.map((b) => b.state));
+  const again = await importResult(store, run.envelope, { content: run.content, pull: true, now: "2026-12-01T02:00:00Z" });
+  check("…a duplicate completion is a no-op", again.status === "duplicate" && (await store.transitions(run.manifest.run_id)).length === 5, again);
+  const stale = await store.appendTransition({ run_id: run.manifest.run_id, seq: 5, from: "succeeded", to: "rejected", at: "2026-12-01T02:00:00Z", detail: null }).then(() => null, (e) => e.code);
+  check("…a stale writer gets state_conflict from workerd's batch and writes nothing", stale === "state_conflict" && (await store.transitions(run.manifest.run_id)).length === 5, stale);
 }
 
 await rt.mf.dispose();

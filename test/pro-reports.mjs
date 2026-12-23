@@ -29,7 +29,7 @@ for (const s of ["", "abc", "a".repeat(55), "a".repeat(56), "a".repeat(64), "Ã©â
 check("canonical JSON sorts keys and refuses NaN", canonicalJson({ b: 1, a: [2, "x"] }) === '{"a":[2,"x"],"b":1}' && (() => { try { canonicalJson({ x: NaN }); return false; } catch { return true; } })());
 
 /* ============ #774 capabilities ============ */
-const acct = (plan, plan_status = "active") => ({ account: { id: "u1", plan, plan_status } });
+const acct = (plan, plan_status = "active") => ({ account: { id: "u1", plan, plan_status }, flags: { pro_reports: true } });
 const proCaps = resolveCapabilities(acct("pro"));
 check("#774 solo Pro: every personal action allowed", PERSONAL_ACTIONS.every((a) => proCaps.allowed.includes(a)), proCaps.denied);
 check("#774 solo Pro: no seat or AI field is evaluated", !EVALUATED_FIELDS.some((f) => /seat|ai/i.test(f)) &&

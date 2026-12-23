@@ -1,0 +1,13 @@
+## Unreleased — Symbol and dependency graph for the internal intelligence system (#1100)
+
+- `tools/intel/code/js-parse.mjs` is a dependency-free JavaScript tokenizer
+  and module parser: declaration spans, class members, import and export
+  aliases, `import()`, `require()`. It never runs what it reads.
+- `tools/intel/code/graph.mjs` builds `intel.code-graph.v1` from a pinned
+  commit (#1099): resolved edges, unresolved edges with a reason, aliases
+  traced to their definition, cycles, and Jekyll includes and layouts.
+- `structuralExtractor` can replace the regular-expression stand-in of the
+  code index (#1103); the default is unchanged.
+- Internal, offline and provisional. `test/intel-code-graph.mjs`: 50 checks,
+  including a comparison with esbuild over every indexed JavaScript file.
+- Docs: `docs/intel/code-graph.md`.

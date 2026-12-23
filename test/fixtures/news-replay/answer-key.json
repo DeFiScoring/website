@@ -1,0 +1,71 @@
+[
+  {
+    "id": "quiet", "at": "2026-03-01T00:00:00Z",
+    "expect": { "current": [], "superseded": [], "independent_observations": 0 }
+  },
+  {
+    "id": "incompatible_basis", "at": "2026-03-11T06:00:00Z",
+    "reports": ["r_disc_1", "r_voice_a", "r_hourly", "r_oracle"], "combine_ids": ["r_voice_a", "r_hourly"],
+    "expect": { "current": ["r_disc_1", "r_hourly", "r_oracle", "r_voice_a"], "independent_observations": 4, "combine_ok": false, "combine_reason": "not_combinable" }
+  },
+  {
+    "id": "syndication", "at": "2026-03-11T06:00:00Z",
+    "reports": ["r_disc_1", "r_disc_2", "r_disc_3", "r_disc_4", "r_disc_5"], "combine_ids": ["r_disc_1", "r_disc_2"],
+    "expect": { "current": ["r_disc_1", "r_disc_2", "r_disc_3", "r_disc_4", "r_disc_5"], "independent_observations": 1, "combine_ok": false, "combine_reason": "shared_origin" }
+  },
+  {
+    "id": "shared_data", "at": "2026-03-11T06:00:00Z",
+    "reports": ["r_voice_a", "r_voice_b"], "combine_ids": ["r_voice_a", "r_voice_b"],
+    "expect": { "current": ["r_voice_a", "r_voice_b"], "independent_observations": 1, "combine_ok": false, "combine_reason": "shared_origin" }
+  },
+  {
+    "id": "source_withdrawn", "at": "2026-03-14T00:00:00Z", "removed_source": "src_wire",
+    "reports": ["r_hourly", "r_hourly_fix", "r_oracle", "r_voice_a"], "combine_ids": ["r_hourly", "r_voice_a"],
+    "expect": { "current": ["r_oracle", "r_voice_a"], "superseded": [], "independent_observations": 2, "combine_ok": false, "combine_reason": "observation unavailable" }
+  },
+  {
+    "id": "uncertain_time", "at": "2026-03-14T00:00:00Z",
+    "reports": ["r_disc_1", "r_blog", "r_untimed", "r_impossible"],
+    "expect": { "current": ["r_blog", "r_disc_1"], "not_placed": ["r_impossible", "r_untimed"], "independent_observations": 1 }
+  },
+  {
+    "id": "before_correction_and_recovery", "at": "2026-03-11T06:00:00Z",
+    "reports": ["r_hourly", "r_hourly_fix", "r_settle"], "combine_ids": ["r_hourly_fix", "r_hourly"],
+    "expect": { "current": ["r_hourly"], "superseded": [], "independent_observations": 1, "combine_ok": false, "combine_reason": "observation unavailable" }
+  },
+  {
+    "id": "observed_correction_and_recovery", "at": "2026-03-14T00:00:00Z",
+    "reports": ["r_hourly", "r_hourly_fix", "r_settle"],
+    "expect": { "current": ["r_hourly_fix", "r_settle"], "superseded": ["r_hourly"], "independent_observations": 2 }
+  },
+  {
+    "id": "unrelated_correction", "at": "2026-03-14T00:00:00Z",
+    "reports": ["r_hourly", "r_wrong_target"],
+    "expect": { "current": ["r_hourly", "r_wrong_target"], "superseded": [], "independent_observations": 2, "unresolved_supersession": [{ "report_id": "r_wrong_target", "supersedes": "r_hourly" }] }
+  },
+  {
+    "id": "comparable_disagreement", "at": "2026-03-11T06:00:00Z",
+    "reports": ["r_voice_a", "r_independent_low"], "combine_ids": ["r_voice_a", "r_independent_low"],
+    "expect": { "current": ["r_independent_low", "r_voice_a"], "independent_observations": 2, "combine_ok": true, "combine_value": "0.88" }
+  },
+  {
+    "id": "proposed", "at": "2026-11-03T00:00:00Z", "reports": [], "governance": true,
+    "expect": { "stage": "proposed", "in_effect": false }
+  },
+  {
+    "id": "voted", "at": "2026-11-06T00:00:00Z", "reports": [], "governance": true,
+    "expect": { "stage": "voted", "in_effect": false }
+  },
+  {
+    "id": "executed_scheduled", "at": "2026-11-09T12:00:00Z", "reports": [], "governance": true,
+    "expect": { "stage": "executed", "in_effect": false }
+  },
+  {
+    "id": "executed_effective", "at": "2026-11-10T00:00:00Z", "reports": [], "governance": true,
+    "expect": { "stage": "executed", "in_effect": true }
+  },
+  {
+    "id": "finalized", "at": "2026-11-21T00:00:00Z", "reports": [], "governance": true,
+    "expect": { "stage": "finalized", "in_effect": true }
+  }
+]

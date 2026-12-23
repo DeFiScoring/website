@@ -189,14 +189,22 @@ export function evaluateField({ register, policies }, field, request) {
  * The three independent checks. `entitlement` = { allowed, reason },
  * `tenant` = { authorized, reason }, `rights` = the field decisions. A denial
  * of either of the first two carries no field detail.
+ *
+ * Rights fail closed. They must be a plain object with at least one field,
+ * and every field must carry one of DECISIONS exactly: absent rights mean the
+ * check was not made, and an unknown decision is not permission.
  */
-export function distributionGate({ entitlement, tenant, rights }) {
+export function distributionGate({ entitlement, tenant, rights } = {}) {
   if (!tenant || tenant.authorized !== true) return { ok: false, decision: 'deny', reason: 'tenant_not_authorized' };
   if (!entitlement || entitlement.allowed !== true) return { ok: false, decision: 'deny', reason: 'plan_not_entitled' };
-  const fields = rights || {};
-  const blocked = Object.entries(fields).filter(([, d]) => d.decision === 'deny').map(([k]) => k);
+  const fields = rights && typeof rights === 'object' && !Array.isArray(rights) ? Object.entries(rights) : [];
+  if (!fields.length) return { ok: false, decision: 'deny', reason: 'rights_missing' };
+  const where = (test) => fields.filter(([, d]) => test(d?.decision)).map(([k]) => k).sort();
+  const unknown = where((x) => !DECISIONS.includes(x));
+  if (unknown.length) return { ok: false, decision: 'deny', reason: 'field_decision_unknown', fields: unknown };
+  const blocked = where((x) => x === 'deny');
   if (blocked.length) return { ok: false, decision: 'deny', reason: 'field_denied', fields: blocked };
-  return { ok: true, decision: 'proceed', withheld: Object.entries(fields).filter(([, d]) => d.decision === 'withhold').map(([k]) => k).sort() };
+  return { ok: true, decision: 'proceed', withheld: where((x) => x === 'withhold') };
 }
 
 // ── Rendering one artifact on one channel ───────────────────────────────────
