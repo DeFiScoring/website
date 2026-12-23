@@ -81,6 +81,7 @@ Inputs: points `{ts, venue, price, currency}`; reference currency and value; win
 6. **Time beyond tolerance** is covered time in which the deviation is > `tolerance` (strictly). At exactly the tolerance a point is within it.
 7. **Episodes.** An episode starts at a usable instant with deviation > tolerance after one within it (or at the first). It ends at the first later usable instant within tolerance (the recovery observation); `recovery_seconds` = recovery − start. **Its unobserved time is the gap time between its start and its recovery**, or between its start and the window end if it never recovers. A recovered episode with unobserved time > 0 has `recovery_bound: "upper"`: the recovery happened no later than the stated time, and may have been earlier.
 8. **State:** `depegged_in_window` if the last episode is unrecovered, else `deviating` if any episode, else `within_tolerance`. `max_deviation` is the largest deviation, rounded to 10 dp. `recovery_seconds` (top level) is the longest recovered episode.
+9. **Window.** Every result from step 4 on, including an abstention, repeats the input window as `window: {start, end}`. The step 1 abstentions do not.
 
 ### RWA (#190): `worker/lib/class-rwa.js`, NAV valuation age only
 
