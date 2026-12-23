@@ -40,7 +40,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { eip191Digest, verifySessionToken } from "../worker/lib/auth.js";
-import { createIdentityCookie, handleIdentityUnlink, handleSignOutAll } from "../worker/handlers/account-session.js";
+import { createIdentityCookie } from "../worker/handlers/account-session.js";
 import { accountWallets, eraseAccount, hashedWallet, RETAINED, USER_SCOPED, WALLET_SCOPED } from "../worker/lib/account-delete.js";
 
 const results = [];
@@ -347,16 +347,10 @@ for (const [ci, combo] of COMBOS.entries()) {
 }
 
 // ── Unlink (email, Google) and sign out everywhere ──
-// Driven through the exported handlers until the routes exist (S03, #200).
-console.log("\n── unlink and sign out everywhere (handlers in worker/handlers/account-session.js)");
-const unlink = async (h, cookie, provider) => {
-  const res = await handleIdentityUnlink(new Request(ORIGIN + "/api/auth/identities/" + provider, { method: "DELETE", headers: { cookie, origin: ORIGIN } }), h.env, provider);
-  return { status: res.status, json: await res.json(), cache: res.headers.get("cache-control") };
-};
-const signOutAll = async (h, cookie) => {
-  const res = await handleSignOutAll(new Request(ORIGIN + "/api/auth/sessions/revoke-all", { method: "POST", headers: { cookie, origin: ORIGIN } }), h.env);
-  return { status: res.status, json: await res.json(), setCookie: res.headers.get("set-cookie") };
-};
+// Driven through the routes of the Worker.
+console.log("\n── unlink and sign out everywhere (DELETE /api/auth/identities/{provider}, POST /api/auth/sessions/revoke-all)");
+const unlink = (h, cookie, provider) => h.call("DELETE", "/api/auth/identities/" + provider, cookie);
+const signOutAll = (h, cookie) => h.call("POST", "/api/auth/sessions/revoke-all", cookie);
 const sessionIdOf = (cookie) => verifySessionToken(cookie.slice("ds_session=".length), KEY);
 for (const [ci, combo] of COMBOS.entries()) {
   const h = harness(true);
@@ -403,7 +397,7 @@ for (const [ci, combo] of COMBOS.entries()) {
         h.one("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND wallet_address IS NULL", uid).n === walletlessBefore, r);
       continue;
     }
-    check(`${label}: removing ${p}: 200 no-store, the identity is gone`, r.status === 200 && r.json.success && r.json.removed === p && /no-store/.test(r.cache || "") && linked === 0, r);
+    check(`${label}: removing ${p}: 200 no-store, the identity is gone`, r.status === 200 && r.json.success && r.json.removed === p && /no-store/.test(r.headers["cache-control"] || "") && linked === 0, r);
     const ident = (await h.call("GET", "/api/auth/identities", cookie)).json;
     check(`${label}: after removing ${p} the account no longer lists it, and the current session still works`, ident[p] === false && (await h.me(cookie)) === uid, ident);
     const walletSession = combo.includes("wallet") ? await h.me(others.wallet) : uid;
@@ -447,7 +441,7 @@ for (const tag of ["fkOn", "fkOff"]) {
   if (closed.length) console.log(`note  the delete handler now erases ${closed.join(", ")} itself: remove ${closed.length === 1 ? "it" : "them"} from FK_OFF_KNOWN`);
 }
 console.log(`export covers: ${misses.exportSections || "profile, sign-in identities, linked wallets (personal-feature data once worker/lib/account-export.js is wired in, #255)"}; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.`);
-console.log("built as handlers, routes requested from S03 (#200): unlinking an email or Google method with the last-method guard (handleIdentityUnlink); sign out of all sessions (handleSignOutAll); the complete explicit delete list (worker/lib/account-delete.js).");
+console.log("built and routed (#255): unlinking an email or Google method with the last-method guard; sign out of all sessions; the complete delete list.");
 console.log("proposed in #255, not built: account recovery for a lost method; identity-collision recovery (docs/account-sign-in-methods.md).");
 
 const failed = results.filter((x) => !x).length;
