@@ -94,6 +94,11 @@ pro_shell: false
 # releases both. Rollback: set false.
 portfolios_page: false
 
+# Stress lab (#231). Builds /dashboard/stress-lab/ and links it in the sidebar.
+# Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
+# releases both. Rollback: set false.
+stress_lab: false
+
 # Build settings
 plugins:
   - jekyll-feed

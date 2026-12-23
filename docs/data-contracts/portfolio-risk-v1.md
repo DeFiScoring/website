@@ -54,6 +54,17 @@ Unknown fields are refused.
 | `insufficient_inputs` (names what is missing), `template_not_available` | 422 |
 | `quota_exceeded` | 429 |
 
+## The page
+
+`/dashboard/stress-lab/?portfolio=prt_…` is built only when `stress_lab` is true
+in `_config.yml` (off by default). It runs one template at a time and prints the
+server's answer. `&run=scn_…` reopens a stored run. With no portfolio, or signed
+out, it shows a labelled sample on invented holdings. A refused run prints no
+figure.
+
+There is no portfolio list route, so the page is opened from a link. Tests:
+`test/stress-lab.mjs` and `test/stress-lab-browser.mjs`.
+
 ## How long runs are kept
 
 A saved scenario run is kept for 365 days from when it was created (owner
