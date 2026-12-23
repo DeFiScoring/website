@@ -88,6 +88,15 @@ check("criterion 3: an unresolved upstream cannot satisfy a two-source independe
 const dup = { ...d1, id: "o_d1_again" };
 check("a byte-identical redelivery (same digest) is dropped as a duplicate", H.dedupeDeliveries([d1, dup]).duplicates.length === 1);
 
+// Criterion 4 with criterion 1's cutoffs: a second, independent source that disagrees by 10%.
+// "Observed" and "available" at 14:00 cannot depend on evidence that first arrives at 15:00.
+const rival = (hm) => rc({ id: `o_rival_${hm}`, value: 225, eff: "13:40", acq: hm, adm: hm });
+const hist = (r) => H.replay({ receipts: [base, r], service_manifests: MANIFESTS, cutoffs: { decision: T("14:00"), review: T("14:30") }, observer: "study-o" }, () => "ok").histories;
+const seen = (r) => Object.fromEntries(H.HISTORIES.map((h) => [h, val(hist(r)[h])]));
+check("criterion 4: a contradiction that arrives after every cutoff withholds nothing", JSON.stringify(seen(rival("15:00"))) === '{"as_operated":"250","as_available":"250","restated":"250"}', seen(rival("15:00")));
+check("criterion 4: one that arrives before the review withholds the restated value only", JSON.stringify(seen(rival("14:10"))) === '{"as_operated":"250","as_available":"250","restated":null}', seen(rival("14:10")));
+check("criterion 4: one known by the decision withholds the value everywhere", Object.values(seen(rival("13:50"))).every((v) => v === null), seen(rival("13:50")));
+
 // Determinism: the same inputs in any order give the same histories.
 const shuffled = [later, fix, base];
 const sig = (rs) => JSON.stringify([op(rs, "14:00").rows, av(rs, "14:00").rows, re(rs, "14:00", "14:30").rows]);

@@ -2,7 +2,7 @@
  *
  *   POST /api/admin/retention/run
  *
- * SIWE-gated alternative to the legacy POST /api/account/retention/run
+ * SIWE-gated replacement for the retired POST /api/account/retention/run
  * (which uses the X-Admin-Token header). Both invoke the same
  * `runRetentionPrune` logic, but this one writes an audit log row.
  */

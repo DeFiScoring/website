@@ -18,7 +18,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash, AuditError, AUDIT_GUARDS,
+import { ACTIONS, redact, redactText, verifyAuditChain, commitAudited, buildAuditRow, rowHash, AuditError, AUDIT_GUARDS,
   actorWalletStatus, presentAuditRow, storedActorWallet, forgetAuditSchema } from "../worker/lib/audit.js";
 import { RECOVERY_AUDIT_ACTIONS, recoveryAuditRow } from "../worker/lib/owner.js";
 import { SYSTEM_EXPIRY_ACTOR } from "../worker/lib/roles.js";
@@ -268,22 +268,33 @@ function wellFormed(r, action, outcome) {
 
   // ---- coverage: every mutating admin handler goes through recordAudited ------
   const handlerSrc = fs.readdirSync("worker/handlers/admin").map((f) => [f, fs.readFileSync("worker/handlers/admin/" + f, "utf8")]);
-  // Cancelling one's own step-up challenge (#242) changes no other record;
+  // Every exported admin handler is named in exactly one group, so a new one
+  // fails here until someone says how it is audited.
+  const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
+    "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "LeadsList", "AlertDeliveries"];
+  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay"];
+  // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).
+  const IN_LIB = ["RoleGrant", "RoleChange", "RoleRevoke", "RoleRevokeAll", "OwnerBootstrap", "RecoveryRequest", "RecoveryVerify", "RecoveryCancel", "RecoveryComplete",
+    "NodeRegister", "NodeTransition", "CredentialAdd", "CredentialOperation"];
+  // A person's own step-up challenge (#242) changes no other record;
   // step_up_grants is its own log, and the consumption is audited with the
   // stepped-up mutation.
-  const SELF_STATE = new Set(["handleAdminStepUpCancel"]);
-  // Audited inside lib with commitAudited, like the bootstrap ceremony:
-  // owner recovery (#243, lib/owner.js cancelRecovery; test/owner-lifecycle.mjs checks the row).
-  const LIB_AUDITED = new Set(["handleAdminRecoveryCancel"]);
-  const mutators = handlerSrc.flatMap(([f, src]) =>
-    [...src.matchAll(/export async function (handleAdmin\w*(Patch|Cancel|Refund|Replay|Delete|Run))\(/g)].map((m) => [f, m[1], src]))
-    .filter(([, name]) => !SELF_STATE.has(name) && !LIB_AUDITED.has(name));
-  const unaudited = mutators.filter(([, name, src]) => {
-    const body = src.slice(src.indexOf(`function ${name}(`));
-    const end = body.indexOf("\nexport ", 1);
-    return !(end < 0 ? body : body.slice(0, end)).includes("recordAudited(");
+  const SELF_STATE = ["StepUpChallenge", "StepUpVerify", "StepUpCancel"];
+  const exported = handlerSrc.flatMap(([f, src]) => [...src.matchAll(/export async function handleAdmin(\w+)\(/g)].map((m) => [f, m[1], src]));
+  const groups = [...READS, ...DIRECT, ...IN_LIB, ...SELF_STATE];
+  check(`coverage: all ${exported.length} admin handlers are classified once`, new Set(groups).size === groups.length
+    && JSON.stringify(exported.map(([, n]) => n).sort()) === JSON.stringify([...groups].sort()),
+    { unclassified: exported.map(([, n]) => n).filter((n) => !groups.includes(n)), gone: groups.filter((n) => !exported.some(([, e]) => e === n)) });
+  // A handler's own code, up to the next export or, for a thin wrapper, its file.
+  const unaudited = exported.filter(([, n]) => DIRECT.includes(n)).filter(([, , src]) => !src.includes("recordAudited(")).map(([f, n]) => `${f}:${n}`);
+  const libSrc = ["roles", "owner"].map((f) => fs.readFileSync(`worker/lib/${f}.js`, "utf8"));
+  check(`coverage: the ${DIRECT.length} handlers that write themselves commit through recordAudited`, unaudited.length === 0, unaudited);
+  check("coverage: the role and owner modules commit through commitAudited", libSrc.every((src) => src.includes("commitAudited(")), null);
+  const writesInRead = exported.filter(([, n]) => READS.includes(n)).filter(([, n, src]) => {
+    const body = src.slice(src.indexOf(`function handleAdmin${n}(`)); const end = body.indexOf("\nexport ", 1);
+    return /\b(INSERT INTO|UPDATE \w+ SET|DELETE FROM)\b/.test(end < 0 ? body : body.slice(0, end));
   }).map(([f, n]) => `${f}:${n}`);
-  check(`coverage: all ${mutators.length} mutating admin handlers commit through recordAudited`, mutators.length === 8 && unaudited.length === 0, unaudited);
+  check("coverage: no handler classed as a read contains a write statement", writesInRead.length === 0, writesInRead);
   check("coverage: no admin handler uses the best-effort auditLog", handlerSrc.every(([, src]) => !/\bauditLog\(/.test(src)), null);
 
   // ---- redaction: unit level ----------------------------------------------------
@@ -293,11 +304,21 @@ function wellFormed(r, action, outcome) {
   check("redaction: the same secret maps to the same reference (correlatable)",
     redact("sub.refund", { charge_id: FAKE_CRED }).charge_id === redact("sub.refund", { charge_id: FAKE_CRED }).charge_id, null);
 
+  // ---- redaction: text a person typed, through the real route -------------------
+  const typed = "fixture: key " + FAKE_CRED + " was pasted here";
+  const pasted = await call(userPath, { ...A, method: "PATCH", body: { suspended: false, reason: typed, note: typed } });
+  const stored = [(await first("SELECT reason AS t FROM admin_audit_log WHERE reason LIKE '%was pasted here'")), (await first("SELECT body AS t FROM admin_notes WHERE body LIKE '%was pasted here'"))];
+  check("redaction: a credential typed into a reason or a note is stored as a reference, the rest is kept",
+    pasted.status === 200 && stored.every((r) => r && /^fixture: key redacted:[0-9a-f]{12} was pasted here$/.test(r.t)), { status: pasted.status, stored });
+  check("redaction: an ordinary reason is stored as typed", redactText("refund per ticket 4512, 0x" + "ab".repeat(20)) === "refund per ticket 4512, 0x" + "ab".repeat(20), null);
+
   // ---- the read endpoint: reason shown, legacy rows not backfilled, nothing secret
   const list = await call("/api/admin/audit?limit=500&verify=1", A);
   check("GET /api/admin/audit → 200", list.status === 200, list.status);
   check("GET /api/admin/audit: the fake credential appears in no response", !list.text.includes(FAKE_CRED), null);
   const legacy = list.json.entries.find((e) => e.id === "legacy1");
+  check("GET /api/admin/audit: every row says whether its actor has a wallet, and none is an empty string",
+    list.json.entries.every((e) => ["present", "none", "system"].includes(e.actor_wallet_status) && e.actor_wallet !== ""), null);
   check("legacy row: recorded:false and null reason/outcome/scope (never guessed)",
     legacy && legacy.recorded === false && legacy.reason === null && legacy.outcome === null && legacy.scope_env === null, legacy);
   check("GET /api/admin/audit: reasons are returned for display", list.json.entries.some((e) => e.reason === "fixture: monthly"), null);

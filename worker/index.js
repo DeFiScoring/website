@@ -49,6 +49,7 @@
 
 import { cacheProtocolAbstention, readProtocolAbstention } from "./lib/protocol-abstention.js";
 import { serveLegacyProtocol } from "./lib/legacy-additive.js";
+import { exposureScanStatus } from "./lib/exposure-status.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
@@ -84,7 +85,7 @@ import {
 } from "./handlers/watched-wallets.js";
 import { handleScoreExplanation } from "./handlers/explain.js";
 import { authenticateApiKey, chargeApiRequest } from "./lib/api-keys.js";
-import { accountRiskDeleteFailure, eraseAccountRiskData } from "./lib/account-delete.js";
+import { accountRiskDeleteFailure, accountWallets, eraseAccount, eraseAccountRiskData } from "./lib/account-delete.js";
 import { collectAccountExport } from "./lib/account-export.js";
 import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
@@ -110,10 +111,12 @@ import { runRetentionPrune } from "./lib/retention-prune.js";
 import { handleGas } from "./handlers/gas.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
+import { accountDeletionRefusal } from "./lib/owner.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
 // requireAdmin (lib/admin.js) and writes to admin_audit_log. Distinct from
-// the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/* and
-// /api/account/retention/run, which stays in place for ops scripts.
+// the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/*. The
+// shared-secret POST /api/account/retention/run is retired (docs/admin-audit.md):
+// use the audited POST /api/admin/retention/run.
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
 import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/admin/alerts.js";
@@ -884,10 +887,10 @@ async function handleExposure(request, env) {
   const walletLower = wallet.toLowerCase();
 
   // Per-wallet exposure cache (10 min) so rescans don't re-hit Etherscan/DeFiLlama.
-  const exposureKey = "exposure:v2:" + walletLower; // v1 rows carried no status
+  const exposureKey = "exposure:v3:" + walletLower; // v2 did not say when a chain scan failed
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(exposureKey, "json");
-    if (hit) return json({ ...hit, cached: true });
+    if (isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
 
   let catalog, index;
@@ -985,17 +988,16 @@ async function handleExposure(request, env) {
     catalog_size: catalog.protocols.length,
     chain_errors: Object.keys(chainErrors).length ? chainErrors : null,
   };
-
+  const now = new Date().toISOString();
   const payload = {
     success: true,
     wallet: walletLower,
     exposures,
     summary,
-    cached: false,
-    timestamp: new Date().toISOString(),
+    ...exposureScanStatus(Object.values(CHAIN_IDS), chainErrors, now),
+    cached: false, timestamp: now,
   };
-
-  if (env.DEFI_CACHE) {
+  if (env.DEFI_CACHE && payload.status === STATUS.OBSERVED) { // #124: a scan with a failed chain is not replayed
     const ttl = Number(env.EXPOSURE_CACHE_TTL_SECONDS || "600");
     await env.DEFI_CACHE.put(exposureKey, JSON.stringify(payload), { expirationTtl: ttl });
   }
@@ -2201,75 +2203,21 @@ async function handleAccountDelete(request, env) {
   if (!env.HEALTH_DB) return json({ success: false, error: "HEALTH_DB binding unavailable" }, 503);
 
   const userId = auth.user.id;
-  const deleted = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
-  if (!deleted) return json(accountRiskDeleteFailure(), 207);
+  // #243: before anything is erased. The database would refuse only the last
+  // statement below, after the owner's sessions and wallets were gone.
+  const refusal = await accountDeletionRefusal(env, { user: auth.user, request });
+  if (refusal) return json(refusal.body, refusal.status);
+  // Read first: an unreadable list is not an empty one, and the rows that key
+  // on the address could not be found again once the links are gone.
+  let wallets;
+  try { wallets = await accountWallets(env.HEALTH_DB, auth.user); }
+  catch { return json({ success: false, error: "wallets_unavailable" }, 503); }
+  const risk = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
+  if (!risk) return json(accountRiskDeleteFailure(), 207);
 
-  const { results: walletRows } = await env.HEALTH_DB
-    .prepare("SELECT wallet_address FROM wallet_connections WHERE user_id = ?")
-    .bind(userId).all().catch(() => ({ results: [] }));
-  const wallets = (walletRows || []).map((r) => r.wallet_address).filter(Boolean);
-  if (auth.user.primary_wallet && !wallets.includes(auth.user.primary_wallet)) {
-    wallets.push(auth.user.primary_wallet);
-  }
-
-  const errors = {};
-  const skipped = [];
-  const run = async (label, sql, binds) => {
-    try {
-      const r = await env.HEALTH_DB.prepare(sql).bind(...binds).run();
-      deleted[label] = (deleted[label] || 0) + ((r && r.meta && r.meta.changes) || 0);
-    } catch {
-      errors[label] = "delete_query_failed";
-    }
-  };
-
-  // User-scoped rows, children first.
-  await run("alert_deliveries", "DELETE FROM alert_deliveries WHERE user_id = ?", [userId]);
-  await run("alert_rules",      "DELETE FROM alert_rules WHERE user_id = ?",      [userId]);
-  await run("alert_channels",   "DELETE FROM alert_channels WHERE user_id = ?",   [userId]);
-  await run("tier_quotas",      "DELETE FROM tier_quotas WHERE user_id = ?",      [userId]);
-  await run("subscriptions",    "DELETE FROM subscriptions WHERE user_id = ?",    [userId]);
-  await run("account_identities", "DELETE FROM account_identities WHERE user_id = ?", [userId]);
-  await run("sessions",         "DELETE FROM sessions WHERE user_id = ?",         [userId]);
-  await run("wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?", [userId]);
-
-  // Wallet-scoped rows. These tables predate the user model and key on the
-  // address itself, so they have to be erased per proven-owned wallet.
-  for (const w of wallets) {
-    await run("health_scores",   "DELETE FROM health_scores WHERE wallet = ?",   [w]);
-    await run("watchlists",      "DELETE FROM watchlists WHERE wallet = ?",      [w]);
-    await run("community_votes", "DELETE FROM community_votes WHERE wallet = ?", [w]);
-  }
-
-  // intel_events is keyed by HMAC-SHA256(sha256(addr), INTEL_SALT) and cannot
-  // be located without the salt — mirror handleAccountExport's derivation.
-  if (env.INTEL_SALT) {
-    for (const w of wallets) {
-      try {
-        const inner = await sha256(w);
-        const keyBuf = await crypto.subtle.importKey(
-          "raw", new TextEncoder().encode(env.INTEL_SALT),
-          { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-        );
-        const sig = await crypto.subtle.sign("HMAC", keyBuf, new TextEncoder().encode(inner));
-        const hashed = Array.from(new Uint8Array(sig))
-          .map((b) => b.toString(16).padStart(2, "0")).join("");
-        await run("intel_events", "DELETE FROM intel_events WHERE hashed_wallet = ?", [hashed]);
-      } catch {
-        errors.intel_events = "delete_query_failed";
-      }
-    }
-  } else {
-    // No salt configured means no intel_events were ever written under a
-    // resolvable key, so there is nothing to erase. That is a deployment
-    // note, not a failed erasure — reporting it as an error would tell the
-    // user their deletion request only partly succeeded when it fully did.
-    skipped.push("intel_events: INTEL_SALT unset, no hashed rows to resolve");
-  }
-
-  // The user row last, so a partial failure above still leaves an account the
-  // caller can sign back into and retry with.
-  await run("users", "DELETE FROM users WHERE id = ?", [userId]);
+  // One list of tables, shared with its tests (#255).
+  const { deleted, errors, skipped } = await eraseAccount(env.HEALTH_DB, { userId, wallets, intelSalt: env.INTEL_SALT || null });
+  for (const [label, n] of Object.entries(risk)) deleted[label] = (deleted[label] || 0) + n;
 
   const body = {
     success: Object.keys(errors).length === 0,
@@ -2907,8 +2855,6 @@ async function dispatch(request, env, peekedAddr) {
     //   POST /api/account/delete                → erase the signed-in user and
     //                                            every wallet they have proved
     //                                            ownership of via SIWE.
-    //   POST /api/account/retention/run         → admin-only on-demand prune,
-    //                                            same logic as the cron.
     //
     // Export is intentionally NOT auth-gated: it returns nothing the
     // requester couldn't see by reading the chain + their own localStorage,
@@ -2920,16 +2866,6 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (request.method === "POST" && url.pathname === "/api/account/delete") {
       return handleAccountDelete(request, env);
-    }
-    if (request.method === "POST" && url.pathname === "/api/account/retention/run") {
-      // Admin-only manual trigger. Gated by ADMIN_TOKEN (set via wrangler
-      // secret), not by SIWE — this endpoint is for operations, not users.
-      const tok = request.headers.get("X-Admin-Token") || "";
-      if (!env.ADMIN_TOKEN || tok !== env.ADMIN_TOKEN) {
-        return json({ success: false, error: "Forbidden." }, 403);
-      }
-      const summary = await runRetentionPrune(env);
-      return json({ success: !!summary.ok, summary });
     }
 
     if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&

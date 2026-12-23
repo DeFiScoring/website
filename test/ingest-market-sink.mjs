@@ -57,7 +57,7 @@ function memStore() {
   // reported as success with created: false (the bytes are already there).
   return { m, order, put: async (k, v) => { if (m.has(k)) return { key: k, created: false }; m.set(k, v); order.push(k); return { key: k, created: true }; } };
 }
-const envFor = (db, extra = {}) => ({ HEALTH_DB: db, INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", ...extra });
+const envFor = (db, extra = {}) => ({ HEALTH_DB: db, ENVIRONMENT: "production", INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", ...extra });
 const rowsOf = (db) => ["price_observations", "supply_observations"].map((t) =>
   all(db, `SELECT * FROM ${t} ORDER BY source_id, subject_id, observed_at`).map(({ obs_id, ...r }) => r));
 async function tick(db, reg, now = NOW, extraEnv = {}) {
