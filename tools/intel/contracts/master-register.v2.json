@@ -1,0 +1,152 @@
+{
+  "$comment": "Expected schema of the Local AI Intelligence Master Register export (INT-021, #1089). Version 2: sheet and column names are copied from the header rows of the live register, read by the owner's browser session on 2026-12-22 (header row 1 of every sheet). Column types and which columns are required are still ASSUMED, because no cell values were read; a wrong type is a warning, not a refusal. Version 1 had assumed columns and matched no real sheet. The importer reports every difference between an export and this contract as a schema deviation. Checked by test/intel-master-register.mjs.",
+  "schema": "intel.register-export",
+  "interface": "intel.register-export",
+  "version": 2,
+  "status": "provisional",
+  "issue": "#1089",
+  "consumes": [
+    "intel.d1-schema",
+    "intel.cas-store"
+  ],
+  "register_id": "local-ai-intelligence-master-register",
+  "columns_source": "header rows of the live register, read by the owner's browser session on 2026-12-22; types and required flags are assumed until a real export is checked",
+  "export": {
+    "format": "one RFC 4180 CSV per sheet (UTF-8, optional BOM, comma, double-quote escaping) plus manifest.json",
+    "manifest_schema": "intel.register-export-manifest",
+    "methods": [
+      "offline-export",
+      "restricted-identity"
+    ],
+    "max_file_bytes": 8388608,
+    "max_rows_per_sheet": 20000,
+    "file_name_pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}\\.csv$"
+  },
+  "identity": {
+    "offline-export": "an owner exports each sheet (File > Download > CSV) and hands the files plus a manifest to the importer; no credential touches this system",
+    "restricted-identity": "NOT IMPLEMENTED. If ever approved: a dedicated read-only identity limited to this one spreadsheet (spreadsheets.readonly or drive.file on a single file), its key in the collector's secret store, never in the intelligence Worker, never a user's Drive credential, never domain-wide delegation"
+  },
+  "types": {
+    "text": "any string (trimmed for comparison)",
+    "integer": "^-?[0-9]+$",
+    "date": "YYYY-MM-DD or an ISO 8601 UTC timestamp",
+    "issue-ref": "#123, owner/repo#123 or https://github.com/<owner>/<repo>/(issues|pull)/123",
+    "enum": "one of values (exact)"
+  },
+  "sheets": {
+    "Evidence Log": {
+      "id_column": "Entry ID",
+      "columns": [
+        { "name": "Entry ID", "type": "text", "required": true, "id": true },
+        { "name": "Agent ID", "type": "text", "required": false },
+        { "name": "UTC date", "type": "date", "required": false },
+        { "name": "Claim / field", "type": "text", "required": true },
+        { "name": "Official URL", "type": "text", "required": false },
+        { "name": "Quote / locator", "type": "text", "required": false },
+        { "name": "Revision", "type": "text", "required": false },
+        { "name": "Result", "type": "text", "required": true },
+        { "name": "Rights / restrictions", "type": "text", "required": false },
+        { "name": "Next action", "type": "text", "required": false }
+      ]
+    },
+    "Test Inventory": {
+      "id_column": "Test ID",
+      "columns": [
+        { "name": "Test ID", "type": "text", "required": true, "id": true },
+        { "name": "Source path", "type": "text", "required": false },
+        { "name": "Commit", "type": "text", "required": false },
+        { "name": "Suite", "type": "text", "required": false },
+        { "name": "Module", "type": "text", "required": false },
+        { "name": "Assertion", "type": "text", "required": true },
+        { "name": "Expected", "type": "text", "required": false },
+        { "name": "Verification", "type": "text", "required": false },
+        { "name": "Next action", "type": "text", "required": false }
+      ]
+    },
+    "Regression Library": {
+      "id_column": "Fixture ID",
+      "columns": [
+        { "name": "Fixture ID", "type": "text", "required": true, "id": true },
+        { "name": "Source", "type": "text", "required": false },
+        { "name": "Inputs", "type": "text", "required": false },
+        { "name": "Expected", "type": "text", "required": true },
+        { "name": "Oracle", "type": "text", "required": false },
+        { "name": "Failing commit", "type": "text", "required": false },
+        { "name": "Fixing commit", "type": "text", "required": false },
+        { "name": "Status", "type": "text", "required": false }
+      ]
+    },
+    "Verification Oracles": {
+      "id_column": "Oracle ID",
+      "columns": [
+        { "name": "Oracle ID", "type": "text", "required": true, "id": true },
+        { "name": "Algorithm", "type": "text", "required": true },
+        { "name": "Source revision", "type": "text", "required": false },
+        { "name": "Arithmetic profile", "type": "text", "required": false },
+        { "name": "Independent implementation", "type": "text", "required": false },
+        { "name": "Status", "type": "text", "required": true }
+      ]
+    },
+    "Research Gaps": {
+      "id_column": "Gap ID",
+      "columns": [
+        { "name": "Gap ID", "type": "text", "required": true, "id": true },
+        { "name": "Capability", "type": "text", "required": true },
+        { "name": "Level", "type": "text", "required": false },
+        { "name": "Missing evidence", "type": "text", "required": false },
+        { "name": "Priority", "type": "text", "required": false },
+        { "name": "Owner role", "type": "text", "required": false },
+        { "name": "Status", "type": "text", "required": true },
+        { "name": "Next action", "type": "text", "required": false }
+      ]
+    },
+    "Agent Evaluations": {
+      "id_column": "Evaluation ID",
+      "columns": [
+        { "name": "Evaluation ID", "type": "text", "required": true, "id": true },
+        { "name": "Model revision", "type": "text", "required": false },
+        { "name": "Task", "type": "text", "required": true },
+        { "name": "Configuration", "type": "text", "required": false },
+        { "name": "Result", "type": "text", "required": false },
+        { "name": "Evidence", "type": "text", "required": false },
+        { "name": "Status", "type": "text", "required": true }
+      ]
+    }
+  },
+  "sheets_not_imported": {
+    "Coverage Intelligence": "the sheet has no id column (Run reference, Commit, File, ...), so its rows cannot be reconciled by id; it had no data rows on 2026-12-22. Importing it needs an owner decision: add an id column, or approve a key built from Run reference + Commit + File",
+    "Domain Intelligence": "no sheet of this name exists in the register; it was assumed in version 1",
+    "other sheets": "the register has 95 sheets; the rest are outside this contract. An export that includes one keeps its raw file and imports no rows (unknown-sheet)"
+  },
+  "deviation_codes": {
+    "missing-sheet": "warning",
+    "unknown-sheet": "warning",
+    "missing-column": "warning",
+    "missing-required-column": "blocking",
+    "extra-column": "info",
+    "renamed-column": "warning",
+    "reordered-columns": "info",
+    "duplicate-column": "blocking",
+    "type-mismatch": "warning",
+    "required-blank": "warning",
+    "blank-id": "warning",
+    "duplicate-id": "warning",
+    "ragged-row": "warning",
+    "formula-cell": "warning",
+    "secret-like-value": "blocking",
+    "row-count-mismatch": "warning",
+    "export-older-than-previous": "warning",
+    "empty-sheet": "info",
+    "csv-malformed": "blocking"
+  },
+  "row_policy": {
+    "blank-id": "row rejected (not imported), counted",
+    "duplicate-id": "every row sharing the id rejected, counted",
+    "ragged-row": "row rejected",
+    "type-mismatch": "row imported as exported, deviation recorded",
+    "formula-cell": "row imported as text, deviation recorded; values are never evaluated",
+    "missing-required-column": "sheet blocked: no rows imported from it, its previous rows are not treated as removed",
+    "secret-like-value": "whole snapshot refused: nothing stored in R2 or D1",
+    "csv-malformed": "sheet blocked: the CSV cannot be parsed reliably"
+  }
+}
