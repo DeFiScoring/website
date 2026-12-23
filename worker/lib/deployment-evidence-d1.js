@@ -111,6 +111,12 @@ export function d1DeploymentEvidenceStore(db) {
     if (lost.length) return fail('not_storable', lost.map((f) => `not_storable:${f}`));
     const open = await openDeployment(rec);
     if (open && canonical(deploymentRecord(open)) === canonical(rec)) return { ok: true, action: 'unchanged' };
+    if (!open) {
+      // Evidence dated before the retirement says nothing about now.
+      const last = await db.prepare(`SELECT valid_to, closed_at FROM protocol_deployments WHERE ${WHERE_KEY} AND tombstoned_at IS NOT NULL ORDER BY tombstoned_at DESC LIMIT 1`).bind(...keyOf(rec)).first();
+      if (last && row.valid_from <= Number(last.valid_to)) return fail('older_than_tombstone');
+      if (last && row.recorded_at < Number(last.closed_at)) return fail('recorded_out_of_order');
+    }
     return order(open, row) || replace('protocol_deployments', open, row, row.recorded_at);
   }
 

@@ -30,4 +30,4 @@ export function insertRow(db, table, row) {
 }
 
 /** True when a write was refused by one of the tables' own guards (a race, or a broken rule). */
-export const refusedByGuard = (e) => /one_open|close the open row|UNIQUE constraint|consecutive|sealed|append-only|immutable/i.test(String(e?.message || e));
+export const refusedByGuard = (e) => /one_open|close the open row|UNIQUE constraint|consecutive|sealed|overlaps a closed row|append-only|immutable/i.test(String(e?.message || e));

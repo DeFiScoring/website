@@ -188,6 +188,7 @@ A finding about a live third-party deployment that comes up while collecting con
 Migration `0051_deployment_evidence.sql` creates three additive tables: `protocol_deployments`, `protocol_control_observations` and `protocol_audit_records`. They follow the 0018 provenance columns (`source_ref`, `observed_at`, `recorded_at`, `recorded_by`, `evidence_locator`, `evidence_hash`) and mirror the enumerations above in `CHECK` constraints. They do not alter `registry_control_facets` or `registry_deployments`.
 
 - **Close and reopen.** A deployment or audit row is closed (`valid_to`, `closed_at`, `closed_by`) and a new one opened. No other column can be edited, and nothing is deleted or replaced. One row per deployment, and per protocol and report, is open at a time.
+- **Late evidence never reopens the past.** A new row starts at or after the end of every closed one. Evidence dated up to a retirement is refused (`older_than_tombstone`), so a retired deployment cannot read as live again. Later evidence can open a new row.
 - **Two times.** `valid_from` and `valid_to` say when the fact held. `recorded_at` and `closed_at` say when this ledger knew it. A read as of a date uses both, so it returns what was known then.
 - **Observations are append-only.** A correction is a new row.
 - **`matches` and `changed-since` need their basis**: the deployment, a source, a date and the commit or code hash compared.

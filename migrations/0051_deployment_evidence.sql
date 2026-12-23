@@ -51,6 +51,13 @@ WHEN EXISTS (SELECT 1 FROM protocol_deployments WHERE id = NEW.id)
   OR (NEW.valid_to IS NULL AND EXISTS (SELECT 1 FROM protocol_deployments
     WHERE protocol_id = NEW.protocol_id AND chain_id = NEW.chain_id AND address = NEW.address AND valid_to IS NULL))
 BEGIN SELECT RAISE(ABORT, 'protocol_deployments: close the open row before opening another'); END;
+-- Late evidence never reopens the past: a new row starts at or after every
+-- closed row's end, and after the date a deployment was retired.
+CREATE TRIGGER IF NOT EXISTS trg_protocol_deployments_no_overlap BEFORE INSERT ON protocol_deployments
+WHEN EXISTS (SELECT 1 FROM protocol_deployments
+    WHERE protocol_id = NEW.protocol_id AND chain_id = NEW.chain_id AND address = NEW.address
+      AND (valid_to > NEW.valid_from OR tombstoned_at >= NEW.valid_from))
+BEGIN SELECT RAISE(ABORT, 'protocol_deployments: overlaps a closed row'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_protocol_deployments_no_delete BEFORE DELETE ON protocol_deployments
 BEGIN SELECT RAISE(ABORT, 'protocol_deployments: rows are closed, never deleted'); END;
@@ -142,6 +149,7 @@ CREATE TABLE IF NOT EXISTS protocol_audit_records (
   CHECK (correspondence NOT IN ('matches','changed-since') OR (basis_chain_id IS NOT NULL AND basis_address IS NOT NULL
          AND (basis_commit IS NOT NULL OR basis_code_hash IS NOT NULL) AND basis_as_of IS NOT NULL AND basis_source_ref IS NOT NULL)),
   CHECK (correspondence <> 'not-stated' OR audited_commit = 'not-stated'),
+  CHECK (recorded_at >= observed_at),
   CHECK (valid_to IS NULL OR valid_to >= valid_from),
   CHECK ((valid_to IS NULL) = (closed_at IS NULL) AND (valid_to IS NULL) = (closed_by IS NULL))
 );
@@ -154,6 +162,10 @@ WHEN EXISTS (SELECT 1 FROM protocol_audit_records WHERE id = NEW.id)
   OR (NEW.valid_to IS NULL AND EXISTS (SELECT 1 FROM protocol_audit_records
     WHERE protocol_id = NEW.protocol_id AND report_ref = NEW.report_ref AND valid_to IS NULL))
 BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: close the open row before opening another'); END;
+CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_no_overlap BEFORE INSERT ON protocol_audit_records
+WHEN EXISTS (SELECT 1 FROM protocol_audit_records
+    WHERE protocol_id = NEW.protocol_id AND report_ref = NEW.report_ref AND valid_to > NEW.valid_from)
+BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: overlaps a closed row'); END;
 CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_no_delete BEFORE DELETE ON protocol_audit_records
 BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: rows are closed, never deleted'); END;
 CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_immutable BEFORE UPDATE ON protocol_audit_records

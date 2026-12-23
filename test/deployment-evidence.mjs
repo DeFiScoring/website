@@ -560,6 +560,30 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   const tb = await store.tombstoneDeployment(key, { at: "2026-12-10T00:00:00Z", source_ref: "fixture:retired", recorded_at: "2026-12-12T00:00:00Z" });
   check("store: a retired deployment reads tombstoned only from the date it was recorded", tb.ok
     && (await store.deploymentAsOf(key, { as_of: "2026-12-11T00:00:00Z" })).state !== "tombstoned" && (await store.deploymentAsOf(key, { as_of: "2026-12-12T00:00:00Z" })).state === "tombstoned");
+
+  // Evidence that arrives after a retirement
+  const after = (as_of, recorded_at = "2026-12-13T00:00:00Z") => store.recordDeployment(deployment({ as_of, source_ref: "fixture:late" }), P({ recorded_at }));
+  const total = n("protocol_deployments");
+  const late = [await after("2026-12-05T00:00:00Z"), await after("2026-12-08T00:00:00Z"), await after("2026-12-10T00:00:00Z")];
+  check("store: evidence dated up to the retirement never revives the deployment", late.every((r) => !r.ok && r.reason === "older_than_tombstone") && n("protocol_deployments") === total
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-14T00:00:00Z" })).state === "tombstoned", late);
+  const early = await after("2026-12-11T00:00:00Z", "2026-12-11T12:00:00Z");
+  check("store: a record made before the retirement was recorded is out of order", !early.ok && early.reason === "recorded_out_of_order", early);
+  {
+    const cols = db.db.prepare("PRAGMA table_info(protocol_deployments)").all().map((c) => c.name).filter((c) => !["id", "valid_from", "valid_to", "tombstoned_at", "closed_at", "closed_by"].includes(c)).join(", ");
+    const raw = (iso) => { try { db.db.exec(`INSERT INTO protocol_deployments (valid_from, ${cols}) SELECT ${Date.parse(iso)}, ${cols} FROM protocol_deployments WHERE tombstoned_at IS NOT NULL`); return "accepted"; } catch (e) { return e.message; } };
+    check("0051: the table itself refuses a row that starts inside a closed one or on the retirement date", [raw("2026-12-08T00:00:00Z"), raw("2026-12-10T00:00:00Z")].every((m) => m === "protocol_deployments: overlaps a closed row"));
+    const other = (from, end = "NULL, NULL, NULL") => { try { const c = cols.split(", ").filter((x) => x !== "address").join(", "); db.db.exec(`INSERT INTO protocol_deployments (address, valid_from, valid_to, closed_at, closed_by, ${c}) SELECT '0xother', ${from}, ${end}, ${c} FROM protocol_deployments LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
+    const seq3 = [other(10, "20, 20, 'x'"), other(15), other(20)];
+    check("0051: a row never starts inside a replaced one, and may follow on from it", seq3[0] === "accepted" && seq3[1] === "protocol_deployments: overlaps a closed row" && seq3[2] === "accepted", seq3);
+    const acols = db.db.prepare("PRAGMA table_info(protocol_audit_records)").all().map((c) => c.name).filter((c) => !["id", "valid_from", "valid_to", "closed_at", "closed_by", "report_ref", "observed_at", "recorded_at"].includes(c)).join(", ");
+    const araw = (ref, from, obsAt, recAt, end = "NULL, NULL, NULL") => { try { db.db.exec(`INSERT INTO protocol_audit_records (report_ref, valid_from, observed_at, recorded_at, valid_to, closed_at, closed_by, ${acols}) SELECT '${ref}', ${from}, ${obsAt}, ${recAt}, ${end}, ${acols} FROM protocol_audit_records LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
+    const got = [araw("fixture:o", 10, 10, 10, "20, 20, 'x'"), araw("fixture:o", 15, 15, 15), araw("fixture:o", 20, 20, 20), araw("fixture:p", 10, 10, 9)];
+    check("0051: audit rows never overlap, may follow on, and are never recorded before they were observed", got[0] === "accepted" && got[1] === "protocol_audit_records: overlaps a closed row" && got[2] === "accepted" && /CHECK/.test(got[3]), got);
+  }
+  const reopened = await after("2026-12-11T00:00:00Z");
+  check("store: later evidence can still open a new row after a retirement", reopened.ok && reopened.action === "opened" && (await store.deploymentAsOf(key, { as_of: "2026-12-14T00:00:00Z" })).state !== "tombstoned"
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-12T00:00:00Z" })).state === "tombstoned", reopened);
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -441,7 +441,7 @@
    "status": "main",
    "owner_issue": 506,
    "note": "allocated by session 03 on #200 for session 08's request 7716140416; landed by DFS-20261223-S06 (issuecomment-7997837021). Changed from the proposal: every column of an open row is immutable, a closed row names what closed it, one open row per deployment and report, and the correspondence basis keeps commit, code hash and change date apart; additive",
-   "sha256": "3b4ffb8a89661201442d44f9587f6b5b70193d82b01f85aa302345d409e54cff"
+   "sha256": "c02fe0ba28b1eb529192c262d00d314b372949621c86448a2ef5b061ad9aece0"
   },
   {
    "slot": "0052",
