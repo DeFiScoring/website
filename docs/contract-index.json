@@ -414,10 +414,10 @@
   {
    "slot": "0048",
    "file": "0048_override_conditions.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 525,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; critical-condition columns on risk_overrides with the vocabulary as a trigger, and a trigger that refuses unreadable dates (#184)",
+   "sha256": "d20e522a51a046566998e79cc17668f407119af4e4fc747f62172ae1e689e979"
   },
   {
    "slot": "0049",
