@@ -4,3 +4,4 @@
 - `tools/intel/lib/identities.mjs` decides requests default-deny with fixed reason codes. It refuses production names (`defiscoring`, `defi_health`, the production environments) and logs decisions without credential material.
 - `scripts/intel-secret-scan.mjs` checks `tools/intel/`, `docs/intel/` and `.github/workflows/intel-*.yml` for secret material.
 - Nothing is published, deployed or provisioned; neither site build ships `tools/` or `docs/`.
+- The collector credential is recorded as an Ed25519 private key, as INT-018 uses. The contract still said HMAC.

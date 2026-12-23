@@ -51,8 +51,8 @@ Refusal reasons: `malformed-request`, `unknown-identity`, `object-too-large`,
 `store-unavailable` (the counter store failed: **refuse**, never admit blind).
 
 The counter store is injected. `memoryCounterStore()` serves tests and local
-emulation; the durable store (a Durable Object or a D1 row with an atomic
-update) comes with the resources of INT-002.
+emulation. The Worker uses `d1CounterStore()` (`tools/intel/lib/d1-stores.mjs`):
+one atomic D1 row per window. Backpressure reads the queue's own `metrics()`.
 
 ## 2. Retention classes
 

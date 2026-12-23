@@ -6,7 +6,7 @@ Issue: INT-002 (#1070). Status: **five resources owner-provisioned 2026-12-20 (#
 |---|---|
 | Inventory | `tools/intel/contracts/bindings.v1.json` (`intel.bindings.v1`) |
 | Wrangler config | `tools/intel/infra/wrangler.jsonc`, separate from the production `wrangler.jsonc` |
-| Worker | `tools/intel/worker/index.js`: an inert skeleton |
+| Worker | `tools/intel/worker/index.js`: ingest and processor ([pipeline.md](pipeline.md)), shipped switched off |
 | Local options | `tools/intel/lib/config.mjs`: `miniflareOptions()` derives the emulation from the config |
 | D1 migrations | `tools/intel/infra/migrations/`, populated by INT-019 (#1087) |
 | Test | `test/intel-resources.mjs` |
@@ -37,7 +37,7 @@ The release bucket (`INTEL_RELEASES` → `intel-release-channel`) is not bound. 
 Wrangler inherits neither bindings nor vars into an env block, so `env.intel-staging` repeats all of them, on its own resources. The inventory's `environment_resources` maps each production resource to its staging name, and the checker refuses a staging block bound to any production resource or id.
 
 The Worker also has:
-- vars: `INTEL_ENVIRONMENT` (above), and `INTEL_INGEST_ENABLED = "0"` (inert);
+- vars: `INTEL_ENVIRONMENT` (above), `INTEL_INGEST_ENABLED = "0"` and `INTEL_INGEST_STATE = "stopped"` (both off);
 - no secrets (INT-004 owns the secret registry);
 - no KV, Workers AI, service bindings, Durable Objects or static assets;
 - no routes, custom domain, `workers.dev` URL, preview URLs or crons.
@@ -64,13 +64,13 @@ To check that Wrangler accepts the config without uploading anything:
 WRANGLER_SEND_METRICS=false npx wrangler deploy --dry-run --config tools/intel/infra/wrangler.jsonc --outdir "$(mktemp -d)"
 ```
 
-`--dry-run` lists exactly the five bindings and two vars above (add `--env intel-staging` for staging). Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
+`--dry-run` lists exactly the five bindings and three vars above (add `--env intel-staging` for staging). Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
 
 ## Provisioning (designated owner only)
 
-None of these steps has been taken. Each needs the designated owner's approval and the account decision in `docs/intel/architecture.md`.
+The `intel-production` resources exist (2026-12-20, in the shared account). What is left before the pipeline runs is in [owner-readiness.md](owner-readiness.md). These steps apply to a further environment, such as staging, and need the designated owner's approval.
 
-1. Decide the account (option A, a separate account, is recommended).
+1. Confirm the account.
 2. In that account, create one environment's resources, staging first, with exactly the names above:
    - the D1 database;
    - the two R2 buckets, with public access off and no custom domain;
@@ -81,8 +81,8 @@ None of these steps has been taken. Each needs the designated owner's approval a
 
 ## Limitations
 
-- The skeleton processes nothing. Ingest is INT-013, processing INT-017, and the schema INT-019.
+- With the shipped switches the Worker processes only smoke messages.
 - The local queue emulation retries immediately (`retryDelay: 0`). Remote retry delays and batch timeouts come from Cloudflare defaults, to be set by INT-017.
 - The R2 `public: false` flag in the inventory is a declaration only: no Wrangler field expresses bucket public access, so the preflight cannot check it. Public access and custom domains are bucket settings in the account, verified by hand at provisioning time.
-- `/healthz` is unauthenticated and lists binding names. That is harmless while the Worker has no route and no `workers.dev` URL. INT-013 must authenticate it or remove it before ingest gets a route.
+- `/healthz` is unauthenticated and lists binding names. That is harmless while the Worker has no route and no `workers.dev` URL. It must be authenticated or removed before ingest gets a route.
 - Cost and quotas belong to INT-006. No plan or limit is assumed here.

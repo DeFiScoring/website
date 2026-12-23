@@ -12,3 +12,4 @@
   - the Worker is `intel-engine`, and every resource carries the `intel-` prefix and an INT-004 resource class (`intel-metadata-db`, `intel-quarantine`, `intel-artifact-store`, `intel-release-channel`, `intel-work-queue` and its DLQ);
   - environments are `intel-production` (top level, deployed without `--env`), `intel-staging` (env block on its own `-staging` resources) and `intel-local` (emulation only);
   - a cross-contract test checks the inventory against `identities.v1.json`.
+- The Worker is no longer a skeleton: it holds the ingest and processor roles (#1081, #1085), with both switches still off. The smoke test now runs the bundled Worker and checks that its whole module graph stays inside `tools/intel`.

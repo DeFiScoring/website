@@ -25,7 +25,7 @@ or a second `.sql` directory under `tools/intel/`.
 | `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. No `account_id`: the account is shared (owner decision 2026-12-22) and the deploy environment supplies it. An `intel-staging` block names staging resources, all unprovisioned. |
 | `tools/intel/contracts/bindings.v1.json` | The INT-002 binding inventory the config must match exactly (INT-003). |
 | `tools/intel/infra/migrations/` | The one D1 schema: the `ei_` tables, indexes and abort-only triggers of INT-019/INT-021 (`tools/intel/contracts/d1-schema.v1.json`). |
-| `tools/intel/worker/index.js` | The inert INT-002 Worker: `/ingest` answers 503, other work messages are retried into the dead-letter queue. |
+| `tools/intel/worker/index.js` | The Worker, shipped with ingestion off: `/ingest` answers 503 and work messages are put back ([pipeline.md](pipeline.md)). |
 | `tools/intel/infra/deploy.v1.json` | The deploy contract: Worker, config, inventory, migrations directory, environment, allowed event and ref, the credential and variable names, the five provisioned resources, what is not provisioned, the owner actions, and `deployment_hold`. No credential value or account id. |
 | `tools/intel/isolation.mjs` | INT-003: config validation against the inventory and the production config, the preflight, and the deploy command-line allowlist. |
 | `tools/intel/lib/infra.mjs` | INT-005: the provisioned-resource allowlist, the migration rules, the deploy-contract check and the deploy decision. Pure functions. |
@@ -284,10 +284,10 @@ CLOUDFLARE_API_TOKEN="" WRANGLER_SEND_METRICS=false npx --no-install wrangler de
 `test/intel-infra.mjs` also applies the schema with Wrangler's local D1
 emulation (`--local --persist-to` a temporary directory):
 - to an empty database;
-- and on top of the prior schema (0001–0002, then 0003).
+- and on top of the prior schema (0001–0003, then 0004).
 
 It then checks:
-- that both runs reach the same 14 `ei_` tables and 31 `trg_ei_` triggers;
+- that both runs reach the same 26 `ei_` tables and 52 `trg_ei_` triggers;
 - that an artifact row is immutable;
 - uniqueness, CHECK constraints and foreign keys.
 
@@ -306,7 +306,7 @@ Nothing is applied to a remote database.
 
 ## Limitations
 
-- The ingestion endpoint is not implemented. The Worker refuses `/ingest`.
+- The pipeline has only run locally. What must happen before it runs is in [owner-readiness.md](owner-readiness.md).
 - The environment's protection rules are GitHub settings that this repository
   cannot test. The owner verified them in the browser on 2026-12-20 and again
   on 2026-12-22.

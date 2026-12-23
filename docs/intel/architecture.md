@@ -123,7 +123,7 @@ No identity is shared across zones. No intelligence identity holds a production 
 
 ### Decision: one inert Worker now, split before ingest goes live (T17)
 
-The INT-002 skeleton is one Worker holding every binding. That is acceptable only while it is inert: it has no route, no `workers.dev` URL, and ingest returns 503. The independent review of #1069 (finding 1) pointed out that this undercuts the trust-zone separation once ingest is reachable.
+The intel Worker is one Worker holding every binding (since #1081 it holds the full pipeline, switched off; each role's code receives only its own bindings). That is acceptable only while it is inert: it has no route, no `workers.dev` URL, and ingest returns 503. The independent review of #1069 (finding 1) pointed out that this undercuts the trust-zone separation once ingest is reachable.
 
 So before INT-013 gives ingest a live route, the Worker is split into:
 - **ingest**: quarantine (write) and the processing-queue producer only;

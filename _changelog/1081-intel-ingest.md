@@ -11,3 +11,8 @@
 - The contract is `tools/intel/contracts/ingest-api.v1.json`. It is tested in a local workerd with in-memory R2.
 - Nothing is deployed, and the production Worker is unchanged.
 - Contract `intel-ingest-api/2`: credentials are removed before anything is written to quarantine (owner decision, CI24-05). A record with a credential is stored as its redacted copy; other lines keep their exact bytes. New refusals: `credential_in_header` and `not_redactable`. New response field: `exact`.
+- The intel Worker now runs the whole path: signed batch, quarantine, queue, second check, staged evidence (`tools/intel/lib/pipeline.mjs`, `docs/intel/pipeline.md`). It ships switched off, has no route, and never admits evidence.
+- Contract `intel-ingest-api/3`: `INTEL_ENVIRONMENT` takes the INT-004 names (the shipped configuration was refused before); new refusal `overloaded`; new response field `processing`.
+- Work is recorded in D1 before its message is sent, so a lost message is sent again (#1085).
+- New test `test/intel-pipeline.mjs`: real migrations, injected faults, hostile input, and the bundled Worker in local workerd.
+- New `docs/intel/owner-readiness.md`: what the owner must decide and do before anything runs.

@@ -8,3 +8,4 @@
   - The kill switch reads any malformed value as `stopped`, and revocations keep working while it is stopped.
   - Recovery must pass through `drain`, with a named approver at each step back up.
 - Nothing is deployed or provisioned, and nothing calls the module yet.
+- Quota counters have a shared D1 store, and `/ingest` applies queue backpressure from the queue's own metrics before the quota. Refusals carry `Retry-After`.
