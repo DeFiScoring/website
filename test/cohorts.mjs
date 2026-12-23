@@ -400,6 +400,44 @@ for (const o of Object.values(CACHE_OUTCOME)) check(`doc defines cache outcome $
 // D1 storage (migration 0061, compare-and-swap, KV rebuild): test/lib/cohorts-d1-checks.mjs.
 await cohortsD1Checks(check);
 
+// ── the protocol catalog: a failed upstream read is not kept as a normal hour-long entry ──
+{
+  const { handleProtocols } = await import("../worker/handlers/protocols.js");
+  const { KV } = await import("./d1.mjs");
+  const realFetch = globalThis.fetch, realNow = Date.now;
+  let clock = Date.UTC(2026, 11, 23), down = () => false, calls = 0;
+  Date.now = () => clock;
+  const env = { DEFI_CACHE: new KV({ now: () => clock }) };
+  globalThis.fetch = async (u) => (calls++, down(String(u)) ? new Response("down", { status: 503 }) : Response.json({ tvl: 5, chainTvls: {} }));
+  const read = async (q = "") => { const r = await handleProtocols(new Request("https://defiscoring.com/api/protocols" + q), env); return { cc: r.headers.get("cache-control"), b: await r.json() }; };
+  try {
+    down = () => true;
+    const all = await read(), one = await read("?slug=aave-v3");
+    check("catalog outage: every protocol is named as failed, with null figures and never 0 or {}", all.b.enrichment_failed?.length === all.b.count && all.b.protocols.every((p) => p.defillama === null), all.b.enrichment_failed);
+    check("catalog outage: the answer may be kept for one minute only, here and for one protocol", all.cc === "public, max-age=60" && one.cc === "public, max-age=60" && one.b.protocol.defillama === null, [all.cc, one.cc, one.b]);
+    down = () => false;
+    const held = await read();
+    clock += 61_000;
+    const back = await read(), oneBack = await read("?slug=aave-v3");
+    check("catalog recovery: the failure is reused inside the minute, then read again", held.b.cached === true && held.b.enrichment_failed && back.b.fetched_at === all.b.fetched_at && !("enrichment_failed" in back.b)
+      && back.b.protocols.every((p) => p.defillama.tvlUsd === 5) && oneBack.b.protocol.defillama.tvlUsd === 5, back.b.enrichment_failed);
+    calls = 0; clock += 3_000_000;
+    check("catalog: a complete read is still cached for the hour", (await read()).b.cached === true && calls === 0 && back.cc === "public, max-age=600");
+    clock += 600_000;
+    const first = back.b.protocols[0].slug;
+    down = (u) => u.endsWith("/" + first);
+    const part = await read();
+    check("catalog: one failed protocol is named; the others keep their figures", JSON.stringify(part.b.enrichment_failed) === JSON.stringify([first]) && part.b.protocols.filter((p) => p.defillama).length === part.b.count - 1, part.b.enrichment_failed);
+    // A protocol that never answers costs one read a minute, not the whole catalog again.
+    calls = 0;
+    for (let i = 0; i < 10; i++) { clock += 60_000; await read(); }
+    check("catalog: only the failed protocol is read again, once a minute", calls === 10, calls);
+    clock += 3_000_000; calls = 0;
+    const next = await read();
+    check("catalog: the re-reads do not extend the hour of the other figures", next.b.cached === false && calls === next.b.count, { calls, cached: next.b.cached });
+  } finally { globalThis.fetch = realFetch; Date.now = realNow; }
+}
+
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

@@ -139,11 +139,12 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   if (existing && existing.state === OBJECT_STATE.EXPIRED) return { state: OBJECT_STATE.REJECTED, ref, reason: "expired_hash_not_rewritten" };
 
   try {
-    const head = await bucket.head(key);
-    if (!head) await bucket.put(key, bytes, { sha256: hex });
-    else {
-      // Bytes already at the content key (a write whose manifest insert
-      // failed, or something else). Create-only storage cannot replace them,
+    // created: false means the create-only condition failed: another writer
+    // took the key after head() (#755), so nothing of ours was written.
+    const created = !(await bucket.head(key)) && (await bucket.put(key, bytes, { sha256: hex }))?.created !== false;
+    if (!created) {
+      // Bytes already at the content key (that writer, a write whose manifest
+      // insert failed, or something else). Create-only storage cannot replace them,
       // so record a row only if they really are these bytes: otherwise the
       // write would report success for evidence readObject would refuse.
       const obj = await bucket.get(key);

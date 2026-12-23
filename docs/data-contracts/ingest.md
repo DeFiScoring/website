@@ -24,7 +24,7 @@ with failed inputs or a score that could not be persisted also backs off.
 ## Switches
 
 - `INGEST_ENABLED` must be `"1"`; `wrangler.jsonc` ships `"0"`. While it is off, each tick records a `skipped` run.
-- If `ENVIRONMENT` is set to anything other than `production`, the job refuses to run (`skipped: non_production`), so a preview or branch deployment bound to the production database cannot ingest into it (#80). Set `INGEST_ALLOW_NON_PRODUCTION=1` only for an isolated database.
+- Unless `ENVIRONMENT` is exactly `production`, the job refuses to run (`skipped: non_production`), so a preview or branch deployment bound to the production database cannot ingest into it (#80). An unset value is refused too, and `wrangler.jsonc` sets none: turning ingestion on in production takes both `ENVIRONMENT=production` and `INGEST_ENABLED=1`, set on the production Worker only. Set `INGEST_ALLOW_NON_PRODUCTION=1` only for an isolated database.
 - `INGEST_SOURCES` is a JSON list of `{ source_id, adapter, partitions, enabled }`. The first real sources are chosen by #111.
 
 ## Adapter interface

@@ -87,7 +87,7 @@
     "resolution": {
       "type": "object", "required": ["by", "resolution", "subject_id", "candidates"],
       "properties": {
-        "by": { "type": "string", "enum": ["contract", "provider", "ticker"] },
+        "by": { "type": "string", "enum": ["contract", "provider", "ticker", "name", "address"] },
         "resolution": { "type": "string", "enum": ["resolved", "resolved-historical", "ambiguous", "tombstoned", "not-found"] },
         "subject_id": { "type": ["string", "null"] },
         "candidates": { "type": "array" }
