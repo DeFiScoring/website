@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Parser | `tools/intel/code/js-parse.mjs` (`intel-js-structure@1`) |
+| Parser | `tools/intel/code/js-parse.mjs` (`intel-js-structure@2`) |
 | Graph | `tools/intel/code/graph.mjs` (`intel.code-graph.v1`), Jekyll parser `intel-liquid-includes@1` |
 | Test | `test/intel-code-graph.mjs` |
 | Consumers | INT-035 code index (#1103), INT-033 (#1101); available to INT-034 (#1102) and INT-055 (#1123) |
