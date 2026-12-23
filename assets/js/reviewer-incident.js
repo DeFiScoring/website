@@ -55,6 +55,13 @@
   var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened" };
 
   /* ---------- attribution ---------- */
+  // Through the shared table (#535): complete lists in the stored order, not sortable.
+  function deltaCol(key, label) {
+    return { key: key, label: label, className: "pf-num", cell: function (r) { return esc(signed(r[key])); } };
+  }
+  function table(t) {
+    return root.DefiTable.html(Object.assign({ plain: true, complete: true }, t, { caption: { text: t.caption }, region: { className: "ri-scroll", label: t.label }, tableAttrs: t.status ? { "data-attribution": t.status } : null }));
+  }
   function attribution(a) {
     if (!a) return '<p data-attribution="none">No attribution is stored for this incident.</p>';
     var h = '<p class="ri-change">Rating <strong>' + esc(a.before && a.before.rating) + " → " + esc(a.after && a.after.rating) + "</strong> (" + esc(signed(a.total_delta)) + "). " +
@@ -63,12 +70,11 @@
     if (a.status === "unavailable") return h + '<p data-attribution="unavailable">Attribution not available: ' + esc(a.reason || "no reason given") + ".</p>";
     var sum = (a.model_delta || 0) + (a.coverage_delta || 0) + (a.input_delta || 0);
     var adds = sum === a.total_delta;
-    h += '<div class="ri-scroll" role="region" tabindex="0" aria-label="Attribution of the change"><table class="pf-table ri-attr" data-attribution="' + esc(a.status) + '"><caption>What the change is made of (' + esc(a.method) + ")</caption>" +
-      '<thead><tr><th scope="col">Cause</th><th scope="col" class="pf-num">Change</th></tr></thead><tbody>' +
-      '<tr data-part="model"><th scope="row">Model revision</th><td class="pf-num">' + esc(signed(a.model_delta)) + "</td></tr>" +
-      '<tr data-part="coverage"><th scope="row">Coverage</th><td class="pf-num">' + esc(signed(a.coverage_delta)) + "</td></tr>" +
-      '<tr data-part="inputs"><th scope="row">Input values</th><td class="pf-num">' + esc(signed(a.input_delta)) + "</td></tr></tbody>" +
-      '<tfoot><tr data-part="total"><th scope="row">Total</th><td class="pf-num">' + esc(signed(a.total_delta)) + "</td></tr></tfoot></table></div>";
+    h += table({ id: "ri-attr", className: "pf-table ri-attr", label: "Attribution of the change", caption: "What the change is made of (" + a.method + ")", status: a.status,
+      rows: [{ part: "model", name: "Model revision", delta: a.model_delta }, { part: "coverage", name: "Coverage", delta: a.coverage_delta }, { part: "inputs", name: "Input values", delta: a.input_delta }],
+      foot: [{ part: "total", name: "Total", delta: a.total_delta }],
+      rowAttrs: function (r) { return { "data-part": r.part }; },
+      columns: [{ key: "name", label: "Cause", rowHeader: true }, deltaCol("delta", "Change")] });
     h += adds ? '<p class="ri-note" data-sum="ok">The three parts add up to the total.</p>'
       : '<p class="ri-error" role="alert" data-sum="mismatch">The parts add up to ' + esc(signed(sum)) + ", not " + esc(signed(a.total_delta)) + ". This attribution is inconsistent; do not rely on it.</p>";
     if (a.status === "partial") h += '<p data-attribution-partial>Partial: some dimensions could not be attributed (listed below).</p>';
@@ -79,13 +85,11 @@
     }
     var dims = a.by_dimension || [];
     if (dims.length) {
-      var t = '<table class="pf-table"><caption>By dimension</caption><thead><tr><th scope="col">Dimension</th><th scope="col" class="pf-num">Total</th><th scope="col" class="pf-num">Model</th><th scope="col" class="pf-num">Coverage</th><th scope="col" class="pf-num">Inputs</th></tr></thead><tbody>';
-      dims.forEach(function (d) {
-        t += '<tr data-dimension="' + esc(d.dimension) + '"><th scope="row">' + esc(d.dimension) + "</th>" + (d.status === "unavailable"
-          ? '<td colspan="4">Not attributed: ' + esc(d.reason || "unavailable") + "</td>"
-          : '<td class="pf-num">' + esc(signed(d.total_delta)) + '</td><td class="pf-num">' + esc(signed(d.model_delta)) + '</td><td class="pf-num">' + esc(signed(d.coverage_delta)) + '</td><td class="pf-num">' + esc(signed(d.input_delta)) + "</td>") + "</tr>";
-      });
-      h += '<div class="ri-scroll" role="region" tabindex="0" aria-label="Attribution by dimension">' + t + "</tbody></table></div>";
+      h += table({ id: "ri-dims", className: "pf-table", label: "Attribution by dimension", caption: "By dimension", rows: dims,
+        rowAttrs: function (d) { return { "data-dimension": d.dimension }; },
+        span: function (d) { return d.status === "unavailable" ? "Not attributed: " + esc(d.reason || "unavailable") : null; },
+        columns: [{ key: "dimension", label: "Dimension", rowHeader: true }, deltaCol("total_delta", "Total"), deltaCol("model_delta", "Model"),
+          deltaCol("coverage_delta", "Coverage"), deltaCol("input_delta", "Inputs")] });
     }
     return h;
   }
@@ -158,7 +162,7 @@
 
   function header(inc) {
     return '<dl class="pf-facts" data-incident-status="' + esc(inc.status) + '">' +
-      '<div><dt>Subject</dt><dd><a href="/research/asset/?id=' + encodeURIComponent(inc.subject) + '">' + esc(inc.subject) + "</a></dd></div>" +
+      '<div><dt>Subject</dt><dd><a href="/research/asset/?id=' + encodeURIComponent(inc.subject) + (inc.opened_at ? "&amp;as_of=" + new Date(inc.opened_at).toISOString().slice(0, 10) : "") + '" data-subject>' + esc(inc.subject) + "</a></dd></div>" +
       "<div><dt>Status</dt><dd><strong>" + esc(STATUS_LABEL[inc.status] || inc.status) + "</strong> (version " + esc(inc.version) + ")</dd></div>" +
       "<div><dt>Kind</dt><dd>" + esc(inc.kind) + (inc.rating_change_asserted ? ", rating changed" : "") + "</dd></div>" +
       "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +

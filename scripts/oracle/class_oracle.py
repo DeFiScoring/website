@@ -518,7 +518,8 @@ def peg_features(a):
         n = len(prices)
         med = prices[n // 2] if n % 2 else (prices[n // 2 - 1] + prices[n // 2]) / 2
         usable.append((t, abs(med / ref - 1)))
-    base = {"venues": venues, "as_of": iso_ms(instants[-1]) if instants else None}
+    base = {"venues": venues, "as_of": iso_ms(instants[-1]) if instants else None,
+            "window": {"start": a["window"]["start"], "end": a["window"]["end"]}}
     empty = {"max_deviation": None, "seconds_beyond_tolerance": None, "recovery_seconds": None, "episodes": []}
     if not usable:
         return {**base, "state": "conflicting" if conflicted else "insufficient_venues", **empty}

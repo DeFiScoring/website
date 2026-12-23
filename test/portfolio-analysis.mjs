@@ -34,6 +34,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 
 const sandbox = { window: {} };
 vm.createContext(sandbox);
+vm.runInContext(readFileSync(path.join(ROOT, "assets/js/data-table.js"), "utf8"), sandbox); // the page loads it first (#535)
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/portfolio-analysis.js"), "utf8"), sandbox);
 const P = sandbox.window.DefiPortfolio;
 ok("DefiPortfolio is exposed without a document", !!P && typeof P.render === "function");
@@ -88,7 +89,7 @@ const noDisc = T.split(G.scenario.disclaimer).join(" ");
 ok("copy: no 'forecast' or 'expected loss' outside the disclaimer", !/forecast|expected loss|probabilit/i.test(noDisc), (noDisc.match(/.{40}(forecast|expected loss|probabilit).{40}/i) || [])[0]);
 ok("scenario: value change labelled as a scenario figure", /Scenario value change −\$88\.01 −\$176\.02 to −\$35\.20/.test(text(scn)), text(scn).slice(0, 600));
 ok("scenario: every result has a range and its basis", G.scenario.results.every((r) => new RegExp('data-metric="' + r.metric + '"[\\s\\S]*?data-range="' + r.low + ".." + r.high + '"[\\s\\S]*?' + r.range_basis.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(scn)));
-ok("scenario: provisional bounds labelled with their source", /data-provisional>template:provisional \(until #113 parameters\)/.test(scn));
+ok("scenario: provisional bounds labelled with their source", /data-provisional[^>]*>template:provisional \(until #113 parameters\)/.test(scn));
 ok("scenario: partial status says how many were left out", /Partial: 1 position was left out/.test(text(scn)) && /Read failed: no value, not zero \(no value to shock\)/.test(text(scn)));
 ok("scenario: not-modelled list shown", G.scenario.not_modelled.every((x) => scn.includes(x)));
 ok("scenario: shares as percent", /Share of priced exposure in the shocked asset, before 100\.0%/.test(text(scn)));

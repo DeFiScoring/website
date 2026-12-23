@@ -15,7 +15,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="saved-views">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Saved views</p>
+  {% include research-crumbs.html current="Saved views" %}
   <h1>Saved views</h1>
   <p class="rs-lede">Named filters for the asset index and comparisons. A live view always opens the latest snapshot; a pinned view opens the snapshot it was saved with.</p>
   <div id="sv-body" aria-busy="true"></div>
@@ -24,4 +24,5 @@ sitemap: false
 <script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/access-state.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/view-state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/data-table.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/views-list.js' | relative_url }}" defer></script>

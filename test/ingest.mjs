@@ -50,7 +50,7 @@ globalThis.fetch = async (input) => {
 };
 
 const src = (...partitions) => [{ source_id: "fixture-prices", adapter: "fixture", partitions }];
-const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", RELEASE_SHA: "t", ...extra });
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ENVIRONMENT: "production", INGEST_ENABLED: "1", RELEASE_SHA: "t", ...extra });
 const count = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
 const quiet = async (fn) => {
   const { log, warn, error } = console;
@@ -77,6 +77,14 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
   check("the */30 branch records one ingest run, skipped while disabled", r.length === 1 && r[0].job === "ingest" && r[0].outcome === "skipped", r);
   const pre = await runScheduledIngest(envOf({ ENVIRONMENT: "preview" }), null, { sources: src("p1"), now: T });
   check("a non-production deployment refuses to ingest", pre.skipped === "non_production" && requested.length === 0, pre);
+  // #144: a missing name is not evidence of production. wrangler.jsonc sets none, so any deployment of it is refused.
+  for (const [label, extra] of [["unset", { ENVIRONMENT: undefined }], ["empty", { ENVIRONMENT: "" }], ["different case", { ENVIRONMENT: "Production" }]]) {
+    const r = await runScheduledIngest(envOf(extra), null, { sources: src("p1"), now: T });
+    check(`ENVIRONMENT ${label}: ingestion refuses, with no request`, r.skipped === "non_production" && requested.length === 0, r);
+  }
+  const iso = await runScheduledIngest(envOf({ ENVIRONMENT: "loadtest", INGEST_ALLOW_NON_PRODUCTION: "1" }), null, { sources: src("p1"), now: T });
+  check("an isolated database with INGEST_ALLOW_NON_PRODUCTION=1 still ingests", iso.skipped === undefined && iso.outcome !== "skipped", iso);
+  requested.length = 0;
   const unknown = [];
   const w = console.warn;
   console.warn = (...a) => unknown.push(a.join(" "));
