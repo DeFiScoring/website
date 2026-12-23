@@ -136,6 +136,14 @@ async function scenario(db) {
   const twice = await msg(`INSERT INTO registry_entity_roles (${c0}) SELECT ${c0} FROM registry_entity_roles WHERE ${open}`);
   await db.prepare(trg).run();
   check("a role is closed with both dates, not before it was recorded, and the index alone refuses a second open row", half.every((x) => /CHECK constraint/.test(x)) && /UNIQUE constraint/.test(twice), [half, twice]);
+  // Old evidence of an ended role
+  const pool = { ...role, role: "mining_pool" };
+  await s.addRole(pool, prov(rec));
+  await s.endRole({ ...pool, valid_to: "2026-07-01T00:00:00Z", closed_at: T("2026-07-02") });
+  const again = [await s.addRole(pool, prov("2026-08-01T00:00:00Z")), await s.addRole({ ...pool, valid_from: "2026-06-30T23:59:59Z" }, prov("2026-08-01T00:00:00Z"))];
+  check("evidence from before a role ended never opens it again", again.every((r) => !r.ok && r.reason === "role_ended_after_this_date") && !(await roles("2026-08-02", "2026-08-02")).includes("mining_pool"), again);
+  const onward = await s.addRole({ ...pool, valid_from: "2026-07-01T00:00:00Z" }, prov("2026-08-01T00:00:00Z"));
+  check("a role can start again from the date it ended", onward.action === "recorded", onward);
   const raw = (over) => { const v = { attribution_id: "'atr_" + "0".repeat(64) + "'", ...over }; const c = ["attribution_id", "network_id", "participant_kind", "participant", "entity_id", "level", "method", "confidence", "source_id", "reviewed_by", "valid_from", "valid_to", "source_ref", "observed_at", "recorded_at", "recorded_by", "evidence_locator", "evidence_hash"];
     return msg(`INSERT INTO registry_attributions (${c.join(",")}) SELECT ${c.map((x) => v[x] ?? x).join(",")} FROM registry_attributions WHERE attribution_id = '${k3}'`); };
   const refused = await Promise.all([{ method: "NULL" }, { confidence: "NULL" }, { source_id: "''" }, { valid_from: "NULL" }, { method: "'steward_reviewed'" }, { participant_kind: "'wallet'" }, { valid_to: "valid_from" }, { source_ref: "''" }, { evidence_locator: "''" }].map(raw));

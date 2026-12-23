@@ -38,6 +38,11 @@ CREATE TRIGGER IF NOT EXISTS trg_registry_entity_roles_one_open BEFORE INSERT ON
 WHEN EXISTS (SELECT 1 FROM registry_entity_roles WHERE id = NEW.id)
   OR (NEW.valid_to IS NULL AND EXISTS (SELECT 1 FROM registry_entity_roles WHERE entity_id = NEW.entity_id AND role = NEW.role AND valid_to IS NULL))
 BEGIN SELECT RAISE(ABORT, 'registry_entity_roles: this role is already open'); END;
+-- Evidence of a role that has ended, sent again, never opens it again.
+CREATE TRIGGER IF NOT EXISTS trg_registry_entity_roles_no_overlap BEFORE INSERT ON registry_entity_roles
+WHEN EXISTS (SELECT 1 FROM registry_entity_roles WHERE entity_id = NEW.entity_id AND role = NEW.role
+    AND valid_to > NEW.valid_from AND (NEW.valid_to IS NULL OR valid_from < NEW.valid_to))
+BEGIN SELECT RAISE(ABORT, 'registry_entity_roles: overlaps an ended period of this role'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_registry_entity_roles_no_delete BEFORE DELETE ON registry_entity_roles
 BEGIN SELECT RAISE(ABORT, 'registry_entity_roles: rows are closed, never deleted'); END;

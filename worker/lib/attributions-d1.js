@@ -152,7 +152,7 @@ export function d1AttributionStore(db) {
     }));
   }
 
-  /** An entity takes a network role from a date. An open role is not opened twice. */
+  /** An entity takes a network role from a date. An open role is not opened twice, and an ended one is not reopened by evidence from before its end. */
   async function addRole({ entity_id, role, valid_from }, prov) {
     const bad = provenance(prov);
     if (!isCanonicalId(entity_id, 'entity')) bad.push('entity_id_not_ent');
@@ -163,6 +163,7 @@ export function d1AttributionStore(db) {
       await db.prepare(`INSERT INTO registry_entity_roles (entity_id, role, valid_from, ${PROV_SQL}) VALUES (?, ?, ?, ${PROV_QS})`).bind(entity_id, role, toMs(valid_from), ...provValues(prov)).run();
     } catch (e) {
       if (isOpen(e)) return { ok: true, action: 'unchanged' };
+      if (/overlaps an ended period/.test(errorText(e))) return fail('role_ended_after_this_date');
       if (isForeignKey(e)) return fail('unknown_entity');
       throw e;
     }

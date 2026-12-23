@@ -108,7 +108,7 @@ Migration `0068_registry_attributions.sql`, store `worker/lib/attributions-d1.js
 - `disputed` can return to `current`. `superseded` and `withdrawn` are final.
 - Events are recorded in time order.
 
-**`registry_entity_roles`**: the network roles of an entity (`entity_id`, `role`, `valid_from`, `valid_to`, `closed_at`). `role` is `staking_operator`, `mining_pool` or `sequencer_operator`. The proposal was to add these to `registry_entities.kind`, but SQLite cannot extend that check without rebuilding a table others refer to. A separate table also lets one entity hold several roles, such as a custodian that runs validators.
+**`registry_entity_roles`**: the network roles of an entity (`entity_id`, `role`, `valid_from`, `valid_to`, `closed_at`). `role` is `staking_operator`, `mining_pool` or `sequencer_operator`. The proposal was to add these to `registry_entities.kind`, but SQLite cannot extend that check without rebuilding a table others refer to. A separate table also lets one entity hold several roles, such as a custodian that runs validators. Evidence from before a role ended never opens it again (`role_ended_after_this_date`); the role can start again from its end date.
 
 Indexes: `idx_registry_attributions_participant`, `idx_registry_attributions_entity`, `idx_registry_attribution_events`, `uq_registry_entity_roles_open`.
 
