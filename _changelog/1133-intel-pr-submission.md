@@ -3,3 +3,4 @@
 - `tools/intel/github/submit.mjs` opens one draft pull request from a new `intel/` branch, and only for a patch whose digest an independent verifier passed. A registered human approver must sign it with Ed25519 over the exact repository, base commit, head and patch. Approvals expire within an hour and are single-use.
 - The client has no merge, force-push, delete or settings operation and never writes `main`. CI workflows, migrations, secrets, packages and the policy file itself are denied paths. Every attempt is recorded in a hash-chained audit log.
 - Tests run against an in-memory GitHub that rejects unauthorized writes and protected-branch changes on its own side. No real GitHub write is made, and the identity, branch protection and approver keys are owner actions.
+- Approval and clock times must be real UTC timestamps; anything else is refused.

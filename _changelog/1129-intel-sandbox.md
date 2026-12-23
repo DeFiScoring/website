@@ -12,3 +12,4 @@
 - `tools/intel/sandbox/cli.mjs check|canaries` checks an engineer's machine.
 - Contract `tools/intel/contracts/sandbox.v1.json` and doc `docs/intel/sandbox.md`.
 - Tests are in `test/intel-sandbox.mjs` (267 checks, offline). They passed as root and as an unprivileged user.
+- The canary fixture no longer crashes when a client resets its connection.

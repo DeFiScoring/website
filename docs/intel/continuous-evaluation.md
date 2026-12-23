@@ -71,9 +71,12 @@ A run is rejected when:
 - its digest is wrong;
 - it does not match its cohort;
 - a result is missing, duplicated, outside the cohort or for different task content;
-- the evaluator is the operator or the subject (compared case-insensitively).
+- the evaluator is the operator or the subject (compared case-insensitively);
+- `started_at` is not a real UTC timestamp (`2026-11-31T00:00:00Z`, a date without a zone and `Dec 10 2026` are all refused).
 
-A cohort is rejected when it has an edited digest, a duplicate task or an unknown split. Two different cohorts with the same name and version give `version_not_bumped`. Runs of different subjects are refused.
+A comparison is refused when both runs are the same run (`same_run`), or when the candidate started before its baseline (`run_order`), because the direction of the change would be wrong.
+
+A cohort is rejected when it has an edited digest, a duplicate task, the same content under two ids (`cohort_duplicate_content`, which would inflate the number of pairs or leak training content into the held-out split) or an unknown split. Two different cohorts with the same name and version give `version_not_bumped`. Runs of different subjects are refused.
 
 ### Failure modes and limitations
 
@@ -89,7 +92,7 @@ A cohort is rejected when it has an edited digest, a duplicate task or an unknow
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-longitudinal-eval.mjs
 ```
 
-The suite makes 76 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks in the core cohort). It covers:
+The suite makes 88 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks in the core cohort). It covers:
 - reference values for the Wilson interval and the exact sign test;
 - improvement, regression, no change and drift;
 - a changed cohort with a large naive gain and no real gain, and the same change with a real gain;
@@ -157,7 +160,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-research-gaps.mjs
 ```
 
-The suite makes 58 checks, including independent cases for mixed timestamp precision, dotted skill IDs, deterministic priority ties, and citations that misstate the input threshold, absence count or source revision.
+The suite makes 63 checks, including independent cases for mixed timestamp precision, dotted skill IDs, deterministic priority ties, and citations that misstate the input threshold, absence count or source revision.
 
 **Fixtures:** five skills with prerequisites, an INT-067 report over 120 held-out tasks, and seven knowledge items.
 

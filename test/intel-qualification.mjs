@@ -202,6 +202,23 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("doc says the levels are provisional and no subject is qualified", /provisional/i.test(doc) && /no (model|subject) is qualified/i.test(doc));
 }
 
+// ---------------- the qualification register claims nothing it cannot show ----------------
+{
+  const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+  const reg = JSON.parse(read("tools/intel/contracts/qualification-register.v1.json"));
+  const doc = read("docs/intel/qualification-register.md");
+  const manifest = JSON.parse(read("test/manifest.json"));
+  const suites = new Map(Object.values(manifest).filter(Array.isArray).flat().map((x) => [x.id, x]));
+  const caps = reg.capabilities;
+  check("register: no qualified subject, no approved model, no production use", reg.qualified.length === 0 && reg.approved_models.length === 0 && reg.production_use === false && caps.every((c) => c.status === "implemented_not_qualified"));
+  check("register: a qualification would need an accepted contract, and the committed one is provisional", CONTRACT.status === "provisional" && caps.every((c) => assess({ contract: CONTRACT, subject: c.id, evidence: {}, now: NOW, datasets, operators: [] }).levels.every((l) => l.status !== "qualified")));
+  check("register: one row per issue, with existing modules and a registered suite", new Set(caps.map((c) => c.issue)).size === caps.length && caps.every((c) => c.modules.length > 0 && c.modules.every((m) => fs.existsSync(path.join(root, m))) && suites.has(c.suite)), caps.filter((c) => !suites.has(c.suite) || !c.modules.every((m) => fs.existsSync(path.join(root, m)))).map((c) => c.id));
+  check("register: every row states its use, limits and an open blocker that has an owner and a next step", caps.every((c) => c.permitted && c.limitations.length > 0 && c.remaining.includes("independent_admission") && c.remaining.every((b) => reg.blockers[b]?.who && reg.blockers[b].needs && reg.blockers[b].next_step)));
+  check("register: every blocker is used", Object.keys(reg.blockers).every((b) => caps.some((c) => c.remaining.includes(b))));
+  check("register: permitted uses are offline or the local sandbox", caps.every((c) => /^(offline_|local_execution_linux_namespaces$)/.test(c.permitted)), caps.map((c) => c.permitted));
+  check("register: the document shows every row, blocker and limit, and says nothing is qualified", /\*\*Nothing is qualified\.\*\*/.test(doc) && caps.every((c) => doc.includes(`${c.id} ${c.subject}`) && c.limitations.every((l) => doc.includes(l))) && Object.keys(reg.blockers).every((b) => doc.includes(`\`${b}\``)));
+}
+
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} intel-qualification checks passed`);
 process.exit(nfail ? 1 : 0);

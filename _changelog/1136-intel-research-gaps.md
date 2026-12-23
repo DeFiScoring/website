@@ -7,3 +7,4 @@
 - Every gap cites only its inputs, and an absence is stated as the query that found nothing. `checkCitations` re-checks each reference.
 - A shared skill registry (`skills.mjs`) holds the prerequisite graph used by this and the curriculum.
 - Fixture-only, offline; nothing runs in CI. Status: provisional.
+- Knowledge verified in the future, reports measured after the stated time, and impossible dates are rejected.
