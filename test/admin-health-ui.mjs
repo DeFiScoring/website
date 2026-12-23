@@ -48,6 +48,7 @@ const HEALTHY = {
   warnings: ["ingest: firing and succeeding but the backlog is growing — 1 due, oldest 31 h overdue.", "<img src=x onerror=window.__xss=1>"],
   channels: [], sanctions: {}, jobs: { scores_last_24h: 3, active_alert_rules: 1, deliveries_last_24h: 0 },
   review_queue: { correction_request: { open: 1, claimed: 2, resolved: 3, dismissed: 0, overdue: 1, oldest_active_age_ms: 40 * MIN } },
+  feed_monitor: { enabled: true, last_run_at: "2026-12-10T00:58:00Z", sources: [{ source_id: "synthetic_feed", state: "failing", reasons: ["consecutive_failures:3:timeout"] }, { source_id: "<b>x</b>", state: "ok", reasons: [] }] },
   job_queues: [
     row("retention-prune", "idle", { slots: { counts: { satisfied: 1, open: 1 } } }),
     row("sanctions-refresh", "not_firing", { last_invocation_at: NOW - 80 * HOUR, last_success_at: NOW - 80 * HOUR }),
@@ -91,6 +92,8 @@ try {
     check("staff health shows research counts and age in a labelled table",
       (await page.locator("#review-queue-metrics tbody tr").innerText()).trim().split(/\s*\t\s*/).join("|") ===
         "correction request|1|2|3|0|1|40 min");
+    const feed = await page.$$eval('[aria-labelledby="feed-monitor-title"] tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim()).join("|")));
+    check("the source monitor lists each source with its state and reason (#201)", feed.join() === "synthetic_feed|failing|consecutive_failures:3:timeout,<b>x</b>|ok|—", feed);
     const rows = await page.$$eval("#job-queues-table tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
     const byJob = Object.fromEntries(rows.map((r) => [r[0], r]));
     check("one row per job in job_queues", rows.length === HEALTHY.job_queues.length, rows.map((r) => r[0]));

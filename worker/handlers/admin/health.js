@@ -16,6 +16,7 @@
  * guessing when it cannot tell.
  */
 
+import { feedMonitorStatus } from "../feed-monitor.js";
 import { requirePermission } from "../../lib/admin.js";
 import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
@@ -241,6 +242,15 @@ export async function handleAdminHealth(request, env) {
     console.error("[admin/health] backfill progress unavailable:", (e && e.message) || e);
   }
 
+  // Read-only source monitor (#201): on or off, and the state of each source in
+  // the plan. The plan is empty today, so the list is empty and nothing is read.
+  let feed_monitor = null;
+  try {
+    feed_monitor = await feedMonitorStatus(env, { now });
+  } catch (e) {
+    console.error("[admin/health] feed monitor unavailable:", (e && e.message) || e);
+  }
+
   return json({
     success: true,
     checked_at: now,
@@ -251,6 +261,7 @@ export async function handleAdminHealth(request, env) {
     job_queues,
     freshness: freshnessRows,
     backfills,
+    feed_monitor,
     review_queue: await researchQueueHealth(env.HEALTH_DB, now),
   });
 }

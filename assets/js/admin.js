@@ -628,6 +628,19 @@
     return out + "</tbody></table></div>";
   }
 
+  function feedMonitorHtml(m) {
+    const heading = '<h3 id="feed-monitor-title">Source monitor</h3>';
+    if (!m) return heading + "<p>Source monitor state is unavailable.</p>";
+    const rows = Array.isArray(m.sources) ? m.sources : [];
+    const lead = "<p>The source monitor is " + (m.enabled ? "on" : "off") + ". " +
+      (m.last_run_at ? "Last result " + escapeHtml(m.last_run_at) + "." : "It has no stored results.") + "</p>";
+    if (!rows.length) return heading + lead + "<p>No source is monitored yet.</p>";
+    return heading + lead + '<div class="ds-admin__table-wrap"><table class="ds-admin__table" aria-labelledby="feed-monitor-title">' +
+      "<thead><tr><th>Source</th><th>State</th><th>Why</th></tr></thead><tbody>" +
+      rows.map((r) => "<tr><td>" + escapeHtml(r.source_id) + "</td><td>" + escapeHtml(r.state || "unknown") + "</td><td>" + escapeHtml((r.reasons || []).join(", ") || "—") + "</td></tr>").join("") +
+      "</tbody></table></div>";
+  }
+
   function reviewQueueHtml(queue) {
     const heading = '<h3 id="review-queue-title">Research review queue</h3>';
     if (!queue) return heading + '<p>Review queue metrics are unavailable.</p>';
@@ -712,6 +725,7 @@
       "</tbody></table></div>";
 
     out += jobQueuesHtml(h.job_queues);
+    out += feedMonitorHtml(h.feed_monitor);
     out += reviewQueueHtml(h.review_queue);
 
     body.innerHTML = out;
