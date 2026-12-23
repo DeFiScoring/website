@@ -65,7 +65,8 @@ The account tables are the only count (owner decision, 2026-12-22).
 
 A job id is derived from account, portfolio, membership version, cutoff and
 policy revision. The same request finds the same job. Without a cutoff, the
-start of the current minute is used.
+start of the current minute is used, or the latest membership change if that is
+later. A wallet added seconds ago is then part of the snapshot.
 
 The job fixes its required sources before anything is read: each member wallet,
 a price and token facts for each asset the portfolio records, and a `USD/XXX`

@@ -343,13 +343,19 @@ async function snapshots(c) {
 async function requestSnapshot(c) {
   const { body, error } = await readBody(c.request, ["cutoff"]);
   if (error) return error;
-  // Without a cutoff: the start of the current minute, so a double click
-  // finds the job the first click made.
-  const cutoff = body.cutoff === undefined ? Math.floor(c.now / 60_000) * 60_000 : time(body.cutoff);
+  let cutoff = body.cutoff === undefined ? Math.floor(c.now / 60_000) * 60_000 : time(body.cutoff);
   if (cutoff === null || cutoff > c.now) return refuse("invalid_request", 400, { field: "cutoff", reason: "an ISO time, not in the future" });
   if (!(await c.ports.getPortfolio(c.user, c.id))) return refuse("not_found", 404);
   const plan = await applyPlanToPortfolios(c.db, c.user, { clock: c.clock });
   if (!plan.ok) return refused(plan);
+  if (body.cutoff === undefined) {
+    // Without a cutoff: the start of the current minute, so a double click
+    // finds the job the first click made, but never before the latest change.
+    // A wallet added seconds ago would otherwise be left out.
+    const m = await c.membership.loadBook(c.user, c.id);
+    if (!m.ok) return refused(m);
+    cutoff = Math.max(cutoff, ...m.book.events.map((e) => e.effective_at).filter((t) => t <= c.now));
+  }
   const r = await c.views.requestView(c.user, c.id, { cutoff });
   if (!r.ok) return refused(r);
   const v = await c.views.loadView(c.user, c.id, r.job_id);
