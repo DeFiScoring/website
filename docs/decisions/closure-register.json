@@ -1072,9 +1072,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The pricing proposal still holds competitor prices marked as recalled, with no source or date.",
-       "owner": "product",
-       "next": "Check and date each price, or remove it."
+       "missing": "Removing the competitor figures that had no source is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     }
@@ -1779,9 +1779,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "33 routes have no owner and no row is assigned to a capability.",
-       "owner": "#833 owner",
-       "next": "Assign route owners from the route registry."
+       "missing": "An owning issue and a release wave for every check is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     },
@@ -2127,9 +2127,15 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "No single test runs the outage during an export across all four. 360 was not swept.",
-       "owner": "validation session",
-       "next": "Add one outage-during-export fixture and a 360 px sweep."
+       "missing": "The outage-during-export test across all four channels is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      },
+      {
+       "kind": "engineering",
+       "missing": "The 360 px sweep is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     },
@@ -2416,7 +2422,7 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "Withdrawing a live card after a pending event is in DeFiScoring/website#1438 and not on main.",
+       "missing": "Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main.",
        "owner": "Session 08",
        "next": "Merge that pull request, then recheck."
       },
@@ -3471,9 +3477,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The gate works and fails today: 33 routes have no owner.",
-       "owner": "frontend sessions",
-       "next": "Assign each route an owner and a capability."
+       "missing": "An owning issue for each of the 33 routes is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     },
@@ -3492,6 +3498,12 @@
       }
      ],
      "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Emulated runs at all seven widths is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      },
       {
        "kind": "physical_device",
        "missing": "No physical phone has been used.",
@@ -3546,9 +3558,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The release map has no failure rows, though the sweep found defects.",
-       "owner": "#833 owner",
-       "next": "Copy the open defects into the map."
+       "missing": "Failure rows with a screenshot and a retest command is in DeFiScoring/website#1481 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     },
@@ -4858,7 +4870,14 @@
        "ref": "test/offline-packet.mjs"
       }
      ],
-     "blockers": []
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The unconfirmed status for a file exported during an outage is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
     },
     {
      "n": 4,

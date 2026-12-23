@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**109 of 235 criteria are met across 49 issues.** Ready to close: #740, #855. Closed: #720, #738, #853, #1023.
+**108 of 235 criteria are met across 49 issues.** Ready to close: #740, #855. Closed: #720, #738, #853, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Unbuilt work | 48 |
+| Unbuilt work | 50 |
 | Owner decision | 30 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
@@ -68,7 +68,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#867](https://github.com/DeFiScoring/website/issues/867) Connectors H1: portfolio, model, flow and claim reads | 1 of 4 | none listed | Open |
 | [#868](https://github.com/DeFiScoring/website/issues/868) Connectors H2: ChatGPT and Claude connections | 3 of 5 | none listed | Open |
 | [#869](https://github.com/DeFiScoring/website/issues/869) Connectors H3: a user's own desktop agent | 3 of 5 | none listed | Open |
-| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 2 of 5 | none listed | Open |
+| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 1 of 5 | none listed | Open |
 | [#872](https://github.com/DeFiScoring/website/issues/872) Acceptance Q2: one decision across app, API, assistants and files | 1 of 4 | none listed | Open |
 | [#873](https://github.com/DeFiScoring/website/issues/873) Acceptance Q3: independent launch decisions | 4 of 6 | none listed | Open |
 | [#1023](https://github.com/DeFiScoring/website/issues/1023) Integration: news permission in paid analysis | 5 of 5 | none listed | Closed |
@@ -156,7 +156,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 | 4 | No participant name, employer or contact detail in public | Repository record: `docs/decisions/customer-discovery.md` | Nothing. Met. |
 | 5 | Tier or price changes are raised as their own decision | Repository record: `docs/decisions/commercial-packaging.md` | Nothing. Met. |
 | 6 | Findings are linked from the journeys they affect | Nothing | **Participants or buyers:** No session has been held, so there is no finding. *Owner: designated owner, then the study moderator.* Next: Hold the approved sessions, then link the results. |
-| 7 | Competitor prices carry a source and date, or are removed | Repository record: `docs/pricing-strategy.md` | **Unbuilt work:** The pricing proposal still holds competitor prices marked as recalled, with no source or date. *Owner: product.* Next: Check and date each price, or remove it. |
+| 7 | Competitor prices carry a source and date, or are removed | Repository record: `docs/pricing-strategy.md` | **Unbuilt work:** Removing the competitor figures that had no source is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 
 ### #543 Decision: live configuration and external security review
 
@@ -213,7 +213,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Every #712 item and all 203 UI checks reconcile to owners, dependencies and evidence | Repository record: `docs/validation/ui-release-gate.json` | **Unbuilt work:** 33 routes have no owner and no row is assigned to a capability. *Owner: #833 owner.* Next: Assign route owners from the route registry. |
+| 1 | Every #712 item and all 203 UI checks reconcile to owners, dependencies and evidence | Repository record: `docs/validation/ui-release-gate.json` | **Unbuilt work:** An owning issue and a release wave for every check is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 2 | A repeatable Pro report with correction and proof of lawful reuse for each channel | Fixture test: `test/pro-reports.mjs`<br>Fixture test: `test/cross-channel.mjs` | **Owner decision:** No source licence permits any channel yet. *Owner: designated owner.* Next: Decide #195 and the launch rows. |
 | 3 | A release recommendation per milestone with tests, exclusions, reviewer and rollback | Repository record: `docs/decisions/launch-matrix.json`<br>Repository record: `docs/decisions/release-matrix.json` | **Owner decision:** All 15 launch rows are pending and every product is untested. *Owner: designated owner.* Next: Decide each row on its own. |
 | 4 | Only redacted results are attached | Repository record: `docs/decisions/closure-register.json` | Nothing. Met. |
@@ -256,7 +256,7 @@ Queue growth was missing from the usage board and is added with this register.
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | Physical iOS Safari and Android Chrome results apart from emulation, with keyboard, zoom, focus, motion and assistive technology per flow | Nothing | **Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
-| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** No single test runs the outage during an export across all four. 360 was not swept. *Owner: validation session.* Next: Add one outage-during-export fixture and a 360 px sweep. |
+| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** The outage-during-export test across all four channels is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Unbuilt work:** The 360 px sweep is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 3 | The counterbalanced study with 6 borrowers, 6 advisors and 4 engineers, when authorized | Nothing | **Participants or buyers:** Not authorized and not run. *Owner: designated owner, then the study moderator.* Next: Decide #542 and approve the protocol. |
 | 4 | Before and after frames, ranked defects, field mapping and independent retest decisions | Repository record: `docs/validation/route-coverage/matrix.md` | **Independent human review:** No independent person has retested. *Owner: designated owner (names a reviewer).* Next: Name a tester after the device run. |
 | 5 | Clickable phone and desktop, paths, keyboard order, state table and exclusions | Emulated browser: `test/prototype-713-pass5.cjs`<br>Repository record: `docs/design/issue-713/README.md` | Nothing. Met. |
@@ -284,7 +284,7 @@ Queue growth was missing from the usage board and is added with this register.
 |---|---|---|---|
 | 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet) | **Unbuilt work:** Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** Withdrawing a live card after a pending event is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
+| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #800 Distribution I4: read-only assistant connections
@@ -391,10 +391,10 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Fail on missing IDs, unowned routes, hidden actions, uncovered states and unreviewed exclusions | Fixture test: `test/risk-release-gates.mjs`<br>Repository record: `docs/validation/ui-release-gate.json` | **Unbuilt work:** The gate works and fails today: 33 routes have no owner. *Owner: frontend sessions.* Next: Assign each route an owner and a capability. |
-| 2 | Seven widths plus real phones, keyboard, text zoom, motion, interruption and screen reader | Emulated browser: `docs/validation/route-coverage/matrix.md` | **Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
+| 1 | Fail on missing IDs, unowned routes, hidden actions, uncovered states and unreviewed exclusions | Fixture test: `test/risk-release-gates.mjs`<br>Repository record: `docs/validation/ui-release-gate.json` | **Unbuilt work:** An owning issue for each of the 33 routes is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 2 | Seven widths plus real phones, keyboard, text zoom, motion, interruption and screen reader | Emulated browser: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** Emulated runs at all seven widths is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 3 | Mobile report preview, pricing, client and cutoff, stress, cancelled export, stale source and correction | Emulated browser: `docs/design/issue-713/portfolio-events/README.md`<br>Emulated browser: `docs/design/issue-713/launch-review/README.md` | **Unbuilt work:** The eight report checks are still marked unrun in the release map. *Owner: #871 and #833 owners.* Next: Run them on the built Reports route and record each one. |
-| 4 | Failures are published with fixture, route, screenshot, severity, owner and retest | Repository record: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** The release map has no failure rows, though the sweep found defects. *Owner: #833 owner.* Next: Copy the open defects into the map. |
+| 4 | Failures are published with fixture, route, screenshot, severity, owner and retest | Repository record: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** Failure rows with a screenshot and a retest command is in DeFiScoring/website#1481 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 5 | Frames linked; working and denied paths tested; unrun tests labelled | Emulated browser: `docs/design/issue-713/launch-review/README.md`<br>Repository record: `docs/validation/ui-release-gate.json` | Nothing. Met. |
 
 ### #834 Decision V3: each paid release and later expansion
@@ -531,7 +531,7 @@ Its suites are not listed in the CI runner yet. Session 03 holds that file.
 |---|---|---|---|
 | 1 | A reader without a network gets the same subtotal, breached loan, return and unsupported holding; checksum first | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
 | 2 | Restricted text, notes, addresses and credentials left out; no extra seat or hosted signing for personal export | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** The export that checks each field's rights is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
+| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** The unconfirmed status for a file exported during an outage is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 4 | No inference used; a warning that copies cannot be recalled; a denied policy wins | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** Applying the denied policy in the export itself is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Nothing | **Unbuilt work:** The export frames is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 
