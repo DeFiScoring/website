@@ -65,6 +65,36 @@ export async function wouldRemoveLastOwner(db, principalId) {
   return !others;
 }
 
+/**
+ * Account deletion asks this before it erases anything (#243). Returns null
+ * when the deletion may proceed, else { status, body } with nothing written
+ * but the refusal's audit row. A store that cannot answer refuses too: the
+ * erase could otherwise stop half way at the database's own guard. An
+ * installation without role tables has no owner to protect.
+ */
+export async function accountDeletionRefusal(env, { user, request, now = Date.now() }) {
+  const db = env.HEALTH_DB;
+  let code;
+  try {
+    if (!(await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'role_assignments'").first())) return null;
+    if (await wouldRemoveLastOwner(db, user.id)) code = "last_owner";
+    // Role records reference the user without a cascade, so the database keeps
+    // the row of anyone who ever held a role, revoked ones included. Whether
+    // those records may be erased is an owner decision (#243).
+    else if (await db.prepare("SELECT 1 AS x FROM role_assignments WHERE principal_id = ?1 UNION ALL SELECT 1 FROM owner_bootstrap WHERE principal_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
+    else return null;
+  } catch {
+    return { status: 503, body: { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." } };
+  }
+  await commitAudited(env, buildAuditRow(env, {
+    actor: user, action: "user.delete", targetId: user.id, outcome: "failed",
+    after: { error: code }, reason: `account deletion [refused: ${code}]`, request, now,
+  }), []).catch(() => {});   // the refusal stands whether or not it could be recorded
+  return { status: 409, body: { success: false, error: code, message: code === "last_owner"
+    ? "This account is the only owner, so nothing was deleted. Add another owner first."
+    : "This account has held an administrator role, and its role records cannot be erased here. Nothing was deleted. Contact support to request deletion." } };
+}
+
 /** Is `user` the nominee, and may the ceremony run here now? */
 export async function bootstrapEligibility(env, user) {
   if (!env.AUDIT_ENV) return { ok: false, code: "environment_unspecified", status: 503 };

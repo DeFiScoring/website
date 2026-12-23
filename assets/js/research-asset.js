@@ -108,7 +108,7 @@
     if (a.issuer) item("Issuer", esc(a.issuer.name) + '<span class="rs-sub rs-id">' + esc(a.issuer.entity_id) + "</span>");
     (a.relationships || []).forEach(function (r) {
       item(r.type === "wraps" ? "Wraps" : r.type === "migrated_from" ? "Migrated from" : esc(r.type),
-        '<a href="' + esc(selfHref({ id: r.asset_id, as_of: null })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
+        '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
       item("Rank by capitalization", snap.rank == null
@@ -355,7 +355,7 @@
     }
     body.innerHTML = '<p class="ra-lead">' + list.length + " asset" + (list.length === 1 ? " carries" : "s carry") + " the ticker <strong>" + esc(sym) +
       "</strong>. A ticker is not an identifier, so pick the asset you mean:</p><ul class=\"ra-disambig\">" + list.map(function (x) {
-        return '<li><a href="/research/asset/?id=' + esc(x.asset_id) + '">' + esc(x.name) + '</a> <span class="rs-sub rs-id" style="display:inline">' + esc(x.asset_id) + "</span> · " + esc(x.classes.join(", ")) + "</li>";
+        return '<li><a href="' + esc(selfHref({ id: x.asset_id })) + '">' + esc(x.name) + '</a> <span class="rs-sub rs-id" style="display:inline">' + esc(x.asset_id) + "</span> · " + esc(x.classes.join(", ")) + "</li>";
       }).join("") + "</ul>";
     S.announce(view, list.length + " assets match ticker " + sym + ".");
   }

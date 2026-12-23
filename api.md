@@ -820,18 +820,18 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 |---|---|
 | `GET /api/v1/assets` | Directory list. Filters: `class`, `chain`, `issuer`, `decision`, `q`. |
 | `GET /api/v1/assets/{id}` | One asset: deployments, issuer, control facets, relationships, inclusion decision and corrections marker. A retired id answers `200` with `status: tombstoned` and its successor. |
-| `GET /api/v1/resolve` | `?ticker=`, `?chain=&address=` or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker never resolves to one guess when several assets match. |
+| `GET /api/v1/resolve` | `?ticker=`, `?name=`, `?chain=&address=`, `?address=` alone or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker, name or bare address never resolves to one guess when several subjects match. |
 | `GET /api/v1/excluded` | The excluded queue, with reason codes. |
 | `GET /api/v1/entities/{id}` | An issuer or custodian, and its linked assets. |
 | `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. |
 | `GET /api/v1/corrections`, `GET /api/v1/assets/{id}/corrections` | Public corrections log. Reporter contact details are never published. |
 | `POST /api/v1/corrections` | Submit a correction request. Rate-limited, and no account is needed. |
-| `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. |
+| `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. `class=`, `backing=` (stablecoins) and `chain=` select rows; ranks stay those of the whole cohort. |
 | `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
-| `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
+| `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. `scope=crosswalk` gives instead, per provider and chain, how many registered deployments are mapped. |
 | `GET /api/v1/models` | Every registered model version: family, version, class, quantity, state, parameter hash, card and effective dates. |
 | `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. |
 | `GET /api/v1/models/{id}/transitions` | The state history alone. Roles and reasons, no names. |

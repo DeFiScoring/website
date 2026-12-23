@@ -76,6 +76,7 @@ const manifest = manifestOf(fixture);
   check("…its HOME, USERPROFILE and config home are the temporary folder (no ~/.wrangler or XDG login is read)",
     env.HOME === "/tmp/x" && env.USERPROFILE === "/tmp/x" && env.XDG_CONFIG_HOME === "/tmp/x/config", env);
   check("…telemetry is off and Miniflare's cf.json download is switched off", env.WRANGLER_SEND_METRICS === "false" && env.CLOUDFLARE_CF_FETCH_ENABLED === "false", env);
+  check("…Wrangler's banner, and with it the npm update check, is off", env.WRANGLER_HIDE_BANNER === "true", env);
   const cfg = wranglerConfig();
   check("the configuration names only placeholder databases, no account and no production database",
     cfg.d1_databases.every((d) => /^00000000-0000-4000-8000-00000000000\d$/.test(d.database_id) && d.database_name.startsWith("rehearsal-"))
@@ -193,8 +194,15 @@ if (!version) {
   const savedProxy = Object.fromEntries(proxyVars.map((k) => [k, process.env[k]]));
   for (const k of proxyVars.slice(0, 4)) process.env[k] = `http://127.0.0.1:${port}`;
   process.env.NO_PROXY = ""; process.env.no_proxy = "";
+  // Wrangler keeps its npm update answer in <tmp>/update-check for an hour. An
+  // empty temporary folder stops another suite's cached answer from hiding a
+  // connection this run would make.
+  const savedTmp = process.env.TMPDIR;
+  process.env.TMPDIR = fs.mkdtempSync(path.join(os.tmpdir(), "restore-d1-tmp-"));
   const r = await rehearseLocalD1({ fixture, manifest, exportManifest: committedExport, run: wrapped });
   for (const [k, v] of Object.entries(savedProxy)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  fs.rmSync(process.env.TMPDIR, { recursive: true, force: true });
+  if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp;
   proxy.kill();
   const attempts = fs.existsSync(plog) ? fs.readFileSync(plog, "utf8").split("\n").filter(Boolean) : [];
   check("the Wrangler round trip makes no outbound connection (all proxy variables pointed at a counting proxy: 0 attempts)", attempts.length === 0, attempts);
