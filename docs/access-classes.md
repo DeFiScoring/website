@@ -52,6 +52,9 @@ Rules:
 | `api.registry-changes` | GET /api/v1/registry/changes | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.resolve` | GET /api/v1/resolve | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.rankings` | GET /api/v1/rankings/{cohort} | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.ranking-snapshots` | GET /api/v1/rankings/{cohort}/snapshots | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.asset-capitalization` | GET /api/v1/assets/{id}/capitalization | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.asset-capitalization-history` | GET /api/v1/assets/{id}/capitalization/history | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset-timeline` | GET /api/v1/assets/{id}/timeline | #218 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.compare` | GET /api/v1/compare | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.peers` | GET /api/v1/assets/{id}/peers | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |

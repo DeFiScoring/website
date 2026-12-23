@@ -71,12 +71,14 @@ for (const f of fs.readdirSync(path.join(root, "assets/js")).filter((f) => /^res
     if (!/\/api\/v1\/[a-z]/.test(r)) continue;
     used.add(r.replace(/\?.*$/, ""));
   }
+  // Templates given to the shared client: read("/assets/{id}/evidence", …) in research-live.js
+  for (const m of src.matchAll(/\bread(?:All)?\("(\/[a-z][^"]*)"/g)) used.add(norm("/api/v1" + m[1]));
   // Documented templates in comments: GET /api/v1/x/{id}/y
   for (const m of src.matchAll(/\/api\/v1\/[a-z_/{}]+/g)) if (m[0].includes("{")) used.add(norm(m[0]));
 }
 const unmapped = [...used].map(norm).filter((u) => !apiRoutes.has(u));
 check(`every /api/v1 route the research scripts call has a class (${used.size} found)`, used.size >= 6 && !unmapped.length, unmapped);
-const mut = new Set(apiRoutes); mut.delete("/api/v1/ratings/{}");
+const mut = new Set(apiRoutes); mut.delete("/api/v1/assets/{}/evidence");
 check("coverage check catches a route without a class (mutation)", [...used].map(norm).some((u) => !mut.has(u)), null);
 
 // ── Published data is public; personal data is not ───────────────────────
