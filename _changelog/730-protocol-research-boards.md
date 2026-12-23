@@ -31,3 +31,8 @@
 - The phone board scrolls with the page. Changing state returns to its top, and
   Retry moves focus to the result.
 - New browser suite `test/prototype-713-p15.cjs`.
+- P-01's collateral is the same token on every board: 10.3713 sSTK-A at
+  USD 1,205.25, issued by LS-1 and priced from RF-1. The prompt 14, 16 and 18
+  boards and pass 5 used other tokens. Dollar values and health factors are
+  unchanged. The STK-1 market on the prompt 16 boards is now DX-7, because DX-1
+  is the sSTK-A / sUSD-A pool.

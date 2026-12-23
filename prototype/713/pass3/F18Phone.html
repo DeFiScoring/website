@@ -53,7 +53,7 @@ class Component extends DCLogic {
     };
     const b = B[rec ? 'rec' : sc];
     const items = [
-      { id: 'P-01', name: 'P-01 · wSTK-1 collateral', amt: '5.0000 wSTK-1', val: stale ? null : 12500, asset: 'wSTK-1 → STK-1', market: 'Aave V3 Core', issuer: 'SI-3', cust: 'Self-custody W-1', oracle: 'OF-2', bridge: 'No bridge', date: 'Block 24,000,000 · 15 Dec 12:00:00 UTC', why: 'Stale: last USD 12,500 at 12:00:00 UTC (history)' },
+      { id: 'P-01', name: 'P-01 · sSTK-A collateral', amt: '10.3713 sSTK-A', val: stale ? null : 12500, asset: 'sSTK-A → STK-1', market: 'Aave V3 Core', issuer: 'LS-1', cust: 'Self-custody W-1', oracle: 'RF-1', bridge: 'No bridge', date: 'Block 24,000,000 · 15 Dec 12:00:00 UTC', why: 'Stale: last USD 12,500 at 12:00:00 UTC (history)' },
       { id: 'H-1', name: 'H-1 · RWA-TB1', amt: '2,000 RWA-TB1', val: 2000, asset: 'RWA-TB1', market: 'Issuer subscription', issuer: 'RWA-Issuer 7', cust: 'CU-2', oracle: 'OF-R1 · issuer NAV', bridge: 'No bridge', date: 'Issuer NAV claim 1.0000 · 15 Dec 2026' },
       { id: 'H-2', name: 'H-2 · sUSD-B', amt: '1,500 sUSD-B', val: (stale || unav) ? null : 1500, asset: 'sUSD-B', market: 'Wallet balance', issuer: 'IS-B', cust: 'Self-custody W-4', oracle: 'OF-3', bridge: 'No bridge', date: 'Watched address W-4 · block 24,000,000', why: stale ? 'Stale: last USD 1,500 at 12:00:00 UTC (history)' : 'Unavailable: OF-3 price read failed 12:01:00 UTC' }
     ];
@@ -88,13 +88,13 @@ class Component extends DCLogic {
       L('RWA share ≤ 20%', 'Manager 1', 'Not evaluated · stale inputs', 'warn'),
       L('Position HF ≥ 1.10', 'Risk lead 1', 'P-01 withheld; last 1.25 at 12:00:00 · P-02 Unavailable', 'warn')
     ] : [
-      L('Single oracle ≤ 60%', 'Risk lead 1', 'Breached now · OF-2 ' + sh(12500) + ' of known gross', 'breach'),
-      L('Single issuer ≤ 80%', 'Manager 1', 'Within · SI-3 ' + sh(12500) + ' · ' + (80 - 12500 / gross * 100).toFixed(1) + ' points of room', 'warn'),
+      L('Single oracle ≤ 60%', 'Risk lead 1', 'Breached now · RF-1 ' + sh(12500) + ' of known gross', 'breach'),
+      L('Single issuer ≤ 80%', 'Manager 1', 'Within · LS-1 ' + sh(12500) + ' · ' + (80 - 12500 / gross * 100).toFixed(1) + ' points of room', 'warn'),
       L('RWA share ≤ 20%', 'Manager 1', 'Within · RWA-TB1 ' + sh(2000), 'ok'),
       L('Position HF ≥ 1.10', 'Risk lead 1', 'P-01 1.25 within · P-02 not evaluable (price missing)', 'warn')
     ];
-    if (unav) limits[1] = L('Single issuer ≤ 80%', 'Manager 1', 'Over 80% on known values only · SI-3 ' + sh(12500) + ' · H-2 is unavailable, so this may not be a real breach', 'warn');
-    const S = { 'SB-1': [15, 0, 'SB-1 · wSTK-1 −15%'], 'SB-2': [20, 2, 'SB-2 · wSTK-1 −20%, RWA-TB1 −2%'], 'SB-3': [25, 0, 'SB-3 · wSTK-1 −25%'] };
+    if (unav) limits[1] = L('Single issuer ≤ 80%', 'Manager 1', 'Over 80% on known values only · LS-1 ' + sh(12500) + ' · H-2 is unavailable, so this may not be a real breach', 'warn');
+    const S = { 'SB-1': [15, 0, 'SB-1 · sSTK-A −15%'], 'SB-2': [20, 2, 'SB-2 · sSTK-A −20%, RWA-TB1 −2%'], 'SB-3': [25, 0, 'SB-3 · sSTK-A −25%'] };
     const sbk = S[st.sb] ? st.sb : 'SB-1';
     const [a, r] = S[sbk];
     const coll = 12500 * (1 - a / 100), hf = coll * 0.8 / 8000, rwa = 2000 * (1 - r / 100);
@@ -105,7 +105,7 @@ class Component extends DCLogic {
       { k: stale ? 'P-01 collateral · 12:00:00 history' : 'P-01 collateral', v: 'USD 12,500 → ' + f(coll) },
       { k: 'P-01 HF', v: '1.25 → ' + (Math.abs(hf - 1) < 1e-9 ? '1.00' : hf.toFixed(4).replace(/0+$/, '')) + ' · ' + dir },
       { k: stale ? 'Known gross · 12:00:00 history' : 'Known gross', v: 'USD ' + f(g0) + ' → ' + f(g2) },
-      { k: 'OF-2 share', v: (coll / g2 * 100).toFixed(1) + '% of known' }
+      { k: 'RF-1 share', v: (coll / g2 * 100).toFixed(1) + '% of known' }
     ];
     const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const T = [['exp', 'Exposure'], ['lim', 'Limits'], ['sc', 'Scenarios']];

@@ -30,7 +30,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     </div>
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
-      <a href="C16Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">wSTK-1 asset page and shock tester</a>
+      <a href="C16Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">sSTK-A asset page and shock tester</a>
       <a href="C16Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone triage</a>
     </nav>
     <div role="group" aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
@@ -255,8 +255,8 @@ class Component extends DCLogic {
         { name: 'sUSD-A', share: '60%', note: 'Under peg; oracle OF-1 ' + (rec ? 'answered at 12:02:30' : 'unavailable since 11:58:00'), fg: '#FDE68A', bs: 'solid', bd: '#6B5A0A' },
         { name: 'sUSD-B', share: '25%', note: 'At peg · observed', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
         { name: 'Strategy ST-2 · on Base', share: '15%', note: 'Unsupported: reported by the vault, not read, not counted', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Redemption: instant up to 50,000 shares a day, then a 7-day queue.', 'The accounting price and the look-through value are shown side by side and never merged.'] },
-      wstk: { top: 'wSTK-1 · wrapped STK-1 from issuer SI-3. Protocol rate 1.2500 STK-1; DX-1 market rate 1.214375 (−2.85%); adapter cap 1.3000.', parts: [
-        { name: 'STK-1 staked with SI-3', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01. The shock tester applies the −2.85% conversion change.'] },
+      wstk: { top: 'sSTK-A · staking receipt for STK-1 from issuer LS-1. Redemption rate 1.0042 STK-1; DX-7 market rate 0.9756 (−2.85%); adapter cap 1.0444.', parts: [
+        { name: 'STK-1 staked with LS-1', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01. The shock tester applies the −2.85% conversion change.'] },
       bast: { top: 'bAST-1 · bridged asset issued by BRG-1. Its backing is deposits held on Ethereum; the Base side is unsupported.', parts: [
         { name: 'Deposits held by BRG-1 on Ethereum', share: 'Observed', note: 'Locked balance read at block 24,000,000', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
         { name: 'Supply on Base', share: 'Not read', note: 'Unsupported in research mode; no destination balance inferred', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Each transfer leg is listed in the bridge table with its own state.'] }
@@ -273,7 +273,7 @@ class Component extends DCLogic {
       pD5, pD6, pOf, xGap: X(28.4), gapLabel: rec ? 'OF-1 back 12:02:30' : 'OF-1 silent',
       chartLabel: 'sUSD-A prices from 11:30 to 12:00 UTC. DX-5 falls from 0.9995 to 0.9512 and DX-6 from 0.9990 to 0.9488, both under 0.9900 from about 11:41. Oracle OF-1 falls from 1.0000 to 0.9930 and stops answering at 11:57:48.',
       divNote: isA ? 'Divergence: at 11:55 the market median (0.9580) was 3.5% below OF-1 (0.9930). The last OF-1 value is historical and is never used as a current price.' : 'Sources agree within 0.04%.',
-      looks: [['vsh', 'vSH-1', 'Vault share'], ['wstk', 'wSTK-1', 'Wrapped staking token'], ['bast', 'bAST-1', 'Bridged asset']].map(([k, name, kind]) => Object.assign({ name, kind, pick: () => this.setState({ look: k }) }, chip(look === k))),
+      looks: [['vsh', 'vSH-1', 'Vault share'], ['wstk', 'sSTK-A', 'Staking receipt'], ['bast', 'bAST-1', 'Bridged asset']].map(([k, name, kind]) => Object.assign({ name, kind, pick: () => this.setState({ look: k }) }, chip(look === k))),
       lk: LK
     };
   }

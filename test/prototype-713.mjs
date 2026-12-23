@@ -107,6 +107,26 @@ if (fs.existsSync(ev)) {
   check("qa/emulation.md says it is emulation, not a device or participant test", /\*\*This is emulation\.\*\*/.test(md) && /not a\s+physical iOS Safari/.test(md));
 }
 
+// P-01's collateral is one token on every board: sSTK-A, issued by LS-1 and priced from RF-1 (README, "Shared fixture").
+{
+  const src = path.join(root, "docs/design/issue-713");
+  const boards = fs.readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith(".dc.html"));
+  const other = boards.filter((f) => /wSTK-1|wstETH|\bSI-3\b|\bOF-2\b|\bO-1\b/.test(fs.readFileSync(path.join(src, f), "utf8")));
+  check("no board names another token, issuer or price feed for P-01's collateral", boards.length > 60 && other.length === 0, other);
+  const text = (b) => fs.readFileSync(path.join(src, `${b}.dc.html`), "utf8");
+  const missing = (list, want) => list.filter((b) => !text(b).includes(want));
+  // Every amount of sSTK-A on a board that is not about the protocol's own totals has to be P-01's.
+  const portfolio = ["pass3/C16Desk", "pass3/F18Desk", "pass3/F18Phone", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass3/W14Desk", "pass3/W14Phone", "pass4/F18Csv"];
+  const wrong = portfolio.flatMap((b) => (text(b).match(/\d[\d,.]*(?= sSTK-A)/g) || []).filter((n) => !["10.3713", "0.8000"].includes(n)).map((n) => `${b}: ${n}`)); // 0.8000 is P-00's 2024 liquidation
+  const noAmount = missing([...portfolio, "pass3/P15Desk", "pass3/P15Contract"], "10.3713 sSTK-A");
+  check("every board that states P-01's collateral amount says 10.3713 sSTK-A", !wrong.length && !noAmount.length, { wrong, noAmount });
+  const noPrice = missing(["pass3/C16Desk", "pass3/C16Phone", "pass3/P15Desk", "pass3/P15Contract"], "1,205.25");
+  const noRate = missing(["pass3/C16Desk", "pass3/C16Phone", "pass3/C16Depeg", "pass3/F18Desk", "pass3/P15Desk"], "1.0042");
+  const noUnder = missing(["pass3/F18Desk", "pass3/F18Import", "pass3/K4DPortfolioPhone", "pass4/F18Csv"], "10.4149");
+  const oldFigures = boards.filter((f) => /USD 2,500\.00|\b6\.25(?:00)? STK-1|STK-1,? 6\.25\b|1\.2500 STK-1/.test(fs.readFileSync(path.join(src, f), "utf8")));
+  check("the boards carry sSTK-A's price, redemption rate and underlying amount, and none of the old figures", ![noPrice, noRate, noUnder, oldFigures].some((x) => x.length), { noPrice, noRate, noUnder, oldFigures });
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall prototype checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
