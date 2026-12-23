@@ -129,8 +129,8 @@ function board(file) {
 function rewriteLinks(tree, pass) {
   const canvasPass = Object.fromEntries(PASSES.filter((p) => p.canvas).map((p) => [p.canvas, p.id]));
   const fix = (href) => {
-    let m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
-    if (m) return `${m[1]}.html${m[2] || ""}`;
+    let m = /^([A-Za-z0-9_]+)\.dc\.html(\?[^#]*)?(#.*)?$/.exec(href);
+    if (m) return `${m[1]}.html${m[2] || ""}${m[3] || ""}`;
     m = /^\.\.\/(pass[1-5])\/([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
     if (m) return `../${m[1]}/${m[2]}.html${m[3] || ""}`;
     m = /^https:\/\/claude\.ai\/artifact\/([A-Za-z0-9]+)(?:#artboard-([A-Za-z0-9_-]+))?$/.exec(href);

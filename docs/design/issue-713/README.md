@@ -34,9 +34,10 @@ export at 390, an oracle failure at 430, a ranked defect list with before and af
 handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
 acceptance tests).
 
-`Coverage3` maps all 203 checklist entries across the canvases: 199 are designed on phone and
-desktop, none on one viewport only, 4 in part, and none is a gap. The register counts 0 entries with
-no phone frame and 0 entries with no desktop frame. The 4 in part cannot be closed by a frame: U078
+`Coverage3` maps all 203 checklist entries across the canvases: 198 are designed on phone and
+desktop, none on one viewport only, 5 in part, and none is a gap. The register counts 0 entries with
+no phone frame and 0 entries with no desktop frame. U021 is in part because
+the phone has no cross-protocol audit directory. The other 4 cannot be closed by a frame: U078
 waits for owner decisions on plan entitlements, and U093, U094 and U095 need keyboard, device and
 screen reader runs by people. A link walk shows every phone screen can be reached from its own pass's
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;

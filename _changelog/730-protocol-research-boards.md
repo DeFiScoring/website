@@ -1,0 +1,22 @@
+## Unreleased — #713 design prototype: the protocol research boards stop reading as certain when their inputs are not (#730, #713)
+
+- `P15Phone`, `P15Desk` and `P15Contract` publish no protocol safety score while
+  a reserve in scope is unpriced or frozen, or depends on an unknown
+  implementation, and say which reserve and why. The fixture's sUSD-E has no
+  price, so no state shows a score.
+- An unknown sSTK-A implementation now reaches the lending reserve, DX-1, P-01
+  and P-02. The P-01 health factor is withheld and the affected positions are
+  listed.
+- After a failed read, versions, audit coverage and open conditions read as not
+  confirmed. Once stale, they are dated 12:00:00 UTC, the oracle reading is
+  withheld and the contract page has its own Check again.
+- Links to contract detail keep the contract and the state, and Back returns to
+  the same tab. On the prototype pages, browser Back does too: `dc-lite.js`
+  keeps a board's state in the address when the board defines `pageQuery()`.
+- Withdrawal liquidity is listed per reserve and no longer summed.
+- The phone has its own contract detail: version intervals, dependencies, oracle
+  configuration, audits and affected positions.
+- Coverage register: U021 is now in part, because the phone has no
+  cross-protocol audit directory. 198 of 203 entries are designed on phone and
+  desktop, and 5 are in part.
+- New browser suite `test/prototype-713-p15.cjs`.

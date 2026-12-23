@@ -45,8 +45,8 @@ const links = [];
 for (const f of pages) for (const m of read(f).matchAll(/"href":"([^"]+)"|href="([^"]+)"/g)) {
   const h = m[1] || m[2];
   if (/^(https?:|mailto:|data:|blob:|#)/.test(h) || h.includes("{{")) continue; // holes are resolved by dc-lite.js at run time
-  const target = path.normalize(path.join(path.dirname(f), h.split("#")[0]));
-  if (h.split("#")[0] && !onDisk.includes(target.split(path.sep).join("/")) && target !== "dc-lite.js") links.push(`${f} → ${h}`);
+  const target = path.normalize(path.join(path.dirname(f), h.split(/[?#]/)[0]));
+  if (h.split(/[?#]/)[0] && !onDisk.includes(target.split(path.sep).join("/")) && target !== "dc-lite.js") links.push(`${f} → ${h}`);
 }
 check("every link between prototype pages resolves", links.length === 0, links.slice(0, 10));
 

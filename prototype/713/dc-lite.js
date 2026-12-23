@@ -40,6 +40,7 @@
     pending = Promise.resolve().then(function () {
       pending = null;
       renderAll();
+      keepQuery();
       var cbs = callbacks; callbacks = [];
       cbs.forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
     });
@@ -74,8 +75,8 @@
   // artboards; point them at the generated pages, as the build does for literal links.
   var canvases = {}, thisPass = "";
   function fixHref(h) {
-    var m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(h);
-    if (m) return m[1] + ".html" + (m[2] || "");
+    var m = /^([A-Za-z0-9_]+)\.dc\.html(\?[^#]*)?(#.*)?$/.exec(h);
+    if (m) return m[1] + ".html" + (m[2] || "") + (m[3] || "");
     m = /^https:\/\/claude\.ai\/artifact\/([A-Za-z0-9]+)(?:#artboard-([A-Za-z0-9_-]+))?$/.exec(h);
     if (m && canvases[m[1]]) {
       var file = (m[2] || "Main") + ".html";
@@ -197,6 +198,17 @@
     while (root.childNodes.length > out.length) root.removeChild(root.lastChild);
     var m = mounts; mounts = [];
     m.forEach(function (inst) { try { inst.componentDidMount(); } catch (e) { console.error(e); } });
+  }
+
+  // A board with pageQuery() names its own state; keep it in the address so that
+  // browser Back returns to the same tab and state instead of the first one.
+  function keepQuery() {
+    var top = instances.root;
+    if (!top || typeof top.pageQuery !== "function") return;
+    try {
+      var q = "?" + top.pageQuery();
+      if (q !== location.search) history.replaceState(history.state, "", q + location.hash);
+    } catch (e) { /* no address to write to (sandboxed frame) */ }
   }
 
   function textLike(el) {
