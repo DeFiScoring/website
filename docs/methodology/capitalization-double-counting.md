@@ -64,7 +64,7 @@ These rules read the #150 edge kinds. Direction: `from` *wraps* / *is bridged fr
 - it is not a representation;
 - it has a computed (or observed-zero) cap.
 
-Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently. A `counted-once-via-underlying` row also names the canonical asset in `counted_via`.
+Every other row is listed in `notInTotal` with its reason (the status, `counted-once-via-underlying`, `excluded-by-inclusion-policy`, `no-price-observation`, or the cap-math status). Nothing is dropped silently. A `counted-once-via-underlying` row also names the canonical asset in `counted_via`. If that canonical asset is itself out of the total (withheld, excluded, or without a price), the representation was not counted anywhere: its reason is `underlying-not-counted` and the asset is named in `underlying`. It stays out of the total either way, so no total changes.
 
 `naiveTotal` adds every observed, non-withdrawn leg of every priced, policy-included row with no netting. It is published only to tests. Its job is to show that the oracle's planted duplicate amount is exactly the difference.
 
