@@ -10,7 +10,7 @@
 
 ## Pull requests
 
-Merge #1362 first. It is another session's fix for a duplicate changelog id, and each PR below contains it. After that the order does not matter: all six were merged together locally without a conflict.
+Updated later the same day. The owner merged #1377, #1431, #1434 and #1436. The rest can merge in any order, except that **#1406 waits for its review**.
 
 | PR | Issues | What it does |
 |---|---|---|
@@ -20,8 +20,9 @@ Merge #1362 first. It is another session's fix for a duplicate changelog id, and
 | #1431 | #514 | Hidden disagreements read as `conflicting`; independent oracle |
 | #1434 | #521 | Bridge total no longer depends on row order |
 | #1436 | #814 | RWA export survives a blocked PDF library; announced status; tables scroll |
+| #1458 | #187, #190, #192 | The three model decisions below |
 
-**Whole suite on the six branches together:** 437 of 439 suites pass. The two failures come from the container it ran in: `browser-env` finds Playwright 1.65.2 where the lockfile pins 1.66.0, and `risk-pro-prototype` fails when `node_modules` is a link to another folder (64/64 with a real one).
+**Whole suite on the first six branches together:** 437 of 439 suites pass. The two failures come from the container it ran in: `browser-env` finds Playwright 1.65.2 where the lockfile pins 1.66.0, and `risk-pro-prototype` fails when `node_modules` is a link to another folder (64/64 with a real one).
 
 ## Issues
 
@@ -31,7 +32,7 @@ Merge #1362 first. It is another session's fix for a duplicate changelog id, and
 | #113 | Open (epic) | Its child issues |
 | #187–#192 | Models and fixtures on `main`; every subject withheld | Owner: sign-off (`docs/models/signoff-checklist.md`). Risk research: thresholds from measured baselines. #195 source licences, #146 budgets |
 | #505 | Draft on `main` | Reviewer sign-off and thresholds |
-| #506, #507 | Storage in #1406 | Security and independent review; approved sources; an analyst to curate events. Signer independence and bug-bounty records have no table yet |
+| #506, #507 | Storage in #1406 | Security and independent review, before the merge (owner decision); the brief is `docs/validation/evidence-stores-review-brief.md` in that PR. Approved sources; an analyst to curate events. Signer independence and bug-bounty records have no table yet |
 | #508 | Job and migration 0043 on `main` | A deployment catalogue and a log source. Owner: apply the patch in `docs/handoffs/2026-12-19/` |
 | #513 | Storage in #1429 | Independent review. Owner: approve an attribution source |
 | #514 | Corrected in #1431 | Card review and a licence decision per source |
@@ -44,10 +45,16 @@ Merge #1362 first. It is another session's fix for a duplicate changelog id, and
 ## Owner decisions waiting
 
 1. #189: how redemption terms, reserve composition and per-holder freezes map to severity.
-2. #190: what to do when a valuation is dated after the evaluation time, and when two net asset values conflict. The proposal is to withhold in both cases.
-3. #192: how to treat one holder reported with two counts.
-4. #187: how to count a period that is both a halt and a degradation.
-5. #513, #747, #508: which sources may be used.
+2. #513, #747, #508: which sources may be used.
+
+## Owner decisions made on 2026-12-23
+
+Applied in #1458, except the last.
+
+- #190: a valuation dated after the evaluation time is insufficient, and conflicting net asset values withhold the total.
+- #187: a period both halted and degraded counts as halted only.
+- #192: one holder with two counts is conflicting and gives no share.
+- #1406: security and independent review before the merge.
 
 ## Production
 
@@ -63,7 +70,7 @@ Runner lines for `evidence-stores-workerd`, `attribution`, `network-oracle` (nee
 
 ## Next tasks
 
-1. After #1362 merges, merge `main` into each branch and check `scripts/changelog.mjs --check`.
-2. Answer reviews on the six PRs.
+1. Find a security and an independent reviewer for #1406, then apply what they ask for before it merges.
+2. Answer reviews on the open PRs.
 3. When an attribution source is approved, write its importer against `worker/lib/attributions-d1.js`.
 4. Add tables for signer independence and bug-bounty records, once #506's reviewer agrees the fields.
