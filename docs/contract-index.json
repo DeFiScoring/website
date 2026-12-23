@@ -4993,6 +4993,14 @@
    "status": "requested",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-numref",
    "pr": 1196
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-storage",
+   "test": "test/pro-storage.mjs",
+   "pr": 1467,
+   "status": "requested",
+   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
   }
  ]
 }

@@ -1,4 +1,4 @@
-## Unreleased — Store client books, issued copies and recipient access (#779, #780, #781, #782)
+## Unreleased — Store client books, issued copies and recipient access (#1467)
 
 Migration 0070 adds the tables for client report work. Nothing writes to them
 while the client-book, issuance, sharing and consent switches are off, which is
