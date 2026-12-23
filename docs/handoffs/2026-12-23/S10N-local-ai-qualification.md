@@ -8,9 +8,10 @@ Nothing is qualified, admitted, merged or deployed. No model was downloaded or r
 
 | PR | State | Do |
 |---|---|---|
-| #1414 | Contains every commit of #1274, #1275 and #1282. Also has the one change of #1271 (its later commit only merges `main`) | Review and merge |
+| #1414 | Contains every commit of #1274, #1275 and #1282. | Review and merge |
 | #1418 | Contains every commit of #1325 | Review and merge |
-| #1271, #1274, #1275, #1282, #1325 | Nothing left to land once the two above merge | Close after that |
+| #1271 | Merged on 2026-12-23 as `35c95247`. #1414 has that merge and its fixes on top | Done |
+| #1274, #1275, #1282, #1325 | Nothing left to land once the two above merge | Close after that |
 
 Either can land first. They conflict only in `test/manifest.json`: keep every entry of both. Against #1367, also keep its `runner` lanes for `intel-curriculum`, `intel-longitudinal-eval`, `intel-research-gaps` and `intel-negative-suite`. #1386 edits the same invariant entries as #1418.
 

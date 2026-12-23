@@ -70,6 +70,13 @@ function check(name, cond, detail) {
   check("no batch provider: nothing is claimed as read, scan unchanged", lpCoverage(noKey).summary.not_attempted === 2 && scope(noKey).complete && inputs(noKey) === "");
   const noCount = row({ lpCountFailed: true });
   check("an unread position count excludes the scan and names the chain", !scope(noCount).complete && lpCoverage(noCount).summary.count_unread.join() === "ethereum" && inputs(noCount) === "uniswap-v3-lp:positions");
+  const reports = (rows) => { const s = lpCoverage(rows).summary; return s.complete === false && s.count_unread.join() === "ethereum"; };
+  const noProvider = row({ lpCountUnread: true });
+  check("no provider for the count: reported as unread, scan still enters history", reports(noProvider) && scope(noProvider).complete && inputs(noProvider) === "", lpCoverage(noProvider));
+  const threw = row({ error: "boom" });
+  check("a count read that throws is reported as unread and excludes the scan", reports(threw) && !scope(threw).complete && inputs(threw) === "uniswap-v3-lp", lpCoverage(threw));
+  const lost = [{ chain: "ethereum", protocols: [], error: "boom" }];
+  check("a chain that fails as a whole is reported as unread and excludes the scan", reports(lost) && !scope(lost).complete && inputs(lost) === "scan", lpCoverage(lost));
   check("no LP rows at all is complete", scope([]).complete && lpCoverage(undefined).summary.held === 0);
 }
 const failed = results.filter((r) => !r.ok).length;

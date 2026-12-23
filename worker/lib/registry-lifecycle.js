@@ -396,6 +396,15 @@ async function assetStatusAt(db, row, asOf, knownAt) {
   // idx_registry_events_subject instead of scanning the whole log (#149).
   const evs = await all(db, `SELECT after_json, recorded_at, evidence_locator FROM registry_events
     WHERE subject_id = ? AND table_name = 'registry_assets' AND row_ref = ? AND recorded_at <= ? ORDER BY id`, row.id, row.id, knownAt);
+  return assetStatusFrom(evs, row, asOf);
+}
+
+/**
+ * The same rule over rows already read: `evs` are one asset's registry_assets
+ * events in id order, as known at the reader's `knownAt`. For set reads
+ * (cohort assembly) that must not run one statement per asset.
+ */
+export function assetStatusFrom(evs, row, asOf) {
   let status = null, at = -1, evidence = null;
   for (const e of evs) {
     const a = e.after_json ? JSON.parse(e.after_json) : {};

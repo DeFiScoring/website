@@ -414,10 +414,10 @@
   {
    "slot": "0048",
    "file": "0048_override_conditions.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 525,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; critical-condition columns on risk_overrides with the vocabulary as a trigger, and a trigger that refuses unreadable dates (#184)",
+   "sha256": "d20e522a51a046566998e79cc17668f407119af4e4fc747f62172ae1e689e979"
   },
   {
    "slot": "0049",
@@ -3532,6 +3532,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "security-authz-sharing",
+   "test": "test/security-authz-sharing.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "38 checks; repaired and registered under #240"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-revocation-restore",
+   "test": "test/pro-revocation-restore.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "45 checks; registered under #240 for #751"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "revocation-ledger",
+   "test": "test/revocation-ledger.mjs",
+   "pr": 941,
+   "status": "main",
+   "note": "52 checks; registered under #240 for #531 and #751"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "action-pins",
    "test": "test/action-pins.mjs",
    "pr": 656,
@@ -3849,8 +3873,8 @@
    "file": "worker/index.js",
    "entry": "retire shared-secret POST /api/account/retention/run",
    "pr": 270,
-   "status": "requested",
-   "note": "session 08 deferred list"
+   "status": "carried",
+   "note": "removed by the #127 change that applies docs/handoffs/2026-12-18/S39-retire-retention-token.patch"
   },
   {
    "file": "worker/index.js",
