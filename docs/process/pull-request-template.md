@@ -1,6 +1,6 @@
 <!--
-Draft of .github/pull_request_template.md (#237). Session 03 copies it into
-.github/ (requested on #200). Edit this copy; keep the two identical.
+Copy of .github/pull_request_template.md (#237). Everything below this comment
+is identical to it; test/identity-hygiene.mjs fails when they differ.
 -->
 
 ## What changes
@@ -20,3 +20,8 @@ Draft of .github/pull_request_template.md (#237). Session 03 copies it into
 - [ ] `node scripts/identity-hygiene-check.mjs --base origin/main` passes.
 - [ ] Owner decisions that are still open are left unset, so the code fails closed. None is guessed.
 - [ ] Security-sensitive findings went to private vulnerability reporting, not into this PR.
+
+## Release note and data states
+
+- [ ] Changelog: a release note for this PR is one file, `_changelog/<issue-or-pr-number>-<slug>.md`. There is no shared `CHANGELOG.md`; released history is `docs/changelog/released.md` (#598). I read the notes in the other open PRs for conflicts in meaning.
+- [ ] Data states: a number that can be missing says why, with a state from docs/state-vocabulary.md (`window.DefiStatus`), never `0`, `$0` or a score for an input that failed (#138).
