@@ -64,7 +64,7 @@
  */
 import { digest, plainSnapshot, trySnapshot, isIsoTime, SOURCE_ROLES, EVAL_ROLES, HASH } from "./methodology.js";
 
-export const LEAKAGE_SCHEMA = "intel.leakage-scan/2";
+export const LEAKAGE_SCHEMA = "intel.leakage-scan/3";
 export const SEVERITIES = Object.freeze(["critical", "high", "medium"]);
 export const LEAKAGE_CODES = Object.freeze({
   dataset_duplicate: "critical",
@@ -199,7 +199,7 @@ export function detectLeakage(input) {
     findings: out,
     checked: { dataset_pairs: pairs, records, answer_keys: answer_keys.length, corpora: corpora.length, min_answer_chars },
     inputs: {
-      datasets: datasets.map((d) => ({ name: d.name, role: d.role, content_hash: d.content_hash, as_of: { start: d.as_of.start, end: d.as_of.end }, records: (d.records || []).length, records_hash: digest([...(d.records || [])].map((r) => `${r.key}:${r.content_hash}`).sort()) }))
+      datasets: datasets.map((d) => ({ name: d.name, role: d.role, content_hash: d.content_hash, as_of: { start: d.as_of.start, end: d.as_of.end }, records: (d.records || []).length, records_untimed: (d.records || []).filter((r) => r.observed_at == null).length, records_hash: digest([...(d.records || [])].map((r) => `${r.key}:${r.content_hash}:${r.observed_at ?? ""}`).sort()) }))
         .sort((x, y) => cmp(x.name, y.name)),
       answer_keys: answer_keys.length,
       answer_keys_hash: answerKeysHash(answer_keys),

@@ -330,6 +330,8 @@ function claimShapeProblems(c) {
 
 const after = (a, b) => isIsoTime(a) && isIsoTime(b) && Date.parse(a) > Date.parse(b);
 
+const listOfDatasets = (m) => (Array.isArray(m?.datasets) ? m.datasets : []);
+
 /* Problems of one evidence item in the context of this report: what it measured, and when. */
 function evidenceContextProblems(e, m, now) {
   if (!isObj(e)) return [];
@@ -337,6 +339,7 @@ function evidenceContextProblems(e, m, now) {
   if (e.subject != null && e.subject !== m?.id) p.push("subject_mismatch");
   if (after(e.executed_at, now)) p.push("executed_in_future");
   if (after(m?.created_at, e.executed_at)) p.push("executed_before_methodology");
+  if (listOfDatasets(m).some((d) => after(d?.provenance?.collected_at, e.executed_at))) p.push("executed_before_data");
   if (after(e.review?.at, now)) p.push("review_in_future");
   return p;
 }
@@ -346,7 +349,10 @@ function methodologyTimeProblems(m, now) {
   const p = [];
   if (after(m.created_at, now)) p.push("created_in_future");
   if (after(m.calibration?.executed_at, now)) p.push("calibration_in_future");
-  (Array.isArray(m.datasets) ? m.datasets : []).forEach((d, i) => {
+  // Calibration is held to the end of its window, not to collected_at: a dataset may be collected again later.
+  if (listOfDatasets(m).some((d) => d?.role === "calibration" && after(d.as_of?.end, m.calibration?.executed_at))) p.push("calibration_before_data");
+  listOfDatasets(m).forEach((d, i) => {
+    if (after(d?.as_of?.end, d?.provenance?.collected_at)) p.push(`datasets[${i}]_collected_before_window_end`);
     if (after(d?.as_of?.end, now)) p.push(`datasets[${i}]_as_of_in_future`);
     if (after(d?.provenance?.collected_at, now)) p.push(`datasets[${i}]_collected_in_future`);
   });
@@ -411,7 +417,7 @@ export function buildValidationReport(params = {}) {
     } : null,
     methodology_problems: m ? [...verifyMethodology(m), ...methodologyTimeProblems(m, now)] : ["methodology_missing"],
     evidence: evidenceOut,
-    admission_problems: admission == null ? [] : [...admissionProblems(admission), ...(after(admission.at, now) ? ["at_in_future"] : [])],
+    admission_problems: admission == null ? [] : [...admissionProblems(admission), ...(after(admission.at, now) ? ["at_in_future"] : []), ...(listOfDatasets(m).some((d) => Array.isArray(admission.covers) && admission.covers.includes(d?.content_hash) && after(d?.provenance?.collected_at, admission.at)) ? ["at_before_data"] : [])],
     claims: claimsOut,
     lint: lintAll(inputs),
     limitations: [...REPORT_LIMITATIONS, ...(synthetic === true ? ["Synthetic fixture: no real model, dataset or measurement is described."] : [])],
@@ -569,6 +575,8 @@ function leakageBlockers(lk, m, vi, policy) {
     const s = scanned.get(d.name);
     if (!s || s.role !== d.role || s.content_hash !== d.content_hash || canonicalJson(s.as_of) !== canonicalJson({ start: d.as_of?.start, end: d.as_of?.end })) b.push(`leakage_scan_unbound:dataset:${d.name}`);
     else if (policy.require_record_scan && !(s.records > 0)) b.push(`leakage_scan_unbound:records:${d.name}`);
+    // A record without a time cannot be tested for look-ahead.
+    else if (policy.require_record_scan && s.records_untimed !== 0) b.push(`leakage_scan_unbound:records_untimed:${d.name}`);
   }
   if (!(lk.embargo_seconds >= vi.embargo_seconds)) b.push("leakage_scan_unbound:embargo");
   if (!(lk.inputs.min_answer_chars <= DEFAULT_MIN_ANSWER_CHARS)) b.push("leakage_scan_unbound:min_answer_chars");

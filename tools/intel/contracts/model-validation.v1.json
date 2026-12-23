@@ -5,7 +5,7 @@
   "status": "proposed",
   "schemas": {
     "methodology": "intel.methodology-version/1",
-    "leakage": "intel.leakage-scan/2",
+    "leakage": "intel.leakage-scan/3",
     "drift": "intel.drift-scan/2",
     "report": "intel.validation-report/2",
     "gate": "intel.qualification-gate/2",

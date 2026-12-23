@@ -10,3 +10,4 @@
 - The properties found seven divergences in the existing modules, recorded in `docs/intel/financial-invariants.md` and the register. They include a crash when every debt leg is below 1e-8, and a threshold override that is not validated. Worker code is not changed.
 - The suite is a deferred entry in `test/manifest.json`. No workflow, runner or required check changes.
 - Mutants run up to four at a time, each in its own copy; the check no longer nears its 60-second limit.
+- A property run with no cases, or with an unknown invariant id, is refused instead of reported as passed.

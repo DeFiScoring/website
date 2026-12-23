@@ -152,6 +152,7 @@ const baseInput = clone(fixture.candidates.A.methodology);
   check("immutability: same methodology_id@semver with different content is immutable_conflict", store.put(relabel).reason === "immutable_conflict");
   const forged = { ...relabel, id: m.id };
   check("immutability: same id with different content is content_hash_mismatch", store.put(forged).reason === "content_hash_mismatch" && store.get(m.id).limitations[0] === baseInput.limitations[0]);
+  check("semver: pre-release identifiers compare as numbers, then text, then length (SemVer 2.0 §11 order)", (() => { const v = ["1.0.0-1", "1.0.0-2", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-rc.9", "1.0.0-rc.10", "1.0.0"]; return v.every((a, i) => v.every((b, k) => M.compareSemver(a, b) === Math.sign(i - k))); })());
   check("store.put never throws on garbage", store.put(null).reason === "invalid" && store.put({ __proto__: null, x: () => 1 }).reason === "invalid");
   check("lineage: not_found for an unknown id", eq(M.lineage(store, H("zzz")).problems, ["not_found"]));
   const fakeStore = { get: (id) => ({ a: { id: "a", parent: "b", semver: "2.0.0", methodology_id: "f" }, b: { id: "b", parent: "a", semver: "1.0.0", methodology_id: "f" } })[id] };
@@ -596,8 +597,17 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   // V2: times that contradict the report.
   check("V2 evidence executed after the report was generated is refused", eq(evProblems(ev({ executed_at: later }, { at: later })), ["executed_in_future", "review_in_future"]) && refusedWith({ evidence: ev({ executed_at: later }, { at: later }) }, "evidence_invalid:inv-syn-1"));
   check("V2 a review dated after the report is refused", eq(evProblems(ev({}, { at: later })), ["review_in_future"]));
-  check("V2 evidence executed before the methodology existed is refused", eq(evProblems(ev({ executed_at: "2020-01-01T00:00:00Z" })), ["executed_before_methodology"]));
+  check("V2 evidence executed before the methodology existed is refused", eq(evProblems(ev({ executed_at: "2020-01-01T00:00:00Z" })), ["executed_before_methodology", "executed_before_data"]));
   check("V2 boundaries: executed at created_at and reviewed at generated_at are accepted", eq(evProblems(ev({ executed_at: C.methodology.created_at }, { at: NOW })), []));
+  {
+    const hold = (patch) => M.createMethodologyVersion({ ...C.methodology, datasets: C.methodology.datasets.map((d) => (d.name === "syn-holdout" ? { ...d, ...patch, provenance: { ...d.provenance, ...patch.provenance } } : d)) });
+    const at = (collected_at, end) => hold({ ...(end ? { as_of: { start: "2026-09-01T00:00:00Z", end } } : {}), provenance: { collected_at } });
+    const probs = (methodology) => problemsOf({ methodology }).methodology_problems;
+    check("V2 data collected before its own window ends is refused; at the end is accepted", probs(at("2020-01-01T00:00:00Z")).some((p) => /_collected_before_window_end$/.test(p)) && eq(probs(at("2026-10-31T00:00:00Z")), []));
+    check("V2 evidence executed before the evaluation data was collected is refused", eq(evProblems(C.evidence, at("2026-12-10T00:00:00Z", "2026-12-09T00:00:00Z")).filter((p) => p !== "subject_mismatch"), ["executed_before_data"]));
+    check("V2 a calibration that ran before its data window ended is refused", eq(probs(M.createMethodologyVersion({ ...C.methodology, calibration: { ...C.methodology.calibration, executed_at: "2020-01-01T00:00:00Z" } })), ["calibration_before_data"]));
+    check("V2 an admission older than the data it covers is refused", only(gateOf(reportWith({ admission: { ...C.admission, at: "2020-01-01T00:00:00Z" } })), ["admission_invalid"]));
+  }
   check("V2 an admission dated after the report is admission_invalid", only(gateOf(reportWith({ admission: { ...C.admission, at: later } })), ["admission_invalid"]));
   check("V2 a signature older than the report is signature_predates_report", only(variant({ signOpts: { signed_at: "2001-01-01T00:00:00Z" } }), ["signature_predates_report"]));
   const mTimes = (patch) => problemsOf({ methodology: M.createMethodologyVersion({ ...C.methodology, ...patch }) }).methodology_problems;
@@ -610,12 +620,24 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   const rehash = (o, k, f) => { const c = clone(o); f(c); delete c[k]; return { ...c, [k]: M.digest(c) }; };
   const drift = (f) => gateOf(reportWith({ drift: rehash(D.driftScan(C.drift), "drift_hash", f) }));
   check("V3 a re-hashed scan whose status contradicts its value is drift_invalid", has(drift((d) => { d.indicators[0].psi.value = 9; }), `drift_invalid:status:${D.driftScan(C.drift).indicators[0].indicator}:psi`));
+  {
+    const name = D.driftScan(C.drift).indicators[0].indicator, moved = { ...C.drift, current: { ...C.drift.current, score: C.drift.reference.score.map((x) => x + 1000) } };
+    const hide = (f) => D.driftRecordProblems(rehash(D.driftScan(moved), "drift_hash", (d) => { const s = d.indicators.find((i) => i.indicator === "score"); s.psi.value = 0; s.ks.value = 0; s.psi.status = s.ks.status = "within_limits"; f?.(s); }));
+    check("V3 values set to 0 beside counts that show drift are refused", eq(hide(), ["value:score:psi", "value:score:ks"]), hide());
+    check("V3 a KS numerator set to 0 is refused when the bins show a gap", hide((s) => { s.ks.numerator = 0; }).includes("value:score:ks"));
+    check("V3 bins that do not add up to the sample size are refused", hide((s) => { s.psi.bins[0].cur_count += 1; }).includes("value:score:psi"));
+    check("V3 a scan as written, also with an empty side, has no problem", eq(D.driftRecordProblems(D.driftScan(moved)), []) && eq(D.driftRecordProblems(D.driftScan({ reference: { score: [1] }, current: { score: [] } })), []) && !!name);
+  }
   check("V3 re-hashed scans without indicators, with a null indicator or a repeated one are refused, not thrown", [(d) => { delete d.indicators; }, (d) => { d.indicators.push(null); }, (d) => { d.indicators.push(d.indicators[0]); }].every((f) => only(drift(f), ["drift_invalid:malformed"])));
 
   // V4: re-hashed leakage scans.
   const leak = (f) => gateOf(reportWith({ leakage: rehash(scanA(), "leakage_hash", f) }));
   check("V4 clean: false without a finding blocks", only(leak((l) => { l.clean = false; }), ["leakage_scan_unbound:clean_contradicts_findings"]));
   check("V4 malformed findings or datasets are refused, not thrown", only(leak((l) => { l.findings = { a: 1 }; }), ["leakage_scan_unbound:malformed"]) && only(leak((l) => { l.inputs.datasets.push(null); }), ["leakage_scan_unbound:malformed"]));
+
+  const untimed = { ...C.records, "syn-train": C.records["syn-train"].map(({ observed_at, ...r }, i) => (i ? { ...r, observed_at } : r)) };
+  check("V4 a record without observed_at blocks: look-ahead cannot be tested on it", only(gateOf(reportWith({ leakage: scanA({ records: untimed }) })), ["leakage_scan_unbound:records_untimed:syn-train"]));
+  check("V4 a record time is part of records_hash", L.detectLeakage({ embargo_seconds: 0, datasets: [TRAIN] }).inputs.datasets[0].records_hash !== L.detectLeakage({ embargo_seconds: 0, datasets: [{ ...TRAIN, records: TRAIN.records.map(({ observed_at, ...r }) => r) }] }).inputs.datasets[0].records_hash);
 
   // V5: an evaluation record outside its declared window.
   const early = { ...C.records, "syn-holdout": [{ ...C.records["syn-holdout"][0], observed_at: "2026-02-01T00:00:00Z" }, ...C.records["syn-holdout"].slice(1)] };

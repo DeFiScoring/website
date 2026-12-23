@@ -186,7 +186,16 @@ export function compareSemver(a, b) {
   if (!x || !y) throw new MethodologyError("bad_semver", `${a} ${b}`);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   if (x[3] !== y[3]) return x[3] ? -1 : 1; // a pre-release sorts before its release
-  return a === b ? 0 : (a < b ? -1 : 1);
+  if (a === b || !x[3]) return 0;
+  // SemVer 2.0 §11: identifier by identifier; numbers as numbers and before text; a longer list wins a tie.
+  const [p, q] = [a, b].map((v) => String(v).slice(String(v).indexOf("-") + 1).split("."));
+  for (let i = 0; i < Math.min(p.length, q.length); i++) {
+    if (p[i] === q[i]) continue;
+    const [m, n] = [p[i], q[i]].map((v) => /^\d+$/.test(v));
+    if (m && n && BigInt(p[i]) === BigInt(q[i])) continue;
+    return (m && n ? BigInt(p[i]) < BigInt(q[i]) : m !== n ? m : p[i] < q[i]) ? -1 : 1;
+  }
+  return Math.sign(p.length - q.length);
 }
 
 /* ---------- records ---------- */

@@ -21,3 +21,4 @@
   - A drift scan with a large epsilon, or with a status its numbers do not support, is refused.
   - Evaluation records outside their declared window are a leakage finding. Answers hidden by sentence ends, invisible characters or combining marks are found.
   - Malformed or throwing input is refused rather than thrown.
+- The gate now also refuses impossible collection, calibration and admission dates, records without a time, and drift values that contradict the counts stored beside them. The leakage scan is version 3. Pre-release versions sort by the SemVer 2.0 rules.

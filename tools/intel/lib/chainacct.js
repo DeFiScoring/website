@@ -145,6 +145,8 @@ export function snapshotOf(state) {
 // State: cash, borrows, reserves (underlying base units), shares (claim units)
 // and the share price `rate` as a RAY (1e27) fixed-point underlying-per-share.
 // Identity: cash + borrows = shares*rate/RAY + reserves + dust, dust >= 0.
+// `unowned` is the part of the dust that arrived while there were no shares. It
+// belongs to nobody: it never raises the rate, and it absorbs losses after reserves.
 // Rounding always favours the pool (dust >= 0): shares minted round down,
 // underlying paid out rounds down, the rate rounds down after accrual or loss.
 
@@ -155,8 +157,9 @@ export const RAY = 10n ** 27n;
 // defence: a donated balance makes each share huge, so floor() costs a lot).
 export function newPool({ minShares = 1000n, maxRoundingLossBps = 10 } = {}) {
   if (!Number.isInteger(maxRoundingLossBps) || maxRoundingLossBps < 0 || maxRoundingLossBps > 10000) fail("invalid_event", "maxRoundingLossBps must be an integer in [0, 10000]");
-  return { cash: 0n, borrows: 0n, reserves: 0n, shares: 0n, rate: RAY, minShares: parseRaw(minShares), maxRoundingLossBps: BigInt(maxRoundingLossBps), owners: map(), log: [] };
+  return { cash: 0n, borrows: 0n, reserves: 0n, shares: 0n, rate: RAY, unowned: 0n, minShares: parseRaw(minShares), maxRoundingLossBps: BigInt(maxRoundingLossBps), owners: map(), log: [] };
 }
+const shareRate = (p) => ((p.cash + p.borrows - p.reserves - p.unowned) * RAY) / p.shares; // rounds down
 const depositorClaim = (p) => (p.shares * p.rate) / RAY; // rounds down
 export function poolDust(p) { return p.cash + p.borrows - depositorClaim(p) - p.reserves; }
 
@@ -193,30 +196,33 @@ export function poolApply(p0, e) {
       p.cash += amt; p.borrows -= amt; break;
     case "donate": // a direct transfer to the pool (the inflation-attack vector)
       if (amt === 0n) fail("invalid_event", "donate zero");
-      p.cash += amt; if (p.shares > 0n) p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares; break;
+      p.cash += amt; if (p.shares > 0n) p.rate = shareRate(p); break;
     case "accrue": { // interest `amount` on borrows, reserveFactor in basis points
-      const factor = e.reserveFactorBps ?? 0;
-      if (!Number.isInteger(factor) || factor < 0 || factor > 10000) fail("invalid_event", "reserveFactorBps must be an integer in [0, 10000]");
+      const factor = e.reserveFactorBps;
+      if (!Number.isInteger(factor) || factor < 0 || factor > 10000) fail("invalid_event", "reserveFactorBps is required and must be an integer in [0, 10000]");
       const bps = BigInt(factor);
       if (amt === 0n || p.borrows === 0n) fail("invalid_event", "interest accrues only on outstanding borrows");
       const toReserves = (amt * bps) / 10000n; // rounds down: depositors get the remainder
       p.borrows += amt; p.reserves += toReserves;
       // A loan can outlive the last share (repaid liquidity was withdrawn). With no
-      // depositor, their part of the interest stays in the pool as dust.
-      if (p.shares > 0n) p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares;
+      // depositor, their part of the interest stays in the pool, owned by nobody.
+      if (p.shares > 0n) p.rate = shareRate(p);
       break;
     }
-    case "bad_debt": { // a borrow written off: reserves absorb first, then depositors
+    case "bad_debt": { // a borrow written off: reserves absorb first, then what nobody owns, then depositors
       if (amt === 0n || amt > p.borrows) fail("invalid_event", `bad debt ${amt} > borrows ${p.borrows}`);
       p.borrows -= amt;
       const fromReserves = amt < p.reserves ? amt : p.reserves;
       p.reserves -= fromReserves;
-      if (p.shares > 0n) p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares;
+      const left = amt - fromReserves;
+      p.unowned -= left < p.unowned ? left : p.unowned;
+      if (p.shares > 0n) { const r = shareRate(p); if (r < p.rate) p.rate = r; } // a loss never releases rounding dust to depositors
       if (p.cash + p.borrows < p.reserves) fail("insolvent", "assets below reserves");
       break;
     }
     default: fail("invalid_event", `pool event ${e.type}`);
   }
+  if (p.shares === 0n && p.cash + p.borrows >= p.reserves) p.unowned = p.cash + p.borrows - p.reserves;
   for (const k of ["cash", "borrows", "reserves", "shares"]) if (p[k] > UINT256_MAX) fail("invalid_amount", `after ${e.type}: ${k} overflows uint256`);
   const dust = poolDust(p);
   if (dust < 0n) fail("insolvent", `after ${e.type}: assets ${p.cash + p.borrows} < claims ${depositorClaim(p) + p.reserves} (dust ${dust})`);

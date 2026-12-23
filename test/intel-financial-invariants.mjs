@@ -306,6 +306,8 @@ async function fullSuite() {
     const has = (re) => probs.some((x) => re.test(x));
     check("harness: register validation refuses unknown property and divergence, a fixed entry with a divergence, a bogus source, a non-numeric seed, a negative case index and an undeclared divergence",
       has(/X1|entries\[0\]\.property NO-SUCH/) && has(/DIV-999/) && has(/entries\[1\]\.divergence_id only/) && has(/source/) && has(/seed/) && has(/case_index/) && has(/DIV-002 is not declared by PM-04/), probs);
+    const refuses = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
+    check("harness: a run that would test nothing is refused (runs 0, -1, NaN, null; unknown or empty only)", [0, -1, NaN, null, 1.5].every((runs) => refuses(() => P.checkProperty({ name: "t", gen, prop: () => false, seed: 1, runs }))) && [["PM-4"], [], ["PM-04", "x"]].every((only) => refuses(() => I.runInvariants({ sut, seed: 1, runs: 1, only }))));
     check("contract: SOURCES are the ones the harness produces", JSON.stringify(P.SOURCES) === JSON.stringify(["random", "example"]));
   }
   {

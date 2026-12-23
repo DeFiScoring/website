@@ -1060,6 +1060,7 @@ export function examplesFor(spec, fixtures) {
 export function runInvariants({ sut, reference = defaultReference, fixtures = null, seed, runs = 200, only = null, provenance = {} } = {}) {
   const problems = [...validateSut(sut), ...validateReference(reference), ...(fixtures ? validateFixtureSource(fixtures) : [])];
   if (problems.length) throw new TypeError(`runInvariants: ${problems.join("; ")}`);
+  if (only !== null && (!Array.isArray(only) || !only.length || only.some((id) => !INVARIANTS.some((s) => s.id === id)))) throw new TypeError("runInvariants: only must list known invariant ids");
   const results = INVARIANTS.filter((s) => !only || only.includes(s.id)).map((spec) => {
     const r = checkProperty(propertyFor(spec, { sut, reference, seed, runs, examples: examplesFor(spec, fixtures) }));
     return { id: spec.id, area: spec.area, sut: spec.sut, ...r };

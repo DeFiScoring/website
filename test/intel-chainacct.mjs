@@ -296,6 +296,17 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
   const lost = [{ type: "deposit", who: "a", amount: "1000" }, { type: "borrow", amount: "1000" }, { type: "bad_debt", amount: "1000" }];
   check("pool: after a total loss a share is worth zero", run(lost).rate === 0n);
   check("pool: a deposit after a total loss is refused, not divided by zero", codeOf(() => run([...lost, { type: "deposit", who: "b", amount: "5000" }])) === "insolvent");
+  check("pool: accrue without a reserve factor is refused, not taken as 0", codeOf(() => run([...orphan.slice(0, 2), { type: "accrue", amount: "5" }])) === "invalid_event");
+  {
+    // By hand: a leaves; 500000 + 400000 of interest: 500000 to reserves, 400000 owned by nobody; b deposits at rate 1.
+    const before = [{ type: "deposit", who: "a", amount: "1000000" }, { type: "borrow", amount: "500000" }, { type: "accrue", amount: "500000", reserveFactorBps: 10000 }, { type: "repay", amount: "500000" }, { type: "withdraw", who: "a", amount: "1000000" },
+      { type: "accrue", amount: "400000", reserveFactorBps: 0 }, { type: "deposit", who: "b", amount: "1000000" }];
+    const rate = (e) => run([...before, e]).rate, unit = C.RAY + C.RAY / 1000000n;
+    check("pool: a write-off never raises the share rate through interest nobody owns", rate({ type: "bad_debt", amount: "100000" }) === C.RAY, String(rate({ type: "bad_debt", amount: "100000" })));
+    check("pool: one unit accrued or donated credits the depositor one unit", rate({ type: "accrue", amount: "1", reserveFactorBps: 0 }) === unit && rate({ type: "donate", amount: "1" }) === unit);
+    const deep = run([...before, { type: "bad_debt", amount: "500000" }, { type: "borrow", amount: "900000" }, { type: "bad_debt", amount: "400000" }]);
+    check("pool: losses go to reserves (500000), then to what nobody owns (400000), and only then to depositors", deep.reserves === 0n && deep.unowned === 0n && deep.rate === C.RAY && run([...before, { type: "borrow", amount: "900000" }, { type: "bad_debt", amount: "1000000" }]).rate === (C.RAY * 9n) / 10n, deep);
+  }
   for (const bad of [0.5, -1, 10001, "10", NaN, true]) check(`pool: reserveFactorBps ${String(bad)} (${typeof bad}) is refused`, codeOf(() => run([...orphan.slice(0, 2), { type: "accrue", amount: "5", reserveFactorBps: bad }])) === "invalid_event");
   const max = C.UINT256_MAX.toString();
   check("pool: a balance past uint256 is refused", codeOf(() => run([{ type: "deposit", who: "a", amount: max }, { type: "deposit", who: "a", amount: "1" }])) === "invalid_amount");
@@ -313,9 +324,12 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
       const who = ["a", "b"][rnd(2)];
       const pick = { withdraw: p.owners[who] ?? 0n, borrow: p.cash, repay: p.borrows, bad_debt: p.borrows }[type];
       const amount = pick !== undefined && rnd(3) ? pick : BigInt(rnd(6));
+      const was = p;
       try { p = C.poolApply(p, { type, who, amount, reserveFactorBps: [0, 2500, 10000][rnd(3)] }); } catch (e) { if (!(e instanceof C.ChainAcctError)) raw.push([type, String(e)]); continue; }
       if (p.shares === 0n && p.borrows > 0n) reached.noShares++;
       if (p.rate === 0n) reached.zeroRate++;
+      if (type === "bad_debt" && p.rate > was.rate) drift.push(["bad_debt raised the rate"]);
+      if (p.unowned < 0n || p.unowned > C.poolDust(p)) drift.push(["unowned outside the dust", type]);
       if (Object.values(p.owners).reduce((a, b) => a + b, 0n) !== p.shares || C.poolDust(p) < 0n) drift.push([type, p.shares]);
     }
   }

@@ -228,7 +228,7 @@ function scenarioProblems(s) {
   const need = FAMILY_ASSUMPTIONS[s.family];
   if (!Array.isArray(s.assumptions)) p.push("assumptions must be an array");
   else {
-    const unknown = s.assumptions.filter((a) => !(a in ASSUMPTIONS));
+    const unknown = s.assumptions.filter((a) => !Object.hasOwn(ASSUMPTIONS, a));
     if (unknown.length) p.push(`assumptions: not in the vocabulary: ${unknown.join(", ")}`);
     const missing = need.filter((a) => !s.assumptions.includes(a));
     if (missing.length) p.push(`assumptions: the family's rules need ${missing.join(", ")}`);

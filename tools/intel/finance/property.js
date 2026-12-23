@@ -166,6 +166,7 @@ export function checkProperty({ name, gen, prop, runs = DEFAULTS.runs, seed, ass
   if (typeof name !== "string" || !name) throw new TypeError("checkProperty: name");
   if (typeof gen !== "function" || typeof prop !== "function") throw new TypeError("checkProperty: gen and prop must be functions");
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new TypeError("checkProperty: seed must be a uint32");
+  if (!Number.isSafeInteger(runs) || runs < 1) throw new TypeError("checkProperty: runs must be a positive integer");
   const limit = maxCases ?? runs * 10;
   const report = {
     property: name, seed, runs_requested: runs, passed: 0, discarded: 0, cases: 0, discard_ratio: 0, max_discard_ratio: maxDiscardRatio,

@@ -38,7 +38,7 @@ The pool is synthetic and compound-style, holding one underlying token. Rounding
 - The first deposit must mint at least `minShares` shares (default 1000).
 - A deposit is refused with `rounding_loss` when rounding would cost the depositor more than `maxRoundingLossBps` (default 10 bps).
 
-Bad debt is absorbed by reserves first, then by depositors through a lower rate. Interest accrues only on outstanding borrows. A loan can outlive the last share. Reserves then take their factor of any interest, and the rest stays in the pool as dust. After a total loss a share is worth zero, so new deposits are refused (`insolvent`). The interest amount is an input: no rate model is implemented.
+Bad debt is absorbed by reserves first, then by what nobody owns, then by depositors through a lower rate. Interest accrues only on outstanding borrows. A loan can outlive the last share. Reserves then take their factor of any interest, and the rest stays in the pool, owned by nobody (`unowned`, part of the dust). It never raises the rate for a later depositor. `accrue` needs an explicit `reserveFactorBps`. After a total loss a share is worth zero, so new deposits are refused (`insolvent`). The interest amount is an input: no rate model is implemented.
 
 ### Finality
 
