@@ -8,7 +8,7 @@ const fixture = "/docs/ops/source-operations/";
 const files = new Set([
   fixture + "index.html", fixture + "view.js", fixture + "rehearsal.js",
   "/docs/decisions/cloudflare-network-admission.json", "/docs/ops/node-activation.md",
-  "/assets/js/pro/admin-console.js",
+  "/assets/js/pro/admin-console.js", "/assets/js/pro/admin-roles.js",
   "/worker/lib/network-admission.js", "/worker/lib/permissions.js", "/worker/lib/chain/fork-recovery.js",
 ]);
 const types = { html: "text/html", js: "text/javascript", json: "application/json", md: "text/plain" };
