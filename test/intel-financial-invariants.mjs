@@ -122,6 +122,10 @@ const MUTANTS = [
   { id: "V04", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || sh === null", after: "v === null || sh === null" },
   { id: "V05", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || t === null", after: "v === null || t === null" },
   { id: "V06", area: "Decimal rounding", file: DEC_FILE, before: 'if (y.n === 0n) throw new RangeError("division by zero");', after: 'if (y.n === 0n) return "0";' },
+  { id: "W01", area: "Applicability", file: LH_FILE, before: "t > S ||", after: "t >= S ||" },
+  { id: "W02", area: "Applicability", file: LH_FILE, before: "t > S || sh === null || sh < -S", after: "t > S || sh === null || sh <= -S" },
+  { id: "W03", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol++; if (t > S) gross += v ?? 0n; continue; }" },
+  { id: "W04", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol += t > S ? 2 : 1; continue; }" },
 ];
 
 // ================================================================ properties

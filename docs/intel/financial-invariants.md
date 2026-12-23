@@ -263,8 +263,8 @@ replay reports the entry as resolved and it moves to `fixed`.
 
 ## Mutation check
 
-54 mutants of the real modules, applied one at a time to a temporary copy by
-`runMutants`; the suite is re-run with `--properties-only`. All 54 are detected
+58 mutants of the real modules, applied one at a time to a temporary copy by
+`runMutants`; the suite is re-run with `--properties-only`. All 58 are detected
 in their own area at seed 1114 (the first 48 also at 2, 77 and 123456). The run takes about 30 s.
 
 Suite mutants:
@@ -339,6 +339,16 @@ DEC-03 were added for them:
 | V04 | Applicability | loan-health.js | a negative debt value accepted | LH-09 |
 | V05 | Applicability | loan-health.js | a negative collateral value accepted | LH-09 |
 | V06 | Decimal rounding | decimal.js | division by zero returns 0 | DEC-03 |
+
+Third check (2026-12-23). Disabling each line of LH-09 in turn showed that no
+mutant depended on three of its checks. These four do:
+
+| Id | Area | File | Change | Killed by (own area) |
+| --- | --- | --- | --- | --- |
+| W01 | Applicability | loan-health.js | a threshold of exactly 1 refused | LH-07, LH-09 |
+| W02 | Applicability | loan-health.js | a collateral shock of exactly −100% refused | LH-09 |
+| W03 | Applicability | loan-health.js | collateral with a threshold above 1 added to the known total | LH-09 |
+| W04 | Applicability | loan-health.js | a threshold above 1 counted as two missing inputs | LH-09 |
 
 No mutant targets PM-02 (Monotonicity) alone: every change that breaks
 monotonicity in this list also breaks conservation, bounds or a shock
