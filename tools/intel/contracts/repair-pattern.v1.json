@@ -60,9 +60,25 @@
     "id_mismatch",
     "admitted_set"
   ],
+  "submission_codes": [
+    "submitter_missing",
+    "submitter_malformed",
+    "exclusions_not_expressible"
+  ],
   "admission": {
     "contract": "intel.admission-state.v1",
     "initial_state": "quarantine",
-    "status": "assumed until INT-025 (#1093) lands"
+    "status": "matches INT-025 PR #1307; provisional until it lands (#1093)",
+    "submission_fields": [
+      "contract",
+      "subject",
+      "initial_state",
+      "submitter",
+      "evidence",
+      "reviewer_must_not_be"
+    ],
+    "submitter": "{ role, id }, supplied by the caller; never derived from the candidate",
+    "digests": "sha256:<64 hex>",
+    "evidence": "one entry per distinct digest"
   }
 }

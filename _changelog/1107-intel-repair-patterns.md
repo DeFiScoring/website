@@ -7,5 +7,5 @@
   - a change that only edits tests;
   - file data from another pull request;
   - links that mix repositories or failure kinds.
-- Candidates are handed to independent admission (INT-025) in quarantine. Nothing is admitted here.
+- Candidates are handed to independent admission (INT-025) in quarantine, in the shape its validator accepts. The caller must name the submitter, and an excluded reviewer who cannot be named is refused, not dropped. Nothing is admitted here.
 - Fixture-only, offline; nothing runs in CI yet. Status: provisional until INT-001 (#1069) is accepted.
