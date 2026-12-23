@@ -203,6 +203,25 @@ schemaCase("request type narrowed", (o) => { o.components.schemas.Stress.propert
 schemaCase("success response removed", (o) => { o.paths["/v2/stress"].post.responses = { 202: { description: "later" } }; }, [`response-removed ${P} 200`]);
 schemaCase("operation opened to anonymous callers", (o) => { o.paths["/v2/stress"].post.security = []; }, [`auth-weakened ${P}`]);
 schemaCase("security scheme changed", (o) => { o.components.securitySchemes.bearer.scheme = "basic"; }, ["security-scheme-changed bearer"]);
+{
+  // References: escaped names, chains, and ones that do not resolve. Both sides carry the reference; only the target changes.
+  const refCase = (name, base, edit, sev, want) => {
+    const a = structuredClone(OPENAPI); base(a); const b = structuredClone(a); edit(b);
+    const s = (o) => surface({ ...BASE, "docs/api/v2/openapi.json": JSON.stringify(o) });
+    same(`references: ${name}`, of(compareSurfaces(s(a), s(b)), sev, "schemas").map((x) => x.replace("docs/api/v2/openapi.json ", "")), want);
+  };
+  const limit = (o) => o.paths["/v2/ratings/{kind}/{id}"].get.parameters;
+  const named = (key, at) => (o) => { o.components.parameters[key] = { name: "limit", in: "query", required: false, schema: { type: "integer" } }; limit(o)[2] = { $ref: `#/components/parameters/${at}` }; };
+  refCase("a name with an escaped ~ is found", named("page~limit", "page~0limit"), (o) => { o.components.parameters["page~limit"].required = true; }, "breaking", [`parameter-required ${G} query limit`]);
+  refCase("a chain is followed to its end", (o) => { named("last", "first")(o); o.components.parameters.first = { $ref: "#/components/parameters/last" }; }, (o) => { o.components.parameters.last.required = true; }, "breaking", [`parameter-required ${G} query limit`]);
+  const stress = (o) => o.paths["/v2/stress"];
+  refCase("a referenced path item is compared", (o) => { o.components.pathItems = { stress: stress(o) }; o.paths["/v2/stress"] = { $ref: "#/components/pathItems/stress" }; }, (o) => { delete o.components.pathItems.stress.post; }, "breaking", [`operation-removed ${P}`]);
+  refCase("a parameter described by media type is compared", (o) => { limit(o)[2] = { name: "limit", in: "query", content: { "application/json": { schema: { type: "integer", maximum: 100 } } } }; }, (o) => { limit(o)[2].content["application/json"].schema.maximum = 50; }, "breaking", [`bound-changed ${G} query limit application/json`]);
+  for (const [name, target] of [["dangling", "#/components/requestBodies/none"], ["external", "other.json#/body"], ["looping", "#/components/requestBodies/loop"]]) {
+    refCase(`a ${name} request body is named for review, not read as empty`, () => {}, (o) => { o.components.requestBodies = { loop: { $ref: "#/components/requestBodies/loop" } }; stress(o).post.requestBody = { $ref: target }; }, "review", [`reference-unresolved ${P} request`]);
+  }
+  refCase("a dangling schema is named for review", () => {}, (o) => { stress(o).post.requestBody.content["application/json"].schema = { $ref: "#/components/schemas/None" }; }, "review", [`reference-unresolved ${P} request application/json`]);
+}
 same("breaking API: the schema document removed, or no longer JSON", [of(diff({ "docs/api/v2/openapi.json": null }), "breaking"), of(diff({ "docs/api/v2/openapi.json": "{" }), "breaking")], [["schema-document-removed docs/api/v2/openapi.json"], ["schema-document-unreadable docs/api/v2/openapi.json"]]);
 
 // ---------------- incompatible migrations ----------------

@@ -10,5 +10,6 @@
 - Migrations replay only in an in-memory SQLite database, in a child process
   with a time limit; SQL that could reach outside it is refused.
 - Internal, offline and provisional; no required check changes.
-  `test/intel-api-surface.mjs`: 72 checks.
+  `test/intel-api-surface.mjs`: 80 checks.
 - Docs: `docs/intel/api-surface.md`.
+- API comparison: a `$ref` with an escaped name, a chain, a referenced path item or a parameter described by media type was read as empty, so a breaking change in it was missed. They are now compared, and a reference that cannot be resolved is reported for review.

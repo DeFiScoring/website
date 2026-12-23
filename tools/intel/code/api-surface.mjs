@@ -22,7 +22,7 @@ import { factsOf, replay } from "./sql.mjs";
 
 export const SCHEMA = "intel.api-surface.v1";
 export const DIFF_SCHEMA = "intel.api-surface-diff.v1";
-export const EXTRACTOR = Object.freeze({ name: "intel-api-surface", version: "1" });
+export const EXTRACTOR = Object.freeze({ name: "intel-api-surface", version: "2" });
 const POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "../contracts/api-surface-policy.v1.json");
 export const DEFAULT_POLICY = JSON.parse(fs.readFileSync(POLICY_FILE, "utf8"));
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -464,13 +464,29 @@ function compareRoutes(a, b, levels, add) {
 
 const MIN = ["minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties"], MAX = ["maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties"];
 
+/**
+ * Follows a local "$ref" to its end, through chains. One that leaves the
+ * document, points nowhere or loops gives { "x-unresolved": ref }, never an
+ * empty object, which would compare as "nothing here".
+ */
+function deref(doc, s) {
+  const first = s?.$ref;
+  for (let n = 0; s && typeof s === "object" && typeof s.$ref === "string"; n++) {
+    if (n >= 32 || !s.$ref.startsWith("#/")) return { "x-unresolved": first };
+    s = s.$ref.slice(2).split("/").reduce((o, k) => own(o, k.replaceAll("~1", "/").replaceAll("~0", "~")), doc);
+    if (s === undefined || s === null) return { "x-unresolved": first };
+  }
+  return s;
+}
+const unresolved = (o) => (o && typeof o === "object" ? own(o, "x-unresolved") : undefined);
+
 /** Is every value allowed by b also allowed by a? Reports where a client written for `a` breaks. */
 function compareSchemas(A, B, a, b, dir, where, add, seen = new Set()) {
-  const deref = (doc, s) => { for (let n = 0; s && typeof s === "object" && typeof s.$ref === "string" && n < 32; n++) { if (!s.$ref.startsWith("#/")) return { "x-external": s.$ref }; s = s.$ref.slice(2).split("/").reduce((o, k) => own(o, k.replaceAll("~1", "/").replaceAll("~0", "~")), doc) ?? { "x-dangling": s.$ref }; } return s; };
   const key = `${dir}\0${a?.$ref ?? canonical(a ?? null)}\0${b?.$ref ?? canonical(b ?? null)}`;
   if (seen.has(key)) return;
   seen.add(key);
   a = deref(A, a); b = deref(B, b);
+  if (unresolved(a) || unresolved(b)) { add("review", "reference-unresolved", where, { ref: unresolved(a) ?? unresolved(b) }); return; }
   if (a === true) a = {}; if (b === true) b = {};
   if (a === undefined || b === undefined || a === false || b === false) { if (canonical(a ?? null) !== canonical(b ?? null)) add("review", "schema-changed", where, {}); return; }
   if (canonical(a) === canonical(b) && !canonical(a).includes('"$ref"')) return;
@@ -518,30 +534,33 @@ const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "tr
 
 function compareOpenapi(file, A, B, add) {
   const say = (sev, code, where, detail) => add(sev, code, `${file} ${where}`, detail);
-  const ref = (doc, o) => (o?.$ref ? o.$ref.slice(2).split("/").reduce((x, k) => own(x, k.replaceAll("~1", "/")), doc) ?? {} : o ?? {});
-  const ops = (d) => { const m = new Map(); for (const [p, item] of Object.entries(d.paths)) for (const k of METHODS) if (item[k]) m.set(`${k.toUpperCase()} ${SHAPE(p)}`, { path: p, op: item[k], shared: item.parameters ?? [] }); return m; };
+  // A part that cannot be resolved is named for review; the rest is still compared.
+  const ref = (doc, o, where) => { const x = deref(doc, o ?? {}), u = unresolved(x); if (u) say("review", "reference-unresolved", where, { ref: u }); return u ? { "x-unresolved": u } : x; };
+  const settled = (...xs) => xs.every((x) => !unresolved(x));
+  const ops = (d) => { const m = new Map(); for (const [p, raw] of Object.entries(d.paths)) { const item = ref(d, raw, p); for (const k of METHODS) if (item[k]) m.set(`${k.toUpperCase()} ${SHAPE(p)}`, { path: p, op: item[k], shared: item.parameters ?? [] }); } return m; };
   const oa = ops(A), ob = ops(B);
   for (const [k, x] of oa) {
     const y = ob.get(k);
     if (!y) { say("breaking", "operation-removed", k, {}); continue; }
+    const media = (ca = {}, cb = {}, dir, at) => {
+      for (const t of Object.keys(ca)) { if (!own(cb, t)) say("breaking", "media-type-removed", `${at} ${t}`, {}); else compareSchemas(A, B, ca[t].schema ?? {}, cb[t].schema ?? {}, dir, `${at} ${t} `, say); }
+    };
     // Path parameters match by position, the others by place and name.
-    const params = (d, e) => { const names = [...e.path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]); return new Map([...e.shared, ...(e.op.parameters ?? [])].map((p) => ref(d, p)).map((p) => [p.in === "path" ? `path ${names.indexOf(p.name)}` : `${p.in} ${p.in === "header" ? String(p.name).toLowerCase() : p.name}`, p])); };
+    const params = (d, e) => { const names = [...e.path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]); return new Map([...e.shared, ...(e.op.parameters ?? [])].map((p) => ref(d, p, k)).filter((p) => settled(p)).map((p) => [p.in === "path" ? `path ${names.indexOf(p.name)}` : `${p.in} ${p.in === "header" ? String(p.name).toLowerCase() : p.name}`, p])); };
     const pa = params(A, x), pb = params(B, y);
     for (const [n, p] of pa) {
       const q = pb.get(n);
       if (!q) { say("review", "parameter-removed", `${k} ${n}`, {}); continue; }
       if (!p.required && q.required) say("breaking", "parameter-required", `${k} ${n}`, {});
       compareSchemas(A, B, p.schema ?? {}, q.schema ?? {}, "request", `${k} ${n}`, say);
+      if (p.content || q.content) media(p.content, q.content, "request", `${k} ${n}`);
     }
     for (const [n, q] of pb) if (!pa.has(n)) say(q.required ? "breaking" : "info", q.required ? "parameter-required" : "parameter-added", `${k} ${n}`, { added: true });
-    const ba = ref(A, x.op.requestBody), bb = ref(B, y.op.requestBody);
-    if (!ba.required && bb.required) say("breaking", "request-body-required", k, {});
-    const media = (ca = {}, cb = {}, dir, at) => {
-      for (const t of Object.keys(ca)) { if (!own(cb, t)) say("breaking", "media-type-removed", `${at} ${t}`, {}); else compareSchemas(A, B, ca[t].schema ?? {}, cb[t].schema ?? {}, dir, `${at} ${t} `, say); }
-    };
-    media(ba.content, bb.content, "request", `${k} request`);
+    const ba = ref(A, x.op.requestBody, `${k} request`), bb = ref(B, y.op.requestBody, `${k} request`);
+    if (settled(ba, bb) && !ba.required && bb.required) say("breaking", "request-body-required", k, {});
+    if (settled(ba, bb)) media(ba.content, bb.content, "request", `${k} request`);
     const xr = x.op.responses ?? {}, yr = y.op.responses ?? {};
-    for (const s of Object.keys(xr)) { if (!own(yr, s)) say(/^2/.test(s) ? "breaking" : "review", "response-removed", `${k} ${s}`, {}); else media(ref(A, xr[s]).content, ref(B, yr[s]).content, "response", `${k} ${s}`); }
+    for (const s of Object.keys(xr)) { if (!own(yr, s)) say(/^2/.test(s) ? "breaking" : "review", "response-removed", `${k} ${s}`, {}); else { const ra = ref(A, xr[s], `${k} ${s}`), rb = ref(B, yr[s], `${k} ${s}`); if (settled(ra, rb)) media(ra.content, rb.content, "response", `${k} ${s}`); } }
     for (const s of Object.keys(yr)) if (!own(xr, s)) say("info", "response-added", `${k} ${s}`, {});
     const sec = (d, o) => canonical(o.op.security ?? d.security ?? []);
     if (sec(A, x) !== sec(B, y)) {

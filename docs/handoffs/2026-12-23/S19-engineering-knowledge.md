@@ -17,6 +17,7 @@
 | #1109 | A review date that does not exist kept a rejection active for ever. The suite was red on `main` | `intel-negative-knowledge` |
 | #1111 | Overflow and far-tail inputs gave `NaN` or `Infinity`. Historical ES could be one rounding step below VaR. A caller could mark a pending method as qualified | `intel-finmath`, `intel-numref` |
 | #1113 | Three pool states crashed with an unnamed error. An observation above the requested tag disappeared. One block hash with two contents was accepted | `intel-chainacct` |
+| #1101 | An API comparison read some `$ref` targets and media-type parameters as empty, so breaking changes in them were missed | `intel-api-surface` |
 | #1114, #1115, #1116 | The gaps listed in #1325, brought onto current `main`. `intel-model-validation` was red there | the three suites |
 | #1120 | Instruction-like text split by invisible characters was not flagged | `intel-context` |
 
@@ -52,4 +53,4 @@
 1. Session 03: a runner line for `intel-failure-dossier` (offline, under 1 s). `intel-model-validation` and `intel-negative-knowledge` pass on this branch.
 2. Session 18: `test/intel-revocation.mjs:344` and `test/intel-sync.mjs:337` replace the first character of a signature with `A`. About one run in 64 it was already `A`, so nothing is tampered and the check fails.
 3. Other owners: `localeCompare` still orders output in modules outside this scope (admission, crosswalk, rights, routing, queue, infra, sandbox, submit). Their digests can depend on the machine's locale.
-4. After merging, rebuild any stored code index or repository manifest. The extractor and exclusion policy versions changed, so old ones do not verify.
+4. After merging, rebuild any stored code index, API surface or repository manifest. The extractor and exclusion policy versions changed, the API surface extractor included, so old ones do not verify.
