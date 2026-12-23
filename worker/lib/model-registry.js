@@ -433,11 +433,15 @@ export async function listModelsPublic(db) {
     const o = {};
     for (const k of PUBLIC_FIELDS) o[k] = k === 'subject_types' ? JSON.parse(r[k]) : r[k];
     o.legacy = r.outside_gate === 1;
-    o.effective = { from: r.active_from || null, until: r.active_until || null };
+    o.effective = { from: r.active_from || null, until: r.state === 'active' ? null : r.active_until || null };
     return o;
   });
 }
 
+// The parameter document is public once a version has been active, and for the
+// legacy models. A draft, shadow or canary version shows its state and hash
+// with params null: publishing an unreviewed document cannot be undone, and
+// whether to do it is an open owner decision (docs/models/registry.md).
 export async function getModelPublic(db, version_id) {
   const all = await listModelsPublic(db);
   const m = all.find((x) => x.version_id === version_id);
@@ -446,5 +450,7 @@ export async function getModelPublic(db, version_id) {
   const { results } = await db.prepare(
     'SELECT from_state, to_state, actor_role, reason, at FROM model_transitions WHERE version_id = ? ORDER BY transition_id',
   ).bind(version_id).all();
-  return { ...m, params: JSON.parse(row.params_json), transitions: results };
+  const published = m.legacy || m.effective.from !== null;
+  return { ...m, params: published ? JSON.parse(row.params_json) : null,
+    ...(published ? {} : { params_withheld: 'never_active' }), transitions: results };
 }

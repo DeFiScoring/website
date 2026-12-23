@@ -5,8 +5,7 @@
 //   GET /api/v1/models/{id}/transitions      its transitions (roles and reasons, no people)
 //   GET /api/v1/models/changelog?family=     one entry per promoted version, newest first
 // {id} is `<family_id>@<version>`, URL-encoded or not. Returns null for any
-// other path. NOT ROUTED YET: the V1_ROUTES/ORDER entries in
-// worker/handlers/v1/index.js are requested from S03 on #200.
+// other path. Declared in V1_ROUTES (worker/handlers/v1/index.js).
 //
 // Public fields only: roles, never people; no author or reviewer fields, no
 // code revision; shadow evaluations and impact reports are never read here.
