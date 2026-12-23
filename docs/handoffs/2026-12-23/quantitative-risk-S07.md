@@ -22,12 +22,12 @@ No issue is ready to close: each one below waits on something this session canno
 
 | Issue | On `main` or in a PR | What blocks closing | Who acts |
 |---|---|---|---|
-| #230 | #1366, #1391 | A stored price snapshot, and the rule that turns relationship ratios into value shares (#110, #113). Confirm gross or net exposure. | #110 and #113 sessions; owner |
+| #230 | #1366, #1391 | A stored price snapshot, and the rule that turns relationship ratios into value shares (#110, #113). | #110 and #113 sessions |
 | #231 | #1391, #1408 | Migration 0066 applied. Shock values (#113). A portfolio list route. Stored depth and dependency evidence. | Owner; #113; portfolio routes |
 | #509 | On `main` | Risk-research review. Licensed liquidation episodes. | Owner |
 | #511 | On `main`, walk-forward block included | Comparison on recorded data (#245, #248, #249). Horizons and minimum counts (#176). | Data sessions; owner |
 | #512 | On `main` (#1349) | Limit values, which the owner left unset until a baseline measurement | Owner |
-| #515 | On `main`; #1389 | Reserve evidence and its type (#194). Default haircuts and delays signed off. | #194; owner |
+| #515 | On `main`; #1389 | Reserve evidence and its type (#194). Default haircuts and delays replaced by measured ones (#113). | #194; #113 |
 | #516 | On `main` (#1244) | Review | Reviewer |
 | #519 | On `main` (#902); #1391 | #1391 merged. Stored dependency evidence. | Owner; data sessions |
 | #520 | On `main` | Reviews. Recorded events for replay (#245, #507). Runner line is in #1367. | Reviewer; data sessions |
@@ -35,10 +35,17 @@ No issue is ready to close: each one below waits on something this session canno
 | #749 | On `main` | Two independent reviewers | Owner |
 | #771 | On `main` (#977, #1225); #1381 | Independent decision on the research result | Reviewer |
 | #783, #784 | On `main` (#1351) | Server routes. Design frames. Screen-reader and paper review. | Design; accessibility reviewer |
-| #825 | On `main`; #1365 | Definitions in decision DS-18 confirmed | Owner |
+| #825 | On `main`; #1365 | DS-18 definitions checked against the source study, which is not in the repository | Owner |
 | #826 | On `main` | Licensed event timelines. Independent reviewer. | Owner |
 | #827 | On `main`; #1365 | Routes and store. Design frames. Screen-reader review. | Design; accessibility reviewer |
 | #829 | On `main`; #1363 | Real rate and holiday source. Routes. Design frames. | Owner; design |
+
+## Owner decisions, 2026-12-23
+
+- **#230:** look-through totals and concentration use net exposure. Recorded in #1391.
+- **#231:** saved scenario runs are kept for one year. The clean-up is in #1391, off until `SCENARIO_RUN_PRUNE_ENABLED` is `"true"`.
+- **#515:** the default haircuts and delays stay provisional until a baseline measurement.
+- **#825:** the DS-18 definitions stay unconfirmed.
 
 ## Checks
 
