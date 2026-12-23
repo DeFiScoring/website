@@ -578,6 +578,9 @@ const SUITES = [
   ["intel-adversarial", "adversarial suite for the engineering-intelligence pipeline (#1098)"],
   ["intel-release-e2e", "release path end to end over the real modules: submit, review, approve, sign, publish, sync (#1095)"],
   ["intel-negative-suite", "mandatory negative tests: the suite itself is tested (#1134)"],
+  ["intel-repo-index", "commit-pinned repository index: exclusion policy and reproducible manifests (#1099)"],
+  ["intel-code-graph", "symbol and dependency graph against a hand-written oracle (#1100)"],
+  ["intel-api-surface", "routes, schemas and migrations compared across revisions (#1101)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
