@@ -381,10 +381,10 @@
   {
    "slot": "0044",
    "file": "0044_compute_runs.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 529,
-   "pr": 663,
-   "note": "allocated by session 03 on #200 for session 09's request 7715343738; DDL in docs/data-contracts/compute-run.md, the PR adds the file under this name"
+   "note": "allocated by session 03 on #200 for session 09's request 7715343738; claimed for #529 by DFS-20261222-S08 on #200 (issuecomment-7965021627); the owner kept the slot on 2026-12-22 although later slots had landed; additive, independent of order",
+   "sha256": "33a2c36acf9fdb928e2f28dd2250615a75b63e5b614330648ac3b6a35a1e13c5"
   },
   {
    "slot": "0045",
@@ -540,6 +540,14 @@
    "note": "claimed for #241 by DFS-20261218-S32 on #200 (issuecomment-7893577409), first free after 0062; universe_source_uses, written only in one batch with its audit row and a batch_guards compare-and-swap; additive, enables nothing",
    "sha256": "1ea1081c20d1d2f14117172416f11c618fcc842f5e58c653b4d954b2f458c7c6",
    "pr": 1218
+  },
+  {
+   "slot": "0064",
+   "file": "0064_saved_views.sql",
+   "status": "main",
+   "owner_issue": 233,
+   "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
+   "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   }
  ],
  "tables": [
@@ -1287,25 +1295,31 @@
    "name": "compute_runs",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_transitions",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_credentials",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "compute_run_rejections",
    "owner_issue": 529,
    "migration": "0044",
-   "status": "planned"
+   "status": "implemented"
+  },
+  {
+   "name": "compute_run_outputs",
+   "owner_issue": 529,
+   "migration": "0044",
+   "status": "implemented"
   },
   {
    "name": "model_version_reviews",
@@ -1484,6 +1498,12 @@
    "name": "universe_source_uses",
    "owner_issue": 241,
    "migration": "0063",
+   "status": "implemented"
+  },
+  {
+   "name": "saved_views",
+   "owner_issue": 233,
+   "migration": "0064",
    "status": "implemented"
   }
  ],
@@ -1799,6 +1819,41 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/views",
+   "method": "GET",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views",
+   "method": "POST",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}",
+   "method": "PATCH",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}",
+   "method": "DELETE",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}/changes",
+   "method": "GET",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
    "route": "/api/admin/universe/changes",
    "method": "POST",
    "owner_issue": 241,
@@ -2051,7 +2106,6 @@
    "doc": "docs/intel/backfill.md"
   },
   {
-   "file": "test/run.mjs",
    "file": "test/run.mjs",
    "id": "intel-finmath",
    "owner_issue": 1111,

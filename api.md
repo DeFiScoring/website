@@ -1078,7 +1078,7 @@ GET /api/v1/registry/changes?limit=1
 
 ### Corrections
 
-The global log, then one asset's log. An accepted correction links to the record as it was before and after it was applied. A rejected one keeps its reason.
+The global log, then one asset's log. An accepted correction links to the record as it was before and after it was applied. A rejected one keeps its reason. `subject` says what each entry is about, in the same shape as every other `/api/v1` item; the flat `subject_id` and `subject_type` hold the same values.
 
 ```http
 GET /api/v1/corrections
@@ -1090,6 +1090,7 @@ GET /api/v1/corrections
   "data": [
     {
       "request_id": "crq_hwqexpqx278cda5cckwcxa5j6d",
+      "subject": { "subject_type": "asset", "subject_id": "ast_7mvm03n55bqa28jw889c5502rj" },
       "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
       "field": "ticker",
       "state": "accepted",
@@ -1127,6 +1128,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections
 // 200
 {
   "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
     "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
     "marker": "none",
     "entries": [
@@ -1407,7 +1409,7 @@ GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000
 
 ### Asset evidence
 
-The evidence of one asset in a published risk snapshot. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
+The evidence of one asset in a published risk snapshot. The answer names the asset in `subject { subject_type, subject_id }`; `asset.asset_id` holds the same id. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
 
 ```http
 GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence

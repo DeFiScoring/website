@@ -296,12 +296,42 @@ for (const [name, over, code] of reviewCases) {
   check("verify: another id → id_mismatch", verifyCandidate(idm).codes.join() === "id_mismatch");
   const extra = clone(C); extra.approved_by = "rev-b";
   check("verify: an extra field → candidate_malformed", verifyCandidate(extra).codes.join() === "candidate_malformed");
-  const sub = admissionSubmission(C);
-  check("admission: submission enters INT-025 in quarantine, by digest", sub.ok && sub.submission.initial_state === "quarantine" && sub.submission.subject.digest === C.digest && sub.submission.contract === "intel.admission-state.v1", sub);
-  check("admission: cites the confirmation and evidence digests", sub.submission?.evidence.length === 2 && sub.submission.evidence.every((e) => /^[0-9a-f]{64}$/.test(e.digest)));
+  // The submission shape of intel.admission-state.v1 as of PR #1307. Once
+  // tools/intel/lib/admission.mjs is on main, its own validator runs as well.
+  const S = { role: "collector", id: "svc-collector" };
+  const D = /^sha256:[0-9a-f]{64}$/;
+  const keysAre = (o, k) => Object.keys(o).sort().join() === [...k].sort().join();
+  const shapeOk = (x) => keysAre(x, ["contract", "subject", "initial_state", "submitter", "evidence", "reviewer_must_not_be"])
+    && keysAre(x.subject, ["kind", "id", "digest", "data_class"]) && D.test(x.subject.digest) && keysAre(x.submitter, ["role", "id"])
+    && x.evidence.length > 0 && x.evidence.every((e) => keysAre(e, ["kind", "digest"]) && D.test(e.digest))
+    && new Set(x.evidence.map((e) => e.digest)).size === x.evidence.length;
+  const reseal = (c) => { const { id, digest, admitted, ...content } = c; const d = sha(canon(content)); return { id: `rpc_${d.slice(0, 24)}`, digest: d, admitted: false, ...content }; };
+
+  const sub = admissionSubmission(C, { submitter: S });
+  check("admission: exactly the contract's fields, every digest sha256:-prefixed", sub.ok && shapeOk(sub.submission), sub);
+  check("admission: enters INT-025 in quarantine, bound to the candidate's digest", sub.ok && sub.submission.initial_state === "quarantine" && sub.submission.subject.digest === `sha256:${C.digest}` && sub.submission.subject.id === C.id && sub.submission.contract === "intel.admission-state.v1", sub);
+  check("admission: cites the confirmation and evidence digests", sub.submission?.evidence.map((e) => e.digest).join() === [C.cases[0].confirmation.entry, C.cases[0].confirmation.evidence_digest].map((h) => `sha256:${h}`).join(), sub.submission?.evidence);
   check("admission: the repair author, confirmer and approvers may not review it",
     ["dev-a", "lead-d", "rev-b"].every((p) => sub.submission?.reviewer_must_not_be.includes(p)), sub.submission?.reviewer_must_not_be);
-  check("admission: a tampered candidate is not submitted", admissionSubmission(edited).ok === false);
+  check("admission: the submitter is passed through", sub.submission?.submitter.role === "collector" && sub.submission.submitter.id === "svc-collector");
+  check("admission: no submitter → submitter_missing, never guessed", [undefined, {}, { submitter: null }].every((o) => admissionSubmission(C, o).codes?.join() === "submitter_missing"));
+  check("admission: a bad role, id or extra field → submitter_malformed",
+    [{ role: "admin", id: "x" }, { role: "collector", id: "" }, { role: "collector", id: "a b" }, { role: "collector" }, { ...S, note: "x" }, "svc"].every((x) => admissionSubmission(C, { submitter: x }).codes?.join() === "submitter_malformed"));
+  check("admission: a tampered candidate is not submitted", admissionSubmission(edited, { submitter: S }).codes?.join() === "digest_mismatch");
+
+  const twice = clone(C); twice.cases.push(clone(twice.cases[0]));
+  const dedup = admissionSubmission(reseal(twice), { submitter: S });
+  check("admission: links resting on the same evidence cite each digest once", dedup.ok && dedup.submission.evidence.length === 2 && shapeOk(dedup.submission), dedup);
+  const bot = clone(C); bot.cases[0].repair.author = "dependabot[bot]";
+  check("admission: an excluded identity the contract cannot name → refused, not dropped", admissionSubmission(reseal(bot), { submitter: S }).codes?.join() === "exclusions_not_expressible");
+  const crowd = (n) => { const c = clone(C); c.cases[0].repair.approvers = Array.from({ length: n }, (_, i) => `rev-${i}`); return admissionSubmission(reseal(c), { submitter: S }); };
+  check("admission: 64 exclusions are kept, 65 are refused, none are cut", crowd(62).submission?.reviewer_must_not_be.length === 64 && crowd(63).codes?.join() === "exclusions_not_expressible", crowd(62).submission?.reviewer_must_not_be.length);
+
+  const real = path.join(root, "tools/intel/lib/admission.mjs");
+  if (fs.existsSync(real)) {
+    const { validateSubmission } = await import(real);
+    check("admission: INT-025's own validator accepts the submissions", [sub, dedup, crowd(62)].every((x) => validateSubmission(x.submission) === null));
+  }
 }
 
 /* ---------- contract and CLI ---------- */

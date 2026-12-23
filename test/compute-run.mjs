@@ -1,6 +1,7 @@
 // #529 offline computation runs: manifest, result envelope, append-only state
-// machine and verified import, rehearsed end to end with the local runner and
-// the in-memory store, offline. Every rejection fixture from the issue must be
+// machine and verified import, rehearsed end to end with the local runner,
+// offline, on the in-memory store and on the D1 store over the real migrations,
+// then through the admin import handler. Every rejection fixture from the issue must be
 // refused with its reason, write nothing and leave the registry untouched.
 // SYNTHETIC DATA ONLY.
 import fs from "node:fs";
@@ -12,12 +13,22 @@ import {
 } from "../worker/lib/compute-run.js";
 import { memoryStore, localRunner } from "../scripts/compute/local-runner.mjs";
 import { rehearse, fixtureManifest, JOBS } from "../scripts/compute/rehearsal.mjs";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { D1, KV } from "./d1.mjs";
+import { createFakeR2 } from "./lib/fake-r2.mjs";
+import worker from "../worker/index.js";
+import { eip191Digest } from "../worker/lib/auth.js";
+import { verifyAuditChain } from "../worker/lib/audit.js";
+import { evidenceStoreFromEnv } from "../worker/lib/evidence-runtime.js";
+import { d1ComputeRunStore } from "../worker/lib/compute-run-d1.js";
+import { handleAdminComputeImport } from "../worker/handlers/admin/compute-import.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 500)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + (JSON.stringify(detail) ?? "").slice(0, 2500)));
 }
 const T0 = "2026-12-01T01:00:00Z";
 const t = (s) => new Date(Date.parse(T0) + s * 1000).toISOString();
@@ -172,6 +183,215 @@ check("rejection reasons are a closed set and every fixture reason is in it",
   const storeMethods = Object.keys(memoryStore()).filter((k) => !k.startsWith("_")).sort();
   check("the store interface has no registry or snapshot method", storeMethods.every((k) => !/registry|snapshot|model|activate|promote/i.test(k)), storeMethods);
   check("import result never claims publication", R.result.publishes === false);
+}
+
+// --- the D1 store: same cases, same answers, on the real migrations (0044) ----------------------------
+globalThis.fetch = async () => { throw new Error("network disabled"); };
+function d1Env() {
+  const r2 = createFakeR2();
+  // R2's create-only precondition, which the shim does not implement.
+  const put = r2.put;
+  r2.put = async (k, v, o) => ((await r2.head(k)) ? null : put(k, v, o));
+  const env = { HEALTH_DB: new D1("./migrations"), EVIDENCE_BUCKET: r2 };
+  return { env, r2, db: env.HEALTH_DB, store: d1ComputeRunStore(env.HEALTH_DB, { evidence: evidenceStoreFromEnv(env), now: () => t(0) }) };
+}
+const rows = async (db, sql, ...b) => (await db.prepare(sql).bind(...b).all()).results;
+const TABLES = ["compute_runs", "compute_run_transitions", "compute_run_credentials", "compute_run_outputs", "compute_run_rejections", "evidence_objects"];
+const dump = async (db) => JSON.stringify(await Promise.all(TABLES.map((x) => rows(db, `SELECT * FROM ${x}`))));
+const boom = (p) => p.then(() => null, (e) => e.code || String(e.message));
+{
+  const zero = "sha256:" + "0".repeat(64);
+  const cases = {
+    "identical result": [],
+    "output hash mismatch": [(e, c) => { c["result.json"] += " "; }],
+    "different model version": [(e) => { e.model = { ...e.model, version: "9.9.9" }; }],
+    "wrong environment digest": [(e) => { e.environment_digest = zero; }],
+    "different input manifest": [(e) => { e.input_manifest_hash = zero; }],
+    "different parameter hash": [(e) => { e.params_hash = zero; }],
+    "truncated output manifest": [(e) => { e.outputs.files.pop(); }],
+    "missing output": [(e, c) => { delete c["summary.txt"]; }],
+    "cancelled run": [(e, c, p) => transition(p.store, p.manifest.run_id, "cancelled", t(40))],
+    "past its deadline": [null, "2026-12-03T00:00:00Z"],
+    "failed run": [(e) => { e.status = "failed"; e.failure_reason = "synthetic"; }],
+    "unknown run": [(e) => { e.run_id = "run-unknown"; }],
+  };
+  for (const [label, [mutate, now = t(50)]] of Object.entries(cases)) {
+    const seen = [];
+    for (const kind of ["memory", "d1"]) {
+      const d = kind === "d1" ? d1Env() : null;
+      const p = await prepared({}, { store: d ? d.store : memoryStore() });
+      const e = clone(p.envelope); const c = { ...p.content };
+      delete e.measured; e.started_at = e.finished_at = t(10);   // timings differ between two executions
+      if (mutate) await mutate(e, c, p);
+      const r = await importResult(p.store, e, { content: c, pull: true, now });
+      const written = d ? { outputs: (await rows(d.db, "SELECT * FROM compute_run_outputs")).length, objects: d.r2.keys().length, evidence: (await rows(d.db, "SELECT * FROM evidence_objects")).length }
+        : { outputs: p.store._objects.size, objects: p.store._objects.size, evidence: p.store._objects.size };
+      seen.push({ r, state: (await p.store.getRun(p.manifest.run_id)).state, log: await p.store.transitions(p.manifest.run_id), written });
+    }
+    check(`d1 = memory: ${label} gives the same result, state, transition log and objects`, JSON.stringify(seen[0]) === JSON.stringify(seen[1]) && (label === "identical result" ? seen[1].written.objects === 2 : seen[1].written.objects === 0), seen);
+  }
+}
+{
+  const d = d1Env();
+  const before = await rows(d.db, "SELECT (SELECT COUNT(*) FROM model_versions) AS versions, (SELECT COUNT(*) FROM model_promotions) AS promotions, (SELECT COUNT(*) FROM risk_snapshots) AS risk, (SELECT COUNT(*) FROM rank_snapshots) AS ranked");
+  const L = await rehearse({ store: d.store });
+  check("d1 rehearsal: requested to imported with the local runner, outputs under the evidence store's artifacts/ class",
+    L.result.status === "imported" && L.transitions.map((x) => x.to).join(">") === "requested>dispatched>running>succeeded>imported"
+      && d.r2.keys().length === 2 && d.r2.keys().every((k) => k.startsWith("artifacts/sha256/")), { log: L.transitions, keys: d.r2.keys() });
+  const out = await rows(d.db, "SELECT o.path, o.ref, e.cls FROM compute_run_outputs o JOIN evidence_objects e ON e.ref = o.ref ORDER BY o.path");
+  check("d1 rehearsal: each output path maps to the stored object with the declared hash", JSON.stringify(out.map((x) => [x.path, x.ref])) === canonicalFiles(L.envelope) && out.every((x) => x.cls === "artifacts"), out);
+  const m = L.transitions.find((x) => x.to === "succeeded").detail.measured;
+  check("d1 rehearsal: run time and peak memory are stored per run", m.run_ms >= 0 && m.peak_memory_mb > 0 && L.run.imported_envelope.measured.run_ms === m.run_ms, m);
+  check("d1 rehearsal: no model version, promotion or snapshot row changed", JSON.stringify(before) === JSON.stringify(await rows(d.db, "SELECT (SELECT COUNT(*) FROM model_versions) AS versions, (SELECT COUNT(*) FROM model_promotions) AS promotions, (SELECT COUNT(*) FROM risk_snapshots) AS risk, (SELECT COUNT(*) FROM rank_snapshots) AS ranked")));
+  const saved = await dump(d.db);
+  const again = await importResult(d.store, L.envelope, { content: L.content, pull: true, now: t(100) });
+  check("d1: a duplicate completion is a no-op: one import, one set of objects, no row changed", again.status === "duplicate" && (await dump(d.db)) === saved, again);
+  check("d1: reuse finds the imported run", (await findReusable(d.store, L.manifest))?.run_id === L.manifest.run_id);
+
+  const refused = [];
+  for (const sql of [
+    "UPDATE compute_runs SET manifest_json = '{}'", "UPDATE compute_runs SET state = 'running', imported_envelope_hash = NULL, imported_envelope_json = NULL", "DELETE FROM compute_runs",
+    "UPDATE compute_run_transitions SET at = 'x'", "DELETE FROM compute_run_transitions", "UPDATE compute_run_outputs SET path = path || 'x'", "DELETE FROM compute_run_outputs",
+  ]) refused.push([sql, await boom(d.db.prepare(sql).run())]);
+  check("d1: the request, a finished run, the transition log and the outputs cannot be edited or deleted", refused.every(([, e]) => e) && (await dump(d.db)) === saved, refused);
+
+  // Restoring an export inserts every row again, in table order, with the triggers in place.
+  const copy = new D1("./migrations");
+  copy.db.exec("PRAGMA foreign_keys = OFF;");
+  for (const x of TABLES) for (const row of await rows(d.db, `SELECT * FROM ${x}`)) {
+    const k = Object.keys(row);
+    await copy.prepare(`INSERT INTO ${x} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`).bind(...Object.values(row)).run();
+  }
+  check("d1: an exported database restores row for row", (await dump(copy)) === saved && !(await rows(copy, "PRAGMA foreign_key_check")).length);
+}
+{
+  const d = d1Env(); const p = await prepared({}, { store: d.store });
+  const id = p.manifest.run_id;
+  const stale = { run_id: id, seq: 3, from: "dispatched", to: "cancelled", at: t(9), detail: null };
+  const saved = await dump(d.db);
+  check("d1: a writer holding a stale state is refused and writes nothing", (await boom(d.store.appendTransition(stale))) === "state_conflict" && (await dump(d.db)) === saved);
+  check("memory: the same stale writer is refused", (await boom((await prepared()).store.appendTransition(stale))) === "state_conflict");
+
+  const tok = await issueCompletionCredential(d.store, id, { now: t(3), ttl_ms: 3600e3 });
+  check("d1: the completion credential itself is stored nowhere", !(await dump(d.db)).includes(tok));
+  const used = [await d.store.useCredential(hashBytes(tok), t(4)), await d.store.useCredential(hashBytes(tok), t(5))];
+  check("d1: only one caller uses a credential", used.join() === "true,false", used);
+  check("d1: a used credential cannot be reset or moved", !!(await boom(d.db.prepare("UPDATE compute_run_credentials SET used_at = NULL").run())) && !!(await boom(d.db.prepare("UPDATE compute_run_credentials SET expires_at = '2099-01-01T00:00:00Z'").run())));
+  const raced = { ...d.store, getCredential: async (h) => ({ ...(await d.store.getCredential(h)), used_at: null }) };
+  const r = await importResult(raced, p.envelope, { content: p.content, credential: tok, now: t(20) });
+  check("d1: a delivery that read the credential unused but lost the race is refused as reused", r.reason === "credential_reused" && d.r2.keys().length === 0, r);
+}
+{
+  const d = d1Env(); const { manifest } = await fixtureManifest();
+  // Two requests with one key: the loser's first lookup sees nothing, its insert fails.
+  let first = true;
+  const late = { ...d.store, runByIdempotencyKey: async (k) => (first ? ((first = false), null) : d.store.runByIdempotencyKey(k)) };
+  await requestRun(d.store, manifest, t(0));
+  const r = await requestRun(late, manifest, t(1));
+  check("d1: a concurrent request with the same key gets the stored run, not a second one", !r.created && (await rows(d.db, "SELECT * FROM compute_runs")).length === 1);
+  check("d1: a run id already used under another key is refused", (await boom(requestRun(d.store, { ...manifest, idempotency_key: "other" }, t(2)))) === "run_id_exists");
+  check("manifest: a run id that would add a path segment is refused", manifestProblems({ ...manifest, run_id: "a/../b" }).includes("run_id_format"));
+}
+{
+  // The bucket fails on the second output: the run waits, and the same result can be delivered again.
+  const d = d1Env(); const p = await prepared({}, { store: d.store });
+  const put = d.r2.put; let n = 0;
+  d.r2.put = async (...a) => { if (++n === 2) throw new Error("injected"); return put(...a); };
+  const code = await boom(importResult(d.store, p.envelope, { content: p.content, pull: true, now: t(20) }));
+  const mid = (await d.store.getRun(p.manifest.run_id)).state;
+  const r = await importResult(d.store, p.envelope, { content: p.content, pull: true, now: t(21) });
+  check("d1: a failed object write imports nothing, and redelivery completes it without a second copy",
+    code === "artifact_write_failed" && mid === "succeeded" && r.status === "imported" && d.r2.keys().length === 2 && [...d.r2.putCount.values()].every((x) => x === 1), { code, mid, r });
+}
+{
+  // A credential in the second output is found before the first output is written.
+  const d = d1Env(); const p = await prepared({}, { store: d.store });
+  const body = JSON.stringify({ source: "https://eth-mainnet.g.alchemy.com/v2/" + "Ab3".repeat(11) });
+  const e = clone(p.envelope); const f = e.outputs.files.find((x) => x.path === "summary.txt"); f.sha256 = hashBytes(body);
+  const r = await importResult(d.store, e, { content: { ...p.content, "summary.txt": body }, pull: true, now: t(20) });
+  check("d1: an output holding a credential refuses the whole result before any write", r.reason === "output_refused_by_store" && d.r2.keys().length === 0 && !(await dump(d.db)).includes("Ab3Ab3"), r);
+}
+check("envelope: a repeated, absolute or parent output path, or a malformed file entry, is refused",
+  [[{ path: "a", sha256: hashBytes("x") }, { path: "a", sha256: hashBytes("x") }], [{ path: "/a", sha256: hashBytes("x") }], [{ path: "a/../b", sha256: hashBytes("x") }], [null], [{ path: "a" }]]
+    .every((files) => envelopeProblems({ ...R.envelope, outputs: { declared_count: files.length, files } }).some((x) => x.startsWith("outputs.files["))) && envelopeProblems(null).length > 0);
+await rejects("an output named like an object method and not delivered", (e) => { e.outputs.files[0].path = "constructor"; }, "output_missing");
+
+// --- the admin import handler ---------------------------------------------------------------------------
+{
+  const ORIGIN = "https://defiscoring.com";
+  const d = d1Env();
+  const env = Object.assign(d.env, { DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key", ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles" });
+  const key = (n) => new Uint8Array(32).fill(n);
+  const req = (p, { cookie, method = "GET", body } = {}) => new Request(ORIGIN + p, {
+    method, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  async function signIn(n, role) {
+    const address = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key(n), false).slice(1))).toString("hex").slice(-40);
+    const nonce = await (await worker.fetch(req("/api/auth/nonce?address=" + address), env, { waitUntil() {} })).json();
+    const msg = ["defiscoring.com wants you to sign in with your Ethereum account:", nonce.address_checksum, "", "Sign in to DeFi Scoring.", "", "URI: https://defiscoring.com/", "Version: 1",
+      "Chain ID: 1", "Nonce: " + nonce.nonce, "Issued At: " + new Date().toISOString().replace(/\.\d{3}Z$/, "Z")].join("\n");
+    const s = secp256k1.sign(eip191Digest(msg), key(n));
+    const signature = "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16);
+    const r = await worker.fetch(req("/api/auth/verify", { method: "POST", body: { message: msg, signature } }), env, { waitUntil() {} });
+    const { id } = await d.db.prepare("SELECT id FROM users WHERE primary_wallet = ?").bind(address).first();
+    if (role) await d.db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, reason) VALUES (?,?,?,NULL,'active','fixture',?,NULL,'fixture')").bind("fx_" + role, id, role, Date.now() - 10).run();
+    return (r.headers.get("set-cookie") || "").split(";")[0];
+  }
+  const publisher = await signIn(21, "model_publisher"), steward = await signIn(22, "data_steward"), owner = await signIn(23, "owner");
+  const call = async (cookie, runId, body, { e = env, deps = { now: t(50) }, method = "POST" } = {}) => {
+    const r = await handleAdminComputeImport(req(`/api/admin/compute-runs/${runId}/import`, { cookie, method, body: method === "POST" ? body : undefined }), e, runId, deps);
+    return { status: r.status, json: await r.json() };
+  };
+  const audit = () => rows(d.db, "SELECT outcome, action, reason, before_json, after_json, completes_id FROM admin_audit_log WHERE action = 'compute.run.import' ORDER BY chain_seq");
+  const p = await prepared({}, { store: d.store });
+  const id = p.manifest.run_id;
+  const token = () => issueCompletionCredential(d.store, id, { now: t(3), ttl_ms: 3600e3 });
+  const good = { envelope: p.envelope, content: p.content, completion_credential: await token(), reason: "import the synthetic rehearsal" };
+  const saved = await dump(d.db);
+
+  const denied = [await call(undefined, id, good), await call(steward, id, good), await call(owner, id, good), await call(publisher, id, good, { e: { ...env, AUTHZ_MODE: "legacy" } })];
+  check("import route: signed out, another role, the owner role, and legacy authorization are refused", denied.map((x) => x.status).join() === "401,403,403,403", denied);
+  const bad = {
+    no_bucket: await call(publisher, id, good, { e: { ...env, EVIDENCE_BUCKET: undefined } }),
+    method: await call(publisher, id, good, { method: "GET" }),
+    other_run: await call(publisher, "run-other", good),
+    unknown: await call(publisher, "run-x", { ...good, envelope: { ...p.envelope, run_id: "run-x" } }),
+    envelope: await call(publisher, id, { ...good, envelope: { run_id: id } }),
+    content: await call(publisher, id, { ...good, content: { "result.json": 5 } }),
+    too_large: await call(publisher, id, { ...good, envelope: { ...p.envelope, warnings: ["x".repeat(300 * 1024)] } }),
+    credential_text: await call(publisher, id, { ...good, envelope: { ...p.envelope, warnings: ["https://eth-mainnet.g.alchemy.com/v2/" + "Ab3".repeat(11)] } }),
+    no_reason: await call(publisher, id, { ...good, reason: "" }),
+    step_up: await call(publisher, id, good, { deps: { now: t(50), checkStepUp: async () => ({ required: true, ok: false }) } }),
+  };
+  check("import route: each malformed or unauthorized delivery is refused with its reason", JSON.stringify(Object.values(bad).map((x) => [x.status, x.json.error])) === JSON.stringify([
+    [503, "artifact_store_unavailable"], [405, "method_not_allowed"], [400, "run_id_mismatch"], [404, "unknown_run"], [400, "envelope_invalid"], [400, "content_invalid"], [413, "envelope_too_large"],
+    [400, "credential_in_envelope"], [400, bad.no_reason.json.error], [403, "step_up_required"]]) && /reason/.test(bad.no_reason.json.error), bad);
+  check("import route: those refusals write no run row, no object, no audit row, and leave the credential unused", (await dump(d.db)) === saved && d.r2.keys().length === 0 && (await audit()).length === 0);
+
+  const nocred = await call(publisher, id, { ...good, completion_credential: undefined });
+  check("import route: a session without the completion credential cannot import", nocred.status === 403 && nocred.json.error === "credential_missing" && d.r2.keys().length === 0, nocred);
+  const tampered = await call(publisher, id, { ...good, envelope: { ...p.envelope, status: "succeeded", outputs: { ...p.envelope.outputs } }, content: {} , completion_credential: "0".repeat(64) });
+  check("import route: a foreign credential is refused", tampered.status === 403 && tampered.json.error === "credential_invalid", tampered);
+
+  const b64 = Buffer.from(p.content["result.json"]).toString("base64");
+  const ok = await call(publisher, id, { ...good, content: { ...p.content, "result.json": { base64: b64 } } });
+  check("import route: the model publisher imports, text and base64 outputs alike", ok.status === 200 && ok.json.result === "imported" && ok.json.state === "imported" && ok.json.publishes === false && d.r2.keys().length === 2, ok);
+  const dup = await call(publisher, id, good);
+  check("import route: a duplicate delivery answers duplicate and adds no object", dup.status === 200 && dup.json.result === "duplicate" && d.r2.keys().length === 2, dup);
+  const log = await audit(), chain = await rows(d.db, "SELECT * FROM admin_audit_log ORDER BY chain_seq");
+  check("import route: every attempt has an intent row and its completion, with the reason and the result",
+    log.map((x) => x.outcome).join() === "intent,failed,intent,failed,intent,succeeded,intent,succeeded" && log.every((x) => x.reason === good.reason)
+      && JSON.parse(log[5].after_json).result === "imported" && JSON.parse(log[5].after_json).objects === 2 && JSON.parse(log[1].after_json).error === "credential_missing", log);
+  check("import route: the audit chain verifies, and no table or audit row holds the completion credential",
+    verifyAuditChain(chain).ok === true && !(await dump(d.db)).includes(good.completion_credential) && !JSON.stringify(log).includes(good.completion_credential), verifyAuditChain(chain));
+
+  // Audit store down: nothing is attempted.
+  const q = await prepared({ run_id: "run-syn-9", idempotency_key: "idem-9", seed: 9 }, { store: d.store });
+  const tok9 = await issueCompletionCredential(d.store, "run-syn-9", { now: t(3), ttl_ms: 3600e3 });
+  const pre = await dump(d.db);
+  d.db.db.exec("CREATE TRIGGER fixture_audit_down BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT, 'fixture: audit store down'); END;");
+  const down = await call(publisher, "run-syn-9", { ...good, envelope: q.envelope, content: q.content, completion_credential: tok9 });
+  check("import route: with the audit store down nothing is imported", down.status === 503 && (await dump(d.db)) === pre, down);
+  d.db.db.exec("DROP TRIGGER fixture_audit_down");
 }
 
 const failed = results.filter((r) => !r.ok).length;

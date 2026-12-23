@@ -28,6 +28,7 @@ import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
+import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
 const RULE_BATCH = 100;          // process up to 100 rules per scan
 // D1 call accounting for an explicit per-tick budget (#757). Estimates of
@@ -179,7 +180,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
             stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared));
           } catch (e) {
             // can't fetch state — skip this wallet's rules this tick
-            console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
+            console.warn(`[cron] state fetch failed for ${walletRef(wallet)}:`, redactAddresses(e && e.message));
             stateByWallet.set(wallet, null);
           }
         }
@@ -231,7 +232,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?"
             ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
-            console.warn(`[cron] rule ${row.id} failed:`, e.message);
+            console.warn(`[cron] rule ${row.id} failed:`, redactAddresses(e.message));
           }
         }
       }
@@ -248,11 +249,11 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
       if (next) {
         await advanceCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION, {
           expectedVersion: checkpoint.state === "present" ? checkpoint.version : null, cursor: next, asOf: Date.now(),
-        }).catch((e) => console.warn("[cron] could not store the rule cursor:", e.message));
+        }).catch((e) => console.warn("[cron] could not store the rule cursor:", redactAddresses(e.message)));
       } else {
         await env.HEALTH_DB.prepare("DELETE FROM job_checkpoints WHERE job = ? AND partition_key = ? AND version = ?")
           .bind(CURSOR_JOB, CURSOR_PARTITION, checkpoint.version).run()
-          .catch((e) => console.warn("[cron] could not reset the rule cursor:", e.message));
+          .catch((e) => console.warn("[cron] could not reset the rule cursor:", redactAddresses(e.message)));
       }
     }
   }
@@ -266,7 +267,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
     ).bind(tickStart).first();
     waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
   } catch (e) {
-    console.warn("[cron] could not read the waiting backlog:", e.message);
+    console.warn("[cron] could not read the waiting backlog:", redactAddresses(e.message));
   }
 
   // A capped tick reports `aborted` (budget exhausted, carried to the next
@@ -448,7 +449,7 @@ async function startDelivery(env, rule, channel, evalRes) {
     // was lost: nothing to send, and nothing left to wait for.
     if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
     if (held) return { id: null, reason: "claim_exists" };
-    console.warn("[cron] claim insert failed:", e.message);
+    console.warn("[cron] claim insert failed:", redactAddresses(e.message));
     return { id: null, reason: "claim_insert_failed" };
   }
 }
@@ -470,7 +471,7 @@ async function markOutcomeUnknown(env, id, error) {
       `UPDATE alert_deliveries SET error_message = ? WHERE id = ? AND status = 'sending'`
     ).bind(`outcome_unknown:${String(error || "").slice(0, 200)}`, id).run();
   } catch (e) {
-    console.warn("[cron] could not mark outcome unknown:", e.message);
+    console.warn("[cron] could not mark outcome unknown:", redactAddresses(e.message));
   }
 }
 
@@ -482,7 +483,7 @@ async function finishDelivery(env, id, status, error) {
       `UPDATE alert_deliveries SET status = ?, error_message = ?, delivered_at = ? WHERE id = ?`
     ).bind(status, error || null, status === "sent" ? now : null, id).run();
   } catch (e) {
-    console.warn("[cron] finishDelivery failed:", e.message);
+    console.warn("[cron] finishDelivery failed:", redactAddresses(e.message));
   }
 }
 
@@ -503,7 +504,7 @@ async function logDeliveryDirect(env, rule, channel, status, evalRes, error) {
       status === "sent" ? now : null,
     ).run();
   } catch (e) {
-    console.warn("[cron] logDeliveryDirect failed:", e.message);
+    console.warn("[cron] logDeliveryDirect failed:", redactAddresses(e.message));
   }
 }
 
@@ -722,7 +723,7 @@ export async function writeApprovalCursor(env, chainId, wallet, block, prev = {}
   let ok = true;
   if (prev.durable) {
     const r = await advanceCheckpoint(env, APPROVAL_CURSOR_JOB, part, { expectedVersion: prev.version ?? null, cursor: String(block), asOf: Date.now() })
-      .catch((e) => { console.warn("[cron] could not store the approval cursor:", e.message); return { ok: false }; });
+      .catch((e) => { console.warn("[cron] could not store the approval cursor:", redactAddresses(e.message)); return { ok: false }; });
     ok = !!r.ok; // a lost race keeps the other writer's cursor
   }
   if (ok && env.DEFI_CACHE) await env.DEFI_CACHE.put(approvalKvKey(chainId, wallet), String(block)).catch(() => {});
@@ -754,7 +755,7 @@ async function fetchWalletState(env, wallet, kinds, shared) {
     } else {
       const snap = src.health_factor ?? src.healthFactor;
       if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };
-      console.warn(`[cron] live HF unavailable for ${wallet} (${live.source}); ` +
+      console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));
     }
   }

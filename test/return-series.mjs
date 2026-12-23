@@ -1,9 +1,14 @@
 // Market-quality flags and the return-series builder (#512). Offline,
 // synthetic series only. Each fixture from the issue is built and its points,
-// flags, gaps and applied ratios are checked exactly.
+// flags, gaps and applied ratios are checked exactly. The feature record is
+// stored and read back through the #175 lineage tables on the real migrations.
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
+import { recordObservation, observationsAsOf, recordFeature } from "../worker/lib/lineage.js";
 import {
-  buildReturnSeries, seriesVolatility, seriesDrawdown, seriesLineage, configProblems,
+  buildReturnSeries, seriesVolatility, seriesDrawdown, seriesLineage, seriesFeature, configProblems,
   RETURN_SERIES_CONFIG, RETURN_SERIES_VERSION, FLAGS, POINT_STATES, FLAG_STATES, SERIES_STATES,
 } from "../worker/lib/return-series.js";
 import { realizedVolatility } from "../worker/lib/common-dimensions.js";
@@ -171,6 +176,68 @@ const states = (s) => s.points.map((p) => p.state[0]).join("");
   const doc = readFileSync(new URL("../docs/data-contracts/market-quality.md", import.meta.url), "utf8");
   check("contract: every flag is defined in docs/data-contracts/market-quality.md with inputs, failure mode and owner",
     Object.values(FLAGS).every((f) => new RegExp("\\|\\s*`" + f + "`\\s*\\|[^\\n]*\\|[^\\n]*\\|[^\\n]*\\|[^\\n]*#\\d+").test(doc)), Object.values(FLAGS));
+}
+
+/* ---------- the feature record in the lineage tables (#175) ---------- */
+{
+  const db = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
+  const store = async (subject_id, i, value, source_id = "src:primary") => {
+    const o = { subject_type: "asset", subject_id, metric_key: "price_usd", source_id, source_class: "market_feed", evidence: syntheticEvidence("market_feed"), value_text: String(value), unit: "usd", status: "observed", observed_at: at(i, 5), ingested_at: at(i, 6) };
+    await recordObservation(db, o);
+  };
+  const load = async (...ids) => (await Promise.all(ids.map((subject_id) => observationsAsOf(db, { subject_type: "asset", subject_id, metric_key: "price_usd" }, at(999))))).flat();
+  const code = (p) => p.then(() => null, (e) => e.code || e.message);
+  const ctx = { metric_key: "price_usd", computed_at: at(400), periods_per_year: 8760 };
+  const save = (r, o = { predecessors: r.predecessors }) => recordFeature(db, r.feature, r.input_observation_ids, o);
+  const row = async (id) => { const f = await db.prepare("SELECT * FROM features WHERE feature_id = ?").bind(id).first(); return { ...f, sampling: JSON.parse(f.sampling_json), missingness: JSON.parse(f.missingness_json) }; };
+  const links = async (id) => (await db.prepare("SELECT * FROM feature_inputs WHERE feature_id = ? ORDER BY observation_id").bind(id).all()).results;
+
+  // One outlier (two agreeing sources against it) and a two-interval outage.
+  const vals = [100, 101, 150, 102, null, null, 95, 97];
+  for (const [i, v] of vals.entries()) if (v !== null) await store("q", i, v);
+  for (const src of ["src:b", "src:c"]) await store("q", 2, 101.5, src);
+  const s = buildReturnSeries(spec(8, { subject_id: "asset:q" }), await load("q"));
+  const dd = seriesFeature("max_drawdown", s, ctx), id = await save(dd), f = await row(id);
+  check("lineage: the stored feature gives used, excluded and gap counts with their reasons",
+    f.status === "partial" && f.sampling.present === 5 && f.sampling.expected === 8 && f.sampling.series.excluded.count === 1 && f.sampling.series.excluded.reasons.cross_source_outlier === 1
+      && f.sampling.series.gaps.intervals === 2 && f.sampling.gaps.length === 1 && f.sampling.series.spans_gap === true
+      && f.missingness.some((m) => m.reason === "cross_source_outlier" && m.count === 1) && f.missingness.some((m) => m.reason === "venue_outage_gap" && m.count === 2), f);
+  check("lineage: a check that was not made is recorded as not_evaluated, never left out",
+    ["thin_liquidity", "inflated_volume"].every((x) => f.missingness.some((m) => m.flag === x && m.status === "not_evaluated" && m.reason === "input_unavailable:volume") && f.sampling.series.flags[x] === "not_evaluated"), f.missingness);
+  const linked = await links(id), bad = s.points[2].observation_id;
+  check("lineage: the used observations are linked, the excluded one is only named with its reason",
+    linked.length === 5 && !linked.some((l) => l.observation_id === bad) && f.sampling.series.excluded_observation_ids.some((x) => x.observation_id === bad && x.reasons.join() === "cross_source_outlier"), linked);
+  check("lineage: the value is the feature's own, as a decimal string", Math.abs(Number(f.value_text) - (102 - 95) / 102) < 1e-12 && /^\d+\.\d+$/.test(f.value_text) && f.definition_version === "market-quality/1+market-quality-config/fixture", f.value_text);
+  check("lineage: recording it again adds nothing", (await save(dd)) === id && (await links(id)).length === 5);
+  const vol = await row(await save(seriesFeature("realized_volatility", s, ctx)));
+  check("lineage: volatility is recorded with the same counts", vol.status === "partial" && vol.sampling.series.excluded.count === 1 && Math.abs(Number(vol.value_text) - seriesVolatility(s, ctx).realized_volatility) < 1e-11, vol);
+
+  const none = await row(await save(seriesFeature("max_drawdown", buildReturnSeries(spec(8, { subject_id: "asset:q", config: undefined }), await load("q")), ctx)));
+  check("lineage: with the shipped limits the feature is insufficient, has no value and says why", none.status === "insufficient" && none.value_text === null && none.missingness.some((m) => m.reason === "min_points_unset"), none);
+
+  // A redenomination: inputs of the old and the new subject.
+  for (const [i, v] of [1000, 1010, 1020].entries()) await store("old", i, v);
+  for (const [i, v] of [[3, 1.03], [4, 1.01]]) await store("new", i, v);
+  const edge = { id: "edge:r", kind: "redenominated_to", from: "asset:old", to: "asset:new", ratio: "1000", effective_at: at(3) };
+  const rs = seriesFeature("max_drawdown", buildReturnSeries(spec(5, { subject_id: "asset:old", lifecycle_edges: [edge] }), await load("old", "new")), ctx);
+  const rid = await save(rs), rf = await row(rid);
+  check("lineage: across a redenomination the feature belongs to the successor, and each link keeps its own subject",
+    rf.subject_id === "new" && rf.status === "observed" && Number(rf.value_text) < 0.05 && rf.sampling.series.applied_edges.join() === "edge:r" && rs.predecessors.join() === "asset:old"
+      && (await links(rid)).map((l) => l.subject_id).sort().join() === "new,new,old,old,old", [rf, await links(rid)]);
+  check("lineage: without the applied edge, another subject's observation is still refused", (await code(save(rs, {}))) === "input_subject_mismatch");
+  check("lineage: an observation ingested after the computation is still refused", (await code(save(seriesFeature("max_drawdown", s, { ...ctx, computed_at: at(3) })))) === "input_after_computation");
+
+  // More inputs than D1's 100 bound parameters.
+  for (let i = 0; i < 150; i++) await store("long", i, 100 + (i % 7));
+  const lid = await save(seriesFeature("realized_volatility", buildReturnSeries(spec(150, { subject_id: "asset:long" }), await load("long")), ctx));
+  check("lineage: a 150-point series records every input", (await links(lid)).length === 150);
+  const src = readFileSync(new URL("../worker/lib/lineage.js", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("export async function recordFeature"), src.indexOf("// ── evaluations"));
+  check("lineage: recordFeature binds its inputs as one parameter (D1 allows 100)", !/ids\.map\(\(\) => '\?'\)/.test(body) && (body.match(/json_each\(\?\)/g) || []).length === 2);
+  const bare = [ob(0, 1), ob(1, 2), ob(2, 3)].map(({ observation_id, ...o }) => o);
+  let threw = 0;
+  for (const fn of [() => seriesFeature("sharpe", s, ctx), () => seriesFeature("max_drawdown", { ...s }, ctx), () => seriesFeature("max_drawdown", buildReturnSeries(spec(3), bare), ctx)]) try { fn(); } catch { threw++; }
+  check("lineage: an unknown feature, a hand-made series and inputs with no stored id are refused", threw === 3);
 }
 
 const failed = results.filter((r) => !r.ok);

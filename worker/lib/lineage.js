@@ -206,22 +206,26 @@ export function buildCrossSourceFeature(spec, observations) {
  * Record a feature and its input links. Every input must be a stored
  * observation of the same subject, ingested at or before computed_at (no
  * look-ahead); a superseded feature must exist and be the same subject and
- * feature key.
+ * feature key. `predecessors` names further subjects (`type:id`) an input may
+ * belong to: the ones a registry edge joined into this feature's subject
+ * (a migration or redenomination, #512). Each link keeps its own subject.
  */
-export async function recordFeature(db, f, input_observation_ids) {
+export async function recordFeature(db, f, input_observation_ids, { predecessors = [] } = {}) {
   for (const k of ['subject_type', 'subject_id', 'feature_key', 'computed_at']) if (!f[k]) throw new LineageError('field_missing', k);
   if ((['observed', 'stale', 'partial'].includes(f.status)) !== (f.value_text != null)) throw new LineageError('feature_value_status_mismatch', f.status);
   if (f.value_text != null && !isDecimalString(f.value_text)) throw new LineageError('value_not_decimal_string');
   if (!Array.isArray(f.missingness)) throw new LineageError('missingness_required');
   const ids = [...new Set(input_observation_ids)];
   if (ids.length) {
-    const { results } = await db.prepare(`SELECT observation_id, subject_type, subject_id, ingested_at FROM observations WHERE observation_id IN (${ids.map(() => '?').join(',')})`)
-      .bind(...ids).all();
+    // One bound JSON list: a return series has more inputs than D1's 100 bound parameters.
+    const { results } = await db.prepare('SELECT observation_id, subject_type, subject_id, ingested_at FROM observations WHERE observation_id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(ids)).all();
     const byId = new Map(results.map((r) => [r.observation_id, r]));
     for (const id of ids.sort()) {
       const r = byId.get(id);
       if (!r) throw new LineageError('input_observation_missing', id);
-      if (r.subject_type !== f.subject_type || r.subject_id !== envelopeSubject(f)) throw new LineageError('input_subject_mismatch', id);
+      const own = r.subject_type === f.subject_type && r.subject_id === envelopeSubject(f);
+      if (!own && !(r.subject_id.startsWith(`${r.subject_type}:`) && predecessors.includes(r.subject_id))) throw new LineageError('input_subject_mismatch', id);
       if (r.ingested_at > f.computed_at) throw new LineageError('input_after_computation', `${id} ingested ${r.ingested_at} > computed ${f.computed_at}`);
     }
   }
@@ -240,9 +244,11 @@ export async function recordFeature(db, f, input_observation_ids) {
     ).bind(feature_id, f.subject_type, f.subject_id, f.feature_key, f.definition_version, f.value_text, f.unit, f.status,
       f.window_start, f.window_end, canonicalJson(f.sampling), f.computed_at, f.age_seconds, canonicalJson(f.missingness),
       f.disagreement ? canonicalJson(f.disagreement) : null, f.supersedes_id || null),
-    ...[...input_observation_ids].sort().map((oid) => db.prepare(
-      'INSERT OR IGNORE INTO feature_inputs (feature_id, observation_id, subject_type, subject_id, linked_at) VALUES (?,?,?,?,?)',
-    ).bind(feature_id, oid, f.subject_type, f.subject_id, f.computed_at)),
+    ...(ids.length ? [db.prepare(
+      `INSERT OR IGNORE INTO feature_inputs (feature_id, observation_id, subject_type, subject_id, linked_at)
+       SELECT ?, observation_id, subject_type, substr(subject_id, length(subject_type) + 2), ? FROM observations
+       WHERE observation_id IN (SELECT value FROM json_each(?)) ORDER BY observation_id`,
+    ).bind(feature_id, f.computed_at, JSON.stringify(ids))] : []),
   ]);
   return feature_id;
 }
