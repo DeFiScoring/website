@@ -87,25 +87,30 @@ export function usageAt(profile, unit, month) {
   if (month < start) return "0";
   let v = String(u);
   for (let i = start; i < month; i++) v = mul(v, add("1", profile.monthly_growth ?? "0"));
-  return roundUnits(v);
+  return roundUnits(v, unit);
 }
 /** Replay usage for one month: flat from the ramp start, zero before it. */
 export function replayUsageAt(profile, unit, month) {
   const u = profile.replay_usage?.[unit];
   if (u == null || month < (profile.ramp_start_month ?? 1)) return "0";
-  return roundUnits(String(u));
+  return roundUnits(String(u), unit);
 }
-const emptyCategories = () => Object.fromEntries(CATEGORY_NAMES.map((k) => [k, { cost: "0", unknown: [] }]));
+const emptyCategories = () => Object.fromEntries(CATEGORY_NAMES.map((k) => [k, { cost: "0", unknown: [], unstated: [] }]));
 /** Meters the profile says nothing about. A stated "0" is a statement; a missing one is not. */
 export const unstatedUnits = (profile) => METERED_UNITS.filter((u) => profile.usage?.[u] == null && profile.replay_usage?.[u] == null);
-const roundUnits = (v) => (v.includes(".") ? v.split(".")[0] : v);   // whole units, truncated
+// Operations are whole units, truncated. GB and GB-months are billed by the fraction: 0.9 GB is not 0.
+const roundUnits = (v, unit) => (v.includes(".") && !PER_UNIT_METERS.includes(unit) ? v.split(".")[0] : v);
+/** The plan's monthly fee, or null when missing or undated. A stated 0 is a fee of 0. */
+const baseFee = (prices) => (prices.plan?.base_fee_usd_per_month == null || !prices.plan.read_on ? null : String(prices.plan.base_fee_usd_per_month));
+export const BASE_FEE = "plan_base_fee";
 
 export function monthCost({ prices, profile, month }) {
   const unknown = [];
   const lines = {};
-  const base = String(prices.plan?.base_fee_usd_per_month ?? "0");
+  const fee = baseFee(prices), base = fee ?? "0";
   let gross = base;
   const categories = emptyCategories();
+  if (fee == null) { unknown.push(BASE_FEE); categories.platform.unknown.push(BASE_FEE); }
   categories.platform.cost = base;
   for (const unit of METERED_UNITS) {
     const forward = usageAt(profile, unit, month);
@@ -133,19 +138,21 @@ export function monthCost({ prices, profile, month }) {
     categories.replay.cost = add(categories.replay.cost, replayCost);
     categories[cat].cost = add(categories[cat].cost, sub(cost, replayCost));
   }
-  for (const c of Object.values(categories)) c.lower_bound = c.unknown.length > 0;
   const unstated = unstatedUnits(profile);
+  for (const u of unstated) categories[categoryOf(u)].unstated.push(u);
+  for (const c of Object.values(categories)) c.lower_bound = c.unknown.length > 0 || c.unstated.length > 0;
   for (const u of unstated) lines[u] = { usage: null, replay_usage: null, cost: null, replay_cost: null };
   return { month, gross, lines, categories, unknown, unstated, gross_is_lower_bound: unknown.length > 0 || unstated.length > 0 };
 }
 
-/** Sum category roll-ups (cost and unknown meters) over months or years. */
+/** Sum category roll-ups (cost, unknown and unstated meters) over months or years. */
 export function sumCategories(list) {
   const out = emptyCategories();
   for (const k of CATEGORY_NAMES) {
     out[k].cost = sum(list.map((c) => c[k].cost));
     out[k].unknown = [...new Set(list.flatMap((c) => c[k].unknown))].sort();
-    out[k].lower_bound = out[k].unknown.length > 0;
+    out[k].unstated = [...new Set(list.flatMap((c) => c[k].unstated))].sort();
+    out[k].lower_bound = out[k].unknown.length > 0 || out[k].unstated.length > 0;
   }
   return out;
 }
