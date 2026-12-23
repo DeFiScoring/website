@@ -25,7 +25,10 @@
 // --deadline  overall budget in seconds (default 180). Transient answers
 //             (network errors, 5xx other than the expected api_not_bound 503)
 //             and a release.json (or, bound, a Worker release) that has not
-//             caught up are re-polled until the deadline, then fail.
+//             caught up are re-polled until the deadline, then fail. So is
+//             the host's own 404 page, served while a new deployment is not
+//             routed yet (notRouted below). A release.json that answers 404
+//             in any other way is re-polled for the first half of the deadline.
 //
 // Exit: 0 verified, 1 verification failed, 2 usage or refused target.
 import fs from "node:fs";
@@ -65,8 +68,9 @@ async function get(path, { method = "GET", final = (res) => res.status < 500 } =
     try {
       const res = await fetch(BASE + path, { method, redirect: "manual", signal: AbortSignal.timeout(Math.min(10000, Math.max(1000, left()))) });
       const body = method === "HEAD" ? "" : await res.text();
-      if (final(res, body)) return { res, body };
-      last = `HTTP ${res.status} ${mime({ res })}`.trim();
+      if (notRouted(res)) last = `HTTP 404 ${mime({ res })} without the site's headers: the host's own page, this deployment is not routed yet`;
+      else if (final(res, body)) return { res, body };
+      else last = `HTTP ${res.status} ${mime({ res })}`.trim();
     } catch (e) { last = e.message; }
     if (left() <= 0) break;
     await sleep(Math.min(wait, Math.max(0, left())));
@@ -77,6 +81,12 @@ async function get(path, { method = "GET", final = (res) => res.status < 500 } =
 const mime = (r) => (r.res.headers.get("content-type") || "").split(";")[0];
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
+// The Pages router puts the security headers on every answer it gives, 404s
+// included. A 404 page without them is the host's own: *.pages.dev serves one
+// on every path until a new deployment is routed (run 51437847411 read it ten
+// seconds after the upload). It says nothing about the deployment, so it can
+// neither fail a check nor pass one that expects a 404.
+const notRouted = (res) => res.status === 404 && mime({ res }) === "text/html" && !res.headers.get("content-security-policy");
 const notBound = (res, body) => res.status === 503 && json(body)?.error === "api_not_bound";
 const noStore = (res) => /\bno-store\b/i.test(res.headers.get("cache-control") || "");
 // The Pages router's own refusal, as far as headers can show it (a HEAD
@@ -122,6 +132,7 @@ const CHECKS = [
     const r = await get("/release.json", {
       final: (res, body) => {
         if (res.status >= 500) return false;
+        if (res.status === 404) return left() < DEADLINE_S * 500;
         if (res.status !== 200) return true;
         seen = json(body)?.sha ?? null;
         return seen === SHA;   // an edge still serving the previous release is re-polled

@@ -840,7 +840,9 @@ jobs:
           merge-multiple: true
       - name: Pages release record and end state
         env:
-          REVISION: ${{ needs.build.outputs.revision }}
+          # A build that failed or was cancelled leaves no output. On a push the
+          # build revision is the pushed commit (the build job refuses any other).
+          REVISION: ${{ needs.build.outputs.revision || github.sha }}
           DIGEST: ${{ needs.build.outputs.digest }}
           BUILD: ${{ needs.build.result }}
           UPLOAD: ${{ needs.production.result }}

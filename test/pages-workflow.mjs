@@ -163,6 +163,8 @@ for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-productio
 // ---- the Pages release record (#81, #132): receipt, smoke record, record
 {
   const rec = step("production", "Record Pages upload result"), smoke = step("verify-production", "Pages smoke record"), fin = jobs["pages-release-record"];
+  check("pages-release-record: a build that left no revision is recorded under the pushed commit",
+    fin.steps.find((x) => /pages-finalize/.test(x.run || ""))?.env.REVISION === "${{ needs.build.outputs.revision || github.sha }}");
   check("production: the Pages upload receipt is written whatever happened (always()), after the upload, with no secret",
     rec && rec.if === "always()" && idx("production", "Record Pages upload result") > steps("production").findIndex((s) => s.id === "upload")
     && !JSON.stringify(rec).includes("secrets.") && rec.env.OUTCOME === "${{ steps.upload.outcome }}" && /pages-upload --revision "\$REVISION" --digest "\$DIGEST"/.test(rec.run)

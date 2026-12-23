@@ -775,6 +775,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.writeFileSync(arg("--out", "pages-verify.json"), JSON.stringify(v, null, 2) + "\n");
     console.log(JSON.stringify(v, null, 2));
   } else if (cmd === "pages-finalize") {
+    // The ledger cannot place a record that names no commit; say so here, in
+    // the run that made it, not days later in the report that reads it.
+    if (!/^[0-9a-f]{40}$/.test(arg("--revision") ?? "")) {
+      console.error(`release-record: pages-finalize needs --revision <40-hex commit>, got ${JSON.stringify(arg("--revision") ?? "")}`);
+      process.exit(2);
+    }
     const a = readArtifacts(arg("--dir", "."), { runId: arg("--run-id"), prefix: "pages-" });
     const rec = buildPagesRecord({ commit: arg("--revision"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
       build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), digest: arg("--digest"), superseded: arg("--superseded") || null, ...a });
