@@ -139,6 +139,8 @@ const down = await scan(w);
 const afterDown = await state(w);
 check("interrupted scan: history, watermark and badge unchanged", afterDown.rows === before.rows && afterDown.watermark === before.watermark && afterDown.badge === before.badge);
 check("interrupted scan output is marked not persisted", down.json.scan_scope && down.json.scan_scope.persisted === false, down.json.scan_scope);
+check("interrupted scan: unread position counts are named, not shown as a complete zero",
+  down.json.scan_scope.positions.complete === false && down.json.scan_scope.positions.count_unread.length === down.json.scan_scope.chains.length, down.json.scan_scope.positions);
 
 // Unread LP positions, end to end (#760): a failed read is not saved, the
 // reader's own 20-position limit is.
