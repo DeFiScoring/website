@@ -16,7 +16,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="dependency-explorer">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Dependencies</p>
+  {% include research-crumbs.html current="Dependencies" %}
   <h1>Dependencies</h1>
   <p class="rs-lede">What a subject relies on and what relies on it, as recorded in the registry. Every edge shows its source and date. Counts are counts, not a rating.</p>
   <form id="dx-form" class="rs-filters" method="get" action="/research/dependencies/">
