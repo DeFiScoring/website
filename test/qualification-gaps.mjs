@@ -188,7 +188,7 @@ const ingest = (w, window, partition = "p0") => ingestWindow({ coord: w.coord, s
 
   const at = (usd) => ({ usd_per_million: usd, source_url: "synthetic", read_on: "2026-12-18" });
   const prices = {
-    plan: { base_fee_usd_per_month: "5" },
+    plan: { base_fee_usd_per_month: "5", read_on: "2026-12-18" },
     units: {
       worker_requests: at("0.3"), rpc_calls: { ...at("2"), included_per_month: 1_000_000 }, batch_compute_s: at("10"),
       r2_storage_gb: { usd_per_unit: "0.015", source_url: "synthetic", read_on: "2026-12-18" }, browser_seconds: at("50"),
@@ -214,11 +214,14 @@ const ingest = (w, window, partition = "p0") => ingestWindow({ coord: w.coord, s
   const odd = monthCost({ prices: { units: { rpc_calls: at("1") } }, profile: { id: "initial", usage: { rpc_calls: "2" }, replay_usage: { rpc_calls: "1" } }, month: 1 });
   check("an odd split loses nothing: replay + ingest_shared = the meter cost", Number(odd.categories.replay.cost) + Number(odd.categories.ingest_shared.cost) === Number(odd.lines.rpc_calls.cost) && odd.lines.rpc_calls.cost === "0.000003", odd.categories);
 
-  // Unpriced meters mark only their own category as a lower bound.
-  const unpriced = monthCost({ prices: { units: { worker_requests: at("0.3") } }, profile: { id: "initial", usage: { worker_requests: "1000000", do_requests: "10" }, replay_usage: { workflow_steps: "5", rpc_calls: "9" } }, month: 1 });
+  // Unpriced meters mark only their own category as a lower bound. Every other
+  // meter is stated as 0: one the profile leaves out is a lower bound as well (#1396).
+  const none = Object.fromEntries(METERED_UNITS.map((u) => [u, "0"]));
+  const unpriced = monthCost({ prices: { units: { worker_requests: at("0.3") } }, profile: { id: "initial", usage: { ...none, worker_requests: "1000000", do_requests: "10" }, replay_usage: { workflow_steps: "5", rpc_calls: "9" } }, month: 1 });
   check("an unpriced forward meter makes only its category a lower bound (ingest_shared: do_requests)",
     unpriced.categories.ingest_shared.lower_bound && unpriced.categories.ingest_shared.unknown.includes("do_requests") && !unpriced.categories.api.lower_bound, unpriced.categories);
   check("unpriced replay usage names its meters under replay, never as zero", JSON.stringify(unpriced.categories.replay.unknown.sort()) === JSON.stringify(["rpc_calls", "workflow_steps"]) && unpriced.categories.replay.lower_bound);
+  check("a meter the profile leaves out makes its own category a lower bound", (() => { const { kv_reads, ...rest } = none; const x = monthCost({ prices: { units: {} }, profile: { id: "initial", usage: rest }, month: 1 }).categories; return x.api.lower_bound && x.api.unstated.join() === "kv_reads" && !x.report.lower_bound; })());
   check("rpc_calls used only by replay does not mark ingest_shared for it", !unpriced.categories.ingest_shared.unknown.includes("rpc_calls"));
 
   const doc = JSON.parse(fs.readFileSync(new URL("../docs/architecture/pilot-cost-profiles.json", import.meta.url), "utf8"));
