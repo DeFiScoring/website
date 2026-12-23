@@ -198,9 +198,10 @@ export function evaluateSale({ pool, amount, repay, gas = "0", policy = "positiv
 /**
  * Independent figures for one market after a journal. Each figure is withheld
  * (null, with a reason) when what it depends on is missing.
- *   eligible_repay    repayment allowed now under the rule (close factor × debt), if HF < 1
+ *   eligible_repay    the largest single repayment eligibility() accepts now: close factor × debt,
+ *                     or less when the collateral cannot cover the seizure; 0 unless HF < 1
  *   executed_repay    sum of executed repayments in the journal
- *   unsettled_repay   eligible repayment requested but not executed
+ *   unsettled_repay   requested repayments that are eligible now and were not executed, each id once
  *   live_debt         debt still owed
  *   recognized_deficit max(0, live debt − collateral value): only a loss the journal can prove
  *   verified_coverage collateral value / live debt, from the journal's own price
@@ -212,12 +213,15 @@ export function report(journal, { requested = [], depth_available = true } = {})
   const executed = journal.entries.filter((x) => x.account === "debt").reduce((a, x) => a.sub(x.amount), q(0));
   const hf = rv ? healthFactor(pos, journal.rule) : null;
   const collValue = pos.collateral.mul(pos.price);
-  const unsettled = requested.filter((r) => !journal.applied.includes(r.id)).reduce((a, r) => a.add(r.repay), q(0));
+  // The same test an event has to pass, so the report cannot call eligible what applyLiquidation() refuses.
+  const waiting = [...new Map(requested.map((r) => [r.id, r])).values()].filter((r) => !journal.applied.includes(r.id));
+  const unsettled = !rv ? q(0) : waiting.filter((r) => eligibility(pos, journal.rule, r.repay).eligible).reduce((a, r) => a.add(r.repay), q(0));
+  const mostSeizable = rv ? collValue.div(q(1).add(journal.rule.bonus)) : q(0);
   return {
     version: LIQUIDATION_JOURNAL_VERSION,
     rule_version: rv ?? null,
     input_hash: inputHash(journal),
-    eligible_repay: !rv ? withheld("rule_version_missing") : hf && hf.cmp(1) < 0 ? { value: pos.debt.mul(journal.rule.close_factor) } : { value: q(0) },
+    eligible_repay: !rv ? withheld("rule_version_missing") : hf && hf.cmp(1) < 0 ? { value: pos.debt.mul(journal.rule.close_factor).min(mostSeizable) } : { value: q(0) },
     feasible: depth_available ? { value: true } : withheld("depth_missing"),
     executed_repay: { value: executed },
     unsettled_repay: !rv ? withheld("rule_version_missing") : { value: unsettled },

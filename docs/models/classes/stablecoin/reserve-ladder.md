@@ -1,7 +1,7 @@
 # Reserve liquidity ladder and redemption-run scenario (#515)
 
 **Status:** draft.
-- **Template:** `redemption_run` v1, status `draft`, defined in `worker/lib/reserve-ladder.js`.
+- **Template:** `redemption_run` v2, status `draft`, defined in `worker/lib/reserve-ladder.js`.
 - **Tier definitions:** `reserve-ladder-tiers@1`.
 - **Tests:** `test/reserve-ladder.mjs`, on a synthetic issuer.
 - **Not yet wired:** no route, page or stored run uses it. Registration in `scenarios.js` `TEMPLATES` is a follow-up (see below).
@@ -52,7 +52,7 @@ The provisional defaults are placeholders until baseline measurement (#113). **N
 **Bounds.** Demand and haircuts are decimal strings from 0 to 1, and a demand range needs 0 ≤ low ≤ value ≤ high ≤ 1. The horizon is a whole number from 1 to 90. Delays are whole numbers, 0 or more. The gate starts at period 1 or later. Tier names must be in the definitions.
 
 **Run rule (one period):**
-1. New demand is `demand_fraction` × outstanding supply.
+1. New demand is `demand_fraction` × outstanding supply, and never more than the supply that is not already in the queue. A claim is counted once, so total claims cannot exceed the supply.
 2. What is due is the new demand plus the queue carried from the last period.
 3. Cash is drawn from the shortest tier first, using only tiers whose settlement delay has passed.
 4. A tier's payable value is its amount × (1 − haircut).

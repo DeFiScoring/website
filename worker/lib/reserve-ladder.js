@@ -30,7 +30,7 @@ const TIER_KEYS = LADDER_TIERS.map((t) => t.key);
 
 const PROVISIONAL = "template:provisional (until baseline measurement, #113)";
 export const REDEMPTION_RUN_TEMPLATE = Object.freeze({
-  id: "redemption_run", version: 1, name: "Stablecoin redemption run", status: "draft",
+  id: "redemption_run", version: 2, name: "Stablecoin redemption run", status: "draft",
   applies_to: ["fiat_backed"],
   period: "1 day",
   parameters: [
@@ -143,7 +143,9 @@ function simulate({ supply, demand, horizon, ladder, haircuts, delays, gateFrom,
   const periods = [];
   for (let p = 1; p <= horizon; p++) {
     const gated = gateFrom != null && p >= gateFrom;
-    const newDemand = D.round(D.mul(outstanding, demand), 6);
+    // A claim already in the queue is not made again: new demand can only come
+    // from the supply that has not asked yet.
+    const newDemand = D.min(D.round(D.mul(outstanding, demand), 6), D.sub(outstanding, queue));
     const due = D.add(queue, newDemand);
     const drawn = {};
     let met = "0";

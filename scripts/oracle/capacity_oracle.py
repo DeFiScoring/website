@@ -60,9 +60,12 @@ def run(r):
     gate = r.choice([None, None, r.randint(1, 12)])
     out = [t for t in amounts if r.random() < .1]
     cash = {t: F(0) if t in out else a * (1 - cut[t]) for t, a in amounts.items()}
-    owed, circulating, met_by_period, first = F(0), supply, [], None
+    # Two separate stocks: tokens still held, and tokens already handed in and waiting.
+    held, owed, met_by_period, first = supply, F(0), [], None
     for p in range(1, horizon + 1):
-        owed += micro(circulating * demand)
+        joins = min(held, micro((held + owed) * demand))
+        held -= joins
+        owed += joins
         closed = gate is not None and p >= gate
         paid = F(0)
         for t in TIERS:
@@ -72,10 +75,10 @@ def run(r):
             cash[t] -= x
             paid += x
         owed -= paid
-        circulating -= paid
         if owed and not closed and first is None:
             first = p
         met_by_period.append([text(paid), text(owed)])
+    assert held >= 0 and owed >= 0 and held + owed + sum(F(x[0]) for x in met_by_period) == supply
     return {"tiers": {t: text(a) for t, a in amounts.items()}, "supply": text(supply), "parameters": {
         "demand_fraction": text(demand), "horizon_periods": str(horizon), "gate_from_period": gate, "custodian_unavailable": out,
         "haircuts": {t: text(x) for t, x in cut.items()}, "settlement_delay": {t: str(x) for t, x in wait.items()}},
