@@ -17,7 +17,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="asset-watchlists">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Asset watchlists</p>
+  {% include research-crumbs.html current="Asset watchlists" %}
   <h1>Asset watchlists</h1>
   <p class="rs-lede">Assets you follow, with their dated ratings and what changed since you added them. These are assets, not wallets: wallets you watch are under <a href="/dashboard/watchlist/">Watched wallets</a>.</p>
   <div id="aw-banners"></div>

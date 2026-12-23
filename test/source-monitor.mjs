@@ -16,6 +16,7 @@ import { safeLocator } from "../worker/lib/evidence.js";
 import { freshness as realFreshness, DATASETS } from "../worker/lib/freshness.js";
 import { createHash } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
+import { feedMonitorChecks } from "./lib/feed-monitor-checks.mjs";
 import { probeResultsChecks } from "./lib/probe-results-checks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -368,6 +369,9 @@ for (const d of Object.values(DATA_STATUS)) check(`doc defines data status ${d}`
 
 /* ---------- persistence: source_probe_results (migration 0062), test/lib/probe-results-checks.mjs ---------- */
 await probeResultsChecks(check, { runs: RUNS, cfg: CFG, safeLocator, key: KEY });
+
+/* ---------- the scheduled tick, worker/handlers/feed-monitor.js ---------- */
+await feedMonitorChecks(check);
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);

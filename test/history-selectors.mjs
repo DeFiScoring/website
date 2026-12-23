@@ -114,6 +114,24 @@ check("every fixture receipt validates (observation identity: unit, effective re
   check("an edge with no evidence is unresolved", at10.dep_venue_w === "unresolved");
 }
 
+// ── the rule and the duplicates use only what each history could know ──
+{
+  const decide = () => "ok", base = clone(fx.receipts.find((r) => r.id === "rcp_x_100"));
+  const at = (hm, o) => ({ ...clone(base), claim_root: "root_other", path: "path_other", known_by: null, acquired_at: T(hm), admitted_at: T(hm),
+    access: [{ observer: "study-1", at: T(hm), proof: "synthetic:late", recorded_at: T(hm) }], ...o });
+  const run = (...extra) => H.replay({ ...clone(fx), receipts: [clone(base), ...extra] }, decide);
+  const kept = (out) => H.HISTORIES.map((h) => val(out.histories[h], "ast_x")).join();
+  const clash = (hm) => at(hm, { id: "rcp_x_clash", digest: "sha256:clash", value: "90" });
+  const without = run(), after = run(clash("11:00")), between = run(clash("10:20")), before = run(clash("09:59"));
+  check("a contradiction admitted after both cutoffs changes none of the three histories", kept(after) === "100,100,100" &&
+    H.HISTORIES.every((h) => JSON.stringify(after.histories[h].rows) === JSON.stringify(without.histories[h].rows)) && after.denominators.withheld_claims === 0, kept(after));
+  check("a contradiction admitted between the cutoffs withholds the claim in the restated history only", kept(between) === "100,100," &&
+    JSON.stringify(between.denominators.withheld_by_history) === '{"as_operated":0,"as_available":0,"restated":1}', [kept(between), between.denominators]);
+  check("a contradiction known before the decision withholds the claim in all three", kept(before) === ",," && before.denominators.withheld_claims === 1, kept(before));
+  const redelivered = run(at("11:00", { id: "rcp_a_first_by_id", digest: base.digest, claim_root: base.claim_root }));
+  check("a later redelivery of the same digest never displaces the one already seen", kept(redelivered) === "100,100,100" && redelivered.denominators.duplicate_deliveries === 1, kept(redelivered));
+}
+
 // ── acceptance 5: replay and denominators ──
 {
   const decide = (r) => (Number(r.value) < 96 ? "alert" : "ok");

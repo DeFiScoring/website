@@ -67,6 +67,7 @@ description: "How DeFi Scoring's nft-collection-risk@0.1.0-draft model works: qu
   <section aria-labelledby="exclusions">
     <h2 id="exclusions">Exclusions</h2>
     <ul><li><code>identity_unresolved</code>: no canonical registry collection id. A marketplace verification flag alone is not identity.</li><li><code>spam_or_lookalike</code>: spam, or a look-alike sharing a name or image with another collection.</li><li><code>routed_to_derivative_model</code>: position NFTs that are financial receipts, such as concentrated-liquidity positions (#191).</li><li><code>not_a_collection</code>: a fungible standard routed here.</li><li><code>non_transferable</code>: soulbound or otherwise non-transferable tokens.</li><li><code>inactive_below_minimum</code>: below the published lifetime minimum of executed trades.</li></ul>
+<p>Each exclusion carries its review state. With no dated review by the evaluation time it is <code>unreviewed</code>, never confirmed.</p>
   </section>
   <section aria-labelledby="known-limitations-and-failure-modes">
     <h2 id="known-limitations-and-failure-modes">Known limitations and failure modes</h2>
@@ -79,7 +80,7 @@ description: "How DeFi Scoring's nft-collection-risk@0.1.0-draft model works: qu
   </section>
   <section aria-labelledby="change-history">
     <h2 id="change-history">Change history</h2>
-    <ul><li>0.1.0-draft (2026-12-10): first slice. Raw and filtered sales, bid depth at three quantities, concentration with escrow excluded, metadata mutability, floor provenance, collection-versus-token boundary and gate artifacts. Thresholds null. No reviewer sign-off.</li><li>2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).</li></ul>
+    <ul><li>0.1.0-draft (2026-12-10): first slice. Raw and filtered sales, bid depth at three quantities, concentration with escrow excluded, metadata mutability, floor provenance, collection-versus-token boundary and gate artifacts. Thresholds null. No reviewer sign-off.</li><li>2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).</li><li>2026-12-23 (0.1.0-draft, behaviour fix, #192): an excluded collection carries its review state. Thresholds stay null; no output was published.</li></ul>
   </section>
   <p class="mh-source">Generated from the model card <code>docs/models/cards/nft-collection.md</code> and its parameter document <code>docs/models/classes/nft/params.draft.json</code>. The fixture summary stays in the card. <a href="/methodology/models/">All models</a></p>
 </div>

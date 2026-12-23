@@ -214,23 +214,19 @@ for (const f of footerPages) {
 // listed here with why it is not and which source file links to it. The
 // linking file is checked, so an entry cannot outlive the link it names. A
 // route with no linking file says so and how a reader arrives (a shared link,
-// a notification); it is a known gap for the #536 navigation map, not a pass.
+// a notification); docs/navigation-map.md lists those as open gaps.
 const UNLINKED = {
   "/dashboard/market-intel/": { reason: "usage telemetry, linked from the wallet bar's operator entry, not a reader task", from: ["_includes/dashboard/wallet-bar.html"] },
   "/dashboard/states-gallery/": { reason: "design review gallery of #138 states; noindex, never in the sidebar", from: [] },
-  "/research/asset/": { reason: "subject page: opened from a row on the asset index, a comparison or a watchlist", from: ["assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js"] },
+  "/research/asset/": { reason: "subject page: needs an asset, so it is opened from the subject search, the asset index, a comparison, a watchlist or a portfolio", from: ["assets/js/subject-search.js", "assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
   "/research/compare/": { reason: "opened from the asset index's compare tray or an asset page", from: ["assets/js/research-index.js", "assets/js/research-asset.js"] },
   "/research/rating/": { reason: "rating permalink: opened from a rating citation", from: ["assets/js/rating-citation.js"] },
-  "/research/changelog/": { reason: "rating changelog: opened from a rating permalink", from: ["assets/js/research-rating.js"] },
-  "/research/watchlists/": { reason: "opened from the Watch action on an asset page; sidebar entry waits for the #536 map", from: ["assets/js/watch-action.js"] },
   "/research/alerts/rule/": { reason: "threshold rule setup: opened from a watchlist item or a portfolio row", from: ["assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
-  "/research/views/": { reason: "saved views list: opened from the saved-views menu on research pages", from: ["assets/js/views-menu.js"] },
-  "/research/portfolio/": { reason: "opened from a saved view; sidebar entry waits for the #536 map", from: ["assets/js/view-state.js"] },
-  "/research/portfolio/import/": { reason: "import preview: reached only by a direct link today; the portfolio view has no entry to it until the #536 map places it", from: [] },
-  "/research/review/incident/": { reason: "reviewer view: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
-  "/research/review/report/": { reason: "reviewer report record: reached only by a shared link today; no in-product entry until the #536 map places it", from: [] },
-  "/research/review/verify/": { reason: "public report verification: opened from a report record", from: ["assets/js/reviewer-report.js"] },
-  "/research/dependencies/": { reason: "recorded-dependency explorer: noindex, reached only by a direct link until asset and portfolio pages link to it", from: [] },
+  "/research/portfolio/": { reason: "needs a portfolio id and has no portfolio list yet, so a sidebar entry would open an empty page; opened from a saved view or an alert set on it", from: ["assets/js/view-state.js", "assets/js/threshold-rule.js"] },
+  "/research/portfolio/import/": { reason: "import preview: needs a portfolio id, opened from that portfolio", from: ["research/portfolio/index.html"] },
+  "/research/review/incident/": { reason: "reviewer view: needs an incident id and the reviewer role; reached by a shared link until an incident queue page exists (#232)", from: [] },
+  "/research/review/report/": { reason: "report record: needs a report id; reached by a shared link until a report list or review queue page exists (#234, #235)", from: [] },
+  "/research/dependencies/": { reason: "recorded-dependency explorer: noindex, its API routes are not served yet, so nothing links to it until they are (#518)", from: [] },
 };
 {
   const navPaths = new Set(items.map((it) => it.path));
@@ -248,8 +244,22 @@ const UNLINKED = {
     }
   }
   check("each unlinked route has a reason, and every file it names really links to it", badFrom.length === 0, badFrom);
+  // The written map (#536) covers the same routes: one inventory row each.
+  const map = fs.readFileSync(path.join(root, "docs/navigation-map.md"), "utf8");
+  const rows = new Set([...map.matchAll(/^\| `(\/[^`]*)` \|/gm)].map((m) => m[1]));
+  const researchRoutes = [...permalinks].filter((p) => p.startsWith("/research/"));
+  const unmapped = routes.filter((p) => !rows.has(p)), gone = [...rows].filter((p) => /^\/(dashboard|research)\//.test(p) && !permalinks.has(p));
+  check("docs/navigation-map.md has an inventory row for every non-admin route, and none for a route that is gone", unmapped.length === 0 && gone.length === 0, { unmapped, gone });
+  // One breadcrumb component on every research page (#536).
+  const noCrumbs = researchRoutes.filter((p) => (pageByPermalink.get(p).match(/\{% include research-crumbs\.html /g) || []).length !== 1 || /class="rs-crumbs"/.test(pageByPermalink.get(p)));
+  check("every research page renders the shared breadcrumb and no hand-written one", researchRoutes.length >= 14 && noCrumbs.length === 0, noCrumbs);
+  const layouts = ["_layouts/default.html", "_layouts/dashboard.html"].filter((f) => (fs.readFileSync(path.join(root, f), "utf8").match(/include subject-search\.html/g) || []).length !== 1);
+  check("both layouts include the subject search once, and it renders only behind research_entry",
+    layouts.length === 0 && /\{%-? if site\.research_entry %\}[\s\S]*<form[\s\S]*\{%-? endif %\}\s*$/.test(fs.readFileSync(path.join(root, "_includes/subject-search.html"), "utf8")), layouts);
+  const unflagged = items.filter((it) => it.path.startsWith("/research/") && it.flag !== "research_entry");
+  check("research sidebar entries are hidden while their screens are on demo data", unflagged.length === 0, unflagged);
   const directOnly = Object.entries(UNLINKED).filter(([, e]) => !e.from.length).map(([p]) => p);
-  console.log("      reached only by direct link (known gap for #536): " + directOnly.join(", "));
+  console.log("      reached only by direct link (open gaps, docs/navigation-map.md): " + directOnly.join(", "));
 }
 
 const failed = results.filter((r) => !r.ok).length;

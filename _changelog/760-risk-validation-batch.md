@@ -3,6 +3,7 @@
 Covers #760–#773, #783, #784, #801–#808 and #821–#831.
 
 - Wallet scans write to `health_scores` only when complete (default chains, no failed input). Filtered or interrupted scans are answered with a `scan_scope` and change neither the badge, the history nor the rescore watermark (#760). `test/causal-outage.mjs` and `test/wallet-score-inputs.mjs` now score default-scope scans.
+- `scan_scope.positions` names a chain whose Uniswap V3 position count could not be read in `count_unread` and is not `complete`, also when the chain has no batch provider or the read throws. It used to say 0 held, complete. Which scans are stored and every score are unchanged.
 - Exact-rational risk modules under `worker/lib/risk/`, each with its own contract:
   - scenario inputs, liquidation replay and governed change (#761–#763);
   - redemption dossiers, bridge ledger, cash allocation and performance ledger (#764–#767);

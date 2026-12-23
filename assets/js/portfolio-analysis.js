@@ -139,6 +139,13 @@
       return e.relation.replace(/_/g, " ") + ": " + name(L, e.from) + " → " + name(L, e.to);
     }).join("; ");
   }
+  // An underlying with a canonical id opens its asset page at the portfolio's
+  // date, so a concentration figure leads to its evidence (#536).
+  function assetLink(a, id, text) {
+    if (!/^ast_[0-9a-z]{26}$/.test(id || "")) return esc(text);
+    var d = String((a.inputs || {}).as_of || "").slice(0, 10);
+    return '<a href="/research/asset/?id=' + id + (/^\d{4}-\d{2}-\d{2}$/.test(d) ? "&amp;as_of=" + d : "") + '" data-asset-link>' + esc(text) + "</a>";
+  }
   function pathText(path, L) { return (path || []).map(function (x) { return name(L, x); }).join(" → "); }
 
   /* ---------- render ---------- */
@@ -198,7 +205,7 @@
       var val = l.value == null ? '<span class="pf-none">no value</span>' : esc(money(l.value, ccy));
       t += '<tr data-position="' + esc(l.position_id) + '" data-leg-status="' + esc(l.status) + '">' +
         '<th scope="row">' + esc(positionName(a, l.position_id)) + '<span class="pf-src">' + esc(l.source_id) + "</span></th>" +
-        "<td>" + esc(l.chain) + "</td><td>" + esc(name(L, l.underlying_id)) + "</td>" +
+        "<td>" + esc(l.chain) + "</td><td>" + assetLink(a, l.underlying_id, name(L, l.underlying_id)) + "</td>" +
         "<td>" + esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>") + "</td>" +
         '<td class="pf-num">' + val + "</td>" +
         '<td><span class="pf-st" data-status="' + esc(s.tone) + '"' + (s.error ? ' data-status-error="' + esc(l.status) + '"' : "") + ">" + esc(s.text) + "</span></td></tr>";
@@ -252,7 +259,7 @@
         '</th><th scope="col" class="pf-num">Value</th><th scope="col" class="pf-num">Share of priced</th><th scope="col" class="pf-num">Positions</th></tr></thead><tbody>';
       (d.rows || []).forEach(function (r) {
         var lab = r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key);
-        t += '<tr data-row="' + esc(r.key) + '" data-value="' + esc(r.value) + '"' + (r.metric_id ? ' data-metric-id="' + esc(r.metric_id) + '"' : "") + '><th scope="row">' + esc(lab) +
+        t += '<tr data-row="' + esc(r.key) + '" data-value="' + esc(r.value) + '"' + (r.metric_id ? ' data-metric-id="' + esc(r.metric_id) + '"' : "") + '><th scope="row">' + (k === "underlying" ? assetLink(a, r.key, lab) : esc(lab)) +
           '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(lab) + "</span></summary><ul>" +
           (r.paths || []).map(function (p) {
             var i = p.indexOf(":"), pid = p.slice(0, i), route = p.slice(i + 1).split(">");
@@ -360,6 +367,8 @@
   var q = new URLSearchParams(root.location.search);
   var id = /^prt_[A-Za-z0-9_-]{1,64}$/.test(q.get("id") || "") ? q.get("id") : "";
   function say(m) { S.announce(view, m); }
+  var imp = doc.getElementById("pf-import");
+  if (imp && id) { imp.querySelector("a").href = "/research/portfolio/import/?id=" + encodeURIComponent(id); imp.hidden = false; }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, ""); }
 
   async function get(path) {
