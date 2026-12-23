@@ -1,8 +1,7 @@
 # Pro recipient path: revocation, retention and restore semantics (#751)
 
-Status: **fixture contract**. The Pro tables are the proposed schema in
-`test/fixtures/pro-reports/proposed-pro-reports.sql`. No migration slot is
-taken, and none of this is enabled in production.
+Status: **not enabled in production**. The Pro tables are in
+`migrations/0070_pro_reports.sql`, and the flags that write to them are off.
 
 Code: `worker/lib/pro/distribution.js`, `worker/lib/pro/books.js` and
 `worker/lib/pro/issuance.js`.
