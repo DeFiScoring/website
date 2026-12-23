@@ -28,7 +28,7 @@ export function offlineExportFixture({ scenario = "owner", book = buildPortfolio
   const rights = { id: book.id, owner_id: "usr_a", kind: "personal", purpose: "personal_review", revisions: book.revisions.map((r) => r.revision) };
   const create = (selected = rev, clock = now) => prepareOfflineJSON({
     account, book: rights, ...offlineRights(selected, { permitted: scenario !== "source_restricted" }), policy,
-    snapshot: { book, rev: selected, positions: POSITIONS, valuation: VALUATION, returnPeriods: PERIODS, latest_revision: rev.revision, now: clock },
+    snapshot: { book, rev: selected, positions: POSITIONS, valuation: VALUATION, returnPeriods: PERIODS, latest_revision: rev.revision, latest_checked_at: clock, now: clock },
   });
   return {
     preview: () => create(),

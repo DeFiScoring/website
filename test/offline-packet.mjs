@@ -17,13 +17,15 @@ const ps = buildPortfolioStore();
 const north = ps.books.get("book_north");
 const [old, rev] = north.revisions;
 const args = (r = rev) => ({ book: north, rev: r, positions: POSITIONS, valuation: VALUATION,
-  returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 });
+  returnPeriods: PERIODS, latest_revision: rev.revision, latest_checked_at: T0, now: T0 });
 const allow = { export: "allowed", addresses: "denied" };
 
 console.log("build");
 const b = buildPacket(args(), allow);
 const text = JSON.stringify(b.packet);
 check("packet built with schema, cutoff, units, limitations, evidence index, permissions, correction status and digest", b.ok && ["schema", "cutoff", "units", "limitations", "evidence_index", "permissions", "correction_at_export", "scope_aliases", "digest"].every((k) => k in b.packet), Object.keys(b.packet));
+const outageAt = (ms, checked = T0) => buildPacket({ ...args(), latest_checked_at: checked, now: T0 + ms }, allow).packet.correction_at_export.status;
+check("a file built while the source is down does not say it was current", outageAt(15 * 60_000) === "current_at_export" && outageAt(15 * 60_000 + 1) === "unconfirmed_at_export" && outageAt(0, null) === "unconfirmed_at_export", null);
 check("no client name, note, address or authentication material by default", !/Fixture Client|advisor note|0x0000|token|bearer|password/i.test(text), null);
 check("warning: exported copies cannot be recalled", b.warning === NOT_RECALLABLE && b.packet.limitations.includes(NOT_RECALLABLE), null);
 check("zero inference usage; no issuer signature needed for personal export", b.inference_usage === 0 && b.issuer_signature === null, null);

@@ -17,7 +17,7 @@ The optional personal JSON format uses `ds-offline-packet/2`. It carries approve
 | `published` | Reference subtotal, breached loan scopes, P&L, unsupported holdings and, when exported, linked return in percent |
 | `units` | USD with two display decimals, health factors and percentage returns with four, and thresholds as ratios. Computation uses decimal strings. |
 | `evidence_index`, `permissions`, `limitations`, `excluded` | Approved evidence references, each with the evidence record's `sha256:` digest when it has one (the same digest REST and MCP return) and mandatory attribution when required, personal-use permission, known limits and categories withheld. Authentication material is never part of a personal packet. |
-| `correction_at_export` | Whether the revision had been superseded when the file was exported |
+| `correction_at_export` | Whether the revision was current or superseded when the file was exported. `unconfirmed_at_export` means the latest revision had not been checked in the last 15 minutes, for example during a source outage |
 | `digest` | SHA-256 checksum of canonical packet JSON with the digest field omitted |
 
 The reader checks the checksum and independently recomputes values before comparing them to the published snapshot. Checksum success establishes file consistency. Issuer identity requires separate verification of a detached signature against a trusted issuer. Personal packets are unsigned. Copies cannot be recalled, and disconnected readers cannot know whether a newer revision exists.

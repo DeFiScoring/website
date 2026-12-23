@@ -45,7 +45,7 @@ An unknown or repeated query parameter is refused with 422 `invalid_query`, afte
 - **Evidence and stress follow the rating.** An input that is withheld from the rating is withheld from its evidence record. A stress result computed from a withheld input is withheld too, so the input can't be worked back from the result. The evidence digest is null too whenever a field is withheld: it covers every input, so it could confirm a guess.
 - **Fails closed.** A policy that throws, returns something other than a list, or names an unknown field gives 503 `rights_unavailable` and no values. So does a production store that has no policy; only the fixture store can be read without one.
 - **Batches are checked again at retrieval.** Rights withdrawn after a batch ran apply when its results are read. Each row also carries `correction`: `status` (`current`, `superseded` or `withdrawn`) and `superseded_by`.
-- **Embeds.** A card shows no value once its subject is not `approved`. A withdrawal holds until a correction arrives, and a verified event waiting for an earlier one shows as `pending_update`.
+- **Embeds.** A card shows no value once its subject is not `approved`. A withdrawal holds until a correction arrives, and a verified event waiting for an earlier one shows as `pending_update`. A card already on a page also goes blank (`source_stalled`) once its reading is 15 minutes old, the limit after which the API answers `stale`.
 
 ## Keys and quota
 

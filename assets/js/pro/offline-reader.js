@@ -73,7 +73,7 @@ export function readPacket(text, { now = Date.now(), issuerCheck = null, digest 
 
 function recompute(p) {
   if (!p.published || typeof p.revision !== 'string'
-      || !['current_at_export', 'superseded_at_export'].includes(p.correction_at_export?.status)) {
+      || !['current_at_export', 'unconfirmed_at_export', 'superseded_at_export'].includes(p.correction_at_export?.status)) {
     throw new TypeError('missing packet metadata');
   }
   // Check the input types before arithmetic and before returning any IDs to a caller.

@@ -88,7 +88,7 @@ export async function rehearse() {
 
   // 4. Offline packet, read by the isolated reader.
   const pk = buildPacket({ book: north, rev, positions: POSITIONS, valuation: VALUATION,
-    returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 }, { export: "allowed", addresses: "denied" });
+    returnPeriods: PERIODS, latest_revision: rev.revision, latest_checked_at: T0, now: T0 }, { export: "allowed", addresses: "denied" });
   const off = await act("offline_packet", "offline_calculation", async () => readPacket(JSON.stringify(pk.packet), { now: T0 + H }))();
   raw.offline_packet = pk.packet;
   const obr = off.recomputed.loans.find((l) => l.breached);

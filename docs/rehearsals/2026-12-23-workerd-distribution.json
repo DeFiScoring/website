@@ -67,6 +67,26 @@
       "ok": true
     },
     {
+      "name": "control: before the outage the card is live and an export says it was current",
+      "ok": true
+    },
+    {
+      "name": "outage during an export: API, assistant, badge and report all say the value is not confirmed",
+      "ok": true
+    },
+    {
+      "name": "…and neither badge keeps the old number, on screen or for a screen reader",
+      "ok": true
+    },
+    {
+      "name": "…the exported file still opens with its dated figures",
+      "ok": true
+    },
+    {
+      "name": "when the source returns, the reloaded badge, the API and a new export agree again",
+      "ok": true
+    },
+    {
       "name": "after the branch is replaced REST and MCP serve the corrected revision",
       "ok": true
     },
@@ -116,9 +136,9 @@
     }
   ],
   "measured": {
-    "rest_requests_answered": "14/16",
-    "rest_requests_with_a_fresh_result": "10/16",
-    "local_recovery_ms": 358,
+    "rest_requests_answered": "20/22",
+    "rest_requests_with_a_fresh_result": "14/22",
+    "local_recovery_ms": 467,
     "data_loss_window_s": 300,
     "discrepancy_count": 0,
     "decision": "pending_signoff",

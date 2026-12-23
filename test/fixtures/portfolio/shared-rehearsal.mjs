@@ -89,7 +89,7 @@ export function offlineExport(book, specimen, now, { permitted = true } = {}) {
     book: { id: book.id, owner_id: "usr_a", kind: "personal", purpose: "personal_review", revisions: book.revisions.map((r) => r.revision) },
     ...offlineRights(specimen.snapshot, { permitted }), policy: { export: "allowed" },
     snapshot: { book, rev: specimen.snapshot, positions: specimen.inputs, valuation: specimen.valuation,
-      returnPeriods: specimen.periods, latest_revision: book.revisions.at(-1).revision, now } });
+      returnPeriods: specimen.periods, latest_revision: book.revisions.at(-1).revision, latest_checked_at: now, now } });
 }
 
 export function stressRoute(initial) {

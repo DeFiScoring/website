@@ -95,7 +95,7 @@ function showResult(result) {
   const r = result.recomputed;
   verified.innerHTML = `<p><strong>${result.freshness === "expired" ? "Expired snapshot" : "Historical snapshot"}</strong>
       · ${esc(format.format(Date.parse(result.as_of)))} UTC</p>
-    <p class="muted">Current status is unknown offline.${result.correction_at_export === "superseded_at_export" ? " Already superseded at export." : ""}</p>
+    <p class="muted">Current status is unknown offline.${result.correction_at_export === "superseded_at_export" ? " Already superseded at export." : result.correction_at_export === "unconfirmed_at_export" ? " Not confirmed as the latest version at export." : ""}</p>
     <dl class="info">
       ${metadata("Revision", result.revision)}${metadata("Supported subtotal", "USD " + r.subtotal_usd)}
       ${metadata("Flow-adjusted P&L", "USD " + r.pnl_usd)}${metadata("Linked return", r.linked_return_pct == null ? "Unavailable" : r.linked_return_pct + "%")}

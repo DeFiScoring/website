@@ -15,6 +15,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import * as H from "../scripts/workerd-harness.mjs";
 import { portfolioLoans } from "../worker/lib/loan-health.js";
+import { cardState, renderCard } from "../worker/lib/rating-card.js";
 import { buildPacket } from "../worker/lib/offline-packet.js";
 import { goNoGo } from "../worker/lib/risk/surface-parity.js";
 import { cmp } from "../worker/lib/decimal.js";
@@ -97,8 +98,9 @@ const rev = { revision: "rev-p01-2", cutoff: new Date(T0).toISOString(), method:
   { id: "P-03", alias: "W3", asset: "SYNY", value_usd: null, supported: false, reason: "chain not supported" }],
   subtotal_usd: "12500.00", unsupported: ["P-02", "P-03"], loans: portfolioLoans(positions), flow: { pnl_usd: "0.00" },
   provenance: [{ id: EX104, class: "chain", digest: ev.digest }] };
-const file = JSON.stringify(buildPacket({ book: { alias: "North" }, rev, positions, valuation: { start: "12500", close: "12500", contributions: [], withdrawals: [] },
-  latest_revision: rev.revision, now: T0 }, { export: "allowed" }).packet);
+const exportFile = (now, checked = now) => JSON.stringify(buildPacket({ book: { alias: "North" }, rev, positions, valuation: { start: "12500", close: "12500", contributions: [], withdrawals: [] },
+  latest_revision: rev.revision, latest_checked_at: checked, now }, { export: "allowed" }).packet);
+const file = exportFile(T0);
 const offline = (now) => {
   const r = readPacket(file, { now }), p = JSON.parse(file);
   return { r, facts: { revision: r.revision, evidence: p.evidence_index[0].id, evidence_digest: p.evidence_index[0].digest, baseline: r.recomputed.loans[0].health_factor,
@@ -148,6 +150,36 @@ const lostKey = (await rt.send("/_fixture/key", { body: {} })).body;
   check("source stall: MCP answers stale and no value", a.host.stress.data.error.code === "stale" && noNumbers(a.host), a.host.stress.data);
   const o = offline(clock + 16 * MIN).r;
   check("the file still opens, labelled historical, and does not claim to be current", o.freshness === "historical" && /not known offline/.test(o.notice), o);
+}
+
+/* ---------- 3b. the oracle stops while a report is being exported (#742) ---------- */
+{
+  const card = (body, now) => renderCard(body, { now, rights: { display: true }, label: "P-01" });
+  const pick = async () => {
+    const r = await online(rt, { key: key.token, grant: chatgpt.token });
+    return { rating: r.rest.rating, stress: r.rest.stress, host: r.host };
+  };
+  await rt.publish({ now: clock, checked_at: clock });
+  const before = await pick();                                  // the page loads its card; the export starts
+  const down = clock + 16 * MIN;
+  await rt.publish({ now: down, checked_at: clock });           // the last good check is 16 minutes old
+  const during = await pick();
+  const finished = exportFile(down, clock);                     // the export ends during the outage
+  const loaded = card(before.rating.body, down), reloaded = card(during.rating.body, down);
+  check("control: before the outage the card is live and an export says it was current", card(before.rating.body, clock).state === "live"
+    && JSON.parse(exportFile(clock)).correction_at_export.status === "current_at_export", cardState(before.rating.body, { now: clock, rights: { display: true } }));
+  const says = { api: during.rating.body.error?.code, stress: during.stress.body.error?.code, assistant: during.host.rating.data.error?.code,
+    loaded_badge: loaded.reason, reloaded_badge: reloaded.reason, report: JSON.parse(finished).correction_at_export.status };
+  check("outage during an export: API, assistant, badge and report all say the value is not confirmed", JSON.stringify(says) === JSON.stringify({ api: "stale", stress: "stale", assistant: "stale",
+    loaded_badge: "source_stalled", reloaded_badge: "source_stalled", report: "unconfirmed_at_export" }), says);
+  check("…and neither badge keeps the old number, on screen or for a screen reader", [loaded, reloaded].every((c) => noNumbers([c.html.replace(/<style>.*?<\/style>/s, ""), c.sr_text])), null);
+  const opened = readPacket(finished, { now: down });
+  check("…the exported file still opens with its dated figures", opened.matches_published && opened.correction_at_export === "unconfirmed_at_export" && opened.as_of === new Date(T0).toISOString(), opened);
+  await rt.publish({ now: down, checked_at: down });
+  const back = await pick();
+  check("when the source returns, the reloaded badge, the API and a new export agree again", back.rating.status === 200 && card(back.rating.body, down).state === "live"
+    && back.rating.body.revision.id === rev.revision && JSON.parse(exportFile(down)).correction_at_export.status === "current_at_export", back.rating.body);
+  await rt.publish({ now: clock, checked_at: clock });
 }
 
 /* ---------- 4. backup, then a correction, then a withdrawal ---------- */
