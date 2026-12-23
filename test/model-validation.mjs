@@ -178,6 +178,13 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   let upd = null, del = null;
   try { db.db.prepare("UPDATE model_validations SET outcome = 'failed'").run(); } catch (x) { upd = x; }
   try { db.db.prepare("DELETE FROM model_validations").run(); } catch (x) { del = x; }
+  const dated = (at, valid_until = null) => { try {
+    db.db.exec("DROP TABLE IF EXISTS temp.dated_copy; CREATE TEMP TABLE dated_copy AS SELECT * FROM model_validations LIMIT 1");
+    db.db.prepare("UPDATE dated_copy SET validation_id = NULL, outcome = 'failed', findings_json = '[\"f\"]', at = ?, valid_until = ?").run(at, valid_until);
+    db.db.exec("SAVEPOINT d; INSERT INTO model_validations SELECT * FROM dated_copy; ROLLBACK TO d; RELEASE d"); return "stored";
+  } catch (x) { return x.message; } };
+  check("a validation dated so that it cannot be ordered is refused, so it cannot hide behind an older pass",
+    ["soon", "", "5", "now", "2026-13-40T00:00:00Z"].every((x) => /CHECK constraint|non-deterministic/.test(dated(x))) && /CHECK constraint/.test(dated(T(1, 7), "never")) && dated(T(1, 7)) === "stored", ["soon", "", "5", "now", "2026-13-40T00:00:00Z", T(1, 7)].map((x) => dated(x)));
   let rep = null;
   try { db.db.exec("CREATE TEMP TABLE failed_copy AS SELECT * FROM model_validations; UPDATE failed_copy SET outcome = 'passed'; INSERT OR REPLACE INTO model_validations SELECT * FROM failed_copy"); } catch (x) { rep = x; }
   check("INSERT OR REPLACE cannot turn a failed validation into a passed one", /append-only/.test(String(rep?.message)), rep?.message);

@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS model_validations (
   minutes_ref     TEXT,
   at              TEXT NOT NULL,
   valid_until     TEXT,
+  -- The latest row governs, so a date that cannot be read would hide a failed validation.
+  CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*' AND julianday(at) IS NOT NULL),
+  CHECK (valid_until IS NULL OR (valid_until GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*' AND julianday(valid_until) IS NOT NULL)),
   CHECK (validator_ref <> author_ref),
   CHECK (validator_role <> author_role),
   CHECK (independence <> 'external_reviewer' OR engagement_ref IS NOT NULL),
