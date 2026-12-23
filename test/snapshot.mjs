@@ -223,6 +223,7 @@ r = await get(`/api/v1/snapshots/${a.snapshot_id}`);
 body = await r.json();
 check("handler: an older, revised snapshot returns its values plus a superseded marker, not cached immutable",
   body.snapshot.superseded === true && !/immutable/.test(r.headers.get("cache-control")));
+check("handler: the superseded marker changes the ETag, so an unmarked copy is not revalidated (#754)", r.headers.get("etag") === `"${a.snapshot_id}.superseded"`, r.headers.get("etag"));
 r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}`);
 body = await r.json();
 check("handler: an item carries snapshot id, as-of, published-at, model version and a stable URL",
@@ -240,6 +241,7 @@ check("handler: malformed id → 400", r.status === 400);
 r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}/reconstruct`);
 body = await r.json();
 check("handler: reconstruct returns equal:true and the chain", r.status === 200 && body.equal === true && body.chain.features.length === 2);
+check("handler: a reconstruction is not cached as immutable: it repeats an item whose markers can change (#754)", r.headers.get("cache-control") === "public, max-age=300", r.headers.get("cache-control"));
 check("handler: the reconstruct body carries item_hash, content_hash, recomputed_item_hash and hash_equal:true",
   /^[0-9a-f]{64}$/.test(body.item_hash) && /^[0-9a-f]{64}$/.test(body.content_hash) && body.recomputed_item_hash === body.item_hash && body.hash_equal === true && body.integrity === "verified", body);
 {

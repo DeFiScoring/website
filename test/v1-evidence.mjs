@@ -389,6 +389,39 @@ check("the route is declared in V1_ROUTES and the dispatcher answers it",
 check("…and through the dispatcher still no outbound request", calls.length === 0, calls);
 check("the dispatcher passes no register, so the endpoint reads the channel register",
   (await (await handleV1(new Request("https://x.test" + path_("tok_full")), { HEALTH_DB: db }, { now: () => NOW })).json()).data.licence_register === chanSources.register_version);
+
+// ── #754: the model behind the current rating is withdrawn ───────────────────
+{
+  const send = (p, headers = {}, method = "GET") => handleV1(new Request("https://x.test" + p, { headers, method }), { HEALTH_DB: db }, { now: () => NOW });
+  const COHORT_Q = `/api/v1/snapshots/latest?cohort=${COHORT}`;
+  const named = path_("tok_full", `?snapshot=${S2.snapshot_id}`), csv = named + "&format=csv";
+  const itemUrl = `/api/v1/snapshots/${S2.snapshot_id}/items/asset/tok_full`;
+  const before = Object.fromEntries(await Promise.all([path_("tok_full"), named, csv, itemUrl, COHORT_Q].map(async (p) => [p, await send(p)])));
+  check("#754 control: before the withdrawal every read is 200, cacheable and has an ETag", Object.values(before).every((r) => r.status === 200 && /public/.test(r.headers.get("cache-control")) && r.headers.get("etag")),
+    Object.entries(before).map(([p, r]) => [p, r.status, r.headers.get("cache-control")]));
+  const version = (await (await send(itemUrl)).json()).item.model_version;
+  // The read only looks at the version's state; the rollback path itself is test/model-change.mjs.
+  db.db.exec("DROP TRIGGER model_versions_state_follows_transition");
+  db.db.prepare("UPDATE model_versions SET state = 'rolled_back' WHERE version_id = ?").run(version);
+
+  const cond = (p) => ({ "if-none-match": before[p]?.headers.get("etag") });
+  const now1 = await send(path_("tok_full"), cond(path_("tok_full"))), nb = await now1.json();
+  check("#754: the current read serves no rating: 404 model_withdrawn, no-store, naming the snapshot to read instead", now1.status === 404 && now1.headers.get("cache-control") === "no-store" &&
+    nb.data.error.reason === "model_withdrawn" && nb.data.error.snapshots[0].snapshot_id === S2.snapshot_id && !JSON.stringify(nb).includes('"severity"'), nb);
+  const head = await send(path_("tok_full"), cond(path_("tok_full")), "HEAD");
+  check("#754: HEAD of the current read is 404 too, not 200 or 304", head.status === 404 && head.headers.get("cache-control") === "no-store", head.status);
+  const hist = await send(named), hb = await hist.json();
+  check("#754: the named snapshot still answers, marked withdrawn, and is not stored", hist.status === 200 && hb.data.snapshot.model_withdrawn === true && hist.headers.get("cache-control") === "no-store", hist.headers.get("cache-control"));
+  check("#754: neither the old nor the new ETag of the named snapshot gives a 304, in JSON or CSV", (await Promise.all([
+    send(named, cond(named)), send(named, { "if-none-match": hist.headers.get("etag") }), send(csv, cond(csv)),
+    send(csv, { "if-none-match": (await send(csv)).headers.get("etag") })])).every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store"));
+  const it = await send(itemUrl), ib = await it.json(), latest = await send(COHORT_Q), lb = await latest.json(), whole = await send(`/api/v1/snapshots/${S2.snapshot_id}`);
+  check("#754: snapshot and item by id are no-store without an ETag, and the item is marked", [it, whole].every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store" && !r.headers.get("etag")) && ib.item.model_withdrawn === true);
+  check("#754: snapshots/latest names the withdrawn version and is not stored", lb.withdrawn_versions.includes(version) && latest.headers.get("cache-control") === "no-store" && !latest.headers.get("etag"), lb);
+  check("#754: latest is not 'withdrawn' while other model versions in the cohort stand", lb.snapshot.model_versions.length > 1 && lb.status !== "withdrawn", [lb.status, lb.snapshot.model_versions]);
+  db.db.exec("UPDATE model_versions SET state = 'rolled_back'");
+  check("#754: once every version is withdrawn, latest says withdrawn", (await (await send(COHORT_Q)).json()).status === "withdrawn");
+}
 globalThis.fetch = realFetch;
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");

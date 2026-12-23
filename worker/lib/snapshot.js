@@ -495,6 +495,8 @@ async function supersededBy(db, snapshot_id) {
 /**
  * Current snapshot for a cohort. `current_but_aged` when a later run failed
  * or the snapshot is older than max_age_seconds; age is always reported.
+ * `withdrawn` when every model version in it was rolled back;
+ * `withdrawn_versions` names them, also when only some were.
  */
 export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infinity) {
   const ptr = await currentPointer(db, cohort_id);
@@ -506,8 +508,13 @@ export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infi
     .bind(cohort_id, row.published_at).first();
   const age_seconds = Math.max(0, Math.round((Date.parse(now) - Date.parse(row.published_at)) / 1000));
   const aged = !!failed || age_seconds > max_age_seconds;
+  // #754: a rollback does not move the pointer, so the current cohort can hold
+  // ratings of a withdrawn model until the next publication.
+  const versions = JSON.parse(row.model_versions_json), withdrawn = await withdrawnVersions(db);
+  const withdrawn_versions = versions.filter((v) => withdrawn.has(v));
   return {
-    status: aged ? 'current_but_aged' : 'current', age_seconds,
+    status: versions.length && withdrawn_versions.length === versions.length ? 'withdrawn' : aged ? 'current_but_aged' : 'current', age_seconds,
+    ...(withdrawn_versions.length ? { withdrawn_versions } : {}),
     last_failed_run: failed ? { at: failed.published_at, problems: JSON.parse(failed.failure_json) } : null,
     snapshot: publicSnapshot(row, await supersededBy(db, row.snapshot_id)),
   };

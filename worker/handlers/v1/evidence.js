@@ -122,6 +122,14 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const got = await getItem(db, pick.snapshot_id, SUBJECT_TYPE, id);
     if (got.status === 'integrity_error') return fail('registry_unavailable', 'the snapshot failed its integrity check; no item is served', { reason: 'integrity_error' });
     if (got.status !== 'ok' && got.status !== 'item_withheld') return fail('not_found', `asset ${id} is not in snapshot ${pick.snapshot_id}`, { reason: got.status });
+    // #754: a rolled-back model's rating is not a current one. The snapshot itself stays readable by id
+    // or as-of, marked model_withdrawn, but no cache or conditional read may confirm it.
+    const withdrawn = got.item.model_withdrawn === true;
+    if (withdrawn && !snapParam && !asOf.explicit) {
+      const body = errorBody('not_found', `the current rating of ${id} came from a withdrawn model version; no current rating is served`, { now, self });
+      Object.assign(body.data.error, { reason: 'model_withdrawn', snapshots: [{ snapshot_id: pick.snapshot_id, as_of: got.item.as_of }] });
+      return reply(body, { status: 404, cache: 'no-store' });
+    }
     const register = resolveRegister(opts, now);
     const data = await evidenceBody(db, got, { id, register, now });
     const body = envelope({
@@ -130,7 +138,7 @@ export async function handleV1Evidence(request, env, opts = {}) {
       methodologyUrl: data.snapshot.model_card_url || undefined,
     });
     body.meta.license_notice = LICENSE_NOTICE;
-    if (!format) return reply(body, { request, cache: MARKED, etagPrefix: data.snapshot.snapshot_id });
+    if (!format) return reply(body, { request, cache: withdrawn ? 'no-store' : MARKED, etagPrefix: data.snapshot.snapshot_id });
     const X = globalThis.DefiResearchExport;
     const x = X.build(data, register);
     const text = format === 'csv' ? X.toCSV(x) : X.toJSON(x);
@@ -138,9 +146,9 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const headers = {
       'content-type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
       'content-disposition': `attachment; filename="${X.fileName(x, format)}"`,
-      'cache-control': MARKED, etag, 'x-content-type-options': 'nosniff',
+      'cache-control': withdrawn ? 'no-store' : MARKED, etag, 'x-content-type-options': 'nosniff',
     };
-    if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    if (!withdrawn && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
     return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers });
   } catch (e) {
     console.error('[v1 evidence] read failed:', e?.message || e);
@@ -153,7 +161,7 @@ async function reply(body, { status = 200, cache, request = null, etagPrefix = n
   const digest = (await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 16);
   const etag = `"${etagPrefix ? etagPrefix + '.' : ''}${digest}"`;
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
-  if (request && status === 200 && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+  if (request && status === 200 && cache !== 'no-store' && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
   return new Response(request?.method === 'HEAD' ? null : JSON.stringify(body), { status, headers });
 }
 
