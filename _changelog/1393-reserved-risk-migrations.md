@@ -1,4 +1,4 @@
-## Unreleased — Four reserved database migrations for risk models and evidence (#179)
+## Unreleased — Four reserved database migrations for risk models and evidence (#1393)
 
 - `0046`: a model version cannot skip change control, or reuse an old rollback, even through raw SQL (#176, #185).
 - `0047`: a published risk snapshot cannot gain items, and only a complete one can become current. Moving back to an earlier snapshot records the reason and the role on the row itself.
