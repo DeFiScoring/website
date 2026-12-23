@@ -9,6 +9,8 @@
 //   requestControl(state, req)            freeze | replay | checksum_review | staged_recovery, policy-checked
 // ----------------------------------------------------------------------------
 
+import { isAfter } from "./admin-roles.js";
+
 export const CONTROLS_LIVE = false;
 export const NETWORK_KINDS = Object.freeze(["cloudflare_managed_rpc", "blocked_candidate", "simulated_node", "test_chain"]);
 
@@ -46,7 +48,8 @@ export function requestControl(state, req) {
   if (req.action === "acknowledge") return done({ status: "acknowledged" });
   if (HIGH_IMPACT.includes(req.action)) {
     if (req.from_mobile) return done({ status: "denied", reason: "high_impact_requires_reviewed_desktop_flow" });
-    if (!(req.actor.elevated_until > req.now)) return done({ status: "denied", reason: "elevation_expired" });
+    // Compared as instants; an unreadable time is not an elevation.
+    if (!isAfter(req.actor.elevated_until, req.now)) return done({ status: "denied", reason: "elevation_expired" });
     if (!req.reviewer || req.reviewer.id === req.actor.id || req.reviewer.role !== "reviewer") return done({ status: "denied", reason: "independent_review_required" });
   }
   if (req.action === "replay") {
@@ -59,10 +62,13 @@ export function requestControl(state, req) {
 
 /** Incident record: affected report generations with original and replacement checksums. */
 export function incidentClosure(incident) {
+  // Closable: something was affected, each generation has a replacement that
+  // differs from the original, and both people are on record.
+  const replaced = (a) => !!a.replacement && a.replacement !== a.original;
   return {
     id: incident.id, kind: incident.kind, network: incident.network, opened_at: incident.opened_at, closed_at: incident.closed_at || null,
-    affected_reports: incident.affected.map((a) => ({ generation: a.generation, original_sha256: a.original, replacement_sha256: a.replacement || null, status: a.replacement ? "replaced" : "pending" })),
+    affected_reports: incident.affected.map((a) => ({ generation: a.generation, original_sha256: a.original, replacement_sha256: a.replacement || null, status: replaced(a) ? "replaced" : "pending" })),
     audit_refs: { operator: incident.operator_ref, reviewer: incident.reviewer_ref },
-    closable: incident.affected.every((a) => a.replacement) && !!incident.reviewer_ref,
+    closable: incident.affected.length > 0 && incident.affected.every(replaced) && !!incident.operator_ref && !!incident.reviewer_ref && incident.operator_ref !== incident.reviewer_ref,
   };
 }
