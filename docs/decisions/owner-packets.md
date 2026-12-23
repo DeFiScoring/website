@@ -1,6 +1,6 @@
 # Owner decisions waiting: start here
 
-Prepared 2026-12-23 by Session 16. Seven separate decisions, one card each. Nothing below is approved unless it says so.
+Prepared 2026-12-23 by Session 16, extended the same day by Session 08. Seven separate decisions, one card each. Nothing below is approved unless it says so.
 
 | # | Decision | State | Recommendation | Card |
 |---|---|---|---|---|
@@ -23,6 +23,9 @@ None of these recommendations is legal advice.
 | One person to write their own answers to 15 news cases | The last open item on #854 |
 | A retention period for review telemetry | Lets the #802 store be connected |
 | Contact and incident wording for the trust page | Two of the blanks on #541 |
+| One rounding rule for health factors: ties to even (0.1596) or ties up (0.1597). Recommended: ties to even, which the API and reports already use | The last open question on #797 |
+| Whether the daily API limit counts per customer or per key. Recommended: per customer. Today a second key brings a second allowance | The last owner decision on #798 |
+| The landing order #1342, #1344, #1438, #1464, with one owner for each shared file | The first criterion of #1025 |
 
 ## Related cards that are not in the seven
 
@@ -31,6 +34,8 @@ None of these recommendations is legal advice.
 - [Design questions D1 to D14](design-owner-decisions-2026-12-22.md).
 - [Pilot and renewal framework](pilot-and-renewal.md) (#830, #831).
 - [Launch decisions by product](launch-matrix.md) (#873) and [release rules by product and cohort](release-matrix.json) (#834).
+- **People to name:** two raters and an adjudicator for written explanations (#804), two adjudicators for the held-out study (#866), and a reviewer for each channel before it opens (#807, #872).
+- **Live access:** a bounded model run (#804, #866) and one test account per assistant host (#868, #869). Until you approve them, those results stay "not run".
 - [Closure register](closure-register.md): what each assigned issue still needs.
 
 ## How to record an answer

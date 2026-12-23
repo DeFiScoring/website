@@ -15,7 +15,7 @@ const refuses = (name, fn, want) => { const p = run(changed(fn)); check(name, p.
 
 const found = run(reg);
 check("the committed register has no problem", found.length === 0, JSON.stringify(found.slice(0, 5)));
-check("it covers the 29 assigned issues once each", reg.issues.length === 29 && new Set(reg.issues.map((i) => i.issue)).size === 29);
+check("it covers the 49 assigned issues once each", reg.issues.length === 49 && new Set(reg.issues.map((i) => i.issue)).size === 49);
 check("the committed Markdown matches the data", fs.readFileSync(path.join(root, MATRIX_PATH), "utf8") === renderMatrix(reg, lanes));
 check("every unmet criterion has a next step", reg.issues.every((i) => i.criteria.every((c) => isMet(c) || (c.blockers.length && c.blockers.every((b) => b.next)))));
 check("no parent with an open child is ready to close", [105, 546, 713, 715, 843].every((n) => !isClosable(reg.issues.find((i) => i.issue === n))));
