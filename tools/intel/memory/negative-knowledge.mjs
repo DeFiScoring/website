@@ -65,11 +65,15 @@ export function contentDigest(r) {
   return "sha256:" + sha256Hex(canonicalJson(rest));
 }
 /** The id covers schema, polarity, problem, approach, context, reason and
- * invalidation, so weakening a criterion is an edit. Provenance is outside it
+ * invalidation, plus `alternative` and `applicability_limits` when the record
+ * has them (a record without them keeps the id it always had), so weakening a
+ * criterion or widening a limit is an edit. Provenance is outside it
  * (the admission digest covers that). Unkeyed: it detects accidental or
  * partial edits, not a forgery that recomputes it. */
+const OPTIONAL = Object.freeze(["alternative", "applicability_limits"]);
 export function rejectedId(r) {
-  return REJECTED_PREFIX + sha256Hex(canonicalJson({ schema: r.schema, polarity: r.polarity, problem: r.problem, approach: r.approach, context: r.context, reason: r.reason, invalidation: r.invalidation }));
+  return REJECTED_PREFIX + sha256Hex(canonicalJson({ schema: r.schema, polarity: r.polarity, problem: r.problem, approach: r.approach, context: r.context, reason: r.reason, invalidation: r.invalidation,
+    ...Object.fromEntries(OPTIONAL.filter((k) => k in r).map((k) => [k, r[k]])) }));
 }
 /** A plain-data snapshot: accessors, prototypes and later mutation cannot reach it. */
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
@@ -81,7 +85,7 @@ const TOP = ["schema", "id", "polarity", "knowledge_state", "problem", "approach
 export function validateRejected(r) {
   const p = [];
   if (!plain(r)) return ["record: not a plain object"];
-  keys(r, TOP, "record", p);
+  keys(r, [...TOP, ...OPTIONAL], "record", p);
   for (const k of TOP) if (!(k in r)) p.push(`record: missing ${k}`);
   if (p.length) return p;
   if (r.schema !== REJECTED_SCHEMA) p.push("schema: unknown version");
@@ -142,6 +146,17 @@ export function validateRejected(r) {
     if (c.kind === "fixture_verdict_changed" && !(typeof c.fixture === "string" && RF.test(c.fixture) && str(c.verdict, 40))) bad();
     if (c.kind === "review_after" && !(typeof c.at === "string" && ISO.test(c.at))) bad();
   });
+  // Optional; absent is the only way to say "not recorded" (null is refused).
+  if ("alternative" in r) {
+    const al = r.alternative;
+    if (!plain(al)) p.push("alternative: { summary, ref }, or leave it out");
+    else {
+      keys(al, ["summary", "ref"], "alternative", p);
+      if (!str(al.summary, 600)) p.push("alternative.summary: malformed");
+      if (!str(al.ref, 300)) p.push("alternative.ref: where the alternative was decided or applied");
+    }
+  }
+  if ("applicability_limits" in r && !str(r.applicability_limits, 600)) p.push("applicability_limits: malformed, or leave it out");
   const pv = r.provenance;
   if (!plain(pv)) p.push("provenance: not an object");
   else {
@@ -201,6 +216,14 @@ export function verifyAdmission(rec, adm) {
   return { ok: true };
 }
 
+/** Admitted by one of these admissions and revoked by none. A revocation of the id wins in any
+ * order, case or digest, so an older `admitted` record cannot outlive it. */
+export function isAdmitted(rec, admissions = []) {
+  const mine = admissions.filter((a) => plain(a) && a.id === rec.id);
+  if (mine.some((a) => typeof a.state === "string" && a.state.trim().toLowerCase() === "revoked")) return false;
+  return mine.some((a) => verifyAdmission(rec, a).ok);
+}
+
 /**
  * State of a rejection in a context. Never returns an "approved" state.
  * ctx: { files: {path: sha256|null}, dependencies: {name: version}, reversed: [refs], fixtures: {rf1: verdict}, now: ISO }
@@ -255,7 +278,10 @@ export function render(entry) {
   const r = entry.record;
   if (entry.channel === "rejected") {
     const tag = entry.state === STATES.ACTIVE ? "REJECTED APPROACH (do not apply)" : `REJECTED APPROACH (${entry.state}: revalidate before relying on it; still not guidance)`;
-    return `${tag}: approach=${q(r.approach.summary)} reason=${r.reason.code} detail=${q(r.reason.detail)} problem=${q(r.problem.summary)} id=${r.id}`;
+    const limits = r.applicability_limits ? ` limits=${q(r.applicability_limits)}` : "";
+    // A pointer only: an alternative becomes guidance through its own admitted guidance record.
+    const alt = r.alternative ? ` alternative_not_guidance=${q(r.alternative.summary)} alternative_ref=${q(r.alternative.ref)}` : "";
+    return `${tag}: approach=${q(r.approach.summary)} reason=${r.reason.code} detail=${q(r.reason.detail)} problem=${q(r.problem.summary)}${limits}${alt} id=${r.id}`;
   }
   return `APPROVED GUIDANCE: ${q(r.guidance.summary)} problem=${q(r.problem.summary)} id=${r.id}`;
 }
@@ -296,8 +322,7 @@ export function createMemory() {
         (qry.paths || []).some((x) => paths.includes(x)) ||
         (qWords.size && [...words(pb.summary + " " + (channel === "rejected" ? record.approach.summary : record.guidance.summary))].some((w) => qWords.has(w)));
       if (!hit) continue;
-      const adm = admissions.find((a) => a && a.id === record.id);
-      const admitted = verifyAdmission(record, adm).ok;
+      const admitted = isAdmitted(record, admissions);
       if (!admitted && !includeCandidates) continue;
       const entry = { channel, id: record.id, admitted, record: snapshot(record) }; // callers get copies
       if (channel === "guidance") { out.guidance.push({ ...entry, label: "APPROVED GUIDANCE" }); continue; }

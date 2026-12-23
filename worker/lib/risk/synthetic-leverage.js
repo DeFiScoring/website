@@ -8,6 +8,7 @@
 // Contract: docs/data-contracts/risk-synthetic-leverage.md.
 // ----------------------------------------------------------------------------
 
+import { SCENARIO_DISCLAIMER } from "../scenarios.js";
 import { Q } from "./liquidation-journal.js";
 
 export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/3";
@@ -76,8 +77,12 @@ export function stressMatched({ underlying_qty, long_qty, short_qty, price, fund
     funding_cost: funding.toString(), margin_after_funding: marginAfter.max(0).toString(),
     unavailable_margin: q(margin).min(owed).toString(), funding_uncovered: owed.sub(margin).max(0).toString(),
     funding_credit_unreconciled: receivable.toString(),
-    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days },
+    custodian: { claim: q(custodian_claim).toString(), available_by_settlement: custodianAvailable.toString(), missed_settlement: release_delay_days > settlement_due_days,
+      release_delay_days, settlement_due_days, days_late: Math.max(0, release_delay_days - settlement_due_days) },
+    // The settlement assumptions the result depends on travel with it (#771).
+    assumptions: { long_qty: String(long_qty ?? underlying_qty), short_qty: String(short_qty ?? underlying_qty), price: String(price), funding_rate_per_day: String(funding_rate_per_day), days, release_delay_days, settlement_due_days },
     default_forecast: null,
+    disclaimer: SCENARIO_DISCLAIMER,
   };
 }
 

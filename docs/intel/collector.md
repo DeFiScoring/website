@@ -89,19 +89,32 @@ The envelope has the fields `schema_version`, `collected_at`, `trust`, `trust_re
 
 The envelope is the collector's receipt. It is not what is sent.
 
-## Ingest request (contract 1.1.0)
+## Ingest request (contract 1.2.0)
 
 `buildIngestBatch(result, {batch_id, created_at})` turns an accepted, **trusted** receipt into the body the INT-013 endpoint (`POST /ingest`, `tools/intel/contracts/ingest-api.v1.json`) expects:
 
 - **Line 1, the INT-014 batch header** (`record_type: "batch"`, `schema_version: 1`), filled from the API provenance: `source_repository`, `source_commit`, `source_run_id`, `source_run_attempt`, `source_workflow` and `source_artifact`. The ingest Worker stores these as the batch's provenance.
-- **Then the artifact's records.** Every line of every `.jsonl` entry is passed through unchanged, in order. Each file must pass INT-007's `validateArtifact()`. Every `provenance` and `run` record must name the same repository, commit and run id as the API, and every `attempt` record the same attempt (CI24-08). Otherwise the result is `records-mismatch`.
-- **Refusals:** `not-accepted`, `untrusted` (an untrusted receipt is never sent), `no-records`, `invalid-records`, `records-mismatch`, and `too-large` (over INT-014's default `maxBatchBytes`).
+- **Then the artifact's records**, in order, each in the INT-014 envelope (below). A record repeated in two entries is sent once; two records with one id and different content are `invalid-records`. Each file must pass INT-007's `validateArtifact()`. Every `provenance` and `run` record must name the same repository, commit and run id as the API, and every `attempt` record the same attempt (CI24-08). Otherwise the result is `records-mismatch`.
+- **Refusals:** `not-accepted`, `untrusted` (an untrusted receipt is never sent), `no-records`, `invalid-records`, `records-mismatch`, and `too-large`.
+- **Large artifacts:** `buildIngestBatches()` splits an artifact over INT-014's 2,000 records or 1 MiB into several batches, `<batch_id>.<n>of<total>`. The split is deterministic, so a retry sends the same bytes. `buildIngestBatch()` is for a single request and refuses such an artifact as `too-large`. Each part is signed and sent on its own; a processor must wait for every part before it checks references between records.
 
 `signIngestRequest({body, privateKey, key_id, timestamp, nonce})` signs the batch with INT-018 (`tools/intel/lib/signature.js`): scheme `intel-ed25519-v1`, identity `collector`, audience `intel-ingest`, content type `application/x-ndjson`. It returns the method, path, headers (including `content-length`) and body. Nothing is sent from the library. The private key is a parameter: in the proposed workflow it is `INTEL_COLLECTOR_SIGNING_KEY` in the `intel-collector` environment. The Worker verifies against the public keys in `INTEL_COLLECTOR_VERIFY_KEYS` (INT-004).
 
 The provisional HMAC `signUpload`/`verifyUpload` of 1.0.0 are removed. Nothing used them outside the collector's own test.
 
-**Open gap, owned by INT-014 (#1082) and INT-013 (#1081):** INT-014's validator routes each record on `record_type`, `schema_version` and `record_id`. INT-007 records carry `schema` (`ci-intel/<kind>/1`) and `id`. No INT-007 kind is registered, so the real handler accepts the collector's signed header-only batch (202) and refuses a batch with INT-007 records at line 2 (422 `invalid_batch`). The test asserts both, so the gap is visible and the check flips when it is closed. The fix is a registry adapter for INT-007 kinds, or an INT-007 envelope; either is outside this module.
+### Record envelope
+
+INT-014's validator routes on `record_type`, `schema_version` and `record_id`, and has no `null`. INT-007 records carry `schema` and `id`, and use `null` for "not known". `tools/intel/lib/ci-envelope.js` maps between them. Neither contract changes.
+
+| INT-007 | INT-014 |
+|---|---|
+| `schema: "ci-intel/run/1"` | `record_type: "run"`, `schema_version: 1` |
+| `id` | `record_id` |
+| a nullable field that is `null` | omitted; `fromEnvelope()` restores it |
+
+- The ingest Worker must build its registry with `registerCiRecords(createRegistry(), contract)` and pass `allow: CI_ALLOW`. That is part of wiring `/ingest`, which is not done yet: until then a batch with records is still refused (422).
+- `CI_ALLOW` waives only the entropy guess, and only on path-like fields. Known credential formats are never waived. INT-015 asks for a reviewer and an expiry on each waiver; both are open for the independent reviewer.
+- INT-014 checks the shape of one record. Exact string lengths, derived ids and references are INT-007's `validateArtifact()`: the collector runs it before sending, and the processor must run it again after `fromEnvelope()`.
 
 ## Test
 
@@ -109,7 +122,7 @@ The provisional HMAC `signUpload`/`verifyUpload` of 1.0.0 are removed. Nothing u
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-collector.mjs
 ```
 
-Result on this branch: **133/133 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token is a made-up string. The Ed25519 key pairs are generated for each run and never written anywhere.
+Result on this branch: **170/170 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token is a made-up string. The Ed25519 key pairs are generated for each run and never written anywhere.
 
 What the test covers:
 - **Positive control:** a trusted artifact is accepted and the envelope validates.
@@ -130,7 +143,7 @@ The test is listed in `test/manifest.json` in lane `deferred`. Adding it to `tes
 
 ## Limits and open points
 
-- **Contracts are provisional.** Version 1.1.0 follows INT-007, INT-013, INT-014 and INT-018 as merged. Their contracts are themselves provisional or proposed.
+- **Contracts are provisional.** Version 1.2.0 follows INT-007, INT-013, INT-014 and INT-018 as merged. Their contracts are themselves provisional or proposed.
 - **Attempt binding is approximate.** The artifacts API does not say which attempt uploaded an artifact. The collector requires the run to be on the expected attempt and the artifact to be created after that attempt started. An artifact uploaded by a later attempt of the same run, after the listing was taken, is not detected. The caller should list artifacts and collect them in one pass.
 - **The workflow lint is line-based, not a YAML parser.** It is a guard against known-bad patterns, not proof that a workflow is safe. actionlint and owner review still apply once a workflow is proposed under `.github/workflows`.
 - **Redirect hosts are a suffix list** (`.blob.core.windows.net`, `.actions.githubusercontent.com`). If GitHub moves artifact storage, downloads are refused (`redirect-untrusted`) until the contract is updated. They do not fall back to an open redirect.

@@ -43,6 +43,15 @@ export function waterfall(terms, loss) {
   const holdings = Object.fromEntries(Object.entries(terms?.tranches ?? {}).map(([k, v]) => [k, q(v).toString()]));
   if (!terms?.order || !terms.order.length || !terms.reviewed)
     return { state: "withheld", reason: terms?.order ? "terms_unreviewed" : "priority_order_missing", observed_holdings: holdings };
+  // The selected terms version governs every tranche: the order must name each
+  // tranche of those terms exactly once, and no tranche may be bound to another
+  // version. Otherwise nothing is allocated (#770).
+  const names = Object.keys(terms.tranches ?? {});
+  if (terms.order.length !== names.length || new Set(terms.order).size !== terms.order.length || !terms.order.every((n) => names.includes(n)))
+    return { state: "withheld", reason: "order_not_a_permutation", terms_version: terms.version, observed_holdings: holdings };
+  const bound = terms.tranche_versions ?? {};
+  if (Object.values(bound).some((v) => v !== terms.version))
+    return { state: "withheld", reason: "tranche_version_mismatch", terms_version: terms.version, observed_holdings: holdings };
   let left = q(loss);
   const losses = {}, residual = {};
   for (const name of terms.order) {

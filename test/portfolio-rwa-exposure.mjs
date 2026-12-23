@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CHARTS = fs.readFileSync(new URL("../assets/js/charts.js", import.meta.url), "utf8");
 const SRC = fs.readFileSync(path.join(root, "assets/js/portfolio-rwa-exposure.js"), "utf8");
 const LIB = fs.readFileSync(path.join(root, "assets/js/rwa-report-snapshot.js"), "utf8");
 const GRADES = fs.readFileSync(path.join(root, "assets/js/rwa-grade-bands.js"), "utf8");   // #523: shared grade/tier table
@@ -52,6 +53,7 @@ async function run({ wallet, walletAssets, walletScan, charts }) {
   if (walletAssets !== undefined || walletScan !== undefined) window.DefiRWAScore = { walletAssets, walletScan };
   vm.runInNewContext(GRADES, window);
   vm.runInNewContext(LIB, window);
+  vm.runInNewContext(CHARTS, window);
   vm.runInNewContext(SRC, window);
   await window.DefiPortfolioRWA.refresh();
   return { r: window.DefiPortfolioRWA.result(), html: el("portfolio-rwa-exposure-container").innerHTML,

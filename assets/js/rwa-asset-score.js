@@ -307,7 +307,6 @@
   // ---------------- data fetch ------------------------------------------
   let cache = null;        // { fetchedAt, rows }
   let evidenceCache = null;
-  let chartInstance = null;
   const CACHE_MS = 5 * 60 * 1000;
 
   async function fetchFeed() {
@@ -496,21 +495,16 @@
       </div>`;
   }
 
-  function renderMarketChart(rows) {
-    const canvas = document.getElementById("rwa-market-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartInstance) { try { chartInstance.destroy(); } catch (_) {} chartInstance = null; }
-    const top = rows.filter((r) => r.tvl != null).slice(0, 6);
-    chartInstance = new Chart(canvas, {
-      type: "bar",
-      data: { labels: top.map((p) => p.name), datasets: [{ label: "TVL (USD)", data: top.map((p) => p.tvl), backgroundColor: "#5b8cff", borderRadius: 6 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8", font: { size: 10 }, maxRotation: 35, minRotation: 0 }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8", font: { size: 10 }, callback: (v) => fmtUsd(v) }, grid: { color: "rgba(148,163,184,.08)" } },
-        },
-      },
+  function renderMarketChart(feed) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    const known = feed.rows.filter((r) => r.tvl != null);
+    const top = known.slice(0, 6);
+    window.DefiCharts.series(document.getElementById("rwa-market-chart"), {
+      entry: "ranking", form: "bar", title: "Largest RWA protocols by TVL", unit: "TVL, USD",
+      period: "one reading", source: "DeFiLlama", asOf: feed.as_of, pointLabel: "Protocol", format: fmtUsd,
+      labels: top.map((p) => p.name), series: [{ label: "TVL", data: top.map((p) => p.tvl) }],
+      note: "Top " + top.length + " of " + known.length + " protocols with a reported TVL.",
+      empty: "No protocol reported a TVL.",
     });
   }
 
@@ -564,7 +558,7 @@
         container.innerHTML = buildHtml({ wallet, scan, primary, scored, feed });
         const refreshBtn = document.getElementById("rwa-refresh-btn");
         if (refreshBtn) refreshBtn.addEventListener("click", () => render(true));
-        renderMarketChart(feed.rows);
+        renderMarketChart(feed);
         const list = document.getElementById("rwa-protocols-list");
         if (list) list.innerHTML = protocolsListHtml(feed.rows, evidence, now);
       } catch (err) {

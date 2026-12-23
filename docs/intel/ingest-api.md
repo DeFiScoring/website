@@ -1,7 +1,7 @@
 # Intelligence ingestion endpoint
 
 INT-013 (#1081). Code: `tools/intel/lib/ingest.js`. Contract:
-`intel-ingest-api/1`, pinned by `tools/intel/contracts/ingest-api.v1.json`
+`intel-ingest-api/2`, pinned by `tools/intel/contracts/ingest-api.v1.json`
 (`intel.ingest-api.v1` in the INT-001 interface contract). Tests:
 `test/intel-ingest.mjs`.
 
@@ -61,8 +61,9 @@ Each step fails closed before the next one runs.
 | 7 | The identity holds `ingest.submit` (only `collector`) | 403 |
 | 8 | Per-identity quota, when `admit` is injected | 429, or 503 if its store fails |
 | 9 | Strict validation; provenance fields present | 422 `invalid_batch`, `missing_provenance` |
-| 10 | Classification of every record. Any customer data refuses the whole batch, and nothing is stored. | 422 `customer_data` |
-| 11 | Create-only write of the exact bytes to quarantine at `quarantine/sha256/<hex>`. The provenance row names the verified key as `collector`. | 409 `rejected_by_store`, 503 `store_unavailable` |
+| 10 | Classification of the header and of every record. Any customer data refuses the whole batch, and so does a known credential format in the header. Nothing is stored. | 422 `customer_data`, `credential_in_header` |
+| 11 | **Credentials are removed.** Every `restricted` record is replaced by its redacted copy; every other line is kept byte for byte. The result is validated again. | 422 `not_redactable` (a marker does not fit the field, for example `record_id`) |
+| 12 | Create-only write to quarantine at `quarantine/sha256/<hex>`. The provenance row names the verified key as `collector`. | 409 `rejected_by_store`, 503 `store_unavailable` |
 
 **Success**
 
@@ -70,11 +71,25 @@ Each step fails closed before the next one runs.
 - 200: the identical bytes are already there (`duplicate: true`).
 
 The body has these fields: `batch_id`, `digest`, `object_key`, `duplicate`,
-`records`, `accepted`, `accepted_redacted` and `quarantined`.
+`exact` (the stored bytes are the signed bytes), `records`, `accepted`, `accepted_redacted` and `quarantined`.
 
-Records with a credential (`restricted`) are stored. Quarantine is the one
-place the architecture allows them, and they are never released. The
-processor (INT-017) redacts before writing evidence.
+**Credentials are removed before anything is stored** (owner decision of
+2026-12-22, CI24-05). Until contract `/1`, the exact bytes were stored.
+
+- A redacted record is still `restricted`: it stays in quarantine and is never
+  released. Its markers say so to every later reader.
+- The original of such a record is lost, by decision. When bytes changed, the
+  digest and object key are those of the stored bytes, and the provenance row
+  has no `declared_digest`. A digest of the original is not kept, because it
+  could be used to guess a weak password.
+- A batch without a credential is still stored as the exact signed bytes.
+- **Limits.** Only what INT-015 detects is removed. An uncertain token
+  (`high_entropy`) in the batch header does not refuse the batch, because
+  artifact and repository names can look like one, so it is stored.
+- Redaction can change a field another value was derived from. An INT-007
+  assertion whose `name` was redacted no longer matches its `key`, so a
+  processor must not expect the restricted records of a batch to pass
+  INT-007's cross-checks.
 
 ## Responses and logs
 
@@ -136,7 +151,8 @@ node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
    - content type, length and chunked bodies;
    - validation errors, missing provenance, and customer data (nothing is
      stored);
-   - a mixed batch, whose exact bytes and provenance row are checked, plus a
+   - a mixed batch, whose stored bytes hold no credential and whose other lines
+     and provenance row are checked, plus a
      second collector key;
    - an idempotent retry;
    - the log, which holds no canary, key or signature;

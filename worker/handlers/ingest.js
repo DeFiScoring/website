@@ -43,6 +43,7 @@
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { ADAPTERS } from "../lib/ingest-adapters.js";
 import { runBackfillTick } from "../lib/backfill.js";
+import { admitCall, settleCall, opId } from "../lib/workload-isolation.js";
 
 export const INGEST_JOB = "ingest";
 export const PARTITION_STATES = ["never_ingested", "fresh", "verified_empty", "partial", "unavailable", "exhausted", "disabled"];
@@ -161,7 +162,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     if (cap <= 0 || fwd.outcome === "aborted") return { ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } };
     const disabledSources = new Set(sources.filter((s) => s && s.enabled === false).map((s) => s.source_id));
     const configuredSources = new Set(sources.filter((s) => s && s.source_id).map((s) => s.source_id));
-    const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources, configuredSources });
+    const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources, configuredSources, admission: opts.admission });
     if (bf.outcome === "skipped") return { ...fwd, backfill: bf };
     const outcome = fwd.outcome === "skipped" ? (bf.outcome === "failed" ? "failed" : bf.outcome) : fwd.outcome;
     return { ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf };
@@ -193,6 +194,13 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     if (!isDue(st, now)) { r.reason = "backing_off"; r.next_attempt_at = st.next_attempt_at; continue; }
     while (true) {
       if (used + w.adapter.costPerPage > budget || pages >= maxPages) { aborted = true; r.reason = "budget"; break; }
+      // Optional lane admission (#144): a refused page is not fetched and is
+      // not an attempt (no backoff, cursor kept); retried on the next tick.
+      const lane = await admitCall(opts.admission, {
+        lane: "ingest", provider: w.source, cost: w.adapter.costPerPage, now,
+        op: opId("ingest", w.key, st.cursor ?? "start", now),
+      }, { env });
+      if (lane && !lane.admitted) { r.reason = "lane:" + lane.reason; break; }
       let page;
       try {
         page = await w.adapter.fetchObservations(w.source, w.partition, st.cursor, { fetch: fetchImpl, now });
@@ -200,6 +208,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         page = { observations: [], nextCursor: st.cursor, asOf: null, status: "unavailable", reason: "adapter_threw", subrequests: w.adapter.costPerPage };
         console.warn(`[ingest] ${w.key} adapter threw:`, e && e.message);
       }
+      await settleCall(opts.admission, lane, { now, used: Number(page.subrequests ?? w.adapter.costPerPage) });
       used += Number(page.subrequests ?? w.adapter.costPerPage);
       pages++; r.pages++;
 

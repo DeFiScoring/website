@@ -52,10 +52,18 @@ export function freePreview(kind) {
  * ctx: { policy_version, evidence_ids, scenario_label, settlement_tz, cutoffs: {bill_id: {utc, local}}, as_of }
  */
 export function treasurySection(alloc, ctx, { revises = null } = {}) {
+  // A caller-supplied cutoff must agree with the dated obligation the
+  // allocator ran on; a contradicting one is refused, never written (#783).
+  for (const b of alloc.bills) {
+    const given = ctx.cutoffs?.[b.id]?.utc, own = b.cutoff_at ?? b.due_at;
+    if (given && own && Date.parse(given) !== Date.parse(own))
+      throw new Error(`cutoff mismatch for ${b.id}: context ${given}, obligation ${own}`);
+  }
   const rows = alloc.bills.map((b) => ({
     bill_id: b.id, amount: b.amount, covered: b.covered, shortfall: b.shortfall,
     shortfall_low: b.shortfall_range.low, shortfall_high: b.shortfall_range.high, status: b.status,
-    cutoff_utc: ctx.cutoffs?.[b.id]?.utc ?? null, cutoff_local: ctx.cutoffs?.[b.id]?.local ?? null, settlement_tz: ctx.settlement_tz,
+    due_at: b.due_at ?? null,
+    cutoff_utc: b.cutoff_at ?? b.due_at ?? ctx.cutoffs?.[b.id]?.utc ?? null, cutoff_local: ctx.cutoffs?.[b.id]?.local ?? null, settlement_tz: ctx.settlement_tz,
     sources: b.sources.map((s) => `${s.id}:${s.amount}`).join(";"),
     policy_version: alloc.priority_version, scenario: ctx.scenario_label ?? "baseline",
     // An unresolved beneficiary receipt can never be shown as settled.
@@ -73,11 +81,31 @@ export function treasurySection(alloc, ctx, { revises = null } = {}) {
  * Freeze a performance attribution section from performance-ledger results.
  * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [] }
  */
+const EXTERNAL_FLOW_KINDS = new Set(["contribution", "deposit", "withdrawal", "transfer_in", "transfer_out", "external_flow"]);
+
 export function performanceSection(parts, { revises = null } = {}) {
   const r = parts.returns;
+  // Bridge to source cash flows (#784): external flow lines must equal the
+  // ledger's own external flows (contributed − opening), and opening +
+  // external flows + investment result = closing. The investment result is
+  // its own line, added when the caller states none.
+  const reasons = [];
+  const external = parts.flows.filter((f) => EXTERNAL_FLOW_KINDS.has(f.kind));
+  const investment = parts.flows.filter((f) => !EXTERNAL_FLOW_KINDS.has(f.kind));
+  const sum = (xs) => xs.reduce((a, f) => a.add(f.amount), Q.of(0));
+  let added = null, reconciles = null;
+  if (r.closing != null && r.contributed != null) {
+    const ledgerExternal = Q.of(r.contributed).sub(parts.opening);
+    if (sum(external).cmp(ledgerExternal) !== 0) reasons.push("flows_do_not_reconcile");
+    const result = Q.of(r.closing).sub(parts.opening).sub(sum(external));
+    if (!investment.length) added = { line: "investment_result", amount: result.toString() };
+    else if (sum(investment).cmp(result) !== 0) reasons.push("bridge_does_not_reconcile");
+    reconciles = reasons.length === 0;
+  }
   const rows = [
     { line: "opening", amount: parts.opening },
     ...parts.flows.map((f) => ({ line: f.kind, amount: f.amount })),
+    ...(added ? [added] : []),
     { line: "closing", amount: r.closing ?? null },
     { line: "investor_pnl", amount: r.investor_pnl ?? null, denominator: "money (reporting currency)" },
     { line: "strategy_return_twr", amount: r.strategy_return ?? null, denominator: "time-weighted, per unit invested" },
@@ -85,7 +113,7 @@ export function performanceSection(parts, { revises = null } = {}) {
   if (parts.lp) rows.push({ line: "lp_outstanding", amount: Q.of(parts.lp.owed).sub(parts.lp.collected).toString(), owed: parts.lp.owed, collected: parts.lp.collected });
   return freeze("performance_attribution", {
     window: parts.window, reporting_ccy: parts.reporting_ccy, benchmark_version: parts.benchmark_version, fx_version: parts.fx_version,
-    withheld: r.withheld ?? [], rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
+    withheld: [...(r.withheld ?? []), ...reasons], reconciles, rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
     disclaimer: "Past results; no return is guaranteed and no investment action is taken.", rows,
   }, revises);
 }

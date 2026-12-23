@@ -44,6 +44,7 @@ export const MAX_GRANT_MS = 90 * 24 * 3600_000;
 export const PROPOSAL_TTL_MS = 10 * 60_000;
 // Activity history is kept for 90 days, then deleted (owner decision S06-4, matching the longest grant).
 export const ACTIVITY_RETENTION_MS = 90 * 24 * 3600_000;
+const RESULT_FIELDS = ['status', 'coverage', 'cutoff', 'revision', 'provenance[].id', 'provenance[].class', 'data_budget', 'retry_after_s', 'next_step'];
 
 // Exactly the fields each tool can return. test/mcp-server.mjs checks that
 // real responses never carry a key outside this list.
@@ -56,15 +57,18 @@ export const OUTGOING_FIELDS = Object.freeze({
   stress_position: ['api_version', 'position (opaque id)', 'shock', 'health_factor', 'baseline', 'inputs.collateral_usd', 'inputs.debt_usd',
     'inputs.liquidation_threshold', 'excluded', 'assumptions', 'revision', 'timing', 'method', 'evidence', 'parity', 'digest'],
   get_report_status: ['report_id', 'status', 'version'],
-  list_portfolios: ['status', 'items[].book', 'items[].alias', 'items[].revision', 'items[].cutoff', 'next_cursor', 'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
-  get_portfolio_snapshot: ['status', 'book', 'alias', 'revision', 'cutoff', 'holdings[].id', 'holdings[].alias', 'holdings[].asset', 'holdings[].value_usd',
-    'holdings[].supported', 'holdings[].reason', 'subtotal_usd', 'unsupported', 'coverage', 'loans', 'flow', 'method', 'provenance', 'correction', 'data_budget'],
-  compare_risk_models: ['status', 'book', 'a', 'b', 'differences', 'incompatibilities', 'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
-  get_trade_flows: ['status', 'book', 'items[].id', 'items[].alias', 'items[].class', 'items[].asset', 'items[].amount', 'items[].tx_ref', 'next_cursor',
-    'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
-  compare_source_claims: ['status', 'book', 'claims[].claim_id', 'claims[].statement', 'claims[].class', 'claims[].disagreement', 'claims[].sources',
-    'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
-  get_analysis_receipt: ['status', 'run_id', 'book', 'price_version', 'lines', 'total', 'coverage', 'cutoff', 'revision', 'provenance', 'data_budget'],
+  list_portfolios: [...RESULT_FIELDS, 'items[].book', 'items[].alias', 'items[].revision', 'items[].cutoff', 'items[].status', 'next_cursor'],
+  get_portfolio_snapshot: [...RESULT_FIELDS, 'book', 'alias', 'holdings[].id', 'holdings[].alias', 'holdings[].asset', 'holdings[].value_usd',
+    'holdings[].supported', 'holdings[].reason', 'subtotal_usd', 'unsupported', 'loans.breached', 'loans.cross_scope_health_factor', 'loans.coverage',
+    'loans.scopes[].scope', 'loans.scopes[].state', 'loans.scopes[].health_factor', 'loans.scopes[].deficit_usd', 'loans.scopes[].buffer_usd',
+    'flow.pnl_usd', 'flow.linked_return_pct', 'method.id', 'method.version', 'correction.status'],
+  compare_risk_models: [...RESULT_FIELDS, 'book', ...['a', 'b'].flatMap((side) => ['id', 'method.id', 'method.version', 'revision', 'cutoff',
+    'shock (by asset)', 'scopes[].scope', 'scopes[].state', 'scopes[].health_factor'].map((field) => `${side}.${field}`)),
+    'differences[].scope', 'differences[].a', 'differences[].b', 'differences[].state_a', 'differences[].state_b', 'incompatibilities'],
+  get_trade_flows: [...RESULT_FIELDS, 'book', 'items[].id', 'items[].alias', 'items[].class', 'items[].asset', 'items[].amount', 'items[].tx_ref', 'next_cursor'],
+  compare_source_claims: [...RESULT_FIELDS, 'book', 'claims_coverage', 'claims[].claim_id', 'claims[].subject', 'claims[].measure', 'claims[].class', 'claims[].disagreement',
+    'claims[].sources[].origin', 'claims[].sources[].value'],
+  get_analysis_receipt: [...RESULT_FIELDS, 'run_id', 'book', 'price_version', 'lines[].task', 'lines[].model', 'lines[].amount', 'total'],
 });
 export const TOOL_SCOPE = Object.freeze({
   get_rating: 'rating:read', get_evidence: 'evidence:read', stress_position: 'stress:run', get_report_status: 'report:status',
@@ -80,7 +84,7 @@ export const tokenHash = (t) => bytesToHex(sha256(utf8ToBytes(t)));
 export function emptyGrantStore() { return { proposals: new Map(), grants: new Map(), byToken: new Map(), log: [], revocations: [] }; }
 
 /** What the user sees before saying yes. */
-export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lookup', revision = 'latest' }) {
+export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lookup', revision = 'latest', book_revisions }) {
   const tools = Object.entries(TOOL_SCOPE).filter(([, s]) => scopes.includes(s)).map(([t]) => t);
   return {
     host: { id: host.id, name: host.name, external: host.external !== false },
@@ -89,27 +93,47 @@ export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lo
     tools,
     outgoing_fields: Object.fromEntries(tools.map((t) => [t, [...OUTGOING_FIELDS[t]]])),
     never_shared: [...NEVER_SHARED],
-    purpose, revision,
+    purpose, revision: book_revisions ? null : revision,
+    ...(book_revisions ? { book_revisions: { ...book_revisions } } : {}),
     recipient: host.id,
     hosted_inference_tokens: 0,
     expires_at: new Date(expires_at).toISOString(),
   };
 }
 
-export function proposeGrant(gs, { tenant, user, host, books = [], scopes, expires_at, now, random, ownedBooks, purpose = 'ratings_lookup', revision = 'latest' }) {
+const isPinned = (revision) => typeof revision === 'string' && revision !== 'latest' && /^[a-zA-Z0-9_-]{1,80}$/.test(revision);
+
+export function portfolioRevision(grant, book) {
+  const revision = grant.book_revisions ? Object.hasOwn(grant.book_revisions, book) && grant.book_revisions[book] : grant.revision;
+  return isPinned(revision) ? revision : null;
+}
+
+export function validPortfolioPins(books, revision, bookRevisions) {
+  if (!books.length) return false;
+  if (bookRevisions === undefined) return books.length === 1 && isPinned(revision);
+  return revision === 'latest' && bookRevisions && typeof bookRevisions === 'object' && !Array.isArray(bookRevisions)
+    && Object.keys(bookRevisions).length === books.length && new Set(books).size === books.length
+    && books.every((book) => portfolioRevision({ book_revisions: bookRevisions }, book));
+}
+
+export function proposeGrant(gs, { tenant, user, host, books = [], scopes, expires_at, now, random, ownedBooks, purpose = 'ratings_lookup', revision = 'latest', book_revisions }) {
   if (!tenant || !user || !host?.id || !Array.isArray(books)) return fail('invalid_grant');
   if (tenant.strict && host.external !== false) return fail('strict_tenant_blocks_external_host');
   if (!Array.isArray(scopes) || !scopes.length || !scopes.every((s) => Object.hasOwn(ALL_SCOPES, s))) return fail('invalid_scope');
   if (!PURPOSES.includes(purpose)) return fail('invalid_purpose');
   // Portfolio scopes need the portfolio purpose and at least one named book.
-  if (scopes.some((s) => Object.hasOwn(PORTFOLIO_SCOPES, s)) && (purpose !== 'portfolio_review' || !books.length)) return fail('purpose_requires_book');
+  const portfolio = scopes.some((s) => Object.hasOwn(PORTFOLIO_SCOPES, s));
+  if (portfolio && (purpose !== 'portfolio_review' || !books.length)) return fail('purpose_requires_book');
   if (typeof revision !== 'string' || !revision) return fail('invalid_revision');
+  if (portfolio && !validPortfolioPins(books, revision, book_revisions)) return fail('revision_required');
   for (const b of books) if (!ownedBooks.includes(b)) return fail('book_not_permitted', { book: b });
   if (!Number.isFinite(expires_at) || expires_at <= now || expires_at - now > MAX_GRANT_MS) return fail('invalid_expiry');
   const proposal_id = 'gpr_' + random(8);
   const hostBinding = { id: host.id, name: host.name, external: host.external !== false };
-  gs.proposals.set(proposal_id, { proposal_id, tenant: tenant.id, user, host: hostBinding, books: [...books], scopes: [...scopes], expires_at, created_at: now, purpose, revision });
-  return { ok: true, proposal_id, preview: preview({ host: hostBinding, books, scopes, expires_at, purpose, revision }) };
+  const proposal = { proposal_id, tenant: tenant.id, user, host: hostBinding, books: [...books], scopes: [...scopes], expires_at, created_at: now, purpose, revision,
+    ...(portfolio && book_revisions ? { book_revisions: { ...book_revisions } } : {}) };
+  gs.proposals.set(proposal_id, proposal);
+  return { ok: true, proposal_id, preview: preview(proposal) };
 }
 
 export function cancelProposal(gs, proposal_id, { user } = {}) {
@@ -128,7 +152,8 @@ export function confirmGrant(gs, proposal_id, { user, now, random }) {
   const grant_id = 'grt_' + random(8);
   const token = 'mcp_' + random(24);
   const g = { grant_id, tenant: p.tenant, user: p.user, host: p.host, books: p.books, scopes: p.scopes, expires_at: p.expires_at, created_at: now, revoked_at: null,
-    purpose: p.purpose ?? 'ratings_lookup', revision: p.revision ?? 'latest', recipient: p.host.id };
+    purpose: p.purpose ?? 'ratings_lookup', revision: p.revision ?? 'latest', recipient: p.host.id,
+    ...(p.book_revisions ? { book_revisions: { ...p.book_revisions } } : {}) };
   gs.grants.set(grant_id, g);
   gs.byToken.set(tokenHash(token), grant_id);
   return { ok: true, grant_id, token_for_oauth_layer: token };
@@ -154,7 +179,8 @@ export function snapshotGrants(gs) {
 export function restoreGrants(snapshot, { revocations } = {}) {
   if (!Array.isArray(revocations)) return fail('revocations_unavailable');
   const gs = emptyGrantStore();
-  for (const g of snapshot.grants) gs.grants.set(g.grant_id, { ...g, host: { ...g.host }, books: [...g.books], scopes: [...g.scopes] });
+  for (const g of snapshot.grants) gs.grants.set(g.grant_id, { ...g, host: { ...g.host }, books: [...g.books], scopes: [...g.scopes],
+    ...(g.book_revisions ? { book_revisions: { ...g.book_revisions } } : {}) });
   for (const [h, id] of snapshot.byToken) gs.byToken.set(h, id);
   let reapplied = 0;
   for (const r of revocations) {
@@ -211,7 +237,8 @@ export function listActivity(gs, user, now) {
 export function listGrants(gs, user, now) {
   return [...gs.grants.values()].filter((g) => g.user === user).map((g) => ({
     grant_id: g.grant_id, host: g.host.name, books: [...g.books], mode: g.books.length ? 'selected_books' : 'public_only',
-    scopes: [...g.scopes], purpose: g.purpose, revision: g.revision, expires_at: new Date(g.expires_at).toISOString(),
+    scopes: [...g.scopes], purpose: g.purpose, revision: g.book_revisions ? null : g.revision,
+    ...(g.book_revisions ? { book_revisions: { ...g.book_revisions } } : {}), expires_at: new Date(g.expires_at).toISOString(),
     state: g.revoked_at != null ? 'revoked' : now >= g.expires_at ? 'expired' : 'active',
   }));
 }

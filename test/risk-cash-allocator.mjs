@@ -107,6 +107,21 @@ const case2 = (over = {}) => ({
   const m2 = measureOutcomes(f, { payroll: { status: "paid", paid_at: D(1, 20), due_at: D(1, 17) }, debt: { status: "short", due_at: D(3, 17) } });
   check("late settlement is its own count; a predicted shortfall that was short is correct", m2.late_settlement.join() === "payroll" && m2.correct.join() === "debt" && m2.false_coverage.length === 0);
 }
+// Shared resources and repeated ids (#766): never counted twice, never order-dependent.
+{
+  const debt = (amount) => [{ id: "debt", category: "debt", amount, due_at: D(3, 17) }];
+  const route = (id, amount = "30000") => ({ id, kind: "cash", amount, resource_id: "queue_1" });
+  const base = { currency: "USD", settlement_tz: "UTC", sources: [route("route_a"), route("route_b")], bills: debt("60000"), resources: { queue_1: { cap: "30000" } } };
+  const r = allocate(base);
+  check("two routes on one 30k queue cover 30k, and neither route shows money left", bill(r, "debt").covered === "30000" && r.remaining.every((x) => x.amount === "0"), [r.bills, r.remaining]);
+  const part = allocate({ ...base, bills: debt("10000") });
+  check("with 10k used, no route shows more than the 20k the queue has left", part.remaining.every((x) => Number(x.amount) <= 20000) && part.shared_resources[0].used === "10000", part.remaining);
+  const cash = (amount) => ({ id: "cash_x", kind: "cash", amount });
+  const both = [[cash("10000"), cash("50000")], [cash("50000"), cash("10000")]].map((sources) => allocate({ ...base, sources, resources: undefined }));
+  check("one id listed with two amounts is refused in either order", both.every((x) => bill(x, "debt").covered === "0" && x.excluded_sources.length === 1 && x.excluded_sources[0].reason === "conflicting_source_id"), both.map((x) => x.excluded_sources));
+  const same = allocate({ ...base, sources: [cash("50000"), { amount: "50000", kind: "cash", id: "cash_x" }], resources: undefined });
+  check("the same listing repeated counts once", bill(same, "debt").covered === "50000" && same.excluded_sources[0]?.reason === "duplicate_source_id", same.excluded_sources);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -234,7 +234,17 @@
       var W = 100, H = 40;
       var x = function (i) { return (i / (history.length - 1)) * W; };
       var y = function (v) { return H - ((v - lo) / (hi - lo)) * H; };
-      var pts = history.map(function (h, i) { return x(i).toFixed(2) + "," + y(h.score).toFixed(2); });
+      // A snapshot with no score ends the line; it is never plotted as 0.
+      var runs = [[]];
+      history.forEach(function (h, i) {
+        if (typeof h.score === "number") runs[runs.length - 1].push(x(i).toFixed(2) + "," + y(h.score).toFixed(2));
+        else if (runs[runs.length - 1].length) runs.push([]);
+      });
+      var line = runs.filter(function (r) { return r.length; }).map(function (r) {
+        // One lone point still shows: a zero-length line with a round cap.
+        return '<polyline points="' + (r.length === 1 ? r[0] + " " + r[0] : r.join(" ")) + '" fill="none" stroke="var(--tok-chart-line)" stroke-width="1"' +
+          ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>';
+      }).join("");
 
       // Only a change BETWEEN two known versions is a change. null → "2026.08"
       // is a row written before versioning, not a model that moved.
@@ -251,6 +261,24 @@
           '" stroke="' + b.color + '" stroke-opacity="0.22" stroke-width="0.4" stroke-dasharray="2 2"></line>';
       }).join("");
 
+      // Text and table equivalent (#137), built from the same snapshots. attach()
+      // writes the summary into the host, so it runs before the drawing.
+      if (window.DefiChartTable) {
+        var day = function (h) { var d = new Date(h.computed_at); return h.computed_at && !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null; };
+        var last = history[history.length - 1], gaps = history.length - vals.length;
+        window.DefiChartTable.attach(host, {
+          entry: "trend", title: "Score history", unit: "score, 300–850", source: "DeFiScoring snapshots", asOf: last.computed_at,
+          period: day(history[0]) && day(last) ? day(history[0]) + " to " + day(last) : null,
+          summary: history.length + " snapshots; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + "." +
+            (gaps ? " " + gaps + " with no score, shown as a gap." : ""),
+          columns: [
+            { key: "date", label: "Date (UTC)", rowHeader: true },
+            { key: "score", label: "Score", numeric: true },
+            { key: "model", label: "Model version" },
+          ],
+          rows: history.map(function (h) { return { date: day(h), score: typeof h.score === "number" ? h.score : null, model: h.model || "not recorded" }; }),
+        });
+      }
       host.innerHTML =
         '<svg viewBox="0 0 100 40" preserveAspectRatio="none" class="defi-trend__svg">' +
           guides +
@@ -258,8 +286,7 @@
             return '<line x1="' + m.x.toFixed(2) + '" y1="0" x2="' + m.x.toFixed(2) + '" y2="40"' +
               ' stroke="#a855f7" stroke-opacity="0.55" stroke-width="0.5" stroke-dasharray="1.5 1.5"></line>';
           }).join("") +
-          '<polyline points="' + pts.join(" ") + '" fill="none" stroke="#00f5ff" stroke-width="1"' +
-          ' stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>' +
+          line +
         '</svg>' +
         marks.map(function (m) {
           return '<span class="defi-trend__mark" style="left:' + m.x.toFixed(2) + '%">model ' + esc(m.label) + '</span>';
