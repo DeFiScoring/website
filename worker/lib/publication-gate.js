@@ -69,7 +69,7 @@ export async function evaluatePublication({ built, observations, coverage = {}, 
 
   // 1. The build itself.
   let sound = true;
-  try { assertInvariants(header, rows); } catch (e) { sound = false; fail('integrity', 'invariant-broken', { detail: e.message }); }
+  try { assertInvariants(header, rows); } catch (e) { sound = false; console.error('[publication-gate] invariant broken:', e?.message || e); fail('integrity', 'invariant-broken'); }
   if (await contentHash(header, rows) !== header.content_hash) { sound = false; fail('integrity', 'content-hash-mismatch'); }
   if (!header.complete) fail('completeness', header.incomplete_reason || 'incomplete');
   if (!header.n_ranked) fail('completeness', 'no-ranked-rows');
