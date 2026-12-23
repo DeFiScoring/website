@@ -20,7 +20,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 
 ## Decision dossier
 
-[`ethereum-pilot-dossier.md`](../../decisions/ethereum-pilot-dossier.md) is ready for a reviewer. It is unsigned and suggests **narrow**: Ethereum stays on fixtures, and Sepolia reads wait for the `test_access` gate. The nine decisions of 2026-12-23 are applied as recorded.
+[`ethereum-pilot-dossier.md`](../../decisions/ethereum-pilot-dossier.md) is ready for a reviewer. It is unsigned. The owner's direction is **narrow**: Ethereum stays on fixtures, and Sepolia reads wait for the `test_access` gate. All ten decisions of 2026-12-23 are applied as recorded.
 
 ## Every assigned issue
 
@@ -66,7 +66,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | #755 | Owner | Whether to bind the control object, then wire it and rehearse a remote restore |
 | #758 | Owner | Policy values, and measured load from #203 |
 | #759 | Dependency | A tabletop exercise with people, and design frames |
-| #785 | Owner | D04, the node-family figures. Code in #1384 |
+| #785 | After merge | D02, D03 and D04 are recorded in #1457. Code in #1384 |
 | #786 | Owner | D05, the 15 gates from the private worksheet |
 | #787 | Owner | D05 and the Sepolia endpoint, then a live archive-depth run |
 | #788 | Owner | D09 for real latency, queue age and CPU; a migration slot for its tables |
@@ -74,7 +74,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | #790 | Owner | D13 and one approved real position |
 | #791 | Owner | The same arithmetic at the admitted deployment |
 | #792 | Owner | Licensed incident data and measured delivery times |
-| #793 | Owner | A USD/CHF rate, a gateway price and usage for the unstated meters |
+| #793 | Owner | A gateway price and usage for the unstated meters |
 | #794 | Owner | A real cohort run (D12 keeps it synthetic) |
 | #795 | Owner | D13 for one Morpho market and vault |
 | #796 | Owner | D13 for each hub, spoke or pool |
@@ -119,4 +119,4 @@ Synthetic data only. Hosted latency, CPU, queue age, restore time and gateway li
 
 1. When the hold on `main` ends, the integrator merges in the order above. Pull requests 1 to 4 can land first, or #1457 alone, which contains them.
 2. Register `workerd-recovery-fence` and `pilot-rehearsal` in `test/run.mjs`. Both are requested on #200.
-3. Recheck #147, #214, #257, #258 and #259 on `main`, then close each with that evidence.
+3. Recheck #147, #785, #214, #257, #258 and #259 on `main`, then close each with that evidence.

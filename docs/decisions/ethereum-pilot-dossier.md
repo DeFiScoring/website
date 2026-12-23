@@ -2,7 +2,9 @@
 
 Prepared 2026-12-23 for a reviewer. **Unsigned: the recorded outcome is `not_yet_decidable`.** This page authorizes no spending, live read, deployment or launch. The machine-readable record is [`ethereum-pilot-decision.json`](ethereum-pilot-decision.json).
 
-## Recommendation, not a decision
+## Direction, not a signature
+
+The owner gave the direction *narrow* on 2026-12-23. The evidence below supports it. The record stays unsigned until a named reviewer signs.
 
 **Narrow:** keep Ethereum on synthetic fixtures, and allow Sepolia test reads once the `test_access` gate passes and the owner has created the endpoint.
 
@@ -17,7 +19,8 @@ Prepared 2026-12-23 for a reviewer. **Unsigned: the recorded outcome is `not_yet
 - Ethereum is a candidate only. The other 24 networks are blocked, each with a [condition to reopen](network-qualification.md).
 - Test access is for Sepolia only.
 - Finalized Ethereum reads and receipts are approved uses. `eth_getProof` is refused.
-- The spending ceiling is zero. No USD/CHF rate exists, so no CHF figure is computed.
+- The spending ceiling is zero. Costs are in USD only, and CHF is unavailable (D10).
+- Node hardware figures are not applicable, because nodes can't be hosted on Cloudflare (D04).
 - Evidence stays synthetic, and nothing is deployed.
 
 A dated answer that says no blocks activation the same way an open question does. A missing, future-dated or repeated record blocks too ([packet](source-activation-packet.md)).

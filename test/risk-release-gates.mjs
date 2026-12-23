@@ -90,6 +90,8 @@ check('V1: a line without a reviewer is a gap, not hidden', seedChk.gaps.filter(
   const r3 = clone(seed); r3.lines.splice(5, 1);
   check('V1: a missing acceptance line is refused', V1.checkRecord(r3).problems.some((p) => p.code === 'missing_line' && p.line === 'A6'));
 }
+check('V1: the owner direction is narrow, is not a signature and does not decide the record', seed.owner_direction.direction === 'narrow' && seed.signature === null && !seed.authorizes.spending && !seed.authorizes.launch
+  && V1.decide({ ...clone(seed), owner_direction: { direction: 'go' } }).status === 'not_yet_decidable');
 const sign = (decision) => ({ signer: 'Reviewer R', role: 'independent reviewer', signed_on: '2026-12-17', decision, scope: 'Ethereum fixtures', reevaluation_trigger: '#884 merged', stop_condition: 'any C2 gate blocked' });
 {
   const r = clone(seed); r.signature = sign('go');

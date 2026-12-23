@@ -274,9 +274,11 @@ export function seedRecord(admission = null) {
       { metric: 'teams with qualified reviews in >= 3 of 4 eligible weeks (#830 repeat-use gate)', threshold: 2, status: 'pending' },
       { metric: 'paid continuations with a defined sustainable scope (#831)', threshold: 2, status: 'pending' },
     ],
-    test_log: { status: 'missing', note: 'No live test log: the approved Sepolia endpoint does not exist yet.' },
+    test_log: { status: 'missing', note: 'No live test log: Sepolia test access is approved (D06), but no endpoint exists and the test_access gate is unresolved.' },
     capacity_assumptions: { status: 'fixture', location: 'docs/architecture/pilot-cost-profiles.json', note: 'Synthetic 36-month activity and local D1/R2 benchmark. Hosted capacity, storage retention and source charges remain unverified.' },
     proposed_decision: 'not_yet_decidable',
+    // The owner's stated direction. It is not a signature and decide() never reads it.
+    owner_direction: { direction: 'narrow', given_by: 'role:owner', given_on: '2026-12-23', scope: 'Ethereum fixtures and Sepolia test access only; no spending' },
     signature: null,
     authorizes: { spending: false, launch: false },
   };
