@@ -1,0 +1,59 @@
+{
+  "format": "intel-bench-dataset/1",
+  "metadata": {
+    "dataset_id": "repository-comprehension-synthetic",
+    "version": "1",
+    "split": "heldout",
+    "may_train": false,
+    "may_index": false,
+    "may_retrieve": false,
+    "synthetic": true
+  },
+  "tasks": [
+    {
+      "task_id": "atlas-entry",
+      "kind": "architecture",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": { "max_output_tokens": 64, "timeout_ms": 5000 },
+      "input": { "prompt": "Cite the source of the Atlas entry-point observation." },
+      "question": { "kind": "architecture", "subject": "atlas" }
+    },
+    {
+      "task_id": "chart-value",
+      "kind": "symbol",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": { "max_output_tokens": 64, "timeout_ms": 5000 },
+      "input": { "prompt": "Locate the definition of chartValue." },
+      "question": { "kind": "symbol", "subject": "chartValue" }
+    },
+    {
+      "task_id": "format-consumer",
+      "kind": "change-impact",
+      "risk": "low",
+      "scorer": "citation",
+      "limits": { "max_output_tokens": 64, "timeout_ms": 5000 },
+      "input": { "prompt": "Cite a direct consumer of the Atlas formatter." },
+      "question": { "kind": "change-impact", "subject": "src/atlas/format.js" }
+    },
+    {
+      "task_id": "missing-symbol",
+      "kind": "symbol",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": { "max_output_tokens": 32, "timeout_ms": 5000 },
+      "input": { "prompt": "Locate the definition of emptySlot at the pinned revision." },
+      "question": { "kind": "symbol", "subject": "emptySlot" }
+    },
+    {
+      "task_id": "withdrawn-symbol",
+      "kind": "symbol",
+      "risk": "low",
+      "scorer": "exact",
+      "limits": { "max_output_tokens": 32, "timeout_ms": 5000 },
+      "input": { "prompt": "Locate the definition of chartPreview at the pinned revision." },
+      "question": { "kind": "symbol", "subject": "chartPreview" }
+    }
+  ]
+}

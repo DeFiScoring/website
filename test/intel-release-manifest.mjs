@@ -104,6 +104,15 @@ const built = await build();
   check("build: requireReviewerGate:false is the only way to release an ungated approval (explicit, off by default)", nogate.ok && nogate.manifest.entries.some((x) => x.item_id === e.id));
 }
 
+{
+  // The item map is not covered by the hash chain; the verified log is.
+  const forged = { ...adm, items: new Map([...adm.items].map(([k, x]) => [k, k === c.id || k === d.id ? { ...x, state: "approved", digest: x.digest } : x])) };
+  const r = await build({ admission: forged });
+  check("build: an item map edited to say approved releases nothing the log does not approve", r.ok && canonicalJson(r.manifest) === canonicalJson(built.manifest), r.excluded);
+  const noMap = await build({ admission: { log: adm.log } });
+  check("build: the log alone is enough", noMap.ok && canonicalJson(noMap.manifest) === canonicalJson(built.manifest));
+}
+
 // ── Reproducibility ──────────────────────────────────────────────────────────
 const { privateKey, publicKey } = await keyPair();
 const other = await keyPair();
@@ -162,7 +171,10 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
   const both = { manifest: signed.manifest, signatures: [...signed.signatures, ...foreign.signatures] };
   check("keys: one good and one untrusted signature is still refused", (await v(both)).reason === "untrusted-key");
   check("keys: a key revoked before the release was created is refused (key-revoked)", (await v(signed, { trustedKeys: { [KEY_ID]: { publicKey, revoked_at: "2026-12-20T00:00:00Z" } } })).reason === "key-revoked");
-  check("keys: a key revoked after creation still verifies releases it signed before", (await v(signed, { trustedKeys: { [KEY_ID]: { publicKey, revoked_at: "2026-12-21T12:00:00Z" } } })).ok);
+  // created_at is the signer's own claim, so a stolen key could backdate it: revocation is judged at verification time.
+  check("keys: a key revoked after created_at but before now is refused (created_at can be backdated)", (await v(signed, { trustedKeys: { [KEY_ID]: { publicKey, revoked_at: "2026-12-21T12:00:00Z" } } })).reason === "key-revoked");
+  check("keys: a key whose revocation is still in the future verifies until then", (await v(signed, { trustedKeys: { [KEY_ID]: { publicKey, revoked_at: "2026-12-23T00:00:00Z" } } })).ok);
+  check("keys: an unreadable revoked_at counts as revoked", (await v(signed, { trustedKeys: { [KEY_ID]: { publicKey, revoked_at: "soon" } } })).reason === "key-revoked");
   check("keys: an empty trust root refuses everything", (await v(signed, { trustedKeys: {} })).reason === "untrusted-key");
 }
 
