@@ -355,6 +355,7 @@
     coverageLabel,
   };
   window.userWallet = state.wallet;
+  document.dispatchEvent(new CustomEvent("defi:state-ready")); // wallet-picker.js
 
   document.addEventListener("DOMContentLoaded", () => { bind(); renderWalletUI(); });
 })();
