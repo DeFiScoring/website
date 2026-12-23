@@ -28,7 +28,9 @@ export class RecoveryControlDO {
   }
 
   // Reached only through the binding; there is no public route.
-  async fetch(request) {
+  fetch = (request) => this.handle(request);
+
+  async handle(request) {
     let body;
     try { body = await request.json(); } catch { body = null; }
     if (!body || !Object.hasOwn(this.ops, body.op)) return Response.json({ error: "invalid_request" }, { status: 400 });
