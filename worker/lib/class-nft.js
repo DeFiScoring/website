@@ -147,12 +147,26 @@ export function bidDepth(levels, quantities) {
   });
 }
 
-/** Holder concentration with escrow, staking and bridge contracts excluded. An identical row delivered twice counts once (#621). */
+/**
+ * Holder concentration with escrow, staking and bridge contracts excluded. An identical row
+ * delivered twice counts once (#621). One holder reported with two counts, or as both excluded
+ * and countable, is conflicting evidence and gives no share (owner decision 2026-12-23, #192).
+ * Identifiers are compared exactly; address case is the collector's to normalize.
+ */
 export function holderConcentration(balances) {
   const seen = new Set();
   const rows = (balances || []).filter((b) => { if (!b) return false; const k = stable(b); if (seen.has(k)) return false; seen.add(k); return true; });
-  const xs = rows.filter((b) => Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
-  const excluded = rows.filter((b) => EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
+  const byHolder = new Map(), conflicts = new Set(), repeats = new Set();
+  for (const b of rows) {
+    if (b.holder == null || !Number.isInteger(b.count) || b.count < 0) continue;
+    const first = byHolder.get(b.holder);
+    if (!first) byHolder.set(b.holder, b);
+    else if (first.count !== b.count || EXCLUDED_HOLDER_KINDS.includes(first.kind) !== EXCLUDED_HOLDER_KINDS.includes(b.kind)) conflicts.add(b.holder);
+    else repeats.add(b); // the same balance from a second source
+  }
+  if (conflicts.size) return { conflict: true, top_share: null, conflicting_holders: conflicts.size };
+  const xs = rows.filter((b) => !repeats.has(b) && Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
+  const excluded = rows.filter((b) => !repeats.has(b) && EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
   const tot = xs.reduce((s, b) => s + b.count, 0);
   if (!tot) return null;
   // Shared library (#513). Counts are positive integers, so the sum is exact in any order.
@@ -268,6 +282,7 @@ export function evaluateNftCollection(d, P, { as_of }) {
   const conc = H && holderConcentration(H.balances);
   if (!H || !conc) push('ownership_concentration', 'insufficient', null, { reason: 'holder_distribution_unavailable' });
   else if (age(H) > P.concentration.max_age_days) push('ownership_concentration', 'stale', null, { reason: 'holders_stale', as_of: H.as_of });
+  else if (conc.conflict) push('ownership_concentration', 'conflicting', null, { reason: 'holder_counts_disagree', conflicting_holders: conc.conflicting_holders, as_of: H.as_of });
   else {
     // S05-059: holder data that does not cover the supply, or is a sample, cannot show the true top holder.
     // Severity uses the upper bound (every unseen item held by one holder); confidence is lowered.

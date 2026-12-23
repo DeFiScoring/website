@@ -13,6 +13,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, getSnapshot } from "../worker/lib/snapshot.js";
 import { reviewChange, runShadow, startCanary, checkGuardrails, canaryObservations, canaryPlan, promote, rollback } from "../worker/lib/model-change.js";
 import { modelPeriods, coverageRows, revisionRecords, recordRevisionKind, versionsWithoutPeriod, historyPayload, historyRouteBody, payloadShapeProblems, REVISION_KINDS, HISTORY_ROUTES } from "../worker/lib/model-history.js";
+import { handleV1 } from "../worker/handlers/v1/index.js";
 import { recordVersionReview, PENDING } from "../worker/lib/model-monitoring.js";
 import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 import fs from "node:fs";
@@ -248,6 +249,45 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
   const fixed = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
   check("test/fixtures/model-history/payload.json equals the payload built from stored rows", JSON.stringify(fixed) === JSON.stringify(payload));
   check("the fixture passes the shape check", payloadShapeProblems(fixed).length === 0);
+}
+
+// ── the routes serve the same records, page by page (#252) ────────────────────
+{
+  const env = { HEALTH_DB: db }, at = Date.parse(T(6));
+  const get = async (u, e = env, method = "GET") => {
+    const res = await handleV1(new Request("https://defiscoring.test" + u, { method }), e, { now: () => at });
+    return { status: res.status, cache: res.headers.get("cache-control"), body: await res.json() };
+  };
+  const walk = async (u, key) => {
+    const pages = []; let url = u;
+    while (url && pages.length < 20) { const r = await get(url); pages.push(r.body); url = r.body.links.next; }
+    return { pages, records: pages.toReversed().flatMap((p) => p.data[key]) };
+  };
+  const mh = await get(`/api/v1/models/history?family=${FAM}`);
+  check("GET /api/v1/models/history: the payload's registry periods, without a report link",
+    mh.status === 200 && mh.body.status === "populated" && mh.body.data.recording_started === "2026-12-01" &&
+    JSON.stringify(mh.body.data.model_history) === JSON.stringify(reg.map((p) => ({ ...p, validation_report: null }))), mh.body);
+  check("GET /api/v1/models/history: the rolled-back version keeps its closed period", mh.body.data.model_history.some((p) => p.version_id === v2 && p.status === "rolled_back" && p.effective_to));
+  const all = payload.coverage_history.map((r) => ({ ...r, chain: "*" }));
+  const one = await get(`/api/v1/coverage/history?cohort=${COHORT}`), cw = await walk(`/api/v1/coverage/history?cohort=${COHORT}&limit=1`, "coverage_history");
+  check("GET /api/v1/coverage/history: the payload's rows, and no next page when all fit", JSON.stringify(one.body.data.coverage_history) === JSON.stringify(all) && one.body.links.next === null, one.body);
+  check("coverage pages of one date join to the same rows (the failed date still names the last complete one) and end exactly",
+    cw.pages.length === all.length && JSON.stringify(cw.records) === JSON.stringify(all) && cw.pages.every((p) => p.data.recording_started === "2026-12-01"), cw.pages.length);
+  const nRev = new Set(payload.revisions.map((r) => r.snapshot_id)).size;
+  const rw = await walk(`/api/v1/revisions?cohort=${COHORT}&limit=1`, "revisions"), r1 = await get(`/api/v1/revisions?cohort=${COHORT}`);
+  check("GET /api/v1/revisions: the payload's records, whole and one revision per page",
+    nRev > 1 && rw.pages.length === nRev && JSON.stringify(rw.records) === JSON.stringify(payload.revisions) && JSON.stringify(r1.body.data.revisions) === JSON.stringify(payload.revisions), [nRev, rw.pages.length]);
+  for (const [u, code] of [["/api/v1/models/history", "invalid_parameter"], ["/api/v1/coverage/history?cohort=A%27", "invalid_parameter"],
+    [`/api/v1/coverage/history?cohort=${COHORT}&limit=32`, "invalid_parameter"], [`/api/v1/coverage/history?cohort=${COHORT}&limit=0`, "invalid_parameter"],
+    [`/api/v1/coverage/history?cohort=${COHORT}&before=yesterday`, "invalid_parameter"], [`/api/v1/revisions?cohort=${COHORT}&before=${"0".repeat(64)}`, "invalid_parameter"]]) {
+    const r = await get(u);
+    check(`refused with ${code}: ${u.slice(0, 80)}`, r.status === 400 && r.body.data.error.code === code, r.body);
+  }
+  const none = await get("/api/v1/revisions?cohort=no-such-cohort");
+  check("a cohort with nothing recorded answers none-yet with an empty list", none.status === 200 && none.body.status === "none-yet" && none.body.data.revisions.length === 0 && none.body.data.recording_started === null, none.body);
+  const down = await get(`/api/v1/revisions?cohort=${COHORT}`, {});
+  check("without a database the answer is 503 and not stored, never an empty history", down.status === 503 && down.cache === "no-store" && down.body.data.error.code === "registry_unavailable", down);
+  check("a write method is refused", (await get(`/api/v1/coverage/history?cohort=${COHORT}`, env, "POST")).status === 405);
 }
 
 // ── honest gaps ───────────────────────────────────────────────────────────────

@@ -129,7 +129,7 @@ const g1 = base().generation;
   check("a revocation is honoured whatever its case, spacing, kind or digest", ["revoked", "REVOKED", " Revoked "].every((state) =>
     reason(base({ admissions: [...ADM, admit(L.versioned, { state, kind: "other", digest: "sha256:" + "0".repeat(64) })] }).generation, L.versioned) === "revoked"));
   check("malformed admission entries are ignored, never fatal", base({ admissions: [null, 7, "x", [], {}, { state: 3 }, ...ADM] }).generation.lessons.length === g1.lessons.length);
-  check("a signed-notice payload in INT-029's own shape is refused until it is adapted (fails closed)", build({ lessons: ALL, admissions: ADM, rights: granted, built_at: AT,
+  check("an INT-029 notice with missing fields is refused, not half-read (fails closed)", build({ lessons: ALL, admissions: ADM, rights: granted, built_at: AT,
     notice: { schema: "intel.revocation-notice", version: 1, sequence: 1, issued_at: AT, revoked_generations: [], revoked_records: [{ record_id: L.versioned.id, digest: null, reason_code: "superseded" }] } }).refusal === "notice_invalid");
   check("blank reviewer identity is not independent", reason(base({ admissions: ADM.map((a) => a.id === L.versioned.id
     ? admit(L.versioned, { reviewer: "  " }) : a) }).generation, L.versioned) === "reviewer_not_independent");
