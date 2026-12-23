@@ -79,44 +79,7 @@
 <meta name="twitter:creator"     content="@{{ site.twitter_username }}">{% endif %}
 
 {%- comment -%} JSON-LD: Organization + WebSite. Always emitted on every page. {%- endcomment -%}
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": "{{ site_url }}/#organization",
-      "name": "{{ site.organization.name | default: site.title }}",
-      "alternateName": "{{ site.organization.alternate_name | default: 'DeFiScore' }}",
-      "url": "{{ site_url }}/",
-      "logo": {
-        "@type": "ImageObject",
-        "url": "{{ site_url }}{{ site.organization.logo | default: '/assets/defiscoring-logo-white-2_1776667771148.png' }}",
-        "width": 500,
-        "height": 500
-      },
-      "description": "{{ site.description | strip_newlines | strip }}",
-      "sameAs": [
-        {%- assign social_links = site.data.footer.social | default: empty -%}
-        {%- for s in social_links -%}
-          {%- if s.link and s.link != "" -%}
-            "{{ s.link }}"{%- unless forloop.last -%},{%- endunless -%}
-          {%- endif -%}
-        {%- endfor -%}
-      ]
-    },
-    {
-      "@type": "WebSite",
-      "@id": "{{ site_url }}/#website",
-      "url": "{{ site_url }}/",
-      "name": "{{ site.title }}",
-      "description": "{{ site.description | strip_newlines | strip }}",
-      "publisher": { "@id": "{{ site_url }}/#organization" },
-      "inLanguage": "en-US"
-    }
-  ]
-}
-</script>
+{% include structured-data.html %}
 
 {%- comment -%} Optional per-page extra JSON-LD (FAQ, HowTo, BreadcrumbList, …). {%- endcomment -%}
 {% if page.structured_data %}
