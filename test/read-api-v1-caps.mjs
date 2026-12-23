@@ -668,6 +668,42 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     (await g(`/api/v1/assets/${P}/capitalization/history?limit=0`)).status === 400 && (await g(`/api/v1/assets/${P}/capitalization/history?cursor=zzz`)).status === 400);
 }
 
+// ── Display fields of a rankings row (#217) ─────────────────────────────────
+{
+  const { buildV1World, NOW: WNOW } = await import("./lib/v1-world.mjs");
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  const w = await buildV1World();
+  let statements = 0;
+  const counted = { prepare(sql) { statements++; return w.db.prepare(sql); }, batch: (x) => w.db.batch(x) };
+  const api = async (url, opts = {}, db = w.db) => (await handleV1(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => WNOW, ...opts })).text();
+  const list = "/api/v1/rankings/fungible?include=all";
+  const before = JSON.parse(await api(list, {}, counted)), used = statements;
+  const row = (b, id) => b.data.find((r) => r.subject.subject_id === id);
+  check("display fields: the registry ticker, and null with a reason for what is not recorded",
+    row(before, w.ranked).ticker === "PL0" && row(before, w.ranked).display_name === null && row(before, w.ranked).null_reasons.display_name === "not-recorded" && !("ticker" in row(before, w.ranked).null_reasons), row(before, w.ranked));
+  check("display fields: every null field has a reason and every reason belongs to a null field",
+    before.data.length > 1 && before.data.every((r) => ["ticker", "display_name", "class"].every((f) => (r[f] === null) === (f in r.null_reasons))), before.data.map((r) => r.null_reasons));
+  statements = 0; await api(list + "&limit=1", {}, counted);
+  check("display fields: the statement count does not grow with the rows", statements === used, { one: statements, all: used });
+
+  // A ticker recorded after publication: the snapshot-addressed body keeps its bytes; the directory shows the new name.
+  const pinned = list + "&snapshot=" + encodeURIComponent(before.meta.coverage.snapshot.snapshot_id);
+  const bytes = await api(pinned);
+  const cur = w.db.db.prepare("SELECT * FROM registry_names WHERE subject_id = ? AND name_kind = 'ticker'").get(w.ranked);
+  const published = Date.parse(before.meta.coverage.snapshot.published_at), cols = Object.keys(cur);
+  const later = { ...cur, id: typeof cur.id === "number" ? cur.id + 100000 : cur.id + "x", value: "RENAMED", valid_from: Date.parse(before.meta.as_of) - 1000, recorded_at: published + 1000 };
+  w.db.db.prepare(`INSERT INTO registry_names (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => later[c]));
+  check("display fields: a later name does not change an addressed snapshot", (await api(pinned)) === bytes);
+  check("display fields: control, the directory shows the later name", JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.ticker === "RENAMED");
+
+  const lic = JSON.parse(await api(list, { withheldFields: ["ticker"] }));
+  check("display fields: a licence-withheld ticker is null with reason licence", lic.data.every((r) => r.ticker === null && r.null_reasons.ticker === "licence"), lic.data[0]);
+  const absent = { prepare(sql) { if (/registry_(names|labels)/.test(sql)) throw new Error("no such table: registry_names"); return w.db.prepare(sql); }, batch: (x) => w.db.batch(x) };
+  const none = JSON.parse(await api(list, {}, absent));
+  check("display fields: without the registry tables the ranking still answers, with reason not-available",
+    none.data.length === before.data.length && none.data.every((r) => r.ticker === null && r.null_reasons.ticker === "not-available" && r.null_reasons.class === "not-available"), none.data?.[0] || none);
+}
+
 /* ---------- row filters: class, backing, chain (#166, #170) ---------- */
 {
   const { db } = await seeded();
