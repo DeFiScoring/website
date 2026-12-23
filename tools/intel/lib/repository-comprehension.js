@@ -1,4 +1,5 @@
-import { assembleContext, TRUST_LABELS } from './context.js';
+import { candidates } from '../code/index.mjs';
+import { assembleContext, CLASS_TRUST, TRUST_LABELS } from './context.js';
 
 export const COMPREHENSION_VERSION = 'intel-repository-comprehension/1';
 export const QUESTION_RELATIONS = Object.freeze({
@@ -13,6 +14,21 @@ const IDENTIFIER = /^[A-Za-z0-9_$][A-Za-z0-9._:/#$-]{0,255}$/;
 const PATH = /^[A-Za-z0-9._/-]{1,512}$/;
 const isRepositoryPath = (path) => typeof path === 'string' && PATH.test(path)
   && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+
+const QUOTED = /(['"`])((?:(?!\1)[^\\\n])+)\1/g;
+const imports = (text, from, target) => [...text.matchAll(QUOTED)]
+  .some(([, , specifier]) => /^\.\.?(?:\/|$)/.test(specifier) && candidates(from, specifier).includes(target));
+
+/**
+ * Whether the excerpt itself shows the fact. A record's digest covers its text,
+ * not its repository_fact, so a mislabelled fact must not borrow a valid citation.
+ */
+function supported({ kind, subject, relation, target_path }, path, text) {
+  if (kind === 'symbol') return (text.match(/[A-Za-z0-9_$]+/g) ?? []).includes(subject.split(/[.:/#-]/).at(-1));
+  if (kind === 'change-impact') return imports(text, path, subject);
+  if (relation === 'dependency') return imports(text, path, target_path) || text.includes(target_path);
+  return path === target_path || text.includes(target_path);
+}
 
 const abstain = (reason) => ({ version: COMPREHENSION_VERSION, status: 'abstained', reason, findings: [], citations: [] });
 
@@ -61,6 +77,7 @@ export function comprehendRepository(input) {
     // Definitions and dependents cite the actual defining or importing file.
     if (kind !== 'architecture' && fact.target_path !== provenance.path) continue;
     if (kind === 'change-impact' && fact.target_path === subject) continue;
+    if (!supported(fact, provenance.path, text)) continue;
     matching.set(id, { relation: fact.relation, target_path: fact.target_path });
     records.push(Object.freeze({ ...record, provenance: Object.freeze({ ...provenance }) }));
   }
@@ -77,11 +94,32 @@ export function comprehendRepository(input) {
   const citations = context.citations
     .filter((citation) => !citation.truncated && TRUST_LABELS.includes(citation.trust))
     .map((citation) => ({ ...citation, repository }));
+  // INT-052 places identical text in context once. Two files can hold the same
+  // import line, so each still gets its own citation; the record passed every
+  // other INT-052 check before it was set aside as a duplicate.
+  const quoted = new Set(citations.map((citation) => citation.digest));
+  const byId = new Map(records.map((record) => [record.record_id, record]));
+  let next = context.citations.length;
+  for (const { record_id, reason } of context.excluded) {
+    const record = byId.get(record_id);
+    if (reason !== 'duplicate_content' || !quoted.has(record.digest)) continue;
+    const { path, line_start, line_end } = record.provenance;
+    const cid = `C${++next}`;
+    citations.push({ cid, record_id, digest: record.digest, trust: CLASS_TRUST[record.class], path, commit, injection_suspect: false,
+      line_start, line_end, truncated: false, citation: `[${cid}] ${path}:L${line_start}-L${line_end}@${commit}`, repository });
+  }
   if (!citations.length) return abstain('no_citable_evidence');
+
+  // Say when matching evidence was left out, so a partial answer is not read as a full one.
+  const cited = new Set(citations.map((citation) => citation.record_id));
+  const reasons = new Map(context.excluded.map(({ record_id, reason }) => [record_id, reason]));
+  const left = records.filter((record) => !cited.has(record.record_id));
+  const over_budget = left.filter(({ record_id }) => ['over_budget', undefined].includes(reasons.get(record_id))).length;
 
   return {
     version: COMPREHENSION_VERSION, status: 'answered', repository, commit, kind, subject,
     findings: citations.map((citation) => ({ ...matching.get(citation.record_id), citation_id: citation.cid })),
     citations,
+    omitted: { over_budget, withheld: left.length - over_budget },
   };
 }

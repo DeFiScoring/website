@@ -26,6 +26,7 @@
 //
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 
 export const CONTRACT_ID = "intel.longitudinal-eval.v1";
 export const STATUS = "provisional";
@@ -42,9 +43,10 @@ export const OUTCOMES = Object.freeze(["pass", "fail", "error", "skipped"]);
 export const SOURCE_KINDS = Object.freeze(["measured", "synthetic", "mock"]);
 export const VERDICTS = Object.freeze(["improved", "regressed", "no_significant_change", "insufficient_data", "drift_detected", "stable"]);
 export const REJECTION_CODES = Object.freeze([
-  "cohort_malformed", "cohort_digest_mismatch", "cohort_duplicate_task",
+  "cohort_malformed", "cohort_digest_mismatch", "cohort_duplicate_task", "cohort_duplicate_content",
   "run_malformed", "run_digest_mismatch", "run_cohort_mismatch", "run_unknown_task", "run_task_digest_mismatch",
   "run_duplicate_task", "run_incomplete", "evaluator_not_independent", "version_not_bumped", "subject_kind_mismatch",
+  "same_run", "run_order",
 ]);
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -55,19 +57,10 @@ const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const r4 = (x) => (x === null ? null : Number(x.toFixed(4)));
 const r6 = (x) => Number(x.toPrecision(6));
 const isScored = (outcome) => outcome === "pass" || outcome === "fail";
 const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-function startTime(value) {
-  if (typeof value !== "string" || !ISO.test(value)) return NaN;
-  const time = Date.parse(value);
-  const [seconds, fraction = ""] = value.slice(0, -1).split(".");
-  const canonical = `${seconds}.${fraction.padEnd(3, "0")}Z`;
-  return Number.isFinite(time) && new Date(time).toISOString() === canonical ? time : NaN;
-}
 
 /** Wilson score interval for k of n; null when n is 0. */
 export function wilson(k, n, z = Z95) {
@@ -107,6 +100,9 @@ export function checkCohort(c) {
     if (!exactKeys(t, ["task", "digest", "skill", "split"]) || !SLUG.test(t.task) || !HEX64.test(t.digest) || !SLUG.test(t.skill) || !SPLITS.includes(t.split)) return { ok: false, code: "cohort_malformed" };
   }
   if (new Set(c.tasks.map((t) => t.task)).size !== c.tasks.length) return { ok: false, code: "cohort_duplicate_task" };
+  // One content is one trial and belongs to one split. A copy under another id
+  // would count twice in the sign test, or put a held-out task in training.
+  if (new Set(c.tasks.map((t) => t.digest)).size !== c.tasks.length) return { ok: false, code: "cohort_duplicate_content" };
   if (c.digest !== sha(canon(cohortContent(c)))) return { ok: false, code: "cohort_digest_mismatch" };
   return { ok: true, code: null };
 }
@@ -130,7 +126,7 @@ export function sealRun(r) { const x = runContent({ ...r, schema: RUN_SCHEMA });
 /** Checks a run against its cohort. Returns { ok, code }. */
 export function checkRun(r, cohort) {
   const keys = ["schema", "run", "subject", "cohort", "operator", "evaluator", "source_kind", "started_at", "results", "digest"];
-  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !SLUG.test(r.run) || !Number.isFinite(startTime(r.started_at)) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
+  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !SLUG.test(r.run) || !Number.isFinite(utcMs(r.started_at)) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
   if (!exactKeys(r.subject, ["kind", "id", "version"]) || !["model", "specialist"].includes(r.subject.kind) || !SLUG.test(r.subject.id) || !SLUG.test(r.subject.version)) return { ok: false, code: "run_malformed" };
   if (!exactKeys(r.cohort, ["cohort", "version", "digest"]) || !ACTOR.test(r.operator) || !ACTOR.test(r.evaluator) || !Array.isArray(r.results)) return { ok: false, code: "run_malformed" };
   for (const x of r.results) if (!exactKeys(x, ["task", "digest", "outcome"]) || !SLUG.test(x.task) || !HEX64.test(x.digest) || !OUTCOMES.includes(x.outcome)) return { ok: false, code: "run_malformed" };
@@ -205,6 +201,11 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   if (cA.cohort === cB.cohort && cA.version === cB.version && cA.digest !== cB.digest) return { ok: false, code: "version_not_bumped", which: "candidate" };
   if (baseline.subject.kind !== candidate.subject.kind || baseline.subject.id !== candidate.subject.id) return { ok: false, code: "subject_kind_mismatch", which: "candidate" };
 
+  // A run compared with itself is always "stable", and a candidate measured
+  // before its baseline shows no progress. Neither is a comparison.
+  if (baseline.digest === candidate.digest || baseline.run === candidate.run) return { ok: false, code: "same_run", which: "candidate" };
+  if (utcMs(candidate.started_at) < utcMs(baseline.started_at)) return { ok: false, code: "run_order", which: "candidate" };
+
   const kind = baseline.subject.version === candidate.subject.version ? "drift" : "improvement";
   const diff = cohortDiff(cA, cB);
   const A = new Map(baseline.results.map((x) => [x.task, x.outcome])), B = new Map(candidate.results.map((x) => [x.task, x.outcome]));
@@ -261,7 +262,7 @@ export function reproduce(report, baseline, candidate, { cohorts } = {}) {
  */
 export function series(runs, { cohorts, ...options } = {}) {
   const ordered = runs.map((r) => {
-    const time = startTime(r.started_at);
+    const time = utcMs(r.started_at);
     return { r, time: Number.isFinite(time) ? time : Infinity };
   }).sort((a, b) => ascending(a.time, b.time) || ascending(a.r.run, b.r.run) || ascending(a.r.digest, b.r.digest))
     .map(({ r }) => r);

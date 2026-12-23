@@ -15,6 +15,7 @@
 // refused, is appended to a hash-chained audit log.
 
 import crypto from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 
 export const AUDIT_SCHEMA = "intel.pr-audit.v1";
 export const APPROVAL_SCHEMA = "intel.pr-approval.v1";
@@ -130,7 +131,7 @@ export function checkPolicy(req, policy) {
   return null;
 }
 
-const parseClock = (now) => typeof now === "string" ? Date.parse(now) : now instanceof Date ? now.getTime() : NaN;
+const parseClock = (now) => typeof now === "string" ? utcMs(now) : now instanceof Date ? now.getTime() : NaN;
 
 function checkApproval(req, approval, { approvers, submitter, time, used, policy }) {
   if (!approval) return "approval_missing";
@@ -144,8 +145,8 @@ function checkApproval(req, approval, { approvers, submitter, time, used, policy
   if (!ok) return "approval_signature_invalid";
   for (const k of ["repository", "base", "base_sha", "head", "patch_digest"]) if (approval[k] !== req[k]) return "approval_mismatch";
   if (!Number.isFinite(time)) return "approval_clock_invalid";
-  const a = typeof approval.approved_at === "string" ? Date.parse(approval.approved_at) : NaN;
-  const x = typeof approval.expires_at === "string" ? Date.parse(approval.expires_at) : NaN;
+  const a = utcMs(approval.approved_at);
+  const x = utcMs(approval.expires_at);
   if (!Number.isFinite(a) || !Number.isFinite(x) || x <= a || x - a > policy.approval.max_age_minutes * 60000) return "approval_schema";
   if (time < a) return "approval_not_yet_valid";
   if (time >= x) return "approval_expired";

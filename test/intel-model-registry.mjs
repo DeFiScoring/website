@@ -68,7 +68,7 @@ for (const [k, v] of Object.entries({ statuses: G.STATUSES, actions: G.ACTIONS, 
   const banned = ["fetch(", "http", "node:", "child_process", "XMLHttpRequest", "WebSocket", "import(", "require("];
   check("no downloads: module has no network, process or file-system code", banned.every((b) => !code.includes(b)), banned.filter((b) => code.includes(b)));
   const imports = [...code.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-  check("no downloads: imports only the runtime and hardware modules", JSON.stringify(imports) === '["./runtime.mjs","./hardware.mjs"]', imports);
+  check("no downloads: imports only the runtime, hardware and time modules", JSON.stringify(imports) === '["../lib/utc-time.mjs","./runtime.mjs","./hardware.mjs"]', imports);
 }
 
 // ---------------------------------------------------------------- entry validation
@@ -137,6 +137,7 @@ for (const [name, e] of Object.entries(E)) {
   check("events: model id must match the entry", apply(reg3, { action: "register", model_id: "fixture/other", version: 1, by: P, entry: e }).code === "invalid-event");
   check("events: time going backwards is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "2020-01-01T00:00:00Z" }, { authorize }).code === "time-not-monotonic");
   check("events: a non-ISO time is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "yesterday" }, { authorize }).code === "invalid-event");
+  check("events: an impossible date is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "2099-02-30T00:00:00Z" }, { authorize }).code === "invalid-event");
   const getter = { action: "register", model_id: "fixture/mit-small", version: 1, by: P, at: at() };
   Object.defineProperty(getter, "entry", { get: () => E["mit-small"], enumerable: true });
   check("events: a getter is refused", G.applyEvent(reg3, getter, { authorize }).code === "invalid-event");

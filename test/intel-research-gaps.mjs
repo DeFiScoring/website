@@ -156,7 +156,7 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const TD = tasks("do", 30, { skill: "docs" });
   const C2 = cohort("skills", 2, [...Object.values(T).flat(), ...TD]);
   const good = [...ids("pa", 1, 28), ...ids("qu", 1, 28), ...ids("ca", 1, 28), ...ids("pl", 1, 28), ...ids("do", 1, 29)];
-  const b2 = run("c-v1", C2, { version: "v1", outcome: passing(good) });
+  const b2 = run("c-v1", C2, { version: "v1", outcome: passing(good), started_at: "2026-12-01T00:00:00Z" });
   const c2 = run("c-v2", C2, { version: "v2", outcome: passing(good), started_at: "2026-12-18T00:00:00Z" });
   const clean = compare(b2, c2, { cohorts: new Map([[C2.digest, C2]]) }).report;
   const kn = ["parsing", "queries", "caching", "docs", "planning"].map((s) => K(`ok-${s}`, [s], { source: src(`repo://${s}.md`), revision: "r1" }));
@@ -171,7 +171,7 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const TP = tasks("up", 30, { skill: "parsing" }), TDOC = tasks("ud", 10, { skill: "docs" });
   const C3 = cohort("uncertain", 1, [...TP, ...TDOC]);
   const pass22 = passing(ids("up", 1, 22));
-  const u1 = run("u-v1", C3, { version: "v1", outcome: pass22 }), u2 = run("u-v2", C3, { version: "v2", outcome: pass22, started_at: "2026-12-18T00:00:00Z" });
+  const u1 = run("u-v1", C3, { version: "v1", outcome: pass22, started_at: "2026-12-01T00:00:00Z" }), u2 = run("u-v2", C3, { version: "v2", outcome: pass22, started_at: "2026-12-18T00:00:00Z" });
   const rep = compare(u1, u2, { cohorts: new Map([[C3.digest, C3]]) }).report;
   const r = discover({ registry: REG, reports: [rep], knowledge: [], now: NOW }).result;
   const pc = rep.by_skill.skills.parsing.candidate;
@@ -201,6 +201,18 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const newest = compare(cand, precise, { cohorts: COH }).report;
   const mixed = discover({ ...INPUT, reports: [newest, REPORT] }).result;
   check("the latest report is selected by UTC instant with mixed timestamp precision", mixed.inputs.reports.join() === newest.digest);
+}
+
+/* ---------- times that are not real UTC instants, or lie in the future ---------- */
+{
+  const at = (verified_at) => discover({ ...INPUT, knowledge: [K("k-when", ["docs"], { verified_at })] }).result;
+  const refused = (v) => { const r = at(v); return r.warnings.some((w) => w.code === "knowledge_rejected") && r.gaps.some((g) => g.kind === "missing_evidence" && g.skill === "docs"); };
+  check("knowledge verified in the future does not count as current evidence", refused("2099-01-01T00:00:00Z"));
+  check("knowledge with an impossible verification date does not count", refused("2026-02-30T00:00:00Z") && refused("2026-13-01T00:00:00Z"));
+  check("knowledge verified at the assessment instant still counts", !refused(NOW));
+  check("an impossible assessment time is refused, not read as nothing being stale", ["2026-99-20T00:00:00Z", "2026-02-30T00:00:00Z"].every((now) => discover({ ...INPUT, now }).code === "malformed"));
+  const early = discover({ ...INPUT, now: "2026-12-16T00:00:00Z" }).result;
+  check("a report measured after the assessment time is rejected with a warning", early.inputs.reports.length === 0 && early.warnings.some((w) => w.code === "report_rejected"));
 }
 
 /* ---------- determinism ---------- */

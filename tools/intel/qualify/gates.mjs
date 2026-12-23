@@ -14,6 +14,7 @@
 // passes a gate.
 
 import crypto from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 
 export const ASSESSMENT_SCHEMA = "intel.qualification-assessment.v1";
 export const NEGATIVE_SCHEMA = "intel.negative-tests.v1";
@@ -51,12 +52,15 @@ const TEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const validTestId = (id) => typeof id === "string" && TEST_ID.test(id);
 
 function timestampRejection(value, assessmentTime, maxAgeDays) {
-  const at = Date.parse(value), now = Date.parse(assessmentTime);
+  const at = utcMs(value), now = utcMs(assessmentTime);
   if (!Number.isFinite(at) || !Number.isFinite(now)) return "malformed_evidence";
   if (at > now) return "future_evidence";
   if (now - at > maxAgeDays * 86400000) return "stale_evidence";
   return null;
 }
+
+const identity = (x) => typeof x === "string" && x.trim() !== "";
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /** Common evidence checks. Returns a rejection reason or null. */
 function rejectEvidence(gate, e, ctx) {
@@ -70,7 +74,9 @@ function rejectEvidence(gate, e, ctx) {
   const time = timestampRejection(e.measured_at, ctx.now, ev.max_age_days);
   if (time) return time;
   // The party who measured must be neither the operator of the subject nor the subject itself.
-  if (!e.evaluator || !e.operator || e.evaluator === e.operator || e.evaluator === ctx.subject || ctx.operators?.includes(e.evaluator)) return "evaluator_not_independent";
+  // Identities are compared without case, as INT-067 does.
+  if (!identity(e.evaluator) || !identity(e.operator)
+    || [e.operator, ctx.subject, ...(ctx.operators ?? [])].some((x) => same(x, e.evaluator))) return "evaluator_not_independent";
   if (gate.heldout_required) {
     const h = e.heldout;
     if (!h || typeof h.dataset_digest !== "string") return "heldout_missing";
@@ -113,7 +119,7 @@ export function evaluateGate(gate, e, ctx) {
       return wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
     }
     case "attestation":
-      return e.approved === true && typeof e.approved_by === "string" && e.approved_by !== e.operator && typeof e.reference === "string" && e.reference
+      return e.approved === true && identity(e.approved_by) && !same(e.approved_by, e.operator) && !same(e.approved_by, ctx.subject) && typeof e.reference === "string" && e.reference
         ? out("pass", "passed") : out("fail", "not_approved");
     case "negative_suite": {
       const rep = e.report;

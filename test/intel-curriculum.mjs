@@ -136,7 +136,7 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   const U = { parsing: tasks("up", 30, { skill: "parsing" }), docs: tasks("ud", 10, { skill: "docs" }) };
   const CU = cohort("cur-u", 1, Object.values(U).flat());
   const pass = passing([...ids("up", 1, 26), ...ids("ud", 1, 10)]);
-  const rep = compare(run("u-v1", CU, { version: "v1", outcome: () => "fail" }), run("u-v2", CU, { version: "v2", outcome: pass, started_at: "2026-12-18T00:00:00Z" }), { cohorts: new Map([[CU.digest, CU]]) }).report;
+  const rep = compare(run("u-v1", CU, { version: "v1", outcome: () => "fail", started_at: "2026-12-01T00:00:00Z" }), run("u-v2", CU, { version: "v2", outcome: pass, started_at: "2026-12-18T00:00:00Z" }), { cohorts: new Map([[CU.digest, CU]]) }).report;
   const m = masteryFrom(rep, LEARNER).mastery;
   check("mastery: 26/30 (0.87 point estimate, lower bound < 0.8) is failed, not mastered", m.parsing.status === "failed" && m.parsing.k === 26 && m.parsing.ci[0] < 0.8, m.parsing);
   check("mastery: 10/10 on only 10 tasks (< min_n 20) is unmeasured", m.docs.status === "unmeasured" && m.docs.n === 10, m.docs);

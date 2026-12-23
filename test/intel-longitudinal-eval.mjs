@@ -142,7 +142,7 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   const syn = run("r-syn", C1, { version: "v2", source_kind: "synthetic", outcome: (t) => better.results.find((r) => r.task === t).outcome });
   const S = compare(base, syn, { cohorts: COHORTS }).report;
   check("synthetic candidate → analysed, but `qualifying: false` with a reason", S?.verdict === "improved" && S.qualifying === false && S.not_qualifying_reasons.join() === "candidate_synthetic", S?.not_qualifying_reasons);
-  const mock = compare(run("r-mock", C1, { source_kind: "mock" }), better, { cohorts: COHORTS }).report;
+  const mock = compare(run("r-mock", C1, { source_kind: "mock", started_at: "2026-12-01T00:00:00Z" }), better, { cohorts: COHORTS }).report;
   check("mock baseline → not qualifying", mock?.qualifying === false && mock.not_qualifying_reasons.includes("baseline_mock"));
 }
 
@@ -190,6 +190,28 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   const extraField = { ...clone(better), score: 0.99 };
   check("a run with an extra field → run_malformed", rej(base, extraField) === "run_malformed:candidate");
   check("bad options → rejected", compare(base, better, { cohorts: COHORTS, alpha: 2 }).ok === false && compare(base, better, { cohorts: COHORTS, min_pairs: 0 }).ok === false);
+}
+
+/* ---------- incomparable cohorts and runs ---------- */
+{
+  const copies = Array.from({ length: 40 }, (_, i) => ({ ...HP[0], task: `copy-${String(i).padStart(3, "0")}` }));
+  const dup = cohort("copies", 1, copies);
+  const co = new Map([[dup.digest, dup]]);
+  const before = run("d-v1", dup, { version: "v1", outcome: () => "fail", started_at: "2026-12-01T00:00:00Z" });
+  const after = run("d-v2", dup, { version: "v2", outcome: () => "pass", started_at: "2026-12-02T00:00:00Z" });
+  check("one task copied under 40 ids is not 40 trials → cohort_duplicate_content", compare(before, after, { cohorts: co }).code === "cohort_duplicate_content");
+  const leaked = cohort("leaked", 1, [...HP, { ...HP[0], task: "tr-copy", split: "training" }]);
+  check("the same content in training and held-out → cohort_duplicate_content", checkCohort(leaked).code === "cohort_duplicate_content");
+  check("a run compared with itself is not evidence of stability → same_run", compare(base, base, { cohorts: COHORTS }).code === "same_run");
+  const relabelled = sealRun({ ...clone(better), run: base.run });
+  check("two runs with one run id → same_run", compare(base, relabelled, { cohorts: COHORTS }).code === "same_run");
+  const back = compare(better, base, { cohorts: COHORTS });
+  check("a candidate that started before its baseline → run_order", back.ok === false && back.code === "run_order" && back.which === "candidate");
+  const tie = run("r-tie", C1, { version: "v2", started_at: base.started_at });
+  check("runs that started together are still comparable", compare(base, tie, { cohorts: COHORTS }).ok);
+  for (const when of ["Dec 10 2026", "2026-12", "2026-12-10T00:00:00", "2026-12-10T00:00:00+02:00", "2026-11-31T00:00:00Z", "2026-12-10T24:00:00Z"]) {
+    check(`run time ${when} is refused`, checkRun(run("r-when", C1, { started_at: when }), C1).code === "run_malformed");
+  }
 }
 
 /* ---------- reproducibility ---------- */

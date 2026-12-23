@@ -128,6 +128,15 @@ for (const [name, now] of [["no caller clock", undefined], ["an invalid caller c
     && ctx.used.size === 0 && ctx.audit.entries[0].at === null && verifyAudit(ctx.audit.entries).ok);
 }
 refusedNoWrite("an approval at its exact expiry", { now: "2026-12-19T12:20:00Z" }, "approval_expired");
+for (const [name, over] of [
+  ["an expiry without a zone", { expires_at: "2026-12-19T12:20:00" }],
+  ["an expiry in prose", { expires_at: "Dec 19 2026 12:20 UTC" }],
+  ["an approval on an impossible date", { approved_at: "2026-11-31T11:30:00Z", expires_at: "2026-11-31T12:20:00Z" }],
+]) {
+  const w = world();
+  const req = request(w.base_sha);
+  refusedNoWrite(name, { world: w, req, approval: approve(req, over) }, "approval_schema");
+}
 for (const [name, expires_at] of [["a zero-duration approval", NOW], ["an expiry before approval", "2026-12-19T11:59:59Z"]]) {
   const w = world();
   const req = request(w.base_sha);

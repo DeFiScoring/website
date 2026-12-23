@@ -31,6 +31,7 @@
 // contribute nothing. Pure: no I/O, no clock (`now` is an input), no network.
 // Status: provisional.
 import { createHash } from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 import { REPORT_SCHEMA } from "./longitudinal.mjs";
 import { checkRegistry, dependents, RISKS } from "./skills.mjs";
 
@@ -47,7 +48,6 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const DAY = 86_400_000;
 const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const subjectOf = (r) => `${r.subject.kind}:${r.subject.id}@${r.subject.candidate_version}`;
@@ -82,10 +82,10 @@ export function reportDigestOk(r) {
   return sha(canon(content)) === digest;
 }
 
-function knowledgeOk(k) {
+function knowledgeOk(k, nowMs) {
   if (!exactKeys(k, ["id", "skills", "admitted", "verified_at", "source", "revision"])) return false;
   if (!SLUG.test(k.id) || !Array.isArray(k.skills) || !k.skills.length || !k.skills.every((s) => SLUG.test(s)) || typeof k.admitted !== "boolean") return false;
-  if (!(k.verified_at === null || ISO.test(k.verified_at))) return false;
+  if (!(k.verified_at === null || utcMs(k.verified_at) <= nowMs)) return false; // a real UTC time, not in the future
   if (!(k.source === null || (exactKeys(k.source, ["kind", "system", "uri"]) && Object.values(k.source).every((v) => typeof v === "string" && v.length > 0 && v.length <= 512)))) return false;
   return k.revision === null || (typeof k.revision === "string" && k.revision.length > 0 && k.revision.length <= 128);
 }
@@ -97,7 +97,7 @@ function staleness(item, now, maxAgeDays, resolveSource) {
   const reasons = [];
   const evidence = { type: "knowledge", id: item.id, verified_at: item.verified_at, revision: item.revision };
   if (item.verified_at === null) reasons.push("never_verified");
-  else if (Date.parse(now) - Date.parse(item.verified_at) > maxAgeDays * DAY) reasons.push("age");
+  else if (utcMs(now) - utcMs(item.verified_at) > maxAgeDays * DAY) reasons.push("age");
   if (item.source && resolveSource) {
     const resolved = resolveSource(item.source);
     const status = isObj(resolved) && ["resolved", "pending", "unknown"].includes(resolved.status) ? resolved.status : "unknown";
@@ -119,7 +119,7 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   const opts = { ...DEFAULTS, ...options };
   const rc = checkRegistry(registry);
   if (!rc.ok) return { ok: false, code: rc.code };
-  if (typeof now !== "string" || !ISO.test(now) || !Array.isArray(reports) || !Array.isArray(knowledge)) return { ok: false, code: "malformed" };
+  if (!Number.isFinite(utcMs(now)) || !Array.isArray(reports) || !Array.isArray(knowledge)) return { ok: false, code: "malformed" };
   if (!(opts.target > 0 && opts.target <= 1) || !Number.isInteger(opts.min_n) || opts.min_n < 1 || !(opts.max_age_days > 0)) return { ok: false, code: "malformed" };
   if (resolveSource !== null && typeof resolveSource !== "function") return { ok: false, code: "malformed" };
 
@@ -131,9 +131,8 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   // Latest valid report per subject (by candidate start time, then digest).
   const latest = new Map();
   reports.forEach((r, i) => {
-    const startedAt = r?.candidate?.started_at;
-    const time = typeof startedAt === "string" ? Date.parse(startedAt) : NaN;
-    if (!reportDigestOk(r) || !Number.isFinite(time) || !isObj(r.subject) || !isObj(r.by_skill?.skills)) {
+    const time = utcMs(r?.candidate?.started_at);
+    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills)) {
       warn("report_rejected", `reports[${i}]`);
       return;
     }
@@ -143,7 +142,7 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   });
   const selected = [...latest.values()].map(({ report }) => report).sort((a, b) => ascending(a.digest, b.digest));
   const items = [];
-  knowledge.forEach((k, i) => { if (knowledgeOk(k)) items.push(k); else warn("knowledge_rejected", `knowledge[${i}]`); });
+  knowledge.forEach((k, i) => { if (knowledgeOk(k, utcMs(now))) items.push(k); else warn("knowledge_rejected", `knowledge[${i}]`); });
   const kDigest = knowledgeDigest(items);
 
   const gaps = [];
@@ -219,7 +218,7 @@ export function checkCitations(result, { reports = [], knowledge = [], resolveSo
   const problems = [];
   const selected = new Set(result.inputs.reports);
   const byDigest = new Map(reports.filter((r) => selected.has(r?.digest) && reportDigestOk(r)).map((r) => [r.digest, r]));
-  const items = knowledge.filter(knowledgeOk);
+  const items = knowledge.filter((k) => knowledgeOk(k, utcMs(result.now)));
   const byId = new Map(items.map((k) => [k.id, k]));
   const kd = knowledgeDigest(items);
   const { target, min_n, max_age_days, source_resolution } = result.options;
