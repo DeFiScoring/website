@@ -20,6 +20,9 @@ const STUB = `(() => { class jsPDF { constructor() { this.t = ["%PDF-stub"]; thi
     : k === "splitTextToSize" ? (x) => [x] : k === "save" ? (n) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([o.t.join("\\n")])); a.download = n; document.body.appendChild(a); a.click(); a.remove(); } : () => o }); } }
   window.jspdf = { jsPDF }; })();`;
 
+// Repeated-digit addresses: synthetic, nobody's wallet or contract.
+const fake = (digit) => "0x" + digit.repeat(40);
+
 (async () => {
   const results = [];
   const ok = (n, c, d) => { results.push(!!c); console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  →  " + String(JSON.stringify(d)).slice(0, 700)}`); };
@@ -81,10 +84,10 @@ const STUB = `(() => { class jsPDF { constructor() { this.t = ["%PDF-stub"]; thi
   }
 
   // ── a wallet: missing, disputed and stale stay what they are ──
-  const wallet = { address: "0x1111111111111111111111111111111111111111",
+  const wallet = { address: fake("1"),
     holdings: { status: "partial", as_of: "2026-12-01T00:00:00Z", source: "fixture", rows: [
-      { asset: "SYN-A", issuer: "Issuer, \"One\"", value_usd: 1000, status: "observed", contract: "0x2222222222222222222222222222222222222222", quantity_raw: "1000000" },
-      { asset: "SYN-B", issuer: "Issuer Two", value_usd: null, status: "unpriced", contract: "0x3333333333333333333333333333333333333333", quantity_raw: "5" }] },
+      { asset: "SYN-A", issuer: "Issuer, \"One\"", value_usd: 1000, status: "observed", contract: fake("2"), quantity_raw: "1000000" },
+      { asset: "SYN-B", issuer: "Issuer Two", value_usd: null, status: "unpriced", contract: fake("3"), quantity_raw: "5" }] },
     modules: { assetRisk: { status: "observed", value: 700, as_of: "2026-11-30", source: "fixture", model_version: "fx-1" }, custodyPor: { status: "conflicting", reason: "disputed_reserve" },
       oracleIntegrity: { status: "stale", value: 640, as_of: "2026-06-01", source: "fixture", model_version: "fx-1", reason: "past_review_date" }, liquidityRedemption: { status: "insufficient", reason: "redemption_locked" } } };
   {
