@@ -47,6 +47,8 @@ function memoryHeadroom(hardware, policy) {
   return Math.max(0, hardware.memory_mb_available - reserve);
 }
 
+const TASK_FIELDS = Object.freeze(['task_id', 'kind', 'risk', 'context_tokens', 'max_output_tokens', 'timeout_ms']);
+
 /** Validate a task; returns null or a field name. */
 export function validateTask(t) {
   if (!t || typeof t !== 'object') return 'task';
@@ -222,8 +224,14 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     });
   };
 
-  function submit(task, { prompt = '', signal } = {}) {
+  function submit(input, { prompt = '', signal } = {}) {
     stats.submitted++;
+    // A copy: a caller that edits its task later must not raise its limits or
+    // change the id its slot is held under.
+    let task = input;
+    if (input && typeof input === 'object') {
+      try { task = Object.freeze(Object.fromEntries(TASK_FIELDS.map((k) => [k, input[k]]))); } catch { task = null; }
+    }
     return new Promise((resolve) => {
       const job = { task, prompt, signal, resolve, enqueued: now(), done: false };
       if (halted) return finish(job, { outcome: 'halted', code: 'halted' });

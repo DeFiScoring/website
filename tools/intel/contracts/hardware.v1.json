@@ -108,6 +108,7 @@
     "cpu-unknown",
     "memory-missing",
     "memory-inconsistent",
+    "memory-limit-unknown",
     "memory-below-minimum"
   ],
   "unknown_codes": [

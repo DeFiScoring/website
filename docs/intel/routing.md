@@ -40,7 +40,7 @@ A queued task is routed again when it reaches the front of the queue. If the reg
 
 `halt()` resolves queued and running submissions as `halted`, signals running runtimes to abort, and refuses new work.
 
-Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never throws and never waits without bound. A `null` or non-object task resolves to `refused` with `task_id: null`. Runtime exceptions, both synchronous and asynchronous, and malformed runtime output become `runtime_error`.
+Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never throws and never waits without bound. A `null` or non-object task resolves to `refused` with `task_id: null`. Runtime exceptions, both synchronous and asynchronous, and malformed runtime output become `runtime_error`. The scheduler works on its own copy of the task, so editing it after submitting changes nothing.
 
 **Resources are held until the runtime settles.** After timeout, cancellation or halt has been reported, the slot and the model's memory stay counted until the runtime promise settles. A runtime that ignores its signal is reported as `stuck` in `snapshot()`, and its late output is discarded. If a model's digest or declared memory changes, work for the new entry waits for the old reservation to become idle. If host headroom falls, new work waits until its reservation fits alongside active work.
 

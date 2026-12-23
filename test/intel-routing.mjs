@@ -325,6 +325,20 @@ for (const outcome of ['cancelled', 'halted']) {
   check('the revoked model never ran after its revocation', !rt.calls.slice(1).some((x) => x.model_id === 'syn-small'));
 }
 {
+  // A caller that edits its task after submitting must not move its limits or its slot.
+  const task = { task_id: 'edited', kind: 'locate-test', risk: 'low', context_tokens: 100, max_output_tokens: 5 };
+  const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime({ latency_ms: 5, tokens: () => 50 }), limits: { max_concurrent: 1, queue_timeout_ms: 200 } });
+  const pending = s.submit(task);
+  Object.assign(task, { task_id: 'other', max_output_tokens: 1_000_000 });
+  const first = await pending;
+  check('editing a submitted task cannot raise its output limit or change its id', first.outcome === 'output_limit_exceeded' && first.task_id === 'edited', JSON.stringify(first));
+  await s.idle();
+  const second = await s.submit({ ...task, task_id: 'next', max_output_tokens: 60 });
+  check('editing a submitted task cannot leak its slot', second.outcome === 'completed' && s.snapshot().stuck === 0, JSON.stringify([second, s.snapshot()]));
+  const hostile = { ...task, get task_id() { throw new Error('no'); } };
+  check('a task that throws when read is refused, never thrown', (await s.submit(hostile)).outcome === 'refused');
+}
+{
   // F5: a null or undefined task resolves to a structured refusal, never a rejection.
   const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime() });
   let threw = false; let rs = [];

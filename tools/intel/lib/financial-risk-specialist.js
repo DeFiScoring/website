@@ -1,4 +1,5 @@
 import { assembleContext } from './context.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 import {
   CONTRACT_VERSION, FinMathError, ecl12mReceipt, historicalVar, historicalEs, requireQualified,
 } from './finmath.js';
@@ -51,7 +52,7 @@ export function runFinancialRisk(input) {
   if (!citation || citation.truncated) return refuse('evidence_unavailable');
 
   let payload;
-  try { payload = JSON.parse(snapshot.text); } catch { return refuse('invalid_inputs'); }
+  try { payload = parseUnambiguous(snapshot.text); } catch { return refuse('invalid_inputs'); }
   const args = payload?.inputs;
   if (payload?.schema !== INPUT_VERSION || payload.operation !== operation || !args || typeof args !== 'object'
     || Array.isArray(args) || Object.keys(args).some((key) => !FIELDS[operation].includes(key))) return refuse('invalid_inputs');
