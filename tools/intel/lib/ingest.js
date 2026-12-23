@@ -144,7 +144,7 @@ async function readCapped(body, cap) {
  *   admit       optional async ({identity, key_id, bytes, now}) => {ok, reason, retry_after_s?};
  *               INT-006 backpressure and admitRequest. reason "overloaded" → 503,
  *               "store-unavailable" → 503, any other refusal → 429
- *   enqueue     optional async ({env, digest, provenance_id, key_id, now}) => {ok, state};
+ *   enqueue     optional async ({env, digest, provenance_id, key_id, header, now}) => {ok, state};
  *               called after the batch is stored, for new and repeated batches alike
  *   audience, path, limits, allow (redaction waivers), now() ms, sink (log line sink)
  */
@@ -275,7 +275,7 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       let processing;
       if (enqueue) {
         let q;
-        try { q = await enqueue({ env, digest: put.digest, provenance_id: put.provenance_id, key_id: v.key_id, now: now() }); } catch { q = null; }
+        try { q = await enqueue({ env, digest: put.digest, provenance_id: put.provenance_id, key_id: v.key_id, header: h, now: now() }); } catch { q = null; }
         if (!q || q.ok !== true) return refuse("store_unavailable", {}, { ...who, code: "enqueue", batch_id: h.batch_id });
         processing = q.state;
       }

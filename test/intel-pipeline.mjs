@@ -24,6 +24,7 @@ import { MAX_ASSEMBLED_BYTES, STOPPED_DELAY_S, STRANDED_AFTER_S, queueMetrics } 
 import * as S from "../tools/intel/lib/d1-stores.mjs";
 import { buildRecords } from "../tools/intel/ci/emit.mjs";
 import { validateArtifact } from "../tools/intel/ci/schema.mjs";
+import { rekey } from "../tools/intel/ci/rekey.mjs";
 import { buildIngestBatches, signIngestRequest } from "../tools/intel/lib/collector.mjs";
 import { generateSigningKeyPair, memoryNonceStore, signRequest } from "../tools/intel/lib/signature.js";
 import { memoryCounterStore } from "../tools/intel/lib/limits.mjs";
@@ -225,6 +226,28 @@ console.log("hostile input");
   check("no log line carries a payload value", logs.length > 0 && !logs.some((l) => /boom|example-org|ghp_/.test(l)));
 }
 
+console.log("redaction before evidence");
+{
+  const address = "0x" + "aB12cD34eF".repeat(4);
+  const s = system();
+  // The address is in assertion names, so ids, keys and occurrences depend on it.
+  const [body] = batchesFor({ run_id: 7110, tests: 3, message: `transfer from ${address} reverted` });
+  const r = await s.post(body); await s.deliver();
+  const stored = [...s.env.INTEL_EVIDENCE.map.values()].map((o) => Buffer.from(o.bytes).toString());
+  check("an on-chain address in a record is accepted for redaction, and the artifact is staged", r.body.accepted_redacted > 0 && s.effects()[0].result?.state === "staged" && stored.length === 1, [r, s.effects()[0]]);
+  check("the evidence holds the marker, not the address", stored.length === 1 && !stored[0].toLowerCase().includes(address.toLowerCase()) && /\[REDACTED:/.test(stored[0]));
+  check("the redacted artifact is still a valid INT-007 artifact, with every record", stored.length === 1 && validateArtifact(stored[0]).ok && stored[0].split("\n").length === new TextDecoder().decode(body).split("\n").length - 1, validateArtifact(stored[0] ?? ""));
+  const two = recordsFor({ message: "x", tests: 2 });
+  check("rekey leaves records that did not change exactly as they were", JSON.stringify(rekey(two)) === JSON.stringify(two));
+  const same = system();
+  const twoNames = [`0x${"1".repeat(40)}`, `0x${"2".repeat(40)}`];
+  const recs = buildRecords({ results: [{ ...results7(1)[0], total: 2, passed: 2, status: "passed", code: 0, firstFailure: null, assertions: twoNames.map((n) => ({ name: `pays ${n}`, outcome: "passed" })) }], startedAt: Date.parse("2026-12-19T10:00:00Z"), finishedAt: Date.parse("2026-12-19T10:05:00Z"), exitCode: 0, provenance: { repository: REPO, commit: HEAD, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: "7111", run_attempt: 2, job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z" } });
+  const b2 = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7111, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } }, entries: [{ name: "a.jsonl", data: Buffer.from(jsonl(recs)) }] }, { batch_id: "two", created_at: "2026-12-19T12:00:00Z" });
+  await same.post(b2.batches[0].body); await same.deliver();
+  const text = Buffer.from([...same.env.INTEL_EVIDENCE.map.values()][0]?.bytes ?? []).toString();
+  check("two names that become equal are counted as two occurrences", /"occurrence":2/.test(text) && validateArtifact(text).ok, same.effects()[0]);
+}
+
 console.log("split artifacts");
 {
   const parts = batchesFor({ run_id: 7200, tests: 1500 });
@@ -245,7 +268,58 @@ console.log("split artifacts");
   await h.post(batchesFor({ run_id: 7200, tests: 1500 }, "b-other", "2026-12-21T00:00:00Z").at(-1));
   await h.deliver();
   check("a part of another collection never completes this one", h.evidence().length === 0 && h.effects().every((e) => e.result.state === "waiting"));
-  check("the joined size has a limit well inside a Worker's memory", MAX_ASSEMBLED_BYTES <= 32 * 1024 * 1024);
+  let reads = 0;
+  const e = system(), get = e.env.INTEL_QUARANTINE.get.bind(e.env.INTEL_QUARANTINE);
+  e.env.INTEL_QUARANTINE.get = (k) => { reads++; return get(k); };
+  for (const x of parts) await e.post(x);
+  reads = 0; await e.deliver();
+  check("the whole is joined once: work grows with the number of parts, not its square", e.effects().every((x) => x.result.state === "staged") && reads <= 3 * parts.length, { reads, parts: parts.length });
+
+  // An earlier collection whose objects have expired must not matter.
+  const old = system();
+  for (const x of parts) await old.post(x);
+  old.q.sent.length = 0; old.env.INTEL_QUARANTINE.map.clear();
+  const fresh = batchesFor({ run_id: 7200, tests: 1500 }, "b-fresh", "2026-12-22T00:00:00Z");
+  for (const x of fresh) { await old.post(x); await old.deliver(); }
+  check("an earlier collection with expired objects does not disturb a new one", old.evidence().length === 1 && old.rows("SELECT * FROM ei_quarantine_incidents").length === 0 && old.rows("SELECT * FROM ei_queue_dead_letters").length === 0, old.effects().at(-1));
+
+  const x = system();
+  await x.post(edit(parts[0], (t) => t.replace(`.1of${parts.length}`, `.${parts.length + 3}of${parts.length}`)));
+  for (const y of parts) await x.post(y);
+  await x.deliver();
+  check("a batch with an impossible part number is refused alone; the real parts are staged", x.effects()[0].state === "dead" && x.evidence().length === 1, x.effects().map((z) => z.state));
+
+  const dup = system();
+  for (const y of parts) await dup.post(y);
+  await dup.post(edit(parts[0], (t) => t.replace('"duration_ms":5', '"duration_ms":6')));
+  await dup.deliver();
+  check("two different batches that claim one part are refused; nothing is staged", dup.evidence().length === 0 && dup.effects().some((z) => z.state === "dead"));
+
+  // Put past ingest: one part holds a credential, the part processed is clean.
+  const secret = "ghp_" + "A1b2C3d4".repeat(5);
+  for (const order of ["held part first", "clean part first"]) {
+    const g = system();
+    const bodies = [parts[0], edit(parts[1], (t) => t.replace("boom", secret)), ...parts.slice(2)];
+    const { createQuarantine, r2Objects, defaultQuarantinePolicy } = await import("../tools/intel/lib/quarantine.js");
+    const real = g.env.INTEL_QUARANTINE;
+    for (const [i, y] of bodies.entries()) {
+      if (i !== 1) { await g.post(y); continue; }
+      const m = S.d1Manifest(g.d1), q = createQuarantine({ objects: r2Objects(real), manifest: m, authorize: defaultQuarantinePolicy });
+      const h = JSON.parse(new TextDecoder().decode(y).split("\n")[0]);
+      const put = await q.put({ identity: { role: "collector", id: "collector-1" }, bytes: y, provenance: { repository: REPO, commit: HEAD, workflow: h.source_workflow, run_id: h.source_run_id, run_attempt: h.source_run_attempt, artifact: h.source_artifact, collector: "collector-1" } });
+      const series = g.rows("SELECT series FROM ei_quarantine_parts")[0].series;
+      await m.recordPart({ provenance_id: put.provenance_id, digest: put.digest, series, part: 2, total: parts.length });
+      const { buildMessage, newMessageId } = await import("../tools/intel/lib/queue.js");
+      const msg = buildMessage({ message_id: newMessageId(), digest: put.digest, provenance_id: put.provenance_id, producer: "collector-1", enqueued_at: new Date().toISOString() });
+      if (order === "held part first") g.q.sent.unshift(msg);
+    }
+    await g.deliver();
+    check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().every((z) => z.result?.state === "held"), g.effects().map((z) => [z.state, z.result]));
+  }
+
+  const big = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7900, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } },
+    entries: [{ name: "a.jsonl", data: Buffer.from(jsonl(recordsFor({ run_id: 7900, tests: 9000, message: "m".repeat(400) }))) }] }, { batch_id: "big", created_at: "2026-12-19T12:00:00Z" });
+  check("an artifact larger than the processor joins is refused by the collector, not accepted and then lost", big.ok === false && big.reason === "too-large" && MAX_ASSEMBLED_BYTES === 16 * 1024 * 1024, big.reason ?? big.batches?.length);
 }
 
 console.log("faults and recovery");
@@ -289,12 +363,38 @@ console.log("faults and recovery");
   const msg = f.q.sent.splice(0)[0];
   f.env.INTEL_EVIDENCE.failPuts = 99;
   let last;
-  for (let i = 1; i <= 4 && !last?.acked; i++) [last] = await f.deliver([msg], i);
+  for (let i = 1; i <= 4 && !last?.acked; i++) { [last] = await f.deliver([msg], i); f.waits = (f.waits ?? 0) + (last.retried[0]?.delaySeconds ?? 0); }
   const dl = f.rows("SELECT * FROM ei_queue_dead_letters");
   check("a fault that never clears ends as one recorded dead letter within the platform's 4 deliveries", last.acked === 1 && f.effects()[0].state === "dead" && dl.length === 1 && dl[0].state === "dead", { last, e: f.effects()[0] });
+  check("the three attempts span minutes, not seconds", f.waits >= 300, f.waits);
   f.env.INTEL_EVIDENCE.failPuts = 0;
   const r3 = await f.post(body);
   check("a dead unit of work is not revived by sending the batch again; it waits for a reviewer", r3.body.processing === "dead" && f.q.sent.length === 0, r3);
+  await f.post(batchesFor({}, "b-recollected", "2026-12-22T00:00:00Z")[0]); await f.deliver();
+  check("collecting the artifact again recovers it", f.evidence().length === 1);
+
+  // The dead-letter table fails at the very moment the work is given up.
+  const g = system();
+  await g.post(body);
+  g.env.INTEL_QUARANTINE.map.clear(); // never succeeds
+  g.d1.prepare = ((p) => (sql) => { if (/INSERT INTO ei_queue_dead_letters/.test(sql)) throw new Error("d1 unavailable"); return p(sql); })(g.d1.prepare.bind(g.d1));
+  await g.deliver();
+  delete g.d1.prepare;
+  check("a crash between giving up and recording it leaves a dead unit without a record", g.effects()[0].state === "dead" && g.rows("SELECT * FROM ei_queue_dead_letters").length === 0, g.effects()[0]);
+  await g.deliver([]);
+  check("upkeep writes the missing dead-letter record", g.rows("SELECT * FROM ei_queue_dead_letters WHERE state = 'dead'").length === 1);
+
+  const w = system();
+  await w.post(body);
+  w.env.INTEL_QUARANTINE.failPuts = 1;
+  const mixed = await w.deliver([{ kind: "smoke", id: "s9" }, ...w.q.sent.splice(0)]);
+  check("a smoke marker that cannot be written does not hold up real work", mixed[0].retried.length === 1 && w.evidence().length === 1, mixed);
+
+  const t0 = system(); await t0.post(body);
+  const row = (await S.d1Ledger(t0.d1).listStranded({ before: "2099-01-01T00:00:00Z", now: "2099-01-01T00:00:00Z" }))[0];
+  const claims = [];
+  for (let i = 0; i < 3; i++) claims.push(await S.d1Ledger(t0.d1).touch({ effect_key: row.effect_key, updated_at: row.updated_at, at: "2098-01-01T00:00:00Z" }));
+  check("a stranded unit is claimed for re-sending by one caller only", claims.join() === "true,false,false", claims);
 }
 
 console.log("switches, quota and backpressure");

@@ -18,7 +18,7 @@ for R2.
 
 - **INT-019 (#1087) and INT-021 (#1089), the D1 schema.** Landed through
   #1143. The library takes the table list as an **argument**: each entry gives
-  `{ name, primary_key, references? }`. The rehearsal declares all 26 tables of
+  `{ name, primary_key, references? }`. The rehearsal declares all 27 tables of
   `tools/intel/infra/migrations/` and applies those migrations by default.
   `--schema-dir DIR` or the `INTEL_D1_MIGRATIONS_DIR` variable selects another
   directory, and the report's `schema` says which files ran.

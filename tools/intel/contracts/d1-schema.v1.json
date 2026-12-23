@@ -27,7 +27,7 @@
     {
       "version": 4,
       "file": "0004_intel_pipeline_state.sql",
-      "sha256": "a43f839fe8bbc45e612555090ffdb0823c3fbab213d58c20e0ef36dbd3243a58"
+      "sha256": "c067bd5ab073977075587dd34f5ae6cf7f2b749d7e05a4ff1299db6817cb5421"
     }
   ],
   "identities": {
@@ -212,6 +212,27 @@
       "triggers": [
         "trg_ei_quarantine_objects_no_delete",
         "trg_ei_quarantine_objects_no_update"
+      ]
+    },
+    "ei_quarantine_parts": {
+      "columns": [
+        "provenance_id",
+        "digest",
+        "series",
+        "part",
+        "total"
+      ],
+      "foreign_keys": [
+        "digest -> ei_quarantine_objects.digest",
+        "provenance_id -> ei_quarantine_provenance.provenance_id"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_quarantine_parts_series"
+      ],
+      "triggers": [
+        "trg_ei_quarantine_parts_no_delete",
+        "trg_ei_quarantine_parts_no_update"
       ]
     },
     "ei_quarantine_provenance": {

@@ -21,7 +21,7 @@ deploy refused.
 
 ## 2. Before the first deploy (ingestion stays off)
 
-- [ ] **Merge** the pipeline pull request after an independent review.
+- [ ] **Merge** the pipeline pull request.
 - [ ] **Take a backup point.** The database is empty today; note the time.
 - [ ] **Apply the schema**, from `main`, and check that it lists four migrations:
 

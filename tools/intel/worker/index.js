@@ -80,8 +80,10 @@ export default {
     for (const msg of batch.messages) {
       const body = msg.body;
       if (body && body.kind === "smoke" && typeof body.id === "string" && /^[a-z0-9-]{1,64}$/.test(body.id)) {
-        await env.INTEL_QUARANTINE.put(`smoke/${body.id}`, "", { onlyIf: { etagDoesNotMatch: "*" } });
-        msg.ack();
+        try {
+          await env.INTEL_QUARANTINE.put(`smoke/${body.id}`, "", { onlyIf: { etagDoesNotMatch: "*" } });
+          msg.ack();
+        } catch { msg.retry(); }
       } else work.push(msg);
     }
     if (!operationAllowed(LIMITS, env.INTEL_INGEST_STATE, "queue.consume").allow) {
@@ -94,6 +96,8 @@ export default {
     for (const [code, records] of Object.entries(counts)) log("queue.batch", { code, records });
     // Upkeep is best effort: a failure here never affects a settled message.
     try {
+      const repaired = await role.repairDeadLetters();
+      if (repaired) log("queue.repaired", { code: "dead_letter", records: repaired });
       const sent = await role.resendStranded();
       if (sent) log("queue.resent", { code: "stranded", records: sent });
       await role.prune();

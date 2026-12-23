@@ -88,10 +88,20 @@ export function d1Manifest(db) {
       await db.prepare("INSERT INTO ei_quarantine_incidents (kind, digest, object_key, detail, recorded_at) VALUES (?, ?, ?, ?, ?)")
         .bind(i.kind, hex(i.digest), i.key, i.detail ?? null, ms(i.recorded_at)).run();
     },
-    /** Every quarantined object that names the same source artifact, oldest first. */
-    async listBySource({ repository, run_id, run_attempt, artifact }, limit = 1000) {
-      return (await db.prepare("SELECT * FROM ei_quarantine_provenance WHERE repository = ? AND run_id = ? AND run_attempt = ? AND artifact = ? ORDER BY recorded_at, provenance_id LIMIT ?")
-        .bind(repository, run_id, run_attempt, artifact, limit).all()).results.map(provenanceRow);
+    /** Records which part of a split artifact a stored batch is. Repeating it changes nothing. */
+    async recordPart({ provenance_id, digest, series, part, total }) {
+      await db.prepare("INSERT INTO ei_quarantine_parts (provenance_id, digest, series, part, total) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provenance_id) DO NOTHING")
+        .bind(provenance_id, hex(digest), series, part, total).run();
+    },
+    /** The distinct batches of one series, in part order, each with a provenance row to check it by. */
+    async listParts(series, limit = 1000) {
+      return (await db.prepare(`SELECT p.part AS part_no, q.* FROM ei_quarantine_parts p JOIN ei_quarantine_provenance q ON q.provenance_id = p.provenance_id
+        WHERE p.series = ? GROUP BY p.part, p.digest ORDER BY p.part LIMIT ?`).bind(series, limit).all()).results.map((r) => ({ part: r.part_no, provenance: provenanceRow(r) }));
+    },
+    /** The outcome another batch of the series already reached for the whole artifact, or null. */
+    async seriesResult(series) {
+      return parse(await db.prepare(`SELECT e.result_json FROM ei_quarantine_parts p JOIN ei_queue_effects e ON e.provenance_id = p.provenance_id
+        WHERE p.series = ? AND e.state = 'done' AND json_extract(e.result_json, '$.state') IN ('staged', 'held') LIMIT 1`).bind(series).first("result_json"));
     },
     /** For reconcile(): complete is false when the page limit was reached. */
     async objectRows(limit = 100000) {
@@ -244,6 +254,14 @@ const DLQ_INSERT = `INSERT INTO ei_queue_dead_letters (${DLQ_COLUMNS.join(", ")}
 /** INT-017 dead-letter store. */
 export function d1DeadLetters(db) {
   return {
+    /** Writes the record of any dead unit of work that has none: a crash can come between the two writes. */
+    async repair() {
+      const r = await db.prepare(`INSERT INTO ei_queue_dead_letters (dlq_id, message_id, effect_key, poison, body_json, reason, error_class, error_message, attempts, first_seen_at, last_seen_at, dead_at, state)
+        SELECT message_id, message_id, effect_key, 0, body_json, dead_reason, last_error_class, last_error, attempts, updated_at, updated_at, updated_at, 'dead' FROM ei_queue_effects e
+        WHERE state = 'dead' AND message_id IS NOT NULL AND dead_reason IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM ei_queue_dead_letters d WHERE d.dlq_id = e.message_id) LIMIT 100`).run();
+      return Number(r.meta.changes);
+    },
     async insert(rec) { return changed(await db.prepare(`${DLQ_INSERT} ON CONFLICT (dlq_id) DO NOTHING`).bind(...dlqBinds(rec)).run()); },
     async put(rec) {
       const set = DLQ_COLUMNS.filter((c) => c !== "dlq_id" && c !== "first_seen_at").map((c) => `${c} = excluded.${c}`).join(", ");

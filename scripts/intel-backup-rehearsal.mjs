@@ -66,6 +66,7 @@ export const TABLES = [
     { column: "object_key", kind: "r2_key", bucket_column: "bucket", digest_column: "digest", size_column: "size_bytes" },
   ] },
   { name: "ei_quarantine_provenance", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest" }] },
+  { name: "ei_quarantine_parts", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest" }] },
   { name: "ei_quarantine_incidents", primary_key: ["id"] },
   { name: "ei_queue_messages", primary_key: ["message_id"] },
   // No references: a dead letter may name a digest that was never stored.
@@ -205,6 +206,7 @@ export async function buildSynthetic({ order = "forward", schemaDir } = {}) {
   const ek = `artifact.ingested:${stored.digest}:${stored.provenance_id}`, ek2 = `artifact.ingested:sha256:${lost}:${prov("b")}`;
   run("INSERT INTO ei_request_nonces (id, expires_at) VALUES (?, ?)", [["collector-synthetic-1:nonce-synthetic", T0 / 1000 + 600]]);
   run("INSERT INTO ei_quota_counters (key, requests, bytes, expires_at) VALUES (?, ?, ?, ?)", [["q:collector:3600:499343", 1, 120, 499344 * 3600]]);
+  run("INSERT INTO ei_quarantine_parts (provenance_id, digest, series, part, total) VALUES (?, ?, ?, ?, ?)", [[stored.provenance_id, qd, "synthetic", 1, 2]]);
   run("INSERT INTO ei_quarantine_incidents (kind, digest, object_key, detail, recorded_at) VALUES (?, ?, ?, ?, ?)", [["missing", lost, `quarantine/sha256/${lost}`, "synthetic", T0 + 100]]);
   run("INSERT INTO ei_queue_messages (message_id, effect_key, first_seen_at, last_seen_at, deliveries) VALUES (?, ?, ?, ?, ?)", [[msg(1), ek, T0 + 101, T0 + 101, 1], [msg(2), ek2, T0 + 102, T0 + 103, 2]]);
   run("INSERT INTO ei_queue_effects (effect_key, kind, digest, provenance_id, state, attempts, message_id, body_json, result_json, replays, first_seen_at, updated_at, done_at) VALUES (?, 'artifact.ingested', ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)", [

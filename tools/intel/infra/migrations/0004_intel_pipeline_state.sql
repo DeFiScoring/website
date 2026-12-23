@@ -62,6 +62,22 @@ BEGIN SELECT RAISE(ABORT, 'ei_quarantine_provenance is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_provenance_no_delete BEFORE DELETE ON ei_quarantine_provenance
 BEGIN SELECT RAISE(ABORT, 'ei_quarantine_provenance is append-only'); END;
 
+-- Which part of which collection a stored batch is. The collector splits a
+-- large artifact; its parts are found here without reading any object, and
+-- batches of an earlier collection are never looked at.
+CREATE TABLE IF NOT EXISTS ei_quarantine_parts (
+  provenance_id TEXT    PRIMARY KEY REFERENCES ei_quarantine_provenance (provenance_id),
+  digest        TEXT    NOT NULL REFERENCES ei_quarantine_objects (digest),
+  series        TEXT    NOT NULL CHECK (length(series) BETWEEN 1 AND 4000),
+  part          INTEGER NOT NULL CHECK (part >= 1),
+  total         INTEGER NOT NULL CHECK (total >= 2 AND part <= total)
+);
+CREATE INDEX IF NOT EXISTS idx_ei_quarantine_parts_series ON ei_quarantine_parts (series, part);
+CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_parts_no_update BEFORE UPDATE ON ei_quarantine_parts
+BEGIN SELECT RAISE(ABORT, 'ei_quarantine_parts is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_parts_no_delete BEFORE DELETE ON ei_quarantine_parts
+BEGIN SELECT RAISE(ABORT, 'ei_quarantine_parts is append-only'); END;
+
 CREATE TABLE IF NOT EXISTS ei_quarantine_incidents (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   kind        TEXT    NOT NULL,

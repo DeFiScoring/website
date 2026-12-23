@@ -49,6 +49,7 @@ Migration 0004 adds the ingest pipeline's shared state. Its adapters are in
 |---|---|---|
 | `ei_request_nonces` | Used request ids (INT-018) | Expired rows may be reused or deleted. |
 | `ei_quota_counters` | Requests and bytes per identity and window (INT-006) | Expired windows may be deleted. |
+| `ei_quarantine_parts` | Which part of which collection a stored batch is | Append-only. |
 | `ei_quarantine_objects`, `ei_quarantine_provenance`, `ei_quarantine_incidents` | The quarantine manifest (INT-016) | Append-only. |
 | `ei_queue_messages` | Message ids seen, each bound to one unit of work (INT-017) | The binding never changes. Never deleted. |
 | `ei_queue_effects` | One row per unit of work and its state | `done` is final. Deleted only if it was never claimed. |

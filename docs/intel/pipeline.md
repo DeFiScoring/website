@@ -29,7 +29,10 @@ This page covers how the parts connect. Each part's own rules are in
    classification again. It does not trust that ingest did.
 5. It converts the batch to INT-007 records, validates them as one artifact,
    and checks that they speak about the run named in the provenance.
-6. It stores the artifact in the evidence bucket at `sha256/<digest>` and adds
+6. It applies INT-015's redactions, so an on-chain address is stored as a
+   marker. Ids and keys are hashes of names, so those are derived again
+   (`tools/intel/ci/rekey.mjs`) and the result is validated once more.
+7. It stores the artifact in the evidence bucket at `sha256/<digest>` and adds
    `ei_artifacts`, `ei_provenance` and `ei_evidence` rows. The evidence is
    `staged`. Nothing here admits it: that is a reviewer's decision (INT-025).
 
@@ -38,13 +41,15 @@ This page covers how the parts connect. Each part's own rules are in
 | Result | Meaning |
 |---|---|
 | `done`, `staged` | The whole artifact is evidence. |
-| `done`, `held` | A credential was found. The artifact stays in quarantine and is never evidence. |
+| `done`, `held` | A credential was found, or a redaction that leaves no valid record. The artifact stays in quarantine and is never evidence. |
 | `done`, `waiting` | One batch of a split artifact. The batch that completes the set stages the whole. |
-| `dead` | It can never succeed (`artifact_rejected`, or the quarantined object is missing or changed), or it failed three times. A dead-letter row records it. Sending the batch again does not revive it; that takes a reviewer's replay. |
+| `dead` | It can never succeed (`artifact_rejected`, or the quarantined object is missing or changed), or it failed three times over about six minutes. A dead-letter row records it. Sending the batch again does not revive it; that takes a reviewer's replay, or collecting the artifact again under a new batch id. |
 
 - **Split artifacts.** The collector splits a large artifact into batches named
-  `<id>.<n>of<total>`. Only batches of the same collection are joined, up to
-  16 MiB.
+  `<id>.<n>of<total>`. `ei_quarantine_parts` records which part of which
+  collection a batch is, so an earlier collection never interferes. The
+  collector refuses an artifact over 16 MiB of records, the most the processor
+  joins.
 - **One name, one artifact.** A run attempt names an artifact once. Different
   content under a name already recorded is refused, and the first stays.
 
@@ -59,6 +64,9 @@ This also covers messages the platform moved to `intel-work-queue-dlq`, so that
 queue has no consumer. **The sweep runs only when a queue batch is handled.**
 On a quiet queue, send one smoke message to start it:
 `{"kind":"smoke","id":"resume"}`.
+
+The same upkeep writes the dead-letter record of a unit that was given up just
+before a crash.
 
 ## Shutdown and resume
 
@@ -96,6 +104,8 @@ marker to the quarantine bucket.
   lifecycle rule on `quarantine/` would leave rows whose object is gone; a
   backup then reports `reference_unresolved`. The retention job has to come
   first (INT-006, #1074).
+- **Two different artifacts under one name, processed at the same moment**, can
+  leave the refused one in the evidence bucket. No evidence row names it.
 - **Tested locally only**, in node and in workerd with emulated D1, R2 and
   Queues. Remote latency, D1 limits under load and the real `metrics()` figures
   are untested.

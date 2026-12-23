@@ -13,7 +13,9 @@
 // shipped config has both off.
 import CI_CONTRACT from "../contracts/ci-records.v1.json" with { type: "json" };
 import LIMITS from "../contracts/limits.v1.json" with { type: "json" };
+import COLLECTOR from "../contracts/collector-upload.v1.json" with { type: "json" };
 import { validateArtifact } from "../ci/schema.mjs";
+import { rekey } from "../ci/rekey.mjs";
 import { createIngestHandler } from "./ingest.js";
 import { registerCiRecords, fromEnvelope, CI_ALLOW } from "./ci-envelope.js";
 import { createRegistry, validateBatch } from "./validate.js";
@@ -29,8 +31,8 @@ export const REGISTRY = registerCiRecords(createRegistry(), CI_CONTRACT).freeze(
 export const EVIDENCE_KIND = "ci-artifact";
 export const EVIDENCE_SCHEMA = "ci-intel/1";
 export const EVIDENCE_MEDIA_TYPE = "application/x-ndjson";
-/** Batches of one artifact are joined in memory; a Worker has 128 MiB. */
-export const MAX_ASSEMBLED_BYTES = 16 * 1024 * 1024;
+/** Batches of one artifact are joined in memory (a Worker has 128 MiB). The collector sends no larger artifact. */
+export const MAX_ASSEMBLED_BYTES = COLLECTOR.ingest.max_artifact_bytes;
 /** Open work untouched for this long has lost its message and is sent again. */
 export const STRANDED_AFTER_S = 2 * 3600;
 export const SWEEP_LIMIT = 20;
@@ -40,10 +42,25 @@ export const SWEEP_LIMIT = 20;
  * that work again (resendStranded).
  */
 export const STOPPED_DELAY_S = 3600;
-/** The platform gives 1 + max_retries (3) deliveries, so the ledger must decide within them. */
-export const CONSUMER_POLICY = Object.freeze({ max_attempts: 3 });
+/**
+ * The platform gives 1 + max_retries (3) deliveries, so the ledger must decide
+ * within them. Three attempts span about six minutes: long enough for a short
+ * storage fault, short of the queue age at which ingest starts to defer.
+ */
+export const CONSUMER_POLICY = Object.freeze({ max_attempts: 3, base_delay_s: 120, max_delay_s: 600 });
 
 const isoOf = (ms) => new Date(ms).toISOString();
+
+const PART = /^(.+)\.([1-9]\d{0,5})of([1-9]\d{0,5})$/;
+/** Which part of which collection a batch is, from its (signed) header. series is null for a whole artifact. */
+function partOf(h) {
+  const m = PART.exec(h.batch_id);
+  if (!m || Number(m[3]) < 2) return { series: null, part: 1, total: 1 };
+  return {
+    part: Number(m[2]), total: Number(m[3]),
+    series: JSON.stringify([h.source_repository, h.source_run_id, h.source_run_attempt, h.source_artifact, h.source_commit, h.source_workflow, m[1], Number(m[3]), h.producer, h.created_at]),
+  };
+}
 
 // ------------------------------------------------------------------- ingest
 
@@ -59,7 +76,7 @@ export async function queueMetrics(queue, now) {
 }
 
 export function ingestRole({ INTEL_DB: db, INTEL_PROCESSING: queue }, { now = () => Date.now(), sink } = {}) {
-  const ledger = d1Ledger(db);
+  const ledger = d1Ledger(db), manifest = d1Manifest(db);
   return createIngestHandler({
     registry: REGISTRY, allow: CI_ALLOW, now, ...(sink ? { sink } : {}),
     keyring: (env) => loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS)),
@@ -73,13 +90,16 @@ export function ingestRole({ INTEL_DB: db, INTEL_PROCESSING: queue }, { now = ()
     // createIngestHandler passes the key id it verified, so the quarantine
     // identity is the signature's, never a value from the request body.
     quarantine: (env) => createQuarantine({
-      objects: r2Objects(env.INTEL_QUARANTINE), manifest: d1Manifest(db), now: () => isoOf(now()),
+      objects: r2Objects(env.INTEL_QUARANTINE), manifest, now: () => isoOf(now()),
       authorize: (id, action) => id.role === "collector" && defaultQuarantinePolicy(id, action),
     }),
     // The ledger row comes first: if the send fails or the message is lost,
     // the work is still on record and is sent again (resendStranded).
-    async enqueue({ digest, provenance_id, key_id, now: t }) {
+    async enqueue({ digest, provenance_id, key_id, header, now: t }) {
       const at = isoOf(t);
+      const p = partOf(header);
+      // A part number out of range is not recorded; the processor refuses that batch alone.
+      if (p.series && p.part <= p.total) await manifest.recordPart({ provenance_id, digest, ...p });
       const body = buildMessage({ message_id: newMessageId(t), digest, provenance_id, producer: key_id, enqueued_at: at });
       const row = await ledger.register({ effect_key: effectKeyOf(body), body, at });
       if (row.state === "done" || row.state === "dead") return { ok: true, state: row.state };
@@ -91,7 +111,6 @@ export function ingestRole({ INTEL_DB: db, INTEL_PROCESSING: queue }, { now = ()
 
 // ---------------------------------------------------------------- processor
 
-const PART = /^(.+)\.([1-9]\d{0,5})of([1-9]\d{0,5})$/;
 const refuse = (message) => { throw new PermanentError(message, { reason: "artifact_rejected" }); };
 
 /** One quarantined batch, checked again from its bytes: header, INT-014 records and their class. */
@@ -102,16 +121,21 @@ function openBatch(bytes, prov) {
   const same = h.source_repository === prov.repository && h.source_commit === prov.commit && String(h.source_run_id) === prov.run_id
     && h.source_run_attempt === prov.run_attempt && h.source_workflow === prov.workflow && h.source_artifact === prov.artifact;
   if (!same) refuse("batch: the header differs from the recorded provenance");
-  let held = false;
+  // raw: the records as sent, for validation in memory. clean: what may be
+  // stored, with INT-015's redactions (on-chain addresses, for example) applied.
+  let held = false, changed = false;
+  const raw = [], clean = [];
   for (const r of v.records) {
-    const { disposition } = classifyRecord(r, { allow: CI_ALLOW });
-    if (disposition === "refuse") refuse("batch: customer data");
-    if (disposition === "quarantine") held = true;
+    const c = classifyRecord(r, { allow: CI_ALLOW });
+    if (c.disposition === "refuse") refuse("batch: customer data");
+    if (c.disposition === "quarantine") { held = true; break; }
+    if (c.disposition !== "accept") changed = true;
+    raw.push(fromEnvelope(r, CI_CONTRACT));
+    clean.push(c.disposition === "accept" ? raw.at(-1) : fromEnvelope(c.value, CI_CONTRACT));
   }
-  const m = PART.exec(h.batch_id);
-  const lines = v.records.map((r) => JSON.stringify(fromEnvelope(r, CI_CONTRACT)) + "\n").join("");
-  return { header: h, held, lines, series: m ? `${m[1]}|${m[3]}|${h.producer}|${h.created_at}` : null, part: m ? Number(m[2]) : 1, of: m ? Number(m[3]) : 1 };
+  return { header: h, held, changed, raw, clean, bytes: bytes.byteLength, ...partOf(h) };
 }
+const toText = (records) => records.map((r) => JSON.stringify(r) + "\n").join("");
 
 /** The same binding the collector makes (CI24-08): records may only speak about the run they came from. */
 function checkBinding(text, h) {
@@ -128,7 +152,8 @@ function checkBinding(text, h) {
 /**
  * The queue handler: idempotent for one effect. Its result is stored in the ledger:
  *   staged   the whole artifact is in the evidence bucket with a staged ei_evidence row
- *   held     a credential was found in it; it stays in quarantine for a reviewer
+ *   held     a credential was found in it, or a redaction that no valid record
+ *            can carry; it stays in quarantine for a reviewer
  *   waiting  other batches of the same artifact have not arrived; the last one stages it
  * Anything that can never succeed throws PermanentError and becomes a dead letter.
  */
@@ -137,49 +162,60 @@ export function createProcessor({ db, evidence, quarantine, manifest, now = () =
   const recorded = (h) => db.prepare("SELECT id, artifact_digest, commit_sha FROM ei_provenance WHERE repository = ? AND workflow_run_id = ? AND run_attempt = ? AND artifact_name = ?")
     .bind(h.source_repository, h.source_run_id, h.source_run_attempt, h.source_artifact).first();
 
-  async function assemble(ctx, first, prov) {
-    if (first.of === 1) return { text: first.lines };
-    // Batches of one collection arrive together, so the nearest in time are
-    // read first and reading stops once every part is found.
-    const t = Date.parse(prov.recorded_at), away = (r) => Math.abs(Date.parse(r.recorded_at) - t);
-    const rows = (await manifest.listBySource(prov)).sort((a, b) => away(a) - away(b));
-    if (new Set(rows.map((r) => r.digest)).size < first.of) return { waiting: true };
-    const parts = new Map([[first.part, { digest: ctx.digest, lines: first.lines }]]);
-    let size = first.lines.length;
-    for (const row of rows) {
-      if (parts.size === first.of) break;
-      if (row.digest === ctx.digest) continue;
-      const r = await quarantine.read({ identity: ctx.identity, digest: row.digest });
-      if (!r.ok) throw new TransientError(`quarantine: ${r.reason}`);
-      const b = openBatch(r.bytes, row);
-      if (b.series !== first.series) continue;
-      if (b.held) return { held: true };
-      if ((size += b.lines.length) > MAX_ASSEMBLED_BYTES) refuse("artifact: too large to join");
-      if (parts.has(b.part) && parts.get(b.part).digest !== row.digest) refuse("artifact: two different batches claim one part");
-      parts.set(b.part, { digest: row.digest, lines: b.lines });
+  // All batches of a split artifact, in order. Every one but the last to
+  // arrive answers "waiting"; once the whole is staged the others say so too.
+  async function assemble(ctx, first) {
+    if (first.series === null) return first;
+    const known = await manifest.seriesResult(first.series);
+    if (known) return { result: known };
+    const rows = await manifest.listParts(first.series);
+    const numbers = new Set(rows.map((r) => r.part));
+    if (rows.length > numbers.size) refuse("artifact: two different batches claim one part");
+    if (numbers.size < first.total) return { result: { state: "waiting", part: first.part, of: first.total } };
+    const all = { changed: false, raw: [], clean: [] };
+    let size = 0;
+    for (const { part, provenance } of rows) {
+      let b = first;
+      if (provenance.digest !== ctx.digest) {
+        const r = await quarantine.read({ identity: ctx.identity, digest: provenance.digest });
+        if (!r.ok) throw new TransientError(`quarantine: ${r.reason}`);
+        b = openBatch(r.bytes, provenance);
+      }
+      if (b.held) return { result: { state: "held", reason: "restricted" } };
+      if (b.series !== first.series || b.part !== part) refuse("artifact: a batch differs from its recorded part");
+      if ((size += b.bytes) > MAX_ASSEMBLED_BYTES * 1.25) refuse("artifact: too large to join");
+      all.changed ||= b.changed;
+      for (const r of b.raw) all.raw.push(r);
+      for (const r of b.clean) all.clean.push(r);
     }
-    if (parts.size < first.of) return { waiting: true };
-    return { text: Array.from({ length: first.of }, (_, i) => parts.get(i + 1)?.lines ?? refuse("artifact: a part number is out of range")).join("") };
+    return all;
   }
 
   return async (ctx) => {
     const art = await ctx.readArtifact();
     const prov = art.provenance.find((p) => p.provenance_id === ctx.provenance_id);
     const batch = openBatch(art.bytes, prov);
-    if (batch.part > batch.of) refuse("artifact: a part number is out of range");
     if (batch.held) return { state: "held", reason: "restricted" };
-    const a = await assemble(ctx, batch, prov);
-    if (a.held) return { state: "held", reason: "restricted" };
-    if (a.waiting) return { state: "waiting", part: batch.part, of: batch.of };
+    if (batch.part > batch.total) refuse("artifact: a part number is out of range");
+    const a = await assemble(ctx, batch);
+    if (a.result) return a.result;
 
-    const v = validateArtifact(a.text, { maxErrors: 3 });
+    let text = toText(a.raw);
+    const v = validateArtifact(text, { maxErrors: 3 });
     if (!v.ok) refuse(`records: ${v.errors.map((e) => `line ${e.line} ${e.code}`).join(", ")}`);
+    if (a.changed) {
+      text = toText(rekey(a.clean));
+      // A marker that does not fit its field (a path, say) leaves nothing that may be stored.
+      if (!validateArtifact(text, { maxErrors: 1 }).ok) return { state: "held", reason: "not_redactable" };
+    }
     const h = batch.header;
-    checkBinding(a.text, h);
-    const bytes = new TextEncoder().encode(a.text);
+    checkBinding(text, h);
+    const bytes = new TextEncoder().encode(text);
 
     // One run attempt names an artifact once. Different content under a name
-    // that is already recorded is refused before anything is stored.
+    // that is already recorded is refused. Two of them processed at the same
+    // moment can both pass the first check; the loser is refused after the
+    // insert and leaves an object that no evidence row names.
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
     const agrees = (row) => { if (row && (row.artifact_digest !== digest || row.commit_sha !== h.source_commit)) refuse("provenance: this run attempt already has a different artifact of this name"); };
     agrees(await recorded(h));
@@ -207,8 +243,9 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
   });
   // No authorizer is passed: replay and reconcile are refused here. They need
   // a verified reviewer identity, which this Worker does not have.
+  const dlq = d1DeadLetters(db);
   const consumer = createConsumer({
-    ledger, dlq: d1DeadLetters(db), audit: d1Audit(db), quarantine, now: clock, policy: CONSUMER_POLICY,
+    ledger, dlq, audit: d1Audit(db), quarantine, now: clock, policy: CONSUMER_POLICY,
     handler: createProcessor({ db, evidence, quarantine, manifest, now }),
   });
   return {
@@ -224,6 +261,7 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
       }
       return sent;
     },
+    repairDeadLetters: () => dlq.repair(),
     prune: () => prune(db, Math.floor(now() / 1000)),
   };
 }

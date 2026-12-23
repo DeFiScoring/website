@@ -160,8 +160,8 @@ const PROD_MIGS = fs.readdirSync(path.join(root, "migrations")).filter((f) => f.
 const PROD_OBJECTS = createdObjects(PROD_MIGS);
 const mig = checkMigrations(MIGS, { productionObjects: PROD_OBJECTS, prefix: D1SCHEMA.table_prefix });
 check("migrations: the canonical ei_ schema (INT-019/021) passes, with its abort-only triggers", mig.ok && mig.count === 4 && D1SCHEMA.table_prefix === "ei_", mig.errors);
-check("migrations: the schema's triggers are all abort-only guards (52 of them)",
-  MIGS.reduce((n, m) => n + (m.sql.match(/CREATE TRIGGER/g) || []).length, 0) === 52 && MIGS.every((m) => !/AFTER\s+(INSERT|UPDATE|DELETE)/i.test(m.sql)));
+check("migrations: the schema's triggers are all abort-only guards (54 of them)",
+  MIGS.reduce((n, m) => n + (m.sql.match(/CREATE TRIGGER/g) || []).length, 0) === 54 && MIGS.every((m) => !/AFTER\s+(INSERT|UPDATE|DELETE)/i.test(m.sql)));
 check("migrations: non-SQL files in the directory (README.md) are ignored by the check, not migrated",
   fs.readdirSync(migDir).some((f) => !f.endsWith(".sql")) && runCheck(root).migrations === MIGS.length);
 const migRefuses = (files, rule) => checkMigrations(files).errors.some((e) => e.rule === rule);
@@ -292,8 +292,8 @@ try {
     try {
       db.exec("PRAGMA foreign_keys = ON");
       const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'").all().map((r) => r.name);
-      check("local D1: 26 tables, all ei_", tables.length === 26 && tables.every((t) => t.startsWith("ei_")), tables);
-      check("local D1: 52 triggers, all trg_ei_", db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().every((r) => r.name.startsWith("trg_ei_")) && db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get().n === 52);
+      check("local D1: 27 tables, all ei_", tables.length === 27 && tables.every((t) => t.startsWith("ei_")), tables);
+      check("local D1: 54 triggers, all trg_ei_", db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().every((r) => r.name.startsWith("trg_ei_")) && db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get().n === 54);
       check("local D1: four schema versions recorded", db.prepare("SELECT COUNT(*) AS n FROM ei_schema_versions").get().n === 4);
       const refused = (sql) => { try { db.exec(sql); return false; } catch { return true; } };
       const digest = "ab".repeat(32);
