@@ -19,14 +19,23 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
+  const forbiddenCalls = [];
+  const api = (url, route) => {
+    if (/checkout|billing|inference|specialist|workers-ai|top-up/i.test(url.pathname)) forbiddenCalls.push(url.pathname);
+    const body = {
+      "/api/auth/me": { success: true, user: { id: "u_usage_fixture" }, subscription: { tier: "pro" } },
+      "/api/wallets": { success: true, wallets: [] },
+    }[url.pathname] || {};
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  };
   const open = async (q, width, height, opts = {}) => {
-    const r = await H.newPage(browser, base, { width, height, deviceScaleFactor: SHOTS ? 2 : 1, ...opts });
+    const r = await H.newPage(browser, base, { width, height, api, ...opts });
     await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     await r.page.goto(base + "/dashboard/usage/" + q);
     await r.page.waitForSelector("#pu-rights tbody tr", { state: "attached" });
     return r;
   };
-  const shot = async (page, name, full = true) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage: full }); } };
+  const shot = async (page, name, full = true) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage: full, animations: "disabled" }); } };
 
   try {
     // ── default at 390×844: plan rights, quote, explicit acceptance by keyboard ──
@@ -60,13 +69,21 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       c.check("#860 after acceptance: hold, charge and release are stated; focus moves to the receipt", /up to USD 0\.02295 was held/.test(await P.locator("#pu-quote-status").innerText()) && /USD 0\.0145125 charged, USD 0\.0084375 released/.test(await P.locator("#pu-quote-status").innerText()) && (await P.evaluate(() => document.activeElement.id)) === "pu-rcpt-h");
       const rc = await P.locator("#pu-rcpt").innerText();
       c.check("#860 receipt: specialists, shared editor, waived retry, price book", /Portfolio specialist/.test(rc) && /Shared editor/.test(rc) && /Not charged: superseded internal retry/.test(rc) && /synthetic-2026-12-15/.test(rc), rc.slice(0, 300));
+      const specialist = P.locator("#pu-rcpt-lines tbody tr").filter({ hasText: "Portfolio specialist" });
+      const editor = P.locator("#pu-rcpt-lines tbody tr").filter({ hasText: "Shared editor" });
+      c.check("#860 receipt reports input and output counts by task", await specialist.locator('[data-label="Input tokens"]').innerText() === "2,000" && await specialist.locator('[data-label="Output tokens"]').innerText() === "350" && /3,000[\s\S]*450/.test(await editor.innerText()));
+      await shot(P, "usage-390-receipt", false);
       c.check("#860 the same acceptance cannot be pressed twice", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "true" && await P.locator("#pu-accept-tick").isDisabled());
       const st = await P.locator("#pu-stm").innerText();
       c.check("#860 statement: subscription, quota, held, runs, reversal, credits, invoice are separate", ["Subscription", "API data quota", "Held for running AI work", "Hosted AI run", "Reversal", "Credits", "Invoice INV-SIM-2026-12"].every((k) => st.includes(k)), st.slice(0, 400));
       c.check("#860 statement: exact total and once-rounded total; collection disabled; unknown invoice not zero", /USD 0\.0135125/.test(st) && /USD 0\.01\b/.test(st) && /No payment is collected/.test(st) && /amount unknown, not zero/.test(st));
       const [dl] = await Promise.all([P.waitForEvent("download"), P.locator("#pu-csv").click()]);
       const csv = fs.readFileSync(await dl.path(), "utf8");
-      c.check("#860 statement CSV downloads locally with the exact total", dl.suggestedFilename() === "statement-2026-12-sample.csv" && /total_exact,,0\.0135125/.test(csv));
+      c.check("#860 statement CSV downloads locally with the exact total and dispute reference", dl.suggestedFilename() === "statement-2026-12-sample.csv" && /total_exact,,0\.0135125/.test(csv) && /DSP-SAMPLE-01/.test(csv) && /Disputed \(DSP-SAMPLE-01 · open\)/.test(st));
+      const usage = await P.locator("#pu-history").innerText();
+      c.check("#860 history shows canceled with zero billed, pending with hold, and settled with reversal", /Canceled before dispatch[\s\S]*USD 0\.0 billed/.test(usage) && /Pending reconciliation[\s\S]*USD 0\.006 held/.test(usage) && /Settled with reversal/.test(usage));
+      await P.locator("#pu-duplicate").click();
+      c.check("#860 repeating a request returns its original run without a second charge", /The original run.*No new run or charge/.test(await P.locator("#pu-duplicate-status").innerText()) && await P.locator("#pu-history tbody tr").count() === 3);
       c.check("phone: no horizontal scroll at 390", (await H.horizontalOverflow(P)) <= 0, await H.horizontalOverflow(P));
       await shot(P, "usage-390-after-accept");
       await ctx.close();
@@ -75,13 +92,20 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     // ── ceiling and recurring controls ──
     {
       const { page: P, ctx } = await open("", 1440, 900);
+      await P.locator("#pu-quote-link").click();
+      await P.getByText("Show models, rates and tokens", { exact: true }).click();
+      await P.locator("#pu-hosted").evaluate((h) => h.scrollIntoView({ block: "start" }));
+      await shot(P, "usage-1440-quote", false);
+      await P.locator("#pu-statement").evaluate((h) => h.scrollIntoView({ block: "start" }));
+      await shot(P, "usage-1440-statement", false);
+      c.check("#860 ceiling: a 0.031 run is refused before any spend", /would be exceeded\. Nothing was reserved/.test(await P.locator("#pu-ceil-sum").innerText()));
       await P.fill("#pu-ceil-input", "1e3");
       await P.locator("#pu-ceil-form button[type=submit]").click();
       c.check("#860 ceiling: an invalid amount is refused, marked invalid and focused", /Enter an amount in USD/.test(await P.locator("#pu-ceil-msg").innerText()) && (await P.locator("#pu-ceil-input").getAttribute("aria-invalid")) === "true" && (await P.evaluate(() => document.activeElement.id)) === "pu-ceil-input");
       await P.fill("#pu-ceil-input", "0.01");
       await P.keyboard.press("Enter");
       c.check("#860 ceiling: lowering below use is allowed and says accepted runs are kept", /USD 0\.01 in this sample only/.test(await P.locator("#pu-ceil-msg").innerText()) && /no new AI run will start until next month/.test(await P.locator("#pu-ceil-msg").innerText()));
-      c.check("#860 ceiling: a 0.031 run is refused before any spend", /would be exceeded\. Nothing was reserved/.test(await P.locator("#pu-ceil-sum").innerText()));
+      c.check("#860 lowering the ceiling blocks the quote without changing past holds", /Ceiling[\s\S]*USD 0\.01[\s\S]*USD 0\.0195125/.test(await P.locator("#pu-ceil-sum").innerText()) && await P.locator("#pu-accept-tick").isDisabled() && /USD 0\.0 of AI allowance/.test(await P.locator("#pu-quote-warn").innerText()));
       const hist = await P.locator("#pu-rec-hist").innerText();
       c.check("#861 history: two reviews ran, the third skipped at its separate ceiling, not billable", (hist.match(/Ran within its maximum/g) || []).length === 2 && /Skipped: Your monthly AI ceiling would be exceeded/.test(hist) && /USD 0 \(not billable\)/.test(hist), hist);
       c.check("#861 next review previewed in local time", /2026-12-28 08:00 Europe\/Zurich/.test(await P.locator("#pu-rec-sum").innerText()));
@@ -104,16 +128,17 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     // ── each sample state ──
     const states = [
       ["tight", async (P) => /smaller run without the shared editor fits: up to USD 0\.01125/.test(await P.locator("#pu-quote-warn").innerText()) && await P.locator("#pu-accept-tick").isDisabled(), "#860 allowance short: smaller price and the included calculation offered; accept unavailable"],
-      ["none", async (P) => /not enough for any hosted run/.test(await P.locator("#pu-quote-warn").innerText()) && await P.locator("#pu-included").isEnabled(), "#860 allowance used: included calculation only"],
+      ["none", async (P) => /included calculation still works and costs nothing/.test(await P.locator("#pu-quote-warn").innerText()) && await P.locator("#pu-included").isEnabled() && await P.locator("#pu-smaller").isHidden(), "#860 allowance used: included calculation only"],
       ["expired", async (P) => /expired/.test(await P.locator("#pu-quote-sum").innerText()) && /expired/.test(await P.locator("#pu-accept-why").innerText()) && await P.locator("#pu-requote").isVisible(), "#860 price expired: cannot accept; Get a new price shown"],
       ["viewer", async (P) => /Only the payer and finance can see charges/.test(await P.locator("#pu-stm").innerText()) && !/USD 0\.0135125/.test(await P.locator("#pu-root").innerText().then((t) => t.split("Statement for")[1] || "")), "#860 report viewer: statement and ceiling show no financial detail"],
+      ["revoked", async (P) => /Billing access.*withdrawn/.test(await P.locator("#pu-stm").innerText()) && await P.locator("#pu-quote-sum dt").count() === 0 && await P.locator("#pu-history").isHidden() && await P.locator("#pu-csv").count() === 0 && await P.locator("#pu-back").isVisible(), "#860 revoked grant removes quote, history and export and offers a return"],
       ["paused", async (P) => /Paused because the plan changed/.test(await P.locator("#pu-rec-status").innerText()) && (await P.locator("[data-act=reconfirm]").count()) === 1 && (await P.locator("[data-act=resume]").count()) === 0, "#861 paused by a plan change: reconfirm, not a silent resume"],
       ["unavailable", async (P) => /unknown, not zero/.test(await P.locator("#pu-stm").innerText()) && (await P.locator("#pu-stm [data-retry]").count()) === 1 && !/USD 0\.0135125/.test(await P.locator("#pu-stm").innerText()), "usage unavailable: unknown, not zero, with retry"],
     ];
     for (const [q, test, name] of states) {
       const { page: P, ctx, errors } = await open(`?scenario=${q}`, 390, 844);
       c.check(name, (await test(P)) && errors.length === 0, errors);
-      const focusOf = { tight: "#pu-quote-h", none: "#pu-quote-h", expired: "#pu-quote-h", viewer: "#pu-stm-h", paused: "#pu-rec-h", unavailable: "#pu-stm-h" };
+      const focusOf = { tight: "#pu-hosted", none: "#pu-hosted", expired: "#pu-hosted", viewer: "#pu-root", revoked: "#pu-root", paused: "#pu-rec-h", unavailable: "#pu-statement" };
       await P.locator(focusOf[q]).evaluate((e) => e.scrollIntoView({ block: "start" }));
       await P.evaluate(() => window.scrollBy(0, -80));
       await shot(P, `usage-390-${q}`, false);
@@ -125,7 +150,34 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
         await P.locator("#pu-accept-tick").press("Space");
         c.check("#860 the smaller price can be accepted explicitly", (await P.locator("#pu-accept").getAttribute("aria-disabled")) === "false" && /up to USD 0\.01125/.test(await P.locator("#pu-accept-label").innerText()));
         await P.locator("#pu-accept").click();
-        c.check("#860 accepting the smaller price never shows the full run's receipt", await P.locator("#pu-rcpt").isHidden() && /up to USD 0\.01125 would be held/.test(await P.locator("#pu-quote-status").innerText()));
+        const smaller = await P.locator("#pu-rcpt").innerText();
+        c.check("#860 the smaller receipt is distinct, sub-cent and has no editor", /USD 0\.007575 \(less than one cent\)/.test(smaller) && /USD 0\.003675/.test(smaller) && !/Shared editor/.test(smaller));
+        await shot(P, "usage-390-smaller-receipt", false);
+      }
+      if (q === "expired") {
+        await P.locator("#pu-requote").click();
+        c.check("#860 expired quote is replaced with a fresh review and explicit confirmation", /10 min 00 s/.test(await P.locator("#pu-quote-sum").innerText()) && !await P.locator("#pu-accept-tick").isChecked() && await P.locator("#pu-requote").isHidden());
+      }
+      if (q === "none") {
+        await P.locator("#pu-included").click();
+        c.check("#860 the included calculation returns to personal work without a hosted receipt", await P.locator("#pu-rcpt").isHidden() && await P.locator("#pu-included-report").isVisible() && /no model call and no charge/.test(await P.locator("#pu-quote-status").innerText()));
+      }
+      if (q === "revoked") {
+        await P.locator("#pu-back").focus();
+        await P.keyboard.press("Enter");
+        await P.waitForURL(/\/dashboard\/(reports\/)?$/);
+        c.check("#860 keyboard recovery returns from a revoked grant to the reports or portfolio route", /\/dashboard\/(reports\/)?$/.test(new URL(P.url()).pathname));
+      }
+      if (q === "unavailable") {
+        await Promise.all([P.waitForURL(/scenario=loading/), P.locator("#pu-stm [data-retry]").click()]);
+        await P.locator("#pu-load-cancel").waitFor();
+        c.check("#860 retry has an interruptible loading state without placeholder amounts", /Loading the sample statement/.test(await P.locator("#pu-stm").innerText()) && await P.locator("#pu-csv").count() === 0);
+        await Promise.all([P.waitForURL(/scenario=unavailable/), P.locator("#pu-load-cancel").click()]);
+        await P.locator("#pu-stm [data-retry]").waitFor();
+        await Promise.all([P.waitForURL(/scenario=loading/), P.locator("#pu-stm [data-retry]").click()]);
+        await P.locator("#pu-load-complete").click();
+        await P.locator("#pu-csv").waitFor();
+        c.check("#860 retry can recover the sample statement after interruption", /USD 0\.0135125/.test(await P.locator("#pu-stm").innerText()));
       }
       if (q === "paused") {
         await P.locator("[data-act=reconfirm]").click();
@@ -137,7 +189,24 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     }
 
     // ── reflow: 320 to 1440 and 200% text ──
-    const sizes = [[320, 568], [390, 844], [430, 932], [768, 1024], [1440, 900]];
+    {
+      const { page: P, ctx } = await open("", 390, 844);
+      await P.emulateMedia({ reducedMotion: "reduce" });
+      await P.locator("#pu-hosted-opt-in").check();
+      await P.locator("#pu-accept-tick").check();
+      await Promise.all([P.waitForURL(/book=archive/), P.locator("#pu-book-choice").selectOption("archive")]);
+      await P.locator("#pu-history:not([hidden])").waitFor();
+      c.check("#860 changing to an empty book clears the previous quote and receipt", /No hosted AI runs/.test(await P.locator("#pu-history").innerText()) && await P.locator("#pu-hosted").isHidden() && await P.locator("#pu-rcpt").isHidden() && await P.locator("#pu-csv").count() === 0);
+      await Promise.all([P.waitForURL(/payer=studio/), P.locator("#pu-payer").selectOption("studio")]);
+      await P.locator("#pu-book").waitFor();
+      c.check("#860 another payer is denied even with its book selected", /Shared Studio book.*report viewer/.test(await P.locator("#pu-book").innerText()) && /Only the payer and finance/.test(await P.locator("#pu-stm").innerText()) && await P.locator("#pu-rec-sum dd").count() === 0 && await P.locator("#pu-csv").count() === 0);
+      await Promise.all([P.waitForURL(/payer=north/), P.locator("#pu-payer").selectOption("north")]);
+      await P.locator("#pu-hosted").waitFor();
+      c.check("#860 returning to the original payer requires fresh confirmation", !await P.locator("#pu-hosted-opt-in").isChecked() && !await P.locator("#pu-accept-tick").isChecked());
+      await ctx.close();
+    }
+
+    const sizes = [[320, 568], [360, 800], [375, 812], [390, 844], [430, 932], [768, 1024], [1440, 900]];
     const over = [];
     for (const [w, h] of sizes) {
       const { page: P, ctx } = await open("", w, h);
@@ -145,14 +214,19 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       const o = await H.horizontalOverflow(P);
       if (o > 0) over.push(`${w}: ${o}px`);
       if (w === 320) {
-        await P.evaluate(() => { document.documentElement.style.fontSize = "200%"; document.body.style.fontSize = "200%"; });
+        await P.locator("#pu-hosted, #pu-history, #pu-statement").evaluateAll((sections) => {
+          const text = sections.flatMap((section) => [...section.querySelectorAll("p, a, button, label, summary, h3, dt, dd, th, td, span")]);
+          const sizes = text.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+          text.forEach((element, i) => { element.style.fontSize = `${2 * sizes[i]}px`; });
+        });
         const z = await H.horizontalOverflow(P);
         if (z > 0) over.push(`320 at 200% text: ${z}px`);
+        await P.locator("#pu-quote-h").evaluate((h) => h.scrollIntoView({ block: "start" }));
         await shot(P, "usage-320-200pct", false);
       }
       await ctx.close();
     }
-    c.check("no horizontal document scroll at 320, 390, 430, 768, 1440 or at 320 with 200% text", over.length === 0, over);
+    c.check("no horizontal document scroll at 320, 360, 375, 390, 430, 768, 1440 or at 320 with 200% text", over.length === 0, over);
 
     // ── accessibility basics by script ──
     {
@@ -187,6 +261,7 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       c.check("a polite live region and status regions; every table has a caption and scoped headers", a11y.live && a11y.captions && a11y.headers, a11y);
       await ctx.close();
     }
+    c.check("usage interactions made no billing, checkout or inference requests", forbiddenCalls.length === 0, forbiddenCalls);
   } finally {
     server.close();
     await browser.close();

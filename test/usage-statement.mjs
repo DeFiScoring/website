@@ -23,6 +23,7 @@ console.log("#860 quote before approval");
 const q = S.buildQuote(tasks, ctx).quote;
 check("estimate 0.0145125 and hard maximum 0.02295 (synthetic 5× tariff)", q.estimate.usd === "0.0145125" && q.maximum.usd === "0.02295", { e: q.estimate, m: q.maximum });
 check("quote lists models, input/output rates, estimated counts, expiry, remaining allowance and a no-AI alternative", q.lines.every((l) => l.model && l.rates_usd_per_m.input && l.estimated_tokens.input) && q.expires_at && q.remaining_allowance.usd && /no model call/.test(q.no_ai_alternative), q);
+check("quote refuses estimates above the maximum and malformed counts", S.buildQuote([{ ...tasks[0], est_in: 3001 }], ctx).code === "invalid_token_bounds" && S.buildQuote([{ ...tasks[0], max_out: -1 }], ctx).code === "invalid_token_bounds", null);
 check("a sub-cent estimate is labelled, not shown as free", S.buildQuote([tasks[0]], { ...ctx, tariff_multiplier: 1 }).quote.estimate.label === "less than one cent", null);
 const tight = S.buildQuote(tasks, { ...ctx, remaining_allowance_nano: 12_000_000n }).quote;
 check("insufficient capacity: a smaller fresh quote that fits is offered, plus the included calculation", !tight.sufficient && tight.smaller_quote && BigInt(tight.smaller_quote.maximum.nano) <= 12_000_000n && tight.offer === "smaller_quote_or_included_calculation", tight);
@@ -48,6 +49,8 @@ check("billable total 0.0145125 carries no sub-cent label (it is above one cent)
 check("final price version is stated", receipt.final_price_version === P.PRICE_BOOK.revision, null);
 const specialistsSum = receipt.specialists.reduce((t, s) => t + BigInt(s.nano), 0n) + BigInt(receipt.shared_editor.nano);
 check("per-specialist amounts add up to the billable total", specialistsSum === BigInt(receipt.billable_total.nano), specialistsSum);
+const incompleteCounts = S.buildReceipt(q, { lines: [{ ...priced.lines[0], usage: { prompt_tokens: 2000 } }], taskOf, settle, price_version: P.PRICE_BOOK.revision });
+check("receipt keeps a missing reported counter unknown and allows a run without an editor", incompleteCounts.specialists[0].input_tokens === 2000 && incompleteCounts.specialists[0].output_tokens === null && incompleteCounts.shared_editor === null, incompleteCounts);
 
 console.log("#860 statement states");
 L.reserve({ key: "pending", scope: own({ ...sc, max_nano: 1_000_000n }), now: NOW }); L.allocate("pending", [{ task: "a", max_nano: 1_000_000n }]); L.dispatch("pending"); L.markUncertain("pending");
@@ -64,7 +67,7 @@ check("pending reconciliation is shown on the held line", stm.held.pending_recon
 check("duplicate request returns the original job (no new line)", dupReserve.replay === true && stm.billed_usage.filter((l) => l.kind === "billed_usage").length === 1, null);
 check("cap reached and grant revoked are refused before any spend", capHit.code === "over_member_cap" && revoked.code === "permission_denied", { capHit, revoked });
 check("a canceled job has no billed line", !stm.billed_usage.some((l) => l.job_id === L.jobs.get("canceled").job_id), null);
-check("disputed line carries its reference; reversal is its own line", stm.billed_usage[0].disputed.reference === "DSP-0001" && stm.billed_usage[1].kind === "reversal", stm.billed_usage);
+check("disputed line carries its reference; reversal is its own undisputed line", stm.billed_usage[0].disputed.reference === "DSP-0001" && stm.billed_usage[1].kind === "reversal" && stm.billed_usage[1].disputed === null, stm.billed_usage);
 check("statement total: exact 0.0135125, rounded 0.01 at the boundary only", stm.total.exact.usd === "0.0135125" && stm.total.rounded_usd === "0.01", stm.total);
 const csv = S.statementCsv(stm);
 check("statement download (CSV) includes every line and both totals", csv.split("\n").length === 6 && /total_exact,,0\.0135125/.test(csv) && /DSP-0001/.test(csv), csv);

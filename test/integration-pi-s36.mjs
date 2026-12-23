@@ -181,10 +181,9 @@ const planR = AP.compilePlan({ view, book_id: view.book_id, mode: "single", spec
 pass("4.1", "a single-specialist plan compiles from the sealed view and binds its hash and membership version", planR.ok && planR.plan.view_hash === view.view_hash && planR.plan.membership_version === book.version, planR);
 const plan = planR.plan;
 {
-  let threw = null, r = null;
-  try { r = S.buildQuote(plan.tasks, { payer_id: "pay_s36", book_id: view.book_id, remaining_allowance_nano: 50_000_000n, now: NOW }); } catch (e) { threw = e.message; }
-  gap("4.2", "#1021", "plan.tasks cannot be quoted as they are: buildQuote throws on the plan's task shape instead of refusing",
-    threw !== null && /BigInt/.test(threw), { threw, r });
+  const r = S.buildQuote(plan.tasks, { payer_id: "pay_s36", book_id: view.book_id, remaining_allowance_nano: 50_000_000n, now: NOW });
+  gap("4.2", "#1021", "the plan-to-quote adapter is still needed: the quote now refuses plan tasks without explicit estimated and maximum tokens",
+    r.code === "invalid_token_bounds", r);
 }
 // Integration adapter used by this suite (the shape #1021 proposes): maximum tokens from the plan's own limits.
 const quoteTasks = plan.tasks.map((t) => ({ task: t.task, model: t.model, est_in: 1000, est_out: 200, max_in: t.limits.input_tokens, max_out: t.limits.output_tokens }));
