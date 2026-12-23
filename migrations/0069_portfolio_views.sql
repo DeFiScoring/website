@@ -51,9 +51,18 @@ CREATE TRIGGER IF NOT EXISTS portfolio_views_no_update
 BEGIN
   SELECT RAISE(ABORT, 'portfolio_views is append-only');
 END;
+-- INSERT OR REPLACE fires no update trigger, and replacing a job would delete
+-- its views. A job that exists is left as it is, whatever the statement.
+CREATE TRIGGER IF NOT EXISTS portfolio_view_jobs_no_replace
+  BEFORE INSERT ON portfolio_view_jobs
+  WHEN EXISTS (SELECT 1 FROM portfolio_view_jobs WHERE job_id = NEW.job_id)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;
 CREATE TRIGGER IF NOT EXISTS portfolio_views_chain
   BEFORE INSERT ON portfolio_views
-  WHEN NEW.seq <> (SELECT COALESCE(MAX(seq), 0) + 1 FROM portfolio_views WHERE job_id = NEW.job_id)
+  WHEN EXISTS (SELECT 1 FROM portfolio_views WHERE job_id = NEW.job_id AND view_hash = NEW.view_hash)
+    OR NEW.seq <> (SELECT COALESCE(MAX(seq), 0) + 1 FROM portfolio_views WHERE job_id = NEW.job_id)
     OR NEW.supersedes IS NOT (SELECT view_hash FROM portfolio_views WHERE job_id = NEW.job_id AND seq = NEW.seq - 1)
 BEGIN
   SELECT RAISE(ABORT, 'portfolio_view_stale');

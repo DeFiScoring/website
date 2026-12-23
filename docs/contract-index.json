@@ -563,7 +563,7 @@
    "status": "main",
    "owner_issue": 847,
    "note": "claimed by DFS-20261223-S06N on #200 (issuecomment-8012332649); portfolio snapshot jobs and sealed views, append-only; additive",
-   "sha256": "4af669e42e1c3ef1835448c5e746235ed878e10187dd47492d2ecd0201c68824"
+   "sha256": "b07a94a0487e40152ceb968d633b7f7b1e4003cd9e7b5a7e717cac857cafcb72"
   }
  ],
  "tables": [

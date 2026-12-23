@@ -224,6 +224,9 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   let kept = 0;
   for (const q of ["UPDATE portfolio_views SET status = 'complete'", "UPDATE portfolio_view_jobs SET cutoff = 1", "INSERT INTO portfolio_views (job_id, seq, view_hash, status, supersedes, view_json, sealed_at) VALUES ('" + job + "', 4, 'h', 'complete', 'x', '{}', 1)"]) try { w.run(q); } catch { kept++; }
   check("the database refuses to edit a job or view, or to skip a version", kept === 3, kept);
+  const before = JSON.stringify([w.all("SELECT * FROM portfolio_view_jobs"), w.all("SELECT * FROM portfolio_views")]);
+  for (const q of ["INSERT OR REPLACE INTO portfolio_view_jobs SELECT job_id, user_id, portfolio_id, 9, 1, 'x', '{}', '{}', '[]', 1 FROM portfolio_view_jobs", "INSERT OR REPLACE INTO portfolio_views SELECT job_id, seq, view_hash, 'complete', supersedes, '{}', 1 FROM portfolio_views"]) try { w.run(q); } catch { /* refused */ }
+  check("nor can a replacing insert rewrite them", JSON.stringify([w.all("SELECT * FROM portfolio_view_jobs"), w.all("SELECT * FROM portfolio_views")]) === before);
 
   // Each case is its own job, at its own cutoff.
   const caseAt = async (over, mutate = (x) => x) => {
