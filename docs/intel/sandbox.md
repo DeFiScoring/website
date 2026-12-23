@@ -54,7 +54,7 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 | Backend | How | Tested here |
 |---|---|---|
 | `linux-namespaces` | util-linux `unshare`, `chroot`, `setpriv`, `prlimit`. As root it drops to user 65534. As any other user it uses a user namespace (`--map-root-user`) with every capability dropped. | **yes**, in both modes |
-| `docker`, `podman` | argument building only. The image must be pinned (`name@sha256:<64 hex>`) and is never pulled (`--pull never`): `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534:65534`, read-only workspace with tmpfs masks, and the same limits and environment. | **no**: refused by `run()` unless `allow_untested: true` |
+| `docker`, `podman` | argument building only. The image must be pinned (`name@sha256:<64 hex>`) and is never pulled (`--pull never`): `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534:65534`, read-only workspace with tmpfs masks, and the same limits and environment. | **no**: refused by `run()` unless `allow_untested: true`. See [limitations](#limitations) |
 
 **The launcher only finds its tools in system folders.** `detectBackend` looks only in `/usr/bin`, `/usr/sbin`, `/bin` and `/sbin`, never in the caller's `PATH`.
 - It refuses a user without user namespaces: either `kernel.unprivileged_userns_clone=0` or Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1`.
@@ -157,7 +157,11 @@ If the backend is unusable, the live section says so and is not run. The canarie
 
 ## Limitations
 
-- **Docker and Podman are not exercised.** There is no daemon in the build environment, so only their argument lists are tested, and `run()` refuses them by default. The flags follow the documented CLI. An engineer with a daemon should run the canaries with `allow_untested` before that backend is marked tested.
+- **Docker does not pass all canaries, and Podman has never been run.** `run()` refuses both by default. On 2026-12-23 the canaries ran once by hand against Docker 29.10.1 (cgroup v1, rootful, a local image of host binaries): **36 of 38 passed**. The suite does not repeat this, because it never contacts a daemon.
+  - `secret.env-allowlist` fails: Docker sets `HOSTNAME`, the container id.
+  - `escape.devices` fails: Docker adds its standard devices, including a writable `/dev/shm` outside `scratch_bytes`.
+  - That run found three defects, now fixed: masks for missing entries stopped every workspace run, a container that could not start counted as completed, and killing the client on a timeout left the container running.
+  - Accepting those two differences, or closing them, is a reviewer's decision. Until then the backend stays untested.
 - **macOS has no backend.** The macOS sandbox (`sandbox-exec`) is deprecated, so a Mac needs Docker or Podman, or a Linux VM. On a Mac, `check` exits 3.
 - **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, not resident memory, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
 - **cgroups are not used.** A CPU quota (as opposed to CPU seconds) and an I/O limit would need cgroup v2 delegation. That is later work, and the hardware module already reads cgroup limits.

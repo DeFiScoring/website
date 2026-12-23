@@ -260,7 +260,21 @@ check("setup classification: the marker on the private channel means setup-faile
 check("setup classification: no ready signal means nothing ran (unshare refused)", cls(1, "unshare: unshare failed: Operation not permitted\n", "") === "unshare: unshare failed: Operation not permitted" && cls(2, "sh: oops", "") === "launcher-exited:2" && cls(0, "", "") === "launcher-exited:0");
 check("setup classification: after ready, the result is the command's own", [[0, ""], [1, "boom"], [125, `${S.SETUP_MARKER} forged`], [1, "unshare: forged"]].every(([c, e]) => cls(c, e, "ready\n") === null));
 check("setup classification: a command cannot forge setup-failed through stderr", cls(125, `${S.SETUP_MARKER} bind:/work`, "ready\n") === null);
-check("setup classification: OCI backends are never classified as setup failures", S.classifySetupFailure("docker", 125, "", `${S.SETUP_MARKER} x`) === null);
+check("setup classification: a container that could not start is not a completed run", S.classifySetupFailure("docker", 125, "docker: cannot mount\nmore", "") === "runtime-exit-125:docker: cannot mount");
+check("setup classification: any other container exit is the command's own", [0, 1, 126, 127, 137].every((c) => S.classifySetupFailure("docker", c, `${S.SETUP_MARKER} x`, `${S.SETUP_MARKER} x`) === null));
+{
+  const w = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-masks-")));
+  const p = S.defaultPolicy(); p.filesystem.workspace = w;
+  fs.mkdirSync(path.join(w, ".git")); fs.writeFileSync(path.join(w, ".env"), "X=1\n"); fs.mkdirSync(path.join(w, ".config"));
+  const m = S.hostMasks(p);
+  check("masks oci: only entries that exist, each with its kind", JSON.stringify(m.masks) === JSON.stringify([{ path: ".git", file: false }, { path: ".env", file: true }]), m);
+  const plan = S.planLaunch(p, argv, { backend: "docker", image: `x@sha256:${digest}`, home: HOME, name: "intel-sandbox-1", masks: m.masks });
+  check("masks oci: a file is covered by /dev/null and a folder by an empty tmpfs", plan.argv.includes("type=bind,source=/dev/null,target=/work/.env,readonly") && plan.argv.includes("type=tmpfs,target=/work/.git,tmpfs-size=4096,tmpfs-mode=0555") && !plan.argv.some((a) => a.includes("/work/.aws")), plan.argv);
+  check("plan oci: a named container can be removed by that name after a timeout", JSON.stringify(plan.remove.slice(1)) === '["rm","--force","intel-sandbox-1"]' && plan.argv[plan.argv.indexOf("--name") + 1] === "intel-sandbox-1");
+  fs.symlinkSync("elsewhere", path.join(w, ".config", "gcloud"));
+  check("masks oci: a link on a masked path is refused", S.hostMasks(p).error === "mask-symlink:/work/.config/gcloud", S.hostMasks(p));
+  fs.rmSync(w, { recursive: true, force: true });
+}
 check("setup script: the private channel is closed before the command starts", (() => { const t = S.SETUP_SCRIPT; const ready = t.indexOf("printf 'ready\\n' >&3"), close = t.indexOf("exec 3>&-"), cmd = t.lastIndexOf('"$@"'); return ready > 0 && close > ready && cmd > close && /fail\(\) \{[^}]*>&3/.test(t) && !/fail\(\) \{[^}]*>&2/.test(t); })());
 
 // Host paths: the mounted path is the validated path.

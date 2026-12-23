@@ -35,6 +35,7 @@
 // so the restrictions can be checked without running anything.
 
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -434,11 +435,11 @@ function planLinux(policy, argv, env, { mount_root, tools, mode = "root" }) {
 
 const PINNED_IMAGE = /^[a-z0-9][a-z0-9._\/-]{0,200}@sha256:[0-9a-f]{64}$/;
 
-function planOci(policy, argv, env, { backend, image, tools }) {
+function planOci(policy, argv, env, { backend, image, tools, name, masks }) {
   if (typeof image !== "string" || !PINNED_IMAGE.test(image)) return { ok: false, code: "image-not-pinned" };
   const f = policy.filesystem, p = policy.process;
   const bin = (tools && tools[backend]) || `/usr/bin/${backend}`;
-  const a = [bin, "run", "--rm", "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
+  const a = [bin, "run", "--rm", ...(name ? ["--name", name] : []), "--pull", "never", "--network", "none", "--read-only", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--user", `${FIXED.uid}:${FIXED.gid}`, "--ipc", "private",
     "--pids-limit", String(p.max_processes), "--memory", String(p.address_space_bytes), "--memory-swap", String(p.address_space_bytes),
     "--ulimit", `nofile=${p.max_open_files}:${p.max_open_files}`, "--ulimit", `fsize=${p.max_file_bytes}:${p.max_file_bytes}`,
@@ -446,13 +447,35 @@ function planOci(policy, argv, env, { backend, image, tools }) {
     "--tmpfs", `/tmp:rw,nosuid,nodev,size=${f.scratch_bytes},mode=1777`, "--log-driver", "none", "--init"];
   if (f.workspace) {
     a.push("--mount", `type=bind,source=${f.workspace},target=${FIXED.workspace_mount},readonly`);
-    for (const m of f.workspace_mask) a.push("--mount", `type=tmpfs,target=${FIXED.workspace_mount}/${m},tmpfs-size=4096,tmpfs-mode=0555`);
+    // A runtime cannot create a missing mount point on a read-only workspace, and
+    // cannot mount a folder over a file, so run() passes only the entries that
+    // exist, with their kind.
+    for (const m of masks || f.workspace_mask.map((p) => ({ path: p, file: false }))) {
+      const target = `${FIXED.workspace_mount}/${m.path}`;
+      a.push("--mount", m.file ? `type=bind,source=/dev/null,target=${target},readonly` : `type=tmpfs,target=${target},tmpfs-size=4096,tmpfs-mode=0555`);
+    }
   }
   if (f.output) a.push("--mount", `type=bind,source=${f.output},target=${FIXED.output_mount}`);
   a.push("--workdir", f.workspace ? FIXED.workspace_mount : FIXED.home);
   for (const [k, val] of Object.entries(env).sort(([x], [y]) => x.localeCompare(y))) a.push("--env", `${k}=${val}`);
   a.push("--entrypoint", argv[0], image, ...argv.slice(1));
-  return { ok: true, backend, argv: a, env: { PATH: POSIX_PATH } };
+  return { ok: true, backend, argv: a, env: { PATH: POSIX_PATH }, ...(name ? { remove: [bin, "rm", "--force", name] } : {}) };
+}
+
+// The masked entries that exist, for the OCI backends: { masks } or { error }.
+// A link anywhere along one is refused, as the setup script does.
+export function hostMasks(policy) {
+  const f = policy.filesystem, masks = [];
+  for (const m of f.workspace ? f.workspace_mask : []) {
+    let at = f.workspace, st = null;
+    for (const part of m.split("/")) {
+      at = path.join(at, part);
+      try { st = fs.lstatSync(at); } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return { error: `mask-unreadable:${FIXED.workspace_mount}/${m}` }; st = null; break; }
+      if (st.isSymbolicLink()) return { error: `mask-symlink:${FIXED.workspace_mount}/${m}` };
+    }
+    if (st) masks.push({ path: m, file: !st.isDirectory() });
+  }
+  return { masks };
 }
 
 // ------------------------------------------------------------------------ run
@@ -479,8 +502,10 @@ export async function run(policy, argv, opts = {}) {
     if (backend === "linux-namespaces" && holdsKeys((opts.deps?.keys ?? nodeDeps().keys)())) return result({ code: "backend-unavailable", errors: ["caller-keyring-not-empty"], backend });
     let mountRoot = null;
     if (backend === "linux-namespaces") mountRoot = fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-"));
+    const oci = backend === "linux-namespaces" ? {} : { ...hostMasks(policy), name: `intel-sandbox-${crypto.randomBytes(8).toString("hex")}` };
+    if (oci.error) return result({ status: "setup-failed", code: "setup-failed", errors: [oci.error], backend });
     try {
-      const plan = planLaunch(policy, argv, { backend, mount_root: mountRoot, tools: det.tools, mode: det.mode, image: opts.image, home: opts.home });
+      const plan = planLaunch(policy, argv, { backend, mount_root: mountRoot, tools: det.tools, mode: det.mode, image: opts.image, home: opts.home, name: oci.name, masks: oci.masks });
       if (!plan.ok) return result({ code: plan.code, errors: plan.errors || [], backend });
       return await execute(plan, policy, opts.signal, started);
     } finally {
@@ -498,7 +523,9 @@ export async function run(policy, argv, opts = {}) {
 // before the script ran) means nothing ran. The command's own stderr is used
 // only to describe a launcher failure, never to decide that setup failed.
 export function classifySetupFailure(backend, code, stderr, channel) {
-  if (backend !== "linux-namespaces") return null;
+  // docker and podman exit 125 when they could not start the container. The
+  // command could exit 125 too, but calling that "not run" errs on the safe side.
+  if (backend !== "linux-namespaces") return code === 125 ? `runtime-exit-125:${String(stderr || "").split("\n")[0]}`.slice(0, 200) : null;
   const ch = String(channel || "");
   const at = ch.indexOf(SETUP_MARKER);
   if (at >= 0) return ch.slice(at + SETUP_MARKER.length).trim().split("\n")[0].slice(0, 200) || "unknown";
@@ -554,6 +581,23 @@ export function checkHostPaths(policy, realpath = fs.realpathSync, scan = specia
   return errors;
 }
 
+// The daemon may still be creating the container when the client dies, so a
+// failed removal is tried again for two seconds.
+async function removeContainer(plan) {
+  for (let i = 0; i < 10; i++) {
+    const done = await new Promise((resolve) => {
+      const c = spawn(plan.remove[0], plan.remove.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "ignore"] });
+      let text = "";
+      c.stdout.on("data", (b) => { text += b; });
+      c.on("error", () => resolve(false));
+      c.on("close", () => resolve(text.trim() === plan.remove.at(-1)));
+    });
+    if (done) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
 function execute(plan, policy, signal, started) {
   if (signal && signal.aborted) return Promise.resolve(result({ status: "aborted", code: "aborted", backend: plan.backend, duration_ms: Date.now() - started }));
   return new Promise((resolve) => {
@@ -587,7 +631,9 @@ function execute(plan, policy, signal, started) {
     let channelBytes = 0;
     if (child.stdio[3]) child.stdio[3].on("data", (b) => { if (channelBytes < 4096) { channel.push(b); channelBytes += b.length; } });
     child.on("error", (e) => { kill(); finish({ status: "spawn-failed", code: "spawn-failed", errors: [String(e && e.code || "error")] }); });
-    child.on("close", (code, sig) => {
+    child.on("close", async (code, sig) => {
+      // Killing the docker or podman client leaves its container running.
+      if ((timedOut || aborted) && plan.remove) { if (!(await removeContainer(plan))) return finish({ status: timedOut ? "timed-out" : "aborted", code: timedOut ? "timed-out" : "aborted", errors: ["container-not-removed"], exit_code: code, signal: sig }); }
       if (timedOut) return finish({ status: "timed-out", code: "timed-out", exit_code: code, signal: sig });
       if (aborted) return finish({ status: "aborted", code: "aborted", exit_code: code, signal: sig });
       const setup = classifySetupFailure(plan.backend, code, Buffer.concat(out.stderr).toString("utf8"), Buffer.concat(channel).toString("utf8"));
