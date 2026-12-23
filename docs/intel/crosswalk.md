@@ -1,6 +1,6 @@
 # Identity crosswalk (INT-022)
 
-Issue: #1090 · Contract: `tools/intel/contracts/crosswalk.v1.json` · Module: `tools/intel/lib/crosswalk.js` · Tests: `test/intel-crosswalk.mjs`
+Issues #1090 and #1166 · Contract `tools/intel/contracts/crosswalk.v1.json` · Module `tools/intel/lib/crosswalk.js` · Tests `test/intel-crosswalk.mjs`
 
 This is part of the isolated internal engineering-intelligence system. It is not a customer feature. It reads no production data and needs no credentials. The module is pure ESM. It has no network access, no bindings and no imports from `worker/`.
 
@@ -28,7 +28,7 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    - `similarity_hint`: a caller suggests a match, for example from an embedding search.
    - `agent_ref_moved`: an agent ref that already names one source now names another.
 
-   The same question is never opened twice.
+   The same question stays deduplicated. New observations after an approved split can open a fresh candidate for the pair.
 4. **Ambiguity resolves to `pending`.** An alias that names two unmerged canonicals, or that has an open `agent_ref_moved` candidate, resolves to `{status: 'pending', candidates, options}`. A caller never receives a guess. Source refs and canonical ids still resolve exactly.
 5. **Decisions need a second person.** `decide()` needs:
    - an `authorize(reviewer)` callback, which denies by default (reviewer roles belong to INT-026, #1094);
@@ -41,6 +41,16 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    - `distinct` closes the question and moves nothing.
 6. **Merges join finals.** A merge links the current final of one side to the current final of the other. The merge graph therefore stays a forest, with no cycles and no overwritten links, and every id resolves. A merge across kinds is refused (`kind_mismatch`). A merge of two ids that already share a final is refused (`merge_cycle`).
 7. **State is a replay of the log.** Every change goes through one writer, which appends an event. `replay(log)` rebuilds the identical store, and `snapshot()` gives canonical JSON for comparison and for export.
+
+## Reviewed split
+
+Call `decide(store, { candidate_id, decision: 'split', reviewer, reason, at }, { authorize })` with the candidate ID of the original merge. The reviewer must be authorized and independent of both the original proposer and the merge reviewer. The reason must be nonempty and `at` must be a real UTC timestamp at or after the merge. An unmerged candidate or a merge already split is refused.
+
+The `split_recorded` event removes the original live edge. Canonical records, revisions and the original merge review stay in the log. For a nested merge, the two sides resolve to the roots of their separate groups and unrelated edges stay in force. A new merge requires a fresh candidate and a new review.
+
+Agent aliases retain their source identities even when observations temporarily resolve to the same merged group. After a split, an alias observed on one side resolves to that side. An alias with observations on both sides becomes `pending` and gets an alias review candidate. An explicit alias review remains part of the history.
+
+The result carries `recheck: { canonical_ids, aliases, pending_aliases }` for the affected group. INT-029 can use this list and `splitRecheck(ledger, store, recheck)` from INT-023 to check rights and transitive dependents. The split and derived re-check list leave the rights ledger intact.
 
 ## Interfaces for other INT issues
 
@@ -55,13 +65,12 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
 
 ## Rejection codes
 
-`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`. A refused call writes nothing.
+`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`, `merge_not_active`, `already_split`, `reviewer_is_merge_reviewer`. A refused call writes nothing.
 
 ## Limitations
 
 - The store is in memory. Persistence waits for the INT-019 schema. The event and projection shapes are proposed in the contract, but no adapter is written.
 - Concurrency is not handled here. In D1, the unique idempotency key and a single writer per batch would give the same guarantee as rule 1. That needs a test against the real schema once it exists.
-- There is no unmerge. A wrong merge is corrected by a later decision on a new candidate, which INT-026 must authorize. Proposed as follow-up.
 - `similar_to` hints are trusted only to open a candidate. No similarity is computed here.
 - `observed_at` is the agent's clock and is recorded, not checked. Trusted recording time belongs to the ingest layer.
 

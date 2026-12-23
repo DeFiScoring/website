@@ -106,6 +106,13 @@
     "derivation_recorded",
     "revocation_recorded"
   ],
+  "crosswalk_split": {
+    "issue": "#1166",
+    "scope": "right_recorded and revocation_recorded carry subjects; derivation_recorded carries child_scope and parent_scope. Each captures the crosswalk group at recording time.",
+    "evaluation": "Pre-merge records stay with their original side. Group records and derivations apply to the recorded members, with the strictest effective rights record winning.",
+    "legacy": "Recover scope using crosswalk history at recording time. At a merge or split timestamp tie, apply grants only to certain members and restrictions to possible members.",
+    "recheck": "splitRecheck(ledger, crosswalk, splitResult.recheck) reports affected canonicals, transitive derived items, aliases, pending aliases, and uses for INT-029."
+  },
   "evaluation_order": [
     "identity resolves to exactly one canonical (pending or unknown: deny)",
     "every REQUIRES use is permitted",
