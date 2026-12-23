@@ -44,11 +44,13 @@
       const rawTotal = data.portfolioFiat != null ? data.portfolioFiat : data.total_value_usd;
       const total = rawTotal == null ? null : Number(rawTotal);
       const fiat = (data.fiat || "USD").toUpperCase();
-      document.getElementById("port-total").textContent = fmtFiat(total, fiat);
-      document.getElementById("port-count").textContent = data.positions.length;
+      document.getElementById("port-total").textContent = data.unavailable ? "—" : fmtFiat(total, fiat);
+      document.getElementById("port-count").textContent = data.unavailable ? "—" : data.positions.length;
 
       const heat = document.getElementById("port-heatmap");
-      if (data.positions.length === 0) {
+      if (data.unavailable) {
+        heat.innerHTML = '<div class="defi-empty">Balances could not be read just now.</div>';
+      } else if (data.positions.length === 0) {
         heat.innerHTML = '<div class="defi-empty">No native balances detected on Phase 1 chains.</div>';
       } else {
         heat.innerHTML = data.positions.map((p) =>
@@ -82,7 +84,13 @@
       document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: data }));
     } catch (e) {
       console.error(e);
-      setNotice("port-notice", "Unable to load balances: " + e.message);
+      // Figures from an earlier read must not stay beside a failure (#1043).
+      ["port-total", "port-count"].forEach((id) => { document.getElementById(id).textContent = "—"; });
+      ["port-heatmap", "port-tbody"].forEach((id) => { document.getElementById(id).innerHTML = ""; });
+      document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: null }));
+      setNotice("port-notice", e.status === 401 ? "Your session has ended. Sign in again to see your balances. Nothing was deleted."
+        : e.status === 403 ? "You do not have access to these balances."
+        : "Unable to load balances: " + e.message);
     }
   }
 

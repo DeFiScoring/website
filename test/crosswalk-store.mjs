@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment, addMapping, closeRow } from "../worker/lib/registry.js";
 import { reconcile } from "../worker/lib/reconcile.js";
+import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { recordRun, priorFor, closeFinding, openFindings, coverageSummary, storeAvailable } from "../worker/lib/crosswalk-store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -246,6 +247,23 @@ await db.prepare("UPDATE registry_identifier_mappings SET state = 'disputed' WHE
 const covDisp = await coverageSummary(db, { asOf: t8 + 2000 });
 const pc = covDisp.providers["provider-c"];
 check("a disputed mapping counts as disputed, never as mapped, and still reconciles", covDisp.reconciles && pc.totals.disputed === 1 && pc.totals.mapped === 0 && pc.totals.unmapped === 4 && pc.by_chain["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"].disputed === 1 && pc.last_run === null, pc);
+
+/* ---------- 12b. the same summary over HTTP ---------- */
+{
+  const read = async (q, d = db) => { const r = await handleV1Coverage(new Request(`https://defiscoring.test/api/v1/coverage?${q}`), { HEALTH_DB: d }, { now: () => t8 + 5000 }); return { status: r.status, cc: r.headers.get("cache-control"), body: await r.json() }; };
+  const h = await read(`scope=crosswalk&as_of=${t8 + 2000}&known_at=${t8 + 2000}`);
+  check("HTTP: every provider with its own totals, per chain, reconciling to the registry", h.status === 200 && h.body.data.length === 3 && h.body.meta.coverage.registry.deployments === 5
+    && h.body.data.every((p) => p.totals.mapped + p.totals.disputed + p.totals.unmapped === 5 && p.by_chain.reduce((n, c) => n + c.registry, 0) === 5), h.body);
+  check("HTTP: states its as-of time; pinned on both times it is cached long", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("86400"), h.body.meta);
+  const c = h.body.data.find((p) => p.provider === "provider-c");
+  check("HTTP: a provider never run has last_run null with a reason", c.last_run === null && c.reason === "no-run-recorded", c);
+  check("HTTP: no provider id, run id or finding detail is served", !/pb-c|pc-d|run-\d/.test(JSON.stringify(h.body)));
+  const none = await read(`scope=crosswalk&as_of=${T0 + DAY / 2}`);
+  check("HTTP: before any mapping or run → none-yet, with the registry total stated", none.body.status === "none-yet" && none.body.data.length === 0 && none.body.meta.coverage.registry.deployments === 5, none.body);
+  const broken = await read("scope=crosswalk", { prepare() { throw new Error("D1_ERROR"); } });
+  check("HTTP: unreadable registry → 503, not zero coverage", broken.status === 503 && broken.body.status === "unavailable", broken.body);
+  check("HTTP: unknown scope or malformed as_of → 400; the cohort read still needs a cohort", (await read("scope=x")).status === 400 && (await read("scope=crosswalk&as_of=soon")).status === 400 && (await read("")).status === 400);
+}
 
 /* ---------- 13. query plans ---------- */
 const plan = async (sql, ...b) => (await db.prepare("EXPLAIN QUERY PLAN " + sql).bind(...b).all()).results.map((r) => r.detail).join(" | ");
