@@ -221,7 +221,6 @@ async function alertCase(kind) {
   if (faulted) assertCase("alert-scan", kind, "c", "the rule on the healthy chain still fires", !!r2.last_fired_at, fired);
   if (faulted) {
     // (d) An unread price must not use up the rule's cooldown: the next scan evaluates it again.
-    for (const kv of [env.DEFI_CACHE, env.PROFILE_CACHE]) kv.store?.clear?.();
     const ok = harnessFor("healthy", () => false);
     try { await scanAlertRules(env, { waitUntil() {} }); } finally { ok.restore(); }
     const later = await env.HEALTH_DB.prepare("SELECT last_fired_at FROM alert_rules WHERE id = 'r1'").first();
