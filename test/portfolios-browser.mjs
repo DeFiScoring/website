@@ -173,6 +173,23 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)));
     await ctx.close();
   }
+  { // a file, through the import page and the real import routes
+    const w = world(), id = await w.make("Main", [["a1", "linked"]]), { page, ctx, sent } = await open(w, "?portfolio=" + id);
+    await page.locator("#pf-import").click(); await page.waitForSelector("#pi-paste");
+    const paste = async (t) => { await page.fill("#pi-paste", t); await page.locator("#pi-form button").click(); await page.waitForFunction(() => !document.getElementById("pi-out").hasAttribute("aria-busy") && document.getElementById("pi-out").innerHTML !== ""); };
+    const count = () => w.one("SELECT (SELECT COUNT(*) FROM portfolio_positions) held, (SELECT COUNT(*) FROM portfolio_sources WHERE type = 'file') sources, (SELECT COUNT(*) FROM portfolio_import_runs WHERE status = 'preview') open");
+    await paste("chain,contract,quantity\nethereum," + W("c1") + ",-1");
+    c.check(at("import: a bad row is named and nothing is stored"), /negative/.test(await page.locator("#pi-out").innerText()) && Object.values(count()).join() === "0,0,0", count());
+    await paste("chain,contract,quantity\nethereum," + W("c1") + ",1.5");
+    await page.waitForSelector("[data-confirm]");
+    c.check(at("import: the preview stores no holding"), Object.values(count()).join() === "0,1,1", count());
+    await paste("chain,contract,quantity\nethereum," + W("c1") + ",1.50\nethereum," + W("c2") + ",0.000000000000000001");
+    await page.waitForFunction(() => document.querySelectorAll("#pi-out tr[data-row]").length === 2);
+    c.check(at("import: a corrected file replaces the earlier preview"), Object.values(count()).join() === "0,1,1", count());
+    await page.locator("[data-confirm]").click(); await page.waitForSelector('[data-banner="imported"]');
+    c.check(at("import: confirmed holdings are stored to the last digit"), count().held === 2 && /2 position/.test(await page.locator("#pi-out").innerText()) && w.all("SELECT quantity FROM portfolio_positions ORDER BY quantity").map((r) => r.quantity).join() === "0.000000000000000001,1.50", [count(), sent.slice(-2)]);
+    await ctx.close();
+  }
   { // who may see what
     const w = world(), theirs = await w.make("Theirs secret", [["b1", "linked"]], "ses_b");
     const say = async (name, query, opts, re) => {

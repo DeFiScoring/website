@@ -62,6 +62,7 @@ function draw() {
   $("#pf-members").innerHTML = open ? V.membersHtml(members, labels, !!capacity?.selection_required) : `<p data-state="none">Create a portfolio below to group your wallets.</p>`;
   $("#pf-snaps").innerHTML = V.snapshotsHtml(jobs);
   for (const el of [$("#pf-add-card"), $("#pf-snap-card"), $('[data-act="delete"]')]) el.hidden = !open;
+  if (open) $("#pf-import").search = "?id=" + encodeURIComponent(id);
   drawChoices();
 }
 function closeConfirm(focusBack = true) {

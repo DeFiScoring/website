@@ -46,7 +46,7 @@ export function world({ tier = "pro", linked = ["a1", "a2"], watched = ["d1", "d
     return id;
   };
   const membership = new D1MembershipStore(db), views = new D1PortfolioViewStore(db, membership);
-  return { api, json, make, link, views, sql,
+  return { api, json, make, link, views, sql, one: (q) => db.db.prepare(q).get(), all: (q) => db.db.prepare(q).all(),
     members: async (id) => (await json("GET", `/api/v1/portfolios/${id}/members`)).body,
     setTier: async (t) => { sql("UPDATE subscriptions SET tier = ? WHERE user_id = 'usr_a'", t); await syncPlanMembership(env, "usr_a"); } };
 }

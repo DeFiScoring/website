@@ -107,5 +107,8 @@ Account export (`portfolio_snapshots`) and deletion cover both tables.
 - A removal, a deletion and a smaller plan say what stops and what is kept first.
 - Ticks survive a trip to a wallet app for 15 minutes, in the same tab, unless
   the portfolio changed meanwhile.
-- Not on the page yet: file imports, and control proof (#846).
+- Files are imported on `/research/portfolio/import/?id=prt_…`, which the page
+  links to. It previews, asks for every choice, and confirms the run it
+  previewed. Checking a corrected file replaces the earlier preview.
+- Not on the page yet: control proof (#846).
 - Not tested: a real phone, a real wallet app, a screen reader.
