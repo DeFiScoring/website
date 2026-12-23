@@ -8,12 +8,16 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"b3b4c5fa2fd3b26e4269e00d2ba36c55\""
+    "etag": "\"9efd638fb0e9167945d629f81776688d\""
   },
   "body": {
     "data": [
       {
         "request_id": "crq_hwqexpqx278cda5cckwcxa5j6d",
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_7mvm03n55bqa28jw889c5502rj"
+        },
         "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
         "subject_type": "asset",
         "field": "ticker",
@@ -41,6 +45,10 @@
       },
       {
         "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+        },
         "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
         "subject_type": "asset",
         "field": "issuer",
@@ -102,6 +110,10 @@
         "request_id": "string",
         "restatement_ref": "null",
         "state": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
         "subject_id": "string",
         "subject_type": "string"
       }

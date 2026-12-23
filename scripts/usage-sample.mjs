@@ -43,13 +43,29 @@ export function build() {
   const actions = [
     ["report_save", "Save a report"], ["report_export_pdf", "Export a report as PDF"], ["report_export_csv", "Export a report as CSV"],
     ["report_export_json", "Export a report as JSON"], ["deterministic_scenario", "Run a stress scenario"], ["alert_evaluation", "Evaluate alerts"],
-    ["cache_hit", "Reopen a cached result"], ["mcp_read", "Read from an external assistant (MCP)"], ["legacy_explanation", "Daily AI explanation"],
+    ["cache_hit", "Reopen a cached result"], ["mcp_read", "Read from an external assistant (MCP)"], ["local_file_export", "Local file export"],
+    ["anonymous_export", "Anonymous public export"], ["legacy_explanation", "Daily AI explanation"],
     ["hosted_specialist_run", "Hosted AI review"],
   ];
-  const rights = actions.map(([action, label]) => {
-    const d = PR.decide("pro", action, { flag: true, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: action === "hosted_specialist_run" ? false : undefined, legacy_used_today: 0 });
+  const right = (kind, [action, label], flag) => {
+    const d = PR.decide(kind, action, { flag, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: false, legacy_used_today: 0 });
     return { action, label, allowed: d.allowed, consumes: d.consumes, reason: d.reason, host_fees: d.host_fees ?? null };
-  });
+  };
+  const reports = actions.filter(([action]) => action.startsWith("report_"));
+  const accounts = Object.fromEntries(PR.ACCOUNT_KINDS.map((kind) => [kind, {
+    invoice: PR.invoiceBoundary(kind, { flag: true }), limits: PR.capacityLimits(kind),
+    rights: actions.map((action) => right(kind, action, true)),
+    legacy_reports: reports.map((action) => right(kind, action, false)),
+  }]));
+  const capacity = {
+    linked: Array.from({ length: 10 }, (_, i) => `Wallet ${String(i + 1).padStart(2, "0")}`),
+    watched: Array.from({ length: 60 }, (_, i) => `Watch ${String(i + 1).padStart(2, "0")}`),
+    scheduled: [
+      { label: "Wallet 01 review", wallet: "Wallet 01", scope: "linked", state: "active" },
+      { label: "Wallet 08 review", wallet: "Wallet 08", scope: "linked", state: "active" },
+      { label: "Watch 56 review", wallet: "Watch 56", scope: "watched", state: "active" },
+    ],
+  };
 
   // ── #860 quote → explicit acceptance → hold → settle → receipt ───────────
   const tasks = [
@@ -62,7 +78,7 @@ export function build() {
   const quote = S.buildQuote(tasks, qctx).quote;
   const digest = A.quoteDigest(quote);
   const tight = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 12_000_000n }).quote;
-  const none = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 1n }).quote;
+  const none = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 0n }).quote;
   const acc = A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: CLOCK, confirmed: true, shown_digest: digest });
   const refusals = {
     unconfirmed: A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: CLOCK, confirmed: false, shown_digest: digest }).code,
@@ -136,7 +152,7 @@ export function build() {
     label: "Sample usage for Book North — simulated data, synthetic rates, nothing is billed",
     clock: new Date(CLOCK).toISOString(),
     price_book: { revision: REV, effective_from: P.PRICE_BOOK.effective_from, digest: P.bookDigest(P.PRICE_BOOK), note: "Synthetic list rates for arithmetic only. Not a published price." },
-    rights,
+    accounts, capacity,
     quote, quote_digest: digest, tight, none, acceptance: acc.acceptance, acceptance_refusals: refusals, hold: { ok: held.ok, job_id: held.job?.job_id },
     receipt,
     statement, viewer_statement: viewerStatement, statement_csv: csv,

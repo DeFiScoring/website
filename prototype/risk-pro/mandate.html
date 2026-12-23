@@ -36,20 +36,56 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
 <main id="main">
 
 <h1>Investment policy limits</h1>
-<p class="k">As of <time datetime="2026-12-10T00:00:00Z">10 Dec 2026</time> · frozen exposure · policy owner Portfolio manager M-2 · review Risk committee</p>
+<p id="mandate-scope" class="k">As of <time datetime="2026-12-10T00:00:00Z">10 Dec 2026</time> · policy owner Portfolio manager M-2 · review Risk committee</p>
 <div role="status" aria-live="polite" id="live"></div>
+<style>
+#mandate-workspace input:not([type=checkbox]),#mandate-workspace textarea{min-height:44px;padding:8px 12px;border:1px solid #3a3a3a;border-radius:8px;background:#171717;color:inherit;font:inherit;max-width:100%}
+#mandate-workspace :is(input,textarea):focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#mandate-workspace textarea{display:block;width:100%;margin:8px 0;font-family:monospace}
+#mandate-workspace ul{overflow-wrap:anywhere}
+.mandate-field{display:grid;align-content:start;gap:4px;min-width:0}
+</style>
+<div id="mandate-workspace">
+<details id="import-review"><summary>Review local positions</summary><div>
+<p class="k">Use synthetic asset IDs ast_aaa and ast_bbb. Marks are frozen at the cutoff above. Unresolved rows stay in the comparison.</p>
+<form id="entry" class="toolbar">
+  <label class="mandate-field">Asset <select name="asset"><option value="ast_aaa">Issuer A notes</option><option value="ast_bbb">Issuer B fund</option></select></label>
+  <label class="mandate-field">Quantity <input name="quantity" inputmode="decimal" size="10" required></label>
+  <button type="submit">Add row to CSV</button>
+</form>
+<label for="csv">Local CSV</label>
+<textarea id="csv" rows="5" spellcheck="false">asset_id,quantity
+ast_aaa,1
+ast_bbb,1</textarea>
+<div class="toolbar"><button id="review-csv" type="button">Review CSV</button><button id="undo-csv" type="button">Undo edits</button><button id="cancel-csv" type="button">Cancel review</button></div>
+<ul id="import-notes" aria-label="CSV review"></ul>
+<label id="duplicate-confirm" hidden><input id="keep-duplicates" type="checkbox"> Retain duplicate rows as separate lots</label>
+<button id="use-csv" type="button" disabled>Use reviewed positions</button>
+</div></details>
 <div class="grid">
 <section class="card" aria-labelledby="h-prior"><h2 id="h-prior">Current policy v3</h2><p>Single issuer above 80% of portfolio value is a breach.</p><ul id="prior"></ul></section>
-<section class="card" aria-labelledby="h-next"><h2 id="h-next">Proposed v4 (proposed)</h2><p>Single issuer above 60% (dry run on the same frozen exposure).</p><ul id="next"></ul></section>
+<section class="card" aria-labelledby="h-next"><h2 id="h-next">Draft policy</h2>
+<form id="draft">
+  <div class="toolbar">
+    <label class="mandate-field">Group by <select name="group"><option>issuer</option><option>custodian</option><option>oracle</option><option>bridge</option><option>market</option><option>asset</option></select></label>
+    <label class="mandate-field">Denominator <select name="denominator"><option value="portfolio_value">Portfolio value</option><option value="assessed_value">Assessed value</option></select></label>
+    <label class="mandate-field">Comparison <select name="operator"><option value="gt">Above</option><option value="ge">At or above</option></select></label>
+    <label class="mandate-field">Limit (%) <input name="percent" inputmode="decimal" size="8" value="60" required></label>
+  </div>
+  <div class="toolbar"><button type="submit">Run comparison</button><button type="button" id="reset-draft">Reset draft</button><button type="button" id="keep-revision">Keep revision for review</button></div>
+</form>
+<p id="comparison-basis" class="k"></p><ul id="next"></ul><p id="revision-status" class="k"></p>
+</section>
 </div>
-<section aria-labelledby="h-exp"><h2 id="h-exp">Exposure by group</h2><div class="toolbar"><label for="grp">Group by </label><select id="grp"><option>issuer</option><option>custodian</option><option>oracle</option><option>bridge</option><option>market</option></select></div>
-<div class="tablewrap"><table id="exp"><caption class="k">Values in USD. Unassessed positions are listed, never dropped.</caption><thead><tr><th scope="col">Group</th><th scope="col">Position</th><th scope="col" class="num">Value</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-exp"><h2 id="h-exp">Exposure by group</h2><div class="toolbar"><label for="grp">Group by </label><select id="grp"><option>issuer</option><option>custodian</option><option>oracle</option><option>bridge</option><option>market</option><option>asset</option></select></div>
+<div class="tablewrap"><table id="exp"><caption id="coverage" class="k"></caption><thead><tr><th scope="col">Group</th><th scope="col">Position</th><th scope="col" class="num">Value (USD)</th></tr></thead><tbody></tbody></table></div></section>
 <section aria-labelledby="h-exact"><h2 id="h-exact">Exact threshold check</h2><ul><li>80.00%: <span class="s-ok">clear</span></li><li>80.04%: <span class="s-bad">breach</span></li><li>80.06%: <span class="s-bad">breach</span></li></ul>
 <p class="s-warn">With an unpriced vault share the result is <strong>indeterminate</strong> (missing valuation), not clear.</p></section>
-<section aria-labelledby="h-ex"><h2 id="h-ex">Exception</h2><div id="exc"></div></section>
-<section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div></section>
+<section aria-labelledby="h-ex"><h2 id="h-ex">Recorded exception</h2><div id="exc"></div><p><a href="treasury.html">Review cash deadlines and settlement scenarios</a></p></section>
+<section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div><button id="decision-pair" type="button" hidden>Download decision comparison</button><div id="attached-report" hidden></div></section>
+</div>
 </main>
-<script type="application/json" id="data">{"at":"2026-12-10T00:00:00Z","prior":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v3","threshold":{"percent":"80","op":"gt"},"schema":"mandate/1"},"next":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v4 (proposed)","threshold":{"percent":"60","op":"gt"},"schema":"mandate/1"},"positions":[{"position_id":"Issuer A notes","value":"8004","groups":{"issuer":"Issuer A","custodian":"Custodian K","oracle":"Oracle O1","bridge":"none","market":"Market M1"}},{"position_id":"Issuer B fund","value":"1996","groups":{"issuer":"Issuer B","custodian":"Custodian K","oracle":"Oracle O2","bridge":"Bridge X","market":"Market M2"}}],"current":{"policy_id":"POL-7","policy_version":"v3","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt","excepted":true,"exception":{"id":"EX-12","state":"approved","assigned_to":"Reviewer R-4","expires_at":"2026-12-31T00:00:00Z","trace":[{"at":"2026-12-02","by":"M-2","action":"requested"},{"at":"2026-12-03","by":"R-4","action":"approved"}]}},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"dry":{"current":{"policy_id":"POL-7","policy_version":"v3","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"proposed":{"policy_id":"POL-7","policy_version":"v4 (proposed)","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"3/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"3/5","op":"gt"}],"unassessed":[]},"changes":[{"key":"Issuer A","before":"breach","after":"breach","changed":false},{"key":"Issuer B","before":"clear","after":"clear","changed":false}],"accepted":false},"unknown":{"policy_id":"POL-7","policy_version":"v3","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"indeterminate","reason":"missing_valuation","known_share":"2001/2500","missing_positions":1},{"key":"Issuer B","state":"indeterminate","reason":"missing_valuation","known_share":"499/2500","missing_positions":1},{"key":"Issuer C","state":"indeterminate","reason":"missing_valuation","known_share":"0","missing_positions":1}],"unassessed":["Unpriced vault share"]},"preview":{"kind":"treasury_schedule","locked":true,"export":false,"value":"A dated schedule of which bills are covered, by which sources, with time zones, evidence IDs and exclusions."},"exactCases":[{"share":"80.00%","state":"clear"},{"share":"80.04%","state":"breach"},{"share":"80.06%","state":"breach"}]}</script>
+<script type="application/json" id="data">{"at":"2026-12-10T00:00:00Z","prior":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v3","threshold":{"percent":"80","op":"gt"},"schema":"mandate/1"},"next":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v4 (proposed)","threshold":{"percent":"60","op":"gt"},"schema":"mandate/1"},"positions":[{"asset_id":"ast_aaa","position_id":"Issuer A notes","value":"8004","groups":{"issuer":"Issuer A","custodian":"Custodian K","oracle":"Oracle O1","bridge":"none","market":"Market M1","asset":"Issuer A notes"}},{"asset_id":"ast_bbb","position_id":"Issuer B fund","value":"1996","groups":{"issuer":"Issuer B","custodian":"Custodian K","oracle":"Oracle O2","bridge":"Bridge X","market":"Market M2","asset":"Issuer B fund"}}],"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt","excepted":true,"exception":{"id":"EX-12","state":"approved","assigned_to":"Reviewer R-4","expires_at":"2026-12-31T00:00:00Z","trace":[{"at":"2026-12-02","by":"M-2","action":"requested"},{"at":"2026-12-03","by":"R-4","action":"approved"}]}},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"dry":{"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"proposed":{"policy_id":"POL-7","policy_version":"v4 (proposed)","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"3/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"3/5","op":"gt"}],"unassessed":[]},"changes":[{"key":"Issuer A","group_by":"issuer","before":"breach","after":"breach","changed":false},{"key":"Issuer B","group_by":"issuer","before":"clear","after":"clear","changed":false}],"accepted":false},"unknown":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"indeterminate","reason":"missing_valuation","known_share":"2001/2500","missing_positions":1},{"key":"Issuer B","state":"indeterminate","reason":"missing_valuation","known_share":"499/2500","missing_positions":1},{"key":"Issuer C","state":"indeterminate","reason":"missing_valuation","known_share":"0","missing_positions":1}],"unassessed":["Unpriced vault share"]},"preview":{"value":"Compare a draft investment policy against the current revision and export the decision record."},"evidence_ids":["EV-X7-EXPOSURE","EV-X7-POLICY"],"exactCases":[{"share":"80.00%","state":"clear"},{"share":"80.04%","state":"breach"},{"share":"80.06%","state":"breach"}]}</script>
 <script>
 
 const DATA = JSON.parse(document.getElementById("data").textContent);
@@ -69,15 +105,1161 @@ function reportControls(kind){
   document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
 }
 
-const currentSection = () => ({ section_hash: "sha256:policy-comparison-preview", rows: DATA.dry.changes });
-const li = (d) => '<li><span class="' + (d.state === "breach" ? "s-bad" : d.state === "clear" ? "s-ok" : "s-warn") + '">' + esc(d.key) + ': ' + esc(d.state) + (d.excepted ? ' (exception EX-12 active, breach still shown)' : '') + '</span></li>';
-document.getElementById("prior").innerHTML = DATA.current.decisions.map(li).join("");
-document.getElementById("next").innerHTML = DATA.dry.proposed.decisions.map(li).join("");
-function exp(){ const g = document.getElementById("grp").value; document.querySelector("#exp tbody").innerHTML = DATA.positions.map((p) => '<tr><td>' + esc(p.groups[g]) + '</td><td>' + esc(p.position_id) + '</td><td class="num">' + fmt(p.value) + '</td></tr>').join(""); say("Grouped by " + g + "."); }
-document.getElementById("grp").onchange = exp; exp();
-const e = DATA.current.decisions.find((d) => d.exception);
-document.getElementById("exc").innerHTML = '<p>' + esc(e.exception.id) + ' assigned to ' + esc(e.exception.assigned_to) + ', ' + esc(e.exception.state) + ', expires ' + esc(e.exception.expires_at.slice(0,10)) + '. When it expires or is rejected the breach is shown again.</p><ol>' + e.exception.trace.map((t) => '<li>' + esc(t.at) + ' ' + esc(t.by) + ' ' + esc(t.action) + '</li>').join("") + '</ol>';
-reportControls("policy_comparison");
+let mandateSection;
+const currentSection = () => mandateSection;
+(() => {
+  // worker/lib/decimal.js
+  var DEC_RE = /^(-)?(0|[1-9][0-9]*)(?:\.([0-9]+))?$/;
+  function isDecimal(s) {
+    return typeof s === "string" && DEC_RE.test(s);
+  }
+  function parse(s) {
+    if (typeof s !== "string") throw new TypeError(`decimal must be a string, got ${typeof s}`);
+    const m = DEC_RE.exec(s);
+    if (!m) throw new TypeError(`not a decimal string: ${JSON.stringify(s)}`);
+    const frac = m[3] || "";
+    let n = BigInt(m[2] + frac);
+    if (m[1]) n = -n;
+    return { n, s: frac.length };
+  }
+  function align(a, b) {
+    const s = Math.max(a.s, b.s);
+    return [a.n * 10n ** BigInt(s - a.s), b.n * 10n ** BigInt(s - b.s), s];
+  }
+  function format({ n, s }) {
+    const neg = n < 0n;
+    let digits = (neg ? -n : n).toString().padStart(s + 1, "0");
+    let out = s ? digits.slice(0, -s) + "." + digits.slice(-s) : digits;
+    if (s) out = out.replace(/0+$/, "").replace(/\.$/, "");
+    if (out === "0") return "0";
+    return (neg ? "-" : "") + out;
+  }
+  function mul(a, b) {
+    const x = parse(a), y = parse(b);
+    return format({ n: x.n * y.n, s: x.s + y.s });
+  }
+  function cmp(a, b) {
+    const [x, y] = align(parse(a), parse(b));
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+
+  // node_modules/@noble/hashes/_u64.js
+  var fromNumH = (n) => n / 2 ** 32 | 0;
+  var fromNumL = (n) => n >>> 0;
+  function setU64FromNum(view, byteOffset, n, isLE) {
+    const h = fromNumH(n);
+    const l = fromNumL(n);
+    view.setUint32(byteOffset, isLE ? l : h, isLE);
+    view.setUint32(byteOffset + 4, isLE ? h : l, isLE);
+  }
+
+  // node_modules/@noble/hashes/utils.js
+  function isBytes(a) {
+    return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
+  }
+  var atitle = (title) => title ? `"${title}" ` : "";
+  function anumber(n, title = "") {
+    if (typeof n !== "number")
+      throw new TypeError(atitle(title) + "expected number, got " + typeof n);
+    if (!Number.isSafeInteger(n) || n < 0)
+      throw new RangeError(atitle(title) + "expected integer >= 0, got " + n);
+    return n;
+  }
+  function abool(value, title = "") {
+    if (typeof value !== "boolean")
+      throw new TypeError(atitle(title) + "expected boolean, got type=" + typeof value);
+    return value;
+  }
+  function abytes(value, length, title = "") {
+    if (isBytes(value) && (length === void 0 || value.length === length))
+      return value;
+    if (length !== void 0)
+      anumber(length, "length");
+    const bytes = isBytes(value);
+    const ofLen = length !== void 0 ? ` of length ${length}` : "";
+    const got = bytes ? `length=${value.length}` : `type=${typeof value}`;
+    const message = atitle(title) + "expected Uint8Array" + ofLen + ", got " + got;
+    if (!bytes)
+      throw new TypeError(message);
+    throw new RangeError(message);
+  }
+  function aexists(instance, checkFinished = true) {
+    if (checkFinished !== true && checkFinished !== false)
+      throw new TypeError('"checkFinished" expected boolean, got type=' + typeof checkFinished);
+    if (instance.destroyed)
+      throw new Error("hash was destroyed");
+    if (checkFinished && instance.finished)
+      throw new Error("digest() was already called");
+  }
+  function aoutput(out, instance) {
+    abytes(out, void 0, "output");
+    const min = instance.outputLen;
+    if (!(out.length >= min)) {
+      throw new RangeError('"output" expected length >= ' + min);
+    }
+  }
+  function clean(...arrays) {
+    for (let i = 0; i < arrays.length; i++) {
+      arrays[i].fill(0);
+    }
+  }
+  function createView(arr) {
+    return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+  }
+  var hasHexBuiltin = /* @__PURE__ */ (() => (
+    // @ts-ignore
+    typeof Uint8Array.from([]).toHex === "function" && typeof Uint8Array.fromHex === "function"
+  ))();
+  var hexes = /* @__PURE__ */ Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+  function bytesToHex(bytes) {
+    abytes(bytes);
+    if (hasHexBuiltin)
+      return bytes.toHex();
+    const batch = [];
+    let hex2 = "";
+    for (const byte of bytes) {
+      batch.push(hexes[byte]);
+      if (batch.length === 4096) {
+        hex2 += batch.join("");
+        batch.length = 0;
+      }
+    }
+    return hex2 + batch.join("");
+  }
+  function utf8ToBytes(str) {
+    if (typeof str !== "string")
+      throw new TypeError("string expected");
+    const encoded = new TextEncoder().encode(str);
+    try {
+      return new Uint8Array(encoded);
+    } finally {
+      clean(encoded);
+    }
+  }
+  function _wrapShortHash(stateful, maxLen, direct, onlyDefaultOpts = false) {
+    const U8_PROTOTYPE = Uint8Array.prototype;
+    const GET_PROTOTYPE = Object.getPrototypeOf;
+    const IS_VIEW = ArrayBuffer.isView;
+    const HAS_OWN = Object.prototype.hasOwnProperty;
+    const GET_TAG = Object.getOwnPropertyDescriptor(GET_PROTOTYPE(U8_PROTOTYPE), Symbol.toStringTag).get;
+    const oneShot = (msg, opts) => (
+      // These intrinsic checks cannot invoke input-controlled code: Proxies fail isView before
+      // getPrototypeOf, while subclasses, Buffer, cross-realm views, and forged metadata stay on the
+      // stateful path. Passing all checks guarantees a plain Uint8Array, so abytes(msg) is skipped.
+      onlyDefaultOpts && opts !== void 0 || !IS_VIEW(msg) || GET_PROTOTYPE(msg) !== U8_PROTOTYPE || GET_TAG.call(msg) !== "Uint8Array" || HAS_OWN.call(msg, "length") || HAS_OWN.call(msg, "buffer") || HAS_OWN.call(msg, "byteOffset") || HAS_OWN.call(msg, "byteLength") || msg.length > maxLen ? stateful(msg, opts) : direct(msg, msg.length)
+    );
+    return Object.freeze(Object.assign(oneShot, stateful));
+  }
+  function _initHasher(hashC, hashCons, info) {
+    const tmp = hashCons(void 0);
+    hashC.outputLen = tmp.outputLen;
+    hashC.blockLen = tmp.blockLen;
+    hashC.canXOF = tmp.canXOF;
+    hashC.create = (opts) => hashCons(opts);
+    if (info)
+      Object.assign(hashC, info);
+    return Object.freeze(hashC);
+  }
+  function _createHasher(hashCons, info) {
+    const hashC = (msg, opts) => {
+      const h = hashCons(opts);
+      try {
+        return h.update(msg).digest();
+      } catch (error) {
+        h.destroy();
+        throw error;
+      }
+    };
+    return _initHasher(hashC, hashCons, info);
+  }
+  var oidNist = (suffix) => ({
+    // Current NIST hashAlgs suffixes used here fit in one DER subidentifier octet.
+    // Larger suffix values would need base-128 OID encoding and a different length byte.
+    oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
+  });
+
+  // node_modules/@noble/hashes/_md.js
+  var HashMD = class {
+    blockLen;
+    outputLen;
+    canXOF = false;
+    padOffset;
+    isLE;
+    // For partial updates less than block size
+    buffer;
+    view;
+    finished = false;
+    length = 0;
+    pos = 0;
+    destroyed = false;
+    constructor(blockLen, outputLen, padOffset, isLE) {
+      anumber(blockLen, "blockLen");
+      anumber(outputLen, "outputLen");
+      anumber(padOffset, "padOffset");
+      abool(isLE, "isLE");
+      this.blockLen = blockLen;
+      this.outputLen = outputLen;
+      this.padOffset = padOffset;
+      this.isLE = isLE;
+      this.buffer = new Uint8Array(blockLen);
+      this.view = createView(this.buffer);
+    }
+    update(data) {
+      aexists(this);
+      abytes(data);
+      const { view, buffer, blockLen } = this;
+      const len = data.length;
+      let processed = false;
+      for (let pos = 0; pos < len; ) {
+        const take = Math.min(blockLen - this.pos, len - pos);
+        if (take === blockLen) {
+          if (len - pos < 2 * blockLen && data.byteLength - pos >= blockLen) {
+            buffer.set(len === blockLen ? data : data.subarray(pos, pos + blockLen));
+            this.process(view, 0);
+            buffer.fill(0);
+            pos += blockLen;
+            processed = true;
+            continue;
+          }
+          const dataView = createView(data);
+          for (; blockLen <= len - pos; pos += blockLen)
+            this.process(dataView, pos);
+          processed = true;
+          continue;
+        }
+        buffer.set(pos === 0 && take === len ? data : data.subarray(pos, pos + take), this.pos);
+        this.pos += take;
+        pos += take;
+        if (this.pos === blockLen) {
+          this.process(view, 0);
+          this.pos = 0;
+          processed = true;
+        }
+      }
+      this.length += data.length;
+      if (processed)
+        this.roundClean();
+      return this;
+    }
+    digestInto(out) {
+      aexists(this);
+      aoutput(out, this);
+      this.finished = true;
+      const { buffer, view, blockLen, isLE } = this;
+      let { pos } = this;
+      buffer[pos++] = 128;
+      buffer.fill(0, pos);
+      if (this.padOffset > blockLen - pos) {
+        this.process(view, 0);
+        buffer.fill(0);
+      }
+      setU64FromNum(view, blockLen - 8, this.length * 8, isLE);
+      this.process(view, 0);
+      this.roundClean();
+      const len = this.outputLen;
+      const outLen = len / 4;
+      const state = this.get();
+      if (len % 4 || outLen > state.length)
+        throw new Error("invalid outputLen");
+      for (let i = 0, p = 0; i < outLen; i++, p += 4) {
+        const w = state[i];
+        if (isLE) {
+          out[p] = w;
+          out[p + 1] = w >>> 8;
+          out[p + 2] = w >>> 16;
+          out[p + 3] = w >>> 24;
+        } else {
+          out[p] = w >>> 24;
+          out[p + 1] = w >>> 16;
+          out[p + 2] = w >>> 8;
+          out[p + 3] = w;
+        }
+      }
+    }
+    digest() {
+      const { buffer, outputLen } = this;
+      this.digestInto(buffer);
+      const res = buffer.slice(0, outputLen);
+      this.destroy();
+      return res;
+    }
+    _cloneIntoMeta(to) {
+      const { buffer, length, finished, destroyed, pos } = this;
+      to.destroyed = destroyed;
+      to.finished = finished;
+      to.length = length;
+      to.pos = pos;
+      if (pos)
+        to.buffer.set(buffer);
+      return to;
+    }
+    clone() {
+      return this._cloneInto();
+    }
+  };
+  function _primeRoots(out, fn, check) {
+    let h = 0;
+    for (let p = 2, i = 0; i < out.length; p++) {
+      let d = 2;
+      while (p % d)
+        d++;
+      if (d === p) {
+        const w = fn(p) % 1 * 2 ** 32 | 0;
+        out[i++] = w;
+        h = (h << 5) - h + w | 0;
+      }
+    }
+    if (h !== check)
+      throw new Error("invalid SHA2 constants");
+    return out;
+  }
+  var SHA256_IV = /* @__PURE__ */ _primeRoots(
+    /* @__PURE__ */ new Uint32Array(8),
+    Math.sqrt,
+    -1516613119
+  );
+
+  // node_modules/@noble/hashes/sha2.js
+  var SHA256_K = /* @__PURE__ */ _primeRoots(
+    /* @__PURE__ */ new Int32Array(64),
+    Math.cbrt,
+    -366505483
+  );
+  var SHA256_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+  var sha256OneShotBusy = false;
+  function setBig32(out, pos, word) {
+    out[pos] = word >>> 24;
+    out[pos + 1] = word >>> 16;
+    out[pos + 2] = word >>> 8;
+    out[pos + 3] = word;
+  }
+  var SHA256_S = /* @__PURE__ */ new Int32Array(8);
+  function sha256Compress(S, W) {
+    let A = S[0], B = S[1], C = S[2], D = S[3], E = S[4], F = S[5], G = S[6], H = S[7];
+    let T1 = 0, T2 = 0;
+    for (let i = 0; i < 64; i += 2) {
+      const j = i & 15;
+      let w0 = W[j];
+      if (i >= 16) {
+        const W15 = W[j + 1 & 15], W2 = W[j + 14 & 15];
+        w0 = (w0 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+        W[j] = w0;
+      }
+      T1 = ((H + SHA256_K[i] | 0) + w0 | 0) + (G ^ E & (F ^ G)) | 0;
+      T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+      T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+      const j1 = i + 1 & 15;
+      let w1 = W[j1];
+      if (i >= 16) {
+        const W15 = W[j1 + 1 & 15], W2 = W[j1 + 14 & 15];
+        w1 = (w1 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j1 + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+        W[j1] = w1;
+      }
+      T1 = ((H + SHA256_K[i + 1] | 0) + w1 | 0) + (G ^ E & (F ^ G)) | 0;
+      T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+      T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+    }
+    S[0] = A + S[0] | 0;
+    S[1] = B + S[1] | 0;
+    S[2] = C + S[2] | 0;
+    S[3] = D + S[3] | 0;
+    S[4] = E + S[4] | 0;
+    S[5] = F + S[5] | 0;
+    S[6] = G + S[6] | 0;
+    S[7] = H + S[7] | 0;
+  }
+  function sha256OneShotCore(input, len, IV, outputLen, W, S) {
+    S.set(IV);
+    for (let start = 0; ; start += 64) {
+      const blockLen = Math.min(64, Math.max(0, len - start));
+      let pos = 0;
+      for (; pos + 4 <= blockLen; pos += 4) {
+        const offset = start + pos;
+        W[pos >>> 2] = input[offset] << 24 | input[offset + 1] << 16 | input[offset + 2] << 8 | input[offset + 3];
+      }
+      for (let i = pos >>> 2; i < 16; i++)
+        W[i] = 0;
+      let word = 0;
+      let shift = 24;
+      for (; pos < blockLen; pos++, shift -= 8)
+        word |= input[start + pos] << shift;
+      if (len >= start && blockLen < 64)
+        W[pos >>> 2] = word | 128 << shift;
+      const last = len - start < 56;
+      if (last)
+        W[15] = len * 8;
+      sha256Compress(S, W);
+      if (last)
+        break;
+    }
+    const out = new Uint8Array(outputLen);
+    for (let pos = 0; pos < outputLen; pos += 4)
+      setBig32(out, pos, S[pos >>> 2]);
+    return out;
+  }
+  function sha256HashOneShot(input, len, IV, outputLen) {
+    const shared = !sha256OneShotBusy;
+    const W = shared ? SHA256_W : new Int32Array(16);
+    const S = shared ? SHA256_S : new Int32Array(8);
+    if (shared)
+      sha256OneShotBusy = true;
+    try {
+      return sha256OneShotCore(input, len, IV, outputLen, W, S);
+    } finally {
+      for (let i = 0; i < 16; i++)
+        W[i] = 0;
+      for (let i = 0; i < 8; i++)
+        S[i] = 0;
+      if (shared)
+        sha256OneShotBusy = false;
+    }
+  }
+  function sha256Wrap(stateful, IV) {
+    const outputLen = stateful.outputLen;
+    return _wrapShortHash(stateful, 119, (input, len) => sha256HashOneShot(input, len, IV, outputLen));
+  }
+  var SHA2_32B = class extends HashMD {
+    // Chaining value in one Int32Array(8), updated in place by the shared sha256Compress().
+    S;
+    constructor(outputLen, IV) {
+      super(64, outputLen, 8, false);
+      const S = new Int32Array(8);
+      S.set(IV);
+      this.S = S;
+    }
+    get() {
+      return this.S;
+    }
+    _cloneInto(to) {
+      (to ||= new this.constructor()).S.set(this.S);
+      return this._cloneIntoMeta(to);
+    }
+    process(view, offset) {
+      for (let i = 0; i < 16; i++, offset += 4)
+        SHA256_W[i] = view.getInt32(offset, false);
+      sha256Compress(this.S, SHA256_W);
+    }
+    roundClean() {
+      for (let i = 0; i < 16; i++)
+        SHA256_W[i] = 0;
+    }
+    destroy() {
+      this.destroyed = true;
+      this.buffer.fill(0);
+      for (let i = 0; i < 8; i++)
+        this.S[i] = 0;
+    }
+  };
+  var _SHA256 = class extends SHA2_32B {
+    constructor() {
+      super(32, SHA256_IV);
+    }
+  };
+  var sha256 = /* @__PURE__ */ sha256Wrap(
+    /* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)),
+    SHA256_IV
+  );
+
+  // worker/lib/pi-hash.js
+  function canonical(v) {
+    if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+    if (v && typeof v === "object") {
+      return "{" + Object.keys(v).sort().filter((k) => v[k] !== void 0).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
+    }
+    if (typeof v === "number" && !Number.isFinite(v)) throw new TypeError("non-finite number in canonical JSON");
+    return JSON.stringify(v);
+  }
+  var hashOf = (v) => "sha256:" + bytesToHex(sha256(utf8ToBytes(canonical(v))));
+
+  // worker/lib/risk/liquidation-journal.js
+  var gcd = (a, b) => {
+    a = a < 0n ? -a : a;
+    b = b < 0n ? -b : b;
+    while (b) [a, b] = [b, a % b];
+    return a;
+  };
+  var Q = class _Q {
+    constructor(n, d = 1n) {
+      if (d === 0n) throw new RangeError("division by zero");
+      if (d < 0n) {
+        n = -n;
+        d = -d;
+      }
+      const g = gcd(n, d) || 1n;
+      this.n = n / g;
+      this.d = d / g;
+      Object.freeze(this);
+    }
+    static of(v) {
+      if (v instanceof _Q) return v;
+      if (typeof v === "bigint") return new _Q(v);
+      if (typeof v === "number") {
+        if (!Number.isInteger(v)) throw new TypeError("use a decimal string for fractions");
+        return new _Q(BigInt(v));
+      }
+      const s = String(v).trim();
+      const frac = /^(-?\d+)\/(\d+)$/.exec(s);
+      if (frac) return new _Q(BigInt(frac[1]), BigInt(frac[2]));
+      const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s);
+      if (!m) throw new TypeError("not a decimal or fraction: " + s);
+      const f = m[3] || "";
+      return new _Q(BigInt((m[1] || "") + m[2] + f), 10n ** BigInt(f.length));
+    }
+    add(o) {
+      o = _Q.of(o);
+      return new _Q(this.n * o.d + o.n * this.d, this.d * o.d);
+    }
+    sub(o) {
+      o = _Q.of(o);
+      return new _Q(this.n * o.d - o.n * this.d, this.d * o.d);
+    }
+    mul(o) {
+      o = _Q.of(o);
+      return new _Q(this.n * o.n, this.d * o.d);
+    }
+    div(o) {
+      o = _Q.of(o);
+      return new _Q(this.n * o.d, this.d * o.n);
+    }
+    cmp(o) {
+      o = _Q.of(o);
+      const l = this.n * o.d, r = o.n * this.d;
+      return l < r ? -1 : l > r ? 1 : 0;
+    }
+    isZero() {
+      return this.n === 0n;
+    }
+    min(o) {
+      return this.cmp(o) <= 0 ? this : _Q.of(o);
+    }
+    max(o) {
+      return this.cmp(o) >= 0 ? this : _Q.of(o);
+    }
+    toString() {
+      return this.d === 1n ? String(this.n) : `${this.n}/${this.d}`;
+    }
+    /** Decimal text at `scale` places, half away from zero; display only. */
+    toFixed(scale = 6) {
+      const neg = this.n < 0n, n = neg ? -this.n : this.n, p = 10n ** BigInt(scale);
+      let q3 = n * p / this.d;
+      const r = n * p % this.d;
+      if (r * 2n >= this.d) q3 += 1n;
+      const s = q3.toString().padStart(scale + 1, "0");
+      return (neg && q3 !== 0n ? "-" : "") + (scale ? s.slice(0, -scale) + "." + s.slice(-scale) : s);
+    }
+    toJSON() {
+      return this.toString();
+    }
+  };
+  var q = Q.of;
+
+  // worker/lib/portfolio-import.js
+  var DEFAULT_LIMITS = Object.freeze({ max_bytes: 512 * 1024, max_rows: 5e3 });
+  var ID_RE = /^ast_[0-9a-hjkmnp-tv-z]{1,26}$/;
+  var CONTRACT_RE = /^0x[0-9a-fA-F]{40}$/;
+  var ISO_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+  var COLUMNS = ["asset_id", "chain", "contract", "symbol", "quantity", "label", "as_of"];
+  var hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  var enc = new TextEncoder();
+  function parseImportFile(text, { format: format2, limits = DEFAULT_LIMITS } = {}) {
+    if (typeof text !== "string") return fail("invalid_format", 400, { reason: "not_text" });
+    const bytes = enc.encode(text);
+    if (bytes.length > limits.max_bytes) return fail("file_too_large", 413, { max_bytes: limits.max_bytes, bytes: bytes.length });
+    const file_sha256 = hex(sha256(bytes));
+    let rows;
+    if (format2 === "csv") {
+      const r = parseCsv(text);
+      if (!r.ok) return r;
+      rows = r.rows;
+    } else if (format2 === "json") {
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        return fail("invalid_format", 400, { reason: "json_parse" });
+      }
+      if (!Array.isArray(data)) return fail("invalid_format", 400, { reason: "json_not_array" });
+      rows = data.map((o, i) => {
+        const row = { row: i + 1 };
+        if (!o || typeof o !== "object" || Array.isArray(o)) return { ...row, _shape: "not_object" };
+        for (const k of COLUMNS) {
+          if (o[k] === void 0 || o[k] === null) continue;
+          row[k] = typeof o[k] === "string" ? o[k].trim() : o[k];
+        }
+        return row;
+      });
+    } else {
+      return fail("invalid_format", 400, { reason: "unknown_format" });
+    }
+    if (rows.length > limits.max_rows) return fail("file_too_large", 413, { max_rows: limits.max_rows, rows: rows.length });
+    return { ok: true, rows, file_sha256 };
+  }
+  function validateImport(rows, ctx) {
+    const { source_id, holder_ref = null, file_sha256 = null, chains = [], resolver } = ctx || {};
+    if (typeof source_id !== "string" || !source_id) throw new TypeError("source_id required");
+    if (!resolver) throw new TypeError("resolver required");
+    const errors = [], positions = [], needs_choice = [], warnings = [];
+    const chainSet = new Set(chains);
+    for (const r of rows) {
+      const rowErr = (field, code) => errors.push({ row: r.row, field, code });
+      if (r._shape) {
+        rowErr("row", r._shape);
+        continue;
+      }
+      const before = errors.length;
+      const q3 = r.quantity;
+      if (q3 === void 0 || q3 === "") rowErr("quantity", "required");
+      else if (typeof q3 !== "string") rowErr("quantity", "must_be_string");
+      else if (!isDecimal(q3)) rowErr("quantity", /^-/.test(q3) && isDecimal(q3.slice(1)) ? "negative" : "not_decimal");
+      else if (cmp(q3, "0") < 0) rowErr("quantity", "negative");
+      if (r.as_of !== void 0 && (typeof r.as_of !== "string" || !ISO_RE.test(r.as_of) || !Number.isFinite(Date.parse(r.as_of)))) {
+        rowErr("as_of", "not_iso8601");
+      }
+      for (const k of ["asset_id", "chain", "contract", "symbol", "label"]) {
+        if (r[k] !== void 0 && typeof r[k] !== "string") rowErr(k, "must_be_string");
+      }
+      const hasId = !!r.asset_id, hasContract = !!r.contract, hasSymbol = !!r.symbol;
+      if (!hasId && !hasContract && !hasSymbol) rowErr("asset_id", "identifier_required");
+      if (hasId && !ID_RE.test(r.asset_id)) rowErr("asset_id", "not_canonical");
+      if (hasContract) {
+        if (!r.chain) rowErr("chain", "required_with_contract");
+        else if (!chainSet.has(r.chain)) rowErr("chain", "unsupported_chain");
+        if (!CONTRACT_RE.test(r.contract)) rowErr("contract", "not_an_address");
+      }
+      if (errors.length > before) continue;
+      const raw_ref = hasId ? r.asset_id : hasContract ? `${r.chain}:${r.contract.toLowerCase()}` : `symbol:${r.symbol}`;
+      const provenance = { source_id, row: r.row, raw_ref, file_sha256 };
+      const position_id = "pos_" + hex(sha256(enc.encode(`${source_id}\0${r.row}\0${raw_ref}`))).slice(0, 24);
+      const common = {
+        position_id,
+        source_id,
+        holder_ref: holder_ref ?? source_id,
+        quantity: q3,
+        value: null,
+        read: "ok",
+        raw_ref,
+        label: r.label ?? null,
+        as_of: r.as_of ?? null,
+        provenance
+      };
+      if (hasId) {
+        const a = resolver.byId(r.asset_id);
+        positions.push({ ...common, asset_id: a ? a.asset_id : null, chain: a?.chain ?? null });
+        if (!a) warnings.push({ row: r.row, code: "unknown_asset", raw_ref });
+      } else if (hasContract) {
+        const a = resolver.byContract(r.chain, r.contract.toLowerCase());
+        positions.push({ ...common, asset_id: a ? a.asset_id : null, chain: r.chain });
+        if (!a) warnings.push({ row: r.row, code: "unknown_asset", raw_ref });
+      } else {
+        const candidates = (resolver.bySymbol(r.symbol) || []).map((a) => ({ asset_id: a.asset_id, chain: a.chain ?? null, label: a.label ?? null })).sort((x, y) => x.asset_id < y.asset_id ? -1 : 1);
+        needs_choice.push({ row: r.row, position_id, symbol: r.symbol, quantity: q3, candidates, provenance });
+      }
+    }
+    if (errors.length) {
+      const onlyChain = errors.every((e) => e.code === "unsupported_chain");
+      return {
+        ok: false,
+        error: onlyChain ? "unsupported_chain" : "invalid_row",
+        http: onlyChain ? 422 : 400,
+        rows: errors.sort((a, b) => a.row - b.row || (a.field < b.field ? -1 : 1))
+      };
+    }
+    const byAsset = /* @__PURE__ */ new Map();
+    for (const p of positions) {
+      if (!p.asset_id) continue;
+      const k = `${p.chain}|${p.asset_id}`;
+      byAsset.set(k, [...byAsset.get(k) || [], p.provenance.row]);
+    }
+    for (const [k, list] of byAsset) {
+      if (list.length > 1) warnings.push({ rows: list, code: "duplicate_asset", key: k.split("|")[1] });
+    }
+    warnings.sort((a, b) => (a.row ?? a.rows[0]) - (b.row ?? b.rows[0]));
+    return {
+      ok: true,
+      positions,
+      needs_choice,
+      warnings,
+      requires_confirmation: needs_choice.length > 0 || warnings.some((w) => w.code === "duplicate_asset"),
+      provenance: { source_id, file_sha256, rows: rows.length, positions: positions.length, needs_choice: needs_choice.length }
+    };
+  }
+  function parseCsv(text) {
+    const records = [];
+    let field = "", rec = [], inQ = false, i = 0;
+    const src = text.replace(/^﻿/, "");
+    while (i < src.length) {
+      const c = src[i];
+      if (inQ) {
+        if (c === '"') {
+          if (src[i + 1] === '"') {
+            field += '"';
+            i += 2;
+            continue;
+          }
+          inQ = false;
+          i++;
+          continue;
+        }
+        field += c;
+        i++;
+        continue;
+      }
+      if (c === '"' && field === "") {
+        inQ = true;
+        i++;
+        continue;
+      }
+      if (c === ",") {
+        rec.push(field);
+        field = "";
+        i++;
+        continue;
+      }
+      if (c === "\r") {
+        i++;
+        continue;
+      }
+      if (c === "\n") {
+        rec.push(field);
+        records.push(rec);
+        rec = [];
+        field = "";
+        i++;
+        continue;
+      }
+      field += c;
+      i++;
+    }
+    if (inQ) return fail("invalid_format", 400, { reason: "unterminated_quote" });
+    if (field !== "" || rec.length) {
+      rec.push(field);
+      records.push(rec);
+    }
+    const nonEmpty = records.filter((r) => !(r.length === 1 && r[0].trim() === ""));
+    if (!nonEmpty.length) return fail("invalid_format", 400, { reason: "empty" });
+    const header = nonEmpty[0].map((h) => h.trim().toLowerCase());
+    const unknown = header.filter((h) => !COLUMNS.includes(h));
+    if (unknown.length) return fail("invalid_format", 400, { reason: "unknown_columns", columns: unknown });
+    if (!header.includes("quantity")) return fail("invalid_format", 400, { reason: "quantity_column_required" });
+    const rows = nonEmpty.slice(1).map((cells, idx) => {
+      const row = { row: idx + 1 };
+      header.forEach((h, j) => {
+        const v = (cells[j] ?? "").trim();
+        if (v !== "") row[h] = v;
+      });
+      if (cells.length > header.length) row._shape = "too_many_cells";
+      return row;
+    });
+    return { ok: true, rows };
+  }
+  function fail(error, http, detail) {
+    return { ok: false, error, http, ...detail };
+  }
+
+  // worker/lib/risk/mandate.js
+  var MANDATE_VERSION = "mandate/1";
+  var q2 = Q.of;
+  var ZERO = q2(0);
+  var GROUPS = ["issuer", "custodian", "oracle", "bridge", "market", "asset"];
+  var DENOMS = ["portfolio_value", "assessed_value"];
+  function validatePolicy(p) {
+    const errs = [];
+    if (!p.id || !p.version) errs.push("id_and_version_required");
+    const start = Date.parse(p.effective_from);
+    if (!Number.isFinite(start)) errs.push("effective_from_invalid");
+    if (p.effective_to != null) {
+      const end = Date.parse(p.effective_to);
+      if (!Number.isFinite(end) || end <= start) errs.push("effective_to_invalid");
+    }
+    if (!GROUPS.includes(p.scope?.group_by)) errs.push("scope_group_by_invalid");
+    if (!DENOMS.includes(p.denominator)) errs.push("denominator_invalid");
+    if (!p.owner) errs.push("owner_required");
+    if (!p.threshold || !/^\d+(\.\d+)?$/.test(String(p.threshold.percent)) || !["gt", "ge"].includes(p.threshold.op)) errs.push("threshold_invalid");
+    if (!["info", "warn", "breach"].includes(p.severity)) errs.push("severity_invalid");
+    if (errs.length) return { ok: false, errors: errs };
+    return {
+      ok: true,
+      policy: Object.freeze({
+        ...p,
+        scope: Object.freeze({ ...p.scope }),
+        threshold: Object.freeze({ ...p.threshold }),
+        schema: MANDATE_VERSION
+      })
+    };
+  }
+  function importSession(text, ctx) {
+    const parsed = parseImportFile(text, { format: "csv" });
+    if (!parsed.ok) return { ok: false, ...parsed };
+    const v = validateImport(parsed.rows, { ...ctx, file_sha256: parsed.file_sha256 });
+    if (!v.ok) return { ok: false, error: v.error, rows: v.rows };
+    const history = [];
+    let state = { positions: v.positions, needs_choice: v.needs_choice, warnings: v.warnings };
+    return {
+      ok: true,
+      get state() {
+        return state;
+      },
+      edit(fn) {
+        history.push(state);
+        state = fn(structuredClone(state));
+        return state;
+      },
+      undo() {
+        if (history.length) state = history.pop();
+        return state;
+      },
+      cancel() {
+        history.length = 0;
+        state = null;
+        return { cancelled: true, committed: false };
+      },
+      accept() {
+        if (!state) return { ok: false, error: "cancelled" };
+        const unassessed = [
+          ...state.positions.filter((p) => !p.asset_id).map((p) => ({ position_id: p.position_id, reason: "unknown_asset" })),
+          ...state.needs_choice.map((n) => ({ position_id: n.position_id, reason: "needs_choice" }))
+        ];
+        return { ok: true, positions: state.positions, unassessed, warnings: state.warnings };
+      }
+    };
+  }
+  function evaluatePolicy(policy, positions, { at }) {
+    const by = policy.scope.group_by;
+    const basis = { policy_id: policy.id, policy_version: policy.version, group_by: by, denominator: policy.denominator, at };
+    const cutoff = Date.parse(at);
+    if (!Number.isFinite(cutoff)) return { ...basis, state: "indeterminate", reason: "invalid_cutoff", decisions: [] };
+    if (Date.parse(policy.effective_from) > cutoff || policy.effective_to && Date.parse(policy.effective_to) <= cutoff)
+      return { ...basis, state: "not_effective", decisions: [] };
+    const group = (p) => p.assessed === false ? null : p.groups?.[by] || null;
+    const unassessed = positions.filter((p) => p.value == null || !group(p)).map((p) => p.position_id);
+    const valued = positions.filter((p) => p.value != null);
+    const included = policy.denominator === "assessed_value" ? valued.filter((p) => p.assessed !== false) : valued;
+    const denomKnown = included.reduce((a, p) => a.add(p.value), ZERO);
+    const unattributed = included.filter((p) => !group(p)).reduce((a, p) => a.add(p.value), ZERO);
+    const missingCount = positions.filter((p) => p.value == null).length;
+    const pct = q2(policy.threshold.percent).div(100);
+    const keys = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+    const decisions = keys.map((k) => {
+      const num = included.filter((p) => group(p) === k).reduce((a, p) => a.add(p.value), ZERO);
+      if (denomKnown.isZero()) return { key: k, state: "indeterminate", reason: "zero_or_unknown_denominator" };
+      const share = num.div(denomKnown);
+      const hit = (s) => policy.threshold.op === "gt" ? s.cmp(pct) > 0 : s.cmp(pct) >= 0;
+      if (missingCount > 0 && policy.denominator === "portfolio_value")
+        return { key: k, state: "indeterminate", reason: "missing_valuation", known_share: share.toString(), missing_positions: missingCount };
+      if (!unattributed.isZero()) {
+        const maximum = num.add(unattributed).div(denomKnown);
+        if (hit(share) !== hit(maximum))
+          return { key: k, state: "indeterminate", reason: "unattributed_exposure", known_share: share.toString(), maximum_share: maximum.toString() };
+      }
+      return { key: k, state: hit(share) ? "breach" : "clear", share: share.toString(), threshold: pct.toString(), op: policy.threshold.op };
+    });
+    return { ...basis, decisions, unassessed };
+  }
+  function comparisonRows(original, revised) {
+    const rows = /* @__PURE__ */ new Map();
+    for (const [side, evaluation] of [["original", original], ["revised", revised]]) {
+      for (const decision of evaluation.decisions) {
+        const key = JSON.stringify([evaluation.group_by, decision.key]);
+        if (!rows.has(key)) rows.set(key, { key: decision.key, group_by: evaluation.group_by });
+        rows.get(key)[side] = decision;
+      }
+    }
+    return [...rows.keys()].sort().map((key) => rows.get(key));
+  }
+  function dryRun(current, proposed, positions, { at }) {
+    const a = evaluatePolicy(current, positions, { at }), b = evaluatePolicy(proposed, positions, { at });
+    const changes = comparisonRows(a, b).map(({ key, group_by, original, revised }) => ({
+      key,
+      group_by,
+      before: original?.state ?? null,
+      after: revised?.state ?? null,
+      changed: original?.state !== revised?.state
+    }));
+    return { current: a, proposed: b, changes, accepted: false };
+  }
+  function exportDecisionPair(original, revised, evidence_ids = []) {
+    const rows = comparisonRows(original, revised).map(({ key, group_by, original: o, revised: r }) => {
+      return {
+        key,
+        group_by,
+        original_version: original.policy_version,
+        original_state: o?.state ?? null,
+        original_reason: o?.reason ?? null,
+        revised_version: revised.policy_version,
+        revised_state: r?.state ?? null,
+        revised_reason: r?.reason ?? null,
+        excepted: r?.excepted ?? false,
+        original_share: o?.share ?? null,
+        revised_share: r?.share ?? null,
+        original_known_share: o?.known_share ?? null,
+        revised_known_share: r?.known_share ?? null,
+        original_maximum_share: o?.maximum_share ?? null,
+        revised_maximum_share: r?.maximum_share ?? null,
+        original_exception: structuredClone(o?.exception ?? null),
+        revised_exception: structuredClone(r?.exception ?? null)
+      };
+    });
+    const basis = ({ decisions, ...rest }) => structuredClone(rest);
+    return { evidence_ids: [...evidence_ids].sort(), original: basis(original), revised: basis(revised), rows, trade_execution: "none" };
+  }
+
+  // scripts/prototype-mandate-client.js
+  var el = (id) => document.getElementById(id);
+  var words = (s) => s.replaceAll("_", " ");
+  function renderMandate() {
+    reportControls("policy_comparison");
+    if (role === "denied") {
+      for (const section of [...el("mandate-workspace").children]) if (!section.contains(el("report"))) section.remove();
+      document.querySelector("h1").textContent = "Access denied";
+      el("mandate-scope").remove();
+      el("report").querySelector("a").setAttribute("href", "mandate.html");
+      el("report").querySelector("a").textContent = "Return to the prototype";
+      return;
+    }
+    const form = el("draft");
+    const csv = el("csv");
+    const notes = el("import-notes");
+    const confirmLots = el("keep-duplicates");
+    const usePositions = el("use-csv");
+    const keepRevision = el("keep-revision");
+    const download = el("decision-pair");
+    const fixtures = new Map(DATA.positions.map((position) => [position.asset_id, position]));
+    const context = {
+      source_id: "x7-local-csv",
+      chains: ["ethereum"],
+      resolver: {
+        byId: (id) => fixtures.has(id) ? { asset_id: id, chain: "ethereum" } : null,
+        byContract: () => null,
+        bySymbol: () => []
+      }
+    };
+    let positions = DATA.positions;
+    let acceptedCsv = csv.value;
+    let staged = null;
+    let revisionKept = false;
+    const setReportEnabled = (enabled) => {
+      if (role !== "pro") return;
+      for (const button of el("report").querySelectorAll("button")) button.disabled = !enabled;
+      download.disabled = !enabled;
+      keepRevision.disabled = !enabled;
+    };
+    const invalidate = () => {
+      mandateSection = null;
+      revisionKept = false;
+      el("next").replaceChildren();
+      el("revision-status").textContent = "";
+      setReportEnabled(false);
+    };
+    const decisions = (result) => result.decisions.length ? result.decisions.map((d) => {
+      const cls = d.state === "breach" ? "s-bad" : d.state === "clear" ? "s-ok" : "s-warn";
+      const detail = d.excepted ? ` \xB7 active exception ${d.exception.id}` : d.reason ? ` \xB7 ${words(d.reason)}` : "";
+      const share = d.share == null ? "" : ` \xB7 ${Q.of(d.share).mul(100).toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}%`;
+      return `<li><span class="${cls}">${esc(d.key)}: ${esc(d.state + share + detail)}</span></li>`;
+    }).join("") : "<li>No group decision. Review exposure coverage.</li>";
+    function compare() {
+      const fields = form.elements;
+      const result = validatePolicy({
+        ...DATA.next,
+        scope: { group_by: fields.group.value },
+        denominator: fields.denominator.value,
+        threshold: { percent: fields.percent.value.trim(), op: fields.operator.value }
+      });
+      if (!result.ok) {
+        invalidate();
+        fields.percent.setAttribute("aria-invalid", "true");
+        el("comparison-basis").textContent = "Enter a decimal limit, then run the comparison again.";
+        fields.percent.focus();
+        say(el("comparison-basis").textContent);
+        return false;
+      }
+      fields.percent.removeAttribute("aria-invalid");
+      const run = dryRun(DATA.prior, result.policy, positions, { at: DATA.at });
+      const current = positions === DATA.positions ? DATA.current : run.current;
+      const evidence = positions === DATA.positions ? DATA.evidence_ids : [DATA.evidence_ids[1], "EV-X7-LOCAL-CSV"];
+      const pair = {
+        ...exportDecisionPair(current, run.proposed, evidence),
+        policies: { original: DATA.prior, proposed: result.policy },
+        frozen_exposure: { source: positions === DATA.positions ? "synthetic-fixture" : "reviewed-local-positions", positions }
+      };
+      mandateSection = { section_hash: hashOf(pair), rows: pair.rows, pair };
+      revisionKept = false;
+      el("prior").innerHTML = decisions(current);
+      el("next").innerHTML = decisions(run.proposed);
+      el("comparison-basis").textContent = `${result.policy.version} \xB7 ${result.policy.scope.group_by} \xB7 ${words(result.policy.denominator)} \xB7 ${positions.length} frozen positions`;
+      el("revision-status").textContent = "Comparison ready for review.";
+      setReportEnabled(true);
+      return true;
+    }
+    function renderExposure(announce = false) {
+      const by = el("grp").value;
+      let covered = 0;
+      for (const p of positions) if (p.value != null && p.groups?.[by]) covered++;
+      el("coverage").textContent = `${covered} of ${positions.length} positions valued and grouped at the cutoff.`;
+      el("exp").tBodies[0].innerHTML = positions.map((p) => `<tr><td>${esc(p.groups?.[by] ?? "Unassessed")}</td>
+      <th scope="row">${esc(p.label ?? p.position_id)}</th><td class="num">${p.value == null ? "Not valued" : esc(p.value)}</td></tr>`).join("");
+      if (announce) say("Grouped by " + by + ".");
+    }
+    function clearReview() {
+      staged = null;
+      confirmLots.checked = false;
+      el("duplicate-confirm").hidden = true;
+      usePositions.disabled = true;
+      notes.replaceChildren();
+    }
+    function reviewCsv() {
+      clearReview();
+      const session = importSession(csv.value, context);
+      if (!session.ok) {
+        const errors = session.rows?.map((row) => `Row ${row.row}, ${row.field}: ${words(row.code)}`) ?? [words(session.error)];
+        notes.innerHTML = errors.map((error) => `<li>${esc(error)}</li>`).join("");
+        say("CSV review found errors. Correct the listed rows and review again.");
+        return;
+      }
+      const { positions: reviewed, needs_choice: unresolved, warnings } = session.state;
+      const duplicates = warnings.filter((w) => w.code === "duplicate_asset");
+      const rows = [
+        ...reviewed.map((row) => [row.provenance.row, row.raw_ref, row.quantity, row.asset_id ? "valued at the fixture mark" : "unassessed"]),
+        ...unresolved.map((row) => [row.row, row.symbol, row.quantity, "unassessed, asset ID required"])
+      ].sort((a, b) => a[0] - b[0]);
+      if (rows.length === 0) {
+        say("Add at least one position, then review the CSV again.");
+        return;
+      }
+      notes.innerHTML = rows.map(([n, asset, qty, state]) => `<li>Row ${n} \xB7 ${esc(asset)} \xB7 ${esc(qty)} \xB7 ${state}</li>`).join("") + duplicates.map((w) => `<li>Duplicate asset on rows ${w.rows.join(", ")}.</li>`).join("");
+      staged = session;
+      el("duplicate-confirm").hidden = duplicates.length === 0;
+      usePositions.disabled = duplicates.length > 0;
+      say(`${rows.length} rows ready for review.`);
+    }
+    function applyCsv() {
+      if (!staged || usePositions.disabled) return;
+      const reviewed = staged.accept();
+      positions = [
+        ...reviewed.positions.map((row) => {
+          const fixture = fixtures.get(row.asset_id);
+          return {
+            position_id: row.position_id,
+            label: row.label ?? fixture?.position_id ?? row.raw_ref,
+            value: fixture ? mul(fixture.value, row.quantity) : null,
+            groups: fixture?.groups ?? {},
+            provenance: row.provenance
+          };
+        }),
+        ...staged.state.needs_choice.map((row) => ({ position_id: row.position_id, label: row.symbol, value: null, groups: {}, provenance: row.provenance }))
+      ];
+      acceptedCsv = csv.value;
+      clearReview();
+      renderExposure();
+      if (compare()) say("Reviewed positions frozen. Both policies were compared on the same positions.");
+      el("grp").focus();
+    }
+    const resetCsv = (message) => {
+      staged?.cancel();
+      clearReview();
+      csv.value = acceptedCsv;
+      csv.focus();
+      say(message);
+    };
+    el("grp").onchange = () => renderExposure(true);
+    renderExposure();
+    compare();
+    const exception = DATA.current.decisions.find((d) => d.exception).exception;
+    el("exc").innerHTML = `<p>${esc(exception.id)} \xB7 assigned to ${esc(exception.assigned_to)} \xB7 ${esc(exception.state)}
+    \xB7 expires ${esc(exception.expires_at.slice(0, 10))}. The recorded breach stays visible.</p><ol>` + exception.trace.map((t) => `<li>${esc(t.at)} \xB7 ${esc(t.by)} \xB7 ${esc(t.action)}</li>`).join("") + "</ol>";
+    if (role !== "pro") {
+      el("import-review").hidden = true;
+      for (const control of form.elements) control.disabled = true;
+      return;
+    }
+    form.oninput = () => {
+      invalidate();
+      el("comparison-basis").textContent = "Run a comparison to review your changes.";
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      if (compare()) say("Draft compared with the current policy. Review the results before keeping the revision.");
+    };
+    el("reset-draft").onclick = () => {
+      form.reset();
+      compare();
+      say("Draft reset. The current policy stays active.");
+    };
+    keepRevision.onclick = () => {
+      revisionKept = true;
+      el("revision-status").textContent = "Draft kept for risk committee review. Current policy remains active.";
+      say(el("revision-status").textContent);
+    };
+    el("rows").remove();
+    el("add").onclick = () => {
+      const { pair, section_hash } = mandateSection;
+      const report = el("attached-report");
+      const label = (state, reason) => state == null ? "Outside this grouping" : state + (reason ? ` \xB7 ${words(reason)}` : "");
+      report.innerHTML = `<h3>Policy comparison added to the prototype report</h3>
+      <p class="k">Frozen at ${esc(pair.original.at)} \xB7 ${esc(pair.original.policy_version)} \u2192 ${esc(pair.revised.policy_version)}
+      \xB7 ${esc(section_hash.slice(0, 19))}\u2026</p>
+      <div class="tablewrap"><table><caption class="k">Evidence: ${esc(pair.evidence_ids.join(", "))}</caption>
+      <thead><tr><th scope="col">Group</th><th scope="col">Original</th><th scope="col">Proposed</th></tr></thead>
+      <tbody>` + pair.rows.map((row) => `<tr><th scope="row">${esc(row.key)} (${esc(row.group_by)})</th>
+        <td>${esc(label(row.original_state, row.original_reason))}</td>
+        <td>${esc(label(row.revised_state, row.revised_reason))}</td></tr>`).join("") + "</tbody></table></div>";
+      report.hidden = false;
+      say("Frozen comparison added to the prototype report.");
+    };
+    download.hidden = false;
+    download.onclick = () => {
+      const { pair, section_hash } = mandateSection;
+      const record = { ...pair, section_hash, review_state: revisionKept ? "pending_review" : "dry_run" };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "mandate-decision-comparison.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+      say("Decision comparison ready.");
+    };
+    el("entry").onsubmit = (event) => {
+      event.preventDefault();
+      const { asset, quantity } = event.currentTarget.elements;
+      const value = quantity.value.trim();
+      if (!isDecimal(value) || cmp(value, "0") < 0) {
+        quantity.focus();
+        say("Enter a non-negative decimal quantity without units.");
+        return;
+      }
+      clearReview();
+      csv.value = csv.value.trimEnd() + `
+${asset.value},${value}
+`;
+      quantity.value = "";
+      say("Position added to the local CSV. Review the rows to use them.");
+    };
+    csv.oninput = clearReview;
+    el("review-csv").onclick = reviewCsv;
+    confirmLots.onchange = () => {
+      usePositions.disabled = !confirmLots.checked;
+    };
+    usePositions.onclick = applyCsv;
+    el("undo-csv").onclick = () => resetCsv("Edits undone. Showing the last accepted CSV.");
+    el("cancel-csv").onclick = () => resetCsv("CSV review canceled. The frozen positions are unchanged.");
+  }
+  renderMandate();
+})();
 
 </script>
 </body>

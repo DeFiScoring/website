@@ -5,6 +5,8 @@ import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
+import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { payerLedgerClient } from "../worker/lib/payer-ledger-client.js";
 import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
 
 let pass = 0, fail = 0;
@@ -92,6 +94,57 @@ const first = await O.runPlan(store, base({ binding: b3, ledger: L3, current_vie
 const again = await O.runPlan(store, base({ binding: b3, ledger: L3, current_view: cv }));
 check("resuming the same quote returns the stored result: no new call, no second charge", again.resumed && b3.calls.length === 4 && L3.statement().exact_nano === first.charge.charged_nano, { calls: b3.calls.length });
 
+console.log("#858 asynchronous payer authority and dispatch");
+const unavailableBinding = mock();
+const unavailableRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, ledger: payerLedgerClient(null, "pay_1"), binding: unavailableBinding }));
+check("unavailable payer authority fails before model dispatch", unavailableRun.reason === "authority_unavailable" && unavailableBinding.calls.length === 0, unavailableRun);
+const remoteOf = (l) => ({ hostedEntitlement: async (s) => l.hostedEntitlement(s), reserve: async (a) => l.reserve(a), allocate: async (k, t) => l.allocate(k, t), dispatch: async (k) => l.dispatch(k), settle: async (k, p, n) => l.settle(k, p, n), markUncertain: async (k) => l.markUncertain(k) });
+const authorityLedger = mkLedger();
+let omitSettlementReply = true;
+const remote = {
+  hostedEntitlement: async (s) => authorityLedger.hostedEntitlement(s),
+  reserve: async (args) => authorityLedger.reserve(args),
+  allocate: async (key, tasks) => authorityLedger.allocate(key, tasks),
+  dispatch: async (key) => authorityLedger.dispatch(key),
+  async settle(key, priced, now) {
+    const result = authorityLedger.settle(key, priced, now);
+    if (omitSettlementReply) {
+      omitSettlementReply = false;
+      return { ok: false, code: "authority_unavailable" };
+    }
+    return result;
+  },
+};
+let signalStarted, finishModel;
+const modelStarted = new Promise((resolve) => { signalStarted = resolve; });
+const modelResult = new Promise((resolve) => { finishModel = resolve; });
+const gated = mock({ behaviour: { portfolio: () => { signalStarted(); return modelResult; } } });
+const asyncStore = O.emptyRunStore();
+const asyncContext = base({ plan: single, current_view: cv, ledger: remote, binding: gated, timeout_ms: 1000 });
+const running = O.runPlan(asyncStore, asyncContext);
+await modelStarted;
+const overlap = await O.runPlan(asyncStore, asyncContext);
+check("inference begins after dispatch and overlapping requests cannot repeat it", authorityLedger.jobs.get("q1")?.state === "dispatched" && overlap.status === "already_running" && gated.calls.length === 1, overlap);
+finishModel({ choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } });
+const pending = await running;
+const recovered = await O.runPlan(asyncStore, asyncContext);
+check("a lost settlement reply retries the same capture without repeating the model call", pending.status === "settlement_pending" && recovered.charge?.charged_nano === 2_525_000n && gated.calls.length === 1 && authorityLedger.journal.filter((entry) => entry.kind === "capture").length === 1, { pending, recovered });
+
+{
+  // A member withdraws while the panel is running: no further call, no charge, no hold left open.
+  let record = { account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-3", version: 1 };
+  const ledger = new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n }, { readHostedAuthority: () => record });
+  const store = O.emptyRunStore(), binding = mock({ behaviour: { portfolio: () => new Promise(() => {}) } });
+  const ctx = base({ current_view: cv, ledger: remoteOf(ledger), binding });
+  const before = await O.runPlan(store, ctx);
+  const calls = binding.calls.length;
+  record = { ...record, hosted_opt_in: false, version: 2 };
+  const fresh = await O.runPlan(store, { ...ctx, quote_key: "q2" });
+  const after = await O.runPlan(store, ctx);
+  check("a withdrawal stops a new run, and a run in progress makes no further call and closes its hold",
+    fresh.reason === "separate_opt_in_required" && binding.calls.length === calls && before.status === "uncertain" && after.reason === "entitlement_lost" && after.charge.charged_nano === 0n && ledger.committed() === 0n && ledger.reconcile().ok, { before, fresh, after, committed: String(ledger.committed()) });
+}
+
 console.log("#863 forbidden output, envelope, epoch");
 const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));
 check("an output that asks to act (transfer/approve) is rejected and not charged", evil.tasks[0].state === "rejected" && evil.tasks[0].reason === "forbidden_field_actions" && evil.charge.charged_nano === 0n, evil.tasks);
@@ -101,8 +154,15 @@ const fat = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view
 check("a call over its token envelope is rejected and not charged", fat.tasks[0].reason === "token_envelope_exceeded" && fat.charge.charged_nano === 0n, fat);
 let epoch = 1;
 const be = mock({ behaviour: { portfolio: () => { epoch = 2; return { choices: [{ message: { content: JSON.stringify(good.portfolio) }, finish_reason: "stop" }], usage: { prompt_tokens: 2000, completion_tokens: 350 } }; } } });
-const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch }));
+const supersededLedger = mkLedger();
+const ep = await O.runPlan(O.emptyRunStore(), base({ binding: be, current_view: cv, currentEpoch: () => epoch, ledger: supersededLedger }));
 check("a superseded epoch halts later tasks", ep.status === "halted" && ep.reason === "superseded_epoch" && be.calls.length === 1, { status: ep.status, calls: be.calls.map((c) => c.task) });
+check("accepted work withheld after an epoch change is waived and recorded as provider usage", ep.charge.charged_nano === 0n && ep.charge.reason === "output not delivered" && supersededLedger.journal.find((e) => e.kind === "usage").attempts[0].vendor_neurons === 46, ep.charge);
+const revokedLedger = mkLedger();
+const settleBeforeRevocation = revokedLedger.settle.bind(revokedLedger);
+revokedLedger.settle = (key, priced, now) => settleBeforeRevocation(key, { ...priced, permission_ok: false }, now);
+const revokedResult = await O.runPlan(O.emptyRunStore(), base({ current_view: cv, ledger: revokedLedger }));
+check("permission loss after results are ready releases the hold and withholds the report", revokedResult.status === "halted" && revokedResult.charge.charged_nano === 0n && revokedResult.narrative == null && revokedResult.verification == null && revokedLedger.committed() === 0n, revokedResult);
 
 console.log("#863 timeout with uncertain completion");
 const slowStore = O.emptyRunStore();
@@ -123,7 +183,9 @@ const mixed = {
   claims: [...news.claims,
     { id: "wire", source: wire.source_id, first_observed_at: "2026-12-02T00:00:00Z", text: "restricted-wire", allowed_use: true },
     { id: "unknown", source: "unknown", first_observed_at: "2026-12-02T00:00:00Z", text: "unknown-source" },
-    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+    { id: "late", source: "src-1", first_observed_at: "2026-12-21T00:00:00Z", text: "later-observation" },
+    { id: "late-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "2026-12-21T00:00:00Z", text: "later-correction" },
+    { id: "undated-correction", source: "src-1", first_observed_at: "2026-12-02T00:00:00Z", corrected_at: "unknown", text: "undated-correction" },
   ],
 };
 const mixedPlan = planFor({ mode: "single", specialists: ["source"] }, mixed);
@@ -140,6 +202,18 @@ const removed = { ...mixed, sources: mixed.sources.map((source) => ({ ...source,
 const afterRemoval = mock();
 await O.runPlan(O.emptyRunStore(), base({ plan: mixedPlan, reviewedNews: removed, current_view: cv, binding: afterRemoval }));
 check("withdrawal after planning prevents the model call", afterRemoval.calls.length === 0, afterRemoval.calls);
+
+const sourceOnly = { mode: "single", specialists: ["source"] };
+const originalPlan = planFor(sourceOnly, news);
+const corrected = { ...news, claims: news.claims.map((claim) => ({ ...claim, corrected_at: "2026-12-10T00:00:00Z" })) };
+const correctedPlan = planFor(sourceOnly, corrected);
+const correctedBinding = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: correctedPlan, reviewedNews: corrected, current_view: cv, binding: correctedBinding }));
+check("corrections known at the cutoff remain eligible and change the plan's evidence digest",
+  correctedBinding.calls[0]?.body.input.claims.length === news.claims.length && correctedPlan.news.digest && correctedPlan.news.digest !== originalPlan.news.digest);
+const correctedAfterQuote = mock();
+await O.runPlan(O.emptyRunStore(), base({ plan: originalPlan, reviewedNews: corrected, current_view: cv, binding: correctedAfterQuote }));
+check("a correction added after planning prevents use of the earlier evidence digest", correctedAfterQuote.calls.length === 0);
 
 console.log("#863 failure simulations keep the deterministic report");
 const sims = [

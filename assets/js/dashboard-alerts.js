@@ -200,9 +200,12 @@
     if (host) host.style.display = ok ? "none" : "";
     if (ok) return false;
     $("#" + kind + "-empty").style.display = "none";
-    $("#" + kind + "-table").style.display = "none";
-    $("#" + kind + "-tbody").innerHTML = "";
-    var what = kind === "channels" ? "delivery channels" : "alert rules";
+    if (kind === "deliveries") $("#deliveries-list").innerHTML = "";
+    else {
+      $("#" + kind + "-table").style.display = "none";
+      $("#" + kind + "-tbody").innerHTML = "";
+    }
+    var what = { channels: "delivery channels", rules: "alert rules", deliveries: "delivery history" }[kind];
     var expired = r && r.__status === 401;
     host.innerHTML = expired
       ? "Your session has ended, so your " + what + " could not be loaded. Nothing was deleted. " +
@@ -210,7 +213,7 @@
       : "Your " + what + " could not be loaded just now. Nothing was changed. " +
         '<button type="button" class="defi-btn defi-btn--ghost" data-alerts-retry>Try again</button>';
     var retry = host.querySelector("[data-alerts-retry]");
-    if (retry) retry.addEventListener("click", function () { renderChannels().then(renderRules); });
+    if (retry) retry.addEventListener("click", function () { renderChannels().then(renderRules).then(renderDeliveries); });
     return true;
   }
 
@@ -282,14 +285,18 @@
         (w.label ? " — " + escapeHtml(w.label) : "") + "</option>";
     }).join("");
     if (!snap.wallets.length) {
-      sel.innerHTML = '<option value="">No linked wallets — add one in the wallet picker</option>';
+      sel.innerHTML = snap.walletsError != null
+        ? '<option value="">Your linked wallets could not be loaded</option>'
+        : '<option value="">No linked wallets — add one in the wallet picker</option>';
     }
 
     // Channel checkboxes — fetch fresh so newly-added channels appear
     var rChans = await api("/api/alerts/channels");
     var chans = (rChans && rChans.success) ? rChans.channels : [];
     var box = $("#rule-channels");
-    if (!chans.length) {
+    if (!(rChans && rChans.success)) {
+      box.innerHTML = '<span role="status" style="color:var(--defi-text-dim);font-size:12px">Your delivery channels could not be loaded. Nothing was changed.</span>';
+    } else if (!chans.length) {
       box.innerHTML = '<span style="color:var(--defi-text-dim);font-size:12px">Add a delivery channel above first.</span>';
     } else {
       box.innerHTML = chans.map(function (c, i) {
@@ -500,7 +507,8 @@
 
   async function renderDeliveries() {
     var r = await api("/api/alerts/deliveries?limit=25");
-    var rows = (r && r.success) ? r.deliveries : [];
+    if (showLoadFailure("deliveries", r)) return;
+    var rows = r.deliveries || [];
     var list = $("#deliveries-list");
     if (!rows.length) { $("#deliveries-empty").style.display = ""; list.innerHTML = ""; return; }
     $("#deliveries-empty").style.display = "none";

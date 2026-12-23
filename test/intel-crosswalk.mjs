@@ -209,6 +209,82 @@ let sameContent;
   check('unknown event type rejected on replay', (() => { try { replay([{ type: 'drop_table' }]); return false; } catch { return true; } })());
 }
 
+// ── Reviewed split of a live merge (#1166) ────────────────────────────────────
+{
+  const s = createStore();
+  ingest(s, obs());
+  const copy = obs({ agent_ref: 'copy', source: { system: 'git', uri: 'repo://synthetic/src/split-copy.js' }, observed_at: T(1) });
+  const b = ingest(s, copy);
+  const candidate_id = b.candidates[0];
+  const merge = { candidate_id, decision: 'merge', reviewer: 'reviewer-1', reason: 'same item', at: T(2), survivor: idA };
+  const split = { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'reviewed distinct sources', at: T(6) };
+  const alias = (agent_ref) => ({ agent_id: 'collector-a', agent_ref });
+  const equivalentReviewer = { authorize: (id) => allow.authorize(id.trim().toLowerCase()) };
+  const before = s.log.length;
+  check('split of an unmerged pair is refused', decide(s, split, allow).rejection?.code === 'merge_not_active' && s.log.length === before);
+  check('split fixture: both ids were merged by review', decide(s, merge, allow).ok && resolve(s, b.canonical_id).canonical_id === idA);
+  check('split without authorization is refused', decide(s, split).rejection?.code === 'reviewer_not_authorized');
+  check('split by the original proposer is refused', decide(s, { ...split, reviewer: ' COLLECTOR-A ' }, equivalentReviewer).rejection?.code === 'reviewer_is_proposer');
+  check('split by the original merge reviewer is refused', decide(s, { ...split, reviewer: ' REVIEWER-1 ' }, equivalentReviewer).rejection?.code === 'reviewer_is_merge_reviewer');
+  check('split needs a reason and a valid UTC time at or after the merge', decide(s, { ...split, reason: ' ' }, allow).rejection?.code === 'missing_reason'
+    && decide(s, { ...split, at: '2026-02-30T12:00:00Z' }, allow).rejection?.code === 'invalid_time'
+    && decide(s, { ...split, at: T(1) }, allow).rejection?.code === 'invalid_time');
+
+  // A new alias on the merged side has one source. An existing alias seen on both sides has two.
+  ingest(s, { ...copy, agent_ref: 'copy-new', observed_at: T(3) });
+  ingest(s, { ...copy, agent_ref: 'file-1', observed_at: T(4) });
+  check('an alias observed on both sides still resolves to the merged group before the split', resolve(s, alias('file-1')).canonical_id === idA);
+  const prefix = structuredClone(s.log);
+  const result = decide(s, split, allow);
+  check('reviewed split appends a split event and preserves the full merge history', result.ok
+    && s.log[prefix.length].type === 'split_recorded' && canonicalJson(s.log.slice(0, prefix.length)) === canonicalJson(prefix)
+    && decisions(s).map((d) => d.decision).join() === 'merge,split');
+  check('the split restores canonical and source resolution', resolve(s, idA).canonical_id === idA
+    && resolve(s, b.canonical_id).canonical_id === b.canonical_id
+    && resolve(s, { kind: 'resource', ...copy.source }).canonical_id === b.canonical_id);
+  check('aliases observed only on the merged side return to that side', ['copy', 'copy-new'].every((name) => resolve(s, alias(name)).canonical_id === b.canonical_id));
+  const ambiguous = resolve(s, alias('file-1'));
+  check('a two-source alias is pending with a reviewable candidate', ambiguous.status === 'pending' && ambiguous.candidates.length === 1
+    && ambiguous.options.includes(idA) && ambiguous.options.includes(b.canonical_id));
+  check('split re-check list includes both groups and the pending alias', result.recheck.canonical_ids.join() === [idA, b.canonical_id].sort().join()
+    && result.recheck.aliases.includes('agent:collector-a/copy-new') && result.recheck.pending_aliases.join() === 'agent:collector-a/file-1');
+  const splitLength = s.log.length;
+  check('a second split is refused without writing', decide(s, split, allow).rejection?.code === 'already_split' && s.log.length === splitLength);
+  check('split and ambiguous alias survive replay of the JSON log', snapshot(replay(JSON.parse(JSON.stringify(s.log)))) === snapshot(s)
+    && resolve(replay(s.log), alias('file-1')).status === 'pending');
+  check('an independent alias review can attribute a split ambiguity', decide(s, {
+    candidate_id: ambiguous.candidates[0], decision: 'alias', reviewer: 'reviewer-1', reason: 'confirmed source', at: T(7),
+    survivor: idA, alias: 'agent:collector-a/file-1',
+  }, allow).ok && resolve(s, alias('file-1')).canonical_id === idA);
+
+  const repeat = ingest(s, { ...copy, source_revision: 'r2', observed_at: T(8) });
+  const fresh = repeat.candidates.find((id) => pending(s).some((c) => c.candidate_id === id && c.reason === 'same_content_other_source'));
+  check('new evidence after a split opens a fresh deterministic merge candidate', fresh && fresh !== candidate_id);
+  check('a reviewed re-merge works and the historical split cannot undo the new merge',
+    decide(s, { ...merge, candidate_id: fresh, at: T(9) }, allow).ok && resolve(s, b.canonical_id).canonical_id === idA
+    && decide(s, { ...split, at: T(10) }, allow).rejection?.code === 'already_split');
+  check('split followed by a re-merge replays identically', snapshot(replay(s.log)) === snapshot(s));
+  check('the new merge can be split by a new review',
+    decide(s, { ...split, candidate_id: fresh, at: T(10) }, allow).ok && resolve(s, b.canonical_id).canonical_id === b.canonical_id
+    && decisions(s).filter((d) => d.decision === 'split').length === 2);
+}
+
+{
+  const s = createStore();
+  ingest(s, obs());
+  const add = (name, hour) => ingest(s, obs({ agent_ref: name, source: { system: 'git', uri: `repo://synthetic/${name}` }, observed_at: T(hour) }));
+  const b = add('nested-b', 1), c = add('nested-c', 3);
+  const review = (candidate_id, survivor, at) => decide(s, { candidate_id, decision: 'merge', survivor,
+    reviewer: 'reviewer-1', reason: 'synthetic merge', at }, allow);
+  const first = b.candidates[0];
+  review(first, idA, T(4));
+  const next = pending(s).find((p) => [p.a, p.b].includes(c.canonical_id) && [p.a, p.b].includes(idA));
+  review(next.candidate_id, c.canonical_id, T(5));
+  const split = decide(s, { candidate_id: first, decision: 'split', reviewer: 'reviewer-2', reason: 'separate B', at: T(6) }, allow);
+  check('splitting a nested edge preserves the unrelated live merge', split.ok && resolve(s, b.canonical_id).canonical_id === b.canonical_id
+    && resolve(s, idA).canonical_id === c.canonical_id && split.recheck.canonical_ids.length === 3);
+}
+
 // ── Order independence of the exact-duplicate rule (regression) ──────────────
 {
   const feed = [obs(), obs({ agent_id: 'collector-b', agent_ref: 'B', observed_at: T(1) }), obs({ source_revision: 'rev-2', content_digest: dg('v2'), observed_at: T(2) })];

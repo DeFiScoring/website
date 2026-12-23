@@ -23,6 +23,10 @@
 // Synthetic fixtures only. fetch is replaced by a function that fails the
 // suite. No Workers AI binding, no billing, no wallet, no network.
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { D1PortfolioStore } from "../worker/lib/portfolio-store-d1.js";
+import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
 import * as M from "../worker/lib/portfolio-membership.js";
 import * as V from "../worker/lib/portfolio-cutoff.js";
 import * as L from "../worker/lib/loan-health.js";
@@ -295,16 +299,21 @@ section("§6 external and local assistant boundary (#867–#870)");
 // ── §7 capacity ────────────────────────────────────────────────────────────
 section("§7 membership capacity (#844) ↔ plan capacity (#856)");
 {
-  // A Free account may link one wallet (tiers.js). The membership book applies no plan limit.
-  let fb = M.emptyBook("book_free", "tenant_free");
+  // A Free account may link one wallet (tiers.js). The account tables are the
+  // count (#1024), and the store checks them before it writes.
+  const db = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
+  db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('usr_free', '${WA}', 1, 1);
+    INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_free', '0x${"1".padStart(40, "0")}', '', '', 1, 1)`);
+  const store = new D1MembershipStore(db);
+  const book_id = (await new D1PortfolioStore(db).createPortfolio("usr_free", { name: "Free" })).portfolio.portfolio_id;
+  const joins = [];
   for (let i = 1; i <= 4; i++) {
-    const addr = "0x" + String(i).padStart(40, "0");
-    fb = M.applyChange(fb, { op: "join", chain: 1, address: addr, source: "linked", effective_at: T0 - DAY, known_at: T0 - DAY }, { tenant_id: "tenant_free", expected_version: fb.version }).book;
+    const { book: b } = await store.loadBook("usr_free", book_id);
+    joins.push(await store.applyChange("usr_free", book_id, { op: "join", chain: 1, address: "0x" + String(i).padStart(40, "0"), source: "linked", effective_at: T0 - DAY, known_at: T0 - DAY }, { expected_version: b.version }));
   }
-  const linked = M.snapshotAt(fb, T0).members.filter((m) => m.source === "linked").length;
-  const cc = PR.capacityChange({ linked: M.snapshotAt(fb, T0).members.map((m) => m.account_id), watched: [], scheduled: [] }, "free");
-  gap("7.1", "#1024", "a Free book holds four linked members; the membership log never consults the plan's linked-wallet limit (capacity is checked only on caller-supplied lists)",
-    linked === 4 && cc.ok === false && cc.code === "selection_required", { linked, cc });
+  const { members } = await store.members("usr_free", book_id);
+  pass("7.1", "a Free book holds one linked member; three more are refused as limit_reached before anything is written",
+    joins[0].ok && joins.slice(1).every((r) => r.error === "limit_reached" && r.quota_key === "wallets.linked") && members.length === 1, { joins, members });
 }
 
 // ── summary ────────────────────────────────────────────────────────────────

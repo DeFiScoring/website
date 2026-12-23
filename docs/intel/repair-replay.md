@@ -260,6 +260,8 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-replay.mj
 - **The held-out set has been used three times.** See "Run history".
 - **Not admitted.** The corpus has no admission (INT-025), and the evaluator lists rejected
   solutions as candidates.
-- **No outside documents.** The linked architecture and register documents were not reachable from
-  this session.
+- **Outside documents.** The linked documents were read from extracts the owner supplied on
+  2026-12-22. They name no requirement for INT-042, so the GitHub issue is the specification. The
+  architecture document is an older proposal with its own INT numbers: an INT number here always
+  means the GitHub issue.
 - **Review still needed.** Independent review by another session is required.

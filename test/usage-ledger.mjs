@@ -23,7 +23,7 @@ const cases = {
 };
 const cl = Object.fromEntries(Object.entries(cases).map(([k, r]) => [k, P.classifyReceipt(r, P.PRICE_BOOK, Q)]));
 check("complete is billable", cl.complete.billable, cl.complete);
-check("truncated is billable only if the output is accepted", cl.truncated.billable && cl.truncated.accept_required, cl.truncated);
+check("truncated is billable only if the output is accepted", !cl.truncated.billable && cl.truncated.accept_required && P.classifyReceipt({ ...cases.truncated, output_accepted: true }, P.PRICE_BOOK, Q).billable, cl.truncated);
 for (const k of ["canceled", "timed_out", "rejected", "cached", "retried", "missing_usage"]) check(`${k} is not billable`, !cl[k].billable && cl[k].nano === 0n, cl[k]);
 check("an estimated token count is never charged", !P.classifyReceipt(rc("e1", M20, 10, 10, { usage: { prompt_tokens: 10, completion_tokens: 10, source: "estimate" } }), P.PRICE_BOOK, Q).billable, null);
 check("a double-counted receipt is charged once", P.priceRun([rc("d", M20, 1000, 0), rc("d", M20, 1000, 0)], P.PRICE_BOOK, Q).nano === 200_000n, null);
@@ -102,28 +102,30 @@ for (const [name, priced2] of [["missing counters", { nano: null, accepted_diges
 
 console.log("#858 seeded sequences (serialized evidence)");
 {
-  let seed = 42;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   let violations = 0, transitions = 0;
-  for (let s = 0; s < 2000; s++) {
-    const L = mk();
+  for (let initialSeed = 1; initialSeed <= 2000; initialSeed++) {
+    let seed = initialSeed;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const L = mk({ invoice_capacity_nano: 91_000_000n, caps: { payer: 100_000_000n, members: { m1: 60_000_000n, m2: 60_000_000n }, books: { b1: 86_000_000n, b2: 40_000_000n } } });
     for (let t = 0; t < 50; t++) {
       transitions++;
       const key = "k" + Math.floor(rnd() * 6), op = rnd();
-      if (op < 0.35) reserveFixture(L, { key, scope: scope({ member_id: rnd() < 0.5 ? "m1" : "m2", max_nano: BigInt(1 + Math.floor(rnd() * 40_000_000)) }), now: NOW });
+      if (op < 0.35) reserveFixture(L, { key, scope: scope({ member_id: rnd() < 0.5 ? "m1" : "m2", book_id: rnd() < 0.5 ? "b1" : "b2", max_nano: BigInt(1 + Math.floor(rnd() * 40_000_000)) }), now: NOW });
       else if (op < 0.5) L.allocate(key, [{ task: "a", max_nano: 1n }]);
       else if (op < 0.65) L.dispatch(key);
       else if (op < 0.85) L.settle(key, { nano: BigInt(Math.floor(rnd() * 3_000_000)), accepted_digest: rnd() < 0.8 ? "d" : null, callback_id: "cb" + Math.floor(rnd() * 8), rate_revision: REV }, NOW);
-      else if (op < 0.92) L.markUncertain(key);
+      else if (op < 0.9) L.markUncertain(key);
+      else if (op < 0.95) L.cancel(key, NOW);
       else L.refund(key, "rf" + Math.floor(rnd() * 4), 1n, NOW);
-      if (L.committed() > 100_000_000n) violations++;
+      if (L.committed() > L.caps.payer || L.committed() > L.invoice_capacity) violations++;
       for (const m of ["m1", "m2"]) if (L.committed((j) => j.member_id === m) > 60_000_000n) violations++;
+      for (const [book, cap] of Object.entries(L.caps.books)) if (L.committed((j) => j.book_id === book) > cap) violations++;
       for (const j of L.jobs.values()) if (j.captured_nano > j.max_nano) violations++;
     }
     if (!L.reconcile().ok) violations++;
   }
   check(`2,000 sequences × 50 transitions (${transitions}): no cap breach, no over-capture, journal reconciles`, violations === 0, violations);
-  console.log("  – distributed concurrency (two isolates racing one Durable Object) is NOT exercised here: no workerd DO harness for it yet");
+  console.log("  – concurrent SQLite Durable Object requests are exercised separately in test/payer-ledger-do.mjs");
 }
 
 console.log("checks 28-33: plan changes, receipts, concurrency, exactly once, fan-out, consent (#856-#861)");

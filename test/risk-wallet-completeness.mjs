@@ -1,7 +1,8 @@
 // Risk R1 (#760): position counting, exact share thresholds and identity-safe
 // concentration. Synthetic positions and claims.
-import { countPositions, compareShare, underlyingConcentration } from "../worker/lib/risk/wallet-completeness.js";
+import { countPositions, lpCoverage, compareShare, underlyingConcentration } from "../worker/lib/risk/wallet-completeness.js";
 import { scanScope } from "../worker/lib/risk/scan-scope.js";
+import { failedInputs } from "../worker/lib/score-inputs.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -51,6 +52,32 @@ function check(name, cond, detail) {
   check("scan scope: a filtered scan is incomplete, says why and carries its time", !s.complete && s.excluded_from_history.includes("chain_filter") && s.scanned_at === "1970-01-01T00:00:00.000Z");
   check("scan scope: the default set with no failure is complete", scanScope({ chains: ["arbitrum", "ethereum"], defaultChains: ["ethereum", "arbitrum"] }).complete);
   check("scan scope: a failed input is incomplete", !scanScope({ chains: ["ethereum"], defaultChains: ["ethereum"], failed: true }).complete);
+}
+// Live LP reads: a failed read excludes the scan, the reader's own limit does not.
+{
+  const D = ["ethereum"], row = (p) => [{ chain: "ethereum", protocols: [{ protocol: "uniswap-v3-lp", chain: "ethereum", ...p }] }];
+  const scope = (rows) => scanScope({ chains: D, defaultChains: D, positions: lpCoverage(rows).attempted });
+  const inputs = (rows) => failedInputs({ defiByChain: rows }).map((f) => f.source).join();
+  const read = row({ lpCount: 3, positionsAttempted: 3, positionsRead: 3, activeLpCount: 1 });
+  check("a fully read wallet with one active LP is complete (active is not unread)", scope(read).complete && lpCoverage(read).summary.complete && inputs(read) === "", scope(read));
+  const partial = row({ lpCount: 20, positionsAttempted: 20, positionsRead: 1, activeLpCount: 1 });
+  const ps = lpCoverage(partial).summary;
+  check("1 of 20 read: 1 active, 19 unknown, excluded and a failed input", ps.active === 1 && ps.unknown === 19 && ps.read_failed === 19 && scope(partial).excluded_from_history.join() === "positions_unread" && inputs(partial) === "uniswap-v3-lp:positions", ps);
+  const over = row({ lpCount: 21, positionsAttempted: 20, positionsRead: 20, activeLpCount: 0 });
+  const os = lpCoverage(over).summary;
+  check("20 closed of 21, one past the limit: reported as unknown, scan still enters history", os.closed === 20 && os.not_attempted === 1 && os.unknown === 1 && !os.complete && scope(over).complete && inputs(over) === "", os);
+  const noKey = row({ lpCount: 2, positionsAttempted: 0, positionsRead: null, activeLpCount: null });
+  check("no batch provider: nothing is claimed as read, scan unchanged", lpCoverage(noKey).summary.not_attempted === 2 && scope(noKey).complete && inputs(noKey) === "");
+  const noCount = row({ lpCountFailed: true });
+  check("an unread position count excludes the scan and names the chain", !scope(noCount).complete && lpCoverage(noCount).summary.count_unread.join() === "ethereum" && inputs(noCount) === "uniswap-v3-lp:positions");
+  const reports = (rows) => { const s = lpCoverage(rows).summary; return s.complete === false && s.count_unread.join() === "ethereum"; };
+  const noProvider = row({ lpCountUnread: true });
+  check("no provider for the count: reported as unread, scan still enters history", reports(noProvider) && scope(noProvider).complete && inputs(noProvider) === "", lpCoverage(noProvider));
+  const threw = row({ error: "boom" });
+  check("a count read that throws is reported as unread and excludes the scan", reports(threw) && !scope(threw).complete && inputs(threw) === "uniswap-v3-lp", lpCoverage(threw));
+  const lost = [{ chain: "ethereum", protocols: [], error: "boom" }];
+  check("a chain that fails as a whole is reported as unread and excludes the scan", reports(lost) && !scope(lost).complete && inputs(lost) === "scan", lpCoverage(lost));
+  check("no LP rows at all is complete", scope([]).complete && lpCoverage(undefined).summary.held === 0);
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

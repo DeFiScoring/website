@@ -20,3 +20,20 @@ Follow-up: shared ledger on D1 compare-and-set.
 - `pruneLedger()` removes old `lane-ledger` rows only.
 - Window records stay small. Each op is stored as a compact entry, and only admitted ops with a cost and customer refusals are recorded, up to a cap. A refused background op is decided afresh on redelivery.
 - `test/workload-isolation.mjs` 65/65 in about 1 s, adding D1 shim cases: a two-isolate CAS race, contention, unavailability, a corrupt record and pruning.
+
+Follow-up: lane admission inside the job loops.
+
+- `runScheduledIngest` and `runBackfillTick` accept an optional `opts.admission`.
+  - Each provider page is reserved in the `ingest` or `backfill` lane and committed with what it used.
+  - A refused page is not fetched, not counted as an attempt and not recorded as a gap. It is retried on the next tick.
+  - Off unless a caller passes it. The cron dispatcher is unchanged.
+- New helpers in `worker/lib/workload-isolation.js`: `opId`, `admitCall` and `settleCall`.
+- `test/lane-admission-jobs.mjs`: 27 checks on the D1 shim. Five mutations, all killed.
+
+Follow-up: ingestion needs the environment named.
+
+- `runScheduledIngest` refuses unless `ENVIRONMENT` is exactly `production`, or
+  `INGEST_ALLOW_NON_PRODUCTION=1` on an isolated database. Before, a deployment
+  that did not set `ENVIRONMENT` could ingest once `INGEST_ENABLED` was on.
+- Ingestion is off in production, so nothing changes there today. Turning it on
+  now takes both settings.

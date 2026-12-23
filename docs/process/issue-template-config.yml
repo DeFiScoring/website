@@ -1,5 +1,5 @@
-# Draft of .github/ISSUE_TEMPLATE/config.yml (#237). Session 03 copies it into
-# .github/ISSUE_TEMPLATE/ (requested on #200). Edit this copy; keep the two identical.
+# Copy of .github/ISSUE_TEMPLATE/config.yml (#237). The rest of this file is identical to it;
+# test/identity-hygiene.mjs fails when they differ.
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability privately

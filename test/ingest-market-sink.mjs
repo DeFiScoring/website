@@ -57,7 +57,7 @@ function memStore() {
   // reported as success with created: false (the bytes are already there).
   return { m, order, put: async (k, v) => { if (m.has(k)) return { key: k, created: false }; m.set(k, v); order.push(k); return { key: k, created: true }; } };
 }
-const envFor = (db, extra = {}) => ({ HEALTH_DB: db, INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", ...extra });
+const envFor = (db, extra = {}) => ({ HEALTH_DB: db, ENVIRONMENT: "production", INGEST_ENABLED: "1", INGEST_MAX_PAGES: "50", ...extra });
 const rowsOf = (db) => ["price_observations", "supply_observations"].map((t) =>
   all(db, `SELECT * FROM ${t} ORDER BY source_id, subject_id, observed_at`).map(({ obs_id, ...r }) => r));
 async function tick(db, reg, now = NOW, extraEnv = {}) {
@@ -126,7 +126,7 @@ const rB = await tick(dbB, reg);
 {
   const db = freshDb();
   const tr = recordedTransport();
-  const r0 = marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr });
+  const r0 = marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr });
   const key = "src:feed-a:price";
   // Break the price table only: the supply partition still writes.
   db.db.exec("ALTER TABLE price_observations RENAME TO price_observations_away");
@@ -148,7 +148,7 @@ const rB = await tick(dbB, reg);
   const db = freshDb();
   const url = FX.recorded[0].url; // feed-a price
   const tr = recordedTransport({ [url]: { status: 429, text: "slow", headers: { "retry-after": "7200" } } });
-  const r = marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr });
+  const r = marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr });
   await tick(db, r);
   const st = await partState(db, "src:feed-a:price");
   check("429: partition unavailable with reason rate-limited, no rows", st.state === "unavailable" && st.error === "rate-limited" &&
@@ -164,12 +164,12 @@ const rB = await tick(dbB, reg);
   const db = freshDb();
   const url = FX.recorded[0].url;
   const tr = recordedTransport({ [url]: { status: 200, text: '{"data":[]}' } });
-  await tick(db, marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr }));
+  await tick(db, marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr }));
   const st = await partState(db, "src:feed-a:price");
   check("empty-success: unavailable (reason empty-success), not verified_empty", st.state === "unavailable" && st.error === "empty-success", st);
   const db2 = freshDb();
   const tr2 = recordedTransport({ [url]: () => new Promise(() => {}) });
-  await tick(db2, marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr2, timeoutMs: 20 }));
+  await tick(db2, marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr2, timeoutMs: 20 }));
   const st2 = await partState(db2, "src:feed-a:price");
   check("timeout: unavailable (reason timeout), last_complete_as_of unset", st2.state === "unavailable" && st2.error === "timeout" && st2.last_complete_as_of == null, st2);
 }
@@ -180,14 +180,14 @@ const rB = await tick(dbB, reg);
   const tr = recordedTransport();
   // Not recorded and no licence: sourceGate refuses it.
   const live = FX.sources.slice(0, 1).map((s) => jsonFeedAdapter({ ...s, datasets: ["price"] }));
-  const r = marketRegistrations(live, { subjects: FX.subjects, transport: tr });
+  const r = marketRegistrations(live, { evidence: { put: async () => {} }, subjects: FX.subjects, transport: tr });
   const res = await tick(db, r);
   const st = await partState(db, "src:feed-a:price");
   check("unlicensed live source: no request sent", tr.calls.length === 0 && res.subrequests === 0, tr.calls);
   check("unlicensed live source: partition shows source_disabled:unlicensed", st && st.error === "source_disabled:unlicensed", st);
   const rec = FX.sources.slice(0, 1).map((s) => jsonFeedAdapter({ ...s, recorded: true, datasets: ["price"] }));
   const tr2 = recordedTransport();
-  await tick(freshDb(), marketRegistrations(rec, { subjects: FX.subjects, transport: tr2 }));
+  await tick(freshDb(), marketRegistrations(rec, { evidence: { put: async () => {} }, subjects: FX.subjects, transport: tr2 }));
   check("recorded source outside tests: no request sent", tr2.calls.length === 0);
 }
 
@@ -200,7 +200,7 @@ const rB = await tick(dbB, reg);
   const timedOut = jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] });
   const unlicensed = jsonFeedAdapter({ ...FX.sources[1], datasets: ["price"] });
   const tr = recordedTransport({ [url]: () => new Promise(() => {}) });
-  const reg = marketRegistrations([timedOut, unlicensed], { subjects: FX.subjects, allowRecorded: true, transport: tr, timeoutMs: 20 });
+  const reg = marketRegistrations([timedOut, unlicensed], { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr, timeoutMs: 20 });
   const res = await tick(db, reg);
   const a = await partState(db, "src:feed-a:price"), b = await partState(db, "src:feed-b:price");
   check("timeout: unavailable, attempt counted, backing off", a.state === "unavailable" && a.error === "timeout" && a.attempts === 1 && a.next_attempt_at > NOW, a);
@@ -217,7 +217,7 @@ const rB = await tick(dbB, reg);
   // the cycle (fresh, no error); whether it is stale is #146's freshness().
   const db2 = freshDb();
   const old = T - 30 * 24 * 3600e3;
-  const ok = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  const ok = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
   await tick(db2, ok, old + 1000);
   const c = await partState(db2, "src:feed-a:price");
   check("stale data: the scheduler records a completed cycle with its as_of and no error, not unavailable or disabled",
@@ -231,7 +231,7 @@ const rB = await tick(dbB, reg);
   const body = JSON.parse(rec.text);
   body.data[3].price = "not-a-number";
   const tr = recordedTransport({ [rec.url]: { status: 200, text: JSON.stringify(body) } });
-  await tick(db, marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr }));
+  await tick(db, marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr }));
   const st = await partState(db, "src:feed-a:price");
   check("malformed record: cycle ends partial (malformed_records) and is not promoted", st.state === "partial" && st.error === "malformed_records" &&
     st.last_complete_as_of == null && st.last_partial_as_of != null, st);
@@ -242,7 +242,7 @@ const rB = await tick(dbB, reg);
 /* ---------- an unknown sink is refused, never defaulted ---------- */
 {
   const db = freshDb();
-  const r = marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  const r = marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
   const res = await tick(db, { ...r, sinks: {} });
   check("market source with no registered sink: refused and reported, nothing written", res.skipped === "all_refused" && res.refused?.[0]?.reason === "unknown_sink:market" &&
     one(db, "SELECT COUNT(*) n FROM ingest_staging").n === 0 && one(db, "SELECT COUNT(*) n FROM price_observations").n === 0, res);
@@ -253,7 +253,7 @@ const rB = await tick(dbB, reg);
   const db = freshDb();
   const tr = recordedTransport();
   const b = FX.sources.slice(1, 2).map((s) => jsonFeedAdapter({ ...s, recorded: true, datasets: ["price"] }));
-  const r = marketRegistrations(b, { subjects: FX.subjects, allowRecorded: true, transport: tr });
+  const r = marketRegistrations(b, { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr });
   await tick(db, r, NOW, { INGEST_MAX_PAGES: "1" });
   const st1 = await partState(db, "src:feed-b:price");
   check("budget stop: cursor saved at the 10th subject", st1.cursor === FX.subjects.map((s) => s.subject_id).sort()[9], st1);
@@ -273,6 +273,9 @@ const rB = await tick(dbB, reg);
   let err = null;
   try { await sink.write({ HEALTH_DB: freshDb() }, { source: "src:nope", partition: "price", observations: [{ evidence: {} }], now: NOW }); } catch (e) { err = e; }
   check("sink refuses rows from an unregistered source (throws: page kept for re-read)", err && /not registered/.test(err.message));
+  err = null;
+  try { await marketSink({ sources: { "src:a": { source_id: "src:a" } } }).write({ HEALTH_DB: freshDb() }, { source: "src:a", partition: "price", observations: [{ evidence: {} }], now: NOW }); } catch (e) { err = e; }
+  check("sink without an evidence store refuses the write (#196)", err && /evidence_unavailable/.test(err.message), err?.message);
 }
 
 const failed = results.filter((r) => !r.ok);

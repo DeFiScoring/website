@@ -820,18 +820,18 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 |---|---|
 | `GET /api/v1/assets` | Directory list. Filters: `class`, `chain`, `issuer`, `decision`, `q`. |
 | `GET /api/v1/assets/{id}` | One asset: deployments, issuer, control facets, relationships, inclusion decision and corrections marker. A retired id answers `200` with `status: tombstoned` and its successor. |
-| `GET /api/v1/resolve` | `?ticker=`, `?chain=&address=` or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker never resolves to one guess when several assets match. |
+| `GET /api/v1/resolve` | `?ticker=`, `?name=`, `?chain=&address=`, `?address=` alone or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker, name or bare address never resolves to one guess when several subjects match. |
 | `GET /api/v1/excluded` | The excluded queue, with reason codes. |
 | `GET /api/v1/entities/{id}` | An issuer or custodian, and its linked assets. |
 | `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. |
 | `GET /api/v1/corrections`, `GET /api/v1/assets/{id}/corrections` | Public corrections log. Reporter contact details are never published. |
 | `POST /api/v1/corrections` | Submit a correction request. Rate-limited, and no account is needed. |
-| `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. |
+| `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. `class=`, `backing=` (stablecoins) and `chain=` select rows; ranks stay those of the whole cohort. |
 | `GET /api/v1/rankings/{cohort}/snapshots` | The cohort's published snapshots and their restatements. |
 | `GET /api/v1/assets/{id}/capitalization` | Cap, price and supply, with source ids and observation times, for one snapshot. |
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
-| `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. |
+| `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. `scope=crosswalk` gives instead, per provider and chain, how many registered deployments are mapped. |
 | `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
 | `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One published item. |
@@ -1078,7 +1078,7 @@ GET /api/v1/registry/changes?limit=1
 
 ### Corrections
 
-The global log, then one asset's log. An accepted correction links to the record as it was before and after it was applied. A rejected one keeps its reason.
+The global log, then one asset's log. An accepted correction links to the record as it was before and after it was applied. A rejected one keeps its reason. `subject` says what each entry is about, in the same shape as every other `/api/v1` item; the flat `subject_id` and `subject_type` hold the same values.
 
 ```http
 GET /api/v1/corrections
@@ -1090,6 +1090,7 @@ GET /api/v1/corrections
   "data": [
     {
       "request_id": "crq_hwqexpqx278cda5cckwcxa5j6d",
+      "subject": { "subject_type": "asset", "subject_id": "ast_7mvm03n55bqa28jw889c5502rj" },
       "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
       "field": "ticker",
       "state": "accepted",
@@ -1127,6 +1128,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections
 // 200
 {
   "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
     "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
     "marker": "none",
     "entries": [
@@ -1407,7 +1409,7 @@ GET /api/v1/snapshots/0000000000000000000000000000000000000000000000000000000000
 
 ### Asset evidence
 
-The evidence of one asset in a published risk snapshot. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
+The evidence of one asset in a published risk snapshot. The answer names the asset in `subject { subject_type, subject_id }`; `asset.asset_id` holds the same id. This synthetic registry has no risk snapshot, so a known directory id answers `unknown_subject` and points at the directory record.
 
 ```http
 GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence

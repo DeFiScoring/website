@@ -20,7 +20,7 @@ import {
 } from './quantity.js';
 import { crosswalkLegacy } from './registry-seed.js';
 
-export const SUBJECTS_CONTRACT_VERSION = '1.1.0';
+export const SUBJECTS_CONTRACT_VERSION = '1.2.0';
 
 // subject_type → which identifier it takes.
 //   registry kinds come from worker/lib/ids.js; `wallet` is a normalized EVM
@@ -76,13 +76,15 @@ export const SUBJECT_STATUS = Object.freeze({
 export const BINDING = Object.freeze({
   bound: 'bound',                           // quantity is a QUANTITY_KEY
   pending: 'pending_owner_decision',        // the owner has not decided; see `pending`
+  legacy: 'legacy_only',                    // only a legacy number is published; `quantity` is where it is inventoried
+  separate: 'separate_values',              // several quantities, never combined; see `values`
   none: 'none',                             // the subject carries facts, not a number
 });
 
 // What each subject type's number means. `measure` names the number this
 // subject type produces; wallet, asset, protocol and portfolio produce four
 // different measures that are never compared. `quantity` is the #174 quantity
-// the measure is a value of (a QUANTITY_KEY, 'none', or null while pending).
+// the measure is a value of (a QUANTITY_KEY, 'none', or null while pending or when `values` lists several).
 // `direction` uses the quantity's direction word when bound.
 export const SUBJECT_QUESTIONS = Object.freeze({
   wallet: Object.freeze({
@@ -105,18 +107,23 @@ export const SUBJECT_QUESTIONS = Object.freeze({
   }),
   protocol: Object.freeze({
     question: 'How risky is it to deposit into this protocol?',
-    measure: 'protocol_safety_legacy', quantity: 'risk_severity', binding: BINDING.pending,
+    measure: 'protocol_safety_legacy', quantity: 'risk_severity', binding: BINDING.legacy,
     unit: '0–100 composite (legacy GET /api/score/{slug})', direction: 'higher_is_safer (legacy; opposite to risk_severity, non-conforming)',
     model_families: Object.freeze(['protocol-safety']), never_compare_with: Object.freeze(['wallet', 'asset', 'portfolio']),
     legacy: Object.freeze({ inventory_id: 'protocol_safety_score', scale: '0–100', direction: 'higher_is_safer', conforms: false }),
-    pending: 'Owner decision: whether protocol subjects get a conforming risk_severity (higher_is_more_risk, horizon stated) or keep only the legacy Protocol Safety Score. Until then the legacy number is inventoried under risk_severity with its legacy 0–100 scale and its non-conforming higher_is_safer direction, as quantity.js LEGACY_INVENTORY says.',
+    decided: 'Owner decision 2026-12-22 (#156): the legacy Protocol Safety Score stays the only published protocol number, labelled legacy. No conforming risk_severity is published for a protocol; one may be added later by a new owner decision and a validated model.',
   }),
   portfolio: Object.freeze({
     question: 'What is the aggregate exposure of this set of holdings, looked through to assets?',
-    measure: 'portfolio_aggregate', quantity: null, binding: BINDING.pending,
-    unit: 'derived from looked-through holdings; never stored as a wallet score', direction: 'not set until the quantity is decided',
+    measure: 'portfolio_aggregate', quantity: null, binding: BINDING.separate,
+    unit: 'derived from looked-through holdings; never stored as a wallet score', direction: 'per value: none for the total, higher_is_more_risk for the risk',
     model_families: Object.freeze(['portfolio-aggregate']), never_compare_with: Object.freeze(['wallet', 'asset', 'protocol']),
-    pending: 'Owner decision: which quantity a portfolio aggregate is (an aggregate risk_severity over looked-through assets, a market_size total, or both as separate values). Until then no quantity accepts a portfolio subject except coverage and model_confidence.',
+    // Two values, each with its own quantity tag. They are never combined into one number.
+    values: Object.freeze([
+      Object.freeze({ measure: 'portfolio_total_value', quantity: 'market_size', direction: 'none' }),
+      Object.freeze({ measure: 'portfolio_risk_severity', quantity: 'risk_severity', direction: 'higher_is_more_risk' }),
+    ]),
+    decided: 'Owner decision 2026-12-22 (#156): total value and aggregate risk are two separate figures, each labelled, never combined into one score.',
   }),
   nft_collection: Object.freeze({
     question: 'How large and how liquid is this collection (indicative, #172)?',
@@ -266,7 +273,8 @@ export function validateQuantityPayload(payload) {
  * registry mapping written by the #159 seed (worker/lib/registry-seed.js
  * crosswalkLegacy) and never guesses: an unmapped, unparseable or
  * non-protocol result is null, and the legacy body then goes out without a
- * subject. No writes. Wiring into handleProtocolScore is S03/S04's (#200).
+ * subject. No writes. Served by serveLegacyProtocol (legacy-additive.js) once
+ * the route passes it the slug and the database.
  */
 export async function protocolSubjectForSlug(db, slug) {
   if (!db || typeof slug !== 'string' || !/^[a-z0-9-]+$/.test(slug)) return null;
@@ -311,7 +319,7 @@ export const SUBJECT_INVENTORY = Object.freeze([
   { producer: '`POST /api/health-score`, `GET /api/health-score/{wallet}/history`', today: 'legacy wallet index (#173)', subject: '`wallet`', status: 'no `subject` field yet; additive, as for `/api/wallet-score`' },
   { producer: '`GET /api/score-explanation`, `/badge/{wallet}`, `/card/{wallet}`', today: 'read the stored wallet index back', subject: '`wallet`', status: 'no `subject` field yet' },
   { producer: '`/api/wallet-score`', today: 'multi-chain wallet score', subject: '`wallet`', status: 'carries `subject` (additive); validates' },
-  { producer: '`/api/score/{slug}`', today: '0–100 Protocol Safety Score, not stored, keyed by a third-party slug', subject: '`protocol`', status: 'no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null; wiring is requested from S03/S04' },
+  { producer: '`/api/score/{slug}`', today: '0–100 Protocol Safety Score, not stored, keyed by a third-party slug', subject: '`protocol`', status: 'no `subject` yet. `protocolSubjectForSlug(db, slug)` returns the `prt_` subject from the #159 mapping, or null. `serveLegacyProtocol` adds it when the route passes the slug and database; that route line is requested from S03 (#200)' },
   { producer: '`assets/js/rwa-asset-score.js`', today: 'browser; reuses 300–850 for an asset; its subject switches between "user\'s largest RWA" and "market leader"; protocol rows are scored with the protocol\'s name passed as the issuer', subject: 'two subjects: the user\'s held view (`wallet`) and the market row (`asset`); protocol rows are `protocol`', status: 'UI change is #108; withholding is #121' },
   { producer: '`alert_rules` in `migrations/0007_alerts.sql`', today: 'requires a wallet even for `price` and `protocol_event` alerts, whose real subject sits in `params_json`', subject: '`wallet` for wallet rules; price → `asset`, protocol → `protocol`', status: 'grandfathered; #116' },
   { producer: '`watchlists` in `migrations/0002_watchlists.sql`', today: 'free-text `protocol` / `token` item', subject: '`protocol` / `asset`', status: 'grandfathered; after #159' },
@@ -324,7 +332,7 @@ export const SUBJECT_INVENTORY = Object.freeze([
   { producer: '`risk_overrides` (`migrations/0034_risk_overrides.sql`)', today: 'severity floor per dimension', subject: '`asset`', status: 'subject columns; payload emits `{type, id}` (override owner)' },
   { producer: '`correction_requests` (`migrations/0036_correction_requests.sql`)', today: 'requests against a subject', subject: '`asset`, `nft_collection`, `deployment`, `entity`, `protocol`', status: 'subject columns; CHECK uses canonical types' },
   { producer: 'NFT indicative value (`worker/lib/class-nft.js` `holdingsFigure`)', today: 'count × an indicative collection figure', subject: '`nft_collection`', status: 'class-nft.js writes `{type: asset, class: nft_collection}`; class owner to adopt the contract shape' },
-  { producer: 'portfolio analysis, scenarios, report records (`worker/lib/portfolio-analysis.js`, `scenarios.js`, `report-record.js`)', today: 'derived figures', subject: '`portfolio` / `asset`', status: 'emit `{type, id}`; quantity binding of the portfolio aggregate is pending an owner decision' },
+  { producer: 'portfolio analysis, scenarios, report records (`worker/lib/portfolio-analysis.js`, `scenarios.js`, `report-record.js`)', today: 'derived figures', subject: '`portfolio` / `asset`', status: 'emit `{type, id}`; total value and aggregate risk are separate values (owner decision 2026-12-22); the payloads do not carry the quantity tags yet' },
 ]);
 
 const mdCell = (x) => String(x).replace(/\|/g, '\\|');
@@ -344,7 +352,9 @@ export function renderSubjectTables() {
     const q = SUBJECT_QUESTIONS[t];
     const quantity = q.binding === BINDING.bound ? '`' + q.quantity + '`'
       : q.binding === BINDING.none ? 'none (facts, #151)'
-        : (q.quantity ? `pending owner decision (inventoried as \`${q.quantity}\`, legacy scale)` : 'pending owner decision');
+        : q.binding === BINDING.legacy ? `none published; the legacy number is inventoried as \`${q.quantity}\`, legacy scale`
+          : q.binding === BINDING.separate ? q.values.map((v) => `\`${v.quantity}\` (${v.measure})`).join(' and ') + ', as separate values'
+            : 'pending owner decision';
     types.push(mdRow(['`' + t + '`', ID_TEXT[t], q.question, '`' + q.measure + '`', quantity, q.unit, q.direction,
       q.model_families.length ? q.model_families.join(', ') : 'none', q.never_compare_with.join(', ')]));
   }
@@ -375,12 +385,23 @@ export function bindingProblems() {
     } else if (q.binding === BINDING.none) {
       if (q.quantity !== 'none') p.push(`${t}: binding none but quantity ${q.quantity}`);
       for (const k of QUANTITY_KEYS) if (QUANTITIES[k].subject_types.includes(t)) p.push(`${t}: carries no number but ${k} accepts it`);
+    } else if (q.binding === BINDING.separate) {
+      if (q.quantity !== null || !(q.values?.length > 1)) p.push(`${t}: separate values need a null quantity and at least two values`);
+      if (new Set((q.values || []).map((v) => v.quantity)).size !== q.values?.length) p.push(`${t}: two values share a quantity`);
+      for (const v of q.values || []) {
+        if (!QUANTITY_KEYS.includes(v.quantity)) p.push(`${t}: value with unknown quantity ${v.quantity}`);
+        else if (!QUANTITIES[v.quantity].subject_types.includes(t)) p.push(`${t}: ${v.quantity} does not accept ${t}`);
+        else if (v.direction !== QUANTITIES[v.quantity].direction) p.push(`${t}: direction ${v.direction} != ${QUANTITIES[v.quantity].direction}`);
+      }
+      if (!/^Owner decision \d{4}-/.test(q.decided || '')) p.push(`${t}: separate values without a dated owner decision`);
+    } else if (q.binding === BINDING.legacy) {
+      if (!/^Owner decision \d{4}-/.test(q.decided || '')) p.push(`${t}: legacy only without a dated owner decision`);
+      if (!q.legacy || !LEGACY_INVENTORY.some((e) => e.id === q.legacy.inventory_id && e.quantity === q.quantity && e.direction === q.legacy.direction && e.conforms === q.legacy.conforms)) {
+        p.push(`${t}: legacy entry disagrees with LEGACY_INVENTORY`);
+      }
     } else {
       if (!(q.quantity === null || QUANTITY_KEYS.includes(q.quantity))) p.push(`${t}: pending with bad quantity ${q.quantity}`);
       if (typeof q.pending !== 'string' || !q.pending.startsWith('Owner decision')) p.push(`${t}: pending without a recorded owner decision`);
-      if (q.legacy && !LEGACY_INVENTORY.some((e) => e.id === q.legacy.inventory_id && e.quantity === q.quantity && e.direction === q.legacy.direction && e.conforms === q.legacy.conforms)) {
-        p.push(`${t}: legacy entry disagrees with LEGACY_INVENTORY`);
-      }
     }
     for (const o of q.never_compare_with) if (!SUBJECT_TYPES.includes(o)) p.push(`${t}: never_compare_with names unknown ${o}`);
   }

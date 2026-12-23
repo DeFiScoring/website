@@ -102,6 +102,7 @@ const SUITES = [
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
   ["inclusion", "inclusion policy: pure evaluator, one current decision, queue never empty-on-failure, counts reconcile (#153)"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
+  ["subject-search", "subject search over the real /api/v1 handler and the demo directory; breadcrumb trail (#536)"],
   ["job-lag", "queue lag per job: depth, oldest due, parked, unknown/not-firing/stalled/failing/capped/lagging, admin-only"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
@@ -325,6 +326,9 @@ const SUITES = [
   ["security-authz-control-plane", "security criteria for node credentials, enrollment, routing and restore (#240)"],
   ["security-authz-identity", "security criteria for sessions, OAuth and wallet proofs (#240)"],
   ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
+  ["security-authz-sharing", "two accounts: export and deletion stay separate in every table, usage ledger and plan tenant checks, revoked key replay (#240)"],
+  ["pro-revocation-restore", "a withdrawn Pro consent stays closed after replay and after restoring an older copy (#751)"],
+  ["revocation-ledger", "revocation ledger: append-only, verified on read, idempotent re-apply, restore rehearsal (#531, #751)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
   ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],
@@ -389,6 +393,7 @@ const SUITES = [
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
   ["risk-review-telemetry-d1", "D1 store over migration 0055: tenant-scoped validated events, projection rebuilt by the pure fold, retention and deletion (#802)"],
+  ["lane-admission-jobs", "opt-in lane admission inside the scheduled ingest and backfill loops: caps, shedding, resume without gaps, identical rows, throws charged, ledger unavailable refuses background (#144, #145)"],
   ["workload-isolation", "lane admission over shared provider budgets: customer reserve, backfill share, shedding, replay to an isolated sink at zero provider cost; duplicate, out-of-order and interrupted cases (#144, #145, #197)"],
   ["risk-scan-scope", "Risk R1 (#760): a filtered or interrupted wallet scan must not replace the"],
   ["risk-scenario-inputs", "Risk R2 (#761): typed scenario-input validation, exact breach tests and"],
@@ -473,6 +478,7 @@ const SUITES = [
   ["trust-register", "trust page statements confirmed against code; every Worker call site and CSP origin maps to a processor (#541)"],
   ["report-issue", "in-app issue report: caller controls only title and body; labels allowlisted, mentions defused (#541)"],
   ["error-exposure", "no new exception text in responses; billing and errorBody routes keep driver text in logs only (CWE-209)"],
+  ["log-redaction", "no wallet address in Worker logs: console calls name wallets by reference and redact addresses in exception text (#822)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its

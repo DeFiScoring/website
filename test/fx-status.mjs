@@ -184,14 +184,14 @@ for (const [name, stub, reason] of [
 }
 
 // --- the reverse mislabel: requested-currency figures shown as "$" (S01 audit, #73) ----------
-// charts.js heatmap() used to hard-code "$" on value_usd while the risk profiler
+// charts-forms.js heatmap() used to hard-code "$" on value_usd while the risk profiler
 // fetched the portfolio in the preferred currency, so ¥ figures rendered as $.
 function loadCharts() {
   const el = () => ({ className: "", style: {}, title: "", innerHTML: "", children: [],
     classList: { add() {} }, appendChild(c) { this.children.push(c); return c; } });
   const sb = { window: {}, document: { createElement: el }, console, Intl, Number, Math, String };
   vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(new URL("../assets/js/charts.js", import.meta.url), "utf8"), sb);
+  for (const f of ["charts.js", "charts-forms.js"]) vm.runInContext(fs.readFileSync(new URL("../assets/js/" + f, import.meta.url), "utf8"), sb);
   return { charts: sb.window.DefiCharts, el };
 }
 {

@@ -273,6 +273,7 @@
     if (tCanvas) {
       tCanvas.style.display = hasChart ? "" : "none";
       T.attach(tCanvas, {
+        entry: "composition", period: "current profile", source: "selected risk profile",
         title: "Target allocation", unit: "% of portfolio, " + profile + " profile", asOf: asOf, expanded: !hasChart,
         summary: keys.length
           ? "The " + profile + " profile targets " + keys.length + " asset classes; the largest is " + top.cls + " at " + top.target + "%."
@@ -292,6 +293,7 @@
     if (bCanvas) {
       bCanvas.style.display = hasChart ? "" : "none";
       T.attach(bCanvas, {
+        entry: "limit", period: "current positions", source: "selected risk profile and wallet scan",
         title: "Target vs actual by class", unit: "% of portfolio value", asOf: asOf, expanded: !hasChart,
         summary: !hasPositions
           ? "No priced positions were found, so actual allocation is not available."

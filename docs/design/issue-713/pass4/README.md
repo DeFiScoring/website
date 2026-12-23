@@ -362,4 +362,4 @@ The sandbox/production toggle is on every state, and so is the band naming the e
 | S06-1 | Monthly MCP data quota, hosted AI token budget and reset date | **Keep `[NOT SET]` and `[RESET DATE]`** until pricing is set. | `M11*`, `G22Life`, `D10Phone` |
 | S06-2 | Add a field count to the MCP activity log | **Add it.** Implemented under #800 in `worker/mcp/server.js` and `docs/api/v2/mcp.md`. | `M11*` |
 | S06-3 | Do stored import rows that can be undone satisfy "no irreversible write" | **Yes.** No redesign. | `F18Import`, `F18Csv` |
-| S06-4 | Retention of grant activity history | **90 days**, matching the longest grant. Shown in the M11 activity section. | `M11*` |
+| S06-4 | Retention of grant activity history | **90 days**, matching the longest grant. Shown in the M11 activity section; enforced under #800 (`ACTIVITY_RETENTION_MS` in `worker/lib/mcp-grants.js`). | `M11*` |

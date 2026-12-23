@@ -1,0 +1,204 @@
+{
+ "$comment": "Knowledge admission state machine (INT-025, DeFiScoring/website#1093). Internal engineering-intelligence system only. tools/intel/lib/admission.mjs implements it; test/intel-admission.mjs fails when the two disagree. A breaking change bumps version and adds admission-state.v2.json.",
+ "contract": "intel.admission-state.v1",
+ "version": 1,
+ "status": "proposed",
+ "issue": "#1093 (INT-025)",
+ "consumes": [
+  "intel.identities.v1 (roles)",
+  "intel.crosswalk (INT-022, identity must resolve before promote)",
+  "intel.usage-rights (INT-023, uses must be permitted before approve)",
+  "intel.reviewer-authz (INT-026, optional hook on reviewer commands)"
+ ],
+ "states": [
+  "quarantine",
+  "candidate",
+  "review",
+  "approved",
+  "rejected",
+  "revoked"
+ ],
+ "terminal": [
+  "rejected",
+  "revoked"
+ ],
+ "initial_state": "quarantine",
+ "transitions": {
+  "promote": {
+   "from": [
+    "quarantine"
+   ],
+   "to": "candidate",
+   "roles": [
+    "processor"
+   ]
+  },
+  "open_review": {
+   "from": [
+    "candidate"
+   ],
+   "to": "review",
+   "roles": [
+    "reviewer"
+   ]
+  },
+  "revise": {
+   "from": [
+    "candidate",
+    "review"
+   ],
+   "to": "candidate",
+   "roles": [
+    "processor"
+   ]
+  },
+  "approve": {
+   "from": [
+    "review"
+   ],
+   "to": "approved",
+   "roles": [
+    "reviewer"
+   ]
+  },
+  "reject": {
+   "from": [
+    "quarantine",
+    "candidate",
+    "review"
+   ],
+   "to": "rejected",
+   "roles": [
+    "processor",
+    "reviewer"
+   ]
+  },
+  "revoke": {
+   "from": [
+    "approved"
+   ],
+   "to": "revoked",
+   "roles": [
+    "reviewer"
+   ]
+  }
+ },
+ "processor_reject_from": [
+  "quarantine"
+ ],
+ "submission": {
+  "by_role": "processor",
+  "fields": {
+   "contract": "intel.admission-state.v1",
+   "subject": "{ kind: ^[a-z][a-z0-9-]{0,63}$, id, digest: sha256:<64 hex>, data_class }",
+   "initial_state": "quarantine",
+   "submitter": "{ role, id }: the identity that supplied the artifact; never its reviewer",
+   "evidence": "[{ kind, digest: sha256:<64 hex> }], may be empty in quarantine",
+   "reviewer_must_not_be": "[id], optional extra exclusions (e.g. the recorder of a repair pattern)"
+  },
+  "additional_fields": false,
+  "item_id": "adm_ + first 32 hex of sha256(canonicalJson({ kind, id })); one item per subject"
+ },
+ "data_classes": [
+  "ci-public",
+  "ci-internal",
+  "knowledge-candidate",
+  "admitted-knowledge",
+  "restricted",
+  "customer-data"
+ ],
+ "admissible_classes": [
+  "ci-public",
+  "ci-internal",
+  "knowledge-candidate"
+ ],
+ "default_required_uses": [
+  "storage",
+  "indexing",
+  "rag"
+ ],
+ "independence": "On open_review, approve, reject (by a reviewer) and revoke, the reviewer id is not the submitter (self-approval), not any processor that acted on the item, and not in reviewer_must_not_be (reviewer-not-independent). Ids compare case-insensitively.",
+ "digest_binding": "approve names the digest it approves; a revise changes the digest and clears the review, so an approval of the old digest is digest-mismatch.",
+ "evidence_rule": "promote, revise and approve cite at least one evidence digest; approve, reject and revoke carry a rationale with no secret material.",
+ "gates": "A missing resolveIdentity or rightsPermit function refuses (identity-check-unavailable, rights-check-unavailable); a throwing gate denies.",
+ "audit_entry": {
+  "fields": [
+   "seq",
+   "prev",
+   "at",
+   "command",
+   "item_id",
+   "actor",
+   "from",
+   "to",
+   "outcome",
+   "reason",
+   "subject?",
+   "actor_submitter?",
+   "evidence?",
+   "reviewer_must_not_be?",
+   "rationale?",
+   "digest?",
+   "gates?",
+   "hash"
+  ],
+  "hash": "sha256 hex of canonicalJson(entry without hash); prev is the previous entry hash, 64 zeros for the first",
+  "outcome": [
+   "applied",
+   "refused"
+  ],
+  "rule": "Every command is logged, refused ones included (to: null). replay(log) rebuilds the same state; verifyAudit(log) re-checks the chain and every applied transition."
+ },
+ "record": {
+  "function": "admissionRecord(adm, item_id)",
+  "fields": [
+   "contract",
+   "item_id",
+   "id",
+   "kind",
+   "digest",
+   "data_class",
+   "state",
+   "submitter",
+   "reviewer",
+   "decided_at",
+   "evidence",
+   "audit_seq",
+   "audit_hash"
+  ],
+  "state_vocabulary": "approved is emitted as admitted, matching INT-019 ei_admission_decisions and the provisional consumers on main; every other state keeps its name"
+ },
+ "d1_decision": {
+  "approved": "admitted",
+  "rejected": "rejected",
+  "revoked": "revoked"
+ },
+ "reasons": [
+  "applied",
+  "malformed-command",
+  "unknown-command",
+  "invalid-time",
+  "time-went-backwards",
+  "invalid-actor",
+  "unknown-item",
+  "duplicate-subject",
+  "invalid-submission",
+  "data-class-not-admissible",
+  "illegal-transition",
+  "terminal-state",
+  "role-not-allowed",
+  "evidence-required",
+  "invalid-evidence",
+  "rationale-required",
+  "rationale-contains-secret",
+  "self-approval",
+  "reviewer-not-independent",
+  "digest-mismatch",
+  "digest-unchanged",
+  "identity-unresolved",
+  "identity-check-unavailable",
+  "rights-not-permitted",
+  "rights-check-unavailable",
+  "reviewer-not-authorized"
+ ]
+}

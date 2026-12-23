@@ -85,7 +85,7 @@ export function healthFactor(position, rule) {
  * so replaying the same event never debits twice.
  */
 export function openJournal(position, rule) {
-  return { version: LIQUIDATION_JOURNAL_VERSION, rule: { ...rule }, position: norm(position), applied: [], entries: [] };
+  return { version: LIQUIDATION_JOURNAL_VERSION, rule: { ...rule }, position: norm(position), applied: [], entries: [], settlements: [] };
 }
 const norm = (p) => ({ collateral: q(p.collateral), debt: q(p.debt), price: q(p.price) });
 
@@ -129,6 +129,18 @@ export function applyLiquidation(journal, event, { sale } = {}) {
   if (!e.eligible) return { journal, outcome: "ineligible", reason: e.reason, event_id: event.id };
   if (sale && !sale.executed) return { journal, outcome: "not_executed", reason: sale.reason, event_id: event.id };
   const s = seizure(journal.position, journal.rule, event.repay);
+  // An executed sale is journaled beside the seizure and must reconcile to it:
+  // the collateral sold is what the liquidator received, the repayment is the
+  // event's, and proceeds = repay + gas + liquidator profit, exactly (#762).
+  let settlement = null;
+  if (sale) {
+    const amount = q(sale.amount), repay = q(sale.repay ?? event.repay), gas = q(sale.gas ?? "0");
+    const profit = sale.proceeds.sub(repay).sub(gas);
+    const mismatch = amount.cmp(s.liquidator) !== 0 ? "sale_amount_not_seized_amount" : repay.cmp(s.repay) !== 0 ? "sale_repay_not_event_repay" : null;
+    if (mismatch) return { journal, outcome: "unreconciled", reason: mismatch, event_id: event.id };
+    settlement = { event_id: event.id, collateral_sold: amount, proceeds: sale.proceeds, repay, gas, swap_fee: sale.swap_fee ?? q(0),
+      liquidator_profit: profit, reconciles: repay.add(gas).add(profit).cmp(sale.proceeds) === 0 };
+  }
   const position = {
     collateral: journal.position.collateral.sub(s.seized),
     debt: journal.position.debt.sub(s.repay),
@@ -139,9 +151,17 @@ export function applyLiquidation(journal, event, { sale } = {}) {
     { event_id: event.id, account: "collateral:liquidator", amount: s.liquidator, unit: "collateral" },
     { event_id: event.id, account: "collateral:treasury", amount: s.treasury, unit: "collateral" },
     { event_id: event.id, account: "collateral:borrower", amount: s.seized.mul(-1), unit: "collateral" },
+    ...(settlement ? [
+      { event_id: event.id, account: "collateral:liquidator", amount: settlement.collateral_sold.mul(-1), unit: "collateral", memo: "sold" },
+      { event_id: event.id, account: "proceeds:liquidator", amount: settlement.proceeds, unit: "debt" },
+      { event_id: event.id, account: "proceeds:repayment", amount: settlement.repay.mul(-1), unit: "debt" },
+      { event_id: event.id, account: "fees:gas", amount: settlement.gas.mul(-1), unit: "debt" },
+      { event_id: event.id, account: "fees:swap", amount: settlement.swap_fee, unit: "collateral", memo: "retained by the venue" },
+    ] : []),
   ];
   return {
-    journal: { ...journal, position, applied: [...journal.applied, event.id], entries: [...journal.entries, ...entries] },
+    journal: { ...journal, position, applied: [...journal.applied, event.id], entries: [...journal.entries, ...entries],
+      settlements: [...(journal.settlements ?? []), ...(settlement ? [settlement] : [])] },
     outcome: "executed", event_id: event.id, seizure: s, hf_before: e.hf, hf_after: healthFactor(position, journal.rule),
   };
 }
@@ -166,9 +186,11 @@ export function evaluateSale({ pool, amount, repay, gas = "0", policy = "positiv
   const s = swapExactIn(pool, amount);
   const profit = s.out.sub(repay).sub(gas);
   const feasible = policy === "positive_profit" ? profit.cmp(0) > 0 : s.out.cmp(repay) >= 0;
+  // The venue fee is stated in collateral units (amount × fee); gas in debt units.
+  const terms = { amount: q(amount), repay: q(repay), gas: q(gas), swap_fee: q(amount).mul(pool.fee ?? 0) };
   return feasible
-    ? { executed: true, feasible: true, proceeds: s.out, profit, pool: s.pool }
-    : { executed: false, feasible: false, reason: "unprofitable", proceeds: s.out, profit, pool };
+    ? { executed: true, feasible: true, proceeds: s.out, profit, pool: s.pool, ...terms }
+    : { executed: false, feasible: false, reason: "unprofitable", proceeds: s.out, profit, pool, ...terms };
 }
 
 /* ---------- report ---------- */
@@ -203,6 +225,12 @@ export function report(journal, { requested = [], depth_available = true } = {})
     recognized_deficit: { value: pos.debt.sub(collValue).max(0) },
     verified_coverage: pos.debt.isZero() ? withheld("no_debt") : { value: collValue.div(pos.debt) },
     health_factor: !rv ? withheld("rule_version_missing") : { value: hf },
+    // Sale reconciliation (#762): proceeds, fees and profit, each from the journal.
+    sale_proceeds: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.proceeds), q(0)) },
+    fees_paid: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.gas), q(0)), unit: "debt" },
+    swap_fees: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.swap_fee), q(0)), unit: "collateral" },
+    liquidator_profit: { value: (journal.settlements ?? []).reduce((a, x) => a.add(x.liquidator_profit), q(0)) },
+    settlements_reconcile: (journal.settlements ?? []).every((x) => x.reconciles),
   };
 }
 

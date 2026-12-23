@@ -10,3 +10,7 @@ Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/3`); test `t
   - Funding receivable is `funding_credit_unreconciled`. It is never added to margin, so `unavailable_margin` cannot be negative.
 - `tracePtLoop` traces PT units, maturity discount and debt. A repeated edge stops recursion with an `unresolved` amount. So does a node with two or more outgoing edges (`branch_not_traced`, version 2); before, only the first branch was followed. `complete` describes traversal only. It is false whenever a path is unresolved, and `net` then covers the traced part only. At the 1,000-edge work bound (version 3), an open frontier returns `unresolved: {at_node, reason: "step_limit", amount: null}`; the missing economic amount is not known. A terminal path of exactly 1,000 edges is complete. After expiry the value is at face only with conversion evidence; otherwise `pt_value` and `net` are null even if traversal completed. Branch amounts should only be summed when expressed in the same unit; mixed-unit branches are not admitted.
 - `ADMISSION_REQUIREMENTS` lists what any later admission needs.
+
+## Residual additions (S15 batch 2, 2026-12-16)
+
+`stressMatched` returns its `assumptions` (long and short quantity, price, funding rate, days, release delay, settlement due day). `custodian` carries `release_delay_days`, `settlement_due_days` and `days_late`, and the result carries the scenario `disclaimer`.

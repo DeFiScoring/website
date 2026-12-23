@@ -115,8 +115,6 @@
     },
   };
 
-  let chartLiquidity = null;
-  let chartRedemption = null;
   let activeIssuer = null;
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
@@ -245,73 +243,23 @@
       </div>`;
   }
 
-  function renderOnchainChart(values) {
-    const canvas = document.getElementById("liquidity-onchain-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartLiquidity) { try { chartLiquidity.destroy(); } catch (_) {} chartLiquidity = null; }
-    const labels = [];
-    const now = new Date();
-    for (let i = values.length - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      labels.push(d.toLocaleDateString("default", { weekday: "short" }));
-    }
-    chartLiquidity = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "% liquid",
-          data: values,
-          backgroundColor: values.map((v) => v >= 75 ? "#2bd4a4" : v >= 50 ? "#22d3ee" : v >= 35 ? "#f5b042" : "#fc6464"),
-          borderRadius: 6,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, max: 100, beginAtZero: true },
-        },
-      },
+  function renderOnchainChart(values, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("liquidity-onchain-chart"), {
+      entry: "trend", form: "bar", title: "On-chain liquidity", unit: "% of TVL",
+      period: "7 daily values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(values.length, "d"), series: [{ label: "Liquid share", data: values }], max: 100, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
-  function renderRedemptionChart(values) {
-    const canvas = document.getElementById("liquidity-redemption-chart");
-    if (!canvas || typeof Chart === "undefined") return;
-    if (chartRedemption) { try { chartRedemption.destroy(); } catch (_) {} chartRedemption = null; }
-    const labels = [];
-    const now = new Date();
-    for (let i = values.length - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      labels.push(d.toLocaleString("default", { month: "short" }));
-    }
-    chartRedemption = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label: "Avg redemption days",
-          data: values,
-          borderColor: "#22d3ee",
-          backgroundColor: "rgba(34,211,238,.18)",
-          tension: 0.35,
-          borderWidth: 2,
-          pointRadius: 3,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
-          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, beginAtZero: true },
-        },
-      },
+  function renderRedemptionChart(values, g) {
+    if (!window.DefiCharts) return;  // the figures above still stand without the chart helper
+    window.DefiCharts.series(document.getElementById("liquidity-redemption-chart"), {
+      entry: "trend", form: "line", title: "Average time to redeem", unit: "days",
+      period: "7 monthly values", pointLabel: "Position",
+      source: g.source, asOf: g.as_of, staleFrom: g.status === "stale" ? 0 : null,
+      labels: window.DefiCharts.periods(values.length, "mo"), series: [{ label: "Average redemption days", data: values }], min: 0, note: "The record gives the order of the values, not a date for each.",
     });
   }
 
@@ -337,8 +285,8 @@
         lastResult = R().publish("liquidityRedemption", R().result(g, result.score));
         const btn = document.getElementById("liquidity-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
-        renderOnchainChart(result.onChainLiquidity);
-        renderRedemptionChart(result.redemptionHistory);
+        renderOnchainChart(result.onChainLiquidity, g);
+        renderRedemptionChart(result.redemptionHistory, g);
       } catch (err) {
         console.warn("[liquidity-redemption] render failed:", err);
         container.innerHTML = `

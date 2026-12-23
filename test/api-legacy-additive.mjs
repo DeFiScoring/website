@@ -19,8 +19,9 @@ import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { LEGACY_INVENTORY } from "../worker/lib/quantity.js";
-import { ADDITIVE_KEYS, LEGACY_PROTOCOL_MODEL, walletAdditive, protocolAdditive } from "../worker/lib/legacy-additive.js";
+import { ADDITIVE_KEYS, LEGACY_PROTOCOL_MODEL, walletAdditive, protocolAdditive, serveLegacyProtocol } from "../worker/lib/legacy-additive.js";
 import { parseSubject } from "../worker/lib/subject.js";
+import { planSeed, applySeed } from "../worker/lib/registry-seed.js";
 import { installStubs, EMPTY_WALLET } from "./fixtures/legacy-api-stubs.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -173,6 +174,44 @@ await attempt("subject passes through", async () => {
   check("a wallet body's own subject and model are not additive keys: kept, not refused", same(out.subject, served) && out.model === "2026.11" && !oldShape(out.subject), out);
   const bare = [walletAdditive({ score: 700 }), protocolAdditive({ score: 70, band: "green" })];
   check("neither adapter adds a subject to a body that has none", bare.every((o) => !("subject" in o)), bare.map((o) => Object.keys(o)));
+});
+// The protocol subject (#156): serveLegacyProtocol states it for a slug with a current registry mapping.
+await attempt("protocol subject", async () => {
+  const db = new D1(path.join(root, "migrations"));
+  await applySeed(db, planSeed({ protocols: [{ slug: "synthetic-lend", name: "Synthetic Lend", category: "Lending", contracts: [] }] }), { at: 1767225600000, sourceCommit: "fixture" });
+  let reads = 0;
+  const counted = { prepare: (sql) => { reads++; return db.prepare(sql); } };
+  const legacy = (over = {}, status = 200) => new Response(JSON.stringify({ success: true, slug: "synthetic-lend", status: "observed", score: 70, ...over }), { status, headers: { "content-type": "application/json", "x-kept": "1" } });
+  const serve = async (res, opts) => { const r = await serveLegacyProtocol(res, opts); return { status: r.status, headers: r.headers, body: await r.json() }; };
+
+  const mapped = await serve(legacy(), { slug: "synthetic-lend", db: counted });
+  const { subject, ...rest } = mapped.body;
+  const parsed = parseSubject(subject);
+  check("protocol subject: a mapped slug → { subject_type: \"protocol\", subject_id: \"prt_…\" }, with one read",
+    parsed.status === "valid" && subject.subject_type === "protocol" && /^prt_/.test(subject.subject_id) && !oldShape(subject) && reads === 1, { subject, reads });
+  const without = await serve(legacy());
+  check("protocol subject: everything else in the answer is as without it, status and headers included",
+    same(rest, without.body) && !("subject" in without.body) && mapped.status === 200 && mapped.headers.get("x-kept") === "1", rest);
+  check("protocol subject: the slug is matched in any case, as the route accepts it", same((await serve(legacy(), { slug: "Synthetic-Lend", db })).body.subject, subject));
+  const down = await serve(legacy({ status: "unavailable", score: null }, 502), { slug: "synthetic-lend", db });
+  check("protocol subject: an unavailable answer keeps its 502 and null score, and states its subject", down.status === 502 && down.body.score === null && same(down.body.subject, subject), down.body);
+
+  const broken = { prepare() { throw new Error("D1 down"); } };
+  const none = [
+    await serve(legacy(), { slug: "not-mapped", db }), await serve(legacy(), { slug: "synthetic-lend", db: null }),
+    await serve(legacy(), { slug: "synthetic-lend", db: broken }), await serve(legacy(), { db }), await serve(legacy(), { slug: "bad slug!", db }),
+  ];
+  check("protocol subject: no mapping, no database, a failed read, no slug or a bad slug → the same answer without a subject",
+    none.every((r) => r.status === 200 && same(r.body, without.body)), none.map((r) => r.body));
+  reads = 0;
+  const err = new Response(JSON.stringify({ success: false, error: "Protocol not found on DeFiLlama" }), { status: 404 });
+  check("protocol subject: an answer that is not score-shaped is returned as it is, with no read", (await serveLegacyProtocol(err, { slug: "synthetic-lend", db: counted })) === err && reads === 0, reads);
+  let threw = null;
+  try { await serveLegacyProtocol(legacy({ subject: { type: "x" } }), { slug: "synthetic-lend", db }); } catch (e) { threw = e; }
+  check("protocol subject: a body that already has a subject is refused, never overwritten", threw?.message === "refusing to overwrite legacy keys: subject", threw?.message);
+
+  await db.prepare("UPDATE registry_identifier_mappings SET state = 'closed', valid_to = valid_from + 1, closed_at = recorded_at + 1 WHERE provider_id = 'synthetic-lend' AND state = 'current'").run();
+  check("protocol subject: a closed mapping gives no subject", !("subject" in (await serve(legacy(), { slug: "synthetic-lend", db })).body));
 });
 await attempt("non-object body", async () => {
   check("a non-object body is refused", [null, undefined, "x", []].every((b) => thrown(() => protocolAdditive(b)) instanceof TypeError && thrown(() => walletAdditive(b)) instanceof TypeError));

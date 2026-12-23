@@ -2,6 +2,7 @@
 import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import * as P from "../worker/lib/usage-pricebook.js";
+import { buildStatement } from "../worker/lib/usage-statement.js";
 
 let pass = 0, fail = 0;
 const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
@@ -20,6 +21,22 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
 const VENDOR = 2_902_500n;   // the verified four-call example, list tariff
 const run = (L, key = "k") => { reserveFixture(L, { key, scope: scope(), now: NOW }); L.allocate(key, [{ task: "all", max_nano: 22_950_000n }]); L.dispatch(key); };
 const good = (o = {}) => ({ nano: VENDOR, accepted_digest: "sha256:out", rate_revision: REV, callback_id: "cb1", ...o });
+const attempts = [20, 20, 20, 120].map((size, n) => ({ request_id: `fixture-${n + 1}`, attempt: 1, model: `@cf/openai/gpt-oss-${size}b`, status: "complete",
+  api_variant: "binding:ai.run/messages", finish_reason: "stop", rate_revision: REV, neurons: size === 20 ? 46 : 127,
+  usage: { prompt_tokens: size === 20 ? 2000 : 3000, completion_tokens: size === 20 ? 350 : 450, source: "provider" } }));
+
+console.log("four-call accepted usage at the signed tariff");
+{
+  const L = mk(); run(L);
+  const rated = P.priceRun(attempts, P.PRICE_BOOK, { qualified_override: true });
+  const s = L.settle("k", good({ nano: rated.nano, attempts: [...attempts, attempts[0]] }), NOW + 1);
+  const usage = L.journal.find((e) => e.kind === "usage");
+  const capture = L.journal.find((e) => e.kind === "capture");
+  check("reserve 22,950,000 nano-USD, capture 14,512,500, release 8,437,500", rated.nano === 2_902_500n && s.charged_nano === 14_512_500n && s.released_nano === 8_437_500n, s);
+  check("capture binds the accepted digest and run scope", capture.accepted_digest === "sha256:out" && capture.job_id === usage.job_id && capture.book_id === "b1" && capture.payer_id === "pay_1" && capture.period === "2026-12" && capture.policy_version === "pol-3" && capture.rate_revision === REV, capture);
+  check("usage stores four unique provider attempts totaling 265 wholesale neurons", usage.attempts.length === 4 && usage.attempts.reduce((n, a) => n + a.vendor_neurons, 0) === 265 && usage.attempts.every((a) => a.rate_revision === REV), usage.attempts);
+  check("the journal keeps exact nano-USD and only the statement rounds", L.reconcile().ok && L.statement().total_usd === "0.01", L.statement());
+}
 
 console.log("no new customer charge");
 for (const [name, setup, expectReason] of [
@@ -31,6 +48,27 @@ for (const [name, setup, expectReason] of [
   const r = setup(L);
   check(`${name}: charged 0, whole hold released`, r.charged_nano === 0n && r.released_nano === 22_950_000n && L.journal.some((e) => e.reason === expectReason), r);
   check(`${name}: journal reconciles, statement 0.00`, L.reconcile().ok && L.statement().total_usd === "0.00", L.reconcile());
+}
+for (const [extra, reason] of [[{ delivered: false }, "output not delivered"], [{ permission_ok: false }, "permission lost"], [{ nano: 5_000_000n }, "calculation above the cap"]]) {
+  const L = mk(); run(L);
+  const s = L.settle("k", good({ attempts, ...extra }), NOW + 1);
+  const row = L.journal.find((e) => e.kind === "usage");
+  check(`${reason} releases the hold and retains wholesale evidence`, s.charged_nano === 0n && s.released_nano === 22_950_000n && s.reason === reason && row.outcome === "failed" && row.attempts.length === 4 && L.reconcile().ok, s);
+}
+{
+  const L = mk(); run(L);
+  const estimated = { ...attempts[0], usage: { ...attempts[0].usage, source: "estimate" } };
+  const s = L.settle("k", good({ attempts: [estimated] }), NOW + 1);
+  check("estimated counters cannot support a positive charge or a vendor neuron claim", s.charged_nano === 0n && s.reason === "missing counters" && L.journal.find((e) => e.kind === "usage").attempts[0].vendor_neurons === null, s);
+}
+{
+  const L = mk(); run(L);
+  const retry = { ...attempts[0], status: "retried" };
+  const final = { ...attempts[0], attempt: 2 };
+  const rejected = { ...attempts[3], status: "rejected" };
+  const rated = P.priceRun([retry, final, rejected], P.PRICE_BOOK, { qualified_override: true });
+  const s = L.settle("k", good({ nano: rated.nano, partial: true, attempts: [retry, final, rejected] }), NOW + 1);
+  check("a delivered partial result charges its accepted attempt once and keeps waived vendor evidence", s.charged_nano === 2_525_000n && L.jobs.get("k").settlement_outcome === "partial" && L.jobs.get("k").attempts.length === 3 && L.reconcile().ok, s);
 }
 {
   // Price change between quote and settlement: PR #898's rule (owner decision 2026-12-18). The settlement
@@ -65,7 +103,7 @@ console.log("delayed usage and hold expiry");
   const delayed = L.settle("slow", good({ callback_id: "late2" }), NOW + 7_200_000);
   check("delayed usage for dispatched work settles once within its maximum", delayed.ok && delayed.charged_nano === 14_512_500n, delayed);
   const od = mk(); run(od); od.markUncertain("k");
-  check("uncertain work past the reconciliation deadline is listed for review, not released", od.expireHolds(NOW + 90_000_000, { hold_ttl_ms: 1, reconcile_deadline_ms: 86_400_000 }).overdue_for_review.length === 1 && od.jobs.get("k").state === "uncertain", null);
+  check("uncertain work past the reconciliation deadline is listed for review, not released", od.expireHolds(NOW + 90_000_000, { hold_ttl_ms: 1, reconcile_deadline_ms: 86_400_000 }).overdue_for_review.length === 1 && od.jobs.get("k").state === "uncertain" && od.jobs.get("k").reconciliation_deadline_at === NOW + 86_400_000, null);
 }
 
 console.log("crash between delivery and posting");
@@ -90,6 +128,20 @@ console.log("refunds and late reversal");
   const after = L.statement();
   check("late reversal: one compensating entry; statement nets to zero; journal reconciles", after.exact_nano === 0n && L.reconcile().ok, after);
 }
+{
+  const L = mk(); run(L); L.settle("k", good(), NOW + 1);
+  const originalBackup = L.snapshot();
+  const adjustment = L.adjust("k", "adj-1", 512_500n, NOW + 2, "accepted correction");
+  const duplicate = L.adjust("k", "adj-1", 512_500n, NOW + 3, "accepted correction");
+  const changed = L.adjust("k", "adj-1", 512_501n, NOW + 4, "accepted correction");
+  const refund = L.refund("k", "rf-1", 1_000_000n, NOW + 5);
+  check("an approved adjustment and refund each post once against the same capture", adjustment.ok && duplicate.duplicate && changed.code === "adjustment_id_conflict" && refund.ok && L.statement().exact_nano === 13_000_000n && L.reconcile().ok, L.statement());
+  check("credits together cannot exceed the original capture", L.refund("k", "rf-larger", 13_000_001n, NOW + 5).code === "refund_exceeds_capture", null);
+  const statement = buildStatement(L, { viewer: { payer_id: "pay_1", role: "finance" }, subscription: { plan: "pro", state: "active" }, api_quota: { used: 0, limit: 0 } });
+  check("statement shows usage, adjustment and reversal as separate entries", statement.billed_usage.map((e) => e.kind).join() === "billed_usage,adjustment,reversal" && statement.total.exact.nano === "13000000", statement.billed_usage);
+  const restored = PayerLedger.restore(originalBackup, { projection: L.journal });
+  check("restore keeps both correction ids and the precise statement amount", restored.reconcile().ok && restored.statement().exact_nano === 13_000_000n && restored.adjust("k", "adj-1", 512_500n, NOW + 9, "accepted correction").duplicate === true, restored.frozen);
+}
 
 console.log("backup restore");
 {
@@ -101,8 +153,15 @@ console.log("backup restore");
   check("restoring an older backup replays the projection: the job is settled again, not open", R.jobs.get("k").state === "settled" && R.jobs.get("k").captured_nano === 14_512_500n, R.jobs.get("k"));
   check("the redelivered callback after restore is a duplicate, not a second charge", R.settle("k", good({ callback_id: "cb-before-crash" }), NOW + 50).duplicate === true && R.statement().exact_nano === 14_512_500n, null);
   check("the restored ledger reconciles and is not frozen", R.reconcile().ok && !R.frozen, R.reconcile());
+  check("replay recovers the accepted digest with the capture", R.jobs.get("k").accepted_digest === "sha256:out", R.jobs.get("k").accepted_digest);
   const bad = projection.map((e) => ({ ...e })); bad[0].nano = 1n;
   check("a projection that disagrees with the backup freezes the scope", PayerLedger.restore(backup, { projection: bad }).frozen === "restore disagrees with projection", null);
+  const omitted = PayerLedger.restore(backup, { projection: projection.slice(0, 2) });
+  const missingSeq = PayerLedger.restore(backup, { projection: projection.filter((e) => e.kind !== "usage") });
+  const wrongPayer = PayerLedger.restore(backup, { projection: projection.map((e) => e.kind === "release" ? { ...e, payer_id: "elsewhere" } : e) });
+  for (const invalid of [omitted, missingSeq, wrongPayer]) {
+    check("incomplete or wrong-scope replay freezes without applying partial effects", invalid.frozen === "restore disagrees with projection" && invalid.journal.length === 1 && !invalid.callbacks.size && invalid.statement().exact_nano === 0n, invalid.frozen);
+  }
   const plain = PayerLedger.restore(backup);
   check("without the projection the restored job is still open (known limitation: restore must use the projection)", plain.jobs.get("k").state === "dispatched", plain.jobs.get("k").state);
 }
@@ -120,6 +179,11 @@ console.log("full reconciliation");
   check("statement total equals captures minus reversals", L.statement().exact_nano === captured, null);
   check("accepted output digest is bound to the settled job", L.jobs.get("a").accepted_digest === "sha256:out" && L.jobs.get("b").accepted_digest === undefined, null);
   check("vendor cost is tracked on usage entries separately from captures", L.journal.filter((e) => e.kind === "usage").every((e) => "vendor_nano" in e || e.reason), null);
+  const verified = L.reconcile();
+  check("reconciliation reports exact held, net billed and remaining capacity", verified.ok && verified.balances.held_nano === 1_000_000n && verified.balances.statement_nano === 14_512_500n && verified.balances.payer_remaining_nano === 84_487_500n, verified);
+  L.jobs.get("a").accepted_digest = "sha256:different-output";
+  const damaged = L.reconcile();
+  check("a mismatched accepted digest freezes reservations and dispatch", !damaged.ok && damaged.diffs.some((diff) => diff.includes("accepted output digest mismatch")) && L.dispatch("c").code === "frozen" && L.reserve({ key: "d", scope: scope(), now: NOW }).code === "frozen", damaged);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -161,6 +161,13 @@ check("outcome: no attempts is unknown", runOutcome([]) === "unknown");
     const r = redact(`x ${s} y`);
     check(`redaction: ${label}`, !r.text.includes(s) && r.labels.includes(label), r);
   }
+  // CI24-05, the Wave 14 fixture: underscores inside the token, no assignment around it.
+  const fake = ["ghp", "FAKE_WAVE14_TOKEN_1234567890"].join("_");
+  check("redaction: the CI24-05 fixture token does not survive", !redact(`log line ${fake} end`).text.includes("WAVE14"), redact(`log line ${fake} end`));
+  for (const [label, s] of [["stripe-key", ["sk", "live", "0123456789abcdefABCD"].join("_")], ["google-key", "AI" + "za" + "A1b2C".repeat(7)], ["npm-token", ["npm", "a1B2c3".repeat(6)].join("_")]]) {
+    const r = redact(`x ${s} y`);
+    check(`redaction: ${label}`, !r.text.includes(s) && r.labels.includes(label), r);
+  }
   const clean = "expected 3 got 4; commit deadbeef1234 at line 12";
   check("redaction: ordinary text, numbers and SHAs are untouched", redact(clean).text === clean && redact(clean).count === 0);
   check("redaction: null stays null", redact(null).text === null);

@@ -277,7 +277,8 @@ section("H. cancellation, timeouts and bounded execution");
   const L = mkLedger();
   const r = await run({ binding: b, signal: ac.signal, ledger: L });
   check("H1 cancelling during the editor call aborts it; no narrative", r.status === "halted" && r.reason === "canceled" && r.narrative === null && taskOf(r, "editor").state === "rejected", { status: r.status, reason: r.reason, ed: taskOf(r, "editor") });
-  check("H2 …the cancelled editor call is not charged and the journal reconciles", r.charge.charged_nano === TM * 3n * SPEC && L.reconcile().ok, r.charge);
+  // Nothing was delivered, so nothing is charged, the specialists included (usage-ledger-invariants.md, withheld partial result).
+  check("H2 …a cancelled run delivers nothing, charges nothing and the journal reconciles", r.charge.charged_nano === 0n && r.charge.reason === "output not delivered" && L.committed() === 0n && L.reconcile().ok, r.charge);
   const ac2 = new AbortController();
   const b2 = mock({ behaviour: { source: () => { ac2.abort(); return reply(good.source); } } });
   const r2 = await run({ binding: b2, signal: ac2.signal });

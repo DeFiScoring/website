@@ -40,18 +40,32 @@ export function accrueFees(p, { checkpoint, growth_delta_x128 }) {
 export function removeLiquidity(p, { principal, fees, total }) {
   const known = principal != null && fees != null;
   const amount = known ? q(principal).add(fees) : q(total);
-  p.receivable = { amount, split: known ? { principal: q(principal), fees: q(fees) } : "unknown" };
+  // A later removal adds to what is still owed; it never overwrites an open
+  // receivable (#768). The split stays known only while every part is known.
+  const prev = p.receivable;
+  if (!prev) p.receivable = { amount, split: known ? { principal: q(principal), fees: q(fees) } : "unknown" };
+  else {
+    const split = known && prev.split !== "unknown"
+      ? { principal: prev.split.principal.add(principal), fees: prev.split.fees.add(fees) } : "unknown";
+    p.receivable = { amount: prev.amount.add(amount), split };
+  }
   p.expected = p.expected.add(amount);
   p.liquidity = 0n;
   p.entries.push({ kind: "liquidity_removed", amount: amount.toString(), split: known ? "known" : "unknown" });
   return p;
 }
 
-/** Collecting reduces the receivable; it never creates income. */
+/**
+ * Collecting reduces the receivable; it never creates income. A collection
+ * with nothing owed, or larger than what is owed, is refused and changes
+ * nothing: { refused, owed, amount } (#768). The receivable never goes negative.
+ */
 export function collect(p, { amount, receipt_id }) {
   if (p.checkpoints.has("collect:" + receipt_id)) return p;
-  p.checkpoints.add("collect:" + receipt_id);
   const a = q(amount);
+  if (!p.receivable) return { refused: "no_receivable", owed: "0", amount: a.toString() };
+  if (a.cmp(p.receivable.amount) > 0) return { refused: "collection_exceeds_receivable", owed: p.receivable.amount.toString(), amount: a.toString() };
+  p.checkpoints.add("collect:" + receipt_id);
   p.receivable = { ...p.receivable, amount: p.receivable.amount.sub(a) };
   p.received = p.received.add(a);
   p.entries.push({ kind: "collect", amount: a.toString(), income: "0" });

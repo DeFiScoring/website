@@ -7,16 +7,15 @@
  * Gated by permission (#239): backfill.read for GET, backfill.run for the
  * plan and every control. Every write (plan and each control) commits an
  * admin_audit_log row through recordAudited (#236) with the before and
- * after status; if the audit row cannot be written the request fails (503)
- * instead of succeeding unrecorded. The plan/control write itself is a
- * checkpoint compare-and-swap in lib/jobs.js, committed just before the
- * audit row, not in the same batch. A pause takes
+ * after status, in one batch with the checkpoint writes: if the audit row
+ * cannot be written the request fails (503) and nothing changed, and a lost
+ * compare-and-swap (409 version_conflict) leaves no audit row. A pause takes
  * effect at the next invocation: the tick re-reads the plan before each
  * claim.
  */
 import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
-import { planBackfill, controlBackfill, backfillReport, readPlan, dryRun, specProblems } from "../../lib/backfill.js";
+import { planBackfill, controlBackfill, backfillReport, dryRun, specProblems } from "../../lib/backfill.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const ACTIONS = new Set(["start", "pause", "resume", "cancel"]);
@@ -45,10 +44,11 @@ async function route(request, env, url) {
       try { return json({ success: true, dry_run: dryRun({ ...spec, partitions: spec.partitions }) }); } catch (e) { return json({ success: false, error: e.message }, 400); }
     }
     let r;
-    try { r = await planBackfill(env, spec); } catch (e) { return json({ success: false, error: e.message }, 400); }
+    const commit = (statements, { status, dry_run }) =>
+      recordAudited(env, request, auth, { action: "backfill.plan", targetId: spec.id, before: null, after: { status, dry_run }, reason: readReason(request, spec) }, statements);
+    try { r = await planBackfill(env, spec, { commit }); } catch (e) { if (e instanceof AuditError) throw e; return json({ success: false, error: e.message }, 400); }
     if (r.available === false) return json({ success: false, error: "tables_missing" }, 503);
     if (!r.ok) return json({ success: false, error: r.state }, 409);
-    await recordAudited(env, request, auth, { action: "backfill.plan", targetId: spec.id, before: null, after: { status: "planned", dry_run: r.dry_run }, reason: readReason(request, spec) });
     return json({ success: true, plan: r.plan, dry_run: r.dry_run }, 201);
   }
   if (id && !action && request.method === "GET") {
@@ -58,10 +58,10 @@ async function route(request, env, url) {
     return json({ success: true, backfill: rep });
   }
   if (id && ACTIONS.has(action) && request.method === "POST") {
-    const before = await readPlan(env, id);
-    const r = await controlBackfill(env, id, action);
+    const commit = (statements, { status, from }) =>
+      recordAudited(env, request, auth, { action: `backfill.${action}`, targetId: id, before: { status: from }, after: { status }, reason: readReason(request, null) }, statements);
+    const r = await controlBackfill(env, id, action, { commit });
     if (!r.ok) return json({ success: false, ...r }, r.error === "not_found" ? 404 : 409);
-    await recordAudited(env, request, auth, { action: `backfill.${action}`, targetId: id, before: { status: before.plan?.status ?? null }, after: { status: r.status }, reason: readReason(request, null) });
     return json({ success: true, status: r.status });
   }
   return json({ success: false, error: "not_found" }, 404);

@@ -26,9 +26,10 @@
 //
 // The plan and its status live in job_checkpoints too (partition
 // "plan:<id>"), so this needs no migration beyond 0016 and 0026.
-import { readCheckpoint, advanceCheckpoint, upsertWorkItem, claimDue, completeItem } from "./jobs.js";
+import { readCheckpoint, advanceCheckpoint, upsertWorkItem, claimDue, completeItem, guardedCheckpointStatements, workItemStatement } from "./jobs.js";
 import { writeObservations } from "../handlers/ingest.js";
 import { ADAPTERS } from "./ingest-adapters.js";
+import { admitCall, settleCall, opId } from "./workload-isolation.js";
 
 export const BACKFILL_JOB = "backfill";
 export const BACKFILL_STATES = ["planned", "running", "paused", "completed", "completed_with_gaps", "cancelled", "failed"];
@@ -88,7 +89,9 @@ export function dryRun(plan) {
 }
 
 /** Create a backfill in state "planned". Idempotent per id: a second plan with the same id changes nothing. */
-export async function planBackfill(env, spec, { now = Date.now(), adapters = ADAPTERS } = {}) {
+// `commit(statements, summary)`, when given, commits every write of the call in
+// one batch with the caller's audit row (#236); without it they run one by one.
+export async function planBackfill(env, spec, { now = Date.now(), adapters = ADAPTERS, commit = null } = {}) {
   validId(spec.id);
   if (!spec.source_id || !spec.adapter || !Array.isArray(spec.partitions) || !spec.partitions.length) throw new Error("backfill: source_id, adapter and partitions are required");
   const problems = specProblems(spec, { adapters });
@@ -101,12 +104,28 @@ export async function planBackfill(env, spec, { now = Date.now(), adapters = ADA
     pages_hint: spec.pages_hint ? Number(spec.pages_hint) : null,
     status: "planned", created_at: now, updated_at: now,
   };
+  const first = JSON.stringify({ page: "1", state: "pending", gaps: [], pages_done: 0, attempts: 0, rewinds: 0, block: null });
+  if (commit) {
+    const cur = await readPlan(env, plan.id);
+    if (cur.available === false) return cur;
+    if (cur.plan) return { available: true, ok: false, state: "exists" };
+    const db = env.HEALTH_DB;
+    const estimate = dryRun(plan);
+    await commit([
+      ...guardedCheckpointStatements(db, BACKFILL_JOB, planKey(plan.id), { expectedVersion: null, cursor: JSON.stringify(plan), now }),
+      ...plan.partitions.flatMap((p) => [
+        ...guardedCheckpointStatements(db, BACKFILL_JOB, partKey(plan.id, p), { expectedVersion: null, cursor: first, now }),
+        workItemStatement(db, itemJob(plan.id), "partition", p, { partition: plan.id, dueAt: now, now }),
+      ]),
+    ], { status: "planned", dry_run: estimate });
+    return { available: true, ok: true, plan, dry_run: estimate };
+  }
   const r = await advanceCheckpoint(env, BACKFILL_JOB, planKey(plan.id), { expectedVersion: null, cursor: JSON.stringify(plan), now });
   if (r.available === false) return r;
   if (!r.ok) return { available: true, ok: false, state: "exists" };
   for (const p of plan.partitions) {
     await advanceCheckpoint(env, BACKFILL_JOB, partKey(plan.id, p), {
-      expectedVersion: null, cursor: JSON.stringify({ page: "1", state: "pending", gaps: [], pages_done: 0, attempts: 0, rewinds: 0, block: null }), now,
+      expectedVersion: null, cursor: first, now,
     });
     await upsertWorkItem(env, itemJob(plan.id), "partition", p, { partition: plan.id, dueAt: now, now });
   }
@@ -121,7 +140,7 @@ export async function readPlan(env, id) {
 }
 
 /** start / pause / resume / cancel, compare-and-set on the plan row. A pause takes effect at the next invocation. */
-export async function controlBackfill(env, id, action, { now = Date.now() } = {}) {
+export async function controlBackfill(env, id, action, { now = Date.now(), commit = null } = {}) {
   const t = TRANSITIONS[action];
   if (!t) return { ok: false, error: "unknown_action" };
   const cur = await readPlan(env, id);
@@ -129,7 +148,12 @@ export async function controlBackfill(env, id, action, { now = Date.now() } = {}
   if (!cur.plan) return { ok: false, error: "not_found" };
   if (!t.from.includes(cur.plan.status)) return { ok: false, error: "invalid_transition", status: cur.plan.status };
   const next = { ...cur.plan, status: t.to, updated_at: now };
-  const r = await advanceCheckpoint(env, BACKFILL_JOB, planKey(id), { expectedVersion: cur.version, cursor: JSON.stringify(next), now });
+  const write = { expectedVersion: cur.version, cursor: JSON.stringify(next), now };
+  if (commit) {
+    await commit(guardedCheckpointStatements(env.HEALTH_DB, BACKFILL_JOB, planKey(id), write), { status: t.to, from: cur.plan.status });
+    return { ok: true, status: t.to, from: cur.plan.status };
+  }
+  const r = await advanceCheckpoint(env, BACKFILL_JOB, planKey(id), write);
   return r.ok ? { ok: true, status: t.to, from: cur.plan.status } : { ok: false, error: "conflict" };
 }
 
@@ -251,7 +275,7 @@ export async function runBackfillTick(env, opts = {}) {
       if (!item) break;
       let r;
       try {
-        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId });
+        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission });
       } catch (e) {
         // An adapter or storage throw fails this partition, never the tick:
         // the tick also carries forward ingestion's result. Retried with backoff.
@@ -293,16 +317,30 @@ export function cursorProblem(cp, st) {
   return null;
 }
 
-async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId }) {
+async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId, admission }) {
   const key = partKey(plan.id, item.subject_id);
   let cp = await readCheckpoint(env, BACKFILL_JOB, key);
   let st = parse(cp, { gaps: [], pages_done: 0, attempts: 0, rewinds: 0, rows: 0 });
   const invalid = cursorProblem(cp, st);
   if (invalid) return { subrequests: 0, pages: 0, done: false, budgetStop: false, state: "invalid_cursor", invalid };
-  let used = 0, pages = 0, done = st.state === "done", budgetStop = false;
+  let used = 0, pages = 0, done = st.state === "done", budgetStop = false, laneStop = null;
   while (!done && pages < plan.pages_per_invocation) {
     if (used + adapter.costPerPage > budgetLeft) { budgetStop = true; break; }
-    const page = await adapter.fetchObservations(plan.source_id, item.subject_id, st.page, { fetch, now, backfill: true });
+    // Optional lane admission (#144): a refused page is not fetched and not
+    // an attempt; the partition yields and the page is retried next tick.
+    const lane = await admitCall(admission, {
+      lane: "backfill", provider: plan.source_id, cost: adapter.costPerPage, now,
+      op: opId("backfill", plan.id, item.subject_id, st.page, now),
+    }, { env });
+    if (lane && !lane.admitted) { laneStop = lane.reason; break; }
+    let page;
+    try {
+      page = await adapter.fetchObservations(plan.source_id, item.subject_id, st.page, { fetch, now, backfill: true });
+    } catch (e) {
+      await settleCall(admission, lane, { now, used: adapter.costPerPage }); // the call may have been spent
+      throw e;
+    }
+    await settleCall(admission, lane, { now, used: Number(page.subrequests ?? adapter.costPerPage) });
     used += Number(page.subrequests ?? adapter.costPerPage);
     pages++;
     const n = Number(st.page);
@@ -336,7 +374,7 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
     done = st.state === "done";
     if (page.status === "unavailable" && st.attempts > 0) break; // retry this page next invocation
   }
-  return { subrequests: used, pages, done, budgetStop, state: st.state, next_page: st.page };
+  return { subrequests: used, pages, done, budgetStop, state: st.state, next_page: st.page, ...(laneStop ? { lane_refused: laneStop } : {}) };
 }
 
 /**

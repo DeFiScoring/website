@@ -2,7 +2,7 @@
 // ----------------------------------------------------------------------------
 // Contract: docs/data-contracts/read-api-v1.md, "Rankings and capitalization".
 //
-//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=
+//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=; ?class= ?backing= ?chain=
 //   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
 //   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
 //   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
@@ -24,8 +24,12 @@
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
+import { classify, CLASSES } from '../../lib/classification.js';
+import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 
+// #164: how wrapped, bridged and receipt tokens are kept from counting twice.
+const COUNTING_RULES_URL = '/methodology/#counting-once';
 const PREFIX = '/api/v1';
 const COHORTS = new Set(['fungible', 'nft', 'rwa']);
 const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
@@ -142,6 +146,7 @@ function snapshotMeta(h, prev) {
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
     corrections_policy_url: CORRECTIONS_POLICY_URL,
+    counting_rules_url: COUNTING_RULES_URL,
   };
 }
 
@@ -221,6 +226,44 @@ async function loadRows(db, h) {
   return results;
 }
 
+// Row filters (#166, #170). A filter selects rows; it never changes a rank,
+// which stays the rank in the whole cohort.
+const BACKINGS = CLASSES.stablecoin.sub_labels;
+const CHAIN_RE = /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+function filtersOf(q) {
+  const f = { class: q.get('class'), backing: q.get('backing'), chain: q.get('chain') };
+  if (f.class && !Object.hasOwn(CLASSES, f.class)) return { error: 'unknown class' };
+  if (f.backing && !BACKINGS.includes(f.backing)) return { error: `backing must be one of ${BACKINGS.join(', ')}` };
+  if (f.backing && f.class && f.class !== 'stablecoin') return { error: 'backing applies to class stablecoin only' };
+  if (f.chain && !CHAIN_RE.test(f.chain)) return { error: 'chain must be CAIP-2, e.g. eip155:1' };
+  return { f: f.class || f.backing || f.chain ? f : null };
+}
+
+/**
+ * The subjects that pass the filters, from the registry as of the snapshot's
+ * time and as known at its publication. Both are fixed per snapshot, so a
+ * label recorded later does not change a snapshot-addressed page.
+ */
+async function filteredSubjects(db, h, f) {
+  const b = R.asOfBinds(ms(h.snapshot_at), ms(h.published_at));
+  let keep = null;
+  const and = (ids) => { keep = keep ? new Set([...keep].filter((x) => ids.has(x))) : ids; };
+  if (f.class || f.backing) {
+    const { results } = await db.prepare(`SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`).bind(...b).all();
+    const by = new Map();
+    for (const l of results) { if (!by.has(l.subject_id)) by.set(l.subject_id, []); by.get(l.subject_id).push(l); }
+    const want = f.class || 'stablecoin';
+    and(new Set([...by].filter(([, ls]) => classify(ls).primary === want
+      && (!f.backing || ls.some((l) => l.label === 'stablecoin' && l.sub_label === f.backing && l.state !== 'disputed'))).map(([id]) => id)));
+  }
+  if (f.chain) {
+    const { results } = await db.prepare(`SELECT DISTINCT asset_id FROM registry_deployments
+      WHERE provisional = 0 AND status <> 'withdrawn' AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
+    and(new Set(results.map((r) => r.asset_id)));
+  }
+  return keep;
+}
+
 async function rankings(ctx, cohort) {
   if (!COHORTS.has(cohort)) return ctx.fail('not_found', `unknown cohort ${cohort}`);
   const q = ctx.url.searchParams;
@@ -228,6 +271,8 @@ async function rankings(ctx, cohort) {
   for (const i of include) if (!['withheld', 'excluded', 'pending', 'tombstoned', 'all'].includes(i)) return ctx.fail('invalid_parameter', `unknown include ${i}`);
   const limit = q.get('limit') == null ? DEFAULT_LIMIT : Number(q.get('limit'));
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return ctx.fail('invalid_parameter', `limit must be 1–${MAX_LIMIT}`);
+  const flt = filtersOf(q);
+  if (flt.error) return ctx.fail('invalid_parameter', flt.error);
   let after = -1;
   if (q.get('cursor')) {
     const c = decodeCursor(q.get('cursor'));
@@ -253,7 +298,8 @@ async function rankings(ctx, cohort) {
   const tieValues = new Map();
   for (const r of all) if (r.rank != null) tieValues.set(r.cap_value, (tieValues.get(r.cap_value) || 0) + 1);
   const wanted = include.has('all') ? null : new Set(['ranked', ...include]);
-  const rows = all.filter((r) => !wanted || wanted.has(r.row_status)).map((r, i) => ({ i, r }));
+  const passing = flt.f ? await filteredSubjects(ctx.db, h, flt.f) : null;
+  const rows = all.filter((r) => (!wanted || wanted.has(r.row_status)) && (!passing || passing.has(r.subject_id))).map((r, i) => ({ i, r }));
   const page = rows.filter((x) => x.i > after).slice(0, limit);
   const more = page.length && rows.some((x) => x.i > page[page.length - 1].i);
   const nextQ = new URLSearchParams(q);
@@ -270,6 +316,7 @@ async function rankings(ctx, cohort) {
   const cited = await citedObservations(ctx.db, page.map((x) => x.r));
   const meta = snapshotMeta(h, prev);
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
+  if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
     data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited })), status,

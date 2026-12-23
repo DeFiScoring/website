@@ -30,3 +30,19 @@ PASS  original and revised decisions export with reasons and evidence, no trade 
 
 ## Not run (labelled)
 - Real screen readers; Claude Design frames (owner-run design work); server routes and a D1 policy store (worker routes go through S03, #200).
+
+## Interactive prototype follow-up
+
+The [editable prototype](../../../prototype/risk-pro/mandate.html) has phone and desktop layouts for a Pro portfolio manager. Start at Investment policy limits, open **Review local positions** to enter or paste positions, then use **Run comparison** before keeping, downloading or adding a draft to the local report. The comparison uses the same frozen data and cutoff on both sides.
+
+| Fixture | Expected and observed |
+| --- | --- |
+| A draft limit of 80.04% under **Above** | The 80.04% position clears in the draft. The original 80% breach and its assigned exception stay visible in the comparison record. |
+| Invalid quantity, duplicate lot, unknown identifier | The invalid row stops import until corrected. Duplicate lots require confirmation. The unknown position stays visible and prevents a definitive total-portfolio decision. |
+| Draft regrouped to a custodian with the same name as an issuer | Both dimensions remain in the comparison and download as separate groups. |
+| Decision added to the local report, then draft changed | The report keeps the attached decisions, versions, cutoff and evidence. |
+| Free or denied role | Free shows the comparison with editing and export unavailable. Denied shows a return link with the editor and data removed from view. |
+
+Verification uses `node test/risk-mandate.mjs`, `node test/risk-pro-prototype.mjs`, and `PW_CHROMIUM=/usr/bin/chromium node scripts/validation/risk-pro-browser.mjs <frames-directory>` after regenerating the prototype. The browser suite checks keyboard entry and recovery, downloads, and reflow at 320×568, 390×844 and 1440×900. Its captures of the editable prototype are `mandate-320.png`, `mandate-390.png` and `mandate-1440.png`.
+
+Persistence across visits, actual Pro PDF rendering, production route and approval wiring, owner-authored design frames and screen-reader review remain unverified.

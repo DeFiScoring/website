@@ -113,7 +113,7 @@
       ],
       "owners": ["INT-026"],
       "negative_tests": [
-        { "id": "NT-T07-a", "test": "A self-approval, an approval by the processor identity and an approval of a superseded digest are each refused.", "owner": "INT-026", "status": "specified" }
+        { "id": "NT-T07-a", "test": "A self-approval, an approval by the processor identity and an approval of a superseded digest are each refused.", "owner": "INT-026", "status": "implemented", "file": "test/intel-reviewer-authz.mjs" }
       ]
     },
     {
@@ -127,7 +127,8 @@
       ],
       "owners": ["INT-027", "INT-028"],
       "negative_tests": [
-        { "id": "NT-T08-a", "test": "A manifest with one changed byte, a valid manifest with one altered object, and a manifest signed by a non-release key are each refused by the client, which keeps the previous release active.", "owner": "INT-028", "status": "specified" }
+        { "id": "NT-T08-a", "test": "A manifest with one changed byte, a valid manifest with one altered object, and a manifest signed by a non-release key are each refused by the client, which keeps the previous release active.", "owner": "INT-028", "status": "specified" },
+        { "id": "NT-T08-b", "test": "The release verifier refuses a manifest with one changed byte, one signed by a key outside the trust root or revoked before creation, an expired or rolled-back generation, an altered object, and a re-signed manifest listing a record that is not admitted; the builder releases only admitted, reviewer-authorized, rights-compatible records.", "owner": "INT-027", "status": "implemented", "file": "test/intel-release-manifest.mjs" }
       ]
     },
     {

@@ -54,7 +54,7 @@ export async function rehearse() {
 
   // 1. First party (web view): the revision itself.
   const fpBreached = rev.loans.scopes.find((s) => s.state === "breached");
-  const { notes, client_name, addresses, ...webView } = rev;   // the page never renders these to a shared surface
+  const { notes, client_name, addresses, flows, claims, scenarios, model_basis, ...webView } = rev;
   raw.first_party = webView;
   facts.first_party = { revision: rev.revision, cutoff: rev.cutoff, subtotal_usd: rev.subtotal_usd, subtotal_denominator: `${rev.coverage.holdings_assessed}/${rev.coverage.holdings_total}`,
     breached_scope: fpBreached.scope, breached_hf: fpBreached.health_factor, breached_deficit_usd: fpBreached.deficit_usd, pnl_usd: rev.flow.pnl_usd, linked_return_pct: rev.flow.linked_return_pct, unsupported: rev.unsupported.join(),
@@ -153,11 +153,17 @@ export async function rehearse() {
     local_mcp: await clients.local_mcp.call("get_portfolio_snapshot", { book: "book_north" }),
     offline_packet: readPacket(JSON.stringify(pk.packet), { now: env.clock }),
   };
+  const consent = env.grant({ host: hosts.host_chatgpt, scopes: ["portfolio:read"] });
+  const correctedClient = new McpTestClient({ endpoint: "https://mcp.invalid/mcp", fetch: (r) => env.server.fetch(r), tokenProvider: async () => consent.token_for_oauth_layer });
+  await correctedClient.connect();
+  const afterConsent = await act("host_chatgpt", "host_read", (...a) => correctedClient.call(...a))("get_portfolio_snapshot", { book: "book_north" });
   const midSession = {
     claude_after_withdrawal: after.host_claude.outcome,
     chatgpt_revision: after.host_chatgpt.data?.revision, local_revision: after.local_mcp.data?.revision,
+    chatgpt_correction: after.host_chatgpt.data?.correction.status, local_correction: after.local_mcp.data?.correction.status,
+    chatgpt_consented_revision: consent.preview.book_revisions.book_north, chatgpt_revision_after_consent: afterConsent.data?.revision,
     offline: { revision: after.offline_packet.revision, freshness: after.offline_packet.freshness, notice: after.offline_packet.notice },
-    restricted_after: RESTRICTED.test(JSON.stringify([after.host_chatgpt, after.local_mcp, after.offline_packet])),
+    restricted_after: RESTRICTED.test(JSON.stringify([after.host_chatgpt, after.local_mcp, after.offline_packet, afterConsent])),
   };
 
   // Restore from the earlier backup: the revocation journal keeps the withdrawn host denied (S12 #800 gap 28).
