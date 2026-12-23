@@ -224,8 +224,8 @@
     return snapshot();
   }
 
-  async function signOut() {
-    var result = await api("/api/auth/logout", { method: "POST" });
+  async function signOut(all) {
+    var result = await api("/api/auth/" + (all === "all" ? "sessions/revoke-all" : "logout"), { method: "POST" });
     if (!result.success) throw new Error("sign_out_failed");
     state.user = null;
     state.subscription = null;
@@ -318,6 +318,7 @@
     subscribe: subscribe,
     loginMethods: function () { return api("/api/auth/methods"); },
     identityMethods: function () { return api("/api/auth/identities"); },
+    api: api,
     startEmail: function (email, intent) {
       return api("/api/auth/email/start", { method: "POST", body: JSON.stringify({ email: email, intent: intent }) });
     },

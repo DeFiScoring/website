@@ -112,7 +112,7 @@ console.log(`info  A's records: watched=${wwAdd.status}/${wwId ?? "-"} channel=$
 
 /* ---- 2. every protected route refuses with no session ---- */
 const PROTECTED = [
-  ["GET", "/api/auth/identities"], ["GET", "/api/wallets"], ["POST", "/api/wallets/link", {}],
+  ["GET", "/api/auth/identities"], ["DELETE", "/api/auth/identities/google"], ["POST", "/api/auth/sessions/revoke-all", {}], ["GET", "/api/wallets"], ["POST", "/api/wallets/link", {}],
   ["DELETE", "/api/wallets/" + addrFor(40)], ["PATCH", "/api/wallets/" + addrFor(40), { label: "x" }],
   ["GET", "/api/keys"], ["POST", "/api/keys", { name: "x" }], ["DELETE", "/api/keys/" + (keyId ?? "k_none")],
   ["GET", "/api/watched-wallets"], ["POST", "/api/watched-wallets", { address: addrFor(41) }],

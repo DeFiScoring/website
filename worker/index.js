@@ -62,7 +62,7 @@ import { errorBody } from "./lib/error-body.js";
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
 import { emailConfigured, handleEmailStart, handleEmailVerify } from "./handlers/auth-email.js";
 import { googleConfigured, handleGoogleStart, handleGoogleCallback } from "./handlers/auth-google.js";
-import { authOrigins, handleIdentities } from "./handlers/account-session.js";
+import { authOrigins, handleIdentities, handleIdentityUnlink, handleSignOutAll } from "./handlers/account-session.js";
 import {
   handleAuthNonce, handleAuthVerify, handleAuthLogout, handleAuthMe,
 } from "./handlers/auth-siwe.js";
@@ -2678,6 +2678,8 @@ async function dispatch(request, env, peekedAddr) {
     //   GET  /api/auth/nonce   — mint a 5-minute single-use nonce
     //   POST /api/auth/verify  — consume nonce, set ds_session cookie
     //   POST /api/auth/logout  — destroy session + clear cookie
+    //   POST /api/auth/sessions/revoke-all — end every session (#255)
+    //   DELETE /api/auth/identities/{email|google} — remove a sign-in method (#255)
     //   GET  /api/auth/me      — current session's user + subscription tier
     // -----------------------------------------------------------------------
     if (url.pathname === "/api/auth/methods" && request.method === "GET") {
@@ -2697,7 +2699,9 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/auth/google/callback" && request.method === "GET") return handleGoogleCallback(request, env);
     if (url.pathname === "/api/auth/nonce"  && request.method === "GET")  return handleAuthNonce(request, env);
     if (url.pathname === "/api/auth/verify" && request.method === "POST") return handleAuthVerify(request, env);
+    if (url.pathname.startsWith("/api/auth/identities/") && request.method === "DELETE") return handleIdentityUnlink(request, env, url.pathname.slice("/api/auth/identities/".length));
     if (url.pathname === "/api/auth/logout" && request.method === "POST") return handleAuthLogout(request, env);
+    if (url.pathname === "/api/auth/sessions/revoke-all" && request.method === "POST") return handleSignOutAll(request, env);
     if (url.pathname === "/api/auth/me"     && request.method === "GET")  return handleAuthMe(request, env);
     // Quota observability — dashboard widget polls this for a snapshot of
     // every quota key in the active tier (rolling-window counters + live
