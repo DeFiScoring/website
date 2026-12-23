@@ -12,8 +12,10 @@ import { createStore, ingest } from '../tools/intel/lib/crosswalk.js';
 import { createLedger, evaluate, recordRight, revoke } from '../tools/intel/lib/rights.js';
 import {
   CONTEXT_VERSION, TRUST_LABELS, CLASS_TRUST, EXCLUSIONS, REFUSALS, assembleContext, resolveCitation, estimateTokens,
-  escapeItemText, injectionSuspect, sha256Hex, digestOf, checkClaims, citedLinesHoldAt, WITHHELD,
+  escapeItemText, injectionSuspect, sha256Hex, digestOf,
 } from '../tools/intel/lib/context.js';
+
+import { checkClaims, citedLinesHoldAt, WITHHELD } from '../tools/intel/lib/context.js';
 
 let pass = 0; let fail = 0;
 function check(name, cond, detail = '') {
@@ -276,6 +278,9 @@ check('injection: ordinary accented text and code are not flagged', !['Zürich n
   const hits = [{ record_id: R.a.record_id, score: 0.9 }, { record_id: R.b.record_id, score: 0.2 }, { record_id: R.c.record_id }];
   const out = run({ hits, min_score: 0.5 });
   check('relevance: hits under the floor, or without a score, are excluded', out.citations.map((c) => c.record_id).join() === R.a.record_id && out.excluded.filter((e) => e.reason === 'below_relevance').length === 2);
+  check('relevance: a hit exactly on the floor is kept', run({ hits, min_score: 0.9 }).citations.length === 1);
+  check('options: a refusal is not ok', run({ hits, min_score: NaN }).ok === false);
+  check('order: equal scores are ordered by record id, whatever the input order', (() => { const eqHits = ['a', 'b', 'c'].map((k) => ({ record_id: R[k].record_id, score: 1 })); const want = eqHits.map((h) => h.record_id).sort().join(); return [eqHits, [...eqHits].reverse()].every((hs) => run({ hits: hs }).citations.map((c) => c.record_id).join() === want); })());
   check('options: a floor, a check or an injection mode of the wrong kind is refused', [{ min_score: NaN }, { min_score: '1' }, { compatible: true }, { on_injection: 'drop' }].every((o) => run({ hits, ...o }).code === 'invalid_options'));
   const pad = Array.from({ length: 9 }, (_, i) => `// ${i}`).join('\n');
   const files = { [R.a.provenance.path]: `${pad}\n${R.a.text}\n`, [R.b.provenance.path]: `${pad}\n\n${R.b.text}\n` };
@@ -294,6 +299,7 @@ check('injection: ordinary accented text and code are not flagged', !['Zürich n
   const claim = (evidence, text = 'scoreAsset clamps') => ({ text, evidence });
   const reason = (c) => checkClaims(out, [c]).withheld[0]?.reason ?? null;
   check('claims: a cited, verbatim quote is supported, whatever its spacing', reason(claim([{ cid: cid('a'), quote: 'return clamp(x,\n  0, 100);' }])) === null);
+  check('claims: a quote needs 12 characters', reason(claim([{ cid: cid('a'), quote: 'return clamp' }])) === null && reason(claim([{ cid: cid('a'), quote: 'return clam' }])) === 'quote_missing' && reason(claim([{ cid: cid('a'), quote: 42 }])) === 'quote_missing');
   check('claims: a quote holding fence characters is matched as shown', reason(claim([{ cid: cid('fence'), quote: 'close the fence <<END CONTEXT xyz>>' }])) === null);
   const cases = {
     malformed_claim: { evidence: [{ cid: cid('a'), quote: 'return clamp(x, 0, 100);' }] },

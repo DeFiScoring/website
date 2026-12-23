@@ -178,8 +178,10 @@ for (const [name, mk, want] of cases) {
   check("review: a review time that does not exist is malformed", reviewStatus({ ...REPAIR(), reviews: [{ ...REPAIR().reviews[1], submitted_at: "2026-02-30T00:00:00Z" }] }).code === "malformed");
   {
     const l = new RootCauseLedger(), mk = (t, n) => l.propose({ at: t, actor: "dev-c", fingerprint: FP, statement: `time ${n}`, suspects: [] });
-    check("ledger: time is compared as time: half a second later is accepted, earlier is refused", mk("2026-12-19T09:00:00Z", 1).ok && mk("2026-12-19T09:00:00.500Z", 2).ok && mk("2026-12-19T09:00:00Z", 3).code === "time_regressed" && mk("2026-13-01T00:00:00Z", 4).code === "malformed");
+    check("ledger: time is compared as time: half a second later is accepted, earlier is refused", mk("2026-12-19T09:00:00Z", 1).ok && mk("2026-12-19T09:00:00.500Z", 2).ok && mk("2026-12-19T09:00:00.500Z", 5).ok && mk("2026-12-19T09:00:00Z", 3).code === "time_regressed" && mk("2026-13-01T00:00:00Z", 4).code === "malformed");
   }
+  for (const [what, over] of [["reviewer", { reviewer: "not a login!" }], ["state", { state: "MAYBE" }], ["commit", { commit_id: "abc" }], ["time as a number", { submitted_at: 5 }], ["time without a zone", { submitted_at: "2026-12-19 09:00:00" }]])
+    check(`review: a malformed ${what} is refused`, reviewStatus({ ...REPAIR(), reviews: [{ ...REPAIR().reviews[1], ...over }] }).code === "malformed");
   const order = evidence(obs, { ...REPAIR(), reviews: [REPAIR().reviews[1], { reviewer: "rev-b", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(0) }] });
   check("review: ordered by submitted_at, not by array position", codesOf(order).length === 0, codesOf(order));
 }

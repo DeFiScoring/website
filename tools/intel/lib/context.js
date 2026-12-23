@@ -31,9 +31,10 @@ export const TRUST_LABELS = Object.freeze(['admitted-knowledge', 'quoted-evidenc
 /** Data classes that may appear in context, and the trust label each gets (architecture data classes). */
 export const CLASS_TRUST = Object.freeze({ 'admitted-knowledge': 'admitted-knowledge', 'ci-public': 'quoted-evidence', 'ci-internal': 'quoted-evidence' });
 export const EXCLUSIONS = Object.freeze([
+  'below_relevance', 'revision_incompatible',
   'not_in_generation', 'digest_mismatch', 'not_admitted', 'revoked', 'quarantined', 'heldout_evaluation',
   'rights_denied', 'class_not_releasable', 'provenance_invalid', 'duplicate_content', 'over_budget',
-  'injection_excluded', 'delimiter_collision', 'malformed_hit', 'below_relevance', 'revision_incompatible',
+  'injection_excluded', 'delimiter_collision', 'malformed_hit',
 ]);
 export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer', 'invalid_options']);
 /** Why checkClaims() withholds a claim. */

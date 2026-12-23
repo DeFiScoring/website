@@ -184,6 +184,8 @@ check("refuses records without exactly one provenance record", throws(() => mapT
   const inv = invalidated(a.map, update(a.idx, memorySnapshot("syn-z", only, makeScope())).delta, { index: buildIndex(memorySnapshot("syn-z", only, makeScope())) });
   check("invalidation: unrelated assertions stay valid", eq(inv, ["one-2", "two-2"]), inv);
   check("invalidation: metadata outside the index scope is passed as changedPaths", invalidated(a.map, { added: [], changed: [], deleted: [], affected: [] }, { index: a.idx, changedPaths: ["test/manifest.json"] }).length === a.map.assertions.length);
+  const none = { added: [], changed: [], deleted: [], affected: [] };
+  check("invalidation: a changedPaths entry reaches the assertions linked to it as a file or a symbol", eq(invalidated(a.map, none, { index: a.idx, changedPaths: ["src/a.js"] }).filter((k) => k.startsWith("one")), ["one-0", "one-1", "one-2", "one-3"]) && eq(invalidated({ assertions: [{ key: "s", source_path: "t", name: "x", files: [], symbols: [{ path: "src/a.js" }], unresolved: [] }] }, none, { index: a.idx, changedPaths: ["src/a.js"] }), ["s"]));
   check("invalidation: the new index is required", throws(() => invalidated(a.map, { added: [], changed: [], deleted: [], affected: [] }), "index_required"));
 }
 check("deterministic: the same inputs give the same map", eq(mapTests({ index, records, suites, requirements }), map));

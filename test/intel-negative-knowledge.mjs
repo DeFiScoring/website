@@ -219,7 +219,7 @@ const ADM = [R1, R2, R3, G].map((r) => admit(r));
   const unk = contextAt(records, { at: "0123456789abcdef0123456789abcdef01234567", now: NOW });
   check("an unknown revision leaves the context unknown (stale), never 'deleted'", records.every((r) => { const e = evaluateRejection(r, unk); return e.state === STATES.STALE && e.reasons.every((x) => x.outcome !== "deleted"); }));
 
-  check("a review date or record time that does not exist is refused, not kept active for ever", ["2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z", "2026-01-01T25:00:00Z"].every((at) =>
+  check("a review date or record time that does not exist is refused, not kept active for ever", ["2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z", "2026-01-01T25:00:00Z", 20270101, ["2027-01-01T00:00:00Z"]].every((at) =>
     validateRejected(reid({ ...clone(R1), invalidation: { criteria: [{ kind: "review_after", at }] } })).some((x) => /malformed review_after/.test(x)) &&
     validateRejected(reid({ ...clone(R1), provenance: { ...R1.provenance, recorded_at: at } })).some((x) => /recorded_at/.test(x)) &&
     evaluateRejection(R1, { ...base, now: at }).state === STATES.STALE));

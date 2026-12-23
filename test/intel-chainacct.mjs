@@ -350,6 +350,12 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
 
   check("bridge: a burn the source cannot pay out exactly is refused at the burn", codeOf(() => C.bridgeReplay({ ds: 6, dd: 18 }, [{ type: "lock", id: "1", amount: "5" }, { type: "mint", id: "1" }, { type: "burn", id: "2", amount: "1" }])) === "invalid_amount");
   check("bridge: a zero burn is refused", codeOf(() => C.bridgeReplay({ ds: 6, dd: 6 }, [{ type: "burn", id: "2", amount: "0" }])) === "invalid_event");
+  check("pool and ledger: an owner or account must be text", codeOf(() => run([{ type: "deposit", who: 7, amount: "5000" }])) === "invalid_event" && codeOf(() => C.replayLedger(tk, [{ type: "burn", token: "T", amount: "1" }])) === "invalid_event" && codeOf(() => C.replayLedger(tk, [{ type: "transfer", token: "T", to: "a", amount: "1" }])) === "invalid_event");
+  check("ledger: an emptied account leaves the ledger", !("a" in C.replayLedger(tk, [{ type: "mint", token: "T", to: "a", amount: "1" }, { type: "burn", token: "T", from: "a", amount: "1" }]).balances.T));
+  const orphanSupply = C.checkSnapshotConservation(tk, { supply: {}, balances: { T: { a: "1" } } });
+  check("ledger: balances without a reported supply are a problem", orphanSupply.length === 1 && orphanSupply[0].token === "T", orphanSupply);
+  check("pool: exactly uint256 max is accepted", run([{ type: "deposit", who: "a", amount: max }]).cash === C.UINT256_MAX);
+  for (const bad of [{ hash: 1, number: 0 }, { hash: "g", number: "0" }, { hash: "g", number: 0.5 }, { hash: "g", number: -1 }, null]) check(`finality: malformed block ${JSON.stringify(bad)} is refused`, codeOf(() => C.canonical([bad], "g")) === "broken_chain");
   check("exposure: a token named constructor is unknown", codeOf(() => C.lookThrough({}, "constructor")) === "unknown_token" && codeOf(() => C.baseCensus({}, [{ holder: "a", token: "toString", raw: "1" }])) === "unknown_token");
   check("exposure: a fractional ratio is a named error", codeOf(() => C.lookThrough({ B: { decimals: 0, kind: "base" }, W: { decimals: 0, kind: "wrapped", of: "B", ratio: { num: 1.5, den: 1 } } }, "W")) === "invalid_amount");
 }

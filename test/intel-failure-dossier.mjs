@@ -4,6 +4,7 @@
  *   node --import ./test/lib/net-guard.mjs test/intel-failure-dossier.mjs
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dossier, GAPS, UNRESOLVED, SCHEMA } from "../tools/intel/lib/failure-dossier.mjs";
@@ -86,6 +87,12 @@ const why = (d) => d.unresolved.map((u) => `${u.kind}:${u.reason}`).join();
   check("an edited pattern is unresolved", why(run({ patterns: [edited] })) === "repair_pattern:pattern_invalid");
   check("a pattern of the wrong shape is unresolved, not a crash", why(run({ patterns: [{ ...clone(pattern), digest: 5 }, null, {}] })) === "repair_pattern:pattern_invalid");
   const barred = admissionSubmission(pattern, { submitter: { role: "processor", id: "processor-1" } }).submission.reviewer_must_not_be;
+  // Edited and hashed again, so it is well formed but no longer says what the ledger says.
+  const sortKeys = (x) => (Array.isArray(x) ? x.map(sortKeys) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sortKeys(x[k])])) : x);
+  const rehash = ({ id, digest, admitted: _, ...content }) => { const d = createHash("sha256").update(JSON.stringify(sortKeys(content))).digest("hex"); return { id: `rpc_${d.slice(0, 24)}`, digest: d, admitted: false, ...content }; };
+  const moved = clone(pattern); moved.cases[0].repair.merge_commit = OTHER;
+  check("rehash reproduces the module's own digest", rehash(clone(pattern)).digest === pattern.digest);
+  check("a pattern naming another repair is unresolved even with a matching digest", why(run({ patterns: [rehash(moved)] })) === "repair_pattern:repair_differs", run({ patterns: [rehash(moved)] }).unresolved);
   const cases = [["no admission", []], ["a revoked one too", [admitP(), admitP({ state: "Revoked" })]], ["another digest", [admitP({ digest: "sha256:" + "0".repeat(64) })]], ["a quarantined state", [admitP({ state: "quarantine" })]], ["reviewer is the submitter", [admitP({ reviewer: "Processor-1" })]],
     ...barred.map((p) => [`reviewer ${p} took part in the repair`, [admitP({ reviewer: p.toUpperCase() })]])];
   check("the repair's author, approver and confirmer are all barred", barred.length === 3);
@@ -106,6 +113,24 @@ const why = (d) => d.unresolved.map((u) => `${u.kind}:${u.reason}`).join();
   check("a rejection in a changed context is shown as stale", run({ context: {} }).rejected_solutions[0].state === "stale");
   const ref = "#1 decision", rev = rj(fixture.id, { invalidation: { criteria: [{ kind: "decision_reversed", ref }] } });
   check("a retired rejection is withheld", why(run({ rejected: [rev], admissions: [admitP(), { ...admitR, id: rev.id, digest: contentDigest(rev) }], context: { ...context, reversed: [ref] } })) === "rejected_solution:rejection_retired");
+}
+{
+  // Order: several of each, given in both directions.
+  const f2 = fx({ slug: "synthetic-stale-cache-b", revisions: { ...seed.revisions, failing: C2, fixing: C3 } }), r2 = rj(f2.id), r3 = rj(f2.id, { reason: { ...rejected.reason, detail: "Another synthetic reason." } });
+  const adm = [admitP(), ...[rejected, r2].map((r) => ({ ...admitR, id: r.id, digest: contentDigest(r) }))];
+  const p2 = deriveCandidate({ entries, links: [cause], changes: { [cause]: { repository: REPO, number: 41, head_sha: HEAD, files: [{ path: "worker/lib/cache.js", status: "modified", additions: 2, deletions: 1 }] } }, title: "Another name", summary: "Another summary of the same repair." }).candidate;
+  const bad = { ...clone(pattern), summary: "edited" }, bad2 = { ...clone(pattern), id: 7 };
+  const lists = { patterns: [pattern, p2, bad, bad2], fixtures: [fixture, f2], rejected: [rejected, r2, r3] };
+  const one = run({ ...lists, admissions: adm }), two = run({ ...Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, [...v].reverse()])), admissions: adm });
+  const sorted = (xs) => xs.length > 1 && xs.every((x, i) => i === 0 || xs[i - 1].id <= x.id);
+  check("several of each are listed by id, whatever the input order", sorted(one.repair_patterns) && sorted(one.regression_fixtures) && sorted(one.rejected_solutions) && JSON.stringify(one) === JSON.stringify(two), one);
+  check("an unresolved item names its id, or null when the id is not text", one.unresolved.some((u) => u.id === pattern.id) && one.unresolved.some((u) => u.id === null) && one.unresolved.map((u) => u.id).join() === [r3.id, null, pattern.id].join(), one.unresolved);
+  const solo = new RootCauseLedger(), h = solo.propose({ at: at(), actor: "dev-c", fingerprint: FP, statement: "rejects path reads a stale cache", suspects: [] }).hypothesis.id;
+  solo.beginTest({ at: at(), actor: "dev-c", hypothesis: h }); solo.confirm({ at: at(), actor: "lead-d", hypothesis: h, evidence });
+  const sp = deriveCandidate({ entries: solo.entries(), links: [h], changes: { [h]: { repository: REPO, number: 41, head_sha: HEAD, files: [{ path: "worker/lib/cache.js", status: "modified", additions: 2, deletions: 1 }] } }, title: "Stale cache", summary: "Invalidate it." }).candidate;
+  check("a single hypothesis is enough to join a pattern", run({ entries: solo.entries(), patterns: [sp] }).repair_patterns.length === 1);
+  check("a refusal is not ok", run({ entries: null }).ok === false && run({ fingerprint: null }).ok === false);
+  check("a fixture verdict is never inherited or read from nothing", run({ verdicts: null }).regression_fixtures[0].verdict === "not_run" && run({ verdicts: Object.create({ [fixture.id]: "reproduced" }) }).regression_fixtures[0].verdict === "not_run");
 }
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/failure-intelligence.md"), "utf8");

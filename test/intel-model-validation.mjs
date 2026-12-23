@@ -133,6 +133,12 @@ const baseInput = clone(fixture.candidates.A.methodology);
   check("diff: minor bump, parameters changed, datasets added/removed/changed, limitations added/removed", df.bump === "minor" && df.parameters_changed && eq(df.datasets.added, ["syn-train-2"]) && eq(df.datasets.removed, ["syn-retrieval"]) &&
     eq(df.datasets.changed, [{ name: "syn-holdout", fields: ["content_hash"] }]) && eq(df.limitations.added, ["New synthetic limitation."]) && eq(df.limitations.removed, [baseInput.limitations[1]]) && eq(df.problems, []), df);
   const patch = M.createMethodologyVersion({ ...baseInput, semver: "1.0.1", parent: m.id, parameters_hash: H("params-3") });
+  {
+    const D2 = ["syn-z", "syn-a", "syn-m"].map((name) => ({ ...baseInput.datasets[0], name, content_hash: H(name) }));
+    const with3 = (xs) => M.createMethodologyVersion({ ...baseInput, semver: "1.1.0", parent: m.id, datasets: [...baseInput.datasets, ...xs] });
+    check("diff: dataset names are listed in name order, not the input's", [D2, [...D2].reverse()].every((xs) => eq(M.diffMethodology(m, with3(xs)).datasets.added, ["syn-a", "syn-m", "syn-z"])));
+    check("snapshot: an unreadable input is not ok", M.trySnapshot(new Proxy({}, { ownKeys() { throw new Error("trap"); } })).ok === false);
+  }
   check("diff: parameters changed in a patch release is a problem", M.diffMethodology(m, patch).problems.includes("parameters_changed_in_patch"));
   const down = M.createMethodologyVersion({ ...baseInput, semver: "0.9.0", parent: m.id });
   check("diff: a child with a lower semver is semver_not_increased", M.diffMethodology(m, down).problems.includes("semver_not_increased"));
@@ -616,6 +622,17 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("V5 a holdout record observed during the training window is record_outside_window", only(gateOf(reportWith({ leakage: scanA({ records: early }) })), ["leakage_detected:record_outside_window"]));
   const one = (at) => L.detectLeakage({ embargo_seconds: 0, datasets: [{ name: "h", role: "holdout", content_hash: H("h"), as_of: { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z" }, records: [{ key: "k", content_hash: H("r"), observed_at: at }] }] }).clean;
   check("V5 both window ends are inside; one second past either is not", one("2026-09-01T00:00:00Z") && one("2026-10-01T00:00:00Z") && !one("2026-08-31T23:59:59Z") && !one("2026-10-01T00:00:01Z"));
+
+  {
+    const outside = L.detectLeakage({ embargo_seconds: 0, datasets: [{ name: "h", role: "holdout", content_hash: H("h"), as_of: { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z" }, records: ["z", "a", "m"].map((key) => ({ key, content_hash: H(key), observed_at: "2026-11-01T00:00:00Z" })) }] });
+    check("V5 records outside the window are listed in key order", eq(outside.findings.filter((f) => f.code === "record_outside_window").map((f) => f.detail), ["a", "m", "z"]), outside.findings);
+  }
+  {
+    const scan = D.driftScan({ reference: { score: [1, 2, 3, 4] }, current: { score: [1, 2, 3, 5] }, bins: 2 }), probs = (edit) => { const d = clone(scan); edit(d); return D.driftRecordProblems(d); };
+    check("drift record: a scan as written has no problem", eq(probs(() => {}), []));
+    const edits = { "no method": (d) => { d.method = null; }, "min_samples as text": (d) => { d.method.min_samples = "1"; }, "epsilon missing": (d) => { delete d.method.epsilon; }, "epsilon null": (d) => { d.method.epsilon = null; }, "indicator is null": (d) => { d.indicators[0] = null; }, "reference count missing": (d) => { delete d.indicators[0].n_reference; }, "current count as text": (d) => { d.indicators[0].n_current = "4"; }, "no psi": (d) => { d.indicators[0].psi = null; }, "value as text": (d) => { d.indicators[0].psi.value = "0.1"; }, "value missing": (d) => { delete d.indicators[0].ks.value; }, "limit as text": (d) => { d.indicators[0].psi.limit = "x"; }, "indicator listed twice": (d) => { d.indicators.push(clone(d.indicators[0])); } };
+    for (const [what, edit] of Object.entries(edits)) check(`drift record: ${what} is malformed`, probs(edit).includes("malformed"), probs(edit));
+  }
 
   // V6: answers the matcher missed.
   const hit = (answer, text) => !L.detectLeakage({ embargo_seconds: 0, answer_keys: [{ id: "a", text: answer }], corpora: [{ id: "c", role: "retrieval", text }] }).clean;

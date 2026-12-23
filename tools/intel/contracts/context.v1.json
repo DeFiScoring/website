@@ -13,6 +13,8 @@
     "ci-internal": "quoted-evidence"
   },
   "exclusions": [
+    "below_relevance",
+    "revision_incompatible",
     "not_in_generation",
     "digest_mismatch",
     "not_admitted",
@@ -26,9 +28,7 @@
     "over_budget",
     "injection_excluded",
     "delimiter_collision",
-    "malformed_hit",
-    "below_relevance",
-    "revision_incompatible"
+    "malformed_hit"
   ],
   "refusals": [
     "generation_unverified",

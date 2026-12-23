@@ -113,6 +113,10 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
     const whole = { path: h.path, commit: h.commit, blob: h.blob, digest: createHash("sha256").update(snap.read(h.path)).digest("hex") };
     check("citation: lines must be whole numbers", [whole, { ...whole, start_line: null, end_line: null }, { ...h, start_line: String(h.start_line) }, { ...h, end_line: h.end_line + 0.5 }, { ...h, start_line: NaN }].every((x) => verifyCitation(x, snap).reason === "line_range"));
   }
+  {
+    const lines = snap.read(h.path).split("\n"), cite = (a, b) => ({ path: h.path, commit: h.commit, blob: h.blob, start_line: a, end_line: b, digest: createHash("sha256").update(lines.slice(a - 1, b).join("\n")).digest("hex") });
+    check("citation: one line and the last line can be cited; one past the end, or backwards, cannot", verifyCitation(cite(1, 1), snap).ok === true && verifyCitation(cite(lines.length, lines.length), snap).ok === true && [cite(1, lines.length + 1), cite(2, 1), cite(0, 1)].every((x) => { const v = verifyCitation(x, snap); return v.ok === false && v.reason === "line_range"; }));
+  }
   check("citation: a changed file fails verification (blob)", verifyCitation(h, tampered).reason === "blob_mismatch");
   check("citation: a wrong commit, a wrong range and a wrong digest fail", verifyCitation(h, memorySnapshot("syn-x", CORPUS, scope)).reason === "wrong_commit" && verifyCitation({ ...h, end_line: 9999 }, snap).reason === "line_range" && verifyCitation({ ...h, digest: "0".repeat(64) }, snap).reason === "digest_mismatch");
   const g = r.search("where is percentile defined", { commit: index.commit, k: 10, modes: ["graph"] });
