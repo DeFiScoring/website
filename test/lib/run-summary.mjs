@@ -191,6 +191,8 @@ export function classify(r, { expectedSuite = r.expectedSuite ?? null } = {}) {
 // Runs one suite with output streamed to this process, and returns its exit
 // code, what the scanner counted, and its verdict.
 // `echo: false` keeps the output only for scanning (used by test/run-summary.mjs).
+// `echo: (chunk, stream) => …` hands it over instead, for a caller that prints
+// each suite as one block (test/run.mjs with several jobs).
 // `blockingStdio: false` starts a node suite without the preload (tests only).
 // `suite` names the suite the result line must report; it defaults to the file name.
 // `timeoutMs` stops a suite that runs longer and reports it failed as timed out.
@@ -203,9 +205,10 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
   if (isFile && !existsSync(path.resolve(cwd, file))) {
     const rel = path.relative(cwd, path.resolve(cwd, file));
     const msg = `suite file ${rel} does not exist: add it, or remove its SUITES entry in test/run.mjs`;
-    if (echo) console.error(msg);
+    if (typeof echo === "function") echo(msg + "\n", "err"); else if (echo) console.error(msg);
     return Promise.resolve({ code: 1, signal: null, passed: null, total: null, firstFailure: msg, refused: 0, missing: true, status: "failed", reason: msg });
   }
+  const write = typeof echo === "function" ? echo : echo ? (c, stream) => (stream === "err" ? process.stderr : process.stdout).write(c) : null;
   const expectedSuite = suite ?? (isFile ? path.basename(file).replace(/\.[cm]?js$/, "") : null);
   const node = cmd === process.execPath || /(^|[\\/])node(\.exe)?$/.test(cmd);
   const argv = node && blockingStdio ? ["--import", BLOCKING_STDIO, ...args] : args;
@@ -224,8 +227,8 @@ export function runSuite(cmd, args, { echo = true, blockingStdio = true, suite, 
         timers.push(setTimeout(() => stop("SIGKILL"), killGraceMs));
       }, timeoutMs));
     }
-    p.stdout.on("data", (c) => { if (echo) process.stdout.write(c); sc.feed(c, "out"); });
-    p.stderr.on("data", (c) => { if (echo) process.stderr.write(c); sc.feed(c, "err"); });
+    p.stdout.on("data", (c) => { if (write) write(c, "out"); sc.feed(c, "out"); });
+    p.stderr.on("data", (c) => { if (write) write(c, "err"); sc.feed(c, "err"); });
     // A child of the suite that outlives it keeps the pipes open, and "close"
     // never comes. After a timeout, the suite's own exit is enough.
     p.on("exit", (code, signal) => {

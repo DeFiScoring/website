@@ -51,7 +51,7 @@ const ACTIONS = {
   GITHUB_REF: "refs/pull/7/merge", GITHUB_EVENT_NAME: "pull_request", GITHUB_RUN_ID: "424242", GITHUB_RUN_ATTEMPT: "2",
   GITHUB_JOB: "test", GITHUB_WORKFLOW: "Tests",
 };
-const run = (env) => spawnSync(process.execPath, ["test/run.mjs"], { cwd: box, env: { ...baseEnv, ...env }, encoding: "utf8", timeout: 120000 });
+const run = (env) => spawnSync(process.execPath, ["test/run.mjs"], { cwd: box, env: { ...baseEnv, TEST_JOBS: "1", ...env }, encoding: "utf8", timeout: 120000 });   // one at a time: two logs are compared below
 const normal = (s) => s.replace(/\d+(\.\d+)?\s*(ms|s)\b/g, "T").replace(/ci-intel-emit-[A-Za-z0-9]+/g, "BOX");
 
 const off = run(ACTIONS);
