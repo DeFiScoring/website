@@ -1,4 +1,4 @@
-## Unreleased — Attach a verified AI note to a report, and test the whole Pro path (#743, #871, #860)
+## Unreleased — Attach a verified AI note to a report, and test the whole Pro path (#1472)
 
 An accepted AI review can become a separate, removable note on the frozen report
 it read. The note attaches only when every figure in it matches the report. It
