@@ -145,8 +145,9 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   // in the legacy providers.js until the compatibility layer lands).
   // Today's builders (see #109 read-path inventory / #263): providers.js
   // becomes the compatibility layer; chains.js holds explorer API constants;
-  // index.js and nft.js call Etherscan/Alchemy directly. The list may only shrink.
-  const KNOWN = new Set(["worker/lib/providers.js", "worker/lib/chains.js", "worker/index.js", "worker/lib/nft.js"]);
+  // etherscan-legacy.js (moved out of index.js, #532) and nft.js call Etherscan/Alchemy
+  // directly. The list may only shrink.
+  const KNOWN = new Set(["worker/lib/providers.js", "worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
   const offenders = [];
   const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (p.endsWith(".js")) {
     const s = fs.readFileSync(p, "utf8");

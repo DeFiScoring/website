@@ -187,8 +187,8 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
     /e\.high_risk === true/.test(rs) && /e\.band/.test(rs) && scan.sites.every((s) => s.file !== "assets/js/risk-scanner.js"), scan.sites.filter((s) => s.file === "assets/js/risk-scanner.js"));
   check("the Worker exposure band is protocol-score.js band() (80/50 unchanged)",
     protocolBand(80) === "green" && protocolBand(79) === "yellow" && protocolBand(50) === "yellow" && protocolBand(49) === "red");
-  check("worker/index.js sets high_risk on each exposure from the Worker's own cut-off",
-    /high_risk:\s*typeof sc\.score === "number" && sc\.score < 60/.test(read("worker/index.js")));
+  check("worker/handlers/exposure.js sets high_risk on each exposure from the Worker's own cut-off",
+    /high_risk:\s*typeof sc\.score === "number" && sc\.score < 60/.test(read("worker/handlers/exposure.js")));
 }
 
 // ── synthetic scripts fail the scan ────────────────────────────────────────

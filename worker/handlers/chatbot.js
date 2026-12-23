@@ -1,0 +1,167 @@
+import { errorBody } from "../lib/error-body.js";
+import { json } from "../lib/json-response.js";
+
+// ---------------------------------------------------------------------------
+// Risk Profile Chatbot
+//
+//   POST /api/chatbot/consent  – record lead (email + opt-in) before chat
+//   POST /api/chatbot/message  – multi-turn AI chat; returns finalReport
+//                                when the model emits structured output.
+//
+// Storage
+//   • Lead row             → D1 HEALTH_DB (chatbot_leads, email PK)
+//   • Conversation history → KV DEFI_CACHE under "chatbot:{sessionId}", 1h TTL
+//
+// Privacy
+//   The transcript is never persisted to D1; KV ages it out after 60 min.
+//   Only the email + most recent risk profile are stored long-term.
+// ---------------------------------------------------------------------------
+
+const CHAT_HISTORY_TURNS_MAX = 16;     // user+assistant turns kept in context
+const CHAT_USER_MSG_MAX_LEN  = 1500;
+const CHAT_KV_TTL_SECONDS    = 3600;
+const CHAT_VALID_PROFILES    = new Set(["Conservative", "Moderate", "Aggressive"]);
+
+const CHAT_SYSTEM_PROMPT =
+  "You are a concise, friendly DeFi Risk Advisor. Ask EXACTLY ONE question per turn. " +
+  "Topics to cover, in order: investment goals, DeFi experience, loss tolerance, portfolio size band, " +
+  "preferred chains, time horizon. Never ask for personally identifying information. " +
+  "After 5–7 questions, OR as soon as the user types 'finish', 'report', or 'done', " +
+  "you MUST stop chatting and respond with ONLY a single JSON object (no prose, no markdown fences) of the form:\n" +
+  '{"riskProfile":"Conservative|Moderate|Aggressive",' +
+  '"summary":"2-3 paragraph personalized summary, plain text, no markdown",' +
+  '"recommendations":[{"project":"name","reason":"why","riskLevel":"Low|Medium|High"}],' +
+  '"pdfTitle":"Your Personalized DeFi Risk Profile Report"}\n' +
+  "Until then, be conversational and helpful but never output JSON.";
+
+function chatIsEmail(s) {
+  // Pragmatic email regex (RFC-ish, not perfect but rejects obvious garbage).
+  return typeof s === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254;
+}
+
+function chatExtractFinalReport(text) {
+  // The model is instructed to return raw JSON. Be lenient: also accept JSON
+  // wrapped in ```json ... ``` fences, or with leading/trailing prose.
+  if (typeof text !== "string" || text.indexOf("riskProfile") === -1) return null;
+  const fence = text.match(/```(?:json)?\s*([\s\S]+?)\s*```/i);
+  const candidate = fence ? fence[1] : text;
+  const start = candidate.indexOf("{");
+  const end   = candidate.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const obj = JSON.parse(candidate.slice(start, end + 1));
+    if (!obj || typeof obj !== "object") return null;
+    if (!CHAT_VALID_PROFILES.has(obj.riskProfile)) return null;
+    if (typeof obj.summary !== "string" || obj.summary.length < 10) return null;
+    if (!Array.isArray(obj.recommendations)) obj.recommendations = [];
+    obj.recommendations = obj.recommendations.slice(0, 8).map(function (r) {
+      return {
+        project:   String((r && r.project)   || "").slice(0, 80),
+        reason:    String((r && r.reason)    || "").slice(0, 400),
+        riskLevel: ["Low", "Medium", "High"].indexOf(r && r.riskLevel) !== -1 ? r.riskLevel : "Medium",
+      };
+    });
+    obj.pdfTitle = String(obj.pdfTitle || "Your Personalized DeFi Risk Profile Report").slice(0, 120);
+    return obj;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function handleChatbotConsent(request, env) {
+  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
+
+  let payload;
+  try { payload = await request.json(); }
+  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
+
+  const email = String((payload && payload.email) || "").trim().toLowerCase();
+  if (!chatIsEmail(email)) return json({ success: false, error: "Please enter a valid email address." }, 400);
+  if (payload.consent !== true) return json({ success: false, error: "Consent must be explicit." }, 400);
+
+  const now = Date.now();
+  await env.HEALTH_DB.prepare(
+    "INSERT INTO chatbot_leads (email, source, consented_at, last_seen_at, sessions_count) " +
+    "VALUES (?, 'chatbot', ?, ?, 1) " +
+    "ON CONFLICT(email) DO UPDATE SET " +
+    "  last_seen_at = excluded.last_seen_at, " +
+    "  sessions_count = sessions_count + 1, " +
+    "  marketing_opt_out = 0"
+  ).bind(email, now, now).run();
+
+  return json({ success: true, message: "Consent recorded. Chatbot unlocked." });
+}
+
+export async function handleChatbotMessage(request, env) {
+  if (!env.AI)         return json({ success: false, error: "Workers AI binding unavailable" }, 503);
+  if (!env.DEFI_CACHE) return json({ success: false, error: "KV binding DEFI_CACHE unavailable" }, 503);
+
+  let payload;
+  try { payload = await request.json(); }
+  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
+
+  const sessionId = String((payload && payload.sessionId) || "").trim();
+  const message   = String((payload && payload.message)   || "").trim();
+  const email     = String((payload && payload.email)     || "").trim().toLowerCase();
+
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) {
+    return json({ success: false, error: "sessionId required (8–64 chars, alphanumeric/_-)" }, 400);
+  }
+  if (!message)                                 return json({ success: false, error: "message required" }, 400);
+  if (message.length > CHAT_USER_MSG_MAX_LEN)   return json({ success: false, error: "message too long" }, 413);
+
+  const kvKey = "chatbot:" + sessionId;
+  let history = [];
+  try {
+    const raw = await env.DEFI_CACHE.get(kvKey, { type: "json" });
+    if (Array.isArray(raw)) history = raw;
+  } catch (_) { history = []; }
+
+  history.push({ role: "user", content: message });
+  // Trim to most recent N turns so the prompt never blows past context.
+  if (history.length > CHAT_HISTORY_TURNS_MAX) {
+    history = history.slice(history.length - CHAT_HISTORY_TURNS_MAX);
+  }
+
+  let replyText = "";
+  try {
+    const aiResponse = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+      messages: [{ role: "system", content: CHAT_SYSTEM_PROMPT }].concat(history),
+      max_tokens: 1200,
+      temperature: 0.7,
+    });
+    replyText = (aiResponse && (aiResponse.response || aiResponse.result || aiResponse)) || "";
+    if (typeof replyText !== "string") replyText = String(replyText || "");
+    replyText = replyText.trim();
+  } catch (e) {
+    return json(errorBody("chatbot", e, "AI call failed"), 502);
+  }
+
+  if (!replyText) {
+    return json({ success: false, error: "AI returned an empty response — please try again." }, 502);
+  }
+
+  history.push({ role: "assistant", content: replyText });
+  try { await env.DEFI_CACHE.put(kvKey, JSON.stringify(history), { expirationTtl: CHAT_KV_TTL_SECONDS }); }
+  catch (_) { /* non-fatal: chat continues without persistence */ }
+
+  const finalReport = chatExtractFinalReport(replyText);
+
+  // If we have both a finalReport AND a known email, persist the final risk
+  // profile to the lead row so the admin view shows their last classification.
+  if (finalReport && email && chatIsEmail(email) && env.HEALTH_DB) {
+    try {
+      await env.HEALTH_DB.prepare(
+        "UPDATE chatbot_leads SET last_risk_profile = ?, last_seen_at = ? WHERE email = ?"
+      ).bind(finalReport.riskProfile, Date.now(), email).run();
+    } catch (_) { /* non-fatal */ }
+  }
+
+  // If we sent back a final report we also wipe the KV history so a follow-up
+  // "start over" doesn't accidentally splice the old transcript in.
+  if (finalReport) {
+    try { await env.DEFI_CACHE.delete(kvKey); } catch (_) {}
+  }
+
+  return json({ success: true, reply: replyText, finalReport: finalReport });
+}

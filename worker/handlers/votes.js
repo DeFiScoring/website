@@ -1,4 +1,5 @@
 import { errorBody } from "../lib/error-body.js";
+import { json } from "../lib/json-response.js";
 import { isValidWallet } from "./watchlist.js";
 
 /* ------------------------------ Community votes ----------------------------- */
@@ -31,7 +32,7 @@ async function aggregateVotes(env, slug) {
   return { up, down, total, score, verified, quorum: VOTES_QUORUM };
 }
 
-export async function handleVotesGet(slug, env, url, json) {
+export async function handleVotesGet(slug, env, url) {
   if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
   }
@@ -52,7 +53,7 @@ export async function handleVotesGet(slug, env, url, json) {
   }
 }
 
-export async function handleVotesPost(slug, request, env, json) {
+export async function handleVotesPost(slug, request, env) {
   if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
   }
@@ -81,7 +82,7 @@ export async function handleVotesPost(slug, request, env, json) {
   }
 }
 
-export async function handleVotesDelete(slug, env, url, json) {
+export async function handleVotesDelete(slug, env, url) {
   if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
   }

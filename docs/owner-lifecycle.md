@@ -57,7 +57,7 @@ succeeds.
 Owners whose assignment has an expiry never count towards the invariant. So an owner can lapse with time only when a
 durable owner remains, and expiry can never empty the system.
 
-Account deletion (`handleAccountDelete` in `worker/index.js`) performs several independent deletes. The database
+Account deletion (`handleAccountDelete` in `worker/handlers/account-data.js`) performs several independent deletes. The database
 refuses the final `DELETE FROM users` for the last owner. The handler should also call
 `wouldRemoveLastOwner(db, userId)` first, so it refuses before erasing anything. That one-line preflight is
 deferred to the `worker/index.js` coordination on #200.

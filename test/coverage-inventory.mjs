@@ -208,10 +208,12 @@ function walk(dir) {
   return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith(".js") ? [path.join(dir, d.name)] : []);
 }
+// The entry file's own fetch(request, env) method answers requests; it is no call.
 // The budget wrapper is a transport, so inventory its callers at the source.
 const fetchRe = /(?<![.\w])(?:fetch|scoringFetch)\(/;
 const callers = walk("worker").filter((f) => f !== path.join("worker", "lib", "scoring-fetch.js") &&
-  read(f).split("\n").some((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && fetchRe.test(line))).sort();
+  read(f).split("\n").some((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) &&
+    !/^  async fetch\(request, env\) \{$/.test(line) && fetchRe.test(line))).sort();
 const listed = [...Object.keys(MODULES), ...inv.other_outbound_modules].sort();
 check("every worker file that calls fetch() is in the inventory",
   JSON.stringify(callers) === JSON.stringify(listed),

@@ -107,7 +107,7 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 
 ### The protocol subject on `/api/score/{slug}`
 
-`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. Wiring it into `handleProtocolScore` (`worker/index.js`) belongs to S03, and the additive adapter (`legacy-additive.js`) to S04.
+`protocolSubjectForSlug(db, slug)` returns `{ subject_type: "protocol", subject_id: "prt_…" }` for a slug that has a current mapping from the #159 registry seed (`registry-seed.js` `crosswalkLegacy`). It returns `null` for an unmapped slug, and the legacy body then goes out unchanged, without a subject. It never guesses and never writes. Wiring it into `handleProtocolScore` (`worker/handlers/protocol-score.js`) belongs to S03, and the additive adapter (`legacy-additive.js`) to S04.
 
 ## Storage rule
 

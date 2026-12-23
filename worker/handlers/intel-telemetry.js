@@ -1,3 +1,5 @@
+import { CORS_HEADERS, json } from "../lib/json-response.js";
+
 // ---------------------------------------------------------------------------
 // Market Intelligence (anonymized telemetry)
 //
@@ -32,7 +34,7 @@ async function intelHashWallet(clientSha256Hex, salt) {
   return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function intelRequireAdmin(request, env, json) {
+function intelRequireAdmin(request, env) {
   if (!env.ADMIN_TOKEN) {
     return json({ success: false, error: "ADMIN_TOKEN not configured on the Worker." }, 503);
   }
@@ -49,7 +51,7 @@ function intelRequireAdmin(request, env, json) {
   return null;
 }
 
-export async function handleIntelEvent(request, env, json) {
+export async function handleIntelEvent(request, env) {
   if (!env.HEALTH_DB) {
     return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
   }
@@ -149,8 +151,8 @@ export async function handleIntelEvent(request, env, json) {
   return json({ success: true });
 }
 
-export async function handleIntelSummary(request, env, url, json) {
-  const denied = intelRequireAdmin(request, env, json);
+export async function handleIntelSummary(request, env, url) {
+  const denied = intelRequireAdmin(request, env);
   if (denied) return denied;
   if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
 
@@ -210,8 +212,8 @@ export async function handleIntelSummary(request, env, url, json) {
   });
 }
 
-export async function handleIntelExport(request, env, url, json, corsHeaders) {
-  const denied = intelRequireAdmin(request, env, json);
+export async function handleIntelExport(request, env, url) {
+  const denied = intelRequireAdmin(request, env);
   if (denied) return denied;
   if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
 
@@ -242,7 +244,7 @@ export async function handleIntelExport(request, env, url, json, corsHeaders) {
   return new Response(lines.join("\n") + "\n", {
     status: 200,
     headers: {
-      ...corsHeaders,
+      ...CORS_HEADERS,
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="defiscoring-intel-' + cutoffDate + '.csv"',
       "Cache-Control": "no-store",

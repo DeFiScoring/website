@@ -1,12 +1,16 @@
 /* Byte parity of the routes moved out of worker/index.js (#532).
  *
- * Drives the real Worker entry for the legacy watchlist, community votes,
- * issue reports and the anonymous telemetry routes. For each request it
- * compares the status, the headers, the body bytes, the outgoing GitHub call
- * and the table rows left behind with test/fixtures/entry-parity.json.
+ * Drives the real Worker entry for every route whose handler was defined in the
+ * entry file: watchlist, votes, issue reports, telemetry, wallet profile,
+ * on-chain summary, protocol score, exposure, contract review, health score,
+ * chatbot, and account export and deletion. For each request it compares the
+ * status, the headers, the body bytes, the outgoing calls and model prompts,
+ * the cache entries with their lifetimes, and the table rows left behind with
+ * test/fixtures/entry-parity.json.
  *
- * The fixture was recorded on main before the handlers moved. Record it again
- * only for an intended change to one of these routes:
+ * The fixture was recorded with the handlers still in the entry file. Record it
+ * again only for an intended change to one of these routes, or to the scoring
+ * model behind them, and read the diff:
  *   node test/entry-parity.mjs --record
  *
  * The site-wide security headers are left out: the entry file adds them to every
@@ -20,6 +24,7 @@ import { createHash } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { SECURITY_HEADERS } from "../worker/lib/edge-headers.js";
+import { buildSessionCookie, signSessionToken } from "../worker/lib/auth.js";
 
 const FIXTURE = new URL("./fixtures/entry-parity.json", import.meta.url);
 const NOW = Date.parse("2026-12-10T12:00:00.000Z");
@@ -38,15 +43,21 @@ crypto.randomUUID = () => "00000000-0000-4000-8000-" + String(++ids).padStart(12
 console.warn = console.error = () => {};
 let github = { status: 201, body: { number: 7, html_url: "https://github.com/example-owner/example-repo/issues/7" } };
 let sent = [];
+let upstream = null; // (URL) => { status, body } for the scoring routes
 globalThis.fetch = async (url, init = {}) => {
   sent.push({ url: String(url), method: init.method, headers: init.headers, body: init.body });
-  return new Response(JSON.stringify(github.body), { status: github.status });
+  const a = upstream ? upstream(new URL(String(url))) : github;
+  if (a instanceof Error) throw a;
+  return new Response(typeof a.body === "string" ? a.body : JSON.stringify(a.body), { status: a.status || 200 });
 };
 
 const db = new D1(new URL("../migrations", import.meta.url).pathname);
 const brokenDb = { prepare() { throw new Error("synthetic D1 failure"); }, batch() { throw new Error("synthetic D1 failure"); } };
 const base = { HEALTH_DB: db, ALLOWED_ORIGINS: ORIGIN, GITHUB_TOKEN: "synthetic", GITHUB_REPO_OWNER: "example-owner", GITHUB_REPO_NAME: "example-repo", INTEL_SALT: "synthetic-salt", ADMIN_TOKEN: ADMIN };
-const TABLES = { watchlists: "wallet, item", community_votes: "wallet, protocol_slug", intel_events: "id", intel_daily_aggregates: "date, chain" };
+const sha = (v) => createHash("sha256").update(v).digest("hex").slice(0, 16);
+// Cache entries by key, without the rate-limit counters: value digest and lifetime.
+const cacheOf = (kv) => [...kv.m].filter(([k]) => !k.startsWith("rl:")).map(([k, v]) => [k, sha(v), kv.exp.has(k) ? (kv.exp.get(k) - NOW) / 1000 : null]);
+const TABLES = { chatbot_leads: "email", health_scores: "wallet, computed_at", users: "id", watchlists: "wallet, item", community_votes: "wallet, protocol_slug", intel_events: "id", intel_daily_aggregates: "date, chain" };
 
 const SITE_WIDE = new Set(Object.keys(SECURITY_HEADERS).map((k) => k.toLowerCase()));
 
@@ -56,9 +67,13 @@ async function hit(name, method, path, { body, env = {}, headers = {}, rows } = 
   const init = { method, headers: { origin: ORIGIN, ...headers } };
   if (body !== undefined) { init.body = typeof body === "string" ? body : JSON.stringify(body); init.headers["content-type"] = "application/json"; }
   // A fresh limiter store per request, so no case depends on the one before it.
-  const res = await worker.fetch(new Request(ORIGIN + path, init), { ...base, DEFI_CACHE: new KV(), ...env }, { waitUntil() {} });
+  const full = { ...base, DEFI_CACHE: new KV(), ...env }, prompts = [];
+  if (full.reply !== undefined) full.AI = { async run(model, input) { prompts.push(sha(JSON.stringify([model, input]))); if (full.reply instanceof Error) throw full.reply; return full.reply; } };
+  const res = await worker.fetch(new Request(ORIGIN + path, init), full, { waitUntil() {} });
   const rec = { name, request: `${method} ${path}`, status: res.status, headers: Object.fromEntries([...res.headers].filter(([k]) => !SITE_WIDE.has(k)).sort()), body: await res.text() };
   if (sent.length) rec.sent = sent;
+  if (prompts.length) rec.prompts = prompts;
+  for (const b of ["DEFI_CACHE", "PROFILE_CACHE"]) if (full[b] && cacheOf(full[b]).length) rec[b] = cacheOf(full[b]);
   if (rows) rec.rows = (await db.prepare(`SELECT * FROM ${rows} ORDER BY ${TABLES[rows]}`).all()).results;
   out.push(rec);
 }
@@ -141,6 +156,181 @@ try {
     await hit(`${p}: no database`, "GET", p, { headers: auth, env: { HEALTH_DB: undefined } });
     await hit(`${p}: other method`, "POST", p, { headers: auth, body: {} });
   }
+
+  // ---- scoring, model and account routes ----
+  const scan = { ETHERSCAN_API_KEY: "synthetic", PROTOCOL_CATALOG_URL: "https://catalog.example/protocols.json" };
+  const C1 = "0x" + "c1".repeat(20), IMPL = "0x" + "c2".repeat(20), DAY = 86400, secs = NOW / 1000;
+  const protocol = { name: "Synthetic Lend", category: "Lending", url: "https://lend.example", address: "ethereum:" + C1, audits: "2", mcap: 4e8,
+    tvl: Array.from({ length: 9 }, (_, i) => ({ date: secs - (8 - i) * DAY, totalLiquidityUSD: 1e9 + i * 1e6 })), currentChainTvls: { Ethereum: 1e9 } };
+  const source = "pragma solidity ^0.8.0;\ncontract Vault {\n  function setFee(uint f) external onlyOwner { fee = f; }\n  function pause() external { paused = true; }\n}\n";
+  const verified = { SourceCode: source, ContractName: "Vault", CompilerVersion: "v0.8.20", OptimizationUsed: "1", Proxy: "0", Implementation: "", LicenseType: "MIT" };
+  let world = {};
+  const ok = (result) => ({ body: { status: "1", message: "OK", result } });
+  upstream = (u) => {
+    if (u.hostname === "api.llama.fi") return world.llama || { body: protocol };
+    if (u.hostname === "catalog.example") return world.catalog || { body: { protocols: [{ slug: "synthetic-lend", name: "Synthetic Lend", category: "Lending", contracts: [{ chain_id: 1, address: C1, label: "Vault" }] }] } };
+    if (u.hostname === "api.coingecko.com") return world.gecko || { body: { [C1]: { usd: 2 } } };
+    if (u.hostname === "api.etherscan.io") {
+      const q = u.searchParams, a = q.get("action");
+      if (world.etherscan) return world.etherscan;
+      if (a === "getsourcecode") return ok([world.source ? world.source(q.get("address")) : verified]);
+      if (a === "txlist") return ok(q.get("sort") === "asc" ? [{ timeStamp: String(secs - 900 * DAY) }] : [{ to: C1, timeStamp: String(secs - DAY) }, { to: W2, timeStamp: String(secs - 30 * DAY) }]);
+      if (a === "tokentx") return ok([{ contractAddress: C1, tokenSymbol: "SYN", tokenName: "Synthetic", tokenDecimal: "18", timeStamp: String(secs - 2 * DAY) }]);
+      if (a === "eth_call") return { body: { result: "0x" + (5n * 10n ** 18n).toString(16) } };
+    }
+    return { status: 503, body: {} };
+  };
+  const down = { status: 500, body: {} }, dead = new Error("synthetic outage");
+
+  // Wallet profile
+  const profile = { wallet: W1, deFiScore: 640, recentActivity: "synthetic" }, pr = "/api/profile";
+  const reply = { response: '```json\n{"riskProfile":"Moderate","summary":"s","recommendations":[{"project":"p","reason":"r","riskLevel":"Low"}]}\n```' };
+  const PROFILE_CACHE = new KV();
+  await hit("profile: answer is cached", "POST", pr, { body: profile, env: { reply, PROFILE_CACHE } });
+  await hit("profile: from the cache", "POST", "/", { body: profile, env: { reply, PROFILE_CACHE } });
+  await hit("profile: model answers prose", "POST", "/profile", { body: profile, env: { reply: { response: "hello" }, PROFILE_CACHE: new KV() } });
+  await hit("profile: model fails", "POST", pr, { body: profile, env: { reply: dead } });
+  await hit("profile: missing score", "POST", pr, { body: { wallet: W1 } });
+  await hit("profile: not JSON", "POST", pr, { body: "{" });
+
+  // On-chain summary
+  await hit("onchain: holdings with prices", "GET", "/onchain/" + W1, { env: scan });
+  world = { gecko: down };
+  await hit("onchain: no prices", "GET", "/onchain/" + W1, { env: scan });
+  world = { etherscan: down };
+  await hit("onchain: reader down on every chain", "GET", "/onchain/" + W1, { env: scan });
+  await hit("onchain: no key", "GET", "/onchain/" + W1);
+  await hit("onchain: bad address", "GET", "/onchain/nope");
+
+  // Protocol score
+  const sc = "/api/score/synthetic-lend", KVS = new KV();
+  world = {};
+  await hit("protocol score: observed and cached", "GET", sc, { env: { ...scan, DEFI_CACHE: KVS } });
+  await hit("protocol score: from the cache", "GET", sc, { env: { ...scan, DEFI_CACHE: KVS } });
+  KVS.m.delete("score:v2:synthetic-lend");
+  for (const [name, llama] of [["HTTP 500", down], ["unreachable", dead], ["not JSON", { body: "" }], ["unreadable body", { body: "[]" }]]) {
+    world = { llama };
+    await hit(`protocol score: ${name}, last good served as stale`, "GET", sc, { env: { ...scan, DEFI_CACHE: KVS } });
+    await hit(`protocol score: ${name}, nothing stored`, "GET", sc, { env: scan });
+  }
+  const KVA = new KV();
+  await hit("protocol score: outage stored as an abstention", "GET", sc, { env: { ...scan, DEFI_CACHE: KVA } });
+  await hit("protocol score: the abstention is replayed", "GET", sc, { env: { ...scan, DEFI_CACHE: KVA } });
+  world = { llama: { status: 404, body: {} } };
+  await hit("protocol score: unknown protocol", "GET", sc, { env: scan });
+  world = { etherscan: down };
+  await hit("protocol score: contract facts missing", "GET", sc, { env: scan });
+  world = { llama: { body: { name: "Bare" } } };
+  await hit("protocol score: too little evidence, withheld", "GET", sc, { env: scan });
+  await hit("protocol score: bad slug", "GET", "/api/score/a_b");
+
+  // Exposure
+  const ex = "/api/exposure", KVE = new KV();
+  world = {};
+  await hit("exposure: one known protocol, scored", "POST", ex, { body: { wallet: W1 }, env: { ...scan, DEFI_CACHE: KVE } });
+  await hit("exposure: from the cache", "POST", ex, { body: { wallet: W1 }, env: { ...scan, DEFI_CACHE: KVE } });
+  world = { llama: down };
+  await hit("exposure: score unavailable stays unscored", "POST", ex, { body: { wallet: W1 }, env: scan });
+  world = { llama: { status: 404, body: {} } };
+  await hit("exposure: protocol not in the feed", "POST", ex, { body: { wallet: W1 }, env: scan });
+  world = { etherscan: down };
+  await hit("exposure: chains unreadable", "POST", ex, { body: { wallet: W1 }, env: scan });
+  world = { catalog: down };
+  await hit("exposure: catalog down", "POST", ex, { body: { wallet: W1 }, env: scan });
+  world = { catalog: { body: {} } };
+  await hit("exposure: catalog malformed", "POST", ex, { body: { wallet: W1 }, env: scan });
+  await hit("exposure: bad wallet", "POST", ex, { body: { wallet: "nope" } });
+  await hit("exposure: not JSON", "POST", ex, { body: "{" });
+
+  // Contract review
+  const au = "/api/audit", KVR = new KV(), verdict = { response: '{"safetyScore":40,"summary":"s","tags":["#Pausable"]}' };
+  world = {};
+  await hit("review: single file, cached", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict, DEFI_CACHE: KVR } });
+  await hit("review: from the cache", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict, DEFI_CACHE: KVR } });
+  world = { source: (a) => (a === C1 ? { ...verified, Proxy: "1", Implementation: IMPL } : { ...verified, SourceCode: "{" + JSON.stringify({ sources: { "a.sol": { content: source }, "b.sol": { content: source.repeat(40) } } }) + "}" }) };
+  await hit("review: proxy with a multi-file implementation, truncated", "POST", au, { body: { address: C1, chain_id: 137 }, env: { ...scan, reply: verdict, AUDIT_MAX_SOURCE_CHARS: "900" } });
+  world = { source: () => ({ ...verified, SourceCode: JSON.stringify({ sources: { "a.sol": { content: source } } }) }) };
+  await hit("review: model answers prose, not cached", "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response: "no" } } });
+  await hit("review: model fails", "POST", au, { body: { address: C1 }, env: { ...scan, reply: dead } });
+  world = { source: () => ({ SourceCode: "" }) };
+  await hit("review: unverified source", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict } });
+  world = { etherscan: down };
+  await hit("review: reader down", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict } });
+  await hit("review: unsupported chain", "POST", au, { body: { address: C1, chain_id: 10 } });
+  await hit("review: bad address", "POST", au, { body: { address: "x" } });
+  await hit("review: not JSON", "POST", au, { body: "{" });
+
+  // Health score and history
+  const hs = "/api/health-score", KVH = new KV();
+  const score = db.prepare("INSERT INTO health_scores (wallet, score, loan_reliability, liquidity_provision, governance, account_age, computed_at, source_json) VALUES (?, ?, 1, 2, 3, 4, ?, ?)");
+  await score.bind(W1, 700, NOW - 3 * DAY * 1000, '{"model":"synthetic-model"}').run();
+  await score.bind(W1, 690, NOW - 5 * DAY * 1000, "{broken").run();
+  await score.bind(W1, 600, NOW - 60 * DAY * 1000, null).run();
+  world = { etherscan: down };
+  await hit("health score: sources down, withheld with history", "POST", hs, { body: { wallet: W1, history_limit: 2 }, env: { ...scan, DEFI_CACHE: KVH }, rows: "health_scores" });
+  await hit("health score: from the cache", "POST", hs, { body: { wallet: W1 }, env: { ...scan, DEFI_CACHE: KVH } });
+  await hit("health score: bad wallet", "POST", hs, { body: { wallet: "x" } });
+  await hit("health score: not JSON", "POST", hs, { body: "{" });
+
+  // One signed-in Pro account with a row in the tables the routes read.
+  const U = "user-parity", KEY = "synthetic-session-key";
+  await db.prepare("INSERT INTO users (id, primary_wallet, is_admin, created_at, last_login_at) VALUES (?, ?, 0, 1, 1)").bind(U, W1).run();
+  await db.prepare("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, '', '', 1, 1, 1)").bind(U, W1).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'pro', 'active', 1, 1)").bind(U).run();
+  await db.prepare("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES ('session-parity', ?, ?, ?, ?, ?)").bind(U, W1, NOW, NOW + DAY * 1000, NOW).run();
+  const signedIn = { headers: { cookie: buildSessionCookie(signSessionToken("session-parity", KEY)).split(";")[0] }, env: { SESSION_HMAC_KEY: KEY } };
+  const hh = `${hs}/${W1}/history`;
+  await hit("history: signed out, default window", "GET", hh);
+  await hit("history: signed out, window clamped", "GET", hh + "?days=90");
+  await hit("history: signed in, plan window", "GET", hh + "?days=90", signedIn);
+  await hit("history: bad wallet", "GET", hs + "/nope/history");
+  await hit("history: no database", "GET", hh, { env: { HEALTH_DB: undefined } });
+
+  // Chatbot
+  const cc = "/api/chatbot/consent", cm = "/api/chatbot/message", email = "reader@example.com", KVC = new KV();
+  await hit("chatbot: consent stored", "POST", cc, { body: { email: " Reader@Example.com ", consent: true }, rows: "chatbot_leads" });
+  await hit("chatbot: consent again counts a session", "POST", cc, { body: { email, consent: true }, rows: "chatbot_leads" });
+  await hit("chatbot: bad email", "POST", cc, { body: { email: "x", consent: true } });
+  await hit("chatbot: consent not explicit", "POST", cc, { body: { email, consent: "yes" } });
+  await hit("chatbot: consent, not JSON", "POST", cc, { body: "{" });
+  await hit("chatbot: consent, no database", "POST", cc, { body: { email, consent: true }, env: { HEALTH_DB: undefined } });
+  const say = (message, more) => ({ sessionId: "session-01", message, email, ...more });
+  await hit("chatbot: first turn", "POST", cm, { body: say("hi"), env: { reply: { response: " What are your goals? " }, DEFI_CACHE: KVC } });
+  await hit("chatbot: second turn carries the first", "POST", cm, { body: say("growth"), env: { reply: { result: "Next?" }, DEFI_CACHE: KVC } });
+  await hit("chatbot: final report, transcript cleared", "POST", cm, { body: say("done"), rows: "chatbot_leads", env: { DEFI_CACHE: KVC,
+    reply: { response: 'Here: {"riskProfile":"Aggressive","summary":"A long enough summary.","recommendations":[{"project":"p","reason":"r","riskLevel":"?"}]}' } } });
+  await hit("chatbot: invalid report is only text", "POST", cm, { body: say("done"), env: { reply: { response: '{"riskProfile":"Wild","summary":"A long enough summary."}' } } });
+  const KVL = new KV();
+  await KVL.put("chatbot:session-01", JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "t" + i }))));
+  await hit("chatbot: long transcript trimmed", "POST", cm, { body: say("more"), env: { reply: { response: "ok" }, DEFI_CACHE: KVL } });
+  await hit("chatbot: empty answer", "POST", cm, { body: say("hi"), env: { reply: { response: "" } } });
+  await hit("chatbot: model fails", "POST", cm, { body: say("hi"), env: { reply: dead } });
+  await hit("chatbot: no model", "POST", cm, { body: say("hi") });
+  await hit("chatbot: no cache", "POST", cm, { body: say("hi"), env: { reply: {}, DEFI_CACHE: undefined } });
+  await hit("chatbot: bad session", "POST", cm, { body: say("hi", { sessionId: "x" }), env: { reply: {} } });
+  await hit("chatbot: no message", "POST", cm, { body: say(""), env: { reply: {} } });
+  await hit("chatbot: message too long", "POST", cm, { body: say("m".repeat(1501)), env: { reply: {} } });
+
+  // Account export and deletion. The event is stored under the wallet's keyed hash.
+  const ae = "/api/account/export", ad = "/api/account/delete";
+  await hit("account: event for the wallet", "POST", ev, { body: { eventType: "score_render", hashedWallet: createHash("sha256").update(W1).digest("hex") } });
+  await hit("account: vote for the wallet", "POST", v, { body: { wallet: W1, vote: 1 } });
+  await hit("account: list for the wallet", "PUT", wl + W1, { body: { items: [item] } });
+  await hit("export: by address", "GET", `${ae}?address=${W1}`);
+  await hit("export: by address, no salt", "GET", `${ae}?address=${W1}`, { env: { INTEL_SALT: undefined } });
+  await hit("export: by address, database failure", "GET", `${ae}?address=${W1}`, { env: { HEALTH_DB: brokenDb } });
+  await hit("export: by address, no database", "GET", `${ae}?address=${W1}`, { env: { HEALTH_DB: undefined } });
+  await hit("export: bad address", "GET", ae + "?address=x");
+  await hit("export: signed out", "GET", ae);
+  await hit("export: signed in", "GET", ae, signedIn);
+  await hit("delete: signed out", "POST", ad, { rows: "users" });
+  // The account tables answer, then every delete fails: the user row must stay.
+  const partial = { prepare: (sql) => (/^DELETE FROM (?!asset_|subject_|alert_preferences)/.test(sql) ? brokenDb.prepare() : db.prepare(sql)), batch: (x) => db.batch(x) };
+  await hit("delete: failed deletes are reported", "POST", ad, { ...signedIn, env: { ...signedIn.env, HEALTH_DB: partial }, rows: "users" });
+  await hit("delete: risk data fails first, nothing else is touched", "POST", ad, { ...signedIn, env: { ...signedIn.env, HEALTH_DB: { prepare: (sql) => db.prepare(sql), batch() { throw new Error("synthetic"); } } }, rows: "users" });
+  await hit("delete: signed in erases the account", "POST", ad, { ...signedIn, rows: "users" });
+  await hit("delete: the wallet has no rows left", "GET", `${ae}?address=${W1}`);
+  await hit("delete: the session is gone", "GET", ae, signedIn);
 } finally {
   globalThis.Date = RealDate; globalThis.fetch = realFetch; crypto.randomUUID = realUuid; console.warn = realWarn; console.error = realError;
 }

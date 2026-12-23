@@ -97,7 +97,7 @@ const DYNAMIC = [["GET", "/health"], ["GET", "/api/auth/methods"], ["GET", "/onc
 // Bound: what the API Worker itself answers on each read-only route, so a
 // page, a redirect or an error served in its place fails (#552). These are
 // the handlers' own answers (worker/handlers/badge.js, share-card.js, and
-// handleOnchain in worker/index.js), the same as docs/pages-smoke-matrix.json
+// handleOnchain in worker/handlers/onchain.js), the same as docs/pages-smoke-matrix.json
 // states for pages_bound. A name that is not an address asks the onchain and
 // card handlers for their validation answer: no scan, no third-party call.
 // The share page has no such answer (its refusal is a 404 text/plain), so it

@@ -1,3 +1,4 @@
+import { json } from "../lib/json-response.js";
 import { buildIssue, upstreamError } from "../lib/report-issue.js";
 
 // ---------------------------------------------------------------------------
@@ -12,7 +13,7 @@ import { buildIssue, upstreamError } from "../lib/report-issue.js";
 //
 // The issue is public: worker/lib/report-issue.js puts only the page path in it.
 // ---------------------------------------------------------------------------
-export async function handleReportIssue(request, env, json) {
+export async function handleReportIssue(request, env) {
   if (!env.GITHUB_TOKEN) {
     return json({ success: false, error: "Issue reporting is not configured. Set GITHUB_TOKEN on the Worker." }, 503);
   }

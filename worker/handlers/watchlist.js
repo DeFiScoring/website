@@ -1,4 +1,5 @@
 import { errorBody } from "../lib/error-body.js";
+import { json } from "../lib/json-response.js";
 
 /* --------------------------------- Watchlists ------------------------------ */
 /* Storage: D1 table `watchlists` (see migrations/0002_watchlists.sql).
@@ -11,7 +12,7 @@ const WL_VALID_KIND = { protocol: 1, token: 1 };
 
 export function isValidWallet(w) { return /^0x[a-fA-F0-9]{40}$/.test(w || ""); }
 
-export async function handleWatchlistGet(wallet, env, json) {
+export async function handleWatchlistGet(wallet, env) {
   if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
   if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
   try {
@@ -24,7 +25,7 @@ export async function handleWatchlistGet(wallet, env, json) {
   }
 }
 
-export async function handleWatchlistPut(wallet, request, env, json) {
+export async function handleWatchlistPut(wallet, request, env) {
   if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
   if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
   let body;
@@ -66,7 +67,7 @@ export async function handleWatchlistPut(wallet, request, env, json) {
   }
 }
 
-export async function handleWatchlistDelete(wallet, env, json) {
+export async function handleWatchlistDelete(wallet, env) {
   if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
   if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
   try {

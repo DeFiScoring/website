@@ -1,6 +1,6 @@
 // Account erasure (#255). The explicit delete list for POST /api/account/delete.
 //
-// handleAccountDelete (worker/index.js) states that "the outcome does not
+// handleAccountDelete (worker/handlers/account-data.js) states that "the outcome does not
 // depend on whether foreign-key enforcement is on". With foreign keys off, its
 // own list leaves rows behind: watched wallets, API keys and their usage,
 // portfolios with their sources, positions and import runs, staff notes, and
