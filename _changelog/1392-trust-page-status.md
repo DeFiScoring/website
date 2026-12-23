@@ -1,4 +1,4 @@
-## Unreleased — The service status page says only what it knows (#1392, #820)
+## Unreleased — The trust center says only what it knows (#1392, #820)
 
 - The page no longer says that scores are paused when it has no evidence
   either way. It says it cannot tell.

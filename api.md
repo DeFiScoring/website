@@ -782,7 +782,9 @@ The score endpoints on this page are a frozen legacy surface. Their paths, field
 
 ## 8. Status
 
-The [service status page](/trust/) shows whether the website answers its health check. It has no health evidence for price feeds, chain reads, scoring or reports yet, so it lists those as unknown, and it publishes no incident history. If you suspect a degradation, email `admin@defiscoring.com`.
+There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
+
+The [trust center](/trust/) shows whether the website answers its health check. It has no health evidence for price feeds, chain reads, scoring or reports yet, so it lists those as unknown.
 
 ## 9. Directory and capitalization reads (`/api/v1`, beta)
 
