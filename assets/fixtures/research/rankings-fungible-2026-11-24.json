@@ -7,7 +7,7 @@
   "universe_count": 30,
   "universe_note": "Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
   "catalogue_count": 1214,
-  "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+  "tie_policy": "Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
   "tie_policy_url": "/methodology/#ranking",
   "coverage": {
    "entities_rated": 28,
@@ -267,33 +267,6 @@
    "cap_status": "observed"
   },
   {
-   "asset_id": "ast_z0m0rjcae9tfq1yy11x65esn73",
-   "name": "Quillon",
-   "symbol": "QLN",
-   "classes": [
-    "native"
-   ],
-   "cap_usd": "5141000000",
-   "cap_as_of": "2026-11-24T00:00:00Z",
-   "rank": 10,
-   "rank_status": "tied",
-   "rank_reason": null,
-   "rating": {
-    "value": 41,
-    "band": "elevated",
-    "direction": "higher_is_more_risk",
-    "horizon": "P30D",
-    "model_version": "asset-2026.11-demo",
-    "snapshot_id": "ds-demo-2026-11-24",
-    "as_of": "2026-11-24T00:00:00Z",
-    "confidence": "medium",
-    "coverage": "0.84",
-    "status": "rated",
-    "withheld_reason": null
-   },
-   "cap_status": "observed"
-  },
-  {
    "asset_id": "ast_tsrff77n7r0stckps83k7py6yr",
    "name": "Sable Staked AUR",
    "symbol": "sAUR",
@@ -315,6 +288,33 @@
     "as_of": "2026-11-24T00:00:00Z",
     "confidence": "high",
     "coverage": "0.91",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+   "name": "Quillon",
+   "symbol": "QLN",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "5141000000",
+   "cap_as_of": "2026-11-24T00:00:00Z",
+   "rank": 11,
+   "rank_status": "tied",
+   "rank_reason": null,
+   "rating": {
+    "value": 41,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.11-demo",
+    "snapshot_id": "ds-demo-2026-11-24",
+    "as_of": "2026-11-24T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.84",
     "status": "rated",
     "withheld_reason": null
    },

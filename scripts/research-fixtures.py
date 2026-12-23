@@ -73,13 +73,11 @@ def build(as_of, snap, spec, overrides, model=MODEL):
                 if k=="rating": r["rating"].update(v)
                 else: r[k]=v
         rows.append(r)
-    # rank by cap desc; ties share rank (competition ranking "1224"); unranked have no cap
+    # rank by cap desc; equal caps get distinct ranks, asset ID ascending (#165);
+    # rank_status "tied" marks rows whose cap equals another's; unranked have no cap
     ranked=[r for r in rows if r["cap_usd"] is not None and r["rank_status"]!="unranked"]
-    ranked.sort(key=lambda r:-int(r["cap_usd"]))
-    prev=None; rank=0
-    for i,r in enumerate(ranked):
-        if r["cap_usd"]!=prev: rank=i+1
-        r["rank"]=rank; prev=r["cap_usd"]
+    ranked.sort(key=lambda r:(-int(r["cap_usd"]),r["asset_id"]))
+    for i,r in enumerate(ranked): r["rank"]=i+1
     caps={}
     for r in ranked: caps.setdefault(r["cap_usd"],[]).append(r)
     for c,rs in caps.items():
@@ -106,7 +104,7 @@ rated=sum(1 for r in rows if r["rating"]["status"]=="rated")
 snap={"id":SNAP,"cohort":"fungible","as_of":AS_OF,"demo":True,
       "universe_count":30,"universe_note":"Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
       "catalogue_count":1214,
-      "tie_policy":"Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+      "tie_policy":"Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
       "tie_policy_url":"/methodology/#ranking",
       "coverage":{"entities_rated":rated,"entities_total":30,"cap_weighted":"0.962","note":"Rated share of the universe by count and by capitalization, as published with the snapshot"},
       "model_version":MODEL,"freshness_budget_hours":24,

@@ -28,3 +28,9 @@ PASS  identical choices are stable
 - A NaN circulating amount used to be ranked first with `cap: null`. A negative amount or a numeric string was ranked as well. These are now unrankable with the reason `supply_invalid` (or `price_invalid`).
 - Capitalisations are compared at 15 significant digits, so `3 × 0.1` and `1 × 0.3` share a rank.
 - Independent oracle: `test/evidence-oracles.mjs`.
+
+## Tie rule, 2026-12-23 (harness 0.2.0)
+
+- Owner decision on #165: equal capitalisations get distinct ranks, id ascending. The harness shared ranks before, so the two tie lines above describe version 0.1.0.
+- A rank reversal is now judged on capitalisations. Otherwise the id order of two equal assets would count as an order, and leaving a tie as a reversal.
+- `node test/risk-rank-stability.mjs`: 16/16. Synthetic fixtures only.
