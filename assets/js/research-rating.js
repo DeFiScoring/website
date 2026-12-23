@@ -128,6 +128,7 @@
     var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
     $("rr-title").textContent = name;
     $("rr-crumb").textContent = name;
+    $("rr-crumb").parentNode.setAttribute("data-as-of", day(ans.snapshot.as_of)); // the URL names a snapshot, not a date (#536)
     document.title = name + " (demo) · DeFi Scoring";
     $("rr-banners").innerHTML = banners(ans);
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);
