@@ -5,6 +5,12 @@
  * shape the research pages render. research-source.js loads this file, and
  * api-client.js, only when window.DEFI_RESEARCH_LIVE is true.
  *
+ * Reads: /api/v1/rankings/{cohort}, /api/v1/rankings/{cohort}/snapshots,
+ *   /api/v1/assets, /api/v1/assets/{id}, /api/v1/resolve,
+ *   /api/v1/assets/{id}/capitalization, /api/v1/assets/{id}/capitalization/history,
+ *   /api/v1/assets/{id}/evidence, /api/v1/assets/{id}/corrections. Each needs a
+ *   row in assets/fixtures/access/access-map.json (docs/access-classes.md).
+ *
  * Rules:
  *   - A field the API does not serve is reported as not served. It is never
  *     filled from the demo fixtures, guessed, or shown as zero.
@@ -15,6 +21,9 @@
  *
  * Not served today, so said on the page: ratings in the ranking list, the
  * timeline, peers, comparison, methodology changes (DefiApi.PENDING).
+ *
+ * A rating record belongs to /api/v1/ratings/{snapshot_id}, which is not served
+ * either; until it is, the rating page reads the evidence of that snapshot.
  *
  *   DefiResearchLive.create({ api, toolkit }) → { rankings, asset, bySymbol,
  *     peers, compare, rating, changelog, licences }
@@ -260,7 +269,7 @@
       if (ev.ok) {
         snap = Object.assign(published(ev.data.snapshot), cap);
         if (!a.classes.length) a.classes = ev.data.asset.classes || [];
-        var file = function (f) { return "/api/v1/assets/" + id + "/evidence?format=" + f + "&snapshot=" + encodeURIComponent(snap.snapshot_id); };
+        var file = function (f) { return "/api/v1/assets/" + encodeURIComponent(id) + "/evidence?format=" + f + "&snapshot=" + encodeURIComponent(snap.snapshot_id); };
         downloads = { json: file("json"), csv: file("csv") };
       } else {
         var none = ev.error.kind === "not_found";
