@@ -63,7 +63,7 @@ Served now:
 
 Not served yet:
 - `subject` on the protocol payload. A protocol `subject_id` is a `prt_…` registry id, not a slug. The adapter adds it for a slug with a current registry mapping (#159), in the same `{ subject_type, subject_id }` shape, once the route passes it the slug and the database (requested on #200). A slug without a mapping will have no `subject`, so clients must not require it.
-- These fields on `POST /api/health-score`. It is deprecated, so it gains no new fields.
+- These fields on `POST /api/health-score`. Its future waits on #173.
 
 Not served, by decision:
 - `quantity` on the protocol payload. The #174 inventory names it `risk_severity`, and no unversioned route may carry an asset-severity value. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`. `scale.direction` (`higher_is_safer`) says how the number reads.
