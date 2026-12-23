@@ -399,7 +399,7 @@ function check(name, cond, detail) {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const src = readFileSync(path.join(repo, "test/run.mjs"), "utf8");
   const list = /\nconst SUITES = \[\n[\s\S]*?\n\];\n/.exec(src);
-  const serial = [...(/const SERIAL = new Map\(\[([\s\S]*?)\n\]\);/.exec(src)?.[1] ?? "").matchAll(/^ {2}\["([^"]+)", "[^"]{10,}"\]/gm)].map((x) => x[1]);
+  const serial = [...(/const SERIAL = new Map\(Object\.entries\(\{([\s\S]*?)\n\}\)\);/.exec(src)?.[1] ?? "").matchAll(/^ {2}"([^"]+)": "[^"]{10,}"/gm)].map((x) => x[1]);
   check("run.mjs: every suite that must run alone is a registered suite, with a reason",
     list && serial.length > 0 && serial.every((n) => list[0].includes(`\n  ["${n}",`)), serial);
   const box = mkdtempSync(path.join(tmpdir(), "run-jobs-"));

@@ -512,11 +512,11 @@ const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtem
 //
 // SERIAL suites run alone, after the others: each changes something in the
 // checkout for a moment, or measures time.
-const SERIAL = new Map([
-  ["build-isolation", "builds the site many times and breaks builds on purpose"],
-  ["claims", "builds the site into the checkout"],
-  ["node-manifest", "makes a read-only directory under test/"],
-]);
+const SERIAL = new Map(Object.entries({
+  "build-isolation": "builds the site many times and breaks builds on purpose",
+  "claims": "builds the site into the checkout",
+  "node-manifest": "makes a read-only directory under test/",
+}));
 const jobs = Math.max(1, Math.floor(Number(process.env.TEST_JOBS)) || Math.min(4, os.availableParallelism()));
 const header = ([name, desc]) => `\n\x1b[1m── ${name}\x1b[0m  ${desc}`;
 async function runOne(index, live) {
