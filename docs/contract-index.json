@@ -1675,6 +1675,30 @@
    "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
+   "route": "/api/v1/models/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/coverage/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/revisions",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
    "route": "/api/v1/snapshots/latest",
    "method": "GET",
    "owner_issue": 179,
