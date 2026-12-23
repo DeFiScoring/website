@@ -126,9 +126,9 @@ const registry = JSON.parse(readFileSync(V2.REGISTER_SOURCES.registry, 'utf8'));
   check('V2: every check has an owning issue and a capability, and none is a guess about a person', gate.summary.routes_without_owner === 0 && gate.summary.unassigned_capability === 0
     && gate.rows.every((r) => /^#7\d\d$/.test(r.owner)), gate.summary);
   const wave = new Map(registry.routes.map((r) => [r.route, r]));
-  const routed = gate.rows.filter((r) => r.route);
-  check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => wave.get(r.route)?.workflow === r.capability && (wave.get(r.route).flag ?? null) === r.flag),
-    routed.filter((r) => wave.get(r.route)?.workflow !== r.capability).map((r) => r.id));
+  const routed = gate.rows.filter((r) => r.route), page = (r) => wave.get(r.route.split(' · ')[0]);   // "/admin/ · Health" is a tab of /admin/
+  check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => page(r)?.workflow === r.capability && (page(r).flag ?? null) === r.flag),
+    routed.filter((r) => page(r)?.workflow !== r.capability).map((r) => r.id));
   const bad = clone(coverage); bad.entries[0].issue = 999;
   const owned = V2.ownership({ coverage: bad, registry }).get(bad.entries[0].id);
   check('V2: a check of an unregistered issue gets no owner', owned.owner === null, owned);

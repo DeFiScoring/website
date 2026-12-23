@@ -43,7 +43,7 @@ Probes: document overflow, one `h1`, `<main>`, skip link as the first Tab stop, 
 | `/research/rating/` | Analyst | research_entry | none (extension or unmapped) | #728 P13, #1039 | no skip link | pass |
 | `/research/compare/` | Analyst | research_entry | none (extension or unmapped) | #728 P13, #814 UX30 | no skip link | pass |
 | `/research/changelog/` | Analyst | research_entry | none (extension or unmapped) | #252, #722 P06 | no skip link | pass |
-| `/research/dependencies/`<br><em>Not in the sidebar; reachable by URL</em> | Analyst | research_entry | none (extension or unmapped) | #518 | not run | pass |
+| `/research/dependencies/`<br><em>Not in the sidebar; reachable by URL</em> | Analyst | — | none (extension or unmapped) | #518 | not run | pass |
 | `/research/no-such-view/`<br><em>Unknown research path → 404</em> | Visitor | — | none (extension or unmapped) | U202 | pass | pass |
 | `/dashboard/audits/` | Analyst | — | U021 P15Phone / P15Desk/P15Contract | #730 P15 | no skip link | pass |
 | `/audits/aave-v3-openzeppelin/` | Analyst | — | none (extension or unmapped) | U021 | 2 h1; no skip link | pass |

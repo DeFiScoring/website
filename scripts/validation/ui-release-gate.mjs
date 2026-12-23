@@ -236,7 +236,7 @@ const PROBES = [
   { id: 'h1', severity: 'S3', text: 'The page does not have exactly one main heading', fails: (r) => r.h1?.length !== 1 },
   { id: 'skip-link', severity: 'S3', text: 'The first Tab stop is not a skip link', fails: (r) => !r.skip },
 ];
-export const SWEEP_SHOTS = 'docs/validation/route-coverage/screenshots';
+export const SWEEP_SHOTS = 'docs/validation/route-coverage/failures';
 
 /** One failure per route and probe, reproducible from the sweep. Its owner is the route's first issue in the registry. */
 export function sweepFailures(sweep, registry) {

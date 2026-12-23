@@ -16,8 +16,8 @@ This folder covers the **implemented routes**.
 | `sweep.json` | 791 emulated loads on `89ee1cf5` (S08N, 2026-12-23), at the seven widths of #833. `retests` lists the routes loaded again after a fix. |
 | `matrix.md` | Generated route coverage matrix: before and after for each route. The generator fails on an orphan or unswept route. |
 | `prompts.md` | Claude Design prompts for the interfaces with no frame and no owning session. |
-| `screenshots/` | Named `route.persona.width`: the evidence for each open failure in `docs/validation/ui-release-gate.json`. |
-| `screenshots/` (S38) | `before.*` / `after.*` pairs for each fixed defect, and `state.*` for observed states. |
+| `failures/` | One screenshot per open failure, named `route.persona.width`: the evidence for each open failure in `docs/validation/ui-release-gate.json`. |
+| `screenshots/` | S38's `before.*`, `after.*` and `state.*` pictures. The repository ignores this folder name, so they were never committed. |
 
 Reproduce:
 
