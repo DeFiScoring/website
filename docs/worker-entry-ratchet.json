@@ -65,6 +65,13 @@
       "date": "2026-12-22",
       "reason": "merge of main: account deletion erases risk data before the wallet rows; three lines over the 2964 ceiling, no new top-level function",
       "ref": "#1059"
+    },
+    {
+      "lines": 2489,
+      "functions": 47,
+      "date": "2026-12-23",
+      "reason": "legacy watchlist, community votes, issue reports and anonymous telemetry moved to worker/handlers/; routes, SQL and responses unchanged (test/entry-parity.mjs)",
+      "ref": "#532"
     }
   ]
 }

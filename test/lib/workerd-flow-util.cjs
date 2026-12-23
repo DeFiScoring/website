@@ -4,7 +4,7 @@
 // in, at month, year and leap-day boundaries (#565).
 //
 // Every day here is a UTC calendar day, as the Worker's export cutoff is
-// (handleIntelExport, worker/index.js). No function reads the clock.
+// (handleIntelExport, worker/handlers/intel-telemetry.js). No function reads the clock.
 "use strict";
 
 const DAY_MS = 86400000;

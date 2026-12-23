@@ -18,7 +18,7 @@
 //   - an upstream error is reduced to a status code, and the GitHub response
 //     text is never returned to the caller.
 //
-// Pure functions; worker/index.js handleReportIssue calls them.
+// Pure functions; worker/handlers/report-issue.js handleReportIssue calls them.
 
 export const REPORT_LABELS = Object.freeze({ bug: "bug", feature: "enhancement", enhancement: "enhancement", feedback: "feedback" });
 export const BASE_LABEL = "user-report";

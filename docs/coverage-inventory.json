@@ -84,6 +84,7 @@
   "other_outbound_modules": [
     "worker/handlers/auth-google.js",
     "worker/handlers/gas.js",
+    "worker/handlers/report-issue.js",
     "worker/index.js",
     "worker/lib/email.js",
     "worker/lib/fx.js",

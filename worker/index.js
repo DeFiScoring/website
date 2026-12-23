@@ -55,7 +55,6 @@ import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
-import { buildIssue, upstreamError } from "./lib/report-issue.js";
 import { errorBody } from "./lib/error-body.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
@@ -108,6 +107,10 @@ import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
 import { handleGas } from "./handlers/gas.js";
+import { handleWatchlistGet, handleWatchlistPut, handleWatchlistDelete } from "./handlers/watchlist.js";
+import { handleVotesGet, handleVotesPost, handleVotesDelete } from "./handlers/votes.js";
+import { handleReportIssue } from "./handlers/report-issue.js";
+import { handleIntelEvent, handleIntelSummary, handleIntelExport } from "./handlers/intel-telemetry.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -1363,488 +1366,7 @@ async function handleHealthHistory(wallet, env, url, request) {
   });
 }
 
-/* --------------------------------- Watchlists ------------------------------ */
-/* Storage: D1 table `watchlists` (see migrations/0002_watchlists.sql).
- * Auth: address-keyed only — there is no signature challenge yet, so anyone
- * who knows a wallet address can read or replace its list. This matches the
- * "wallet = identity" model used everywhere else in the MVP. Documented in
- * replit.md so it can be hardened (SIWE) before any production launch. */
-
-const WL_VALID_KIND = { protocol: 1, token: 1 };
-
-function isValidWallet(w) { return /^0x[a-fA-F0-9]{40}$/.test(w || ""); }
-
-async function handleWatchlistGet(wallet, env) {
-  if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  try {
-    const res = await env.HEALTH_DB.prepare(
-      "SELECT item, kind, label, alert_threshold, added_at FROM watchlists WHERE wallet = ? ORDER BY added_at DESC"
-    ).bind(wallet.toLowerCase()).all();
-    return json({ success: true, wallet: wallet.toLowerCase(), items: res.results || [] });
-  } catch (e) {
-    return json(errorBody("watchlist get", e, "DB read failed"), 500);
-  }
-}
-
-async function handleWatchlistPut(wallet, request, env) {
-  if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  let body;
-  try { body = await request.json(); }
-  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
-  if (!body || !Array.isArray(body.items)) return json({ success: false, error: "Body must be { items: [...] }" }, 400);
-  if (body.items.length > 100) return json({ success: false, error: "Max 100 items per wallet" }, 400);
-
-  const now = Date.now();
-  const w = wallet.toLowerCase();
-  const cleaned = [];
-  for (const it of body.items) {
-    if (!it || typeof it.item !== "string" || !it.item.length || it.item.length > 200) {
-      return json({ success: false, error: "Each item needs a non-empty `item` (≤200 chars)" }, 400);
-    }
-    if (!WL_VALID_KIND[it.kind]) {
-      return json({ success: false, error: "Each item needs kind ∈ {protocol, token}" }, 400);
-    }
-    cleaned.push({
-      item: it.item.slice(0, 200),
-      kind: it.kind,
-      label: typeof it.label === "string" ? it.label.slice(0, 120) : null,
-      alert_threshold: typeof it.alert_threshold === "number" ? it.alert_threshold : null,
-      added_at: typeof it.added_at === "number" ? it.added_at : now,
-    });
-  }
-
-  try {
-    const stmts = [env.HEALTH_DB.prepare("DELETE FROM watchlists WHERE wallet = ?").bind(w)];
-    for (const it of cleaned) {
-      stmts.push(env.HEALTH_DB.prepare(
-        "INSERT INTO watchlists (wallet, item, kind, label, alert_threshold, added_at) VALUES (?, ?, ?, ?, ?, ?)"
-      ).bind(w, it.item, it.kind, it.label, it.alert_threshold, it.added_at));
-    }
-    await env.HEALTH_DB.batch(stmts);
-    return json({ success: true, wallet: w, count: cleaned.length });
-  } catch (e) {
-    return json(errorBody("watchlist put", e, "DB write failed"), 500);
-  }
-}
-
-async function handleWatchlistDelete(wallet, env) {
-  if (!isValidWallet(wallet)) return json({ success: false, error: "Invalid wallet address" }, 400);
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  try {
-    await env.HEALTH_DB.prepare("DELETE FROM watchlists WHERE wallet = ?").bind(wallet.toLowerCase()).run();
-    return json({ success: true });
-  } catch (e) {
-    return json(errorBody("watchlist delete", e, "DB delete failed"), 500);
-  }
-}
-
-/* ------------------------------ Community votes ----------------------------- */
-// Verified-by-DeFiScoring social-proof badge. Wallet-gated, one vote per
-// (wallet, protocol). See migrations/0003_community_votes.sql.
-//
-// GET    /api/votes/:slug                 -> aggregate { up, down, total, score, verified }
-// POST   /api/votes/:slug { wallet, vote, comment? } -> upsert (vote ∈ {1,-1})
-// DELETE /api/votes/:slug?wallet=0x..     -> retract caller's vote
-//
-// "Verified" is computed from a quorum + ratio rule so a single +1 doesn't
-// confer a badge:  total ≥ 25 AND up/total ≥ 0.70.
-
-const VOTES_QUORUM = 25;
-const VOTES_VERIFIED_RATIO = 0.7;
-
-async function aggregateVotes(env, slug) {
-  const r = await env.HEALTH_DB.prepare(
-    "SELECT " +
-    "  SUM(CASE WHEN vote =  1 THEN 1 ELSE 0 END) AS up, " +
-    "  SUM(CASE WHEN vote = -1 THEN 1 ELSE 0 END) AS down, " +
-    "  COUNT(*) AS total " +
-    "FROM community_votes WHERE protocol_slug = ?"
-  ).bind(slug).first();
-  const up = Number((r && r.up) || 0);
-  const down = Number((r && r.down) || 0);
-  const total = Number((r && r.total) || 0);
-  const score = total === 0 ? null : Math.round((up / total) * 100);
-  const verified = total >= VOTES_QUORUM && (up / total) >= VOTES_VERIFIED_RATIO;
-  return { up, down, total, score, verified, quorum: VOTES_QUORUM };
-}
-
-async function handleVotesGet(slug, env, url) {
-  if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
-    return json({ success: false, error: "Invalid protocol slug" }, 400);
-  }
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  try {
-    const agg = await aggregateVotes(env, slug);
-    let mine = null;
-    const wallet = url.searchParams.get("wallet");
-    if (wallet && isValidWallet(wallet)) {
-      const r = await env.HEALTH_DB.prepare(
-        "SELECT vote, comment, updated_at FROM community_votes WHERE wallet = ? AND protocol_slug = ?"
-      ).bind(wallet.toLowerCase(), slug).first();
-      mine = r ? { vote: Number(r.vote), comment: r.comment, updated_at: Number(r.updated_at) } : null;
-    }
-    return json({ success: true, slug, ...agg, mine, timestamp: new Date().toISOString() });
-  } catch (e) {
-    return json(errorBody("votes get", e, "DB read failed"), 500);
-  }
-}
-
-async function handleVotesPost(slug, request, env) {
-  if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
-    return json({ success: false, error: "Invalid protocol slug" }, 400);
-  }
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  let body;
-  try { body = await request.json(); }
-  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
-  const wallet = body && body.wallet;
-  const vote = body && Number(body.vote);
-  const comment = body && typeof body.comment === "string" ? body.comment.trim().slice(0, 280) : null;
-  if (!isValidWallet(wallet)) return json({ success: false, error: "Valid wallet address required" }, 400);
-  if (vote !== 1 && vote !== -1) return json({ success: false, error: "vote must be 1 or -1" }, 400);
-  const w = wallet.toLowerCase();
-  const now = Date.now();
-  try {
-    await env.HEALTH_DB.prepare(
-      "INSERT INTO community_votes (wallet, protocol_slug, vote, comment, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT (wallet, protocol_slug) DO UPDATE SET " +
-      "  vote = excluded.vote, comment = excluded.comment, updated_at = excluded.updated_at"
-    ).bind(w, slug, vote, comment, now, now).run();
-    const agg = await aggregateVotes(env, slug);
-    return json({ success: true, slug, ...agg, mine: { vote, comment, updated_at: now } });
-  } catch (e) {
-    return json(errorBody("votes post", e, "DB write failed"), 500);
-  }
-}
-
-async function handleVotesDelete(slug, env, url) {
-  if (!slug || !/^[a-z0-9-]{1,64}$/.test(slug)) {
-    return json({ success: false, error: "Invalid protocol slug" }, 400);
-  }
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB not configured" }, 503);
-  const wallet = url.searchParams.get("wallet");
-  if (!isValidWallet(wallet)) return json({ success: false, error: "Valid wallet query param required" }, 400);
-  try {
-    await env.HEALTH_DB.prepare(
-      "DELETE FROM community_votes WHERE wallet = ? AND protocol_slug = ?"
-    ).bind(wallet.toLowerCase(), slug).run();
-    const agg = await aggregateVotes(env, slug);
-    return json({ success: true, slug, ...agg, mine: null });
-  } catch (e) {
-    return json(errorBody("votes delete", e, "DB delete failed"), 500);
-  }
-}
-
 /* --------------------------------- Router ---------------------------------- */
-
-// ---------------------------------------------------------------------------
-// POST /api/report-issue → create a GitHub issue from in-app feedback.
-//
-// Body: { title, body, labels?: string[], page? }
-//
-// Required env:
-//   env.GITHUB_TOKEN        – classic PAT with "repo" scope (CF Worker secret)
-//   env.GITHUB_REPO_OWNER   – default repo owner (CF Worker var)
-//   env.GITHUB_REPO_NAME    – default repo name  (CF Worker var)
-//
-// The issue is public: worker/lib/report-issue.js puts only the page path in it.
-// ---------------------------------------------------------------------------
-async function handleReportIssue(request, env) {
-  if (!env.GITHUB_TOKEN) {
-    return json({ success: false, error: "Issue reporting is not configured. Set GITHUB_TOKEN on the Worker." }, 503);
-  }
-  const owner = env.GITHUB_REPO_OWNER;
-  const repo  = env.GITHUB_REPO_NAME;
-  if (!owner || !repo) {
-    return json({ success: false, error: "GITHUB_REPO_OWNER / GITHUB_REPO_NAME not configured on the Worker." }, 503);
-  }
-
-  let data;
-  try { data = await request.json(); }
-  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
-
-  // Labels, trailer fields and mentions are fixed by lib/report-issue.js: the
-  // caller controls only the title and body text (S17). The public issue
-  // still carries only the page path: wallet and User-Agent are not sent.
-  const built = buildIssue(data, { userAgent: request.headers.get("user-agent") });
-  if (!built.ok) return json({ success: false, error: built.error }, built.status);
-
-  const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
-    method: "POST",
-    headers: {
-      "Authorization": "token " + env.GITHUB_TOKEN,
-      "Accept": "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "Content-Type": "application/json",
-      "User-Agent": "DeFiScoring-Worker",
-    },
-    body: JSON.stringify(built.issue),
-  });
-
-  if (!ghRes.ok) {
-    console.warn("[report-issue] GitHub refused the issue:", ghRes.status);
-    await ghRes.text();
-    return json(upstreamError(ghRes.status), 502);
-  }
-
-  const issue = await ghRes.json();
-  return json({ success: true, issueNumber: issue.number, issueUrl: issue.html_url });
-}
-
-// ---------------------------------------------------------------------------
-// Market Intelligence (anonymized telemetry)
-//
-// Three endpoints:
-//   POST /api/intel/event   – ingest one anonymized event (gated by client opt-in)
-//   GET  /api/intel/summary – admin: rolling window aggregates (JSON)
-//   GET  /api/intel/export  – admin: CSV export of daily aggregates
-//
-// Privacy
-// -------
-// The browser sends sha256(walletAddress) (already hashed). The Worker
-// re-keys it with HMAC-SHA256 using INTEL_SALT before storage so that a
-// stolen DB cannot be reversed by precomputing hashes of known wallets.
-//
-// Admin auth
-// ----------
-// `Authorization: Bearer <ADMIN_TOKEN>` against env.ADMIN_TOKEN. This is
-// a shared-secret MVP gate; replace with Cloudflare Access before opening
-// the dashboard URL externally.
-// ---------------------------------------------------------------------------
-
-const INTEL_EVENT_TYPES = new Set(["score_render", "profiler_run", "approvals_scan"]);
-const INTEL_RISK_PROFILES = new Set(["Conservative", "Moderate", "Aggressive"]);
-
-async function intelHashWallet(clientSha256Hex, salt) {
-  // HMAC-SHA256(client_hash, salt) → hex
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw", enc.encode(salt), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(String(clientSha256Hex || "")));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function intelRequireAdmin(request, env) {
-  if (!env.ADMIN_TOKEN) {
-    return json({ success: false, error: "ADMIN_TOKEN not configured on the Worker." }, 503);
-  }
-  const auth = request.headers.get("authorization") || "";
-  const m = auth.match(/^Bearer\s+(.+)$/i);
-  const got = m ? m[1].trim() : "";
-  // Constant-time-ish length-aware comparison.
-  if (got.length !== env.ADMIN_TOKEN.length) {
-    return json({ success: false, error: "Unauthorized" }, 401);
-  }
-  let diff = 0;
-  for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ env.ADMIN_TOKEN.charCodeAt(i);
-  if (diff !== 0) return json({ success: false, error: "Unauthorized" }, 401);
-  return null;
-}
-
-async function handleIntelEvent(request, env) {
-  if (!env.HEALTH_DB) {
-    return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
-  }
-  if (!env.INTEL_SALT) {
-    return json({ success: false, error: "INTEL_SALT not configured" }, 503);
-  }
-
-  let payload;
-  try { payload = await request.json(); }
-  catch { return json({ success: false, error: "Invalid JSON" }, 400); }
-
-  const eventType = String(payload.eventType || "").trim();
-  if (!INTEL_EVENT_TYPES.has(eventType)) {
-    return json({ success: false, error: "Unknown eventType" }, 400);
-  }
-
-  const clientHash = String(payload.hashedWallet || "").trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(clientHash)) {
-    return json({ success: false, error: "hashedWallet must be a sha256 hex string" }, 400);
-  }
-  const hashed = await intelHashWallet(clientHash, env.INTEL_SALT);
-
-  let score = null;
-  if (payload.deFiScore != null) {
-    const n = Math.round(Number(payload.deFiScore));
-    if (Number.isFinite(n) && n >= 300 && n <= 850) score = n;
-  }
-
-  let riskProfile = null;
-  if (payload.riskProfile && INTEL_RISK_PROFILES.has(String(payload.riskProfile))) {
-    riskProfile = String(payload.riskProfile);
-  }
-
-  const chain = (payload.chain && typeof payload.chain === "string")
-    ? payload.chain.toLowerCase().slice(0, 24)
-    : "ethereum";
-
-  // Sanitize metadata: must be a plain object, capped serialized length.
-  let metaStr = null;
-  if (payload.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)) {
-    try {
-      const s = JSON.stringify(payload.metadata);
-      if (s.length <= 2000) metaStr = s;
-    } catch { /* ignore */ }
-  }
-
-  const today = new Date().toISOString().slice(0, 10);
-  const nowMs = Date.now();
-  const id = crypto.randomUUID();
-
-  const unlimitedDelta = (metaStr && payload.metadata.unlimitedApprovals)
-    ? Math.max(0, Math.min(50, Number(payload.metadata.unlimitedApprovals) | 0))
-    : 0;
-
-  // Insert the event row.
-  await env.HEALTH_DB.prepare(
-    "INSERT INTO intel_events (id, hashed_wallet, event_type, defi_score, risk_profile, chain, metadata, created_at) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, hashed, eventType, score, riskProfile, chain, metaStr, nowMs).run();
-
-  // Upsert the daily aggregate. We compute unique_wallets via a follow-up
-  // query rather than incrementing here (cheaper than tracking a set in SQL).
-  await env.HEALTH_DB.prepare(
-    "INSERT INTO intel_daily_aggregates " +
-    "(date, chain, total_events, unique_wallets, score_sum, score_count, " +
-    " aggressive_count, conservative_count, moderate_count, unlimited_approvals_count) " +
-    "VALUES (?, ?, 1, 0, ?, ?, ?, ?, ?, ?) " +
-    "ON CONFLICT(date, chain) DO UPDATE SET " +
-    "  total_events              = total_events + 1, " +
-    "  score_sum                 = score_sum + COALESCE(excluded.score_sum, 0), " +
-    "  score_count               = score_count + excluded.score_count, " +
-    "  aggressive_count          = aggressive_count + excluded.aggressive_count, " +
-    "  conservative_count        = conservative_count + excluded.conservative_count, " +
-    "  moderate_count            = moderate_count + excluded.moderate_count, " +
-    "  unlimited_approvals_count = unlimited_approvals_count + excluded.unlimited_approvals_count"
-  ).bind(
-    today, chain,
-    score == null ? 0 : score,
-    score == null ? 0 : 1,
-    riskProfile === "Aggressive" ? 1 : 0,
-    riskProfile === "Conservative" ? 1 : 0,
-    riskProfile === "Moderate" ? 1 : 0,
-    unlimitedDelta
-  ).run();
-
-  // Recompute unique_wallets for today/chain (cheap: indexed scan over today's rows).
-  const startOfDay = Date.parse(today + "T00:00:00Z");
-  const endOfDay   = startOfDay + 86400000;
-  const uniq = await env.HEALTH_DB.prepare(
-    "SELECT COUNT(DISTINCT hashed_wallet) AS n FROM intel_events " +
-    "WHERE chain = ? AND created_at >= ? AND created_at < ?"
-  ).bind(chain, startOfDay, endOfDay).first();
-  await env.HEALTH_DB.prepare(
-    "UPDATE intel_daily_aggregates SET unique_wallets = ? WHERE date = ? AND chain = ?"
-  ).bind((uniq && uniq.n) || 0, today, chain).run();
-
-  return json({ success: true });
-}
-
-async function handleIntelSummary(request, env, url) {
-  const denied = intelRequireAdmin(request, env);
-  if (denied) return denied;
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
-
-  const days = Math.max(1, Math.min(365, parseInt(url.searchParams.get("days") || "30", 10) || 30));
-  const cutoffMs = Date.now() - days * 86400000;
-  const cutoffDate = new Date(cutoffMs).toISOString().slice(0, 10);
-
-  const totalsRow = await env.HEALTH_DB.prepare(
-    "SELECT " +
-    "  COALESCE(SUM(total_events), 0)              AS total_events, " +
-    "  COALESCE(SUM(score_sum), 0)                 AS score_sum, " +
-    "  COALESCE(SUM(score_count), 0)               AS score_count, " +
-    "  COALESCE(SUM(aggressive_count), 0)          AS aggressive_count, " +
-    "  COALESCE(SUM(conservative_count), 0)        AS conservative_count, " +
-    "  COALESCE(SUM(moderate_count), 0)            AS moderate_count, " +
-    "  COALESCE(SUM(unlimited_approvals_count), 0) AS unlimited_approvals_count " +
-    "FROM intel_daily_aggregates WHERE date >= ?"
-  ).bind(cutoffDate).first();
-
-  const uniqRow = await env.HEALTH_DB.prepare(
-    "SELECT COUNT(DISTINCT hashed_wallet) AS n FROM intel_events WHERE created_at >= ?"
-  ).bind(cutoffMs).first();
-
-  const byTypeRows = await env.HEALTH_DB.prepare(
-    "SELECT event_type, COUNT(*) AS n FROM intel_events WHERE created_at >= ? GROUP BY event_type"
-  ).bind(cutoffMs).all();
-
-  const dailyRows = await env.HEALTH_DB.prepare(
-    "SELECT date, chain, total_events, unique_wallets, score_sum, score_count, " +
-    "       aggressive_count, conservative_count, moderate_count, unlimited_approvals_count " +
-    "FROM intel_daily_aggregates WHERE date >= ? ORDER BY date DESC, chain"
-  ).bind(cutoffDate).all();
-
-  const t = totalsRow || {};
-  const denom = (t.score_count || 0);
-  const avgScore = denom ? Math.round((t.score_sum || 0) / denom) : null;
-  const profilesTotal = (t.aggressive_count || 0) + (t.conservative_count || 0) + (t.moderate_count || 0);
-  const aggressivePct = profilesTotal ? +(100 * (t.aggressive_count || 0) / profilesTotal).toFixed(1) : null;
-
-  return json({
-    success: true,
-    window_days: days,
-    totals: {
-      total_events: t.total_events || 0,
-      unique_wallets: (uniqRow && uniqRow.n) || 0,
-      avg_defi_score: avgScore,
-      aggressive_percent: aggressivePct,
-      unlimited_approvals: t.unlimited_approvals_count || 0,
-      profile_counts: {
-        Conservative: t.conservative_count || 0,
-        Moderate: t.moderate_count || 0,
-        Aggressive: t.aggressive_count || 0,
-      },
-    },
-    by_event_type: (byTypeRows.results || []).reduce(function (acc, r) { acc[r.event_type] = r.n; return acc; }, {}),
-    daily: dailyRows.results || [],
-  });
-}
-
-async function handleIntelExport(request, env, url) {
-  const denied = intelRequireAdmin(request, env);
-  if (denied) return denied;
-  if (!env.HEALTH_DB) return json({ success: false, error: "D1 binding HEALTH_DB unavailable" }, 503);
-
-  const days = Math.max(1, Math.min(365, parseInt(url.searchParams.get("days") || "90", 10) || 90));
-  const cutoffDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-
-  const rows = await env.HEALTH_DB.prepare(
-    "SELECT date, chain, total_events, unique_wallets, score_sum, score_count, " +
-    "       aggressive_count, conservative_count, moderate_count, unlimited_approvals_count " +
-    "FROM intel_daily_aggregates WHERE date >= ? ORDER BY date DESC, chain"
-  ).bind(cutoffDate).all();
-
-  const header = [
-    "date", "chain", "total_events", "unique_wallets",
-    "avg_defi_score", "aggressive_count", "conservative_count", "moderate_count",
-    "unlimited_approvals_count",
-  ];
-  const lines = [header.join(",")];
-  for (const r of (rows.results || [])) {
-    const avg = r.score_count ? Math.round((r.score_sum || 0) / r.score_count) : "";
-    lines.push([
-      r.date, r.chain, r.total_events, r.unique_wallets,
-      avg, r.aggressive_count, r.conservative_count, r.moderate_count,
-      r.unlimited_approvals_count,
-    ].join(","));
-  }
-
-  return new Response(lines.join("\n") + "\n", {
-    status: 200,
-    headers: {
-      ...CORS_HEADERS,
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="defiscoring-intel-' + cutoffDate + '.csv"',
-      "Cache-Control": "no-store",
-    },
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Risk Profile Chatbot
@@ -2661,16 +2183,16 @@ async function dispatch(request, env, peekedAddr) {
 
     if (url.pathname.startsWith("/api/votes/")) {
       const slug = url.pathname.slice("/api/votes/".length).replace(/\/$/, "");
-      if (request.method === "GET")    return handleVotesGet(slug, env, url);
-      if (request.method === "POST")   return handleVotesPost(slug, request, env);
-      if (request.method === "DELETE") return handleVotesDelete(slug, env, url);
+      if (request.method === "GET")    return handleVotesGet(slug, env, url, json);
+      if (request.method === "POST")   return handleVotesPost(slug, request, env, json);
+      if (request.method === "DELETE") return handleVotesDelete(slug, env, url, json);
     }
 
     if (url.pathname.startsWith("/api/watchlist/")) {
       const wallet = url.pathname.slice("/api/watchlist/".length).replace(/\/$/, "");
-      if (request.method === "GET")    return handleWatchlistGet(wallet, env);
-      if (request.method === "PUT")    return handleWatchlistPut(wallet, request, env);
-      if (request.method === "DELETE") return handleWatchlistDelete(wallet, env);
+      if (request.method === "GET")    return handleWatchlistGet(wallet, env, json);
+      if (request.method === "PUT")    return handleWatchlistPut(wallet, request, env, json);
+      if (request.method === "DELETE") return handleWatchlistDelete(wallet, env, json);
     }
 
     // -----------------------------------------------------------------------
@@ -2879,7 +2401,7 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "POST" && url.pathname === "/api/report-issue") {
-      return handleReportIssue(request, env);
+      return handleReportIssue(request, env, json);
     }
 
     if (request.method === "POST" && url.pathname === "/api/chatbot/consent") {
@@ -2890,13 +2412,13 @@ async function dispatch(request, env, peekedAddr) {
     }
 
     if (request.method === "POST" && url.pathname === "/api/intel/event") {
-      return handleIntelEvent(request, env);
+      return handleIntelEvent(request, env, json);
     }
     if (request.method === "GET" && url.pathname === "/api/intel/summary") {
-      return handleIntelSummary(request, env, url);
+      return handleIntelSummary(request, env, url, json);
     }
     if (request.method === "GET" && url.pathname === "/api/intel/export") {
-      return handleIntelExport(request, env, url);
+      return handleIntelExport(request, env, url, json, CORS_HEADERS);
     }
 
     // -----------------------------------------------------------------------

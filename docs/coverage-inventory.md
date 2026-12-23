@@ -80,6 +80,7 @@ Out of scope for the table above (input to the #115 capability registry); listed
 
 - `worker/handlers/auth-google.js`
 - `worker/handlers/gas.js`
+- `worker/handlers/report-issue.js`
 - `worker/index.js`
 - `worker/lib/email.js`
 - `worker/lib/fx.js`
