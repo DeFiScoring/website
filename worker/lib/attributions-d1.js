@@ -27,7 +27,15 @@ const iso = (t) => (t == null ? null : new Date(Number(t)).toISOString());
 const toMs = (t) => (t == null ? null : Date.parse(t));
 const { PROV_SQL, PROV_QS, provValues } = _internals;
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-const guard = (e) => /registry_attribution|registry_entity_roles|UNIQUE constraint|FOREIGN KEY/i.test(String(e?.message || e));
+const errorText = (e) => String(e?.message || e);
+const guard = (e) => /registry_attribution|registry_entity_roles|UNIQUE constraint|FOREIGN KEY/i.test(errorText(e));
+// Which rule of the table refused a write, as a fixed code. The database's own text is not returned.
+const isCheck = (e) => /CHECK constraint/i.test(errorText(e));
+const isOpen = (e) => /already open|UNIQUE constraint/i.test(errorText(e));
+const isForeignKey = (e) => /FOREIGN KEY/i.test(errorText(e));
+const EVENT_REFUSALS = [[/out of order/, 'out_of_order_or_ends_before_it_starts'], [/are final/, 'state_is_final'], [/the replacement must be/, 'replacement_not_live_or_not_alike'],
+  [/CHECK constraint/i, 'state_not_allowed'], [/FOREIGN KEY/i, 'unknown_replacement']];
+const eventRefusal = (e) => EVENT_REFUSALS.find(([re]) => re.test(errorText(e)))?.[1] ?? 'refused_by_a_table_rule';
 
 /**
  * The stored form of a participant, or null when it is not one. An address
@@ -119,7 +127,7 @@ export function d1AttributionStore(db) {
       await db.prepare(`INSERT INTO registry_attribution_events (attribution_id, status, superseded_by, valid_to, reason, ${PROV_SQL}) VALUES (?, ?, ?, ?, ?, ${PROV_QS})`)
         .bind(attribution_id, next.status, next.superseded_by, next.valid_to, reason, ...provValues(prov)).run();
     } catch (e) {
-      if (guard(e) || /CHECK constraint/i.test(String(e?.message || e))) return fail('refused', [String(e?.message || e)]);
+      if (guard(e) || isCheck(e)) return fail('refused', [eventRefusal(e)]);
       throw e;
     }
     return { ok: true, action: 'recorded' };
@@ -154,8 +162,8 @@ export function d1AttributionStore(db) {
     try {
       await db.prepare(`INSERT INTO registry_entity_roles (entity_id, role, valid_from, ${PROV_SQL}) VALUES (?, ?, ?, ${PROV_QS})`).bind(entity_id, role, toMs(valid_from), ...provValues(prov)).run();
     } catch (e) {
-      if (/already open|UNIQUE constraint/i.test(String(e?.message || e))) return { ok: true, action: 'unchanged' };
-      if (/FOREIGN KEY/i.test(String(e?.message || e))) return fail('unknown_entity');
+      if (isOpen(e)) return { ok: true, action: 'unchanged' };
+      if (isForeignKey(e)) return fail('unknown_entity');
       throw e;
     }
     return { ok: true, action: 'recorded' };
@@ -167,7 +175,7 @@ export function d1AttributionStore(db) {
     try {
       const r = await db.prepare('UPDATE registry_entity_roles SET valid_to = ?, closed_at = ? WHERE entity_id = ? AND role = ? AND valid_to IS NULL').bind(t, closed_at, entity_id, role).run();
       return r.meta.changes ? { ok: true, action: 'ended' } : fail('no_open_role');
-    } catch (e) { if (/CHECK constraint/i.test(String(e?.message || e))) return fail('invalid', ['ends_before_it_starts']); throw e; }
+    } catch (e) { if (isCheck(e)) return fail('invalid', ['ends_before_it_starts']); throw e; }
   }
 
   /** Roles of an entity valid at as_of (ms), as recorded by known_at (ms). */

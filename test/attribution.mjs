@@ -91,6 +91,10 @@ async function scenario(db) {
   check("a superseded record is final, names its replacement, and cannot replace its own replacement",
     (await read()).find((r) => r.attribution_id === mine).superseded_by === other.attribution_id && (await s.setState(mine, { status: "current", reason: "x" }, prov("2026-03-06T00:00:00Z"))).reason === "refused"
     && (await sup(other.attribution_id, mine, "2026-03-06T00:00:00Z")).reason === "refused" && (await s.record(att({ participant: K2 }), prov(rec))).reason === "already_superseded");
+  const why = async (id, state, at) => (await s.setState(id, { reason: "x", ...state }, prov(at))).problems?.join();
+  const codes = [await why(other.attribution_id, { status: "withdrawn" }, "2026-03-01T00:00:00Z"), await why(mine, { status: "current" }, "2026-03-06T00:00:00Z"), await why(other.attribution_id, { status: "superseded", superseded_by: k3 }, "2026-03-06T00:00:00Z"),
+    await why(other.attribution_id, { status: "superseded" }, "2026-03-06T00:00:00Z")];
+  check("a refused event names the rule in a fixed code, never the database's text", codes.join() === "out_of_order_or_ends_before_it_starts,state_is_final,replacement_not_live_or_not_alike,state_not_allowed", codes);
   check("an event out of order, without a reason, or ending before the start is refused", (await s.setState(other.attribution_id, { status: "withdrawn", reason: "x" }, prov("2026-03-01T00:00:00Z"))).reason === "refused"
     && (await s.setState(k3, { status: "withdrawn" }, prov("2026-04-01T00:00:00Z"))).problems.join() === "reason_missing" && (await s.setState(k3, { status: "current", valid_to: "2025-01-01T00:00:00Z", reason: "x" }, prov("2026-04-01T00:00:00Z"))).reason === "refused");
 
