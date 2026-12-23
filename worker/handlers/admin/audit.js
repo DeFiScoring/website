@@ -9,7 +9,7 @@
  */
 
 import { requirePermission } from "../../lib/admin.js";
-import { verifyAuditStore } from "../../lib/audit.js";
+import { verifyAuditStore, presentAuditRow } from "../../lib/audit.js";
 import { allWithOptionalColumns } from "../../lib/schema-window.js";
 
 // Added by migrations 0028 and 0030 (step_up_json). On an older schema they
@@ -45,7 +45,7 @@ export async function handleAdminAuditList(request, env, url) {
      ORDER BY created_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all(), OPTIONAL);
 
-  const entries = (rows.results || []).map((r) => ({ ...r, recorded: r.chain_seq != null }));
+  const entries = (rows.results || []).map((r) => ({ ...presentAuditRow(r), recorded: r.chain_seq != null }));
   const out = { success: true, entries, limit, offset };
   if (url.searchParams.get("verify") === "1") {
     // Without the chain columns there is no chain to check: say so, never `ok`.

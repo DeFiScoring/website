@@ -89,7 +89,24 @@ const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const ms = (t) => (typeof t === 'string' && t ? Date.parse(t) : NaN);
 const DAY = 86400e3;
-const canon = (v) => JSON.stringify(isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+/** Key-order-free JSON at every depth: a difference inside a nested value is a difference. */
+const canon = (v) => JSON.stringify(v, (_, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+/**
+ * Each source's observations at its own latest time. A source that gives two
+ * values for that time keeps both, so arrival order never picks one.
+ */
+function latestPerSource(observations) {
+  const at = new Map();
+  for (const o of observations) at.set(o.source, Math.max(at.get(o.source) ?? -Infinity, ms(o.as_of)));
+  const kept = new Map();
+  // Repeats of one value keep the first-party copy, then the smaller date spelling.
+  const preference = (o) => `${o.first_party ? 0 : 1}${o.as_of}`;
+  for (const o of [...observations].sort((a, b) => (preference(a) < preference(b) ? -1 : preference(a) > preference(b) ? 1 : 0))) {
+    const k = `${canon(o.source)}|${canon(o.value)}`;
+    if (ms(o.as_of) === at.get(o.source) && !kept.has(k)) kept.set(k, o);
+  }
+  return [...kept.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, o]) => o);
+}
 
 /** Paths of thresholds left unset. */
 function unsetThresholds(P = DRAFT_PARAMS) {
@@ -113,14 +130,11 @@ function resolveFact(observations, { as_of = null, max_age_days = null, later_fi
   const usable = (observations || []).filter((o) => o && o.source && !Number.isNaN(ms(o.as_of)) && o.value !== undefined && o.value !== null
     && (as_of === null || ms(o.as_of) <= ms(as_of)));
   if (!usable.length) return { state: 'insufficient', value: null, reason: 'no_dated_sourced_observation' };
-  // Each source's latest observation counts once.
-  const latest = new Map();
-  for (const o of usable) { const cur = latest.get(o.source); if (!cur || ms(o.as_of) > ms(cur.as_of)) latest.set(o.source, o); }
-  const obs = [...latest.values()].sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
+  const obs = latestPerSource(usable);
   const values = [...new Set(obs.map((o) => canon(o.value)))].sort();
   const sources = obs.map((o) => ({ source: o.source, as_of: o.as_of, value: o.value }));
   const oldest = obs.map((o) => o.as_of).sort((a, b) => ms(a) - ms(b))[0];
-  if (values.length > 1) return { state: 'conflicting', value: null, reason: 'sources_disagree', sources };
+  if (values.length > 1) return { state: 'conflicting', value: null, reason: new Set(obs.map((o) => o.source)).size > 1 ? 'sources_disagree' : 'source_disagrees_with_itself', sources };
   if (fin(max_age_days) && as_of !== null && (ms(as_of) - ms(oldest)) / DAY > max_age_days) return { state: 'stale', value: obs[0].value, as_of: oldest, sources };
   return { state: later_first_party ? 'later_first_party' : 'assessed', value: obs[0].value, as_of: oldest, sources };
 }
@@ -200,7 +214,7 @@ function networkDependency(network_id, profiles, { max_depth = MAX_SETTLEMENT_DE
     single_sequencer: chain.some((n) => profiles[n]?.flags?.single_sequencer === true) };
 }
 
-return { NETWORK_PROFILE_VERSION, NETWORK_MECHANISMS, FRAME, SETTLEMENT_DIMENSION, FACTOR_STATES, PROFILE_STATES, STATE_WEAKNESS, MAX_SETTLEMENT_DEPTH, FACTORS, APPLICABILITY, DRAFT_PARAMS, unsetThresholds, overallRating, resolveFact, singleSequencerFlag, evaluateNetworkProfile, inheritSettlement, networkDependency };
+return { NETWORK_PROFILE_VERSION, NETWORK_MECHANISMS, FRAME, SETTLEMENT_DIMENSION, FACTOR_STATES, PROFILE_STATES, STATE_WEAKNESS, MAX_SETTLEMENT_DEPTH, FACTORS, APPLICABILITY, DRAFT_PARAMS, unsetThresholds, overallRating, resolveFact, singleSequencerFlag, evaluateNetworkProfile, inheritSettlement, networkDependency, canon, latestPerSource };
 })();
 
 export const NETWORK_PROFILE_VERSION = draft.NETWORK_PROFILE_VERSION;
@@ -337,20 +351,18 @@ export const NETWORK_CLASSIFICATION = Object.freeze([
 
 const ms = (t) => Date.parse(t);
 const DAY = 86400000;
-const canon = (v) => JSON.stringify(v, Object.keys(v && typeof v === 'object' ? v : {}).sort());
+const { canon, latestPerSource } = draft;
 
 function factorState(f, obs, { as_of, max_age_days }) {
   const T = ms(as_of);
   const known = obs.filter((o) => o.factor === f.key && o.source && o.as_of && !Number.isNaN(ms(o.as_of)) && ms(o.as_of) <= T && o.value !== undefined && o.value !== null);
   const future = obs.filter((o) => o.factor === f.key && o.as_of && ms(o.as_of) > T).length;
   if (!known.length) return { key: f.key, state: 'insufficient', reason: future ? 'observation_after_evaluation_time' : 'no_sourced_observation' };
-  // Latest observation per source; identical values from different sources agree.
-  const bySource = new Map();
-  for (const o of [...known].sort((a, b) => ms(a.as_of) - ms(b.as_of) || String(a.source).localeCompare(String(b.source)))) bySource.set(o.source, o);
-  const latest = [...bySource.values()];
-  const values = [...new Set(latest.map((o) => (typeof o.value === 'object' ? canon(o.value) : JSON.stringify(o.value))))];
-  const sources = latest.map((o) => ({ source: o.source, as_of: o.as_of })).sort((a, b) => a.source.localeCompare(b.source));
-  if (values.length > 1) return { key: f.key, state: 'conflicting', sources, values: latest.map((o) => ({ source: o.source, value: o.value })).sort((a, b) => a.source.localeCompare(b.source)) };
+  // Latest observations per source; identical values from different sources agree.
+  const latest = latestPerSource(known);
+  const values = new Set(latest.map((o) => canon(o.value)));
+  const sources = latest.filter((o, i) => i === latest.findIndex((x) => x.source === o.source)).map((o) => ({ source: o.source, as_of: o.as_of }));
+  if (values.size > 1) return { key: f.key, state: 'conflicting', sources, values: latest.map((o) => ({ source: o.source, value: o.value })) };
   const newest = latest.reduce((a, b) => (ms(b.as_of) > ms(a.as_of) ? b : a));
   const age = (T - ms(newest.as_of)) / DAY;
   if (age > max_age_days) return { key: f.key, state: 'stale', age_days: +age.toFixed(3), sources };
