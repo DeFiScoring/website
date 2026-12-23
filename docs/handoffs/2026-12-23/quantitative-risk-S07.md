@@ -1,19 +1,20 @@
 # Session 07 handoff: quantitative risk (2026-12-23)
 
-Session `DFS-20261223-S07`. Base `main` @ `266da9dd`. Synthetic data only. Nothing was merged, deployed or applied to a database.
+Session `DFS-20261223-S07`. Base `main` @ `92d2a056`. Synthetic data only. This session merged and deployed nothing, and applied nothing to a database.
 
 ## Open pull requests, in merge order
 
 | PR | Issues | What it does | Needs first |
 |---|---|---|---|
-| DeFiScoring/website#1362 | #156 | One release note instead of three. `main` fails `changelog` without it, and so does every PR below. | nothing |
-| DeFiScoring/website#1363 | #829 | Dated FX and settlement refuse conflicting, late and unusable inputs | #1362 |
-| DeFiScoring/website#1365 | #825, #827 | Exit depth and mandate limits refuse unusable claims and exceptions; adds the assumptions grid | #1362 |
-| DeFiScoring/website#1381 | #771, #767 | Out-of-range money-weighted rates; unusable settlement inputs | #1362 |
-| DeFiScoring/website#1389 | #522, #515 | Shared exit depth counted once; redemption-run inputs checked | #1362 |
-| DeFiScoring/website#1366 | #229, #230 | Portfolio amounts named by price currency; later relationships not followed | #1362 |
+| DeFiScoring/website#1363 | #829 | Dated FX and settlement refuse conflicting, late and unusable inputs | nothing |
+| DeFiScoring/website#1365 | #825, #827 | Exit depth and mandate limits refuse unusable claims and exceptions; adds the assumptions grid | nothing |
+| DeFiScoring/website#1381 | #771, #767 | Out-of-range money-weighted rates; unusable settlement inputs | nothing |
+| DeFiScoring/website#1389 | #522, #515 | Shared exit depth counted once; redemption-run inputs checked | nothing |
+| DeFiScoring/website#1366 | #229, #230 | Portfolio amounts named by price currency; later relationships not followed | nothing |
 | DeFiScoring/website#1391 | #230, #231, #519 | Look-through, concentration and scenario routes, migration 0066, off | #1366 |
 | DeFiScoring/website#1408 | #231 | Stress lab page, off | #1391 |
+
+DeFiScoring/website#1362 (one #156 release note) is merged. Every branch above now contains it.
 
 ## Issue status
 
@@ -41,8 +42,9 @@ No issue is ready to close: each one below waits on something this session canno
 
 ## Checks
 
-- Rerun on `main`: `liquidation-cascade` 54/54, `validation-tail-risk` 47/47, `walk-forward` 46/46, `return-series` 45/45, `validation-advanced-entry` 46/46, `scenarios` 122/122, `stress-propagation` 28/28, `lookthrough-graph` 39/39, `residual-risk-batch2` 45/45, `residual-risk-ledgers` 76/76, `risk-pro-report-sections` 28/28, `risk-as-known-replay` 15/15.
+- Rerun on `main` @ `266da9dd`: `liquidation-cascade` 54/54, `validation-tail-risk` 47/47, `walk-forward` 46/46, `return-series` 45/45, `validation-advanced-entry` 46/46, `scenarios` 122/122, `stress-propagation` 28/28, `lookthrough-graph` 39/39, `residual-risk-batch2` 45/45, `residual-risk-ledgers` 76/76, `risk-pro-report-sections` 28/28, `risk-as-known-replay` 15/15.
 - Full runner list on #1363, #1365, #1366 and #1391 merged together: 438 of 439 suites. `browser-env` failed because the container has a different Playwright version. This was before the migration was renumbered.
+- Full runner list on #1408, which includes #1366 and #1391: 435 of 439. `claims` and `build-isolation` failed on page wording and pass after the fix. `changelog` failed until #1362. `browser-env` is the container again.
 - Independent Python references, with frozen cases: `scripts/oracle/performance_oracle.py` (#1381) and `scripts/oracle/capacity_oracle.py` (#1389).
 
 ## Known limits, not fixed
@@ -52,7 +54,6 @@ No issue is ready to close: each one below waits on something this session canno
 
 ## Next tasks
 
-1. After #1362 merges, merge `main` into each branch above and check CI.
-2. After #1366 merges, do the same for #1391, then #1408.
-3. Runner lines requested on #200: `portfolio-risk-v1`, `stress-lab`, and a workflow step for `stress-lab-browser` with a `stress_lab: true` build.
-4. When #110 and #113 settle the share rule, write the job that stores look-through runs. The routes and page then have data.
+1. After #1366 merges, merge `main` into #1391, then #1408, and check CI.
+2. Runner lines requested on #200: `portfolio-risk-v1`, `stress-lab`, and a workflow step for `stress-lab-browser` with a `stress_lab: true` build.
+3. When #110 and #113 settle the share rule, write the job that stores look-through runs. The routes and page then have data.
