@@ -95,6 +95,12 @@ jobs:
           node test/intel-limits.mjs
           node test/intel-isolation.mjs
           node test/intel-resources.mjs
+          node test/intel-d1-schema.mjs
+          node test/intel-ingest.mjs
+          node test/intel-queue.mjs
+          node test/intel-quarantine.mjs
+          node test/intel-backup.mjs
+          node test/intel-pipeline.mjs
 
       - name: Deploy dry-run (no credential)
         run: npx --no-install wrangler deploy --dry-run --config "$INTEL_DEPLOY_CONFIG" --outdir "$RUNNER_TEMP/intel-dry-run"

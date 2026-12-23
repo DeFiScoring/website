@@ -59,12 +59,13 @@ export function configBindings(cfg) {
 // than copied, so the smoke test exercises the same binding set. No
 // persistence; every outbound fetch is refused. Emulation always reports the
 // INT-004 local environment, never the deployed one it was derived from.
-export function miniflareOptions(cfg, { configPath = CONFIG_PATH, localEnvironment = "intel-local" } = {}) {
+export function miniflareOptions(cfg, { configPath = CONFIG_PATH, localEnvironment = "intel-local", scriptPath } = {}) {
   const dir = path.dirname(configPath);
   const opts = {
     name: cfg.name,
     modules: true,
-    scriptPath: path.resolve(dir, cfg.main),
+    scriptPath: scriptPath ?? path.resolve(dir, cfg.main),
+    ...(scriptPath ? { modulesRoot: path.dirname(scriptPath) } : {}),
     compatibilityDate: cfg.compatibility_date,
     compatibilityFlags: cfg.compatibility_flags || [],
     bindings: { ...(cfg.vars || {}) },

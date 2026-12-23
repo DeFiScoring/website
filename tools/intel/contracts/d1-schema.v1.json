@@ -7,7 +7,7 @@
   "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
   "migrations_dir": "tools/intel/infra/migrations",
   "table_prefix": "ei_",
-  "current_schema_version": 3,
+  "current_schema_version": 4,
   "migrations": [
     {
       "version": 1,
@@ -23,11 +23,16 @@
       "version": 3,
       "file": "0003_intel_register.sql",
       "sha256": "6b0caa3c5744ff20cad1554a8d76acad2f0900467b0517ccc38270f84f4d936d"
+    },
+    {
+      "version": 4,
+      "file": "0004_intel_pipeline_state.sql",
+      "sha256": "a43f839fe8bbc45e612555090ffdb0823c3fbab213d58c20e0ef36dbd3243a58"
     }
   ],
   "identities": {
-    "collector": "writes ei_artifacts and ei_provenance; stages ei_evidence",
-    "processor": "proposes ei_candidates",
+    "collector": "holds no database grant; its signed requests are recorded by the Worker",
+    "processor": "the Worker: writes the 0004 pipeline state, ei_artifacts and ei_provenance; stages ei_evidence; proposes ei_candidates",
     "reviewer": "records ei_admission_decisions (never the proposer)",
     "release": "signs ei_releases built from admitted candidates"
   },
@@ -174,6 +179,246 @@
         "trg_ei_provenance_no_delete",
         "trg_ei_provenance_no_update"
       ]
+    },
+    "ei_quarantine_incidents": {
+      "columns": [
+        "id",
+        "kind",
+        "digest",
+        "object_key",
+        "detail",
+        "recorded_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_quarantine_incidents_no_delete",
+        "trg_ei_quarantine_incidents_no_update"
+      ]
+    },
+    "ei_quarantine_objects": {
+      "columns": [
+        "digest",
+        "bucket",
+        "object_key",
+        "size_bytes",
+        "contract_version",
+        "created_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_quarantine_objects_no_delete",
+        "trg_ei_quarantine_objects_no_update"
+      ]
+    },
+    "ei_quarantine_provenance": {
+      "columns": [
+        "provenance_id",
+        "digest",
+        "repository",
+        "commit_sha",
+        "workflow",
+        "run_id",
+        "run_attempt",
+        "artifact",
+        "collector",
+        "declared_digest",
+        "contract_version",
+        "recorded_at"
+      ],
+      "foreign_keys": [
+        "digest -> ei_quarantine_objects.digest"
+      ],
+      "unique": [],
+      "indexes": [
+        "idx_ei_quarantine_provenance_digest",
+        "idx_ei_quarantine_provenance_source"
+      ],
+      "triggers": [
+        "trg_ei_quarantine_provenance_no_delete",
+        "trg_ei_quarantine_provenance_no_update"
+      ]
+    },
+    "ei_queue_attempts": {
+      "columns": [
+        "id",
+        "effect_key",
+        "message_id",
+        "owner",
+        "outcome",
+        "error_class",
+        "error_message",
+        "at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_queue_attempts_no_delete",
+        "trg_ei_queue_attempts_no_update"
+      ]
+    },
+    "ei_queue_audit": {
+      "columns": [
+        "id",
+        "action",
+        "actor_role",
+        "actor_id",
+        "at",
+        "reason",
+        "message_id",
+        "effect_key",
+        "prior_state",
+        "replay_count",
+        "new_message_id",
+        "outcome",
+        "step"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_queue_audit_no_delete",
+        "trg_ei_queue_audit_no_update"
+      ]
+    },
+    "ei_queue_dead_letters": {
+      "columns": [
+        "dlq_id",
+        "message_id",
+        "effect_key",
+        "poison",
+        "body_json",
+        "raw",
+        "reason",
+        "error_class",
+        "error_message",
+        "attempts",
+        "platform_attempts",
+        "first_seen_at",
+        "last_seen_at",
+        "dead_at",
+        "state",
+        "replayed_by",
+        "replayed_at",
+        "replay_message_id"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [
+        "idx_ei_queue_dead_letters_state"
+      ],
+      "triggers": [
+        "trg_ei_queue_dead_letters_no_delete",
+        "trg_ei_queue_dead_letters_replayed"
+      ]
+    },
+    "ei_queue_effects": {
+      "columns": [
+        "effect_key",
+        "kind",
+        "digest",
+        "provenance_id",
+        "state",
+        "attempts",
+        "owner",
+        "lease_until",
+        "message_id",
+        "body_json",
+        "result_json",
+        "last_error_class",
+        "last_error",
+        "dead_reason",
+        "replays",
+        "first_seen_at",
+        "updated_at",
+        "done_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [
+        "idx_ei_queue_effects_digest",
+        "idx_ei_queue_effects_state"
+      ],
+      "triggers": [
+        "trg_ei_queue_effects_done",
+        "trg_ei_queue_effects_identity",
+        "trg_ei_queue_effects_no_delete"
+      ]
+    },
+    "ei_queue_findings": {
+      "columns": [
+        "kind",
+        "key",
+        "digest",
+        "first_seen_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_queue_findings_no_delete",
+        "trg_ei_queue_findings_no_update"
+      ]
+    },
+    "ei_queue_messages": {
+      "columns": [
+        "message_id",
+        "effect_key",
+        "first_seen_at",
+        "last_seen_at",
+        "deliveries"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_queue_messages_bound",
+        "trg_ei_queue_messages_no_delete"
+      ]
+    },
+    "ei_queue_replays": {
+      "columns": [
+        "id",
+        "effect_key",
+        "message_id",
+        "replay_count",
+        "parent_message_id",
+        "root_message_id",
+        "audit_id",
+        "prior_json",
+        "at",
+        "undone_at"
+      ],
+      "foreign_keys": [],
+      "unique": [
+        "effect_key,replay_count",
+        "message_id"
+      ],
+      "indexes": [
+        "idx_ei_queue_replays_active"
+      ],
+      "triggers": [
+        "trg_ei_queue_replays_no_delete",
+        "trg_ei_queue_replays_undo_only"
+      ]
+    },
+    "ei_quota_counters": {
+      "columns": [
+        "key",
+        "requests",
+        "bytes",
+        "expires_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [
+        "idx_ei_quota_counters_expiry"
+      ],
+      "triggers": []
     },
     "ei_register_deviations": {
       "columns": [
@@ -340,6 +585,18 @@
         "trg_ei_releases_no_delete",
         "trg_ei_releases_no_update"
       ]
+    },
+    "ei_request_nonces": {
+      "columns": [
+        "id",
+        "expires_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [
+        "idx_ei_request_nonces_expiry"
+      ],
+      "triggers": []
     },
     "ei_schema_versions": {
       "columns": [

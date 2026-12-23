@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, readConfig, readBindings, configBindings, miniflareOptions, CONFIG_PATH } from "../tools/intel/lib/config.mjs";
+import { bundleIntelWorker } from "./fixtures/intel/pipeline/bundle.mjs";
 import { inventoryFor, inventoryProblems } from "../tools/intel/isolation.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -106,7 +107,9 @@ const envReads = [...new Set([...code.matchAll(/\benv\??\.([A-Za-z_]\w*)/g)].map
 const allowedEnv = [...inv.bindings.map((b) => b.binding).filter(Boolean), ...Object.keys(inv.vars)];
 check("the Worker reads only inventory bindings and vars", envReads.every((n) => allowedEnv.includes(n)), envReads);
 const imports = [...code.matchAll(/\bimport\b[^'"]*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1] || m[2]);
-check("the Worker imports nothing (in particular nothing from worker/)", imports.length === 0, imports);
+check("the Worker imports only tools/intel modules (nothing from worker/)", imports.length > 0 && imports.every((i) => /^\.\.\/(lib|contracts)\/[a-z0-9.-]+$/.test(i)), imports);
+const bundle = await bundleIntelWorker();
+check("its whole module graph stays inside tools/intel", bundle.inputs.length > 5 && bundle.inputs.every((f) => f.startsWith("tools/intel/")), bundle.inputs);
 const libSrc = read("tools/intel/lib/config.mjs").replace(/\/\/.*$/gm, "");
 const libImports = [...libSrc.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
 check("tools/intel/lib/config.mjs imports node built-ins only", libImports.every((s) => s.startsWith("node:")), libImports);
@@ -114,7 +117,7 @@ check("tools/intel/lib/config.mjs imports node built-ins only", libImports.every
 // ---------------------------------------------------------------- local smoke (Miniflare)
 console.log("local smoke (Miniflare, offline)");
 const { Miniflare, convertV4MiniflareOptions } = await import(path.join(root, "node_modules/miniflare/dist/src/index.js"));
-const opts = miniflareOptions(cfg);
+const opts = miniflareOptions(cfg, { scriptPath: bundle.scriptPath });
 check("Miniflare options are derived from the config: same D1, R2 and queue names",
   JSON.stringify(Object.keys(opts.d1Databases)) === '["INTEL_DB"]' && Object.values(opts.r2Buckets).join() === buckets.join()
   && opts.queueProducers.INTEL_PROCESSING.queueName === consumer.queue && opts.queueConsumers[consumer.queue].deadLetterQueue === consumer.dead_letter_queue);
@@ -137,7 +140,7 @@ try {
   const r404 = await mf.dispatchFetch("http://intel.local/api/score");
   check("an unknown path is 404 (no production route is served)", r404.status === 404);
   const ing = await mf.dispatchFetch("http://intel.local/ingest", { method: "POST", body: "{}" });
-  check("POST /ingest is 503 ingest_not_implemented until INT-013", ing.status === 503 && (await ing.json()).error === "ingest_not_implemented");
+  check("POST /ingest is 503 ingest_disabled in the shipped configuration", ing.status === 503 && (await ing.json()).error.code === "ingest_disabled");
 
   const db = await mf.getD1Database("INTEL_DB", cfg.name);
   const one = await db.prepare("SELECT 1 AS one").first();
@@ -159,13 +162,24 @@ try {
   await prodQ.send({ kind: "smoke", id: "s1" });
   const marked = await waitFor(async () => (await q.head("smoke/s1")) !== null);
   check("queue: a smoke message is consumed by the intelligence Worker and acknowledged (smoke/s1 marked)", marked);
-  await prodQ.send({ kind: "unknown", id: "u1" });
-  const sink = await mf.getR2Bucket("SINK", "dlq-observer");
-  const dead = await waitFor(async () => (await sink.head("dlq/u1")) !== null);
-  check(`queue: an unprocessable message is retried ${consumer.max_retries} times, then lands in ${consumer.dead_letter_queue}`, dead);
-  check("queue: the unprocessable message was never marked as processed", (await q.head("smoke/u1")) === null);
 } finally {
   await mf.dispose();
+}
+// A Worker in an environment it does not know puts every message back, which
+// is the shortest way to show the platform's retries and dead-letter wiring.
+const mf2 = new Miniflare(convertV4MiniflareOptions({ cf: false, workers: [{ ...opts, bindings: { ...opts.bindings, INTEL_ENVIRONMENT: "production" } }, observer] }));
+try {
+  await mf2.ready;
+  const prodQ = await mf2.getQueueProducer("INTEL_PROCESSING", cfg.name);
+  const q = await mf2.getR2Bucket("INTEL_QUARANTINE", cfg.name);
+  await prodQ.send({ kind: "smoke", id: "u1" });
+  const sink = await mf2.getR2Bucket("SINK", "dlq-observer");
+  const dead = await waitFor(async () => (await sink.head("dlq/u1")) !== null);
+  check(`queue: a message the Worker refuses is retried ${consumer.max_retries} times, then lands in ${consumer.dead_letter_queue}`, dead);
+  check("queue: the refused message was never marked as processed", (await q.head("smoke/u1")) === null);
+} finally {
+  await mf2.dispose();
+  bundle.dispose();
 }
 
 const failed = results.filter((r) => !r.ok).length;

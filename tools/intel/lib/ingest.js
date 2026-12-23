@@ -16,7 +16,7 @@
 //   POST /ingest   (application/x-ndjson, Content-Length, x-intel-* signed headers)
 //
 // Order, each step failing closed before the next:
-//   1. environment: only allowlisted bindings, INTEL_ENVIRONMENT "intel",
+//   1. environment: only allowlisted bindings, an INT-004 INTEL_ENVIRONMENT,
 //      ingestion enabled and the kill switch "enabled"          → 503
 //   2. route and method                                         → 404 / 405
 //   3. signature headers present (cheap, before reading a byte) → 401
@@ -25,7 +25,8 @@
 //   6. signature, audience, window, body digest, nonce          → 401 (503 if
 //      the verifier is misconfigured or its nonce store is down)
 //   7. identity holds ingest.submit (collector only)            → 403
-//   8. per-identity quota (INT-006, injected)                   → 429
+//   8. queue backpressure and per-identity quota (INT-006,
+//      injected)                                                → 429 / 503
 //   9. strict validation; provenance fields present             → 422
 //  10. classification: customer data refuses the batch; a known
 //      credential format in the header refuses it too            → 422
@@ -35,6 +36,8 @@
 //  12. create-only write to quarantine, with provenance bound to the
 //      authenticated key. A batch without a credential is stored as the
 //      exact signed bytes                                        → 202 / 200
+//  13. the work is recorded and queued (injected). When that fails the batch
+//      is already stored; the collector signs and sends it again → 503
 //
 // The response and the log carry a request id and fixed codes only. Bytes are
 // never logged or returned; a 401 never says why (the reason is logged).
@@ -44,7 +47,7 @@ import { verifyRequest, HEADERS as SIG_HEADERS } from "./signature.js";
 import { validateBatch, resolveLimits, CONTRACT_VERSION as VALIDATION_CONTRACT } from "./validate.js";
 import { classifyRecord, createLogger, CONTRACT_VERSION as REDACTION_CONTRACT } from "./redaction.js";
 
-export const CONTRACT_VERSION = "intel-ingest-api/2";
+export const CONTRACT_VERSION = "intel-ingest-api/3";
 export const DEFAULT_AUDIENCE = "intel-ingest";
 export const DEFAULT_PATH = "/ingest";
 export const SUBMIT_GRANT = "ingest.submit";
@@ -60,12 +63,14 @@ export const ALLOWED_ENV = Object.freeze([
   "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES", "INTEL_SYNC_TOKEN_HASHES",
 ]);
 const ALLOWED = new Set(ALLOWED_ENV);
+// INT-004 environments (identities.v1.json); any other value is a wrong config.
+export const ENVIRONMENTS = Object.freeze(["intel-local", "intel-staging", "intel-production"]);
 const CONTENT_TYPES = new Set(["application/x-ndjson", "application/jsonl"]);
 
 export const ERROR_STATUS = Object.freeze({
   misconfigured: 503, ingest_disabled: 503, not_found: 404, method_not_allowed: 405,
   unauthorized: 401, forbidden: 403, unsupported_media_type: 415, length_required: 411,
-  bad_content_length: 400, batch_too_large: 413, too_many_requests: 429, invalid_batch: 422,
+  bad_content_length: 400, batch_too_large: 413, too_many_requests: 429, overloaded: 503, invalid_batch: 422,
   missing_provenance: 422, customer_data: 422, credential_in_header: 422, not_redactable: 422, store_unavailable: 503, rejected_by_store: 409,
 });
 export const ERROR_CODES = Object.freeze(Object.keys(ERROR_STATUS));
@@ -74,7 +79,7 @@ export const ERROR_CODES = Object.freeze(Object.keys(ERROR_STATUS));
 export function checkEnvironment(env) {
   if (env == null || typeof env !== "object") return { ok: false, code: "misconfigured", reason: "no_env" };
   if (Object.keys(env).some((n) => !ALLOWED.has(n))) return { ok: false, code: "misconfigured", reason: "unexpected_binding" };
-  if (env.INTEL_ENVIRONMENT !== "intel") return { ok: false, code: "misconfigured", reason: "wrong_environment" };
+  if (!ENVIRONMENTS.includes(env.INTEL_ENVIRONMENT)) return { ok: false, code: "misconfigured", reason: "wrong_environment" };
   const q = env.INTEL_QUARANTINE;
   if (!q || typeof q.put !== "function" || typeof q.get !== "function") return { ok: false, code: "misconfigured", reason: "no_quarantine" };
   if (env.INTEL_INGEST_ENABLED !== "1") return { ok: false, code: "ingest_disabled", reason: "ingest_not_enabled" };
@@ -136,10 +141,14 @@ async function readCapped(body, cap) {
  *               or (env) => keyring, e.g. loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS))
  *   nonces      INT-018 nonce store; must be shared across instances in production (INT-019)
  *   quarantine  (env) => INT-016 createQuarantine(...) instance for this request's env
- *   admit       optional async ({identity, key_id, bytes}) => {ok, reason}; INT-006 admitRequest
+ *   admit       optional async ({identity, key_id, bytes, now}) => {ok, reason, retry_after_s?};
+ *               INT-006 backpressure and admitRequest. reason "overloaded" → 503,
+ *               "store-unavailable" → 503, any other refusal → 429
+ *   enqueue     optional async ({env, digest, provenance_id, key_id, now}) => {ok, state};
+ *               called after the batch is stored, for new and repeated batches alike
  *   audience, path, limits, allow (redaction waivers), now() ms, sink (log line sink)
  */
-export function createIngestHandler({ registry, keyring, nonces, quarantine, admit, audience = DEFAULT_AUDIENCE, path = DEFAULT_PATH, limits, allow = [], now = () => Date.now(), sink = (l) => console.log(l), skew_s, max_age_s } = {}) {
+export function createIngestHandler({ registry, keyring, nonces, quarantine, admit, enqueue, audience = DEFAULT_AUDIENCE, path = DEFAULT_PATH, limits, allow = [], now = () => Date.now(), sink = (l) => console.log(l), skew_s, max_age_s } = {}) {
   if (!registry || typeof registry.get !== "function") throw new TypeError("createIngestHandler needs a schema registry");
   if (typeof quarantine !== "function") throw new TypeError("createIngestHandler needs a quarantine factory");
   const lim = resolveLimits(limits);
@@ -152,11 +161,13 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
     async fetch(request, env) {
       const t0 = now();
       const requestId = crypto.randomUUID();
+      let retryAfter = null;
       const finish = (status, body, fields = {}) => {
         log("ingest.request", { request_id: requestId, status, duration_ms: now() - t0, contract: CONTRACT_VERSION, ...fields });
         const headers = { "content-type": "application/json", "cache-control": "no-store", "x-request-id": requestId, "x-content-type-options": "nosniff" };
         if (status === 401) headers["www-authenticate"] = 'IntelSignature realm="intel-ingest"';
         if (status === 405) headers.allow = "POST";
+        if (Number.isSafeInteger(retryAfter) && retryAfter > 0) headers["retry-after"] = String(retryAfter);
         return new Response(JSON.stringify({ ...body, request_id: requestId }), { status, headers });
       };
       const refuse = (code, extra = {}, fields = {}) => finish(ERROR_STATUS[code], { error: { code, ...extra } }, { code: fields.code || code, ...fields });
@@ -199,7 +210,12 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       if (admit) {
         let a;
         try { a = await admit({ identity: v.identity, key_id: v.key_id, bytes: bytes.byteLength, now: now() }); } catch { a = { ok: false, reason: "store-unavailable" }; }
-        if (!a || a.ok !== true) return a && a.reason === "store-unavailable" ? refuse("store_unavailable", {}, { ...who, code: "quota_store" }) : refuse("too_many_requests", {}, { ...who, code: "quota" });
+        if (!a || a.ok !== true) {
+          retryAfter = a?.retry_after_s ?? null;
+          if (a?.reason === "store-unavailable") return refuse("store_unavailable", {}, { ...who, code: "quota_store" });
+          if (a?.reason === "overloaded") return refuse("overloaded", {}, { ...who, code: "backpressure" });
+          return refuse("too_many_requests", {}, { ...who, code: a?.reason === "deferred" ? "backpressure" : "quota" });
+        }
       }
 
       const val = validateBatch(bytes, { registry, limits: lim });
@@ -256,9 +272,16 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       if (!put.ok) {
         return put.reason === "store_error" ? refuse("store_unavailable", {}, { ...who, code: put.reason }) : refuse("rejected_by_store", { reason: put.reason }, { ...who, code: put.reason });
       }
+      let processing;
+      if (enqueue) {
+        let q;
+        try { q = await enqueue({ env, digest: put.digest, provenance_id: put.provenance_id, key_id: v.key_id, now: now() }); } catch { q = null; }
+        if (!q || q.ok !== true) return refuse("store_unavailable", {}, { ...who, code: "enqueue", batch_id: h.batch_id });
+        processing = q.state;
+      }
       const summary = { records: val.records.length, accepted: counts.accept, accepted_redacted: counts.accept_redacted, quarantined: counts.quarantine };
       return finish(put.created ? 202 : 200,
-        { batch_id: h.batch_id, digest: put.digest, object_key: put.key, duplicate: !put.created, exact: clean.exact, ...summary },
+        { batch_id: h.batch_id, digest: put.digest, object_key: put.key, duplicate: !put.created, exact: clean.exact, ...summary, ...(processing === undefined ? {} : { processing }) },
         { ...who, batch_id: h.batch_id, object_key: put.key, records: summary.records, quarantined: summary.quarantined, bytes: clean.bytes.byteLength });
     },
   };

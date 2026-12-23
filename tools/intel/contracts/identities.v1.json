@@ -59,7 +59,7 @@
       "credentials": [
         {
           "name": "INTEL_COLLECTOR_SIGNING_KEY",
-          "kind": "hmac-sha256",
+          "kind": "ed25519-private",
           "holder": { "store": "github-environment-secret", "scope": "intel-collector" },
           "verifier": { "store": "cloudflare-worker-secret", "scope": "intel-engine", "name": "INTEL_COLLECTOR_VERIFY_KEYS" },
           "rotation_max_days": 90,

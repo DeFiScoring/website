@@ -70,7 +70,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-ingest-"));
 const out = path.join(dir, "entry.js");
 await build({ entryPoints: [path.join(root, "test/fixtures/intel/ingest/entry.js")], bundle: true, format: "esm", outfile: out, platform: "neutral", logLevel: "silent" });
 const outbound = [];
-const baseEnv = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
+const baseEnv = { INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
 const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
   modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
   cf: false, // no cf.json download: the run stays offline
