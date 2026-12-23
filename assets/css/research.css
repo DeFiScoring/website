@@ -86,7 +86,7 @@ html { scroll-padding-top: 88px; }
 .rs-table th[aria-sort="descending"] .rs-sort::after { content: "\25BC"; font-size: 9px; }
 .rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   /* Stacked rows: the header stays visible as a "Sort by" bar, so the sort
      buttons a keyboard reaches are never invisible (#139). Cells keep their
      data-label, so hidden non-sortable headers lose nothing. */
@@ -103,7 +103,8 @@ html { scroll-padding-top: 88px; }
   .rs-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
   .rs-table .rs-secondary { display: none; }
   .rs-table tr > [data-label="Rank"], .rs-table tr > [data-label="Asset"] { display: inline-block; vertical-align: top; }
-  .rs-table tr > [data-label="Rank"] { width: 4.5em; }
+  /* Wide enough for "Unranked" and its reason: the asset then takes the next line. */
+  .rs-table tr > [data-label="Rank"] { min-width: 4.5em; max-width: 100%; }
   .rs-table tr > [data-label="Asset"] { width: calc(100% - 5em); }
   .rs-more { display: block; }
 }
@@ -133,7 +134,7 @@ html { scroll-padding-top: 88px; }
 .ra-attr { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
 .ra-disambig li { margin-bottom: 6px; }
 .ra-asof { max-width: 260px; }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .ra-table thead { position: static; width: auto; height: auto; clip: auto; clip-path: none; }
   .ra-table, .ra-table tbody, .ra-table tr, .ra-table caption { display: table-row-group; }
   .ra-table { display: table; }
@@ -184,6 +185,15 @@ html { scroll-padding-top: 88px; }
 .defi-cite__subject { text-transform: capitalize; }
 .defi-cite__full { display: block; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--ds-border); color: var(--ds-text); overflow-wrap: anywhere; max-width: 60ch; }
 .defi-cite__link, .defi-cite__method { white-space: nowrap; }
+/* Touch targets of at least 24 by 24 CSS px (WCAG 2.5.8): inline text links in
+   a table cell are otherwise 13 to 16 px high. */
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary { min-height: 24px; min-width: 24px; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary { display: inline-flex; align-items: center; }
+.defi-cite__d > summary { flex-wrap: wrap; column-gap: .3em; }
+a.rs-sub { display: flex; align-items: center; width: fit-content; }
+.rs-more summary { line-height: 24px; }
+.defi-cite { row-gap: 0; }
+.rs-pick { min-height: 24px; }
 .ra-cite { margin-top: 8px; }
 .rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .rr-meta dt { color: var(--ds-text-dim); }
@@ -339,7 +349,7 @@ html { scroll-padding-top: 88px; }
 .dx-paths { list-style: none; margin: 0; padding: 0; }
 .dx-paths li { margin: 0 0 4px; overflow-wrap: anywhere; }
 .dx-meta dd .rs-id, .dx-tree .rs-id { overflow-wrap: anywhere; }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   /* Nothing to sort: no empty "Sort by" bar; each stacked cell carries its data-label. */
   .rs-table.dx-nosort thead { display: none; }
 }

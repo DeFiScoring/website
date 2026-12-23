@@ -41,6 +41,17 @@
       "demo_label": "demo"
     },
     {
+      "$comment": "The second page holds the unranked assets, whose rank cell carries a badge and a reason instead of a number.",
+      "path": "/research/?page=2",
+      "heading": "research index",
+      "present": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo"
+    },
+    {
       "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
       "heading": "Corvid Oracle",
       "present": true,
