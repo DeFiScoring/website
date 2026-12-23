@@ -42,7 +42,7 @@ Severity uses the issues' own terms. **Critical** means the acceptance text says
 | S18-F11 | #808 | high, fixed | A wrapper name cannot imply enforceability, accounting treatment, investor protection or legal immunity | Was: "Investor-protected Trust", "Off-balance-sheet vehicle" and "Cash-equivalent note" were shown as `verified`, and an object value bypassed the filter. **Fixed:** the filter reads every string in a value, however nested, and covers more phrasings of each category. A word list still cannot be complete; the annex keeps "Classification remains with the reviewer" | D01–D03, D05 (D04 holds) |
 | S18-F12 | #808 | high, fixed | Each fact has a reviewer, a verification state and a recheck date | Was: `null` passed the `=== undefined` check, so a fact with no reviewer showed as `verified`, `verification: null` showed a value with a `null` state, and `recheck_at: null` was never stale. **Fixed:** `null` or empty counts as missing, and observed, effective and recheck dates must parse | D06–D08 |
 | S18-F13 | #808 | medium, fixed | The PDF and the package show the same annex. Corrections are linked versions | Was: the PDF model had no `supersedes`, and `exportParity` compared only the inventory length. **Fixed:** the PDF model carries `supersedes`; parity compares it, the page count and every inventory cell | D10, D11 |
-| S18-F14 | #794 (PR #955) | medium | Never turn a missing observation into zero | A liquidation with no `residual_debt` is recorded as `"0"`. `masked_loss.visible.with_residual_debt` then undercounts (0 where the true answer is unknown) | `/tmp` probe L1, L8 (§5) |
+| S18-F14 | #794 (PR #955) | medium, fixed | Never turn a missing observation into zero | Was: a liquidation with no `residual_debt` was recorded as `"0"`, so `masked_loss.visible.with_residual_debt` undercounted. **Fixed on `main`** by the owner (b579c9a5): only a non-negative integer is a residual; anything else is `null` and counted as `unknown_residual_debt`, apart from observed zero. Re-verified independently 2026-12-22 | L1, L8 (§5); `test/lending-pilot.mjs` S18-F14 checks |
 | S18-F15 | #873 | blocker | A separate release row for core portfolio, Pro report, each news permission, model and billing route, scheduled review, ChatGPT, Claude, local MCP and offline file | No such rows exist on `main` or in PR #972. #972 covers #834's products only. Draft rows: `docs/verification/s18/release-gates-873.json`, all `untested` | §6 |
 
 None of the #821, #823 and #808 modules has a production caller on `main` (`grep` finds no `worker/` import). These defects block acceptance criteria and release gates. They do not affect live behaviour today.
@@ -107,13 +107,18 @@ node validation/independent/s18/probes-assurance.mjs
 node validation/independent/s18/record.mjs --check
 ```
 
-The #794 probe ran against a detached worktree of PR #955 (`0efd8571`). It calls `classify()` and `maskedLossLimits()` with these cases:
-- L1: a liquidation without `residual_debt` gives `residual_debt: "0"`;
+The #794 probe first ran against a detached worktree of PR #955 (`0efd8571`). It calls `classify()` and `maskedLossLimits()`:
+- L1: a liquidation without `residual_debt` gave `residual_debt: "0"`;
 - L2 and L3: a liquidation after the cutoff, or known only after it, gives `unresolved`;
 - L4: a position opened 10 days before the cutoff gives `censored`;
-- L8: two liquidations, one with unknown residual, give `with_residual_debt: 0`.
+- L8: two liquidations, one with unknown residual, gave `with_residual_debt: 0`.
 
-The probe is not committed, because that module is not on `main`. Run it again once #955 merges.
+**Re-verification, 2026-12-22 (#794, F14).**
+- **The fix.** b579c9a5 (not written by this session) was probed with 24 residual forms through `classify()`. Every missing or malformed form becomes `null`: absent, `null`, empty, padded, hex, `"-0"`, decimal, exponent, a thousands separator, a fraction, a negative, unsafe, `NaN`, a boolean, an array or an object. Observed integers keep their exact value, including `0`, `"007"` → `"7"` and a 23-digit string. L1 and L8 now hold: missing is `null`, and it is counted in `unknown_residual_debt` and the upper bound only.
+- **Regression checks.** Three S18-F14 checks were added to `test/lending-pilot.mjs`. They fail on the module before b579c9a5 (115/122, with the owner's four new checks also failing) and pass now (122/122). The module itself is unchanged by this session.
+- **Owner questions** (cautious, not defects):
+  - A BigInt residual (`5n`) is `null`. JSON sources cannot send one.
+  - With two liquidation events, only the earliest is read. If it carries no residual, the result is `null` even when a later partial liquidation reports one. Partial-liquidation semantics are not defined.
 
 ### Fix record, 2026-12-18 (F01, F02)
 
@@ -189,7 +194,7 @@ The probe is not committed, because that module is not on `main`. Run it again o
 ### #794
 
 - Look-ahead exclusion and censoring: **met** on PR #955.
-- Missing as zero: **failed** (F14).
+- Missing as zero: **met** after the owner's F14 fix (b579c9a5), re-verified 2026-12-22.
 - Real 180-day run: **blocked**, as the issue intends: no source or budget clearance.
 
 ### #873
