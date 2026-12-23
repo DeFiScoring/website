@@ -7,6 +7,7 @@ import { PayerLedger } from '../lib/usage-ledger.js';
 import { decide } from '../lib/plan-rights.js';
 import { acceptRecurring } from '../lib/price-acceptance.js';
 import * as reviews from '../lib/recurring-review.js';
+import { buildStatement } from '../lib/usage-statement.js';
 
 const toJson = (v) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? { $n: x.toString() } : x));
 const fromJson = (text) => JSON.parse(text, (_, x) => (x && typeof x === 'object' && Object.keys(x).length === 1 && '$n' in x ? BigInt(x.$n) : x));
@@ -93,7 +94,7 @@ export class PayerLedgerDO {
   apply(payer, authority, op, args, scheduled = false) {
     if (op === 'set_hosted_authority') return this.setHostedAuthority(args);
     const { key, scope, now } = args;
-    if (!['state', 'set_ceiling', 'review_holds', 'hosted_entitlement'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
+    if (!['state', 'statement', 'set_ceiling', 'review_holds', 'hosted_entitlement'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
     if (op === 'recurring') return this.applyReview(payer, authority, args);
     if (['reserve', 'hosted_entitlement'].includes(op) && (!scope || typeof scope !== 'object')) return refused('invalid_scope');
     if (op === 'reserve' && !scheduled && (scope.acceptance?.kind === 'recurring_consent' || key.startsWith('recurring:'))) return refused('recurring_requires_scheduler');
@@ -108,7 +109,7 @@ export class PayerLedgerDO {
     if (!periodId(period)) return refused('wrong_period');
     if (op === 'reserve' && !prior && authority.period !== period) return refused('wrong_period');
     const row = this.sql.exec('SELECT snap FROM ledger_periods WHERE period = ?', period).toArray()[0];
-    if (!row && !['reserve', 'state', 'set_ceiling', 'hosted_entitlement'].includes(op)) return refused('no_reservation');
+    if (!row && !['reserve', 'state', 'statement', 'set_ceiling', 'hosted_entitlement'].includes(op)) return refused('no_reservation');
     if (!row && authority?.period !== period) return refused('wrong_period');
     const ports = { readHostedAuthority: this.readHostedAuthority };
     const L = row ? PayerLedger.restore(JSON.parse(row.snap), ports) : new PayerLedger({ ...authority, payer_id: payer }, ports);
@@ -189,6 +190,12 @@ export class PayerLedgerDO {
         if (![now, hold_ttl_ms, reconcile_deadline_ms].every(Number.isSafeInteger) || hold_ttl_ms < 1 || reconcile_deadline_ms < 1) return refused('invalid_deadline');
         out = { ok: true, ...L.expireHolds(now, { hold_ttl_ms, reconcile_deadline_ms }) };
         break;
+      }
+      // Read only. The calling Worker names the viewer; anyone but the payer or its finance role gets no figures.
+      case 'statement': {
+        const { viewer, subscription, api_quota, disputes } = args;
+        if (!viewer || !subscription || !api_quota) return refused('invalid_statement_request');
+        return buildStatement(L, { viewer, subscription, api_quota, disputes });
       }
       case 'cancel': out = L.cancel(key, now); break;
       case 'refund': out = L.refund(key, args.refund_id, args.nano, now); break;

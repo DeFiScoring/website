@@ -23,6 +23,7 @@ export function payerLedgerClient(namespace, payer) {
     allocate: (key, tasks) => call('allocate', { key, tasks }),
     dispatch: (key, now) => call('dispatch', { key, now }),
     markUncertain: (key) => call('mark_uncertain', { key }),
+    statement: (args) => call('statement', args),
     settle: (key, priced, now) => call('settle', { key, priced, now }),
   };
 }

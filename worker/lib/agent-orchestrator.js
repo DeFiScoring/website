@@ -300,7 +300,7 @@ async function executeRun(run, ctx, readNews, book) {
   const out = {
     status: run.halted ? 'halted' : verification.blocked && !anyAccepted ? 'fallback' : 'complete',
     reason: run.halted ?? null,
-    job_id: run.job_id, calls, deterministic,
+    job_id: run.job_id, plan_hash: plan.plan_hash, calls, deterministic,
     narrative: narrative && !run.halted ? narrative.text : null,
     verification: { supported: verification.results.filter((v) => v.class === 'supported').map((v) => ({ claim_id: v.claim_id, kind: v.kind, subject: v.subject, value: v.value })),
       disagreements: verification.disagreements, critical: verification.critical.map((c) => ({ claim_id: c.claim_id, critical: c.critical, rule: c.rule })), inserted: verification.inserted },
