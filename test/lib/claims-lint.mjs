@@ -39,7 +39,9 @@ export function configExcludes(root) {
 
 // Not customer-facing, or not text: the admin console, vendored and
 // minified code, and binary-ish asset data (icon font maps, images).
-const NOT_COPY = [/^admin\//, /^assets\/js\/admin[^/]*\.js$/, /^assets\/vendor\//, /\.min\.js$/, /^assets\/type\//];
+// Release-note sources are not on the site: Jekyll skips the folder, and
+// scripts/verify-pages.mjs requires it to answer 404.
+const NOT_COPY = [/^_changelog\//, /^admin\//, /^assets\/js\/admin[^/]*\.js$/, /^assets\/vendor\//, /\.min\.js$/, /^assets\/type\//];
 const TEXT = /\.(md|html|yml|yaml|js|json|xml|txt)$/;
 
 /** Every published page, layout, include, data file and non-admin script. */

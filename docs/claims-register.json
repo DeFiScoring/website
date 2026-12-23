@@ -1192,6 +1192,175 @@
       "disposition": "descriptive",
       "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
       "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-080",
+      "class": "immediacy",
+      "file": "api.md",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        336
+      ],
+      "disposition": "descriptive",
+      "reason": "API reference: 'the same instant' is a point in time (when a score's facts were read). It says nothing about speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-081",
+      "class": "coverage",
+      "file": "assets/js/dashboard-home.js",
+      "match": "Every chain",
+      "count": 1,
+      "lines_at_registration": [
+        613
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment on the branch where every chain request failed. Not shown to a reader.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-082",
+      "class": "coverage",
+      "file": "assets/js/pro/flow-view.js",
+      "match": "all assets",
+      "count": 1,
+      "lines_at_registration": [
+        162
+      ],
+      "disposition": "descriptive",
+      "reason": "Label of the unfiltered choice in the flow view. It covers the assets in the sample on screen, not everything that exists.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-083",
+      "class": "coverage",
+      "file": "assets/js/pro/flow-view.js",
+      "match": "all protocols",
+      "count": 1,
+      "lines_at_registration": [
+        163
+      ],
+      "disposition": "descriptive",
+      "reason": "Label of the unfiltered choice in the flow view. It covers the protocols in the sample on screen, not everything that exists.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-084",
+      "class": "coverage",
+      "file": "assets/js/pro/flows-app.js",
+      "match": "All assets",
+      "count": 1,
+      "lines_at_registration": [
+        29
+      ],
+      "disposition": "descriptive",
+      "reason": "First option of the asset filter. It means 'no filter' over the assets in the loaded data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-085",
+      "class": "coverage",
+      "file": "assets/js/pro/flows-app.js",
+      "match": "All protocols",
+      "count": 1,
+      "lines_at_registration": [
+        30
+      ],
+      "disposition": "descriptive",
+      "reason": "First option of the protocol filter. It means 'no filter' over the protocols in the loaded data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-086",
+      "class": "immediacy",
+      "file": "methodology/models/derivative-positions/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        46
+      ],
+      "disposition": "descriptive",
+      "reason": "The published model card names 'instant' as one value of a redemption-path input, next to a queue and none. It describes the asset being rated, not the speed of this service.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-087",
+      "class": "coverage",
+      "file": "methodology/models/index.html",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        17
+      ],
+      "disposition": "descriptive",
+      "reason": "The sentence says every asset's overall rating is withheld. It is a limit on the service, not a claim of coverage.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-088",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-algorithmic/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        61
+      ],
+      "disposition": "descriptive",
+      "reason": "Model card changelog: observations are grouped by point in time, not by timestamp spelling. It says nothing about speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-089",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-crypto/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        61
+      ],
+      "disposition": "descriptive",
+      "reason": "Model card changelog: observations are grouped by point in time, not by timestamp spelling. It says nothing about speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-090",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-fiat/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        61
+      ],
+      "disposition": "descriptive",
+      "reason": "Model card changelog: observations are grouped by point in time, not by timestamp spelling. It says nothing about speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-091",
+      "class": "uptime",
+      "file": "prototype/713/pass3/K4CReviewPhone.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        68
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-092",
+      "class": "uptime",
+      "file": "prototype/713/pass3/K4CSettingsPhone.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        109
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
     }
   ]
 }
