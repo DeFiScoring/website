@@ -31,7 +31,7 @@
 
 import { BANDS as WALLET_BANDS } from './score.js';
 
-export const QUANTITIES_CONTRACT_VERSION = '1.1.0';
+export const QUANTITIES_CONTRACT_VERSION = '1.2.0';
 
 /**
  * Canonical subject types (#156). worker/lib/subject.js is the source; this is
@@ -87,9 +87,10 @@ export const QUANTITIES = Object.freeze({
     // Ordinal levels, lowest first. Cut-offs that map a model output to one of
     // these are a model-version parameter (#178), not a constant here.
     labels: Object.freeze(['Low risk', 'Moderate risk', 'Elevated risk', 'High risk', 'Severe risk']),
-    // `portfolio` is not listed: which quantity a portfolio aggregate is waits
-    // for an owner decision (docs/data-contracts/subjects.md, "Pending").
-    subject_types: Object.freeze(['asset', 'deployment', 'protocol']),
+    // Owner decisions 2026-12-22 (docs/data-contracts/subjects.md): a portfolio
+    // states its aggregate risk and its total value as two separate values. A
+    // `protocol` severity is defined for draft models only; none is published.
+    subject_types: Object.freeze(['asset', 'deployment', 'protocol', 'portfolio']),
     must_not_compare_with: Object.freeze(['wallet_creditworthiness', 'market_size', 'coverage', 'model_confidence']),
   }),
   model_confidence: Object.freeze({
@@ -129,7 +130,7 @@ export const QUANTITIES = Object.freeze({
     horizon_rule: 'not_used',
     horizon_required: false,
     labels: Object.freeze([]),
-    subject_types: Object.freeze(['asset', 'protocol', 'nft_collection']),
+    subject_types: Object.freeze(['asset', 'protocol', 'nft_collection', 'portfolio']),
     must_not_compare_with: Object.freeze(['risk_severity', 'model_confidence', 'wallet_creditworthiness', 'coverage']),
   }),
   wallet_creditworthiness: Object.freeze({

@@ -8,12 +8,13 @@
  * objects. Results are pulled (polling), never pushed with a credential.
  *
  * memoryStore implements the store compute-run.js needs, with create-only
- * object writes and an append-only transition log. A D1-backed store follows
- * once #200 allocates the migration slot; the store interface is the seam.
+ * object writes and an append-only transition log. worker/lib/compute-run-d1.js
+ * is the D1-backed store with the same interface (test/compute-run.mjs runs
+ * the same cases against both).
  *
  *   node scripts/compute/rehearsal.mjs   runs the synthetic rehearsal and prints the run record
  */
-import { RESULT_ENVELOPE_SCHEMA, hashBytes, hashOf, canonical, inputManifestHash } from '../../worker/lib/compute-run.js';
+import { ComputeRunError, RESULT_ENVELOPE_SCHEMA, hashBytes, hashOf, canonical, inputManifestHash } from '../../worker/lib/compute-run.js';
 
 export function memoryStore() {
   const runs = new Map(), byKey = new Map(), log = [], creds = new Map(), objects = new Map(), rejections = [];
@@ -21,23 +22,26 @@ export function memoryStore() {
   return {
     // inspection (tests)
     _runs: runs, _log: log, _objects: objects, _rejections: rejections,
-    async createRun(r) {
-      if (runs.has(r.run_id)) throw new Error(`run exists: ${r.run_id}`);
-      runs.set(r.run_id, clone(r)); byKey.set(r.idempotency_key, r.run_id);
+    async createRun(r, first) {
+      if (runs.has(r.run_id) || byKey.has(r.idempotency_key)) throw new Error(`run exists: ${r.run_id}`);
+      runs.set(r.run_id, clone(r)); byKey.set(r.idempotency_key, r.run_id); log.push(Object.freeze(clone(first)));
     },
     async getRun(id) { return clone(runs.get(id)); },
     async runByIdempotencyKey(k) { return byKey.has(k) ? clone(runs.get(byKey.get(k))) : null; },
-    async setState(id, state, at) { const r = runs.get(id); r.state = state; r.updated_at = at; },
-    async setImported(id, rec) { const r = runs.get(id); r.imported_envelope_hash = rec.envelope_hash; r.imported = clone(rec); },
     async importedRuns() { return [...runs.values()].filter((r) => r.state === 'imported').map(clone); },
-    async appendTransition(t) {
-      if (log.some((x) => x.run_id === t.run_id && x.seq === t.seq)) throw new Error('transition seq exists (append-only)');
+    // The transition row, the state and the import record change together, or not at all.
+    async appendTransition(t, imported = null) {
+      const r = runs.get(t.run_id);
+      if (r?.state !== t.from || log.some((x) => x.run_id === t.run_id && x.seq === t.seq)) throw new ComputeRunError('state_conflict', t.run_id);
       log.push(Object.freeze(clone(t)));
+      r.state = t.to; r.updated_at = t.at;
+      if (imported) { r.imported_envelope_hash = imported.envelope_hash; r.imported = clone(imported); }
     },
     async transitions(id) { return log.filter((x) => x.run_id === id); },
     async putCredential(c) { creds.set(c.token_hash, clone(c)); },
     async getCredential(h) { return clone(creds.get(h)); },
-    async useCredential(h, at) { const c = creds.get(h); if (c && !c.used_at) c.used_at = at; },
+    async useCredential(h, at) { const c = creds.get(h); if (!c || c.used_at) return false; c.used_at = at; return true; },
+    async refuseObject() { return null; },
     async getObject(k) { return objects.get(k) || null; },
     async putObjectCreateOnly(k, v) { if (objects.has(k)) throw new Error(`object exists: ${k}`); objects.set(k, Object.freeze({ ...v })); },
     async recordRejection(x) { rejections.push(clone(x)); },

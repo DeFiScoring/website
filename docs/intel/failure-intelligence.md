@@ -245,7 +245,8 @@ deriveCandidate({ entries, links, changes, title, summary, constraints })
 // changes: { [hypothesisId]: { repository, number, head_sha, files: [{ path, status, additions, deletions }] } }
 // → { ok: true, candidate } | { ok: false, codes } (refused) | { ok: false, code } (malformed or unsafe)
 verifyCandidate(candidate)       // → { ok, codes }: shape, admitted === false, digest, id
-admissionSubmission(candidate)   // → { ok, submission }: the INT-025 handoff, initial state "quarantine"
+admissionSubmission(candidate, { submitter: { role, id } })
+// → { ok: true, submission } | { ok: false, codes }: the INT-025 handoff, initial state "quarantine"
 ```
 
 CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `verify <candidate.json>` and `--write-contract`.
@@ -292,10 +293,20 @@ INT-034 suspects are never read, so they never appear in a candidate.
 `admissionSubmission` produces a submission that:
 - names the subject by id and digest;
 - enters INT-025 in `quarantine`;
-- cites the confirmation and evidence digests a reviewer must check;
+- names the submitter, which the caller must supply;
+- cites the confirmation and evidence digests a reviewer must check, once each;
 - lists who may **not** review it: the repair author, the confirmer and the PR approvers.
 
-INT-025's contract (`intel.admission-state.v1`, Session 09) is not on main yet, so this shape is assumed and marked as such in the contract.
+Every digest is written `sha256:<64 hex>`, and no other field is added.
+
+| Refusal | When |
+|---|---|
+| `submitter_missing` | No submitter was given. It is never guessed, because admission measures reviewer independence against it |
+| `submitter_malformed` | The role is not one of INT-025's, or the id is not a valid identifier |
+| `exclusions_not_expressible` | An excluded person cannot be named in INT-025's contract (a login such as `dependabot[bot]`, or more than 64 people). Nobody is dropped from the list to make it fit |
+| The `verifyCandidate` codes | The candidate was edited or is malformed |
+
+The shape matches INT-025's validator in PR #1307 (`intel.admission-state.v1`, Session 09). It stays provisional until that PR lands; from then on this suite also runs INT-025's own validator.
 
 ### Failure modes and limitations
 
@@ -303,7 +314,7 @@ INT-025's contract (`intel.admission-state.v1`, Session 09) is not on main yet, 
 - **Test-path rule.** It is a heuristic for this repository's layout. A code change that is effectively test-only (for example, a mock under `worker/`) is not caught.
 - **Changed-file data.** It is caller-supplied, as GitHub returns it, and is checked only against the PR number, head commit and repository bound in the ledger.
 - **Defence in depth.** The `rc/1` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
-- **Admission adapter.** It is provisional until INT-025 lands.
+- **Admission adapter.** It is provisional until INT-025 lands. A repair authored by a bot account cannot be submitted, because INT-025's identifiers do not allow `[bot]`.
 - **Regression fixtures.** INT-040 (#1108, PR #1177) builds replayable fixtures from historical failures. A later change could attach one to a case as further before/after evidence; that is not done here.
 
 ### Tests
@@ -312,7 +323,7 @@ INT-025's contract (`intel.admission-state.v1`, Session 09) is not on main yet, 
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-patterns.mjs
 ```
 
-The suite makes 82 checks over synthetic ledgers with three failures repaired by three PRs. It covers:
+The suite makes 89 checks (90 once INT-025's validator is on main) over synthetic ledgers with three failures repaired by three PRs. It covers:
 - the happy path and multi-link candidates;
 - unreviewed, self-approved, stale and changes-requested repairs, each refused by INT-038 and forged into a re-hashed ledger (`ledger_invalid`);
 - passing-only, untrusted-only and no-pass-after claims, refused and forged the same way;
@@ -321,7 +332,7 @@ The suite makes 82 checks over synthetic ledgers with three failures repaired by
 - test-only changes and mismatched changed files;
 - credential-shaped text;
 - candidate tampering;
-- the admission handoff;
+- the admission handoff: field set, digest format, submitter, exclusions and duplicate evidence;
 - the contract drift check and the CLI.
 
-I ran the suite against 18 hand-made mutants of the module; every one was caught.
+I ran the suite against 18 hand-made mutants of the module, and later 10 of the admission handoff; every one was caught.

@@ -244,12 +244,13 @@ export const PLAN_FIXTURES = [
   { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
   { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
   { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
-  { label: "Pro, allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, quota: { remaining: 0 } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
+  { label: "Pro, issued-copy allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { report_issuance: true }, grants: { issuance: true }, quota: { "issued.reports": { remaining: 0 } } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
   { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
   { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
   { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" } }, billing: null },
 ];
-export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "research_lead", "research", "finance", "admin", "support", "member"];
+/** Roles for the source controls (#818). Staff roles for #819 are STAFF_ROLES in admin-roles.js. */
+export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "member"];
 
 /* ---------------- #813–#815 research samples (synthetic) ---------------- */
 

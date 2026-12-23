@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { allocate, localInstant } from "../worker/lib/risk/cash-allocator.js";
 import { returns, pathFromReturns } from "../worker/lib/risk/performance-ledger.js";
 import { treasurySection, performanceSection, freePreview } from "../worker/lib/risk/pro-report-sections.js";
@@ -224,14 +225,16 @@ function mandateData() {
   const prior = validatePolicy({ ...base, version: "v3", threshold: { percent: "80", op: "gt" } }).policy;
   const next = validatePolicy({ ...base, version: "v4 (proposed)", threshold: { percent: "60", op: "gt" } }).policy;
   const positions = [
-    { position_id: "Issuer A notes", value: "8004", groups: { issuer: "Issuer A", custodian: "Custodian K", oracle: "Oracle O1", bridge: "none", market: "Market M1" } },
-    { position_id: "Issuer B fund", value: "1996", groups: { issuer: "Issuer B", custodian: "Custodian K", oracle: "Oracle O2", bridge: "Bridge X", market: "Market M2" } },
+    { asset_id: "ast_aaa", position_id: "Issuer A notes", value: "8004", groups: { issuer: "Issuer A", custodian: "Custodian K", oracle: "Oracle O1", bridge: "none", market: "Market M1", asset: "Issuer A notes" } },
+    { asset_id: "ast_bbb", position_id: "Issuer B fund", value: "1996", groups: { issuer: "Issuer B", custodian: "Custodian K", oracle: "Oracle O2", bridge: "Bridge X", market: "Market M2", asset: "Issuer B fund" } },
   ];
   const frozen = [...positions];
   const unknownDenom = [...positions, { position_id: "Unpriced vault share", value: null, groups: { issuer: "Issuer C" } }];
   const ev = evaluatePolicy(prior, frozen, { at });
   const ex = withExceptions(ev, [{ id: "EX-12", key: "Issuer A", policy_version: "v3", assigned_to: "Reviewer R-4", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace: [{ at: "2026-12-02", by: "M-2", action: "requested" }, { at: "2026-12-03", by: "R-4", action: "approved" }] }], { now: at });
-  return { at, prior, next, positions, current: ex, dry: dryRun(prior, next, frozen, { at }), unknown: evaluatePolicy(prior, unknownDenom, { at }), preview: freePreview("treasury_schedule"),
+  return { at, prior, next, positions, current: ex, dry: dryRun(prior, next, frozen, { at }), unknown: evaluatePolicy(prior, unknownDenom, { at }),
+    preview: { value: "Compare a draft investment policy against the current revision and export the decision record." },
+    evidence_ids: ["EV-X7-EXPOSURE", "EV-X7-POLICY"],
     exactCases: ["8000", "8004", "8006"].map((a) => ({ share: (Number(a) / 100).toFixed(2) + "%", state: evaluatePolicy(prior, [{ position_id: "a", value: a, groups: { issuer: "A" } }, { position_id: "b", value: String(10000 - Number(a)), groups: { issuer: "B" } }], { at }).decisions[0].state })) };
 }
 
@@ -256,31 +259,61 @@ function fxData() {
 
 function mandatePage() {
   const data = mandateData();
+  const groups = ["issuer", "custodian", "oracle", "bridge", "market", "asset"];
+  const options = groups.map((g) => `<option>${g}</option>`).join("");
   const body = `
 <h1>Investment policy limits</h1>
-<p class="k">As of <time datetime="${data.at}">10 Dec 2026</time> · frozen exposure · policy owner ${data.prior.owner} · review ${data.prior.required_review}</p>
+<p id="mandate-scope" class="k">As of <time datetime="${data.at}">10 Dec 2026</time> · policy owner ${data.prior.owner} · review ${data.prior.required_review}</p>
 <div role="status" aria-live="polite" id="live"></div>
+<style>
+#mandate-workspace input:not([type=checkbox]),#mandate-workspace textarea{min-height:44px;padding:8px 12px;border:1px solid #3a3a3a;border-radius:8px;background:#171717;color:inherit;font:inherit;max-width:100%}
+#mandate-workspace :is(input,textarea):focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#mandate-workspace textarea{display:block;width:100%;margin:8px 0;font-family:monospace}
+#mandate-workspace ul{overflow-wrap:anywhere}
+.mandate-field{display:grid;align-content:start;gap:4px;min-width:0}
+</style>
+<div id="mandate-workspace">
+<details id="import-review"><summary>Review local positions</summary><div>
+<p class="k">Use synthetic asset IDs ast_aaa and ast_bbb. Marks are frozen at the cutoff above. Unresolved rows stay in the comparison.</p>
+<form id="entry" class="toolbar">
+  <label class="mandate-field">Asset <select name="asset"><option value="ast_aaa">Issuer A notes</option><option value="ast_bbb">Issuer B fund</option></select></label>
+  <label class="mandate-field">Quantity <input name="quantity" inputmode="decimal" size="10" required></label>
+  <button type="submit">Add row to CSV</button>
+</form>
+<label for="csv">Local CSV</label>
+<textarea id="csv" rows="5" spellcheck="false">asset_id,quantity
+ast_aaa,1
+ast_bbb,1</textarea>
+<div class="toolbar"><button id="review-csv" type="button">Review CSV</button><button id="undo-csv" type="button">Undo edits</button><button id="cancel-csv" type="button">Cancel review</button></div>
+<ul id="import-notes" aria-label="CSV review"></ul>
+<label id="duplicate-confirm" hidden><input id="keep-duplicates" type="checkbox"> Retain duplicate rows as separate lots</label>
+<button id="use-csv" type="button" disabled>Use reviewed positions</button>
+</div></details>
 <div class="grid">
 <section class="card" aria-labelledby="h-prior"><h2 id="h-prior">Current policy ${data.prior.version}</h2><p>Single issuer above ${data.prior.threshold.percent}% of portfolio value is a breach.</p><ul id="prior"></ul></section>
-<section class="card" aria-labelledby="h-next"><h2 id="h-next">Proposed ${data.next.version}</h2><p>Single issuer above ${data.next.threshold.percent}% (dry run on the same frozen exposure).</p><ul id="next"></ul></section>
+<section class="card" aria-labelledby="h-next"><h2 id="h-next">Draft policy</h2>
+<form id="draft">
+  <div class="toolbar">
+    <label class="mandate-field">Group by <select name="group">${options}</select></label>
+    <label class="mandate-field">Denominator <select name="denominator"><option value="portfolio_value">Portfolio value</option><option value="assessed_value">Assessed value</option></select></label>
+    <label class="mandate-field">Comparison <select name="operator"><option value="gt">Above</option><option value="ge">At or above</option></select></label>
+    <label class="mandate-field">Limit (%) <input name="percent" inputmode="decimal" size="8" value="${data.next.threshold.percent}" required></label>
+  </div>
+  <div class="toolbar"><button type="submit">Run comparison</button><button type="button" id="reset-draft">Reset draft</button><button type="button" id="keep-revision">Keep revision for review</button></div>
+</form>
+<p id="comparison-basis" class="k"></p><ul id="next"></ul><p id="revision-status" class="k"></p>
+</section>
 </div>
-<section aria-labelledby="h-exp"><h2 id="h-exp">Exposure by group</h2><div class="toolbar"><label for="grp">Group by </label><select id="grp">${["issuer", "custodian", "oracle", "bridge", "market"].map((g) => `<option>${g}</option>`).join("")}</select></div>
-<div class="tablewrap"><table id="exp"><caption class="k">Values in USD. Unassessed positions are listed, never dropped.</caption><thead><tr><th scope="col">Group</th><th scope="col">Position</th><th scope="col" class="num">Value</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-exp"><h2 id="h-exp">Exposure by group</h2><div class="toolbar"><label for="grp">Group by </label><select id="grp">${options}</select></div>
+<div class="tablewrap"><table id="exp"><caption id="coverage" class="k"></caption><thead><tr><th scope="col">Group</th><th scope="col">Position</th><th scope="col" class="num">Value (USD)</th></tr></thead><tbody></tbody></table></div></section>
 <section aria-labelledby="h-exact"><h2 id="h-exact">Exact threshold check</h2><ul>${data.exactCases.map((c) => `<li>${c.share}: <span class="${c.state === "breach" ? "s-bad" : "s-ok"}">${c.state}</span></li>`).join("")}</ul>
 <p class="s-warn">With an unpriced vault share the result is <strong>${data.unknown.decisions[0].state}</strong> (${data.unknown.decisions[0].reason.replace(/_/g, " ")}), not clear.</p></section>
-<section aria-labelledby="h-ex"><h2 id="h-ex">Exception</h2><div id="exc"></div></section>
-<section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div></section>`;
-  const script = commonScript + `
-const currentSection = () => ({ section_hash: "sha256:policy-comparison-preview", rows: DATA.dry.changes });
-const li = (d) => '<li><span class="' + (d.state === "breach" ? "s-bad" : d.state === "clear" ? "s-ok" : "s-warn") + '">' + esc(d.key) + ': ' + esc(d.state) + (d.excepted ? ' (exception EX-12 active, breach still shown)' : '') + '</span></li>';
-document.getElementById("prior").innerHTML = DATA.current.decisions.map(li).join("");
-document.getElementById("next").innerHTML = DATA.dry.proposed.decisions.map(li).join("");
-function exp(){ const g = document.getElementById("grp").value; document.querySelector("#exp tbody").innerHTML = DATA.positions.map((p) => '<tr><td>' + esc(p.groups[g]) + '</td><td>' + esc(p.position_id) + '</td><td class="num">' + fmt(p.value) + '</td></tr>').join(""); say("Grouped by " + g + "."); }
-document.getElementById("grp").onchange = exp; exp();
-const e = DATA.current.decisions.find((d) => d.exception);
-document.getElementById("exc").innerHTML = '<p>' + esc(e.exception.id) + ' assigned to ' + esc(e.exception.assigned_to) + ', ' + esc(e.exception.state) + ', expires ' + esc(e.exception.expires_at.slice(0,10)) + '. When it expires or is rejected the breach is shown again.</p><ol>' + e.exception.trace.map((t) => '<li>' + esc(t.at) + ' ' + esc(t.by) + ' ' + esc(t.action) + '</li>').join("") + '</ol>';
-reportControls("policy_comparison");
-`;
+<section aria-labelledby="h-ex"><h2 id="h-ex">Recorded exception</h2><div id="exc"></div><p><a href="treasury.html">Review cash deadlines and settlement scenarios</a></p></section>
+<section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div><button id="decision-pair" type="button" hidden>Download decision comparison</button><div id="attached-report" hidden></div></section>
+</div>`;
+  const client = buildSync({ entryPoints: [path.join(root, "scripts/prototype-mandate-client.js")],
+    absWorkingDir: root, bundle: true, write: false, platform: "browser", target: "es2022", format: "iife" }).outputFiles[0].text;
+  const script = commonScript + "\nlet mandateSection;\nconst currentSection = () => mandateSection;\n" + client;
   return page({ title: "#827 investment policy limits · research prototype", body, data, script });
 }
 

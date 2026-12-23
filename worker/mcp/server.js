@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { getRating, getEvidence, postStress, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
-import { grantFor, MCP_SCOPES, TOOL_SCOPE } from '../lib/mcp-grants.js';
+import { grantFor, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
 import { readBoundedJson } from '../lib/bounded-json.js';
@@ -87,7 +87,8 @@ export function createMcpServer(deps) {
   // Every entry says how many fields left the account (owner decision S06-2): the number of top-level
   // structuredContent keys the host received, the level the consent preview is checked at. Anything
   // that returns no account data, including every refusal, logs 0. Never values, ids or tokens.
-  const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), fields: 0, ...e });
+  // Entries older than 90 days are deleted on every write (S06-4; recordActivity).
+  const log = (e) => recordActivity(deps.grants, e, deps.now());
 
   function reportStatus(grant, ctx, report_id) {
     for (const r of deps.store.reports.values()) {

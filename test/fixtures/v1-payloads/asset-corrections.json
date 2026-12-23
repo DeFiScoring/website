@@ -8,16 +8,24 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"67a7c0d3e3676ecc7d9a874de72fbd51\""
+    "etag": "\"db28108d02f7fecd535e123c1d4db69e\""
   },
   "body": {
     "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+      },
       "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
       "marker": "none",
       "policy_url": "/methodology/corrections/",
       "entries": [
         {
           "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
+          "subject": {
+            "subject_type": "asset",
+            "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+          },
           "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
           "subject_type": "asset",
           "field": "issuer",
@@ -72,12 +80,20 @@
           "request_id": "string",
           "restatement_ref": "null",
           "state": "string",
+          "subject": {
+            "subject_id": "string",
+            "subject_type": "string"
+          },
           "subject_id": "string",
           "subject_type": "string"
         }
       ],
       "marker": "string",
       "policy_url": "string",
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      },
       "subject_id": "string"
     },
     "links": {

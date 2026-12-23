@@ -35,9 +35,9 @@ Rules:
 | `page.research-compare` | /research/compare/ | #219 | public | — | `rate_limited` |
 | `page.research-rating` | /research/rating/ | #220 | public | — | `rate_limited` |
 | `page.research-changelog` | /research/changelog/ | #220 | public | — | `rate_limited` |
-| `page.asset-watchlists` | /research/watchlists/ | #226 | signed_in | `asset_watchlist.size` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `page.asset-watchlists` | /research/watchlists/ | #226 | signed_in | `asset_watchlist.size` | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.threshold-rule` | /research/alerts/rule/ | #227 | paid (from pro) | `alerts.rules` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
-| `page.saved-views` | /research/views/ | #233 | signed_in | `saved_views.count` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `page.saved-views` | /research/views/ | #233 | signed_in | `saved_views.count` | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.portfolio-analysis` | /research/portfolio/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `tier_required`, `subscription_lapsed` |
 | `page.portfolio-import` | /research/portfolio/import/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.reviewer-incident` | /research/review/incident/ | #225 | signed_in | none (reviewer role and scope, provisional) | `sign_in_required`, `subscription_lapsed`; out of scope reads as not found |
@@ -59,11 +59,11 @@ Rules:
 | `api.methodology-changes` | GET /api/v1/methodology/changes | #220 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset-evidence` | GET /api/v1/assets/{id}/evidence | #222 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.licences` | GET /api/v1/licences | #222 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
-| `feature.asset-watchlist` | /research/watchlists/ (route per #216) | #226 | signed_in | `asset_watchlist.size` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `feature.asset-watchlist` | /research/watchlists/ (route per #216) | #226 | signed_in | `asset_watchlist.size` | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.threshold-alerts` | alert rules on assets, watchlists, portfolios | #227 | paid (from pro) | `alerts.rules` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `feature.portfolio-import` | read-only portfolio import | #229 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.stress-lab` | stress lab scenarios | #231 | paid (from pro) | `simulator.runs.day` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
-| `feature.saved-views` | saved views (live or pinned) | #233 | signed_in | `saved_views.count` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `feature.saved-views` | saved views (live or pinned) | #233 | signed_in | `saved_views.count` | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.report-history` | export history and reproducible report | #234 | paid (from plus) | `reports.stored` (proposed) | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `page.dependencies` | /research/dependencies/ | #518 | public | — | `rate_limited` |
 | `api.subject-dependencies` | GET /api/v1/subjects/{type}/{id}/dependencies (proposed, not served) | #518 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
@@ -113,10 +113,13 @@ Open for the worker owner (the test prints these as notes and does not fail on t
   licences. They are covered once they land.
 
 ## For the worker/API owner (not changed here)
-- Proposed new quota keys, with no values: `asset_watchlist.size` (#226, separate from the wallet
-  `watchlist.size`), `portfolio.imports` (#229),
-  `saved_views.count` (#233), `reports.stored` (#234). Values follow baseline
-  measurement and licence review.
+- Set by the owner on 2026-12-22: `asset_watchlist.size` (#226, separate from
+  the wallet `watchlist.size`) and `saved_views.count` (#233) are each 5 on
+  Free, 50 on Pro, 500 on Plus and 100000 on Enterprise. `GET /api/quota`
+  lists each one only while its feature is switched on.
+- Proposed new quota keys, with no values: `portfolio.imports` (#229) and
+  `reports.stored` (#234). Values follow baseline measurement and licence
+  review.
 - `getSubscription()` returns `free/active` when `HEALTH_DB` is missing. That
   is safe for paid features only because free has no paid entitlements. A
   failed lookup is not distinguished from "no subscription", so
