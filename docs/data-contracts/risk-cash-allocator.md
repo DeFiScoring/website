@@ -1,6 +1,6 @@
 # Restricted cash allocator (R7, #766)
 
-Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/1`); test `test/risk-cash-allocator.mjs`. Single currency, read-only, exact.
+Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/2`); test `test/risk-cash-allocator.mjs`. Single currency, read-only, exact.
 
 **Inputs.**
 - Sources are `cash`, `receipt`, `claim` and `facility`, each with `amount` (a value, `{low, high}` or null for unknown), `uses` (restriction), `available_at` or `bank_credit_at`, `fee` and `scenario`.
@@ -19,3 +19,10 @@ Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/1`); test `test/risk
 ## Residual additions (S15, 2026-12-16)
 
 Each canonical source id is counted once; a repeat listing lands in `excluded_sources` with `duplicate_source_id`. One id listed with different terms is refused in full (`conflicting_source_id`), whatever the order. Sources sharing a `resource_id` route through one node capped at `input.resources[id].cap`, or at the largest member cap when no cap is declared, so shared liquidity is allocated once (`shared_resources` reports cap and use, and `remaining` never shows a route more than its resource has left). Bill output carries `due_at` and `cutoff_at`.
+
+## Version 2 (2026-12-23): borrowed money counted once
+
+- Bills that share a cutoff share the claims due by it. Version 1 let each bill draw the whole base, so two early bills could both be covered by one claim.
+- A claim named twice by one facility counts once. A claim pledged to several facilities backs none of them (`pledged_to_several_facilities`).
+- An unreviewed claim, or one listed with conflicting terms, cannot back a facility.
+- A claim's amount may be a range or unknown, like any other. An unknown amount gives a range from no gap to the whole gap.
