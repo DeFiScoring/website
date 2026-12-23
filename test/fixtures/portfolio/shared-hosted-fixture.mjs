@@ -14,7 +14,9 @@ function mockBinding(hf, account_scope, book_id, sources = []) {
 
 export function syntheticLedger(book) {
   return new PayerLedger({ payer_id: "pay_a", period: "2026-12", caps: { payer: 100_000_000n,
-    members: { usr_a: 60_000_000n }, books: { [book]: 100_000_000n } }, policy_version: "pol-1", tariff_multiplier: 5n });
+    members: { usr_a: 60_000_000n }, books: { [book]: 100_000_000n } }, policy_version: "pol-1", tariff_multiplier: 5n },
+  // The current entitlement record, which the ledger reads before each hold and model call (#1344).
+  { readHostedAuthority: () => ({ account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-1", version: 1 }) });
 }
 
 export function hostedFixture({ view, ledger, accountScope, hf, coverage, exclusions, deterministic, evidence = [] }) {
