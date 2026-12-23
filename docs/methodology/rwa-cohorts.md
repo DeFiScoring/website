@@ -1,6 +1,6 @@
 # RWA size cohorts: definitions and sources
 
-Status: **decided, rules 2.0.0** (#171). The project owner chose to follow RWA.xyz's structure. Transform: `worker/lib/cohort-transforms.js` (`COHORT_TRANSFORMS_VERSION` 2.0.0).
+Status: **decided, rules 2.0.0** (#171), with the as-of rule added in 2.1.0. The project owner chose to follow RWA.xyz's structure. Transform: `worker/lib/cohort-transforms.js` (`COHORT_TRANSFORMS_VERSION` 2.1.0).
 
 #171 asked for working definitions to be written only after the referenced distributed/represented framework had been read. That framework is RWA.xyz's. This note quotes it from primary sources, retrieved 11 December 2026, states the rules the transform follows, and lists what remains open. Nothing here is measured data, and no budget or threshold value is set.
 
@@ -57,6 +57,8 @@ The transform is stricter than RWA.xyz in three places, each deliberate (#164, #
 - It does not carry a stale NAV forward.
 - It withholds unreconciled supply.
 - It requires evidence for each asset's tokenization type.
+
+Rules 2.1.0 keep every value above and add one rule: a snapshot uses only steward evidence reviewed by its date. A type or an observation reviewed later is `type-reviewed-after-snapshot` or `curated-reviewed-after-snapshot`, so rebuilding an old snapshot cannot include what it could not have known. An excluded NFT collection also carries its review state.
 
 Rules 1.0.0 ranked three separate measures (`rwa_distributed` = supply × market price, `rwa_represented` = an issuer-stated amount, and `rwa_nav` = fund NAV). Those cohorts and measure names are retired.
 
