@@ -1,6 +1,6 @@
 # Performance ledger and hold benchmark (R8, #767)
 
-Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/1`); test `test/risk-performance-ledger.mjs`. Exact rationals.
+Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/2`); test `test/risk-performance-ledger.mjs`. Exact rationals.
 
 - `returns({opening, periods})`: closing value, time-weighted `strategy_return` and `investor_pnl`. Withheld on zero starting capital or a missing mark.
 - `moneyWeighted(flows)`: the per-period IRR, reported only when it is unique (exactly one sign change). Otherwise `money_weighted_not_unique`.
@@ -20,3 +20,11 @@ Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/1`); test `t
 ## Residual additions (S15 batch 2, 2026-12-16)
 
 In `rollForward`, internal transfers must net to zero within the boundary, otherwise the comparison is blocked with `unmatched_internal_transfer`. Outflow kinds (cost, fee, withdrawal, trading_cost, management_fee) are stated as positive magnitudes. A negative outflow, the signed convention of `returns()`, blocks with `sign_convention` and is never turned into an inflow.
+
+## Version 2 (S07, 2026-12-23)
+
+- `moneyWeighted` searches growth from one millionth to a million times per period. Outside that range it returns `money_weighted_out_of_range`. Version 1 searched from 0.001 to 1,000 and reported a bound as the rate, so a 99.99% loss came out as a gain of 99,900%.
+- `returns` withholds with `negative_value` when a sub-period starts, ends or continues below zero.
+- `rewardStep` withholds with `counter_decreased` or `invalid_collection`. `netReturn` withholds a missing charge, a negative charge or negative capital.
+- `rollForward` accepts only the kinds in `LINE_KINDS`; any other blocks with `unknown_line_kind`. Before, an unknown kind was added as income. It also blocks on `duplicate_line` (one id twice), `invalid_fx`, a negative contribution (`sign_convention`), and `closing_not_observed`. A line with no `ccy` is in the reporting currency.
+- `holdBenchmark` withholds an empty basket and a negative price.

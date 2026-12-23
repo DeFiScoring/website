@@ -69,6 +69,8 @@ Rendered from the contract by `roleMatrixMarkdown`. The test fails if this table
 - a grant expires within `max_grant_days` (90), and `revoked_at` ends it early;
 - unknown roles, unknown fields and duplicate ids are refused.
 
+`reviewerGate()` checks the registry on every call. While it is invalid, every decision is refused and recorded as `registry-invalid`.
+
 The real registry is owner-held configuration outside the repository. Granting reviewers is an owner action. The tests use only synthetic registries.
 
 ## Decision order and reasons

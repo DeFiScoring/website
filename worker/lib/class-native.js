@@ -87,10 +87,14 @@ export function topShare(shares, n) {
 /**
  * Halt and degraded hours inside the window, clipped to it. Intervals of one kind are
  * merged first, so a redelivered or overlapping report of the same period counts once (#621).
+ * Time both halted and degraded counts as halted only (owner decision 2026-12-23, #187).
  */
 export function outageHours(incidents, { from, to }) {
-  const hours = (kind) => unobservedHours((incidents || []).filter((i) => i && i.kind === kind), { from, to });
-  return { halt_hours: hours('halt'), degraded_hours: hours('degraded') };
+  const hours = (kinds) => unobservedHours((incidents || []).filter((i) => i && kinds.includes(i.kind)), { from, to });
+  const halt_hours = hours(['halt']);
+  // Degraded only = time under either kind, less the halted time. Rounded to the millisecond so the subtraction leaves no residue.
+  const degraded_hours = Math.round((hours(['halt', 'degraded']) - halt_hours) * HOUR) / HOUR;
+  return { halt_hours, degraded_hours };
 }
 
 /**
