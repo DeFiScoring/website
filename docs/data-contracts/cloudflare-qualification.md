@@ -25,6 +25,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
 - **Numeric chain ids.** These match EVM families only, so Aptos's chain id 1 never resolves to Ethereum.
 - **Node families.** Running any client counts as node hosting and is excluded on Cloudflare.
   - The RAM, disk, peer-transport, resync and operator fields are `null` / `unverified`. Each vendor link has `checked_on: null`. A reviewer records each figure with a dated link. No figure is taken from memory.
+- **Per-network record.** `docs/decisions/network-qualification.{json,md}` joins each decision with its identity, finality, registry row, adapter, evidence and what is missing. `node scripts/validation/network-qualification.mjs --write` regenerates it; `test/risk-release-gates.mjs` fails if it is stale or shows more than its inputs support.
 - **Human view.** The `.md` view is generated: `node scripts/network-admission-view.mjs` writes it, and `--check` fails if it is stale.
 
 ## C2: Gateway gates and permitted uses (#786)
@@ -110,6 +111,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
 - **Reconciliation.** Monthly, annual and three-year totals reconcile before and after credits, and `reconcile` lists any break.
 - **Currency.** USD/CHF needs a dated rate; without one, the CHF figures are not computed.
 - **Prices.** Prices come only from the owner-dated `load-prices.json`. Any meter without a dated price there (Durable Objects, Queues, Workflows, R2, RPC, logs, AI, browser rendering) is a named variable, and makes the total a lower bound.
+- **Unstated usage.** A meter a profile does not mention is not a meter at 0. It is listed in `unstated_units`, its line is null and the total is a lower bound. Today every committed profile leaves out 12 of the 21 meters, storage, CPU and logs among them.
 - **Unit costs.** Unit costs cover 1,000 wallet scores, a protocol assessment, a monitored wallet-month and a Pro report. A unit that uses an unpriced meter is `unknown`; its known part is still reported.
 - **Not yet measured.** `storageWorkload` gives repeatable operation counts for bounded D1 projections against partitioned R2 scans. Latency, storage high-water mark, queue age, calls per block, retry amplification and restore time stay `not_measured` until the isolated run (#80, #203).
 - **Thresholds.** The pause and shard thresholds are proposals, each with a rollback condition.

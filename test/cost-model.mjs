@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { add, cmp, mul, sum } from "../worker/lib/decimal.js";
-import { MONTHS, PROFILES, monthCost, projection, reconcile, storageWorkload, unitCost, usageAt } from "../worker/lib/cost-model.js";
+import { METERED_UNITS, MONTHS, PROFILES, monthCost, projection, reconcile, storageWorkload, unitCost, usageAt } from "../worker/lib/cost-model.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => JSON.parse(fs.readFileSync(path.join(root, f), "utf8"));
@@ -52,6 +52,18 @@ check("the profile file holds synthetic usage only (no amount, account or bill f
   const broken = structuredClone(g); broken.months[0].net = "6";
   check("a tampered month fails reconciliation", reconcile(broken).includes("months_net"));
   check("no float creeps in: every amount is a decimal string", g.months.every((m) => typeof m.gross === "string" && typeof m.net === "string"));
+}
+
+// ---- usage a profile does not state is unknown, not zero ----
+{
+  const all = Object.fromEntries(METERED_UNITS.map((u) => [u, "0"])), sheet = { plan: { base_fee_usd_per_month: "5" }, units: {} };
+  const run = (usage, replay_usage) => projection({ prices: sheet, profile: { id: "initial", usage, replay_usage }, grant: null, fx: null });
+  const stated = run(all), { r2_storage_gb: _gone, ...rest } = all, partial = run(rest);
+  check("every meter stated as 0: the total is exact", !stated.total_is_lower_bound && stated.unstated_units.length === 0 && stated.months[0].lines.r2_storage_gb.cost === "0");
+  check("a meter left out is named, its line is null and the total is a lower bound",
+    partial.total_is_lower_bound && partial.months[0].gross_is_lower_bound && partial.unstated_units.join() === "r2_storage_gb" && partial.months[0].lines.r2_storage_gb.cost === null && reconcile(partial).length === 0, partial.unstated_units);
+  check("a meter stated only as replay usage is stated", run(rest, { r2_storage_gb: "0" }).unstated_units.length === 0);
+  check("the committed profiles state no storage, CPU or log usage, and say so", PROFILES.every((id) => ["d1_storage_gb", "r2_storage_gb", "worker_cpu_ms", "logs_events"].every((u) => projection({ prices, profile: profile(id), grant: null, fx: null }).unstated_units.includes(u))));
 }
 
 // ---- per-unit meters (storage GB-month, transfer GB) ----

@@ -2,6 +2,7 @@
 // and per-product release matrix, over synthetic records.
 import { readFileSync, existsSync } from 'node:fs';
 import * as V1 from '../scripts/validation/pilot-decision.mjs';
+import * as NQ from '../scripts/validation/network-qualification.mjs';
 import * as V2 from '../scripts/validation/ui-release-gate.mjs';
 import * as V3 from '../scripts/validation/release-matrix.mjs';
 
@@ -12,6 +13,26 @@ function check(name, cond, detail) {
 }
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const codes = (ps) => ps.map((p) => p.code);
+
+/* ---------------- per-network qualification record (#785) ---------------- */
+{
+  const at = (r, slug) => r.networks.find((n) => n.slug === slug);
+  const input = NQ.load(), rec = NQ.build(input);
+  const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+  check('network qualification: the committed record and page match their inputs', Object.entries(NQ.files(rec)).every(([p, t]) => existsSync(new URL('../' + p, import.meta.url)) && read(p) === t));
+  check('network qualification: the same 25 networks as the pilot packet, none admitted, 24 blocked',
+    rec.networks.map((n) => n.network).join() === V1.NETWORKS.join() && rec.summary.admitted === 0 && rec.summary.blocked === 24 && NQ.problems(rec).length === 0, [rec.summary, NQ.problems(rec)]);
+  check('network qualification: Ethereum has fixture evidence only, with every live column at 0',
+    at(rec, 'ethereum').evidence.kind === 'fixture' && at(rec, 'ethereum').live_methods.test === 0 && at(rec, 'ethereum').live_methods.mainnet === 0 && rec.summary.live_evidence === 0, at(rec, 'ethereum'));
+  check('network qualification: a non-EVM network has no adapter and no registry row, even with a numeric id',
+    ['aptos', 'xrp-ledger', 'solana'].every((x) => at(rec, x).adapter === null && at(rec, x).registry_chain === null && at(rec, x).missing.includes('adapter')));
+  check('network qualification: every network needs an approved finality policy and a reviewer', rec.networks.every((n) => n.missing.includes('approved_finality_policy') && n.missing.includes('reviewer')));
+  const edit = (slug, patch) => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === slug), patch); return codes(NQ.problems(NQ.build(i))); };
+  check('network qualification: admitting a network without its evidence is a problem', edit('ethereum', { decision: 'admitted' }).includes('admitted_with_missing_evidence'));
+  check('network qualification: a blocked network with any source is a problem', edit('base', { effective_source: 'fixture' }).includes('blocked_network_with_source') && edit('base', { effective_source: 'rpc' }).includes('live_source_without_admission'));
+  check('network qualification: a value marked unverified is never shown as recorded', (() => { const i = clone(input); i.admission.production[0].genesis.status = 'unverified'; const n = at(NQ.build(i), 'ethereum'); return n.identity.genesis.value === null && n.missing.includes('genesis_or_equivalent'); })());
+  check('network qualification: a dropped network is a problem', (() => { const i = clone(input); i.admission.production.pop(); return codes(NQ.problems(NQ.build(i))).includes('not_25_networks'); })());
+}
 
 /* ------------------------------ #832 V1 ------------------------------ */
 // Synthetic admission table in #884's shape: 25 production rows + 2 test scopes.
