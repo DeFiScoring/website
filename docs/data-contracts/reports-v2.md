@@ -39,6 +39,30 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
+### Client workflow routes
+
+Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, through the real router. All need a session. A storage failure is `503`, never an empty list. The server keeps digests, roles and decisions here, never report figures.
+
+| Route | Flag | Who | Notes |
+|---|---|---|---|
+| `GET /books` | `client_books` | any member | Books this person can open now. A client viewer does not get the owner's label. |
+| `POST /books` | `client_books` | accounts in `PRO_CLIENT_BOOK_ACCOUNTS` | Body `{client_alias}`. The list is a JSON array of account ids. Unset means nobody; a plan alone never grants it. |
+| `GET`, `POST /books/{id}/members` | `client_books` | owner | Body `{user_id, role, expires_at}`; role is `analyst`, `reviewer` or `client_viewer`. A new role replaces the old one. |
+| `DELETE /books/{id}/members/{user_id}` | `client_books` | owner | Ends every role that person holds on the book. The owner's own role is fixed. |
+| `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision. |
+| `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
+| `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
+| `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and does not see withdrawn copies. |
+| `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of the copy see the reason. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
+| `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent. The token is returned once and never stored. |
+| `DELETE /links/{id}` | `report_sharing` | owner | Closes the link for good. |
+| `GET`, `POST /schedules` | `report_sync` | Pro member | Body `{cadence, tz, template_id, book_id?}`. Needs the `sync` consent. Without `book_id` it is a personal draft. |
+| `POST /schedules/{id}/state` | `report_sync` | its owner | Body `{action: pause, resume, skip or cancel, period_key?}`. |
+
+Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
+
+`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. It prepares an id for the period and nothing else: the member's device builds the report when they open it. No cron calls it yet; the line for `worker/index.js` is requested on #200.
+
 ## Storage (`migrations/0070_pro_reports.sql`)
 
 The tables stay empty while the restricted flags are off.

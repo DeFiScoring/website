@@ -9,7 +9,7 @@
 //   transition(db, { review_id, to, actor, reason, expected_version, now }) → one winner per version
 //   invalidateOnChange(db, { book_id, old_digest, actor, now })   an edit/correction voids approval
 //   recordConsent / revokeConsent / activeConsent / listConsents
-//   inbox(db, { user_id, now })
+//   inbox(db, { user_id, now }), listBooks, listMembers, removeMember, getReview, ownerConsents
 //   clientSwitchPurge(state)                                       client-side purge list
 // ----------------------------------------------------------------------------
 
@@ -63,13 +63,48 @@ export async function createBook(db, { book_id, org_id, owner_user_id, kind, cli
 }
 
 export async function grantMandate(db, { mandate_id, book_id, user_id, role, purpose, expires_at, now }) {
-  const prev = await db.prepare(`SELECT MAX(grant_revision) AS r FROM pro_mandates WHERE book_id = ? AND user_id = ?`).bind(book_id, user_id).first();
-  const rev = (prev?.r || 0) + 1;
   const exp = instant(expires_at);
   if (!exp) return { ok: false, reason: "invalid_expiry" };
-  await db.prepare(`INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, grant_revision, created_at) VALUES (?,?,?,?,?,?,?,?)`)
-    .bind(mandate_id, book_id, user_id, role, purpose, exp, rev, now).run();
-  return { grant_revision: rev };
+  // Numbered in the insert itself, so two grants made at once cannot share a revision.
+  await db.prepare(`INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, grant_revision, created_at)
+    SELECT ?,?,?,?,?,?, COALESCE(MAX(grant_revision), 0) + 1, ? FROM pro_mandates WHERE book_id = ? AND user_id = ?`)
+    .bind(mandate_id, book_id, user_id, role, purpose, exp, now, book_id, user_id).run();
+  const row = await db.prepare(`SELECT grant_revision FROM pro_mandates WHERE mandate_id = ?`).bind(mandate_id).first();
+  return { grant_revision: row.grant_revision };
+}
+
+/** A person's newest role on a book decides; an older one never applies again. */
+const NEWEST = `NOT EXISTS (SELECT 1 FROM pro_mandates n WHERE n.book_id = m.book_id AND n.user_id = m.user_id AND n.grant_revision > m.grant_revision)`;
+
+/** Books this person can open now. A client viewer does not see the owner's private label. */
+export async function listBooks(db, { user_id, now }) {
+  const rows = (await db.prepare(`SELECT b.book_id, b.client_alias, b.created_at, m.role, m.expires_at FROM pro_mandates m JOIN pro_books b ON b.book_id = m.book_id
+      WHERE m.user_id = ? AND m.revoked_at IS NULL AND ${NEWEST} ORDER BY b.created_at, b.book_id`).bind(user_id).all()).results;
+  return rows.filter((r) => stillValid(r.expires_at, now)).map((r) => ({ book_id: r.book_id, role: r.role,
+    client_alias: r.role === "client_viewer" ? null : r.client_alias, created_at: r.created_at, expires_at: r.role === "owner" ? null : r.expires_at }));
+}
+
+/** Everyone but the owner who holds a role on the book, expired roles marked. */
+export async function listMembers(db, { book_id, now }) {
+  const rows = (await db.prepare(`SELECT m.mandate_id, m.user_id, m.role, m.expires_at, m.created_at FROM pro_mandates m
+      WHERE m.book_id = ? AND m.role <> 'owner' AND m.revoked_at IS NULL AND ${NEWEST} ORDER BY m.created_at, m.mandate_id`).bind(book_id).all()).results;
+  return rows.map((r) => ({ ...r, active: stillValid(r.expires_at, now) }));
+}
+
+/** Revokes every open role the person holds on the book. Returns how many. */
+export async function removeMember(db, { book_id, user_id, now }) {
+  const open = (await db.prepare(`SELECT mandate_id FROM pro_mandates WHERE book_id = ? AND user_id = ? AND role <> 'owner' AND revoked_at IS NULL`).bind(book_id, user_id).all()).results;
+  for (const m of open) await revokeMandate(db, { mandate_id: m.mandate_id, now });
+  return open.length;
+}
+
+export const getReview = (db, review_id) => db.prepare(
+  `SELECT review_id, book_id, revision_digest, manifest_digest, state, version, author_user_id, updated_at FROM pro_reviews WHERE review_id = ?`).bind(review_id).first();
+
+/** Whether the book's owner has an open consent of this scope for this book. */
+export async function ownerConsents(db, { book_id, scope }) {
+  const b = await db.prepare(`SELECT owner_user_id FROM pro_books WHERE book_id = ?`).bind(book_id).first();
+  return !!b && activeConsent(db, { user_id: b.owner_user_id, scope, book_id });
 }
 
 export async function revokeMandate(db, { mandate_id, now }) {
@@ -139,7 +174,7 @@ export async function inbox(db, { user_id, now }) {
   const rows = (await db.prepare(
     `SELECT r.review_id, r.book_id, r.revision_digest, r.state, r.version, r.author_user_id, r.updated_at, m.role, m.expires_at
        FROM pro_reviews r JOIN pro_mandates m ON m.book_id = r.book_id
-      WHERE m.user_id = ? AND m.revoked_at IS NULL
+      WHERE m.user_id = ? AND m.revoked_at IS NULL AND ${NEWEST}
         AND ((m.role = 'reviewer' AND r.state = 'submitted' AND r.author_user_id <> ?)
           OR (m.role IN ('owner','analyst') AND r.state IN ('changes_requested','draft') AND (r.assignee_user_id = ? OR r.author_user_id = ?)))
       ORDER BY r.updated_at`).bind(user_id, user_id, user_id, user_id).all()).results;

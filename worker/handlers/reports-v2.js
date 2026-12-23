@@ -24,6 +24,7 @@ import { resolveCapabilities, can, DEFAULT_FLAGS, DENIAL_REASONS } from "../../a
 import { authorizeBook, transition, activeConsent, recordConsent, revokeConsent, listConsents, consentDigest, CONSENT_TEXT, BOOK_ONLY_CONSENTS } from "../lib/pro/books.js";
 import { createIssueJob, publicJob } from "../lib/pro/issuance.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
+import { CLIENT_ROUTES, handleClientBooks, runReportSchedules } from "./client-books.js";
 
 const NO_STORE = { "content-type": "application/json", "cache-control": "no-store, private" };
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...NO_STORE, ...extra } });
@@ -56,12 +57,14 @@ export async function accountFor(env, user, nowMs = Date.now()) {
  *   issuance        env.PRO_ISSUANCE_ACCOUNTS (JSON array of user ids; unset = nobody)
  *   archive_consent an active `archive` consent receipt for exactly this book (or the account, without one)
  *   sync            an active `sync` consent receipt, matched the same way
+ *   client_mandate  with a book: a current role on it. Without: env.PRO_CLIENT_BOOK_ACCOUNTS (JSON array; unset = nobody)
+ *   recipient_share an active `client_share` consent receipt for exactly this book
  * A read failure grants nothing. Each receipt is read only while its flag is
  * on: with `report_issuance` or `report_sync` off the action is refused as
  * feature_disabled before any grant is looked at, so the lookup could not
  * change a decision (and its table may not be migrated yet).
  */
-export async function grantsFor(env, user, book_id = null) {
+export async function grantsFor(env, user, book_id = null, now = new Date().toISOString()) {
   let issuance = false;
   try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
   const flags = flagsOf(env);
@@ -70,6 +73,12 @@ export async function grantsFor(env, user, book_id = null) {
   };
   const grants = { issuance, archive_consent: flags.report_issuance ? await consented("archive") : false };
   if (flags.report_sync) grants.sync = await consented("sync");
+  // Client work: on one book, a current role; to open a new book, the owner's account list.
+  if (flags.client_books) {
+    if (book_id) grants.client_mandate = (await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id, action: "read", now }).catch(() => ({}))).ok === true;
+    else try { grants.client_mandate = JSON.parse(env.PRO_CLIENT_BOOK_ACCOUNTS || "[]").includes(user.id); } catch { grants.client_mandate = false; }
+  }
+  if (flags.report_sharing && book_id) grants.recipient_share = await consented("client_share");
   return grants;
 }
 
@@ -150,6 +159,11 @@ export async function handleReportsV2(request, env, deps) {
   const account = await accountFor(env, s.user, Date.parse(now));
   const grants = await grantsFor(env, s.user);
 
+  if (Object.hasOwn(CLIENT_ROUTES, parts[0])) {
+    const r = await handleClientBooks(request, parts, { db: env.HEALTH_DB, user: s.user, account, flags, now, quota: deps.quota || {}, grantsFor: (book_id) => grantsFor(env, s.user, book_id, now) });
+    return json(r.body, r.status);
+  }
+
   if (request.method === "GET" && parts[0] === "capabilities" && parts.length === 1) {
     const bookId = url.searchParams.get("book");
     let book = null;
@@ -205,3 +219,8 @@ export async function handleReportsV2(request, env, deps) {
 
   return json({ error: "not_found" }, 404);
 }
+
+/** The daily recurring-draft run. Off, and without a query, until `report_sync` is on. */
+export const runSchedules = (env, now = new Date().toISOString()) => runReportSchedules(env, {
+  now, flags: flagsOf(env), accountFor: (user) => accountFor(env, user, Date.parse(now)), grantsFor: (user) => grantsFor(env, user),
+});
