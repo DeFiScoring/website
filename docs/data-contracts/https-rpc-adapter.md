@@ -94,8 +94,8 @@ Endpoint states are `unverified`, `verified`, `wrong-network`,
 
 - the `ETH_RPC_URL` compatibility profile (below).
 
-Not covered here: parity with the managed-provider adapter on #199 replay data
-(S06).
+Parity with the managed gateway reader, on data exported from the same fixture
+chain, is in `test/sim-chain.mjs`.
 
 ## `ETH_RPC_URL` compatibility profile (#212, scope item 7)
 
