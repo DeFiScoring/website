@@ -204,6 +204,41 @@ await expectFail("a remote provider", createMockProvider({ id: "m-rem", locality
   check("remote: with only a remote provider, an unnamed request finds no local provider", !none.ok && none.error.code === "provider-unknown");
 }
 
+// ---------------------------------------------------------------- approval remains valid at each provider call
+{
+  const expiresAt = Date.parse("2026-12-19T13:00:00Z");
+  const approval = { provider_id: "cloud", approved_by: "owner-login", issue: "#1117", scope: "explicit-only", expires_at: new Date(expiresAt).toISOString() };
+  for (const phase of ["capabilities lookup", "model authorization", "capability negotiation"]) {
+    let time = expiresAt - 1;
+    let capabilitiesCalls = 0;
+    const remote = createMockProvider({ id: "cloud", locality: "remote", endpoint: "https://api.example.com" });
+    const describe = remote.capabilities;
+    remote.capabilities = () => {
+      capabilitiesCalls++;
+      if (phase === "capability negotiation") time = expiresAt;
+      return describe();
+    };
+    const rt = rtWith(remote, {
+      approvals: [approval],
+      now: () => time,
+      authorizeModel: async () => {
+        if (phase === "model authorization") time = expiresAt;
+        return true;
+      },
+    });
+    let outcome;
+    if (phase === "capabilities lookup") {
+      time = expiresAt;
+      outcome = await rt.capabilities("cloud");
+    } else {
+      outcome = await rt.generate({ ...base, provider: "cloud" });
+    }
+    check(`remote: expiration at ${phase} prevents the next provider call`,
+      !outcome.ok && outcome.error.code === "remote-not-approved"
+      && capabilitiesCalls === (phase === "capability negotiation" ? 1 : 0) && remote.stats.calls === 0, outcome);
+  }
+}
+
 // ---------------------------------------------------------------- no fallback
 {
   const failing = createMockProvider({ id: "a-fail", behaviour: "throw" });
@@ -244,6 +279,9 @@ await expectFail("a remote provider", createMockProvider({ id: "m-rem", locality
   check("output validation: finish_reason length below the limit is malformed", !lenLie.ok && lenLie.error.code === "malformed-output");
   const lying = await rtWith(createMockProvider({ behaviour: "lying-caps" })).generate(base);
   check("capabilities: an invalid document is refused before generate", !lying.ok && lying.error.code === "capabilities-invalid");
+  const provider = createMockProvider({ features: 1 });
+  const malformed = await rtWith(provider).generate(base).catch(() => null);
+  check("capabilities: non-array features yield a structured error", malformed?.error?.code === "capabilities-invalid" && provider.stats.calls === 0, malformed);
 }
 
 // ---------------------------------------------------------------- cancellation and deadlines
@@ -252,6 +290,27 @@ await expectFail("a remote provider", createMockProvider({ id: "m-rem", locality
   const p0 = createMockProvider();
   const r0 = await rtWith(p0).generate(base, { signal: pre.signal });
   check("cancel: an already aborted signal never reaches the provider", !r0.ok && r0.error.code === "cancelled" && p0.stats.calls === 0);
+
+  for (const expected of ["cancelled", "timeout"]) {
+    let allowModel;
+    const authorization = new Promise((resolve) => { allowModel = resolve; });
+    const provider = createMockProvider();
+    let capabilitiesCalls = 0;
+    const describe = provider.capabilities;
+    provider.capabilities = () => {
+      capabilitiesCalls++;
+      return describe();
+    };
+    const caller = new AbortController();
+    const pending = rtWith(provider, { authorizeModel: () => authorization })
+      .generate({ ...base, deadline_ms: expected === "timeout" ? 10 : 1000 }, { signal: caller.signal });
+    if (expected === "cancelled") caller.abort();
+    const outcome = await Promise.race([pending, sleep(250).then(() => null)]);
+    allowModel(true);
+    await pending;
+    check(`authorization: ${expected} settles before the gate resolves and keeps the provider idle`,
+      outcome?.error?.code === expected && capabilitiesCalls === 0 && provider.stats.calls === 0, outcome);
+  }
 
   const hang = createMockProvider({ id: "hang", behaviour: "hang" });
   const ctl = new AbortController();
