@@ -248,16 +248,80 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
   ok("phone: after Retry, leaving and browser Back, the picker matches the state shown", (await r.on()) === "Observed" && !/Protocol read failed/.test(await r.text()), await r.on());
   await r.ctx.close();
 
+  // ---------------------------------------------------- low review findings
+  const seenIn = async (b, q, v, has, not) => { const x = await open(b, q, v), tx = await x.text(); await x.ctx.close(); return [...has.filter((y) => !tx.includes(y)).map((y) => "missing: " + y), ...(not || []).filter((y) => tx.includes(y)).map((y) => "still there: " + y)].map((y) => `${b}?${q} ${y}`); };
+  const low = async (name, cases) => { const miss = (await Promise.all(cases.map((c) => seenIn(...c)))).flat(); ok(name, !miss.length, miss); };
+  const both = (q, has, not) => [["P15Phone", q, P390, has, not], ["P15Desk", q, D1440, has, not]];
+  await low("score card never says the evidence is unchanged when it was withheld or failed", ["failed", "stale", "oracle"].flatMap((x) => both(`scenario=${x}`, ["No protocol safety score"], ["evidence is unchanged", "evidence below is unchanged"])));
+  await low("each incident names its contract, the version live then, and what is not recorded", [...both("tab=lend", ["Contract: price oracle adapter. Earlier implementation: v1.0", "Contract: none, only the interface", "v3.0.0 was live that month, an earlier implementation", "Block and time not recorded · source [INCIDENT SOURCE]"]), ...both("tab=dex", ["Contract: DX-1 pool v1"]), ...both("tab=lst", ["Contract: withdrawal queue, version not recorded", "was on v2.0 that month"])]);
+  await low("a DEX withdrawal is a share of both tokens, and only converting to one has price impact", [...both("tab=dex", ["A pro rata share of both tokens", "no queue, no price impact", "[DEPTH BY SIZE]"], ["applies to large exits"]), ["P15Phone", "view=cmp", P390, ["Pro rata share of both tokens · no queue, no price impact"]]]);
+  await low("LS-1 reads as outside coverage in the comparison and under its name", [...both("tab=lst", ["outside proposed coverage"]), ["P15Phone", "view=cmp", P390, ["Liquid staking · outside coverage"]], ["P15Desk", "", D1440, ["Liquid staking · outside coverage"]]]);
+  const HIST = { pool: "History starts at block 21,000,000", conf: "The first version read is v3.0.2 at block 23,100,000", orc: "History starts at block 21,000,000", lst: "History starts at block 22,800,000", dex: "Deployed at block 19,700,000" };
+  await low("every version history says where it starts, and unread configurator blocks are a row", Object.entries(HIST).flatMap(([c, h]) => [["P15Phone", P390], ["P15Contract", D1440]].map(([b, v]) => [b, `contract=${c}`, v, c === "conf" ? [h, "Not read", "21,000,000 – 23,099,999"] : [h]])));
+  await low("P-03 is listed as outside GP-118, under a caption that covers all positions", [["P15Contract", "", D1440, ["All positions in Book North", "Outside GP-118 · not computed", "GP-118 changes the Ethereum pool"], ["positions using sSTK-A or this pool"]], ["P15Contract", "scenario=proxy", D1440, ["All positions in Book North"]], ["P15Phone", "contract=conf", P390, ["Outside GP-118 · not computed"]]]);
+  for (const [b, has] of [["P15Desk", ["Keyboard order:", "Test record:", "Not on the phone:"]], ["P15Contract", ["Keyboard order:", "Test record:"]]]) {
+    r = await open(b, "", D1440); // the notes come after the state table, where text() stops
+    const nt = await r.page.locator("#dc-root").innerText();
+    ok(`${b}: the notes give the keyboard order and the test record`, has.every((x) => nt.includes(x)));
+    await r.ctx.close();
+  }
+  r = await open("P15Desk", "", D1440);
+  const heads = await r.page.evaluate(() => [...document.querySelectorAll('#cmp15 ~ div th[scope="col"]')].slice(1).map((h) => getComputedStyle(h).color));
+  ok("desk: the three compared protocols share one heading color", heads.length === 3 && new Set(heads).size === 1, heads);
+  await r.ctx.close();
+  for (const [b, q, name] of [["P15Phone", "", "Show full addresses"], ["P15Phone", "contract=lst", "Show full address"], ["P15Contract", "", "Show full address"]]) {
+    r = await open(b, q, b === "P15Phone" ? P390 : D1440);
+    const at = () => r.page.evaluate(() => { const x = [...document.querySelectorAll("#dc-root button")].find((y) => /^Show (full|short) address/.test(y.innerText)); return [x.innerText, x.getAttribute("aria-expanded"), x.hasAttribute("aria-pressed")]; });
+    const before = await at(); await r.btn(name).click(); const after = await at();
+    ok(`${b}?${q}: the address toggle uses aria-expanded, never aria-pressed`, before[1] === "false" && after[1] === "true" && /short/.test(after[0]) && !before[2] && !after[2], [before, after]);
+    await r.ctx.close();
+  }
+  for (const b of ["P15Desk", "P15Contract"]) {
+    const areas = () => r.page.evaluate(() => [...document.querySelectorAll("main, #dc-root *")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowX)).map((el) => ({ n: el.getAttribute("aria-label"), over: el.scrollWidth > el.clientWidth + 1, stop: el.getAttribute("tabindex") === "0" })));
+    const okAll = (l) => l.length > 3 && l.every((x) => x.n && x.over === x.stop);
+    r = await open(b, "", D1440);
+    const wide = await areas();
+    await r.page.setViewportSize({ width: 700, height: 900 });
+    await r.page.waitForTimeout(100);
+    const narrow = await areas(), rings = [];
+    for (let i = 0; i < 80; i++) {
+      await r.page.keyboard.press("Tab");
+      const f = await r.page.evaluate(() => { const el = document.activeElement, c = getComputedStyle(el); return el.getAttribute("tabindex") === "0" ? { n: el.getAttribute("aria-label"), ring: c.outlineStyle === "solid" && parseFloat(c.outlineWidth) >= 2 } : null; });
+      if (f) rings.push(f);
+    }
+    ok(`${b}: scroll areas are named, are stops only while they scroll, and show the 2px outline`, okAll(wide) && !wide[0].stop && okAll(narrow) && narrow.some((x) => x.stop) && rings.length > 0 && rings.every((x) => x.ring), { wide, narrow, rings });
+    await r.ctx.close();
+  }
+
+  // The shared runtime and page styles: an area that scrolls only downwards stays a stop, and every scroll area shows its outline.
+  for (const [file, w, want] of [["pass3/R13Desk", 1200, "Cohort table, scrolls"], ["pass1/System", 700, "main"], ["pass3/G22Desk", 700, "div"]]) {
+    const x = await H.newPage(browser, base, { width: w, height: 900 });
+    await x.page.goto(`${base}/prototype/713/${file}.html`, { waitUntil: "load" });
+    await x.page.waitForSelector("#dc-root > *");
+    let hit = null;
+    for (let i = 0; i < 90 && !hit; i++) {
+      await x.page.keyboard.press("Tab");
+      hit = await x.page.evaluate((n) => { const el = document.activeElement, c = getComputedStyle(el); return el.localName === n || el.getAttribute("aria-label") === n ? { style: c.outlineStyle, width: parseFloat(c.outlineWidth) } : null; }, want);
+    }
+    ok(`${file} at ${w} px: Tab reaches its scroll area (${want}) with a 2px outline`, hit && hit.style === "solid" && hit.width >= 2, hit);
+    await x.ctx.close();
+  }
+
   // ------------------------------------------------------------ keyboard
-  for (const [b, q, v] of [["P15Phone", "contract=pool", P390], ["P15Phone", "", P390], ["P15Phone", "view=aud", P320], ["P15Contract", "scenario=stale", D1440]]) {
+  // The last item is the order the notes promise: these stops, first to last.
+  for (const [b, q, v, order] of [["P15Phone", "contract=pool", P390, ["Desktop", "sc15", "Lending", "← Back", "Show full address", "Desktop page"]], ["P15Phone", "", P390, ["Desktop", "sc15", "Lending", "Compare protocols", "Open detail", "Contract detail and GP-118"]], ["P15Phone", "view=aud", P320, ["Desktop", "sc15", "Lending", "← Back", "All", "Open provenance"]],
+    ["P15Contract", "scenario=stale", D1440, ["Back to protocol", "Observed", "Check again", "Pool proxy", "Show full address", "Export impact"]], ["P15Desk", "scenario=stale", D1440, ["Journey hub", "Observed", "Check again", "Lending", "What each dimension", "Open contract detail", "All", "EX-202"]]]) {
     r = await open(b, q, v);
     const stops = [];
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 60; i++) {
       await r.page.keyboard.press("Tab");
       const f = await r.page.evaluate(() => { const el = document.activeElement; if (!el || !document.getElementById("dc-root").contains(el)) return null; const c = getComputedStyle(el); return { n: el.id || el.innerText.slice(0, 30), o: c.outlineStyle !== "none" && parseFloat(c.outlineWidth) >= 2, hid: (() => { const f = document.querySelector("#ph15 > div:last-of-type"), x = el.getBoundingClientRect(); return !!f && !f.contains(el) && x.bottom > f.getBoundingClientRect().top + 1; })(), native: !/^(A|BUTTON|SELECT|SUMMARY)$/.test(el.tagName) }; });
       if (f && !f.native) stops.push(f);
     }
     ok(`${b}?${q}: ${stops.length} control stops, each with a 2px focus outline and clear of the sticky footer`, stops.length > 8 && stops.every((s) => s.o && !s.hid), stops.filter((s) => !s.o || s.hid));
+    let from = -1; // each named stop must come after the one before it
+    const miss = order.filter((n) => { const at = stops.findIndex((x, i) => i > from && x.n.startsWith(n)); if (at < 0) return true; from = at; return false; });
+    ok(`${b}?${q}: Tab follows the order in the notes`, !miss.length, { miss, stops: stops.map((x) => x.n) });
     await r.ctx.close();
   }
 

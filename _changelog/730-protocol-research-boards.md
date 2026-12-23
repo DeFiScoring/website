@@ -45,3 +45,15 @@
   sUSD-A, which the prompt 13 and 15 boards price at USD 1.0002. The DX-1 pool
   still pays out in sUSD-A, so prompt 16 leaves it out as research only, not as
   under peg.
+- Each past incident names its contract and the version live that month. The
+  configurator lists blocks 21,000,000 to 23,099,999 as not read, and every
+  version history says where its reading starts.
+- A DX-1 withdrawal is described as a pro rata share of both tokens with no
+  price impact; converting to one token does have price impact. LS-1 reads as
+  outside coverage in the comparison, and P-03 as outside GP-118.
+- Wide tables on the prompt 15 desktop boards are named scroll areas, and are tab
+  stops only while they have something to scroll. The same holds for the main
+  area of every #713 prototype page, and scroll areas on all of them now show a
+  2 px focus outline.
+- The desktop notes give the keyboard order, focus targets, what was tested and
+  what the phone leaves out.

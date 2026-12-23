@@ -133,7 +133,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,
     <section aria-labelledby="in15" style="display: flex; flex-direction: column; gap: 6px">
       <h3 id="in15" style="margin: 0; font-size: 16px">Past incidents</h3>
       <sc-for list="{{ incidents }}" as="ic" hint-placeholder-count="2">
-        <div><strong style="font-weight: 600">{{ ic.id }}</strong> · {{ ic.when }}<div style="color: #C4C4C4">{{ ic.v }}</div></div>
+        <div><strong style="font-weight: 600">{{ ic.id }}</strong> · {{ ic.when }}<div style="color: #C4C4C4">{{ ic.v }}</div><div style="font-size: 14px; color: #C4C4C4">{{ ic.c }}</div><div style="font-size: 14px; color: #A3A3A3">{{ ic.src }}</div></div>
       </sc-for>
       <sc-if value="{{ noInc }}" hint-placeholder-val="{{ false }}">
         <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px">No incident records for DX-1 in the sources checked ([INCIDENT SOURCES]) since deployment. This is not evidence that nothing happened.</p>
@@ -149,7 +149,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,
           <button type="button" onClick="{{ ct.open }}" aria-label="{{ ct.openLabel }}" style="align-self: flex-start; min-height: 44px; margin-top: 4px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Open detail</button>
         </div>
       </sc-for>
-      <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
+      <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="align-self: flex-start; min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
     </section>
     </sc-if>
     <sc-if value="{{ isLoad }}" hint-placeholder-val="{{ false }}">
@@ -195,7 +195,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,
         <div style="font-size: 14px; color: #C4C4C4">{{ d.sub }}</div>
         <div style="font-size: 14px; color: {{ dStFg }}">{{ dSt }}</div>
         <code style="display: block; font-size: 13px; color: #C4C4C4; overflow-wrap: anywhere">{{ d.addr }}</code>
-        <button type="button" onClick="{{ toggleFull }}" style="min-height: 44px; margin-top: 6px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullOne }}</button>
+        <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullOn }}" style="min-height: 44px; margin-top: 6px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullOne }}</button>
       </div>
       <sc-if value="{{ d.unsup }}" hint-placeholder-val="{{ false }}">
         <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px">Base is unsupported in this research mode. The contract is listed so exposure is not silently dropped, but nothing is read for it.</p>
@@ -215,8 +215,9 @@ a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,
       <sc-if value="{{ d.showVer }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="vr15" style="display: flex; flex-direction: column; gap: 6px">
         <h3 id="vr15" style="margin: 0; font-size: 16px">Version intervals · Ethereum blocks</h3>
+        <span style="font-size: 14px; color: #C4C4C4">{{ d.hist }}</span>
         <sc-for list="{{ d.ver }}" as="vr" hint-placeholder-count="3">
-          <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 10px"><strong style="font-weight: 600; color: {{ vr.fg }}">{{ vr.v }}</strong> · {{ vr.ex }}<div>{{ vr.b }}</div><div style="font-size: 14px; color: #C4C4C4">{{ vr.dates }}</div><div style="font-size: 14px; color: #C4C4C4">{{ vr.m }}</div><details><summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; color: #E5E5E5; text-decoration: underline">{{ vr.recLabel }}</summary><dl style="margin: 0 0 6px 0; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{ vr.rows }}" as="rw" hint-placeholder-count="4"><div><dt style="font-size: 13px; color: #A3A3A3">{{ rw.k }}</dt><dd style="margin: 0; font-size: 14px; overflow-wrap: anywhere">{{ rw.v }}</dd></div></sc-for></dl></details></div>
+          <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 10px"><strong style="font-weight: 600; color: {{ vr.fg }}">{{ vr.v }}</strong> · {{ vr.ex }}<div>{{ vr.b }}</div><div style="font-size: 14px; color: #C4C4C4">{{ vr.dates }}</div><div style="font-size: 14px; color: #C4C4C4">{{ vr.m }}</div><sc-if value="{{ vr.rec }}" hint-placeholder-val="{{ true }}"><details><summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; color: #E5E5E5; text-decoration: underline">{{ vr.recLabel }}</summary><dl style="margin: 0 0 6px 0; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{ vr.rows }}" as="rw" hint-placeholder-count="4"><div><dt style="font-size: 13px; color: #A3A3A3">{{ rw.k }}</dt><dd style="margin: 0; font-size: 14px; overflow-wrap: anywhere">{{ rw.v }}</dd></div></sc-for></dl></details></sc-if></div>
         </sc-for>
       </section>
       </sc-if>
@@ -365,7 +366,7 @@ class Component extends DCLogic {
       lend: { on: m([['Supply and debt', 'How much is lent in and borrowed out'], ['Utilization', 'Share borrowed: the higher it is, the less can be withdrawn'], ['Withdrawal liquidity', 'What is left to withdraw in each reserve right now'], ['Oracle configuration', 'Which price can trigger a liquidation'], ['Reserve status', 'Whether a reserve is frozen or paused'], ['Governance, admin and timelocks', 'Who can change the rules, and with how much notice'], ['Implementation', 'Which code is live and when it changed'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
         off: m([['TVL', 'Supplied minus borrowed. Not used as a headline because it hides how much is borrowed'], ['Validator concentration', 'No validators in a lending pool']]) },
       dex: { on: m([['TVL', 'Pool reserves × reference price at one block'], ['Reserves', 'The two tokens a withdrawal pays out in'], ['Admin rights', 'The code cannot be upgraded, but a fee switch exists'], ['Governance', 'DX governance holds the fee switch'], ['Implementation', 'Which code is live'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
-        off: m([['Debt and utilization', 'Nothing is borrowed from this pool'], ['Withdrawal queue', 'Exits are immediate, at the pool price']]) },
+        off: m([['Debt and utilization', 'Nothing is borrowed from this pool'], ['Withdrawal queue', 'Exits are immediate: a pro rata share of both tokens']]) },
       lst: { on: m([['Staked supply', 'How many receipt tokens exist'], ['Redemption rate', 'What one receipt token redeems for'], ['Withdrawal queue', 'How much is waiting to exit, against the buffer that pays it'], ['Operator concentration', 'How much stake depends on a few operators'], ['Proxy upgrades and timelock', 'Who can change the token code, and with how much notice'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
         off: m([['TVL', 'Staked supply × redemption rate × price. Withheld: no USD price for the underlying is read here'], ['Debt and utilization', 'No lending in this protocol']]) }
     }[tab];
@@ -380,7 +381,7 @@ class Component extends DCLogic {
       k === 'conflict' ? { k: 'TVL · aggregator AG-2', v: '$41,700,000', m: '13.50% apart · both shown, no blended figure', fg: W } : v('TVL · aggregator AG-2', '$48,190,000', '0.04% apart · within 1.00%'),
       v('Reserves', '20,000 sSTK-A · 24,100,000 sUSD-A', 'block 24,000,000'),
       { k: 'Utilization', v: 'Not applicable', m: 'no borrowing in this pool', fg: N },
-      { k: 'Withdrawal liquidity', v: 'Pro rata from reserves', m: 'no queue; price impact applies to large exits', fg: F }
+      { k: 'Withdrawal liquidity', v: 'A pro rata share of both tokens', m: 'no queue, no price impact · converting it all to one token does have price impact: [DEPTH BY SIZE]', fg: F }
     ].concat(px ? [{ k: 'Pool token', v: 'sSTK-A: unknown implementation since block 23,999,880', m: '11:36:00 UTC · EX-205', fg: W }] : []);
     if (tab === 'lst') return [
       v('Staked supply', '122,400 sSTK-A', 'measured onchain · block 24,000,000'),
@@ -412,11 +413,13 @@ class Component extends DCLogic {
     }[tab];
     return g.map((x) => ({ k: x[0], v: x[1], fg: x[2] || F }));
   }
+  // Each incident names the contract and the version live that month, so an old record is not read as being about the current code.
   incidents(tab, k) {
+    const src = 'Block and time not recorded · source [INCIDENT SOURCE]';
     return {
-      lend: [{ id: 'IN-12', when: 'Dec 2025', v: 'Oracle feed delayed 14 minutes on one reserve. Source [INCIDENT SOURCE].' }, { id: 'IN-16', when: 'Mar 2026', v: 'Interface outage for 2 h; contracts unaffected per the source.' }],
-      dex: k === 'noinc' ? [] : [{ id: 'IN-07', when: 'Jan 2026', v: 'Price manipulation attempt through thin liquidity, reverted by the pool TWAP check per the source.' }],
-      lst: [{ id: 'IN-15', when: 'Aug 2026', v: 'Withdrawal queue paused 6 h during an operator migration.' }]
+      lend: [{ id: 'IN-12', when: 'Dec 2025', v: 'Oracle feed delayed 14 minutes on one reserve.', c: 'Contract: price oracle adapter. Earlier implementation: v1.0 was live that month, before v1.1 on 23 Oct 2026.', src }, { id: 'IN-16', when: 'Mar 2026', v: 'Interface outage for 2 h; contracts unaffected per the source.', c: 'Contract: none, only the interface. Pool proxy v3.0.0 was live that month, an earlier implementation.', src }],
+      dex: k === 'noinc' ? [] : [{ id: 'IN-07', when: 'Jan 2026', v: 'Price manipulation attempt through thin liquidity, reverted by the pool TWAP check per the source.', c: 'Contract: DX-1 pool v1, deployed 27 Apr 2025 and live that month.', src }],
+      lst: [{ id: 'IN-15', when: 'Aug 2026', v: 'Withdrawal queue paused 6 h during an operator migration.', c: 'Contract: withdrawal queue, version not recorded. The sSTK-A token proxy was on v2.0 that month, an earlier implementation.', src }]
     }[tab];
   }
   // Supplied minus borrowed, per reserve. A supplier can only withdraw the asset they supplied.
@@ -459,12 +462,12 @@ class Component extends DCLogic {
     const at = stale ? ' · as of 12:00:00 UTC' : '', nc = failed ? ['Not confirmed · read failed', W] : ['Unknown · audit records unavailable', W], unk = ['Unknown · read failed', W];
     const seen = (ver, when, tail) => failed ? ['Last recorded: ' + ver + ' ' + when + ' · current version not confirmed', W] : [ver + ' ' + when + (stale ? at : ' · matched') + (tail || ''), tail ? W : F];
     const C = [
-      ['Type and coverage', ['Lending pool · proposed coverage', F], ['DEX pool · outside coverage', F], ['Liquid staking · receipt is an Aave reserve', F]],
+      ['Type and coverage', ['Lending pool · proposed coverage', F], ['DEX pool · outside coverage', F], ['Liquid staking · outside coverage · receipt is an Aave reserve', F]],
       ['Model', ['ps-demo.2 · approved', F], ['dex-demo.0 · not approved', W], ['lst-demo.0 · not approved', W]],
       ['Legacy safety 0–100', ['Not published · ' + this.scoreShort(k, failed, stale), W], ['Not published · model not approved', W], ['Not published · model not approved', W]],
       ['Size, with definition', od ? live('Known supply $282,581,750 to $283,481,000 · sSTK-B oracles differ', W) : live('Known supply $283,481,000 · priced reserves'), k === 'conflict' ? ['TVL $48,209,820 (reserves) or $41,700,000 (AG-2) · not blended', W] : live('TVL $48,209,820 · reserves × reference price'), live('Staked 122,400 sSTK-A · TVL withheld, no USD price')],
       ['Utilization', od ? live('49.50% to 49.64% · sSTK-B oracles differ', W) : live('49.50% · priced reserves'), ['Not applicable', N], ['Not applicable', N]],
-      ['Withdrawal liquidity', live('By reserve, $23,576,000 to $45,799,500 · sUSD-E 9,000,000 units, unpriced'), ['Pro rata from reserves · no queue', F], live('Queue 3,113.02 underlying, buffer 1,800 · 1,313.02 not covered · wait [QUEUE TIME]', W)],
+      ['Withdrawal liquidity', live('By reserve, $23,576,000 to $45,799,500 · sUSD-E 9,000,000 units, unpriced'), ['Pro rata share of both tokens · no queue, no price impact · converting to one token has price impact: [DEPTH BY SIZE]', F], live('Queue 3,113.02 underlying, buffer 1,800 · 1,313.02 not covered · wait [QUEUE TIME]', W)],
       ['Concentration', ['Top 10 delegates hold 58% of votes', F], ['Unknown · DX governance not read', W], ['Top 3 operators run 61% of validators', F]],
       ['Admin rights', ['Executor; guardian can freeze or pause', F], ['No upgrade rights · DX governance controls the fee switch', F], ['Multisig 4-of-7 can upgrade', F]],
       ['Timelock', ['48 h · guardian actions have none', F], ['Upgrades: not applicable · fee switch: unknown', W], px ? ['24 h configured · no queued record for the 11:36:00 UTC change (EX-205); may be a reading gap', W] : ['24 h on upgrades', F]],
@@ -483,27 +486,29 @@ class Component extends DCLogic {
     const hash = (t) => '0x' + '0'.repeat(64 - t.length) + t;
     // tag marks the obviously fake implementation address and bytecode hash of a version.
     const ver = (v, blocks, dates, ex, tag, bad) => ({ v, b: blocks, dates, ex, fg: bad ? W : F, m: bad ? 'Bytecode 0x…' + tag + ' matches no known version' : 'Matches published bytecode', recLabel: ex + ' record for ' + v,
-      rows: [{ k: 'Implementation address', v: '0x' + '0'.repeat(40 - tag.length) + tag }, { k: 'Deployed bytecode hash', v: hash(tag) }, { k: 'Published bytecode hash', v: bad ? 'None found' : hash(tag) }, { k: 'Source', v: 'Synthetic record ' + ex + ' · read at block 24,000,000' }] });
+      rec: true, rows: [{ k: 'Implementation address', v: '0x' + '0'.repeat(40 - tag.length) + tag }, { k: 'Deployed bytecode hash', v: hash(tag) }, { k: 'Published bytecode hash', v: bad ? 'None found' : hash(tag) }, { k: 'Source', v: 'Synthetic record ' + ex + ' · read at block 24,000,000' }] });
+    // Blocks whose version was never read are a row of their own, not a silent hole in the history.
+    const gap = (blocks, dates) => ({ v: 'Not read', b: blocks, dates, ex: 'no record', fg: W, m: 'Version and bytecode unknown for these blocks', gap: true, rec: false, rows: [] });
     const cur = (v) => stale ? [v + ' as of 12:00:00 UTC', W, ICON.clock] : ['Current ' + v + ' · matched', G, ICON.ok];
     const C = {
       pool: { name: 'Pool proxy · Aave V3 Core', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000a0be01', st: fz ? ['Current v3.0.2 · sGOV-A reserve frozen', W, ICON.warn] : cur('v3.0.2'),
-        sub: 'Lending pool entry point · admin via governance executor', ver: [ver('v3.0.0', '21,000,000 – 22,499,999', '24 Oct 2025 – 21 May 2026', 'EX-201', 'a300'), ver('v3.0.1', '22,500,000 – 23,099,999', '21 May 2026 – 12 Aug 2026', 'EX-201', 'a301'), ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'a302')],
+        hist: 'History starts at block 21,000,000 (24 Oct 2025). Earlier blocks were not read.', sub: 'Lending pool entry point · admin via governance executor', ver: [ver('v3.0.0', '21,000,000 – 22,499,999', '24 Oct 2025 – 21 May 2026', 'EX-201', 'a300'), ver('v3.0.1', '22,500,000 – 23,099,999', '21 May 2026 – 12 Aug 2026', 'EX-201', 'a301'), ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'a302')],
         deps: (fz ? [{ k: 'Reserve action', v: 'sGOV-A frozen at block 23,996,400 (15 Dec 00:00 UTC). No new supply or borrow; withdraw and repay continue. Acting role and evidence ID [NOT RECORDED]', fg: W }] : []).concat([{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Emergency role', v: 'Guardian can freeze or pause a reserve, no timelock' }, { k: 'Depends on', v: 'Pool configurator · price oracle adapter v1.1 · ACL manager · rate strategy RS-3' }, { k: 'Dependencies without an audit', v: k === 'audfail' ? 'Unknown: audit records unavailable' : 'Oracle adapter v1.1 · ACL manager · rate strategy RS-3', fg: W }]).concat(px ? [{ k: 'Reserve token at risk', v: 'sSTK-A has an unknown implementation since 11:36:00 UTC (see its entry)', fg: W }] : []),
         orc: [{ k: 'Adapter', v: 'Price oracle adapter v1.1 (see its entry)' }] },
       conf: { name: 'Pool configurator · Aave V3 Core', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000a0be02', st: ['GP-118 pending' + (stale ? ' as of 12:00:00 UTC' : ''), W, ICON.clock],
-        sub: 'Sets reserve parameters such as liquidation thresholds', ver: [ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'b302')],
+        hist: 'The first version read is v3.0.2 at block 23,100,000 (12 Aug 2026). Earlier blocks were not read.', sub: 'Sets reserve parameters such as liquidation thresholds', ver: [gap('21,000,000 – 23,099,999', '24 Oct 2025 – 12 Aug 2026'), ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'b302')],
         deps: [{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Pending change', v: 'GP-118 · sSTK-A LT 80% → 78% · executable from 16 Dec 18:00 UTC', fg: W }, { k: 'Depends on', v: 'Pool proxy · ACL manager' }],
         orc: [{ k: 'Oracle', v: 'Not used by this contract', fg: N }] },
       orc: { name: 'Price oracle adapter · Aave V3 Core', meta: 'Ethereum · replaceable by governance', addr: '0x0000000000000000000000000000000000a0be03', st: od ? ['Oracles differ on sSTK-B', W, ICON.warn] : [(stale ? 'v1.1 as of 12:00:00 UTC' : 'Current v1.1') + (k === 'audfail' ? ' · audit coverage unknown' : ' · no audit covers it'), W, ICON.warn],
-        sub: 'Routes reserve prices to the pool', ver: [ver('v1.0', '21,000,000 – 23,619,999', '24 Oct 2025 – 23 Oct 2026', 'EX-202', 'c100'), ver('v1.1', '23,620,000' + end, 'since 23 Oct 2026', 'EX-202', 'c110')],
+        hist: 'History starts at block 21,000,000 (24 Oct 2025). Earlier blocks were not read.', sub: 'Routes reserve prices to the pool', ver: [ver('v1.0', '21,000,000 – 23,619,999', '24 Oct 2025 – 23 Oct 2026', 'EX-202', 'c100'), ver('v1.1', '23,620,000' + end, 'since 23 Oct 2026', 'EX-202', 'c110')],
         deps: [{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Depends on', v: 'Reference feed RF-1 · pool oracle for sSTK-B · fallback [NOT SET]' }],
         orc: [{ k: 'Primary feed', v: 'Reference feed RF-1 · heartbeat [HEARTBEAT]' }, { k: 'Disagreement tolerance', v: '2.00% between primary and pool oracle' }, stale ? { k: 'sSTK-B reading', v: 'Withheld: nothing newer than 12:00:00 UTC', fg: W } : od ? { k: 'sSTK-B now', v: 'Pool oracle 1,163.03 vs reference 1,199.00 · 3.00% apart · both kept, neither picked', fg: W } : { k: 'sSTK-B now', v: '1,198.40 vs 1,199.00 · 0.05% apart' }, { k: 'sUSD-E', v: 'No price since 11:58:00 UTC', fg: W }] },
       lst: { name: 'sSTK-A token proxy · LS-1', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000c0517a', st: px ? ['Unknown version since 11:36:00', W, ICON.q] : cur('v2.1'),
-        sub: 'Liquid-staking receipt; also an Aave V3 Core collateral reserve', ver: [ver('v2.0', '22,800,000 – 23,399,999', '1 Jul 2026 – 23 Sep 2026', 'EX-204', 'd200'), px ? ver('v2.1', '23,400,000 – 23,999,879', '23 Sep 2026 – 15 Dec 2026', 'EX-204', 'd210') : ver('v2.1', '23,400,000' + end, 'since 23 Sep 2026', 'EX-204', 'd210')].concat(px ? [ver('Unknown', '23,999,880 – now', 'since 15 Dec 2026, 11:36:00 UTC', 'EX-205', 'c9e1', true)] : []),
+        hist: 'History starts at block 22,800,000 (1 Jul 2026). Earlier blocks were not read.', sub: 'Liquid-staking receipt; also an Aave V3 Core collateral reserve', ver: [ver('v2.0', '22,800,000 – 23,399,999', '1 Jul 2026 – 23 Sep 2026', 'EX-204', 'd200'), px ? ver('v2.1', '23,400,000 – 23,999,879', '23 Sep 2026 – 15 Dec 2026', 'EX-204', 'd210') : ver('v2.1', '23,400,000' + end, 'since 23 Sep 2026', 'EX-204', 'd210')].concat(px ? [ver('Unknown', '23,999,880 – now', 'since 15 Dec 2026, 11:36:00 UTC', 'EX-205', 'c9e1', true)] : []),
         deps: [{ k: 'Admin', v: 'LS-1 multisig 4-of-7 · 24 h timelock on upgrades' }, px ? { k: 'Timelock record', v: 'No queued upgrade found in the records read (EX-205). This may be a reading gap.', fg: W } : { k: 'Timelock record', v: 'Last upgrade queued and executed as recorded' }, { k: 'Depends on', v: 'Staking manager · withdrawal queue · operator registry' }],
         orc: [{ k: 'Redemption rate', v: 'Exchange-rate function on the token, read at block 24,000,000' }, { k: 'Used by', v: 'Aave V3 Core adapter prices sSTK-A from RF-1, not from this rate' }] },
       dex: { name: 'DX-1 pool · synthetic DEX', meta: 'Ethereum · immutable', addr: '0x0000000000000000000000000000000000d0e001', st: stale ? ['Immutable · checked 12:00:00 UTC', W, ICON.clock] : ['Immutable · matched', G, ICON.ok],
-        sub: 'sSTK-A / sUSD-A pool · outside proposed coverage', ver: [ver('v1', '19,700,000' + end, 'since 27 Apr 2025', 'EX-203', 'e100')],
+        hist: 'Deployed at block 19,700,000 (27 Apr 2025). There is no earlier history.', sub: 'sSTK-A / sUSD-A pool · outside proposed coverage', ver: [ver('v1', '19,700,000' + end, 'since 27 Apr 2025', 'EX-203', 'e100')],
         deps: [{ k: 'Upgrade rights', v: 'None: the code is immutable' }, { k: 'Privileged role', v: 'DX governance controls the fee switch · terms [NOT SET] · timelock unknown, not read', fg: W }, { k: 'Depends on', v: 'TWAP observation buffer · router v1' }].concat(px ? [{ k: 'Pool token at risk', v: 'sSTK-A has an unknown implementation since 11:36:00 UTC (see its entry)', fg: W }] : []),
         orc: [{ k: 'Price source', v: 'Internal TWAP over [TWAP WINDOW]' }] },
       base: { name: 'Pool · Aave V3 on Base', meta: 'Base · unsupported', addr: '0x0000000000000000000000000000000000ba5e01', st: ['Not read · unsupported chain', N, ICON.minus], sub: (k === 'denied' ? 'Excluded' : 'Holds P-03 · excluded') + ' from computation, listed so it is not dropped', ver: [], deps: [], orc: [], unsup: true }
@@ -518,7 +523,7 @@ class Component extends DCLogic {
   detail(c, k, failed, full) {
     const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', unsup = !!c.unsup;
     const list = (a) => unsup ? [{ k: 'Not read', v: 'Unsupported chain', fg: N }] : failed ? [{ k: 'Unavailable', v: 'Contract read failed', fg: W }] : a.map((x) => Object.assign({ fg: F }, x));
-    return { name: c.name, sub: c.sub + ' · ' + c.meta, addr: full ? c.addr : c.addr.slice(0, 6) + '…' + c.addr.slice(-4), unsup, blocked: failed && !unsup, showVer: !failed && !unsup, ver: c.ver, deps: list(c.deps), orc: list(c.orc), aud: c.aud,
+    return { name: c.name, sub: c.sub + ' · ' + c.meta, addr: full ? c.addr : c.addr.slice(0, 6) + '…' + c.addr.slice(-4), unsup, blocked: failed && !unsup, showVer: !failed && !unsup, hist: c.hist || '', ver: c.ver, deps: list(c.deps), orc: list(c.orc), aud: c.aud,
       noAud: !c.aud.length, noAudWhy: unsup ? 'None read: unsupported chain.' : k === 'audfail' ? 'Audit records are unavailable: the read at 12:00:18 UTC failed. Coverage is unknown, not absent.' : 'No audit record.' };
   }
   // Positions affected by GP-118 and, when the sSTK-A implementation is unknown, by that change too.
@@ -532,7 +537,7 @@ class Component extends DCLogic {
       : stale ? { v: 'Dated 12:00:00 UTC, not live: HF 1.25 → 1.21875 · less room', brief: 'HF 1.25 → 1.21875, dated 12:00:00 UTC', why: 'EX-104 from 12:00:00 UTC is the newest observation; the live result is withheld', fg: W }
       : { v: 'HF 1.25 → 1.21875 · less room', brief: 'HF 1.25 → 1.21875', why: 'Observed provisional, EX-104, block 24,000,000, model hf-demo.1', fg: F };
     return { hidden: false, shown: true, audit, now, title,
-      gp: [Object.assign({ id: 'P-01' }, p1), { id: 'P-02', v: 'Unavailable', brief: 'unavailable', why: failed ? 'Contract read failed. Its sUSD-E debt had no price when last recorded' : 'Uses sSTK-A, but its sUSD-E debt has no price since 11:58:00 UTC', fg: W }, { id: 'P-03', v: 'Not computed', brief: 'not computed', why: 'On Base, unsupported in research mode', fg: N }],
+      gp: [Object.assign({ id: 'P-01' }, p1), { id: 'P-02', v: 'Unavailable', brief: 'unavailable', why: failed ? 'Contract read failed. Its sUSD-E debt had no price when last recorded' : 'Uses sSTK-A, but its sUSD-E debt has no price since 11:58:00 UTC', fg: W }, { id: 'P-03', v: 'Outside GP-118 · not computed', brief: 'outside GP-118', why: 'It is in a different pool, on Base; GP-118 changes the Ethereum pool. Not read: unsupported chain', fg: N }],
       impl: px ? [{ id: 'P-01', v: 'Affected · effect not assessed', why: 'All of its collateral is sSTK-A', fg: W }, { id: 'P-02', v: 'Affected · effect not assessed', why: 'Uses sSTK-A', fg: W }, { id: 'P-03', v: 'Not checked', why: 'On Base, unsupported in research mode', fg: N }] : [],
       count: failed ? '0 of 3 positions computable while the contract read has failed.' : px ? '0 of 3 positions computable while the sSTK-A implementation is unknown.' : stale ? '0 of 3 positions computable live; P-01 is shown as dated.' : '1 of 3 positions computable.'
     };

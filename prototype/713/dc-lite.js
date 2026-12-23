@@ -198,6 +198,16 @@
     while (root.childNodes.length > out.length) root.removeChild(root.lastChild);
     var m = mounts; mounts = [];
     m.forEach(function (inst) { try { inst.componentDidMount(); } catch (e) { console.error(e); } });
+    scrollStops();
+  }
+
+  // A scroll area is a tab stop only while it has something to scroll, in either direction.
+  function scrollStops() {
+    document.querySelectorAll(".p713-wide, #dc-root [role=region]").forEach(function (el) {
+      var cs = getComputedStyle(el), x = /auto|scroll/.test(cs.overflowX), y = /auto|scroll/.test(cs.overflowY);
+      if (!x && !y) return; // not a scroll area: leave its tabindex alone
+      if ((x && el.scrollWidth > el.clientWidth + 1) || (y && el.scrollHeight > el.clientHeight + 1)) el.setAttribute("tabindex", "0"); else el.removeAttribute("tabindex");
+    });
   }
 
   // A board with pageQuery() names its own state; keep it in the address so that
@@ -247,6 +257,9 @@
       q.forEach(function (v, k) { if (k in (defs[name] || {}).defaults) rootProps[k] = v; });
       ["click", "input", "change"].forEach(function (t) { root.addEventListener(t, dispatch); });
       renderAll();
+      window.addEventListener("resize", scrollStops);
+      window.addEventListener("load", scrollStops);
+      root.addEventListener("toggle", scrollStops, true);
     },
   };
 })();
