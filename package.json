@@ -24,6 +24,6 @@
     "liquidjs": "^10.31.0",
     "markdown-it": "^15.0.3",
     "playwright": "1.66.0",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   }
 }
