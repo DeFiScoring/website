@@ -62,7 +62,8 @@ imports from `worker/`.
   - There is no second Wrangler config or `.sql` directory under `tools/intel/`.
   - There is no symlink under `tools/intel/` (`symlink-in-intel`).
   - There is no `.env` or `.dev.vars` beside the config (`env-file-beside-config`).
-  - Every `cloudflare-worker-secret` verifier in the identity contract is scoped to `intel-engine`.
+  - Every `cloudflare-worker-secret` verifier in the identity contract is scoped to a Worker the inventory names or plans.
+  - Every other config the inventory names passes INT-003 against its own entry. No deploy path accepts one.
 - **The migrations.** They are read as SQL tokens, so a comment marker inside a string, a keyword inside a quoted name or a quoted name with a space cannot hide a statement. Only `*.sql` files count; the directory's README is not a migration.
   - Files are named `NNNN_name.sql` and numbered from 0001 without a gap.
   - Every statement is one of these: `CREATE TABLE`, `CREATE [UNIQUE] INDEX … ON`, `ALTER TABLE … ADD/DROP`, `DROP TABLE/INDEX`, `INSERT/REPLACE INTO`, `UPDATE`, `DELETE FROM`, or an integrity trigger.

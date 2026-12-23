@@ -1,7 +1,7 @@
 # Intelligence ingestion endpoint
 
 INT-013 (#1081). Code: `tools/intel/lib/ingest.js`. Contract:
-`intel-ingest-api/3`, pinned by `tools/intel/contracts/ingest-api.v1.json`
+`intel-ingest-api/4`, pinned by `tools/intel/contracts/ingest-api.v1.json`
 (`intel.ingest-api.v1` in the INT-001 interface contract). Tests:
 `test/intel-ingest.mjs`.
 
@@ -52,7 +52,7 @@ Each step fails closed before the next one runs.
 
 | # | Check | Failure |
 |---|---|---|
-| 1 | **Environment.** Only allowlisted names may be bound: INT-002's bindings and vars, the kill switch, and INT-004's verifier secrets. `INTEL_ENVIRONMENT` is `intel-local`, `intel-staging` or `intel-production`, ingestion is enabled, and the kill switch reads exactly `enabled`. | 503 `misconfigured` or `ingest_disabled` |
+| 1 | **Environment.** Only the ingest Worker's own names may be bound: the quarantine bucket, the queue, its vars and the collectors' public keys. The database or the evidence bucket is refused (T17). `INTEL_ENVIRONMENT` is `intel-local`, `intel-staging` or `intel-production`, ingestion is enabled, and the kill switch reads exactly `enabled`. | 503 `misconfigured` or `ingest_disabled` |
 | 2 | Route and method | 404, 405 |
 | 3 | All seven signature headers present, checked before any byte of the body is read | 401 |
 | 4 | Content type; declared length present, numeric, within the batch limit | 415, 411, 400, 413 |
@@ -63,8 +63,8 @@ Each step fails closed before the next one runs.
 | 9 | Strict validation; provenance fields present | 422 `invalid_batch`, `missing_provenance` |
 | 10 | Classification of the header and of every record. Any customer data refuses the whole batch, and so does a known credential format in the header. Nothing is stored. | 422 `customer_data`, `credential_in_header` |
 | 11 | **Credentials are removed.** Every `restricted` record is replaced by its redacted copy; every other line is kept byte for byte. The result is validated again. | 422 `not_redactable` (a marker does not fit the field, for example `record_id`) |
-| 12 | Create-only write to quarantine at `quarantine/sha256/<hex>`. The provenance row names the verified key as `collector`. | 409 `rejected_by_store`, 503 `store_unavailable` |
-| 13 | The work is recorded in D1 and queued, for new and repeated batches alike | 503 `store_unavailable`; the batch is stored, and sending it again completes this step |
+| 12 | Create-only write to quarantine at `quarantine/sha256/<hex>`. The receipt, `inbox/<hex>`, names the verified key as `collector` and keeps the signed headers for the processor. | 409 `rejected_by_store`, 503 `store_unavailable` |
+| 13 | The work is queued, for new and repeated batches alike | 503 `store_unavailable`; the batch is stored, and sending it again completes this step |
 
 **Success**
 
@@ -73,7 +73,7 @@ Each step fails closed before the next one runs.
 
 The body has these fields: `batch_id`, `digest`, `object_key`, `duplicate`,
 `exact` (the stored bytes are the signed bytes), `records`, `accepted`, `accepted_redacted`, `quarantined` and
-`processing` (`queued`, or `done` or `dead` when this unit of work was already settled).
+`processing` (always `queued`: whether the work was already done is known to the processor only, and a repeated message changes nothing there).
 
 **Credentials are removed before anything is stored** (owner decision of
 2026-12-22, CI24-05). Until contract `/1`, the exact bytes were stored.

@@ -1,33 +1,32 @@
-// tools/intel/lib/pipeline.mjs: the intel Worker's two roles, composed from the
-// pipeline's contracts (INT-013..INT-020; #1081, #1085, #1087, #1088).
+// tools/intel/lib/pipeline.mjs: the processor Worker's role, composed from the
+// pipeline's contracts (INT-014..INT-020; #1085, #1087, #1088).
 //
-//   ingestRole(env)     signed batch -> quarantine -> ledger row -> queue message
-//   processorRole(env)  queue message -> re-validate -> staged evidence
+//   queue message -> intake (signature, receipt, D1 rows) -> staged evidence
 //
-// Each role is given only the bindings it uses (T17): ingest never sees the
-// evidence bucket, the processor never sees the queue producer except to
-// re-send stranded work. Neither admits anything: evidence is only ever
-// "staged"; admission is the reviewer's (INT-025).
+// The ingest Worker is the exposed one, so nothing it wrote is trusted (T17):
+// intake verifies the collector's own signature over the stored bytes again,
+// and every fact it records comes from those signed bytes. A taken-over ingest
+// Worker can drop or delay work; it cannot make evidence.
 //
-// Nothing here enables ingestion. Both switches are read on every call and the
-// shipped config has both off.
+// Nothing here admits anything: evidence is only ever "staged"; admission is
+// the reviewer's (INT-025).
 import CI_CONTRACT from "../contracts/ci-records.v1.json" with { type: "json" };
-import LIMITS from "../contracts/limits.v1.json" with { type: "json" };
 import COLLECTOR from "../contracts/collector-upload.v1.json" with { type: "json" };
 import { validateArtifact } from "../ci/schema.mjs";
 import { rekey } from "../ci/rekey.mjs";
-import { createIngestHandler } from "./ingest.js";
-import { registerCiRecords, fromEnvelope, CI_ALLOW } from "./ci-envelope.js";
-import { createRegistry, validateBatch } from "./validate.js";
+import { DEFAULT_AUDIENCE, DEFAULT_PATH, SUBMITTERS } from "./ingest.js";
+import { fromEnvelope, CI_ALLOW } from "./ci-envelope.js";
+import { REGISTRY } from "./ci-registry.mjs";
+import { validateBatch } from "./validate.js";
 import { classifyRecord } from "./redaction.js";
-import { loadKeyring } from "./signature.js";
-import { createQuarantine, r2Objects, defaultQuarantinePolicy } from "./quarantine.js";
-import { createConsumer, buildMessage, newMessageId, effectKeyOf, PermanentError, TransientError, DEFAULT_CONSUMER_IDENTITY } from "./queue.js";
-import { admitRequest, backpressure } from "./limits.mjs";
+import { CONTRACT_MAX_AGE_S, CONTRACT_MAX_SKEW_S, loadKeyring, verifyRequest } from "./signature.js";
+import { QUARANTINE_CONTRACT_VERSION, createQuarantine, defaultQuarantinePolicy, keyFor, provenanceId, r2Objects, sha256Hex, validateProvenance } from "./quarantine.js";
+import { createConsumer, PermanentError, TransientError, DEFAULT_CONSUMER_IDENTITY } from "./queue.js";
 import { createCas, storeArtifact } from "./cas.mjs";
-import { d1NonceStore, d1CounterStore, d1Manifest, d1Ledger, d1DeadLetters, d1Audit, prune } from "./d1-stores.mjs";
+import { d1Manifest, d1Ledger, d1DeadLetters, d1Audit, prune } from "./d1-stores.mjs";
+import { RECEIPT_VERSION, receiptKey } from "./r2-intake.mjs";
+import { sweepBucket } from "./upkeep.mjs";
 
-export const REGISTRY = registerCiRecords(createRegistry(), CI_CONTRACT).freeze();
 export const EVIDENCE_KIND = "ci-artifact";
 export const EVIDENCE_SCHEMA = "ci-intel/1";
 export const EVIDENCE_MEDIA_TYPE = "application/x-ndjson";
@@ -62,56 +61,64 @@ function partOf(h) {
   };
 }
 
-// ------------------------------------------------------------------- ingest
-
-/** The queue's own backlog figures as INT-006's metrics; anything unreadable defers. */
-export async function queueMetrics(queue, now) {
-  try {
-    const m = await queue.metrics();
-    const depth = m.backlogCount;
-    if (depth === 0) return { depth: 0, oldest_age_s: 0 };
-    const oldest = Number(m.oldestMessageTimestamp);
-    return { depth, oldest_age_s: oldest > 0 ? Math.max(0, (now - oldest) / 1000) : NaN };
-  } catch { return null; }
-}
-
-export function ingestRole({ INTEL_DB: db, INTEL_PROCESSING: queue }, { now = () => Date.now(), sink } = {}) {
-  const ledger = d1Ledger(db), manifest = d1Manifest(db);
-  return createIngestHandler({
-    registry: REGISTRY, allow: CI_ALLOW, now, ...(sink ? { sink } : {}),
-    keyring: (env) => loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS)),
-    nonces: d1NonceStore(db),
-    async admit({ identity, bytes, now: t }) {
-      const b = backpressure(LIMITS, await queueMetrics(queue, t));
-      if (b.decision !== "accept") return { ok: false, reason: b.decision === "reject" ? "overloaded" : "deferred", retry_after_s: b.retry_after_s };
-      const a = await admitRequest(LIMITS, d1CounterStore(db), { identity, bytes, now: isoOf(t) });
-      return { ok: a.allow === true, reason: a.reason, retry_after_s: a.retry_after_s };
-    },
-    // createIngestHandler passes the key id it verified, so the quarantine
-    // identity is the signature's, never a value from the request body.
-    quarantine: (env) => createQuarantine({
-      objects: r2Objects(env.INTEL_QUARANTINE), manifest, now: () => isoOf(now()),
-      authorize: (id, action) => id.role === "collector" && defaultQuarantinePolicy(id, action),
-    }),
-    // The ledger row comes first: if the send fails or the message is lost,
-    // the work is still on record and is sent again (resendStranded).
-    async enqueue({ digest, provenance_id, key_id, header, now: t }) {
-      const at = isoOf(t);
-      const p = partOf(header);
-      // A part number out of range is not recorded; the processor refuses that batch alone.
-      if (p.series && p.part <= p.total) await manifest.recordPart({ provenance_id, digest, ...p });
-      const body = buildMessage({ message_id: newMessageId(t), digest, provenance_id, producer: key_id, enqueued_at: at });
-      const row = await ledger.register({ effect_key: effectKeyOf(body), body, at });
-      if (row.state === "done" || row.state === "dead") return { ok: true, state: row.state };
-      await queue.send(row.body);
-      return { ok: true, state: "queued" };
-    },
-  });
-}
-
 // ---------------------------------------------------------------- processor
 
-const refuse = (message) => { throw new PermanentError(message, { reason: "artifact_rejected" }); };
+const refuse = (message, reason = "artifact_rejected") => { throw new PermanentError(message, { reason }); };
+
+/**
+ * Turns what ingest left in the bucket into D1 rows, once per batch.
+ *
+ * The signature is checked at the moment R2 stored the receipt (R2's clock, not
+ * the ingest Worker's), so an old request or an expired key is refused here
+ * too. A batch from which ingest removed credentials no longer has the signed
+ * bytes: it is recorded without a declared digest, and never becomes evidence.
+ */
+export function createIntake({ bucket, manifest, keyring, now }) {
+  return async ({ digest, provenance_id }) => {
+    if ((await manifest.listProvenance(digest)).some((p) => p.provenance_id === provenance_id)) return;
+    const hex = digest.slice(7);
+    const [object, receipt] = await Promise.all([bucket.get(keyFor(hex)), bucket.get(receiptKey(digest))]);
+    const incident = (kind) => manifest.recordIncident({ kind, digest, key: keyFor(hex), detail: "found by the processor's intake", recorded_at: isoOf(now()) });
+    if (!object) { await incident("missing"); refuse("quarantine: missing", "artifact_missing"); }
+    if (!receipt) throw new TransientError("quarantine: no receipt yet");
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    if (await sha256Hex(bytes) !== hex) { await incident("tampered"); refuse("quarantine: tampered"); }
+    let r;
+    try { r = JSON.parse(await receipt.text()); } catch { r = null; }
+    if (r?.v !== RECEIPT_VERSION) refuse("receipt: unreadable");
+    const at = receipt.uploaded.getTime();
+    let collector = r.row?.collector;
+    if (r.signed) {
+      let kr;
+      try { kr = keyring(); } catch { throw new TransientError("the collectors' keys cannot be read"); }
+      const v = await verifyRequest({
+        method: "POST", path: DEFAULT_PATH, query: r.signed.query, content_type: r.signed.content_type, headers: r.signed.headers, body: bytes,
+        audience: DEFAULT_AUDIENCE, keyring: kr, now: Math.floor(at / 1000), skew_s: CONTRACT_MAX_SKEW_S, max_age_s: CONTRACT_MAX_AGE_S,
+        nonces: { reserve: async () => true }, // repeats are harmless here: a batch is recorded once
+      });
+      if (!v.ok) refuse(`receipt: signature ${v.reason}`);
+      if (!SUBMITTERS.includes(v.identity)) refuse("receipt: not a collector's signature");
+      collector = v.key_id;
+    }
+    const b = validateBatch(bytes, { registry: REGISTRY });
+    if (!b.ok) refuse(`batch: line ${b.error.line} ${b.error.code}`);
+    const h = b.header;
+    const p = validateProvenance({
+      repository: h.source_repository, commit: h.source_commit, workflow: h.source_workflow, run_id: h.source_run_id, run_attempt: h.source_run_attempt,
+      artifact: h.source_artifact, collector, ...(r.signed ? { declared_digest: digest } : {}),
+    });
+    if (!p.ok) refuse(`batch: ${p.detail}`);
+    if (await provenanceId(hex, p.value) !== provenance_id) refuse("message: the provenance id is another batch's");
+    const part = partOf(h);
+    await manifest.recordIntake({
+      object: { digest, key: keyFor(hex), size: bytes.byteLength }, provenance: { ...p.value, provenance_id }, signed: r.signed ?? null,
+      // A part number out of range is not recorded; that batch alone is refused below.
+      part: part.series && part.part <= part.total ? part : null, contract_version: QUARANTINE_CONTRACT_VERSION, at,
+    });
+    // Recorded: upkeep removes the receipt if this fails.
+    try { await bucket.delete(receiptKey(digest)); } catch { /* upkeep */ }
+  };
+}
 
 /** One quarantined batch, checked again from its bytes: header, INT-014 records and their class. */
 function openBatch(bytes, prov) {
@@ -123,12 +130,12 @@ function openBatch(bytes, prov) {
   if (!same) refuse("batch: the header differs from the recorded provenance");
   // raw: the records as sent, for validation in memory. clean: what may be
   // stored, with INT-015's redactions (on-chain addresses, for example) applied.
-  let held = false, changed = false;
+  let held = prov.declared_digest === null ? "altered" : null, changed = false;
   const raw = [], clean = [];
   for (const r of v.records) {
     const c = classifyRecord(r, { allow: CI_ALLOW });
     if (c.disposition === "refuse") refuse("batch: customer data");
-    if (c.disposition === "quarantine") { held = true; break; }
+    if (c.disposition === "quarantine") { held = "restricted"; break; }
     if (c.disposition !== "accept") changed = true;
     raw.push(fromEnvelope(r, CI_CONTRACT));
     clean.push(c.disposition === "accept" ? raw.at(-1) : fromEnvelope(c.value, CI_CONTRACT));
@@ -152,12 +159,13 @@ function checkBinding(text, h) {
 /**
  * The queue handler: idempotent for one effect. Its result is stored in the ledger:
  *   staged   the whole artifact is in the evidence bucket with a staged ei_evidence row
- *   held     a credential was found in it, or a redaction that no valid record
- *            can carry; it stays in quarantine for a reviewer
+ *   held     it stays in quarantine for a reviewer: a credential was found in it
+ *            (restricted), ingest removed one, so the bytes are not the signed
+ *            ones (altered), or no valid record can carry the redaction
  *   waiting  other batches of the same artifact have not arrived; the last one stages it
  * Anything that can never succeed throws PermanentError and becomes a dead letter.
  */
-export function createProcessor({ db, evidence, quarantine, manifest, now = () => Date.now() }) {
+export function createProcessor({ db, evidence, quarantine, manifest, intake, now = () => Date.now() }) {
   const cas = createCas({ bucket: evidence, bucketName: "evidence" });
   const recorded = (h) => db.prepare("SELECT id, artifact_digest, commit_sha FROM ei_provenance WHERE repository = ? AND workflow_run_id = ? AND run_attempt = ? AND artifact_name = ?")
     .bind(h.source_repository, h.source_run_id, h.source_run_attempt, h.source_artifact).first();
@@ -166,11 +174,13 @@ export function createProcessor({ db, evidence, quarantine, manifest, now = () =
   // arrive answers "waiting"; once the whole is staged the others say so too.
   async function assemble(ctx, first) {
     if (first.series === null) return first;
-    const known = await manifest.seriesResult(first.series);
-    if (known) return { result: known };
+    // The claims come first: a second batch for a part is refused even when the
+    // artifact is finished, because its content is not in it.
     const rows = await manifest.listParts(first.series);
     const numbers = new Set(rows.map((r) => r.part));
     if (rows.length > numbers.size) refuse("artifact: two different batches claim one part");
+    const known = await manifest.seriesResult(first.series);
+    if (known) return { result: known };
     if (numbers.size < first.total) return { result: { state: "waiting", part: first.part, of: first.total } };
     const all = { changed: false, raw: [], clean: [] };
     let size = 0;
@@ -181,7 +191,7 @@ export function createProcessor({ db, evidence, quarantine, manifest, now = () =
         if (!r.ok) throw new TransientError(`quarantine: ${r.reason}`);
         b = openBatch(r.bytes, provenance);
       }
-      if (b.held) return { result: { state: "held", reason: "restricted" } };
+      if (b.held) return { result: { state: "held", reason: b.held } };
       if (b.series !== first.series || b.part !== part) refuse("artifact: a batch differs from its recorded part");
       if ((size += b.bytes) > MAX_ASSEMBLED_BYTES * 1.25) refuse("artifact: too large to join");
       all.changed ||= b.changed;
@@ -192,10 +202,11 @@ export function createProcessor({ db, evidence, quarantine, manifest, now = () =
   }
 
   return async (ctx) => {
+    await intake(ctx);
     const art = await ctx.readArtifact();
     const prov = art.provenance.find((p) => p.provenance_id === ctx.provenance_id);
     const batch = openBatch(art.bytes, prov);
-    if (batch.held) return { state: "held", reason: "restricted" };
+    if (batch.held) return { state: "held", reason: batch.held };
     if (batch.part > batch.total) refuse("artifact: a part number is out of range");
     const a = await assemble(ctx, batch);
     if (a.result) return a.result;
@@ -234,22 +245,24 @@ export function createProcessor({ db, evidence, quarantine, manifest, now = () =
   };
 }
 
-export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EVIDENCE: evidence, INTEL_PROCESSING: queue }, { now = () => Date.now() } = {}) {
-  const manifest = d1Manifest(db), ledger = d1Ledger(db);
+export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EVIDENCE: evidence, INTEL_PROCESSING: queue, INTEL_COLLECTOR_VERIFY_KEYS: keys }, { now = () => Date.now() } = {}) {
+  const manifest = d1Manifest(db), ledger = d1Ledger(db), dlq = d1DeadLetters(db);
   const clock = () => isoOf(now());
   const quarantine = createQuarantine({
     objects: r2Objects(bucket), manifest, now: clock,
     authorize: (id, action) => id.role === "processor" && id.id === DEFAULT_CONSUMER_IDENTITY.id && defaultQuarantinePolicy(id, action),
   });
-  // No authorizer is passed: replay and reconcile are refused here. They need
-  // a verified reviewer identity, which this Worker does not have.
-  const dlq = d1DeadLetters(db);
-  const consumer = createConsumer({
-    ledger, dlq, audit: d1Audit(db), quarantine, now: clock, policy: CONSUMER_POLICY,
-    handler: createProcessor({ db, evidence, quarantine, manifest, now }),
-  });
+  const intake = createIntake({ bucket, manifest, keyring: () => loadKeyring(JSON.parse(keys)), now });
+  const common = { ledger, dlq, audit: d1Audit(db), quarantine, now: clock, policy: CONSUMER_POLICY, handler: createProcessor({ db, evidence, quarantine, manifest, intake, now }) };
+  // No authorizer: the queue path can neither replay nor reconcile.
+  const consumer = createConsumer(common);
   return {
     processBatch: consumer.processBatch,
+    /** The same consumer for one verified reviewer, who alone may replay and reconcile (review.mjs). */
+    forReviewer: (id) => {
+      const c = createConsumer({ ...common, producer: queue, authorize: (who) => who.role === "reviewer" && who.id === id });
+      return { replay: c.replay, reconcile: c.reconcile };
+    },
     /** Sends lost work again, with its recorded message. Attempts keep counting, so it stays bounded. */
     async resendStranded() {
       const t = now(), at = isoOf(t);
@@ -263,5 +276,6 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
     },
     repairDeadLetters: () => dlq.repair(),
     prune: () => prune(db, Math.floor(now() / 1000)),
+    sweep: () => sweepBucket({ db, bucket, queue, manifest, now: now(), strandedAfterS: STRANDED_AFTER_S }),
   };
 }

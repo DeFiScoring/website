@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 export const INTEL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const REPO_ROOT = path.resolve(INTEL_ROOT, "..", "..");
 export const CONFIG_PATH = path.join(INTEL_ROOT, "infra", "wrangler.jsonc");
+/** The ingest Worker's own config (T17). */
+export const INGEST_CONFIG_PATH = path.join(INTEL_ROOT, "infra", "wrangler.ingest.jsonc");
 export const BINDINGS_PATH = path.join(INTEL_ROOT, "contracts", "bindings.v1.json");
 
 // JSONC: strip // and /* */ comments outside strings, then trailing commas.

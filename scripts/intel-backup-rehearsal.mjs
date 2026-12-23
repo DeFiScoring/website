@@ -60,13 +60,15 @@ export const TABLES = [
   { name: "ei_register_rows", primary_key: ["sheet", "row_id", "version"] },
   { name: "ei_register_snapshot_rows", primary_key: ["snapshot_id", "sheet", "row_id"] },
   { name: "ei_register_deviations", primary_key: ["snapshot_id", "seq"] },
-  { name: "ei_request_nonces", primary_key: ["id"] },
   { name: "ei_quota_counters", primary_key: ["key"] },
   { name: "ei_quarantine_objects", primary_key: ["digest"], references: [
-    { column: "object_key", kind: "r2_key", bucket_column: "bucket", digest_column: "digest", size_column: "size_bytes" },
+    { column: "object_key", kind: "r2_key", bucket_column: "bucket", digest_column: "digest", size_column: "size_bytes", removed_in: "ei_quarantine_removals" },
   ] },
-  { name: "ei_quarantine_provenance", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest" }] },
-  { name: "ei_quarantine_parts", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest" }] },
+  { name: "ei_quarantine_provenance", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest", removed_in: "ei_quarantine_removals" }] },
+  { name: "ei_quarantine_parts", primary_key: ["provenance_id"], references: [{ column: "digest", kind: "r2_digest", removed_in: "ei_quarantine_removals" }] },
+  { name: "ei_quarantine_removals", primary_key: ["digest"] },
+  { name: "ei_retention_holds", primary_key: ["id"] },
+  { name: "ei_upkeep", primary_key: ["name"] },
   { name: "ei_quarantine_incidents", primary_key: ["id"] },
   { name: "ei_queue_messages", primary_key: ["message_id"] },
   // No references: a dead letter may name a digest that was never stored.
@@ -122,13 +124,22 @@ const d1Over = (db) => ({
     async run() { return { meta: { changes: Number(st.run(...a).changes) } }; },
   }; },
 });
+/**
+ * The part of the quarantine bucket a backup covers: the stored batches. Used
+ * request ids, quota entries and receipts of batches not yet processed are
+ * left out; such a batch is collected again after a restore.
+ */
+export const quarantineObjects = (bucket) => ({
+  get: (key) => bucket.get(key), head: (key) => bucket.head(key),
+  list: (o = {}) => bucket.list({ ...o, prefix: "quarantine/" }),
+});
 /** The INT-016 quarantine over a rehearsal database and its buckets: what a restored system would read with. */
 export const quarantineFor = ({ db, r2 }) => createQuarantine({
   objects: r2Objects(r2.quarantine), manifest: d1Manifest(d1Over(db)), authorize: defaultQuarantinePolicy, now: () => CREATED_AT,
 });
 /** Reads every quarantined artifact back through the library, metadata check included. */
 export async function quarantineReadable(target) {
-  const digests = target.db.prepare("SELECT digest FROM ei_quarantine_objects").all();
+  const digests = target.db.prepare("SELECT digest FROM ei_quarantine_objects WHERE digest NOT IN (SELECT digest FROM ei_quarantine_removals)").all();
   const read = await Promise.all(digests.map((d) => quarantineFor(target).read({ identity: { role: "processor", id: "processor-synthetic-1" }, digest: `sha256:${d.digest}` })));
   return { objects: read.length, ok: read.length > 0 && read.every((r) => r.ok), reasons: read.filter((r) => !r.ok).map((r) => r.reason) };
 }
@@ -204,9 +215,14 @@ export async function buildSynthetic({ order = "forward", schemaDir } = {}) {
   if (!stored.ok) throw new Error(`synthetic quarantine: ${stored.reason}`);
   const qd = stored.digest.slice(7), lost = "f".repeat(64), prov = (c) => "prov_" + c.repeat(32), msg = (n) => "01JF" + String(n).padStart(22, "0");
   const ek = `artifact.ingested:${stored.digest}:${stored.provenance_id}`, ek2 = `artifact.ingested:sha256:${lost}:${prov("b")}`;
-  run("INSERT INTO ei_request_nonces (id, expires_at) VALUES (?, ?)", [["collector-synthetic-1:nonce-synthetic", T0 / 1000 + 600]]);
-  run("INSERT INTO ei_quota_counters (key, requests, bytes, expires_at) VALUES (?, ?, ?, ?)", [["q:collector:3600:499343", 1, 120, 499344 * 3600]]);
+  run("INSERT INTO ei_quota_counters (key, requests, bytes, expires_at) VALUES (?, ?, ?, ?)", [["q:reviewer:3600:499343", 1, 120, 499344 * 3600]]);
   run("INSERT INTO ei_quarantine_parts (provenance_id, digest, series, part, total) VALUES (?, ?, ?, ?, ?)", [[stored.provenance_id, qd, "synthetic", 1, 2]]);
+  // A second batch whose bytes retention has removed: its rows stay, its object is gone.
+  const old = "e".repeat(64);
+  run("INSERT INTO ei_quarantine_objects (digest, object_key, size_bytes, contract_version, created_at) VALUES (?, ?, ?, ?, ?)", [[old, `quarantine/sha256/${old}`, 9, "1", T0 - 20 * 86400000]]);
+  run("INSERT INTO ei_quarantine_removals (digest, reason, removed_at) VALUES (?, 'expired', ?)", [[old, T0 - 5 * 86400000]]);
+  run("INSERT INTO ei_retention_holds (digest, reason, placed_by, placed_at) VALUES (?, 'synthetic', 'reviewer-synthetic-1', ?)", [[qd, T0 + 100]]);
+  run("INSERT INTO ei_upkeep (name, last_run_at, after_key) VALUES (?, ?, ?)", [["bucket", T0 + 100, null]]);
   run("INSERT INTO ei_quarantine_incidents (kind, digest, object_key, detail, recorded_at) VALUES (?, ?, ?, ?, ?)", [["missing", lost, `quarantine/sha256/${lost}`, "synthetic", T0 + 100]]);
   run("INSERT INTO ei_queue_messages (message_id, effect_key, first_seen_at, last_seen_at, deliveries) VALUES (?, ?, ?, ?, ?)", [[msg(1), ek, T0 + 101, T0 + 101, 1], [msg(2), ek2, T0 + 102, T0 + 103, 2]]);
   run("INSERT INTO ei_queue_effects (effect_key, kind, digest, provenance_id, state, attempts, message_id, body_json, result_json, replays, first_seen_at, updated_at, done_at) VALUES (?, 'artifact.ingested', ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)", [

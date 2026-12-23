@@ -1,4 +1,4 @@
-// Wrangler configuration of the internal intelligence Worker (INT-002, #1070).
+// Wrangler configuration of the intelligence processor Worker (INT-002, #1070).
 //
 // SEPARATE from the production ./wrangler.jsonc: no shared name, route,
 // binding or resource. The ACCOUNT is shared (owner decision 2026-12-22,
@@ -8,9 +8,9 @@
 // tools/intel/contracts/bindings.v1.json and checked by INT-003
 // (scripts/intel-isolation-check.mjs).
 //
-// This is the ONLY intelligence Wrangler config and the only deploy path
-// (INT-005, scripts/intel-deploy-gate.mjs; the earlier wrangler.intel.jsonc
-// is retired). The owner provisioned intel-metadata-db, intel-quarantine,
+// The ingest Worker has its own config beside this one, with fewer bindings
+// (wrangler.ingest.jsonc, T17). This file is the only deploy path (INT-005,
+// scripts/intel-deploy-gate.mjs). The owner provisioned intel-metadata-db, intel-quarantine,
 // intel-artifact-store, intel-work-queue and intel-work-queue-dlq on
 // 2026-12-20 (docs/intel/provisioning-2026-12-20.md); only the D1 id is
 // recorded here. The release bucket and every staging resource are still

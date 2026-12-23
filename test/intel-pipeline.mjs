@@ -1,13 +1,14 @@
 /* The intel pipeline end to end (INT-013..INT-020 wired together: #1081, #1085,
  * #1086, #1087, #1088, #1092): a synthetic CI artifact is collected, signed and
- * posted to the real Worker, quarantined, queued, processed and staged as
- * evidence. Then hostile input, replays, duplicates, split artifacts, crashes,
- * lost messages, dead letters, both switches, quota, backpressure, and a
- * backup and restore of the resulting state.
+ * posted to the real ingest Worker, quarantined, queued, processed by the
+ * processor Worker and staged as evidence. Then hostile input, replays, duplicates, split artifacts, crashes,
+ * lost messages, dead letters, both switches, quota, backpressure, a taken-over
+ * ingest Worker (T17), a reviewer's replay, retention, and a backup and restore
+ * of the resulting state.
  *
  * Part 1 runs the INT-016 and INT-017 suites on the D1 adapters.
- * Part 2 runs the Worker module in node on the real migrations, with faults.
- * Part 3 runs the bundled Worker in local workerd (D1, R2 and queue emulated).
+ * Part 2 runs both Worker modules in node on the real migrations, with faults.
+ * Part 3 runs both bundled Workers in local workerd (D1, R2 and queue emulated).
  *
  * Synthetic data and run-time keys only. No network, no Cloudflare account.
  *   node test/intel-pipeline.mjs
@@ -20,17 +21,24 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { D1 } from "./d1.mjs";
 import worker from "../tools/intel/worker/index.js";
-import { MAX_ASSEMBLED_BYTES, STOPPED_DELAY_S, STRANDED_AFTER_S, queueMetrics } from "../tools/intel/lib/pipeline.mjs";
+import ingestWorker from "../tools/intel/worker/ingest.js";
+import { ALLOWED_ENV } from "../tools/intel/lib/ingest.js";
+import { MAX_ASSEMBLED_BYTES, STOPPED_DELAY_S, STRANDED_AFTER_S } from "../tools/intel/lib/pipeline.mjs";
+import { queueMetrics } from "../tools/intel/lib/ingest-role.mjs";
+import { r2CounterStore, r2NonceStore, receiptKey } from "../tools/intel/lib/r2-intake.mjs";
+import { SWEEP_EVERY_S } from "../tools/intel/lib/upkeep.mjs";
+import { buildMessage, newMessageId } from "../tools/intel/lib/queue.js";
+import { provenanceId } from "../tools/intel/lib/quarantine.js";
 import * as S from "../tools/intel/lib/d1-stores.mjs";
 import { buildRecords } from "../tools/intel/ci/emit.mjs";
 import { validateArtifact } from "../tools/intel/ci/schema.mjs";
 import { rekey } from "../tools/intel/ci/rekey.mjs";
 import { buildIngestBatches, signIngestRequest } from "../tools/intel/lib/collector.mjs";
-import { generateSigningKeyPair, memoryNonceStore, signRequest } from "../tools/intel/lib/signature.js";
+import { generateSigningKeyPair, signRequest } from "../tools/intel/lib/signature.js";
 import { memoryCounterStore } from "../tools/intel/lib/limits.mjs";
 import { MemoryR2, createBackup, restoreBackup, sha256 } from "../tools/intel/lib/backup.js";
-import { TABLES, quarantineReadable } from "../scripts/intel-backup-rehearsal.mjs";
-import { readConfig, miniflareOptions } from "../tools/intel/lib/config.mjs";
+import { TABLES, quarantineObjects, quarantineReadable } from "../scripts/intel-backup-rehearsal.mjs";
+import { INGEST_CONFIG_PATH, readConfig, miniflareOptions } from "../tools/intel/lib/config.mjs";
 import { bundleIntelWorker } from "./fixtures/intel/pipeline/bundle.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,19 +64,53 @@ check(`INT-017 queue suite on D1: ${queueSuite.last}`, queueSuite.code === 0 && 
 check(`INT-016 quarantine suite on D1: ${quarantineSuite.last}`, quarantineSuite.code === 0 && /^(\d+)\/\1 /.test(quarantineSuite.last), quarantineSuite);
 {
   const db = new D1(MIGRATIONS);
-  const run = async (s) => [await s.reserve("a", 100, 50), await s.reserve("a", 100, 60), await s.reserve("a", 200, 99), await s.reserve("a", 300, 100), await s.reserve("a", 400, 299)];
-  const want = JSON.stringify([true, false, false, true, false]);
-  check("nonces: first use only, reusable once expired; same answers as the in-memory store", JSON.stringify(await run(S.d1NonceStore(db))) === want && JSON.stringify(await run(memoryNonceStore())) === want);
-  const race = await Promise.all(Array.from({ length: 20 }, () => S.d1NonceStore(db).reserve("race", 1000, 1)));
-  check("nonces: 20 racing uses of one nonce, one wins", race.filter(Boolean).length === 1);
   const k = "q:collector:3600:10";
   const count = async (s) => { await s.add(k, { requests: 1, bytes: 5 }); const a = await s.add(k, { requests: 1, bytes: 7 }); await s.sub(k, { requests: 1, bytes: 7 }); return JSON.stringify([a, await s.get(k), await s.get("q:x:3600:1")]); };
   const [a, b] = [await count(S.d1CounterStore(db)), await count(memoryCounterStore())];
   check("quota counters: add, sub and get answer as the in-memory store does", a === b, { a, b });
   await S.prune(db, 39599);
-  check("prune: an open quota window and a live nonce are kept", (await S.d1CounterStore(db).get(k)).requests === 1);
+  check("prune: an open quota window is kept", (await S.d1CounterStore(db).get(k)).requests === 1);
   await S.prune(db, 39600);
-  check("prune: expired nonces and windows are removed", (await S.d1CounterStore(db).get(k)).requests === 0 && db.db.prepare("SELECT count(*) n FROM ei_request_nonces").get().n === 0);
+  check("prune: an expired window is removed", (await S.d1CounterStore(db).get(k)).requests === 0);
+}
+
+console.log("what ingest keeps in the bucket instead of a database");
+class Bucket extends MemoryR2 {
+  failPuts = 0; pageSize = 1000;
+  async put(key, bytes, opts = {}) {
+    if (this.failPuts > 0) { this.failPuts--; throw new Error("r2 unavailable"); }
+    if (opts.onlyIf && this.map.has(key)) return null;
+    const r = await super.put(key, typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, opts);
+    this.map.get(key).uploaded = new Date();
+    return r;
+  }
+  async get(key) {
+    const o = await super.get(key);
+    return o && { ...o, uploaded: this.map.get(key).uploaded, text: async () => new TextDecoder().decode(await o.arrayBuffer()) };
+  }
+  async delete(keys) { for (const k of [keys].flat()) this.map.delete(k); }
+  async list({ prefix = "", cursor, startAfter = cursor ?? "", limit = 1000 } = {}) {
+    const keys = [...this.map.keys()].filter((k) => k.startsWith(prefix) && k > startAfter).sort();
+    const page = keys.slice(0, Math.min(limit, this.pageSize)), truncated = page.length < keys.length;
+    return { objects: page.map((key) => ({ key, size: this.map.get(key).bytes.length, uploaded: this.map.get(key).uploaded })), truncated, cursor: truncated ? page.at(-1) : undefined };
+  }
+  /** Keys under a prefix: batches by default, without the ingest Worker's own records. */
+  keys(prefix = "quarantine/") { return [...this.map.keys()].filter((k) => k.startsWith(prefix)); }
+}
+{
+  const b = new Bucket("q"); b.pageSize = 7;
+  const nonces = r2NonceStore(b);
+  const race = await Promise.all(Array.from({ length: 20 }, () => nonces.reserve("key-1:nonce")));
+  check("nonces: 20 racing uses of one request id, one wins; another id is free", race.filter(Boolean).length === 1 && await nonces.reserve("key-1:other"));
+  // Fifty requests at once against a limit of 20: never more than 20 stay admitted.
+  const admitted = await Promise.all(Array.from({ length: 50 }, async () => { const s = r2CounterStore(b); const t = await s.add("q:collector:3600:1", { requests: 1, bytes: 10 }); if (t.requests <= 20) return true; await s.sub("q:collector:3600:1"); return false; }));
+  while ((await r2CounterStore(b).get("q:collector:3600:1")).requests < 20) { await r2CounterStore(b).add("q:collector:3600:1", { requests: 1, bytes: 10 }); admitted.push(true); }
+  const left = await r2CounterStore(b).get("q:collector:3600:1");
+  check("quota: concurrent requests never admit more than the limit, and refused ones are not counted", admitted.filter(Boolean).length <= 20 && left.requests === admitted.filter(Boolean).length && left.bytes === left.requests * 10, { left });
+  check("quota: another window is counted separately", (await r2CounterStore(b).get("q:collector:3600:11")).requests === 0);
+  b.map.set("quota/q:x:3600:1/garbage", { bytes: new Uint8Array(), uploaded: new Date() });
+  check("quota: an entry that cannot be read is an error, not a zero", await r2CounterStore(b).get("q:x:3600:1").then(() => false, () => true));
+  check("quota: too many entries to count is an error, not a guess", await r2CounterStore(b, { max_entries: 5 }).get("q:collector:3600:1").then(() => false, () => true));
 }
 
 // ---------------------------------------------------------------- fixtures
@@ -95,17 +137,11 @@ const batchesFor = (o = {}, id = `b-${o.run_id ?? 7001}`, created_at = "2026-12-
 let nonce = 0;
 const signed = async (body, { key = keys, key_id = "collector-1", ts = Math.floor(Date.now() / 1000) } = {}) => signIngestRequest({ body, privateKey: key.privateKey, key_id, timestamp: ts, nonce: "nonce-" + String(++nonce).padStart(22, "0") });
 const toRequest = (r) => ["https://ingest.invalid" + r.path, { method: r.method, headers: r.headers, body: r.body }];
+/** The receipt's copy of a signed request, as the ingest Worker writes it. */
+const envelopeOf = (r) => ({ query: "", content_type: r.headers["content-type"], headers: Object.fromEntries(Object.entries(r.headers).filter(([k]) => k.startsWith("x-intel-"))) });
 /** Edits the batch text (header or records) and leaves everything else valid. */
 const edit = (body, fn) => new TextEncoder().encode(fn(new TextDecoder().decode(body)));
 
-class Bucket extends MemoryR2 {
-  failPuts = 0;
-  async put(key, bytes, opts = {}) {
-    if (this.failPuts > 0) { this.failPuts--; throw new Error("r2 unavailable"); }
-    if (opts.onlyIf && this.map.has(key)) return null;
-    return super.put(key, typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, opts);
-  }
-}
 class Queue {
   sent = []; failSends = 0; m = { backlogCount: 0, backlogBytes: 0 };
   async send(body) { if (this.failSends > 0) { this.failSends--; throw new Error("queue unavailable"); } this.sent.push(structuredClone(body)); }
@@ -120,7 +156,9 @@ function system(over = {}) {
     env, d1, rows, q: env.INTEL_PROCESSING,
     async post(body, o) { return this.raw(await signed(body, o)); },
     async raw(req) {
-      const res = await quiet(() => worker.fetch(new Request(...toRequest(req)), env));
+      // The ingest Worker's own bindings: whatever the test adds, but never the database or the evidence.
+      const { INTEL_DB: _d, INTEL_EVIDENCE: _e, INTEL_REVIEWER_TOKEN_HASHES: _r, ...own } = env;
+      const res = await quiet(() => ingestWorker.fetch(new Request(...toRequest(req)), own));
       return { status: res.status, retry: res.headers.get("retry-after"), body: await res.json() };
     },
     /** Delivers messages; returns each one's settlement. */
@@ -129,6 +167,28 @@ function system(over = {}) {
       await quiet(() => worker.queue({ messages, queue: "intel-work-queue" }, env));
       return messages.map(({ acked, retried }) => ({ acked, retried }));
     },
+    bucket: env.INTEL_QUARANTINE,
+    async review(path, body, token) {
+      const text = JSON.stringify(body);
+      const res = await quiet(() => worker.fetch(new Request("https://engine.invalid" + path, { method: "POST", body: text, headers: { "content-length": String(text.length), ...(token ? { authorization: `Bearer ${token}` } : {}) } }), env));
+      return { status: res.status, body: await res.json() };
+    },
+    /** What a taken-over ingest Worker can do: any object, any receipt, any message. Everything not given is as the real one writes it. */
+    async forge(bytes, { signed = null, row = {}, message = {}, key_id = "collector-1" } = {}) {
+      const digest = "sha256:" + sha256(bytes);
+      const h = JSON.parse(new TextDecoder().decode(bytes).split("\n")[0]);
+      const pid = await provenanceId(digest.slice(7), { repository: h.source_repository, commit: h.source_commit, run_id: String(h.source_run_id), run_attempt: h.source_run_attempt, artifact: h.source_artifact });
+      await env.INTEL_QUARANTINE.put(`quarantine/sha256/${digest.slice(7)}`, bytes, { customMetadata: { digest, contract: "1" } });
+      await env.INTEL_QUARANTINE.put(receiptKey(digest), JSON.stringify({ v: 1, row: { provenance_id: pid, digest, collector: key_id, ...row }, signed }));
+      env.INTEL_PROCESSING.sent.push(buildMessage({ message_id: newMessageId(), digest, provenance_id: pid, producer: key_id, enqueued_at: new Date().toISOString(), ...message }));
+      return digest;
+    },
+    /** Moves every object of a prefix into the past. */
+    ageObjects(prefix, seconds) { for (const [k, o] of env.INTEL_QUARANTINE.map) if (k.startsWith(prefix)) o.uploaded = new Date(o.uploaded - seconds * 1000); },
+    /** One upkeep run, as if the last one were long ago. */
+    async upkeep() { d1.db.prepare("UPDATE ei_upkeep SET last_run_at = last_run_at - ?").run(SWEEP_EVERY_S * 1000 + 1); await this.deliver([]); },
+    /** Upkeep two hours after a batch arrived; the receipt keeps its real age for the signature check. */
+    async strand() { this.ageObjects("inbox/", STRANDED_AFTER_S + 1); await this.upkeep(); this.ageObjects("inbox/", -STRANDED_AFTER_S - 1); },
     effects: () => rows("SELECT * FROM ei_queue_effects ORDER BY rowid").map((e) => ({ ...e, result: JSON.parse(e.result_json) })),
     evidence: () => rows("SELECT * FROM ei_evidence"),
     /** Moves open work into the past, as if nothing had happened for a while. */
@@ -144,19 +204,24 @@ const happy = system();
   const req = await signed(body);
   const r = await happy.raw(req);
   check("a signed batch is accepted, quarantined and queued (202)", r.status === 202 && r.body.processing === "queued" && r.body.records === 8, r);
-  check("the quarantine object is content-addressed and its provenance names the verified key", happy.env.INTEL_QUARANTINE.map.has(`quarantine/sha256/${sha256(body)}`) && happy.rows("SELECT collector FROM ei_quarantine_provenance")[0].collector === "collector-1");
+  check("the quarantine object is content-addressed and its provenance names the verified key", happy.bucket.map.has(`quarantine/sha256/${sha256(body)}`) && JSON.parse(new TextDecoder().decode(happy.bucket.map.get(receiptKey("sha256:" + sha256(body))).bytes)).row.collector === "collector-1");
+  check("ingest leaves a receipt and no database row; the processor turns it into rows with the signed request", happy.bucket.keys("inbox/").length === 1 && happy.rows("SELECT * FROM ei_quarantine_objects").length === 0 && happy.effects().length === 0);
   check("nothing is evidence before it is processed", happy.evidence().length === 0 && happy.env.INTEL_EVIDENCE.map.size === 0);
   check("the same signed request again is refused (replay, 401) and stores nothing", (await happy.raw(req)).status === 401 && happy.q.sent.length === 1);
   const [s] = await happy.deliver();
   const e = happy.effects()[0], ev = happy.evidence();
   check("the message is processed and acknowledged once", s.acked === 1 && !s.retried.length && e.state === "done" && e.result.state === "staged", e);
+  const prov = happy.rows("SELECT * FROM ei_quarantine_provenance")[0];
+  check("the receipt became the manifest rows: verified key, signed digest and signed headers kept; the receipt is gone", prov.collector === "collector-1" && prov.declared_digest === sha256(body) && JSON.parse(prov.signed_json).headers["x-intel-signature"] === req.headers["x-intel-signature"] && happy.bucket.keys("inbox/").length === 0, prov);
   const text = jsonl(recordsFor());
   check("the evidence object is exactly the INT-007 artifact the run produced, at its own digest", Buffer.from(happy.env.INTEL_EVIDENCE.map.get(`sha256/${sha256(text)}`)?.bytes ?? []).toString() === text && validateArtifact(text).ok);
   check("one evidence row, staged and never admitted, linked to the run's provenance", ev.length === 1 && ev[0].state === "staged" && ev[0].decided_at === null
     && happy.rows("SELECT * FROM ei_provenance").length === 1 && happy.rows("SELECT * FROM ei_provenance")[0].workflow_run_id === 7001 && happy.rows("SELECT * FROM ei_candidates").length === 0, ev);
 
   const again = await happy.post(body);
-  check("the same batch signed afresh: 200, no second object, already done, nothing queued", again.status === 200 && again.body.processing === "done" && happy.q.sent.length === 0, again);
+  check("the same batch signed afresh: 200, no second object", again.status === 200 && again.body.duplicate === true && happy.bucket.keys().length === 1, again);
+  await happy.deliver();
+  check("and its message changes nothing", happy.evidence().length === 1 && happy.effects().length === 1 && happy.effects()[0].attempts === 1);
   await happy.deliver([JSON.parse(e.body_json)]);
   check("the same queue message delivered again changes nothing", happy.evidence().length === 1 && happy.effects()[0].attempts === 1 && happy.env.INTEL_EVIDENCE.map.size === 1);
   const [later] = batchesFor({}, "b-later", "2026-12-20T12:00:00Z");
@@ -171,7 +236,7 @@ console.log("hostile input");
 {
   const s = system();
   const [body] = batchesFor();
-  const objects = () => s.env.INTEL_QUARANTINE.map.size;
+  const objects = () => s.bucket.keys().length + s.bucket.keys("inbox/").length;
   check("anonymous request: 401", (await s.raw({ path: "/ingest", method: "POST", headers: { "content-type": "application/x-ndjson" }, body })).status === 401);
   check("another key under the collector's key id: 401", (await s.post(body, { key: stranger })).status === 401);
   check("a reviewer's valid signature may not submit: 403", (await s.raw({ path: "/ingest", method: "POST", body, headers: { "content-length": String(body.byteLength), ...await signRequest({ privateKey: reviewer.privateKey, key_id: "reviewer-1", identity: "reviewer", audience: "intel-ingest", method: "POST", path: "/ingest", query: "", body, content_type: "application/x-ndjson" }) } })).status === 403);
@@ -194,25 +259,23 @@ console.log("hostile input");
     const dump = JSON.stringify([s.rows("SELECT * FROM ei_queue_effects"), s.rows("SELECT * FROM ei_queue_dead_letters"), r.body, logs]);
     const stored = [...s.env.INTEL_QUARANTINE.map.values(), ...s.env.INTEL_EVIDENCE.map.values()].map((o) => Buffer.from(o.bytes).toString()).join("");
     check("a credential in a record is never evidence, and is in no object, row, response or log", s.evidence().length === 0 && !dump.includes(secret) && !stored.includes(secret), { r, e: s.effects() });
+    check("the batch, no longer the signed bytes, is held for a reviewer", s.effects()[0].result?.state === "held", s.effects()[0]);
   }
 
-  // Bytes that got into quarantine without passing the handler: the processor checks again.
-  const direct = async (bytes, prov = {}) => {
-    const { createQuarantine, r2Objects, defaultQuarantinePolicy } = await import("../tools/intel/lib/quarantine.js");
-    const { buildMessage, newMessageId } = await import("../tools/intel/lib/queue.js");
-    const q = createQuarantine({ objects: r2Objects(s.env.INTEL_QUARANTINE), manifest: S.d1Manifest(s.d1), authorize: defaultQuarantinePolicy });
-    const p = await q.put({ identity: { role: "collector", id: "collector-1" }, bytes, provenance: { repository: REPO, commit: HEAD, workflow: ".github/workflows/ci.yml", run_id: 7001, run_attempt: 2, artifact: "intel-records", collector: "collector-1", ...prov } });
-    const m = buildMessage({ message_id: newMessageId(), digest: p.digest, provenance_id: p.provenance_id, producer: "collector-1", enqueued_at: new Date().toISOString() });
-    await s.deliver([m]);
+  // Bytes that got into quarantine without passing the handler, but with a real
+  // collector signature: the processor checks everything again.
+  const direct = async (bytes, o = {}) => {
+    await s.forge(bytes, { signed: envelopeOf(await signed(bytes)), ...o });
+    await s.deliver();
     return s.effects().at(-1);
   };
   const dead = (e) => e.state === "dead" && e.dead_reason === "artifact_rejected";
-  check("processor: junk bytes in quarantine become a dead letter", dead(await direct(new TextEncoder().encode("{}\n"))));
-  check("processor: a header that differs from the recorded provenance is refused", dead(await direct(body, { run_id: 9999 })));
-  check("processor: records about another run are refused even with a matching header", dead(await direct(edit(batchesFor({ run_id: 7300 })[0], (t) => t.replace('"source_run_id":7300', '"source_run_id":7301')), { run_id: 7301 })));
+  check("processor: junk bytes in quarantine become a dead letter", dead(await direct(edit(batchesFor({ run_id: 7290 })[0], (t) => t.split("\n")[0] + "\n{}\n"))));
+  check("processor: a message naming another batch's provenance is refused", dead(await direct(batchesFor({ run_id: 7291 })[0], { message: { provenance_id: "prov_" + "0".repeat(32) } })));
+  check("processor: records about another run are refused even with a matching header", dead(await direct(edit(batchesFor({ run_id: 7300 })[0], (t) => t.replace('"source_run_id":7300', '"source_run_id":7301')))));
   const raw = edit(batchesFor({ run_id: 7400 })[0], (t) => t.replace("boom", secret));
   const staged = s.evidence().length;
-  const held = await direct(raw, { run_id: 7400 });
+  const held = await direct(raw);
   check("processor: a credential found late holds the artifact in quarantine; no evidence", held.state === "done" && held.result.state === "held" && s.evidence().length === staged, held);
   const [tamper] = batchesFor({ run_id: 7500 });
   await s.post(tamper);
@@ -273,12 +336,12 @@ console.log("split artifacts");
   e.env.INTEL_QUARANTINE.get = (k) => { reads++; return get(k); };
   for (const x of parts) await e.post(x);
   reads = 0; await e.deliver();
-  check("the whole is joined once: work grows with the number of parts, not its square", e.effects().every((x) => x.result.state === "staged") && reads <= 3 * parts.length, { reads, parts: parts.length });
+  check("the whole is joined once: work grows with the number of parts, not its square", e.evidence().length === 1 && e.effects().at(-1).result.state === "staged" && reads <= 5 * parts.length, { reads, parts: parts.length });
 
   // An earlier collection whose objects have expired must not matter.
   const old = system();
-  for (const x of parts) await old.post(x);
-  old.q.sent.length = 0; old.env.INTEL_QUARANTINE.map.clear();
+  for (const x of parts.slice(1)) await old.post(x);
+  await old.deliver(); old.env.INTEL_QUARANTINE.map.clear();
   const fresh = batchesFor({ run_id: 7200, tests: 1500 }, "b-fresh", "2026-12-22T00:00:00Z");
   for (const x of fresh) { await old.post(x); await old.deliver(); }
   check("an earlier collection with expired objects does not disturb a new one", old.evidence().length === 1 && old.rows("SELECT * FROM ei_quarantine_incidents").length === 0 && old.rows("SELECT * FROM ei_queue_dead_letters").length === 0, old.effects().at(-1));
@@ -290,31 +353,25 @@ console.log("split artifacts");
   check("a batch with an impossible part number is refused alone; the real parts are staged", x.effects()[0].state === "dead" && x.evidence().length === 1, x.effects().map((z) => z.state));
 
   const dup = system();
-  for (const y of parts) await dup.post(y);
-  await dup.post(edit(parts[0], (t) => t.replace('"duration_ms":5', '"duration_ms":6')));
+  const rival = edit(parts[0], (t) => t.replace('"duration_ms":5', '"duration_ms":6'));
+  for (const y of [parts[0], rival, ...parts.slice(1)]) await dup.post(y);
   await dup.deliver();
   check("two different batches that claim one part are refused; nothing is staged", dup.evidence().length === 0 && dup.effects().some((z) => z.state === "dead"));
+  await s.post(rival); await s.deliver();
+  check("a second claim on a part of a finished artifact changes nothing", s.evidence().length === 1 && s.effects().at(-1).state === "dead", s.effects().at(-1));
 
   // Put past ingest: one part holds a credential, the part processed is clean.
   const secret = "ghp_" + "A1b2C3d4".repeat(5);
   for (const order of ["held part first", "clean part first"]) {
     const g = system();
     const bodies = [parts[0], edit(parts[1], (t) => t.replace("boom", secret)), ...parts.slice(2)];
-    const { createQuarantine, r2Objects, defaultQuarantinePolicy } = await import("../tools/intel/lib/quarantine.js");
-    const real = g.env.INTEL_QUARANTINE;
     for (const [i, y] of bodies.entries()) {
       if (i !== 1) { await g.post(y); continue; }
-      const m = S.d1Manifest(g.d1), q = createQuarantine({ objects: r2Objects(real), manifest: m, authorize: defaultQuarantinePolicy });
-      const h = JSON.parse(new TextDecoder().decode(y).split("\n")[0]);
-      const put = await q.put({ identity: { role: "collector", id: "collector-1" }, bytes: y, provenance: { repository: REPO, commit: HEAD, workflow: h.source_workflow, run_id: h.source_run_id, run_attempt: h.source_run_attempt, artifact: h.source_artifact, collector: "collector-1" } });
-      const series = g.rows("SELECT series FROM ei_quarantine_parts")[0].series;
-      await m.recordPart({ provenance_id: put.provenance_id, digest: put.digest, series, part: 2, total: parts.length });
-      const { buildMessage, newMessageId } = await import("../tools/intel/lib/queue.js");
-      const msg = buildMessage({ message_id: newMessageId(), digest: put.digest, provenance_id: put.provenance_id, producer: "collector-1", enqueued_at: new Date().toISOString() });
-      if (order === "held part first") g.q.sent.unshift(msg);
+      await g.forge(y, { signed: envelopeOf(await signed(y)) });
+      if (order === "held part first") g.q.sent.unshift(g.q.sent.pop());
     }
     await g.deliver();
-    check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().every((z) => z.result?.state === "held"), g.effects().map((z) => [z.state, z.result]));
+    check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().length === parts.length && g.effects().at(-1).result?.state === "held" && g.effects().every((z) => ["held", "waiting"].includes(z.result?.state)), g.effects().map((z) => [z.state, z.result]));
   }
 
   const big = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7900, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } },
@@ -329,22 +386,41 @@ console.log("faults and recovery");
   s.q.failSends = 1;
   const r = await s.post(body);
   check("the queue refuses the send: 503, so the collector sends again", r.status === 503 && r.body.error.code === "store_unavailable", r);
-  check("the work is already on record", s.effects()[0]?.state === "received" && s.env.INTEL_QUARANTINE.map.size === 1);
+  check("the batch and its receipt are already stored", s.bucket.keys().length === 1 && s.bucket.keys("inbox/").length === 1);
   const r2 = await s.post(body);
-  check("sent again: 200, queued, still one unit of work", r2.status === 200 && r2.body.processing === "queued" && s.effects().length === 1 && s.q.sent.length === 1, r2);
+  check("sent again: 200, queued, still one unit of work", r2.status === 200 && r2.body.processing === "queued" && s.bucket.keys().length === 1 && s.bucket.keys("inbox/").length === 1 && s.q.sent.length === 1, r2);
   s.q.sent.length = 0; // the platform loses the message
   await s.deliver([]);
   check("a lost message is not re-sent while it is recent", s.q.sent.length === 0);
-  s.age(STRANDED_AFTER_S + 1);
+  s.ageObjects("inbox/", STRANDED_AFTER_S + 1);
   await s.deliver([]);
-  check("after two hours the work is sent again from the ledger, once", s.q.sent.length === 1);
-  await s.deliver([]);
-  check("a second sweep does not send it twice", s.q.sent.length === 1);
+  check("the bucket is walked at most every ten minutes", s.q.sent.length === 0);
+  s.ageObjects("inbox/", -STRANDED_AFTER_S - 1);
+  await s.strand();
+  check("after two hours the batch is sent again from its receipt, once", s.q.sent.length === 1);
   s.env.INTEL_EVIDENCE.failPuts = 1;
   const [d] = await s.deliver();
-  check("evidence storage fails: the message is retried later, nothing half-recorded", d.acked === 0 && d.retried[0].delaySeconds > 0 && s.effects()[0].state === "retry" && s.evidence().length === 0 && s.rows("SELECT * FROM ei_artifacts").length === 0, d);
+  check("evidence storage fails: the message is retried later, nothing half-recorded", d.acked === 0 && d.retried[0]?.delaySeconds > 0 && s.effects()[0].state === "retry" && s.evidence().length === 0 && s.rows("SELECT * FROM ei_artifacts").length === 0, [d, s.effects(), s.rows("SELECT * FROM ei_queue_dead_letters")]);
   await s.deliver([JSON.parse(s.effects()[0].body_json)], 2);
   check("the retry completes it", s.effects()[0].state === "done" && s.evidence().length === 1);
+
+  // The message is lost after the processor has seen it: the ledger sends it again.
+  const l = system(); await l.post(body); l.env.INTEL_EVIDENCE.failPuts = 1; await l.deliver();
+  l.age(STRANDED_AFTER_S + 1); await l.deliver([]);
+  check("work the ledger knows is sent again from the ledger, once", l.q.sent.length === 1);
+  await l.deliver([]);
+  check("a second sweep does not send it twice", l.q.sent.length === 1);
+  await l.deliver([], 1); await l.deliver();
+  check("and it completes", l.evidence().length === 1);
+
+  // The Worker dies between recording a batch and deleting its receipt.
+  const k = system(); await k.post(body);
+  k.bucket.delete = async () => { throw new Error("r2 unavailable"); };
+  await k.deliver();
+  delete k.bucket.delete;
+  check("a receipt that cannot be deleted does not stop the work", k.evidence().length === 1 && k.bucket.keys("inbox/").length === 1);
+  k.ageObjects("inbox/", STRANDED_AFTER_S + 1); await k.upkeep();
+  check("upkeep removes it, without queueing the work again", k.bucket.keys("inbox/").length === 0 && k.q.sent.length === 0);
 
   // The Worker dies after storing the object and before the ledger is settled.
   const c = system();
@@ -368,8 +444,8 @@ console.log("faults and recovery");
   check("a fault that never clears ends as one recorded dead letter within the platform's 4 deliveries", last.acked === 1 && f.effects()[0].state === "dead" && dl.length === 1 && dl[0].state === "dead", { last, e: f.effects()[0] });
   check("the three attempts span minutes, not seconds", f.waits >= 300, f.waits);
   f.env.INTEL_EVIDENCE.failPuts = 0;
-  const r3 = await f.post(body);
-  check("a dead unit of work is not revived by sending the batch again; it waits for a reviewer", r3.body.processing === "dead" && f.q.sent.length === 0, r3);
+  await f.post(body); await f.deliver();
+  check("a dead unit of work is not revived by sending the batch again; it waits for a reviewer", f.effects().length === 1 && f.effects()[0].state === "dead" && f.evidence().length === 0, f.effects());
   await f.post(batchesFor({}, "b-recollected", "2026-12-22T00:00:00Z")[0]); await f.deliver();
   check("collecting the artifact again recovers it", f.evidence().length === 1);
 
@@ -390,7 +466,7 @@ console.log("faults and recovery");
   const mixed = await w.deliver([{ kind: "smoke", id: "s9" }, ...w.q.sent.splice(0)]);
   check("a smoke marker that cannot be written does not hold up real work", mixed[0].retried.length === 1 && w.evidence().length === 1, mixed);
 
-  const t0 = system(); await t0.post(body);
+  const t0 = system(); await t0.post(body); t0.env.INTEL_EVIDENCE.failPuts = 1; await t0.deliver();
   const row = (await S.d1Ledger(t0.d1).listStranded({ before: "2099-01-01T00:00:00Z", now: "2099-01-01T00:00:00Z" }))[0];
   const claims = [];
   for (let i = 0; i < 3; i++) claims.push(await S.d1Ledger(t0.d1).touch({ effect_key: row.effect_key, updated_at: row.updated_at, at: "2098-01-01T00:00:00Z" }));
@@ -403,41 +479,55 @@ console.log("switches, quota and backpressure");
   for (const [name, over] of [["INTEL_INGEST_ENABLED 0", { INTEL_INGEST_ENABLED: "0" }], ["kill switch stopped", { INTEL_INGEST_STATE: "stopped" }], ["kill switch drain", { INTEL_INGEST_STATE: "drain" }], ["kill switch misspelt", { INTEL_INGEST_STATE: "Enabled" }], ["kill switch missing", { INTEL_INGEST_STATE: undefined }]]) {
     const s = system(over);
     const r = await s.post(body);
-    check(`${name}: /ingest is 503 ingest_disabled and touches no store`, r.status === 503 && r.body.error.code === "ingest_disabled" && s.rows("SELECT * FROM ei_request_nonces").length === 0 && s.env.INTEL_QUARANTINE.map.size === 0, r);
+    check(`${name}: /ingest is 503 ingest_disabled and touches no store`, r.status === 503 && r.body.error.code === "ingest_disabled" && s.bucket.map.size === 0, r);
   }
   const s = system(); await s.post(body);
   s.env.INTEL_INGEST_STATE = "stopped";
   const [m] = await s.deliver([...s.q.sent]);
-  check("stopped: queued work is put back for an hour, unread", m.acked === 0 && m.retried[0].delaySeconds === STOPPED_DELAY_S && s.effects()[0].attempts === 0);
+  check("stopped: queued work is put back for an hour, unread", m.acked === 0 && m.retried[0].delaySeconds === STOPPED_DELAY_S && s.effects().length === 0);
+  s.q.sent.length = 0;
   const [smoke] = await s.deliver([{ kind: "smoke", id: "s1" }]);
   check("stopped: a smoke message still leaves its marker, and nothing else", smoke.acked === 1 && s.env.INTEL_QUARANTINE.map.has("smoke/s1"));
   const long = system(); await long.post(body);
   long.q.sent.length = 0; // a long stop: the platform moved the message to the dead-letter queue
-  long.age(STRANDED_AFTER_S + 1);
-  await long.deliver([{ kind: "smoke", id: "resume" }]); await long.deliver();
+  long.ageObjects("inbox/", STRANDED_AFTER_S + 1);
+  await long.deliver([{ kind: "smoke", id: "resume" }]);
+  long.ageObjects("inbox/", -STRANDED_AFTER_S - 1); await long.deliver();
   check("after a long stop, one smoke message is enough to bring the work back", long.effects()[0].state === "done" && long.evidence().length === 1);
   // Quarantined bytes removed by a retention rule before they were processed.
   const gone = system(); await gone.post(body);
   gone.env.INTEL_QUARANTINE.map.clear(); await gone.deliver();
   check("an expired quarantine object ends as a dead letter, not as evidence", gone.effects()[0].state === "dead" && gone.evidence().length === 0, gone.effects()[0]);
   s.env.INTEL_INGEST_STATE = "drain";
-  await s.deliver();
+  await s.strand(); await s.deliver();
   check("drain: submissions are refused but queued work is finished", s.effects()[0].state === "done" && (await s.post(body)).status === 503);
 
   for (const [name, extra] of [["a production binding", { HEALTH_DB: {} }], ["a production environment name", { INTEL_ENVIRONMENT: "production" }], ["a missing bucket", { INTEL_EVIDENCE: undefined }]]) {
     const x = system(extra);
     const [d] = await x.deliver([{ kind: "smoke", id: "s2" }]);
-    check(`the processor refuses to run with ${name}`, d.acked === 0 && d.retried.length === 1 && x.env.INTEL_QUARANTINE.map.size === 0);
+    check(`the processor refuses to run with ${name}`, d.acked === 0 && d.retried.length === 1 && x.bucket.map.size === 0);
     if (name !== "a missing bucket") check(`ingest refuses to run with ${name}`, (await x.post(body)).status === 503);
   }
 
   const q = system();
   await q.post(body);
-  const rows = q.rows("SELECT * FROM ei_quota_counters");
+  const rows = q.bucket.keys("quota/").map((k) => ({ key: k.slice(6) }));
   check("quota counters are kept per identity and in total", rows.some((r) => r.key.startsWith("q:collector")) && rows.some((r) => r.key.startsWith("q:*")), rows);
-  q.d1.db.prepare("UPDATE ei_quota_counters SET requests = 1000000000").run();
+  // 256 MiB an hour for the collector, already used by one earlier entry.
+  await q.bucket.put(rows.find((x) => x.key.startsWith("q:collector")).key.replace(/^(.*)\/.*/, "quota/$1/268435456-earlier"), "");
   const over = await q.post(batchesFor({ run_id: 7600 })[0]);
-  check("over quota: 429 with Retry-After, nothing stored", over.status === 429 && Number(over.retry) > 0 && q.env.INTEL_QUARANTINE.map.size === 1, over);
+  check("over quota: 429 with Retry-After, nothing stored", over.status === 429 && Number(over.retry) > 0 && q.bucket.keys().length === 1 && q.bucket.keys("quota/").length === 3, over);
+
+  // The two Workers' environments: each refuses the other's bindings.
+  const env = system().env, { INTEL_DB, INTEL_EVIDENCE, INTEL_REVIEWER_TOKEN_HASHES, ...own } = env;
+  const asIngest = async (e) => (await quiet(async () => ingestWorker.fetch(new Request(...toRequest(await signed(body))), e))).status;
+  check("ingest runs on the bucket and the queue alone", await asIngest(own) === 202 && Object.keys(own).every((n) => ALLOWED_ENV.includes(n)));
+  for (const [n, v] of Object.entries({ INTEL_DB, INTEL_EVIDENCE, INTEL_RELEASES: {}, INTEL_REVIEWER_TOKEN_HASHES: "{}" })) check(`ingest refuses to run with ${n}`, await asIngest({ ...own, [n]: v }) === 503);
+  check("ingest refuses to run without its queue", await asIngest({ ...own, INTEL_PROCESSING: undefined }) === 503);
+  check("the processor takes no submissions", (await quiet(async () => worker.fetch(new Request(...toRequest(await signed(body))), env))).status === 404);
+  const nokeys = system({ INTEL_COLLECTOR_VERIFY_KEYS: "{" });
+  const [waits] = await nokeys.deliver([buildMessage({ message_id: newMessageId(), digest: "sha256:" + "a".repeat(64), provenance_id: "prov_" + "a".repeat(32), producer: "collector-1", enqueued_at: new Date().toISOString() })]);
+  check("without readable collector keys the processor puts work back instead of failing it", waits.acked === 0 && waits.retried[0].delaySeconds === STOPPED_DELAY_S && nokeys.effects().length === 0);
 
   const b = system();
   b.q.m = { backlogCount: 1e9, backlogBytes: 1, oldestMessageTimestamp: Date.now() };
@@ -452,11 +542,153 @@ console.log("switches, quota and backpressure");
     && Number.isNaN((await queueMetrics({ metrics: async () => ({ backlogCount: 1 }) }, now)).oldest_age_s) && (await queueMetrics({}, now)) === null);
 }
 
+console.log("a taken-over ingest Worker (T17)");
+{
+  const [body] = batchesFor({ run_id: 7950 });
+  const good = await signed(body), env = envelopeOf(good);
+  const lone = async (bytes, o) => { const s = system(); await s.forge(bytes, o); await s.deliver(); return s; };
+  const nothing = (s) => s.evidence().length === 0 && s.env.INTEL_EVIDENCE.map.size === 0 && s.rows("SELECT * FROM ei_provenance").length === 0;
+  const refused = (s) => nothing(s) && s.effects()[0].state === "dead" && s.rows("SELECT * FROM ei_quarantine_provenance").length === 0;
+  check("control: a receipt with the collector's own signature is processed", (await lone(body, { signed: env })).evidence().length === 1);
+  const other = edit(body, (t) => t.replace("boom", "fine"));
+  check("bytes the collector did not sign, with a real signature for others: refused", refused(await lone(other, { signed: env })));
+  check("a signature by an unknown key: refused", refused(await lone(body, { signed: envelopeOf(await signed(body, { key: stranger })) })));
+  check("a known key id with another key's signature: refused", refused(await lone(body, { signed: { ...envelopeOf(await signed(body, { key: stranger })), headers: { ...envelopeOf(await signed(body, { key: stranger })).headers, "x-intel-key-id": "collector-1" } } })));
+  const rev = await signRequest({ privateKey: reviewer.privateKey, key_id: "reviewer-1", identity: "reviewer", audience: "intel-ingest", method: "POST", path: "/ingest", content_type: "application/x-ndjson", body });
+  const byReviewer = await lone(body, { signed: { query: "", content_type: "application/x-ndjson", headers: rev } });
+  check("a reviewer's valid signature on a receipt: refused, for being a reviewer's", refused(byReviewer) && /not a collector/.test(byReviewer.effects()[0].last_error), byReviewer.effects()[0].last_error);
+  byReviewer.ageObjects("inbox/", STRANDED_AFTER_S + 1); await byReviewer.upkeep();
+  check("a refused batch is not queued again by upkeep", byReviewer.q.sent.length === 0 && byReviewer.bucket.keys("inbox/").length === 1);
+  check("a signature with its headers missing or of the wrong shape: refused", refused(await lone(body, { signed: {} })) && refused(await lone(body, { signed: { ...env, headers: null } })) && refused(await lone(body, { signed: "yes" })));
+  const none = await lone(body, { signed: null });
+  check("no signature at all: held for a reviewer, never evidence", nothing(none) && none.effects()[0].result.state === "held" && none.effects()[0].result.reason === "altered" && none.rows("SELECT * FROM ei_quarantine_provenance")[0].declared_digest === null, none.effects()[0]);
+  const lied = await lone(body, { signed: env, row: { repository: "attacker/repo", collector: "collector-9", workflow: "x.yml", declared_digest: "sha256:" + "0".repeat(64) } });
+  const p = lied.rows("SELECT * FROM ei_quarantine_provenance")[0];
+  check("a receipt that lies about its origin: the signed bytes decide", p.repository === REPO && p.collector === "collector-1" && p.declared_digest === sha256(body) && lied.evidence().length === 1, p);
+  // A signature captured earlier and used an hour after it was made.
+  const late = system(); await late.forge(body, { signed: env });
+  for (const o of late.bucket.map.values()) o.uploaded = new Date(Date.now() + 3600_000);
+  await late.deliver();
+  check("an old signature on a new receipt: refused by R2's own clock", refused(late));
+  // One part without its signature holds the whole artifact.
+  const parts = batchesFor({ run_id: 7951, tests: 1500 });
+  const mixed = system();
+  for (const [i, x] of parts.entries()) await mixed.forge(x, { signed: i === 1 ? null : envelopeOf(await signed(x)) });
+  await mixed.deliver();
+  check("one unsigned part holds the whole artifact", nothing(mixed) && mixed.effects().slice(1).every((e) => e.result?.state === "held"), mixed.effects().map((e) => e.result));
+  const junk = system(); await junk.forge(body, { signed: env });
+  await junk.bucket.put(receiptKey("sha256:" + sha256(body)), "{nope"); await junk.deliver();
+  check("an unreadable receipt: refused", refused(junk));
+  const lost = system(); await lost.forge(body, { signed: env }); await lost.bucket.delete(receiptKey("sha256:" + sha256(body))); await lost.deliver();
+  check("no receipt yet: retried, not refused", lost.effects()[0].state === "retry");
+}
+
+console.log("a reviewer's replay and reconcile");
+{
+  const [body] = batchesFor({ run_id: 7960 });
+  const token = "reviewer-synthetic-token-" + "x".repeat(20), old = "retired-synthetic-token-" + "y".repeat(20);
+  const iso = (d) => new Date(Date.now() + d * 86400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const entry = (t, o = {}) => ({ reviewer: "reviewer-a", sha256: sha256(t), status: "active", not_before: iso(-1), not_after: iso(30), ...o });
+  const list = (o) => ({ INTEL_REVIEWER_TOKEN_HASHES: JSON.stringify(o) });
+  const dead = async (over = list({ "rk-1": entry(token), "rk-0": entry(old, { status: "revoked" }) })) => {
+    const s = system(over); await s.post(body); s.env.INTEL_EVIDENCE.failPuts = 3;
+    const msg = s.q.sent.splice(0)[0];
+    for (let i = 1; i <= 3; i++) await s.deliver([msg], i);
+    return { s, message_id: msg.message_id };
+  };
+  const { s, message_id } = await dead();
+  const ask = { message_id, reason: "storage fault is fixed" };
+  check("setup: the work is a dead letter", s.effects()[0].state === "dead");
+  check("no token, a wrong one and a revoked one: 401, and nothing is recorded", (await s.review("/review/replay", ask)).status === 401 && (await s.review("/review/replay", ask, token + "z")).status === 401 && (await s.review("/review/replay", ask, old)).status === 401
+    && s.rows("SELECT * FROM ei_queue_audit").length === 0 && s.q.sent.length === 0);
+  for (const [name, over] of [["expired", { not_before: iso(-10), not_after: iso(-1) }], ["not yet valid", { not_before: iso(1) }]]) check(`a token ${name}: 401`, (await system(list({ k: entry(token, over) })).review("/review/replay", ask, token)).status === 401);
+  for (const [name, v] of [["missing", undefined], ["not JSON", "{"], ["empty", "{}"], ["one malformed entry", JSON.stringify({ a: entry(token), b: { ...entry(old), sha256: "short" } })], ["a token valid for years", JSON.stringify({ a: entry(token, { not_after: iso(900) }) })], ["one token under two reviewers", JSON.stringify({ a: entry(token), b: entry(token, { reviewer: "reviewer-b" }) })]])
+    check(`verifier list ${name}: every review is refused (503)`, (await system({ INTEL_REVIEWER_TOKEN_HASHES: v }).review("/review/replay", ask, token)).status === 503);
+  check("other methods, paths and fields are refused", (await quiet(() => worker.fetch(new Request("https://engine.invalid/review/replay", { headers: { authorization: `Bearer ${token}` } }), s.env))).status === 405
+    && (await s.review("/review/admit", {}, token)).status === 404 && (await s.review("/healthz", {}, token)).status === 404 && (await s.review("/review/replay", { ...ask, identity: { role: "reviewer", id: "someone" } }, token)).status === 400);
+  check("a reason is required", (await s.review("/review/replay", { message_id, reason: " " }, token)).body.error?.code === "reason_required" && s.q.sent.length === 0);
+  s.env.INTEL_INGEST_STATE = "stopped";
+  check("stopped: no replay", (await s.review("/review/replay", ask, token)).status === 503 && s.q.sent.length === 0);
+  s.env.INTEL_INGEST_STATE = "enabled";
+  const ok = await s.review("/review/replay", ask, token);
+  const audit = s.rows("SELECT * FROM ei_queue_audit WHERE action = 'queue.replay'");
+  check("a reviewer replays it: queued once, audited under the person's id with the reason", ok.status === 200 && s.q.sent.length === 1 && audit.length === 1 && audit[0].actor_id === "reviewer-a" && audit[0].reason === ask.reason, [ok, audit]);
+  check("a second replay is refused", (await s.review("/review/replay", ask, token)).status === 409 && s.q.sent.length === 1);
+  await s.deliver();
+  check("the replayed work completes", s.effects()[0].state === "done" && s.evidence().length === 1, s.effects()[0]);
+  check("a queue message cannot ask for a replay", (await s.deliver([{ kind: "queue.replay", message_id }]))[0].acked === 1 && s.q.sent.length === 0);
+  const over = await dead();
+  over.s.d1.db.prepare("INSERT INTO ei_quota_counters (key, requests, bytes, expires_at) VALUES (?, 1000000, 0, 9999999999)").run(`q:reviewer:3600:${Math.floor(Date.now() / 3600_000)}`);
+  const limited = await over.s.review("/review/replay", { ...ask, message_id: over.message_id }, token);
+  check("a reviewer over quota: 429, nothing replayed", limited.status === 429 && over.s.q.sent.length === 0, limited);
+  const refusedSig = system(list({ "rk-1": entry(token) }));
+  await refusedSig.forge(body, { signed: envelopeOf(await signed(body, { key: stranger })) });
+  const mid = refusedSig.q.sent[0].message_id; await refusedSig.deliver();
+  await refusedSig.review("/review/replay", { message_id: mid, reason: "try again" }, token); await refusedSig.deliver();
+  check("a replay does not get past the signature check", refusedSig.evidence().length === 0 && refusedSig.effects()[0].state === "dead");
+
+  const c = system(list({ "rk-1": entry(token) }));
+  c.bucket.pageSize = 2;
+  for (let i = 0; i < 5; i++) await c.post(batchesFor({ run_id: 7970 + i })[0]);
+  await c.deliver(); await c.post(batchesFor({ run_id: 7980 })[0]);
+  const clean = await c.review("/review/reconcile", {}, token);
+  check("reconcile: a used system with one batch still waiting has no finding", clean.status === 200 && c.rows("SELECT * FROM ei_queue_findings").length === 0, clean);
+  await c.bucket.put(`quarantine/sha256/${"d".repeat(64)}`, "x");
+  await c.bucket.delete(c.bucket.keys()[0]);
+  const found = await c.review("/review/reconcile", {}, token);
+  check("reconcile: an unexplained object and a missing one are both reported", found.status === 200 && c.rows("SELECT DISTINCT digest FROM ei_queue_findings").length === 2, [found, c.rows("SELECT * FROM ei_queue_findings")]);
+}
+
+console.log("retention");
+{
+  const DAY = 86400, [body] = batchesFor({ run_id: 7990 }), key = `quarantine/sha256/${sha256(body)}`;
+  const s = system(); await s.post(body); await s.deliver();
+  s.ageObjects("quarantine/", 13 * DAY); await s.upkeep();
+  check("13 days: the batch is kept", s.bucket.map.has(key));
+  s.ageObjects("quarantine/", 2 * DAY);
+  s.d1.db.prepare("INSERT INTO ei_retention_holds (digest, reason, placed_by, placed_at) VALUES (?, 'synthetic', 'reviewer-a', 1)").run(sha256(body));
+  await s.upkeep();
+  check("a legal hold keeps it past its time", s.bucket.map.has(key));
+  s.d1.db.prepare("UPDATE ei_retention_holds SET released_by = 'reviewer-a', released_at = 2").run();
+  const real = s.d1.prepare.bind(s.d1);
+  s.d1.prepare = (sql) => { if (/ei_quarantine_removals \(/.test(sql)) throw new Error("d1 unavailable"); return real(sql); };
+  await s.upkeep();
+  check("nothing is removed when the removal cannot be recorded first", s.bucket.map.has(key));
+  delete s.d1.prepare;
+  await s.upkeep();
+  check("otherwise it is removed and the reason recorded; rows and evidence object stay", !s.bucket.map.has(key) && s.rows("SELECT * FROM ei_quarantine_removals").length === 1 && s.rows("SELECT * FROM ei_quarantine_objects").length === 1 && s.env.INTEL_EVIDENCE.map.size === 1);
+  const around = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 19) + "Z";
+  s.env.INTEL_REVIEWER_TOKEN_HASHES = JSON.stringify({ k: { reviewer: "reviewer-a", sha256: sha256("t".repeat(40)), status: "active", not_before: around(-1), not_after: around(1) } });
+  const reconciled = () => s.review("/review/reconcile", {}, "t".repeat(40));
+  const rec = await reconciled();
+  check("reconcile finds nothing wrong with removed batches", rec.status === 200 && s.rows("SELECT * FROM ei_queue_findings").length === 0, rec);
+  await s.post(body); await s.deliver();
+  check("the same batch sent again after its removal makes no second evidence", s.evidence().length === 1);
+  check("reconcile: nor once it was sent again", (await reconciled()).status === 200 && s.rows("SELECT * FROM ei_queue_findings").length === 0);
+
+  const parts = batchesFor({ run_id: 7991, tests: 1500 }), a = system();
+  for (const x of parts) await a.post(x);
+  await a.deliver(); a.d1.db.prepare("UPDATE ei_evidence SET state = 'admitted', decided_at = staged_at").run();
+  a.ageObjects("quarantine/", 15 * DAY); await a.upkeep();
+  check("every part of an admitted artifact is kept, not only the last one", a.bucket.keys().length === parts.length, a.bucket.keys().length);
+
+  const t = system(); await t.post(body); await t.deliver([{ kind: "smoke", id: "old" }]);
+  await t.bucket.put("incident/1", JSON.stringify({ kind: "digest_mismatch", digest: "sha256:" + "c".repeat(64), key: "x", detail: "synthetic", recorded_at: "2026-12-23T00:00:00Z" }));
+  await t.bucket.put("incident/2", "{nope"); await t.bucket.put("unknown/1", "x");
+  for (const p of ["nonce/", "quota/", "smoke/"]) t.ageObjects(p, 15 * DAY);
+  const fresh = system(); await fresh.post(body); await fresh.deliver();
+  check("a request id and quota entries in use are kept", fresh.bucket.keys("nonce/").length === 1 && fresh.bucket.keys("quota/").length === 2);
+  t.bucket.pageSize = 2; t.q.sent.length = 0;
+  for (let i = 0; i < 4; i++) await t.upkeep();
+  check("used request ids, quota entries and smoke markers are removed, across pages", ["nonce/", "quota/", "smoke/"].every((p) => t.bucket.keys(p).length === 0), [...t.bucket.map.keys()]);
+  check("incidents move to the database; a key nobody knows is left alone", t.bucket.keys("incident/").length === 0 && t.rows("SELECT * FROM ei_quarantine_incidents").length === 1 && t.bucket.map.has("unknown/1"));
+}
+
 console.log("backup and restore of the pipeline's state");
 {
   const s = happy;
   const target = { db: new DatabaseSync(":memory:"), r2: { quarantine: new Bucket("q2"), evidence: new Bucket("e2") } };
-  const b = await createBackup({ db: s.d1.db, r2: { quarantine: s.env.INTEL_QUARANTINE, evidence: s.env.INTEL_EVIDENCE }, tables: TABLES, createdAt: "2026-12-23T00:00:00Z", source: { environment: "intel-local", d1: "intel_local", r2: "intel-local" }, orphans: "error" });
+  const b = await createBackup({ db: s.d1.db, r2: { quarantine: quarantineObjects(s.env.INTEL_QUARANTINE), evidence: s.env.INTEL_EVIDENCE }, tables: TABLES, createdAt: "2026-12-23T00:00:00Z", source: { environment: "intel-local", d1: "intel_local", r2: "intel-local" }, orphans: "error" });
   check("backup of a used system: no error or warning", b.findings.every((f) => f.severity === "info"), b.findings);
   const rep = await restoreBackup(b, { ...target, target: { environment: "intel-local", d1: { name: "intel_local_restore" }, r2: { name: "intel-local-restore" } }, expectedManifestSha256: b.manifest.manifest_sha256 });
   check("restore: every row, object and reference verifies", rep.ok && rep.summary.restored === true, rep.findings);
@@ -465,20 +697,25 @@ console.log("backup and restore of the pipeline's state");
   r.d1.db = target.db;
   const [body] = batchesFor();
   const again = await r.post(body);
-  check("restored system: a batch processed before the backup is known and not processed again", again.status === 200 && again.body.processing === "done" && r.q.sent.length === 0, again);
+  await r.deliver();
+  check("restored system: a batch processed before the backup is known and not processed again", again.status === 200 && r.evidence().length === 1 && r.effects()[0].attempts === 1, again);
   await r.post(batchesFor({ run_id: 7800 })[0]); await r.deliver();
   check("restored system: new work is accepted and staged", r.evidence().length === 2, r.effects().at(-1));
 }
 
 // ---------------------------------------------------------------- part 3
-console.log("the bundled Worker in local workerd");
+console.log("both bundled Workers in local workerd");
 {
-  const cfg = readConfig(), bundle = await bundleIntelWorker();
-  check("the bundle holds only tools/intel files", bundle.inputs.length > 5 && bundle.inputs.every((f) => f.startsWith("tools/intel/")), bundle.inputs);
+  const cfg = readConfig(), icfg = readConfig(INGEST_CONFIG_PATH), bundle = await bundleIntelWorker(), ibundle = await bundleIntelWorker("tools/intel/worker/ingest.js");
+  check("both bundles hold only tools/intel files", bundle.inputs.length > 5 && ibundle.inputs.length > 5 && [...bundle.inputs, ...ibundle.inputs].every((f) => f.startsWith("tools/intel/")), bundle.inputs);
+  check("the ingest bundle holds no database code", !ibundle.inputs.some((f) => /d1-stores|pipeline\.mjs|cas\.mjs|review\.mjs/.test(f)), ibundle.inputs);
   const { Miniflare, convertV4MiniflareOptions } = await import(path.join(root, "node_modules/miniflare/dist/src/index.js"));
   const opts = miniflareOptions(cfg, { scriptPath: bundle.scriptPath });
   Object.assign(opts.bindings, { INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: KEYRING });
-  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, workers: [opts] }));
+  const iopts = miniflareOptions(icfg, { scriptPath: ibundle.scriptPath });
+  Object.assign(iopts.bindings, { INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: KEYRING });
+  // The ingest Worker is the one requests reach; both share the bucket and the queue by name.
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, workers: [iopts, opts] }));
   const waitFor = async (fn, ms = 15000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 50)); } };
   try {
     await mf.ready;
@@ -503,7 +740,7 @@ console.log("the bundled Worker in local workerd");
     const q = await mf.getQueueProducer("INTEL_PROCESSING", cfg.name);
     await q.send({ kind: "unknown", id: "u1" });
     check("workerd: a poison message is recorded as a dead letter in D1", await waitFor(() => db.prepare("SELECT dlq_id FROM ei_queue_dead_letters WHERE poison = 1").first()));
-  } finally { await mf.dispose(); bundle.dispose(); }
+  } finally { await mf.dispose(); bundle.dispose(); ibundle.dispose(); }
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -13,3 +13,4 @@
   - environments are `intel-production` (top level, deployed without `--env`), `intel-staging` (env block on its own `-staging` resources) and `intel-local` (emulation only);
   - a cross-contract test checks the inventory against `identities.v1.json`.
 - The Worker is no longer a skeleton: it holds the ingest and processor roles (#1081, #1085), with both switches still off. The smoke test now runs the bundled Worker and checks that its whole module graph stays inside `tools/intel`.
+- The Worker is split in two (threat T17). `intel-ingest` holds only the quarantine bucket and the queue's producer; `intel-engine` keeps the database, the evidence and the queue consumer, and no longer answers `/ingest` or `/healthz`. The inventory names both. The ingest Worker has no route, and no deploy path accepts it.

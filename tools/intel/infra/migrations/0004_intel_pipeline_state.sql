@@ -1,23 +1,16 @@
 -- tools/intel/infra/migrations/0004_intel_pipeline_state.sql  (INT-013, INT-016,
 -- INT-017, INT-018, INT-006; #1081, #1084, #1085, #1086, #1074)
--- The shared state the ingest pipeline needs between Worker instances. Until
--- now these stores existed only in memory: request nonces, quota counters,
--- the quarantine manifest, the queue ledger, dead letters and the replay
--- audit. The adapters are in tools/intel/lib/d1-stores.mjs.
+-- The processor Worker's shared state: quota counters, the quarantine
+-- manifest, retention, the queue ledger, dead letters and the replay audit.
+-- Until now these stores existed only in memory. The adapters are in
+-- tools/intel/lib/d1-stores.mjs. The ingest Worker has no database (T17); it
+-- keeps its request ids and quota in the quarantine bucket.
 --
 -- Conventions as in 0001: unix ms UTC integers, lowercase hex SHA-256, ei_
--- prefix. Append-only rows are guarded by triggers. Only the two short-lived
--- tables (nonces, quota counters) may be pruned.
+-- prefix. Append-only rows are guarded by triggers. Only quota counters may be
+-- pruned.
 
--- INT-018: a signed request is accepted once. expires_at is unix SECONDS, as
--- the signature contract counts; an expired row may be reused or deleted.
-CREATE TABLE IF NOT EXISTS ei_request_nonces (
-  id         TEXT    PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 256),
-  expires_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_ei_request_nonces_expiry ON ei_request_nonces (expires_at);
-
--- INT-006: fixed-window counters. The key names the identity and the window.
+-- INT-006: fixed-window counters for reviewers' requests. The key names the identity and the window.
 CREATE TABLE IF NOT EXISTS ei_quota_counters (
   key        TEXT    PRIMARY KEY CHECK (length(key) BETWEEN 1 AND 256),
   requests   INTEGER NOT NULL,
@@ -53,7 +46,8 @@ CREATE TABLE IF NOT EXISTS ei_quarantine_provenance (
   collector        TEXT    NOT NULL,          -- the verified key id
   declared_digest  TEXT    CHECK (declared_digest IS NULL OR length(declared_digest) = 64),
   contract_version TEXT    NOT NULL,
-  recorded_at      INTEGER NOT NULL
+  recorded_at      INTEGER NOT NULL,
+  signed_json      TEXT                       -- the signed request headers; NULL when the stored bytes are not the signed ones
 );
 CREATE INDEX IF NOT EXISTS idx_ei_quarantine_provenance_digest ON ei_quarantine_provenance (digest);
 CREATE INDEX IF NOT EXISTS idx_ei_quarantine_provenance_source ON ei_quarantine_provenance (repository, run_id, run_attempt, artifact);
@@ -91,6 +85,45 @@ BEGIN SELECT RAISE(ABORT, 'ei_quarantine_incidents is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_incidents_no_delete BEFORE DELETE ON ei_quarantine_incidents
 BEGIN SELECT RAISE(ABORT, 'ei_quarantine_incidents is append-only'); END;
 
+-- INT-006: quarantined bytes that retention removed. The manifest rows above
+-- stay; this says why their object is gone.
+CREATE TABLE IF NOT EXISTS ei_quarantine_removals (
+  digest     TEXT    PRIMARY KEY CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+  reason     TEXT    NOT NULL,
+  removed_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_removals_no_update BEFORE UPDATE ON ei_quarantine_removals
+BEGIN SELECT RAISE(ABORT, 'ei_quarantine_removals is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_ei_quarantine_removals_no_delete BEFORE DELETE ON ei_quarantine_removals
+BEGIN SELECT RAISE(ABORT, 'ei_quarantine_removals is append-only'); END;
+
+-- A legal hold on one digest. Retention never removes a held object. A hold is
+-- released, never deleted.
+CREATE TABLE IF NOT EXISTS ei_retention_holds (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  digest      TEXT    NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+  reason      TEXT    NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+  placed_by   TEXT    NOT NULL,
+  placed_at   INTEGER NOT NULL,
+  released_by TEXT,
+  released_at INTEGER,
+  CHECK ((released_by IS NULL) = (released_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_ei_retention_holds_digest ON ei_retention_holds (digest) WHERE released_at IS NULL;
+CREATE TRIGGER IF NOT EXISTS trg_ei_retention_holds_release_only BEFORE UPDATE ON ei_retention_holds
+WHEN OLD.released_at IS NOT NULL OR NEW.released_at IS NULL OR NEW.id <> OLD.id OR NEW.digest <> OLD.digest
+  OR NEW.reason <> OLD.reason OR NEW.placed_by <> OLD.placed_by OR NEW.placed_at <> OLD.placed_at
+BEGIN SELECT RAISE(ABORT, 'ei_retention_holds: a hold can only be released, once'); END;
+CREATE TRIGGER IF NOT EXISTS trg_ei_retention_holds_no_delete BEFORE DELETE ON ei_retention_holds
+BEGIN SELECT RAISE(ABORT, 'ei_retention_holds rows are never deleted'); END;
+
+-- Where the periodic walk over the quarantine bucket got to.
+CREATE TABLE IF NOT EXISTS ei_upkeep (
+  name        TEXT    PRIMARY KEY,
+  last_run_at INTEGER NOT NULL,
+  after_key   TEXT                            -- NULL: start again from the first key
+);
+
 -- INT-017: one row per queue message id, bound to one effect for good.
 CREATE TABLE IF NOT EXISTS ei_queue_messages (
   message_id    TEXT    PRIMARY KEY CHECK (length(message_id) BETWEEN 26 AND 36),
@@ -106,8 +139,7 @@ CREATE TRIGGER IF NOT EXISTS trg_ei_queue_messages_no_delete BEFORE DELETE ON ei
 BEGIN SELECT RAISE(ABORT, 'ei_queue_messages rows are never deleted'); END;
 
 -- One row per unit of work ("admit this artifact under this provenance"). It
--- is written as received before the message is sent, so work whose message was
--- lost can be found and sent again.
+-- keeps the message, so work whose message was lost can be sent again.
 CREATE TABLE IF NOT EXISTS ei_queue_effects (
   effect_key       TEXT    PRIMARY KEY,
   kind             TEXT    NOT NULL,
@@ -241,4 +273,4 @@ BEGIN SELECT RAISE(ABORT, 'ei_queue_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS trg_ei_queue_audit_no_delete BEFORE DELETE ON ei_queue_audit
 BEGIN SELECT RAISE(ABORT, 'ei_queue_audit is append-only'); END;
 
-INSERT INTO ei_schema_versions (version, name, applied_note) VALUES (4, '0004_intel_pipeline_state', 'nonces, quotas, quarantine manifest, queue ledger, dead letters, replay audit');
+INSERT INTO ei_schema_versions (version, name, applied_note) VALUES (4, '0004_intel_pipeline_state', 'quotas, quarantine manifest, retention, queue ledger, dead letters, replay audit');

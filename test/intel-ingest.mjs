@@ -74,7 +74,7 @@ const baseEnv = { INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "1", I
 const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
   modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
   cf: false, // no cf.json download: the run stays offline
-  r2Buckets: ["INTEL_QUARANTINE"], bindings: { ...baseEnv, ...bindings },
+  r2Buckets: ["INTEL_QUARANTINE"], queueProducers: { INTEL_PROCESSING: "test-work" }, bindings: { ...baseEnv, ...bindings },
   // The Worker has no business on the network: any outbound fetch is recorded and refused.
   outboundService: (req) => { outbound.push(req.url); return new Response("blocked", { status: 503 }); },
   ...extra,
@@ -222,7 +222,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 {
   const registry = createRegistry().freeze();
   const objects = memoryObjects(), manifest = memoryManifest();
-  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} } };
+  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} }, INTEL_PROCESSING: { send() {} } };
   const keyring = loadKeyring(JSON.parse(keyringJson));
   const mk = (o = {}) => createIngestHandler({ registry, keyring, nonces: memoryNonceStore(), limits: { maxBatchBytes: 1024 }, sink: () => {},
     quarantine: () => createQuarantine({ objects, manifest, authorize: defaultQuarantinePolicy }), ...o });

@@ -5,8 +5,8 @@ Issue: INT-002 (#1070). Status: **five resources owner-provisioned 2026-12-20 (#
 | | |
 |---|---|
 | Inventory | `tools/intel/contracts/bindings.v1.json` (`intel.bindings.v1`) |
-| Wrangler config | `tools/intel/infra/wrangler.jsonc`, separate from the production `wrangler.jsonc` |
-| Worker | `tools/intel/worker/index.js`: ingest and processor ([pipeline.md](pipeline.md)), shipped switched off |
+| Wrangler configs | `tools/intel/infra/wrangler.jsonc` (processor) and `tools/intel/infra/wrangler.ingest.jsonc` (ingest), separate from the production `wrangler.jsonc` |
+| Workers | `tools/intel/worker/index.js` (processor) and `tools/intel/worker/ingest.js` ([pipeline.md](pipeline.md)), shipped switched off |
 | Local options | `tools/intel/lib/config.mjs`: `miniflareOptions()` derives the emulation from the config |
 | D1 migrations | `tools/intel/infra/migrations/`, populated by INT-019 (#1087) |
 | Test | `test/intel-resources.mjs` |
@@ -14,7 +14,7 @@ Issue: INT-002 (#1070). Status: **five resources owner-provisioned 2026-12-20 (#
 
 ## Binding inventory
 
-Names follow INT-004 (`tools/intel/contracts/identities.v1.json`): every resource carries the `intel-` prefix and maps to one of its resource classes. The Worker is `intel-engine`.
+Names follow INT-004 (`tools/intel/contracts/identities.v1.json`): every resource carries the `intel-` prefix and maps to one of its resource classes. The processor Worker is `intel-engine` and declares all of the table below. The ingest Worker is `intel-ingest` and declares only `INTEL_QUARANTINE` and `INTEL_PROCESSING` (`other_workers` in the inventory, threat T17).
 
 | Binding | Type | Resource class | intel-production (top level) | intel-staging (`env.intel-staging`) | Purpose | Data classes |
 |---|---|---|---|---|---|---|
@@ -81,8 +81,7 @@ The `intel-production` resources exist (2026-12-20, in the shared account). What
 
 ## Limitations
 
-- With the shipped switches the Worker processes only smoke messages.
+- With the shipped switches the processor handles only smoke messages, and ingest refuses everything.
 - The local queue emulation retries immediately (`retryDelay: 0`). Remote retry delays and batch timeouts come from Cloudflare defaults, to be set by INT-017.
 - The R2 `public: false` flag in the inventory is a declaration only: no Wrangler field expresses bucket public access, so the preflight cannot check it. Public access and custom domains are bucket settings in the account, verified by hand at provisioning time.
-- `/healthz` is unauthenticated and lists binding names. That is harmless while the Worker has no route and no `workers.dev` URL. It must be authenticated or removed before ingest gets a route.
 - Cost and quotas belong to INT-006. No plan or limit is assumed here.

@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseJsonc, readConfig, readBindings, configBindings, miniflareOptions, CONFIG_PATH } from "../tools/intel/lib/config.mjs";
+import { INGEST_CONFIG_PATH, parseJsonc, readConfig, readBindings, configBindings, miniflareOptions, CONFIG_PATH } from "../tools/intel/lib/config.mjs";
 import { bundleIntelWorker } from "./fixtures/intel/pipeline/bundle.mjs";
 import { inventoryFor, inventoryProblems } from "../tools/intel/isolation.mjs";
 
@@ -104,8 +104,9 @@ console.log("worker source");
 const src = read("tools/intel/worker/index.js");
 const code = src.replace(/\/\/.*$/gm, "");
 const envReads = [...new Set([...code.matchAll(/\benv\??\.([A-Za-z_]\w*)/g)].map((m) => m[1]))].sort();
-const allowedEnv = [...inv.bindings.map((b) => b.binding).filter(Boolean), ...Object.keys(inv.vars)];
-check("the Worker reads only inventory bindings and vars", envReads.every((n) => allowedEnv.includes(n)), envReads);
+const secrets = Object.values(ids4.identities).flatMap((i) => i.credentials ?? []).map((c) => c.verifier).filter((v) => v && [v.scope, v.also].includes(inv.worker.name)).map((v) => v.name);
+const allowedEnv = [...inv.bindings.map((b) => b.binding).filter(Boolean), ...Object.keys(inv.vars), ...secrets];
+check("the Worker reads only inventory bindings, vars and the verifiers INT-004 scopes to it", envReads.every((n) => allowedEnv.includes(n)), envReads);
 const imports = [...code.matchAll(/\bimport\b[^'"]*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1] || m[2]);
 check("the Worker imports only tools/intel modules (nothing from worker/)", imports.length > 0 && imports.every((i) => /^\.\.\/(lib|contracts)\/[a-z0-9.-]+$/.test(i)), imports);
 const bundle = await bundleIntelWorker();
@@ -134,13 +135,13 @@ const waitFor = async (fn, ms = 15000) => { const t = Date.now(); for (;;) { con
 try {
   await mf.ready;
   const res = await mf.dispatchFetch("http://intel.local/healthz");
-  const body = await res.json();
-  check(`GET /healthz: 200 with all four bindings present and environment ${inv.local_environment} (emulation)`,
-    res.status === 200 && body.ok === true && body.environment === inv.local_environment && Object.keys(body.bindings).length === 4 && Object.values(body.bindings).every(Boolean), body);
+  check("nothing about the Worker is readable without a credential: /healthz is gone", res.status === 404 && !/INTEL_/.test(await res.text()));
+  const rev = await mf.dispatchFetch("http://intel.local/review/replay", { method: "POST", body: "{}" });
+  check("POST /review/replay is refused (503) while no reviewer is configured", rev.status === 503 && (await rev.json()).error.code === "misconfigured");
   const r404 = await mf.dispatchFetch("http://intel.local/api/score");
   check("an unknown path is 404 (no production route is served)", r404.status === 404);
   const ing = await mf.dispatchFetch("http://intel.local/ingest", { method: "POST", body: "{}" });
-  check("POST /ingest is 503 ingest_disabled in the shipped configuration", ing.status === 503 && (await ing.json()).error.code === "ingest_disabled");
+  check("POST /ingest is 404 here: the processor takes no submissions", ing.status === 404);
 
   const db = await mf.getD1Database("INTEL_DB", cfg.name);
   const one = await db.prepare("SELECT 1 AS one").first();
@@ -164,6 +165,17 @@ try {
   check("queue: a smoke message is consumed by the intelligence Worker and acknowledged (smoke/s1 marked)", marked);
 } finally {
   await mf.dispose();
+}
+// The ingest Worker, on its own config: two bindings, and off as shipped.
+const icfg = readConfig(INGEST_CONFIG_PATH), ibundle = await bundleIntelWorker("tools/intel/worker/ingest.js");
+const imf = new Miniflare(convertV4MiniflareOptions({ cf: false, workers: [miniflareOptions(icfg, { scriptPath: ibundle.scriptPath })] }));
+try {
+  await imf.ready;
+  const ing = await imf.dispatchFetch("http://intel.local/ingest", { method: "POST", body: "{}" });
+  check("ingest Worker: POST /ingest is 503 ingest_disabled in the shipped configuration", ing.status === 503 && (await ing.json()).error.code === "ingest_disabled");
+  check("ingest Worker: every other path is 404", (await imf.dispatchFetch("http://intel.local/review/replay", { method: "POST", body: "{}" })).status === 404 && (await imf.dispatchFetch("http://intel.local/healthz")).status === 404);
+} finally {
+  await imf.dispose(); ibundle.dispose();
 }
 // A Worker in an environment it does not know puts every message back, which
 // is the shortest way to show the platform's retries and dead-letter wiring.

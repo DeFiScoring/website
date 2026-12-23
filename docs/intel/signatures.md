@@ -196,8 +196,8 @@ verifications of the same request therefore produce one success and one
 `replay` (tested with 25 concurrent calls). Only the literal `true` accepts.
 
 `memoryNonceStore()` provides this within one process and is for tests and
-local emulation only. The Worker uses `d1NonceStore()`
-(`tools/intel/lib/d1-stores.mjs`): one atomic insert into `ei_request_nonces`,
+local emulation only. The ingest Worker uses `r2NonceStore()`
+(`tools/intel/lib/r2-intake.mjs`): one create-only object per request id,
 shared by every instance. Nothing is provisioned.
 
 Reservations are kept until `timestamp + 1800` s — the contract ceilings

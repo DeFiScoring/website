@@ -36,7 +36,7 @@
 //  12. create-only write to quarantine, with provenance bound to the
 //      authenticated key. A batch without a credential is stored as the
 //      exact signed bytes                                        → 202 / 200
-//  13. the work is recorded and queued (injected). When that fails the batch
+//  13. the work is queued (injected). When that fails the batch
 //      is already stored; the collector signs and sends it again → 503
 //
 // The response and the log carry a request id and fixed codes only. Bytes are
@@ -47,20 +47,21 @@ import { verifyRequest, HEADERS as SIG_HEADERS } from "./signature.js";
 import { validateBatch, resolveLimits, CONTRACT_VERSION as VALIDATION_CONTRACT } from "./validate.js";
 import { classifyRecord, createLogger, CONTRACT_VERSION as REDACTION_CONTRACT } from "./redaction.js";
 
-export const CONTRACT_VERSION = "intel-ingest-api/3";
+export const CONTRACT_VERSION = "intel-ingest-api/4";
 export const DEFAULT_AUDIENCE = "intel-ingest";
 export const DEFAULT_PATH = "/ingest";
 export const SUBMIT_GRANT = "ingest.submit";
 // INT-004: the only identity granted ingest.submit.
 export const SUBMITTERS = Object.freeze(["collector"]);
 
-// INT-002 bindings.v1 resources, its vars, INT-006's kill switch and INT-004's
-// verifier secrets. Anything else in env (a production D1, KV, AI, a service
-// binding) means the Worker was deployed with the wrong config: refuse all.
+// What the ingest Worker may hold (T17): the quarantine bucket, the queue's
+// producer, its vars and the collectors' public keys. Anything else in env
+// (the intel database, the evidence bucket, a production binding) means it was
+// deployed with the wrong config: refuse all.
 export const ALLOWED_ENV = Object.freeze([
-  "INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_PROCESSING",
+  "INTEL_QUARANTINE", "INTEL_PROCESSING",
   "INTEL_ENVIRONMENT", "INTEL_INGEST_ENABLED", "INTEL_INGEST_STATE",
-  "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES", "INTEL_SYNC_TOKEN_HASHES",
+  "INTEL_COLLECTOR_VERIFY_KEYS",
 ]);
 const ALLOWED = new Set(ALLOWED_ENV);
 // INT-004 environments (identities.v1.json); any other value is a wrong config.
@@ -75,13 +76,14 @@ export const ERROR_STATUS = Object.freeze({
 });
 export const ERROR_CODES = Object.freeze(Object.keys(ERROR_STATUS));
 
-/** Step 1, also used by /healthz-style checks: is this env one we may serve? */
+/** Step 1: is this env one we may serve? */
 export function checkEnvironment(env) {
   if (env == null || typeof env !== "object") return { ok: false, code: "misconfigured", reason: "no_env" };
   if (Object.keys(env).some((n) => !ALLOWED.has(n))) return { ok: false, code: "misconfigured", reason: "unexpected_binding" };
   if (!ENVIRONMENTS.includes(env.INTEL_ENVIRONMENT)) return { ok: false, code: "misconfigured", reason: "wrong_environment" };
   const q = env.INTEL_QUARANTINE;
   if (!q || typeof q.put !== "function" || typeof q.get !== "function") return { ok: false, code: "misconfigured", reason: "no_quarantine" };
+  if (typeof env.INTEL_PROCESSING?.send !== "function") return { ok: false, code: "misconfigured", reason: "no_queue" };
   if (env.INTEL_INGEST_ENABLED !== "1") return { ok: false, code: "ingest_disabled", reason: "ingest_not_enabled" };
   // INT-006: any value but exactly "enabled" (missing, drain, stopped, typo) stops submissions.
   if (env.INTEL_INGEST_STATE !== "enabled") return { ok: false, code: "ingest_disabled", reason: "kill_switch" };
@@ -140,7 +142,9 @@ async function readCapped(body, cap) {
  *   keyring     verifier keyring loaded with signature.js loadKeyring (public keys only),
  *               or (env) => keyring, e.g. loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS))
  *   nonces      INT-018 nonce store; must be shared across instances in production (INT-019)
- *   quarantine  (env) => INT-016 createQuarantine(...) instance for this request's env
+ *   quarantine  (env, signed) => INT-016 createQuarantine(...) instance for this request. signed is
+ *               { query, content_type, headers } of the verified request, for whoever verifies the
+ *               stored bytes again, or null when the stored bytes are not the signed ones
  *   admit       optional async ({identity, key_id, bytes, now}) => {ok, reason, retry_after_s?};
  *               INT-006 backpressure and admitRequest. reason "overloaded" → 503,
  *               "store-unavailable" → 503, any other refusal → 429
@@ -255,7 +259,8 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
         return refuse("not_redactable", { reason: detector, line, path: p, contract: REDACTION_CONTRACT }, { ...who, line, path: p });
       }
 
-      const store = quarantine(env);
+      const signed = { query: url.search, content_type: request.headers.get("content-type"), headers: Object.fromEntries(Object.values(SIG_HEADERS).map((n) => [n, request.headers.get(n)])) };
+      const store = quarantine(env, clean.exact ? signed : null);
       const put = await store.put({
         identity: { role: v.identity, id: v.key_id },
         bytes: clean.bytes,

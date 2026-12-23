@@ -27,7 +27,7 @@
     {
       "version": 4,
       "file": "0004_intel_pipeline_state.sql",
-      "sha256": "c067bd5ab073977075587dd34f5ae6cf7f2b749d7e05a4ff1299db6817cb5421"
+      "sha256": "64a29434d1c82dd27859d1263e55f1be560cf5ad818b73d1a517156a4f973cdb"
     }
   ],
   "identities": {
@@ -248,7 +248,8 @@
         "collector",
         "declared_digest",
         "contract_version",
-        "recorded_at"
+        "recorded_at",
+        "signed_json"
       ],
       "foreign_keys": [
         "digest -> ei_quarantine_objects.digest"
@@ -261,6 +262,20 @@
       "triggers": [
         "trg_ei_quarantine_provenance_no_delete",
         "trg_ei_quarantine_provenance_no_update"
+      ]
+    },
+    "ei_quarantine_removals": {
+      "columns": [
+        "digest",
+        "reason",
+        "removed_at"
+      ],
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": [],
+      "triggers": [
+        "trg_ei_quarantine_removals_no_delete",
+        "trg_ei_quarantine_removals_no_update"
       ]
     },
     "ei_queue_attempts": {
@@ -607,17 +622,25 @@
         "trg_ei_releases_no_update"
       ]
     },
-    "ei_request_nonces": {
+    "ei_retention_holds": {
       "columns": [
         "id",
-        "expires_at"
+        "digest",
+        "reason",
+        "placed_by",
+        "placed_at",
+        "released_by",
+        "released_at"
       ],
       "foreign_keys": [],
       "unique": [],
       "indexes": [
-        "idx_ei_request_nonces_expiry"
+        "idx_ei_retention_holds_digest"
       ],
-      "triggers": []
+      "triggers": [
+        "trg_ei_retention_holds_no_delete",
+        "trg_ei_retention_holds_release_only"
+      ]
     },
     "ei_schema_versions": {
       "columns": [
@@ -629,6 +652,17 @@
       "unique": [
         "name"
       ],
+      "indexes": [],
+      "triggers": []
+    },
+    "ei_upkeep": {
+      "columns": [
+        "name",
+        "last_run_at",
+        "after_key"
+      ],
+      "foreign_keys": [],
+      "unique": [],
       "indexes": [],
       "triggers": []
     }

@@ -1,7 +1,7 @@
 {
   "$comment": "INT-013 (#1081) ingestion API contract (intel.ingest-api.v1) of the internal engineering-intelligence Worker. tools/intel/lib/ingest.js implements it; test/intel-ingest.mjs fails on drift. It composes INT-018 signed requests (signed-request.v1.json), INT-014 payload validation (payload-validation.v1.json), INT-015 redaction (redaction.v1.json) and INT-016 quarantine (quarantine.v1.json). A change to the route, the order of checks, the status codes or the environment allowlist is a new contract version.",
   "schema": "intel.ingest-api.v1",
-  "contract_version": "intel-ingest-api/3",
+  "contract_version": "intel-ingest-api/4",
   "issue": "#1081 (INT-013)",
   "status": "proposed",
   "provides": "intel.ingest-api.v1",
@@ -32,16 +32,12 @@
   ],
   "environment": {
     "allowed": [
-      "INTEL_DB",
       "INTEL_QUARANTINE",
-      "INTEL_EVIDENCE",
       "INTEL_PROCESSING",
       "INTEL_ENVIRONMENT",
       "INTEL_INGEST_ENABLED",
       "INTEL_INGEST_STATE",
-      "INTEL_COLLECTOR_VERIFY_KEYS",
-      "INTEL_REVIEWER_TOKEN_HASHES",
-      "INTEL_SYNC_TOKEN_HASHES"
+      "INTEL_COLLECTOR_VERIFY_KEYS"
     ],
     "INTEL_ENVIRONMENT": ["intel-local", "intel-staging", "intel-production"],
     "INTEL_INGEST_ENABLED": "1",
@@ -63,7 +59,7 @@
     "classify",
     "redact",
     "quarantine_put",
-    "record_and_enqueue"
+    "enqueue"
   ],
   "provenance_from_header": {
     "repository": "source_repository",

@@ -11,8 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
-import { validate, importViolations, productionDenyList, deployArgsProblems, deployEnvProblems, DEPLOY_ENV_OVERRIDES } from "../tools/intel/isolation.mjs";
+import { INGEST_CONFIG_PATH, parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
+import { validate, importViolations, productionDenyList, deployArgsProblems, deployEnvProblems, inventoryProblems, inventoryForWorker, inventoryWorkers, DEPLOY_ENV_OVERRIDES } from "../tools/intel/isolation.mjs";
 import { intelGraphProblems, productionGraphProblems, symlinkProblems, realPathProblems } from "../tools/intel/lib/module-graph.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -313,11 +313,46 @@ check("a deploy account is for the preflight only",
 }
 
 // ---------------------------------------------------------------- INT-001 matrix
+console.log("the ingest Worker (T17)");
+{
+  const cfg = readConfig(INGEST_CONFIG_PATH);
+  const codes = (c, inventory = baseInv, mode = "preflight") => validate(c, { inventory, production, mode, configDir: "tools/intel/infra" }).map((p) => p.code);
+  const refused = (change, code) => { const c = clone(cfg); change(c); const got = codes(c); return got.includes(code) || JSON.stringify(got); };
+  check("the shipped ingest config passes, in both modes", codes(cfg).length === 0 && codes(cfg, baseInv, "config").length === 0, codes(cfg));
+  check("it declares two bindings in every environment: the quarantine bucket and the queue", [cfg, ...Object.values(cfg.env)].every((c) => !c.d1_databases && !c.queues.consumers && c.r2_buckets.length === 1 && c.r2_buckets[0].binding === "INTEL_QUARANTINE" && c.queues.producers.length === 1));
+  const evidence = baseCfg.r2_buckets.find((b) => b.binding === "INTEL_EVIDENCE");
+  const CASES = [
+    ["the database", (c) => { c.d1_databases = clone(baseCfg.d1_databases); }],
+    ["the evidence bucket", (c) => { c.r2_buckets.push(clone(evidence)); }],
+    ["the evidence bucket under the quarantine's name", (c) => { c.r2_buckets[0].bucket_name = evidence.bucket_name; }],
+    ["a releases bucket", (c) => { c.r2_buckets.push({ binding: "INTEL_RELEASES", bucket_name: "intel-releases" }); }],
+    ["a queue consumer", (c) => { c.queues.consumers = clone(baseCfg.queues.consumers); }],
+    ["the database in staging only", (c) => { c.env["intel-staging"].d1_databases = clone(baseCfg.env["intel-staging"].d1_databases); }],
+    ["the evidence bucket in staging only", (c) => { c.env["intel-staging"].r2_buckets.push(clone(baseCfg.env["intel-staging"].r2_buckets.find((b) => b.binding === "INTEL_EVIDENCE"))); }],
+  ];
+  for (const [what, change] of CASES) { const c = clone(cfg); change(c); check(`NT-T17-a: an ingest config that binds ${what} is refused`, codes(c).length > 0 && codes(c, baseInv, "config").length > 0); }
+  check("a missing binding, a route, a cron and workers.dev are refused as for the processor",
+    [(c) => { c.r2_buckets = []; }, (c) => { c.routes = ["defiscoring.com/ingest"]; }, (c) => { c.triggers.crons = ["* * * * *"]; }, (c) => { c.workers_dev = true; }].every((f) => { const c = clone(cfg); f(c); return codes(c).length > 0; }));
+  check("the processor's config under the ingest name is refused, and the reverse", codes({ ...clone(baseCfg), name: "intel-ingest" }).length > 0 && codes({ ...clone(cfg), name: "intel-engine" }).length > 0);
+  check("the processor's entry point is refused for ingest", refused((c) => { c.main = "../worker/index.js"; }, "main-not-inventory") === true);
+  // The inventory cannot be widened to allow it either.
+  for (const b of ["INTEL_DB", "INTEL_EVIDENCE"]) {
+    const inv = clone(baseInv); inv.other_workers[0].bindings.push(b);
+    check(`an inventory that gives ingest ${b} is itself refused`, inventoryProblems(inventoryForWorker(inv, "intel-ingest")).some((p) => p.code === "separation") && codes(cfg, inv).includes("separation"));
+  }
+  check("an unknown Worker name gets no inventory of its own", inventoryForWorker(baseInv, "intel-other") === baseInv && codes({ ...clone(cfg), name: "intel-other" }).includes("wrong-name"), codes({ ...clone(cfg), name: "intel-other" }));
+  check("the inventory names two configs, and both exist", JSON.stringify(inventoryWorkers(baseInv).map((w) => w.config)) === JSON.stringify(["tools/intel/infra/wrangler.jsonc", "tools/intel/infra/wrangler.ingest.jsonc"]) && inventoryWorkers(baseInv).every((w) => fs.existsSync(path.join(root, w.config))));
+  const cli = (inventory) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "intel-t17-")), "inventory.json"); fs.writeFileSync(f, JSON.stringify(inventory)); const r = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--inventory", f, "--no-imports"], { cwd: root, encoding: "utf8" }); fs.rmSync(path.dirname(f), { recursive: true }); return r; };
+  const wide = clone(baseInv); wide.other_workers[0].bindings.push("INTEL_DB");
+  const two = cli(baseInv), bad = cli(wide);
+  check("CLI: the default run checks both configs, and one refused config fails it", two.status === 0 && two.stdout.includes("wrangler.ingest.jsonc") && bad.status === 1 && bad.stdout.includes("wrangler.ingest.jsonc: "), [two.stdout, bad.stdout]);
+}
+
 console.log("threat matrix");
 const threats = JSON.parse(read("tools/intel/contracts/threats.v1.json"));
 const nts = threats.threats.flatMap((t) => t.negative_tests);
-const mine = ["NT-T13-a", "NT-T13-b", "NT-T13-c", "NT-T14-a", "NT-T14-b", "NT-T15-a"];
-check("INT-001 matrix records NT-T13-a..c, NT-T14-a, NT-T14-b and NT-T15-a as implemented by this file",
+const mine = ["NT-T13-a", "NT-T13-b", "NT-T13-c", "NT-T14-a", "NT-T14-b", "NT-T15-a", "NT-T17-a"];
+check("INT-001 matrix records NT-T13-a..c, NT-T14-a, NT-T14-b, NT-T15-a and NT-T17-a as implemented by this file",
   mine.every((id) => { const n = nts.find((x) => x.id === id); return n?.status === "implemented" && n.file === "test/intel-isolation.mjs"; }));
 
 const failed = results.filter((r) => !r.ok).length;

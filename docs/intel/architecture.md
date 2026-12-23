@@ -112,25 +112,26 @@ No identity is shared across zones. No intelligence identity holds a production 
 | Resource | Intelligence | Production | Rule |
 |---|---|---|---|
 | Cloudflare account | shared (decided 2026-12-22; see the owner decision below) | the production account | the config names no account; the INT-003 preflight and INT-005 gate require the deploy account to be the production one, and the allowlists and deny-list hold the resources apart |
-| Worker | `intel-engine`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
+| Workers | `intel-engine` and `intel-ingest`, `workers_dev: false`, no routes, no crons | `defiscoring` | no shared name, route or domain |
 | D1 | `INTEL_DB` → `intel-metadata-db` | `HEALTH_DB` | distinct database, own migrations directory, never the root `migrations/` |
 | R2 | `INTEL_QUARANTINE`, `INTEL_EVIDENCE` → `intel-quarantine`, `intel-artifact-store`, both private; a release bucket (`INTEL_RELEASES`) is designed but not bound until INT-027 (owner decision 2026-12-22) | none today | no public bucket, no custom domain |
 | Queues | `intel-work-queue`, `intel-work-queue-dlq` | none today | consumer only in the intelligence Worker |
 | KV, AI, services | none | `PROFILE_CACHE`, `DEFI_CACHE`, `AI` | not allowed in the intelligence config |
 | Code | `tools/intel/` | `worker/` | no import in either direction, checked on the resolved module graph (T15) |
-| Config | `tools/intel/infra/wrangler.jsonc` (INT-002) | `wrangler.jsonc` | the production config is not edited by this programme |
+| Config | `tools/intel/infra/wrangler.jsonc` and `wrangler.ingest.jsonc` beside it (INT-002) | `wrangler.jsonc` | the production config is not edited by this programme |
 | Environments | `intel-production` (top level), `intel-staging` (env block, `-staging` resources), `intel-local` (emulation only) | `production`, Pages environments | INT-004 names: `intel-` prefix on every resource, no resource shared between environments |
 
-### Decision: one inert Worker now, split before ingest goes live (T17)
+### Decision: one Worker per role (T17)
 
-The intel Worker is one Worker holding every binding (since #1081 it holds the full pipeline, switched off; each role's code receives only its own bindings). That is acceptable only while it is inert: it has no route, no `workers.dev` URL, and ingest returns 503. The independent review of #1069 (finding 1) pointed out that this undercuts the trust-zone separation once ingest is reachable.
+Until 2026-12-23 one inert Worker held every binding. The independent review of #1069 (finding 1) pointed out that this undercuts the trust-zone separation once ingest is reachable. It is now split:
 
-So before INT-013 gives ingest a live route, the Worker is split into:
-- **ingest**: quarantine (write) and the processing-queue producer only;
-- **processor**: the queue consumer, quarantine (read), evidence and D1;
-- **release**: written by the `release` identity only.
+| Worker | Bindings | Status |
+|---|---|---|
+| **ingest**, `intel-ingest` | quarantine and the processing queue's producer only | built; no route and no deploy path |
+| **processor**, `intel-engine` | the queue, quarantine, evidence and D1 | built; no route, under the deployment hold |
+| **release**, `intel-release` | the release bucket only, written by the `release` identity | not built: the bucket is unbound until INT-027 |
 
-The binding inventory then names the allowed bindings per Worker, and INT-003 checks each config against its own entry. This is threat T17, test NT-T17-a.
+`bindings.v1.json` names each Worker's bindings, and INT-003 checks each config against its own entry (threat T17, test NT-T17-a). The processor verifies the collector's signature again and does not rely on anything ingest claims ([pipeline.md](pipeline.md)).
 
 ### Owner decision: account (decided: shared account)
 

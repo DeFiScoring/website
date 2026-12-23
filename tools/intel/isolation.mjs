@@ -125,6 +125,31 @@ export function inventoryFor(inventory, envName = null) {
   };
 }
 
+// What a Worker may never bind, whatever the inventory says (T17). The exposed
+// ingest Worker gets no database, no evidence and no queue to consume.
+export const NEVER_BINDS = Object.freeze({
+  "intel-ingest": Object.freeze({ classes: ["metadata-db", "artifact-store", "release-channel", "release-manifest"], types: ["d1", "queue-consumer"] }),
+});
+
+// Every Worker the inventory names, the processor first, with its config file.
+export const MAIN_CONFIG = "tools/intel/infra/wrangler.jsonc";
+export const inventoryWorkers = (inventory) => [{ name: inventory.worker.name, config: MAIN_CONFIG }, ...(inventory.other_workers || []).map(({ name, config }) => ({ name, config }))];
+
+// The inventory as it applies to one Worker: its own name and entry point and
+// only the bindings it lists. An unknown name gets the processor's inventory,
+// whose name check then refuses the config.
+export function inventoryForWorker(inventory, name) {
+  const w = (inventory.other_workers || []).find((x) => x.name === name);
+  if (!w) return inventory;
+  const bindings = inventory.bindings.filter((b) => b.binding !== null && w.bindings.includes(b.binding));
+  const used = new Set(bindings.map((b) => b.resource));
+  const pick = (o = {}) => Object.fromEntries(Object.entries(o).filter(([k]) => used.has(k)));
+  return {
+    ...inventory, worker: { ...inventory.worker, name: w.name, main: w.main }, bindings,
+    environment_resources: Object.fromEntries(Object.entries(inventory.environment_resources || {}).map(([e, o]) => [e, typeof o === "string" ? o : { ...o, resources: pick(o.resources), ids: pick(o.ids) }])),
+  };
+}
+
 // The inventory's own consistency: every non-top-level environment renames
 // every resource (and DLQ) to a distinct name, and no two environments share
 // a resource name.
@@ -140,6 +165,10 @@ export function inventoryProblems(inventory) {
       else seen.set(n, env);
     }
     for (const b of inv.bindings) if (b.type === "d1" && (b.id == null || b.id === "")) out.push({ code: "inventory", path: `environment_resources.${env}.ids`, detail: `no id for ${b.resource}` });
+  }
+  const never = NEVER_BINDS[inventory.worker.name];
+  for (const b of never ? inventory.bindings : []) {
+    if (never.classes.includes(b.resource_class) || never.types.includes(b.type)) out.push({ code: "separation", path: `bindings.${b.binding ?? b.resource}`, detail: `${inventory.worker.name} may never bind ${b.resource_class} (${b.type})` });
   }
   if (inventory.account?.mode === "shared" && inventory.account.account_id !== undefined) out.push({ code: "inventory", path: "account.account_id", detail: "a shared-account inventory records no account id (it would be the production account's)" });
   return out;
@@ -192,6 +221,8 @@ function checkOne(cfg, ctx, at, problems) {
       add("account-mode-undecided", "account_id", `account mode ${accountMode} needs a recorded owner decision ("separate", or "shared" with a dated decision naming it)`);
     }
     if (!isEnv && !insideIntel(configDir, cfg.main || "")) add("main-outside-intel", "main", `main ${cfg.main} resolves outside tools/intel`);
+    // One Worker's bindings with another's code would undo the separation.
+    if (!isEnv && inventory.worker.main && cfg.main !== inventory.worker.main) add("main-not-inventory", "main", `main must be ${inventory.worker.main} for ${inventory.worker.name}`);
   }
   if ("workers_dev" in cfg ? cfg.workers_dev !== false : !isEnv) add("workers-dev", "workers_dev", "workers_dev must be false");
   if ("preview_urls" in cfg ? cfg.preview_urls !== false : !isEnv) add("preview-urls", "preview_urls", "preview_urls must be false");
@@ -285,6 +316,7 @@ function placeholderProblems(cfg, inventory, env, { accountFromDeploy = false } 
 // equal the config's account_id unless that is still a placeholder.
 export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra", deployAccount } = {}) {
   if (!inventory || !production) throw new Error("validate needs inventory and production");
+  inventory = inventoryForWorker(inventory, cfg.name);
   const problems = [];
   const deny = productionDenyList(production);
   if (deployAccount !== undefined && mode !== "preflight") throw new Error("deployAccount is for the preflight only");

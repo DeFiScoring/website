@@ -15,6 +15,8 @@
 - Contract `intel-ingest-api/3`: `INTEL_ENVIRONMENT` takes the INT-004 names (the shipped configuration was refused before); new refusal `overloaded`; new response field `processing`.
 - The processor stores the redacted form of a record, never the raw one, and derives ids and keys again after redaction (#1083).
 - The collector refuses an artifact larger than the processor can join (16 MiB of records) (#1079).
-- Work is recorded in D1 before its message is sent, so a lost message is sent again (#1085).
+- A receipt is stored before the message is sent, so a lost message is sent again (#1085).
+- A dead letter can be replayed by a named reviewer, with a reason that is audited (`POST /review/replay`). The path has no route yet (#1085).
 - New test `test/intel-pipeline.mjs`: real migrations, injected faults, hostile input, and the bundled Worker in local workerd.
 - New `docs/intel/owner-readiness.md`: what the owner must decide and do before anything runs.
+- The processor verifies the collector's signature again over the stored bytes and records only what those bytes say. A batch from which ingest removed a credential no longer matches its signature, so it is held for a reviewer and never becomes evidence.

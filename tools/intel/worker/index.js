@@ -1,26 +1,26 @@
-// Internal intelligence Worker (INT-002, #1070; INT-013, #1081; INT-017, #1085).
+// The processor Worker, `intel-engine` (INT-002, #1070; INT-017, #1085).
 //
 // This is an internal engineering intelligence system, not a customer-facing
 // feature. It has no route on defiscoring.com and no production binding; its
 // bindings are exactly tools/intel/contracts/bindings.v1.json.
 //
-//   GET /healthz   which bindings are present (names and booleans only)
-//   POST /ingest   authenticated ingestion (tools/intel/lib/ingest.js)
 //   queue()        the processor (tools/intel/lib/pipeline.mjs), and
 //                  {"kind":"smoke"} messages, marked in quarantine as smoke/<id>
+//   POST /review/  a reviewer's replay and reconcile (tools/intel/lib/review.mjs)
 //
-// It ships inert. INTEL_INGEST_ENABLED is "0" and the INT-006 kill switch
-// INTEL_INGEST_STATE is "stopped": /ingest answers 503 and queue messages are
-// put back unread. There is no route to reach /ingest by. Before it is given
-// one, this Worker is split into separate ingest and processor Workers
-// (docs/intel/architecture.md, T17).
+// It holds the database and the evidence, so it takes no submissions: those go
+// to the ingest Worker, which holds neither (./ingest.js, T17). It ships
+// stopped: while the INT-006 kill switch INTEL_INGEST_STATE is "stopped",
+// queue messages are put back unread and reviews are refused.
 //
 // It imports nothing outside tools/intel (threat T15).
 import LIMITS from "../contracts/limits.v1.json" with { type: "json" };
-import { ALLOWED_ENV, ENVIRONMENTS, checkEnvironment } from "../lib/ingest.js";
+import { ENVIRONMENTS } from "../lib/ingest.js";
 import { operationAllowed } from "../lib/limits.mjs";
 import { createLogger } from "../lib/redaction.js";
-import { STOPPED_DELAY_S, ingestRole, processorRole } from "../lib/pipeline.mjs";
+import { STOPPED_DELAY_S, processorRole } from "../lib/pipeline.mjs";
+import { createReviewHandler } from "../lib/review.mjs";
+import { loadKeyring } from "../lib/signature.js";
 
 export const BINDINGS = Object.freeze({
   INTEL_DB: "d1",
@@ -28,48 +28,27 @@ export const BINDINGS = Object.freeze({
   INTEL_EVIDENCE: "r2",
   INTEL_PROCESSING: "queue-producer",
 });
+/** Everything this Worker may hold. INTEL_INGEST_ENABLED is the ingest Worker's switch; both configs carry it, off. */
+export const PROCESSOR_ENV = Object.freeze([...Object.keys(BINDINGS), "INTEL_ENVIRONMENT", "INTEL_INGEST_ENABLED", "INTEL_INGEST_STATE", "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES"]);
 
 const log = createLogger((l) => console.log(l));
-const json = (status, body) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-
-export function bindingPresence(env) {
-  const out = {};
-  for (const name of Object.keys(BINDINGS)) out[name] = env != null && env[name] != null;
-  return out;
-}
 
 // The processor refuses to run with a binding it does not know (a production
 // one, for example), with a missing one, or in an unnamed environment.
-function processorEnvironmentOk(env) {
-  return env != null && Object.keys(env).every((n) => ALLOWED_ENV.includes(n))
-    && ENVIRONMENTS.includes(env.INTEL_ENVIRONMENT) && Object.values(bindingPresence(env)).every(Boolean);
+function environmentOk(env) {
+  return env != null && Object.keys(env).every((n) => PROCESSOR_ENV.includes(n))
+    && ENVIRONMENTS.includes(env.INTEL_ENVIRONMENT) && Object.keys(BINDINGS).every((n) => env[n] != null);
 }
+const keysReadable = (env) => { try { loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS)); return true; } catch { return false; } };
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/healthz" && request.method === "GET") {
-      const bindings = bindingPresence(env);
-      const ok = Object.values(bindings).every(Boolean);
-      return json(ok ? 200 : 503, { ok, environment: env?.INTEL_ENVIRONMENT ?? null, bindings });
-    }
-    if (url.pathname === "/ingest") {
-      // The switches come first, so a stopped Worker touches no store.
-      const e = checkEnvironment(env);
-      if (!e.ok) return json(503, { error: { code: e.code } });
-      if (!env.INTEL_DB || !env.INTEL_PROCESSING) return json(503, { error: { code: "misconfigured" } });
-      const { INTEL_EVIDENCE: _notForIngest, ...own } = env;
-      return ingestRole(own).fetch(request, own);
-    }
-    return json(404, { ok: false, error: "not_found" });
+    if (!environmentOk(env)) return new Response(JSON.stringify({ error: { code: "misconfigured" } }), { status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    return createReviewHandler({ role: processorRole(env), log }).fetch(request, env);
   },
 
   async queue(batch, env) {
-    if (!processorEnvironmentOk(env)) {
+    if (!environmentOk(env)) {
       for (const msg of batch.messages) msg.retry();
       log("queue.refused", { code: "misconfigured", records: batch.messages.length });
       return;
@@ -86,21 +65,27 @@ export default {
         } catch { msg.retry(); }
       } else work.push(msg);
     }
-    if (!operationAllowed(LIMITS, env.INTEL_INGEST_STATE, "queue.consume").allow) {
+    // Without the collectors' keys nothing can be verified: wait, as when stopped.
+    const refusal = !operationAllowed(LIMITS, env.INTEL_INGEST_STATE, "queue.consume").allow ? "kill_switch" : !keysReadable(env) ? "keyring" : null;
+    if (refusal) {
       for (const msg of work) msg.retry({ delaySeconds: STOPPED_DELAY_S });
-      if (work.length) log("queue.refused", { code: "kill_switch", records: work.length });
+      if (work.length) log("queue.refused", { code: refusal, records: work.length });
       return;
     }
     const role = processorRole(env);
     const { counts } = await role.processBatch({ messages: work });
     for (const [code, records] of Object.entries(counts)) log("queue.batch", { code, records });
-    // Upkeep is best effort: a failure here never affects a settled message.
-    try {
-      const repaired = await role.repairDeadLetters();
-      if (repaired) log("queue.repaired", { code: "dead_letter", records: repaired });
-      const sent = await role.resendStranded();
-      if (sent) log("queue.resent", { code: "stranded", records: sent });
-      await role.prune();
-    } catch { log("queue.upkeep", { code: "store_error" }); }
+    // Upkeep is best effort: a failure here never affects a settled message,
+    // and one step's failure never stops the next.
+    const upkeep = async (event, code, fn) => {
+      try { const records = await fn(); if (records) log(event, { code, records }); } catch { log("queue.upkeep", { code: "store_error" }); }
+    };
+    await upkeep("queue.repaired", "dead_letter", role.repairDeadLetters);
+    await upkeep("queue.resent", "stranded", role.resendStranded);
+    await upkeep("queue.pruned", "quota", role.prune);
+    await upkeep("queue.swept", "bucket", async () => {
+      const done = await role.sweep();
+      for (const [code, records] of Object.entries(done ?? {})) if (records) log("queue.swept", { code, records });
+    });
   },
 };

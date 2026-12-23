@@ -3,14 +3,14 @@
 // so the libraries are unchanged and only the storage differs from the
 // in-memory adapters:
 //
-//   d1NonceStore      INT-018 signature.js   reserve
 //   d1CounterStore    INT-006 limits.mjs     get, add, sub
-//   d1Manifest        INT-016 quarantine.js  object, provenance, incident rows
+//   d1Manifest        INT-016 quarantine.js  object, provenance, incident rows,
+//                                            and recordIntake for the processor
 //   d1Ledger          INT-017 queue.js       the memoryLedger() methods, and
-//                                            register / listStranded / touch
+//                                            listStranded / touch
 //   d1DeadLetters     INT-017 queue.js       insert, put, get, markReplayed
 //   d1Audit           INT-017 queue.js       append
-//   prune             deletes expired nonces and quota windows
+//   prune             deletes expired quota windows
 //
 // Every state change is one conditional statement, or one batch() (a D1
 // transaction) whose statements repeat the same condition, so two Worker
@@ -24,17 +24,6 @@ const hex = (digest) => digest.replace(/^sha256:/, "");
 const json = (v) => (v == null ? null : JSON.stringify(v));
 const parse = (s) => (s == null ? null : JSON.parse(s));
 const changed = (r) => Number(r.meta.changes) > 0;
-
-/** INT-018 nonce store. True only for the first live use of an id. */
-export function d1NonceStore(db) {
-  return {
-    async reserve(id, expires_at, now) {
-      const t = now ?? Math.floor(Date.now() / 1000);
-      return changed(await db.prepare(`INSERT INTO ei_request_nonces (id, expires_at) VALUES (?1, ?2)
-        ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at WHERE ei_request_nonces.expires_at <= ?3`).bind(id, expires_at, t).run());
-    },
-  };
-}
 
 // limits.mjs names a counter q:<identity>:<window_s>:<window index>.
 const windowEnd = (key) => {
@@ -56,12 +45,9 @@ export function d1CounterStore(db) {
   };
 }
 
-/** Removes at most `limit` expired rows from each short-lived table. */
+/** Removes at most `limit` expired quota windows. */
 export async function prune(db, now_s, limit = 500) {
-  await db.batch([
-    db.prepare("DELETE FROM ei_request_nonces WHERE id IN (SELECT id FROM ei_request_nonces WHERE expires_at <= ? LIMIT ?)").bind(now_s, limit),
-    db.prepare("DELETE FROM ei_quota_counters WHERE key IN (SELECT key FROM ei_quota_counters WHERE expires_at <= ? LIMIT ?)").bind(now_s, limit),
-  ]);
+  await db.prepare("DELETE FROM ei_quota_counters WHERE key IN (SELECT key FROM ei_quota_counters WHERE expires_at <= ? LIMIT ?)").bind(now_s, limit).run();
 }
 
 export const provenanceRow = (r) => ({
@@ -88,10 +74,16 @@ export function d1Manifest(db) {
       await db.prepare("INSERT INTO ei_quarantine_incidents (kind, digest, object_key, detail, recorded_at) VALUES (?, ?, ?, ?, ?)")
         .bind(i.kind, hex(i.digest), i.key, i.detail ?? null, ms(i.recorded_at)).run();
     },
-    /** Records which part of a split artifact a stored batch is. Repeating it changes nothing. */
-    async recordPart({ provenance_id, digest, series, part, total }) {
-      await db.prepare("INSERT INTO ei_quarantine_parts (provenance_id, digest, series, part, total) VALUES (?, ?, ?, ?, ?) ON CONFLICT (provenance_id) DO NOTHING")
-        .bind(provenance_id, hex(digest), series, part, total).run();
+    /** One verified batch: its object, its provenance with the signed request, and its part, all or nothing. Repeating it changes nothing. */
+    async recordIntake({ object: o, provenance: p, signed, part, contract_version, at }) {
+      const d = hex(o.digest);
+      await db.batch([
+        db.prepare("INSERT INTO ei_quarantine_objects (digest, object_key, size_bytes, contract_version, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(d, o.key, o.size, contract_version, at),
+        db.prepare(`INSERT INTO ei_quarantine_provenance (provenance_id, digest, repository, commit_sha, workflow, run_id, run_attempt, artifact, collector, declared_digest, contract_version, recorded_at, signed_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+          .bind(p.provenance_id, d, p.repository, p.commit, p.workflow, p.run_id, p.run_attempt, p.artifact, p.collector, p.declared_digest == null ? null : hex(p.declared_digest), contract_version, at, json(signed)),
+        ...(part ? [db.prepare("INSERT INTO ei_quarantine_parts (provenance_id, digest, series, part, total) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(p.provenance_id, d, part.series, part.part, part.total)] : []),
+      ]);
     },
     /** The distinct batches of one series, in part order, each with a provenance row to check it by. */
     async listParts(series, limit = 1000) {
@@ -103,9 +95,9 @@ export function d1Manifest(db) {
       return parse(await db.prepare(`SELECT e.result_json FROM ei_quarantine_parts p JOIN ei_queue_effects e ON e.provenance_id = p.provenance_id
         WHERE p.series = ? AND e.state = 'done' AND json_extract(e.result_json, '$.state') IN ('staged', 'held') LIMIT 1`).bind(series).first("result_json"));
     },
-    /** For reconcile(): complete is false when the page limit was reached. */
+    /** For reconcile(): objects retention has not removed. complete is false when the page limit was reached. */
     async objectRows(limit = 100000) {
-      const { results } = await db.prepare("SELECT * FROM ei_quarantine_objects ORDER BY digest LIMIT ?").bind(limit + 1).all();
+      const { results } = await db.prepare("SELECT * FROM ei_quarantine_objects WHERE digest NOT IN (SELECT digest FROM ei_quarantine_removals) ORDER BY digest LIMIT ?").bind(limit + 1).all();
       return { rows: results.slice(0, limit).map(objectRow), complete: results.length <= limit };
     },
   };
@@ -124,7 +116,7 @@ const RESTORED = ["state", "attempts", "message_id", "body_json", "result_json",
 const PRIOR = `json_object(${RESTORED.map((c) => `'${c}', ${c}`).join(", ")})`;
 const ACTIVE = "FROM ei_queue_replays WHERE undone_at IS NULL AND effect_key = ";
 
-/** INT-017 ledger: memoryLedger()'s methods on D1, plus the outbox (register, listStranded, touch). */
+/** INT-017 ledger: memoryLedger()'s methods on D1, plus listStranded and touch for work whose message was lost. */
 export function d1Ledger(db) {
   async function getEffect(effect_key) {
     const r = await db.prepare("SELECT * FROM ei_queue_effects WHERE effect_key = ?").bind(effect_key).first();
@@ -134,14 +126,6 @@ export function d1Ledger(db) {
   }
   return {
     getEffect,
-    /** Outbox: record the work as received before its message is sent. Returns the row's current state and body. */
-    async register({ effect_key, body, at }) {
-      const [kind, digest, prov] = effectParts(effect_key);
-      const created = changed(await db.prepare(`INSERT INTO ei_queue_effects (effect_key, kind, digest, provenance_id, state, attempts, message_id, body_json, first_seen_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4, 'received', 0, ?5, ?6, ?7, ?7) ON CONFLICT (effect_key) DO NOTHING`).bind(effect_key, kind, digest, prov, body.message_id, json(body), ms(at)).run());
-      const e = await getEffect(effect_key);
-      return { created, state: e.state, body: e.body };
-    },
     /** Open work that no message has moved since `before`: its message was lost or expired. */
     async listStranded({ before, now, limit = 20 }) {
       const { results } = await db.prepare(`SELECT * FROM ei_queue_effects WHERE body_json IS NOT NULL

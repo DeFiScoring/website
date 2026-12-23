@@ -61,6 +61,10 @@
       "intel-work-queue-staging-dlq"
     ]
   },
+  "not_deployable": {
+    "_comment": "Checked and built, but accepted by no deploy path. The ingest Worker (T17) needs a route first, which is an owner decision; its deployment is then a separate reviewed change to this contract, the gate and the workflow.",
+    "configs": ["tools/intel/infra/wrangler.ingest.jsonc"]
+  },
   "owner_actions": [
     "Account: decided 2026-12-22 by the designated owner, shared account (option B), superseding the 2026-12-19 separate-account decision and the 2026-12-20 account-boundary denial. account_mode here and account.mode in tools/intel/contracts/bindings.v1.json must agree; the gate refuses otherwise.",
     "Account id: recorded nowhere in this public repository. The intel-production environment's INTEL_CLOUDFLARE_ACCOUNT_ID variable supplies it, and the gate and the INT-003 preflight require it to equal the production site's account.",

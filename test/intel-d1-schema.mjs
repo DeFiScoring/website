@@ -255,8 +255,8 @@ function seedCore(db, tag = "x") {
     readFileSync(CONTRACT_PATH, "utf8") === serialize(buildContract()));
   check("describeTables agrees with the contract (independent PRAGMA reads above)",
     JSON.stringify(describeTables(db)) === JSON.stringify(CONTRACT.tables));
-  check("every ei_* table except the version table and links has an UPDATE- or transition-guard trigger (nonces and quota windows are short-lived and may be pruned)",
-    live.filter((t) => !["ei_schema_versions", "ei_request_nonces", "ei_quota_counters"].includes(t)).every((t) => (CONTRACT.tables[t].triggers || []).length > 0));
+  check("every ei_* table except the version table and links has an UPDATE- or transition-guard trigger (quota windows may be pruned; the upkeep row is a cursor)",
+    live.filter((t) => !["ei_schema_versions", "ei_quota_counters", "ei_upkeep"].includes(t)).every((t) => (CONTRACT.tables[t].triggers || []).length > 0));
   // Boundary: a separate database. Production migrations/ already has
   // market-intel tables named intel_* (0004_market_intel.sql); this schema
   // uses the ei_ prefix so the two can never be confused or collide.

@@ -113,7 +113,7 @@ function cmpValue(a, b) {
 
 /**
  * A table spec: { name, primary_key: [col, ...], references?: [ref, ...] }.
- * A ref is { column, kind: "r2_key" | "r2_digest", bucket_column?, digest_column?, size_column? }:
+ * A ref is { column, kind: "r2_key" | "r2_digest", bucket_column?, digest_column?, size_column?, removed_in? }:
  *   r2_key     the column holds an object key; with bucket_column the object
  *              must be in the bucket that column names, with digest_column its
  *              bytes must hash to that column's digest, with size_column its
@@ -121,6 +121,8 @@ function cmpValue(a, b) {
  *   r2_digest  the column holds a SHA-256 (optionally prefixed sha256: or
  *              sha256/); some object (in bucket_column's bucket, if given)
  *              must have that digest.
+ * removed_in names a table of digests whose objects retention removed on
+ * purpose (column digest, as in the referring table): those may be absent.
  * Names are SQL identifiers; they are quoted, never interpolated raw.
  */
 export function normaliseTables(tables) {
@@ -142,6 +144,10 @@ export function normaliseTables(tables) {
         if (!IDENT.test(String(r[k]))) throw new BackupError("identifier_invalid", `${k} of ${name}.${r.column}`);
         if (k !== "bucket_column" && r.kind !== "r2_key") throw new BackupError("tables_invalid", `${k} applies to r2_key references only (${name}.${r.column})`);
         out[k] = r[k];
+      }
+      if (r.removed_in != null) {
+        if (!IDENT.test(String(r.removed_in))) throw new BackupError("identifier_invalid", `removed_in of ${name}.${r.column}`);
+        out.removed_in = r.removed_in;
       }
       return out;
     }).sort((a, b) => cmpStr(a.column + "\u0000" + a.kind, b.column + "\u0000" + b.kind));
@@ -605,7 +611,8 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
   for (const t of tables) {
     for (const ref of t.references || []) {
       const subject = `d1:${t.name}.${ref.column}`;
-      const extra = ["bucket_column", "digest_column", "size_column"].filter((k) => ref[k]).map((k) => `, ${q(ref[k])} AS ${k}`).join("");
+      const extra = ["bucket_column", "digest_column", "size_column"].filter((k) => ref[k]).map((k) => `, ${q(ref[k])} AS ${k}`).join("")
+        + (ref.removed_in ? `, EXISTS (SELECT 1 FROM ${q(ref.removed_in)} WHERE ${q(ref.removed_in)}."digest" = ${q(t.name)}."digest") AS removed` : "");
       let rows;
       try { rows = await selectAll(db, `SELECT ${q(ref.column)} AS v${extra} FROM ${q(t.name)} WHERE ${q(ref.column)} IS NOT NULL`); }
       catch (e) { out.push(finding("reference_column_unknown", "error", subject, { reason: e.message, phase })); continue; }
@@ -617,7 +624,7 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
         const where = { value: v, kind: ref.kind, ...(bucket !== undefined ? { bucket } : {}), phase };
         if (ref.kind === "r2_key") {
           const hits = objects.filter((o) => o.key === v && inBucket(o));
-          if (!hits.length) { out.push(finding("reference_unresolved", "error", subject, where)); continue; }
+          if (!hits.length) { if (!r.removed) out.push(finding("reference_unresolved", "error", subject, where)); continue; }
           hits.forEach(mark);
           if (ref.digest_column) {
             const want = String(r.digest_column ?? "").toLowerCase().replace(/^sha256[:/]/, "");
@@ -629,7 +636,7 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
         } else {
           const d = v.toLowerCase().replace(/^sha256[:/]/, "");
           const hits = HEX64.test(d) ? objects.filter((o) => o.sha256 === d && inBucket(o)) : [];
-          if (!hits.length) out.push(finding("reference_unresolved", "error", subject, where));
+          if (!hits.length && !r.removed) out.push(finding("reference_unresolved", "error", subject, where));
           hits.forEach(mark);
         }
       }
