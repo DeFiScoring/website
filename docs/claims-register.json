@@ -1374,6 +1374,32 @@
       "disposition": "descriptive",
       "reason": "Code comment, not shown to users: the scanner may say \"all\" only when each requested chain answered and each row has a score (#124). It limits the wording; it does not claim coverage.",
       "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-094",
+      "class": "coverage",
+      "file": "assets/js/subject-search.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        32
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment, not shown to users: the search names the chains it tried instead of claiming to have searched every chain.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-095",
+      "class": "coverage",
+      "file": "assets/js/subject-search.js",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        145
+      ],
+      "disposition": "descriptive",
+      "reason": "Empty search result: says the directory lists catalogued subjects, not every asset that exists. It limits the coverage claim.",
+      "review_by": "2027-06-15"
     }
   ]
 }
