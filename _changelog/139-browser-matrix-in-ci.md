@@ -6,3 +6,4 @@
   linked known deviation fails the job, as does Chromium not running (#140).
 - Measured locally: about 140 s for the default views and 90 s for the
   research views.
+- The matrix also checks every view's layout at 320 px and 768 px wide: no sideways scroll, and no link, control or badge covering another.
