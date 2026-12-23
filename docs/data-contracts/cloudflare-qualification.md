@@ -21,7 +21,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
 - **The record.** There are exactly 25 production decisions, in the order #785 lists them. Ethereum is `candidate-only` and serves fixtures only; the other 24 are `blocked`. Sepolia and the fixture chain sit in separate test namespaces.
   - A non-Ethereum network can leave `blocked` only through a separately approved `native_source_approval`, with Cloudflare-native source, C2 gates `pass` and C3 qualification `pass`. None exists today.
 - **What every decision returns.** Each strict decision returns `requested_source`, `effective_source`, a `reason` from a closed set, `live_ingestion`, `establishes_coverage` and the record revision.
-  - The following never select live ingestion or establish coverage: an unknown chain (`unknown_network`), a signed but obsolete revision (`routing_revision_obsolete`), an unsigned revision and a bridge deposit (`bridge_event_not_destination_coverage`).
+  - The following never select live ingestion or establish coverage: an unknown chain (`unknown_network`), a signed but obsolete revision (`routing_revision_obsolete`), an unsigned revision, a bridge deposit (`bridge_event_not_destination_coverage`), any decision other than `admitted` (`decision_not_admitted`), and a network other than Ethereum without its approved native source (`native_source_not_approved`).
 - **A missing revision.** An `admitted` network with no routing revision answers `routing_revision_missing` and stays off. Only a signed, current revision selects a live source.
 - **Numeric chain ids.** These match EVM families only, so Aptos's chain id 1 never resolves to Ethereum.
 - **Node families.** Running any client counts as node hosting and is excluded on Cloudflare.
@@ -92,6 +92,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
   - `activate` switches the pointer only when the rebuild is complete, every required shard receipt is in, the authority epoch is current and an independent digest agrees. Otherwise the range stays unpublished. A missing epoch is not current, and a candidate planned on an older generation is `stale_candidate`.
   - `admitJob` drops late jobs from an older generation.
 - **Range runner.** `runRange` starts at 128 blocks and halves on errors. It splits filters when one block is too large and stops on a gap. An `ok` answer that omits a block, repeats one or adds one from outside the range is also a gap.
+  - Every block must link to the one before it, within a page, across pages and after a resume; the checkpoint holds the last hash for that. A break stops the run with `unlinked_branch`, and a checkpoint past the start without a hash is `checkpoint_without_hash`.
   - It suspends under head pressure (forward lag above 64 blocks), and records `no_go` when history cannot be reconstructed.
   - It keeps its own checkpoint. A halfway interruption resumes to the same balances, alert history and generation digest as a clean run.
   - It reports calls per recovered block and replay time.

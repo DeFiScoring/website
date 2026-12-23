@@ -187,6 +187,20 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
   check("an ok answer that omits a block stops at that block", short.status === "stopped" && short.reason === "unresolved_gap" && short.at === 30 && short.recovered === 0 && short.checkpoint.next === 0, short);
   check("an ok answer with a repeated block stops too", (await ranged((bs) => [...bs, bs[3]])).at === 3);
   check("an ok answer with a block outside the range stops too", (await ranged((bs) => [...bs, ours[70]])).at === 70);
+  // The source moves to another branch between two pages, inside one, and during an interruption.
+  const other = makeChain(300, { forkAt: 150 }), mainline = makeChain(300);
+  const pick = (cut) => async (a, b) => ({ ok: true, blocks: Array.from({ length: b - a + 1 }, (_, i) => (a + i < cut ? mainline : other)[a + i]) });
+  const across = await runRange({ from: 0, to: 299, fetchRange: pick(256) });
+  check("two pages of different branches stop at the break and keep the good page", across.reason === "unlinked_branch" && across.at === 256 && across.checkpoint.next === 256 && across.recovered === 256, across);
+  const inside = await runRange({ from: 0, to: 299, fetchRange: pick(200) });
+  check("one page that holds two branches is refused whole", inside.reason === "unlinked_branch" && inside.at === 200 && inside.checkpoint.next === 128, inside);
+  const saved = { next: 256, hash: mainline[255].hash };
+  check("a resume onto another branch is refused", (await runRange({ from: 0, to: 299, fetchRange: pick(0), checkpoint: { ...saved } })).reason === "unlinked_branch"
+    && (await runRange({ from: 0, to: 299, fetchRange: pick(300), checkpoint: { ...saved } })).status === "complete");
+  check("a resume that cannot say which branch it was on is refused", (await runRange({ from: 0, to: 299, fetchRange: pick(300), checkpoint: { next: 256 } })).reason === "checkpoint_without_hash");
+  const torn2 = await runRange({ from: 200, to: 200, filters: ["x", "y"], fetchRange: async (a, b, f) => (f === "all" ? { ok: false, error: "block_too_large" } : { ok: true, blocks: [(f === "x" ? mainline : other)[a]] }) });
+  check("a split block whose parts come from two branches is refused", torn2.reason === "unlinked_branch" && torn2.at === 200, torn2);
+  check("a block with no hash is refused", (await ranged((bs) => bs.map((b) => (b.number === 9 ? { ...b, hash: null } : b)))).at === 9);
   check("a full answer still completes", (await ranged((bs) => bs)).status === "complete");
 }
 

@@ -28,6 +28,8 @@ export const REASONS = Object.freeze([
   "no_cloudflare_native_source",
   "excluded_source_mode",
   "candidate_not_admitted",
+  "decision_not_admitted",
+  "native_source_not_approved",
   "admitted",
 ]);
 
@@ -130,6 +132,9 @@ export function decideSource(doc, { mode = "default", network, event = null, rev
   if (STRICT_EXCLUSIONS.includes(rec.source_mode)) return own(rec.requested_source, "none", "excluded_source_mode");
   if (rec.decision === "blocked") return own(rec.requested_source, "none", "no_cloudflare_native_source");
   if (rec.decision === "candidate-only") return own(rec.requested_source, "fixture", "candidate_not_admitted");
+  // Only the word "admitted" admits: refused, pending, misspelt or absent does not.
+  if (rec.decision !== "admitted") return own(rec.requested_source, "none", "decision_not_admitted");
+  if (rec.slug !== "ethereum" && !approvedNativeSource(rec)) return own(rec.requested_source, "none", "native_source_not_approved");
   // Live reads need a signed, current revision; its absence is not consent.
   if (!revision) return own(rec.requested_source, "none", "routing_revision_missing");
   return own(rec.requested_source, rec.source_mode, "admitted", true);

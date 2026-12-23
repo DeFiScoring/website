@@ -162,6 +162,18 @@ const strict = (input) => decideSource(doc, { mode: "strict", ...input });
   check("only a signed, current revision selects the source", ask({ revision: { id: "r1", signed: true }, activeRevisionId: "r1" }).live_ingestion === true);
 }
 
+// ---- anything but the word "admitted" refuses, even with a signed, current revision ----
+{
+  const at = (i, over) => { const d = clone(); Object.assign(d.production[i], over); return decideSource(d, { mode: "strict", network: d.production[i].slug, revision: { id: "r1", signed: true }, activeRevisionId: "r1" }); };
+  const eth = clone().production.findIndex((r) => r.slug === "ethereum"), base = clone().production.findIndex((r) => r.slug === "base");
+  const odd = ["refused", "pending", "Admitted", "", null, undefined].map((decision) => at(eth, { decision }));
+  check("a refused, pending, misspelt or absent decision never selects a source", odd.every((r) => r.reason === "decision_not_admitted" && r.effective_source === "none" && !r.live_ingestion && !r.establishes_coverage), odd);
+  const bare = at(base, { decision: "admitted", source_mode: "cloudflare_native_x" });
+  check("a non-Ethereum network marked admitted without an approved native source is refused", bare.reason === "native_source_not_approved" && !bare.live_ingestion, bare);
+  const half = at(base, { decision: "admitted", source_mode: "cloudflare_native_x", native_source_approval: { cloudflare_native: true, approved_by: "role:owner", c2_gates: "unresolved", c3_qualification: "pass" } });
+  check("an approval with open gates is not an approval", half.reason === "native_source_not_approved", half);
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
