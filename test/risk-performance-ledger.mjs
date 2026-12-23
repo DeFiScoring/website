@@ -1,4 +1,5 @@
 // Risk R8 (#767): investor P&L, time-weighted return, rewards, wrappers, roll-forward. Synthetic.
+import { readFileSync } from "node:fs";
 import { returns, pathFromReturns, moneyWeighted, rewardStep, netReturn, wrapperAttribution, rollForward, holdBenchmark, flowMatchedBenchmark, comparePerformance, realizedFromQuote } from "../worker/lib/risk/performance-ledger.js";
 
 const results = [];
@@ -73,6 +74,37 @@ const V = { source: "src_test_1", charges: "chg_test_1", benchmark: "bm_test_hol
   check("flows at other marks withhold the comparison", comparePerformance(path, late).reasons?.join() === "flow_timing_mismatch");
   const zero = flowMatchedBenchmark({ opening: "100", basket: { x: "1" }, marks: [{ x: "1" }, { x: "0" }] });
   check("a zero benchmark price is withheld, not a crash", zero.withheld?.[0] === "invalid_benchmark_price:x@1", zero);
+}
+// Independent reference (scripts/oracle/performance_oracle.py), frozen.
+{
+  const O = JSON.parse(readFileSync(new URL("./fixtures/risk-performance-oracle.json", import.meta.url), "utf8"));
+  const mw = O.money_weighted.filter(({ flows, expected }) => {
+    const r = moneyWeighted(flows);
+    return r.withheld ? r.withheld[0] !== expected : !(Math.abs(Number(r.rate_per_period) - Number(expected)) <= 1.0001e-9 * Math.max(1, Math.abs(Number(expected))));
+  });
+  check(`money-weighted rate agrees with the reference on ${O.money_weighted.length} series`, !mw.length, mw.slice(0, 3));
+  const tw = O.time_weighted.filter(({ opening, periods, expected }) => {
+    const r = returns({ opening, periods: periods.map(([end_value, flow_after]) => ({ end_value, flow_after })) });
+    return r.withheld ? r.withheld[0] !== expected : r.strategy_return !== expected[0] || r.investor_pnl !== expected[1];
+  });
+  check(`time-weighted return and P&L agree exactly on ${O.time_weighted.length} paths`, !tw.length, tw.slice(0, 3));
+  check("a loss of 99.99% is reported as a loss, not as the search bound", moneyWeighted(["-10000", "1"]).rate_per_period === "-0.999900000");
+}
+// Boundaries (version 2).
+{
+  const roll = (o) => rollForward({ boundary_version: "bnd_test_1", opening: "100", reporting_ccy: "USD", versions: V, observed_closing: "105", lines: [{ id: "l1", kind: "income", amount: "5" }], ...o }).comparison;
+  check("control: the roll-forward is comparable", roll({}).state === "comparable");
+  for (const [name, o, reason] of [
+    ["a misspelt kind", { lines: [{ kind: "feee", amount: "5" }] }, "unknown_line_kind"],
+    ["one line id twice", { lines: [{ id: "l1", kind: "income", amount: "5" }, { id: "l1", kind: "income", amount: "5" }] }, "duplicate_line"],
+    ["a zero FX rate", { lines: [{ kind: "income", amount: "5", ccy: "EUR" }], fx: { EUR: "0" } }, "invalid_fx"],
+    ["a negative contribution", { lines: [{ kind: "contribution", amount: "-5" }] }, "sign_convention"],
+    ["no observed closing", { observed_closing: null }, "closing_not_observed"],
+  ]) check(`${name} blocks with ${reason}`, roll(o).reasons?.includes(reason), roll(o));
+  check("a reward counter that falls is withheld, not negative income", rewardStep({ cumulative_before: "100", cumulative_after: "20", claimed_before: "0" }).withheld?.[0] === "counter_decreased");
+  check("a negative collection is withheld", rewardStep({ cumulative_before: "0", cumulative_after: "20", claimed_before: "0", collected: "-5" }).withheld?.[0] === "invalid_collection");
+  check("a negative charge cannot raise the net return", netReturn({ capital: "100", gross_gain: "10", charges: [{ kind: "fee", amount: "-5" }] }).withheld?.[0] === "sign_convention");
+  check("an empty hold basket is withheld, not worth 0", holdBenchmark({ basket: {}, prices_close: {} }).withheld?.[0] === "empty_basket");
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

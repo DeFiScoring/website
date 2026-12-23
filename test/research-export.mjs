@@ -271,7 +271,29 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
   const past = await SRC.rankings({ cohort: "fungible", as_of: "2026-11-30", sort: "rank", page: 1 });
   check("cohort export of a past snapshot carries that snapshot's id and date", JSON.parse(X.cohortJSON(past, past.rows)).snapshot.snapshot_id === "ds-demo-2026-11-24" &&
     parseCSV(X.cohortCSV(past, past.rows)).slice(1).every((r) => r[col("snapshot_id")] === "ds-demo-2026-11-24"));
+  check("cohort export: every CSV row of demo data says demo, and of served data says it is not",
+    parseCSV(X.cohortCSV(a, a.rows)).slice(1).every((r) => r[col("demo")] === "true") && parseCSV(X.cohortCSV({ ...a, demo: false }, a.rows)).slice(1).every((r) => r[col("demo")] === "false"));
   check("cohort export: the demo flag and notice travel with the JSON", json.demo === true && /Demo data/.test(json.notice));
+}
+
+// #525: the condition travels in both formats for every rating state.
+{
+  const cc = { state: "active", codes: ["confirmed_exploit", "broken_backing"], text: "critical condition recorded: confirmed_exploit, broken_backing" };
+  const seen = {};
+  for (const f of files) {
+    const d = read("assets/" + f);
+    const ans = await SRC.asset(d.asset.asset_id, Object.keys(d.snapshots)[0]);
+    if (!ans.snapshot) continue; // a retired asset has no snapshot to export
+    const g = ans.snapshot.rating.status; if (seen[g]) continue;
+    const plain = X.build(ans, register), x = X.build({ ...ans, snapshot: { ...ans.snapshot, critical_condition: cc } }, register);
+    const cells = X.rows(x).filter((r) => r.field.startsWith("critical_condition")).map((r) => [r.field, r.value].join("="));
+    seen[g] = JSON.stringify(x.rating.critical_condition) === JSON.stringify(cc) &&
+      ["critical_condition_state=active", "critical_condition_code=confirmed_exploit", "critical_condition_code=broken_backing"].every((c) => cells.includes(c)) &&
+      JSON.stringify({ ...x, rating: { ...x.rating, critical_condition: 0 } }) === JSON.stringify({ ...plain, rating: { ...plain.rating, critical_condition: 0 } }) &&
+      plain.rating.critical_condition.state === "not_reported";
+  }
+  check("#525: rated, partial and withheld exports carry the condition codes in JSON and CSV, and nothing else changes",
+    ["rated", "partially_assessed", "withheld"].every((k) => seen[k] === true), seen);
 }
 
 suiteResult(checked - failed, failed);

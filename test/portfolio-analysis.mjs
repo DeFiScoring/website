@@ -26,9 +26,10 @@ function ok(name, cond, detail) {
 const GOLDEN = path.join(ROOT, "test/fixtures/portfolio-analysis/peg-loss.golden.json");
 const raw = readFileSync(GOLDEN);
 // Re-pinned for scenarios contract 2.0.0 (#567) and analysis contract 1.1.0 (#229): only analysis_id, the
-// scenario run_id and the two contract_version fields changed; every figure is unchanged.
+// scenario run_id and the two contract_version fields changed; every figure is unchanged. Re-pinned for analysis
+// contract 1.2.0 (#230): only its contract_version changed.
 ok("golden payload is the byte-for-byte copy of the adapter's file (test/portfolio-adapter.mjs)",
-  createHash("sha256").update(raw).digest("hex") === "dc57b86359c6089b6a6f03bf95a8450d38294a1f32745e28ef4645512961b7b0");
+  createHash("sha256").update(raw).digest("hex") === "2d290865200c0809124bdcad3928ef92643d0ac23260524ab6c29d933c961e62");
 const G = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
