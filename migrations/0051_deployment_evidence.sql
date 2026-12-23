@@ -58,6 +58,11 @@ WHEN EXISTS (SELECT 1 FROM protocol_deployments
     WHERE protocol_id = NEW.protocol_id AND chain_id = NEW.chain_id AND address = NEW.address
       AND (valid_to > NEW.valid_from OR tombstoned_at >= NEW.valid_from))
 BEGIN SELECT RAISE(ABORT, 'protocol_deployments: overlaps a closed row'); END;
+-- Nor may a row that is inserted already closed run into the open one.
+CREATE TRIGGER IF NOT EXISTS trg_protocol_deployments_no_overlap_open BEFORE INSERT ON protocol_deployments
+WHEN EXISTS (SELECT 1 FROM protocol_deployments
+    WHERE protocol_id = NEW.protocol_id AND chain_id = NEW.chain_id AND address = NEW.address AND valid_to IS NULL AND valid_from < NEW.valid_to)
+BEGIN SELECT RAISE(ABORT, 'protocol_deployments: overlaps the open row'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_protocol_deployments_no_delete BEFORE DELETE ON protocol_deployments
 BEGIN SELECT RAISE(ABORT, 'protocol_deployments: rows are closed, never deleted'); END;
@@ -166,6 +171,10 @@ CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_no_overlap BEFORE INSERT
 WHEN EXISTS (SELECT 1 FROM protocol_audit_records
     WHERE protocol_id = NEW.protocol_id AND report_ref = NEW.report_ref AND valid_to > NEW.valid_from)
 BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: overlaps a closed row'); END;
+CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_no_overlap_open BEFORE INSERT ON protocol_audit_records
+WHEN EXISTS (SELECT 1 FROM protocol_audit_records
+    WHERE protocol_id = NEW.protocol_id AND report_ref = NEW.report_ref AND valid_to IS NULL AND valid_from < NEW.valid_to)
+BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: overlaps the open row'); END;
 CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_no_delete BEFORE DELETE ON protocol_audit_records
 BEGIN SELECT RAISE(ABORT, 'protocol_audit_records: rows are closed, never deleted'); END;
 CREATE TRIGGER IF NOT EXISTS trg_protocol_audit_records_immutable BEFORE UPDATE ON protocol_audit_records

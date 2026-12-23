@@ -5,3 +5,4 @@
 - The daily `review-queue` job queues a loss-event review once it passes its review-by date.
 - `test/evidence-stores-workerd.mjs` runs both stores on local workerd D1 and checks that the test shim answers the same.
 - No source is wired and both sets of tables start empty, apart from the taxonomy terms. No page, route or score reads them. Applying the migrations in production is a separate owner step.
+- 0051 also refuses a deployment or audit row that is inserted already closed and overlaps the open one.

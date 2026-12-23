@@ -576,9 +576,13 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
     const other = (from, end = "NULL, NULL, NULL") => { try { const c = cols.split(", ").filter((x) => x !== "address").join(", "); db.db.exec(`INSERT INTO protocol_deployments (address, valid_from, valid_to, closed_at, closed_by, ${c}) SELECT '0xother', ${from}, ${end}, ${c} FROM protocol_deployments LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
     const seq3 = [other(10, "20, 20, 'x'"), other(15), other(20)];
     check("0051: a row never starts inside a replaced one, and may follow on from it", seq3[0] === "accepted" && seq3[1] === "protocol_deployments: overlaps a closed row" && seq3[2] === "accepted", seq3);
+    const over = [other(15, "30, 30, 'x'"), other(20, "21, 21, 'x'")];
+    check("0051: a row inserted already closed cannot overlap the open one", over.every((m) => m === "protocol_deployments: overlaps the open row" || m === "protocol_deployments: overlaps a closed row") && over[1].endsWith("the open row"), over);
     const acols = db.db.prepare("PRAGMA table_info(protocol_audit_records)").all().map((c) => c.name).filter((c) => !["id", "valid_from", "valid_to", "closed_at", "closed_by", "report_ref", "observed_at", "recorded_at"].includes(c)).join(", ");
     const araw = (ref, from, obsAt, recAt, end = "NULL, NULL, NULL") => { try { db.db.exec(`INSERT INTO protocol_audit_records (report_ref, valid_from, observed_at, recorded_at, valid_to, closed_at, closed_by, ${acols}) SELECT '${ref}', ${from}, ${obsAt}, ${recAt}, ${end}, ${acols} FROM protocol_audit_records LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
     const got = [araw("fixture:o", 10, 10, 10, "20, 20, 'x'"), araw("fixture:o", 15, 15, 15), araw("fixture:o", 20, 20, 20), araw("fixture:p", 10, 10, 9)];
+    const aover = [araw("fixture:o", 20, 20, 20, "21, 21, 'x'"), araw("fixture:q", 50, 50, 50), araw("fixture:q", 10, 10, 10, "60, 60, 'x'"), araw("fixture:q", 10, 10, 10, "50, 50, 'x'")];
+    check("0051: a closed audit row may end where the open one starts, never later", aover[0] === "protocol_audit_records: overlaps the open row" && aover[1] === "accepted" && aover[2] === "protocol_audit_records: overlaps the open row" && aover[3] === "accepted", aover);
     check("0051: audit rows never overlap, may follow on, and are never recorded before they were observed", got[0] === "accepted" && got[1] === "protocol_audit_records: overlaps a closed row" && got[2] === "accepted" && /CHECK/.test(got[3]), got);
   }
   const reopened = await after("2026-12-11T00:00:00Z");
