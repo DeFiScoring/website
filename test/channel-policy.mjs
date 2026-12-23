@@ -71,6 +71,19 @@ console.log("data rights are the same on every channel");
     check(`a rights policy that ${name} refuses the read on every operation`, a.status === 503 && a.body.error.code === "rights_unavailable" && b.error.code === "rights_unavailable" && c.code === "rights_unavailable" && d.code === "rights_unavailable", [a, b]);
   }
 }
+{
+  const { S, EX104, store } = buildStore({ environment: "production" });
+  const prod = { ...AUTH_A, env: "production" }, live = (o = {}) => ({ ...ctx(), auth: prod, ...o });
+  const reads = (o) => [V.getRating(live(o), store, { kind: "asset", subject: S.asset }), V.getEvidence(live(o), store, { id: EX104 }), V.postStress(live(o), store, { position: S.position, shock_pct: "-15" })];
+  check("a production store with no rights policy serves nothing", reads().every((r) => r.code === "rights_unavailable" && r.body === undefined), reads().map((r) => r.code ?? "served"));
+  check("…and a caller's own rule does not stand in for it", reads({ rights: () => [] }).every((r) => r.code === "rights_unavailable"), null);
+  const bs = B.emptyBatchStore();
+  const job = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", env: "production", idempotency_key: "p-1", rows: [{ kind: "asset", subject: S.asset }], now }).job;
+  const ran = B.runBatch(bs, job.job_id, { ctx: live(), store });
+  check("…a production batch pauses instead of filling its rows", ran.paused === "rights_unavailable" && ran.job.cursor === 0, ran);
+  store.rights = () => [];
+  check("…and with a policy the same reads are served", reads().every((r) => r.ok), reads().map((r) => r.code ?? "served"));
+}
 
 console.log("stored batch results follow current rights and corrections");
 {

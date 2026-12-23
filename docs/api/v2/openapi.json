@@ -322,7 +322,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -510,7 +510,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -717,7 +717,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable | parity_failed",
+            "description": "stale | quota_unavailable | rights_unavailable | parity_failed",
             "content": {
               "application/json": {
                 "schema": {

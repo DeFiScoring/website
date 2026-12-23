@@ -18,7 +18,8 @@
 //
 // Data rights are resolved here, for every channel: `store.rights` holds for
 // all of them and `ctx.rights` can only withhold more. A policy that fails or
-// names an unknown field refuses the read (rights_unavailable).
+// names an unknown field refuses the read (rights_unavailable), and so does a
+// production store with no policy at all.
 //
 // Never: a null turned into a number, a field copied from the store without
 // being named in the projection below, or a response a shared cache may keep.
@@ -155,6 +156,8 @@ const NOTHING_WITHHELD = Object.freeze(new Set());
  * "source", "rating.value", "components.<name>" or "inputs.<name>".
  */
 export function withheldFields(ctx, store, { subject, kind, revision }) {
+  // Only fixtures may be read without a policy: a production store that was never given one is refused.
+  if (store.rights == null && (store.environment || 'sandbox') !== 'sandbox') return fail('rights_unavailable', { retry_after_s: 60 });
   const policies = [store.rights, ctx.rights].filter((p) => p != null);
   if (!policies.length) return { ok: true, withheld: NOTHING_WITHHELD };
   const withheld = new Set();
