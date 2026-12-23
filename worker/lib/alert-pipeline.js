@@ -25,7 +25,7 @@
  */
 
 import { step, memoryFromLegacy, initialMemory, replay, ruleConfig, EVENT } from "./alert-state.js";
-import { plan, dispatch, retryMessages, reconcile, DEFAULT_POLICY, SEVERITY, STATUS } from "./alert-delivery.js";
+import { plan, dispatch, retryMessages, reconcile, quietState, DEFAULT_POLICY, REASON, SEVERITY, STATUS } from "./alert-delivery.js";
 
 export const PIPELINE_VERSION = "1.0.0";
 export const DEFAULT_MAX_COMMIT_ATTEMPTS = 3;
@@ -135,11 +135,14 @@ export async function runTick(repo, opts) {
 /**
  * Housekeeping for one user, run on the same cron: stale `sending` claims
  * become failed: outcome_unknown (never resent), deferred rows whose quiet
- * period has ended go out as a digest, and retries that are due are sent.
+ * period has ended go out as a digest, and retries that are due are sent. A
+ * queued row that no run claimed (the run stopped between recording and
+ * sending) is sent too. Retries and such rows wait for the end of a quiet
+ * period that has started since.
  */
 export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY }) {
   if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
-  const report = { reconciled: [], digest: [], retried: [], lost_race: [] };
+  const report = { reconciled: [], digest: [], retried: [], held: [], lost_race: [] };
   const open = await repo.listDeliveries({ user_id, statuses: [STATUS.SENDING, STATUS.DEFERRED, STATUS.RETRY_SCHEDULED] });
 
   for (const r of reconcile(open, now, policy)) {
@@ -157,8 +160,18 @@ export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sen
     report.digest = await dispatch(persisted.messages, { ledger: repo, sender, now, policy });
   }
 
-  const due = await repo.listDeliveries({ user_id, statuses: [STATUS.RETRY_SCHEDULED] });
-  const retries = retryMessages(due, now);
+  const due = await repo.listDeliveries({ user_id, statuses: [STATUS.RETRY_SCHEDULED, STATUS.QUEUED] });
+  const bypass = SEVERITY[prefs.bypass_severity] ?? Infinity;
+  const ready = [];
+  for (const r of due) {
+    if (r.legacy) continue;   // written before #228: its outcome is not known here
+    if (r.status === STATUS.RETRY_SCHEDULED ? r.next_at > now : now - r.fired_at < policy.sending_lease_ms) continue;
+    const q = quietState(prefs, r.channel_id, now);
+    if (!q.quiet || (SEVERITY[r.severity] ?? 0) >= bypass) { ready.push(r); continue; }
+    if (await repo.updateDelivery(r.id, r.status, { status: STATUS.DEFERRED, reason: REASON.QUIET_PERIOD, until: q.until })) report.held.push(r.id);
+    else report.lost_race.push(r.id);
+  }
+  const retries = retryMessages(ready.map((r) => ({ ...r, status: STATUS.RETRY_SCHEDULED, next_at: now })), now);
   if (sender && retries.length) report.retried = await dispatch(retries, { ledger: repo, sender, now, policy });
   return report;
 }

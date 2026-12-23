@@ -236,6 +236,7 @@ export function notificationContent(rule, event, item, previousItem = null) {
  *   repo: { list(user_id), get(user_id, id), insert(rule), update(user_id, id, expected_version, patch) → bool, remove(user_id, id) → bool,
  *           countForUser(user_id) },
  *   legacyRules(user_id) → rows of alert_rules (0007), channels(user_id) → [{ id, kind, verified }],
+ *   ownsSubject(user_id, subject_type, subject_id) → bool (optional; false refuses the rule),
  *   availability() → availabilityFrom(...), history(subject_type, subject_id) → [{ at, state }],
  *   newId() → string, now() → ms
  * }
@@ -249,6 +250,9 @@ export function alertRulesService(deps) {
     return { key: "alerts.rules", used, limit };
   };
   const view = (r) => ({ ...r });
+  // Another user's list answers exactly like one that does not exist.
+  const owns = async (user, rule) => !deps.ownsSubject || deps.ownsSubject(user.id, rule.subject_type, rule.subject_id);
+  const unknownSubject = () => ({ status: 422, body: { ok: false, status: 422, error: "invalid_rule", fields: { subject_id: "unknown_subject" } } });
   return {
     async metrics(user, subjectType) {
       const c = await catalogueFor(subjectType);
@@ -263,6 +267,7 @@ export function alertRulesService(deps) {
       if (q.used >= q.limit) return { status: 402, body: { error: "quota_reached", quota: q } };
       const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
       if (!v.ok) return { status: v.status, body: v };
+      if (!(await owns(user, v.rule))) return unknownSubject();
       const now = deps.now();
       const rule = { id: deps.newId(), user_id: user.id, ...v.rule, version: 1, state: "armed", coverage: "ok", state_since: null,
         last_value: null, last_observed_at: null, last_tick_at: null, gap_since: null, last_reason: null, created_at: now, updated_at: now };
@@ -293,6 +298,7 @@ export function alertRulesService(deps) {
     async dryRun(user, body) {
       const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
       if (!v.ok) return { status: v.status, body: v };
+      if (!(await owns(user, v.rule))) return unknownSubject();
       return { status: 200, body: dryRun(v.rule, await deps.history(v.rule.subject_type, v.rule.subject_id, user)) };
     },
   };

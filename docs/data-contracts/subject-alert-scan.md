@@ -1,0 +1,81 @@
+# Subject alert scan (#227, #228, #811)
+
+`worker/handlers/subject-alerts.js`, on migration 0071. Tests: `node test/subject-alert-scan.mjs`.
+It evaluates the rules of `alert-rules-v1.md` and sends their alerts. The
+wallet rules of `/api/alerts/rules` keep their own scan in `worker/handlers/cron.js`.
+
+## Off by default
+
+Nothing runs unless `SUBJECT_ALERTS_ENABLED` is exactly `"true"`. The variable
+is not set in any environment. To turn it on, the owner:
+
+1. applies migrations 0060 and 0071;
+2. sets `ACCOUNT_RISK_API_ENABLED` (rules can be created) and `SUBJECT_ALERTS_ENABLED`;
+3. adds `subject-alert-scan` to `JOB_CATALOG` in `worker/lib/job-lag.js`, so that a stopped job is reported.
+
+## One run (every 5 minutes)
+
+| Step | Rule |
+|---|---|
+| Accounts | Not suspended, with an active rule or an open delivery. Taken in id order from where the last run stopped. |
+| Observe | The current published item (`worker/lib/subject-alert-source.js`). A snapshot that fails its integrity check, a withdrawn model, an asset in no current snapshot and a list the user does not own are gaps, never values. |
+| Commit | New state, observation and events in one batch, with compare-and-set on the state version. |
+| Plan | Every committed event with no delivery row, for all of the account's rules together. |
+| Record, claim, send | One row per event and channel, then a claim, then the send. |
+| Sweep | Held alerts whose quiet hours ended, retries, and rows an earlier run left unclaimed for 10 minutes. |
+
+An event is planned from the table, not from memory, so a run that stops after
+the commit loses nothing. The next run sends it. After 24 hours it is no longer
+sent, and the event stays readable.
+
+## Outcomes of a send
+
+| Answer | Recorded | Sent again |
+|---|---|---|
+| Accepted | `sent` | no |
+| 408, 429, 5xx, mail token failure | `retry_scheduled` | yes, up to 4 attempts, same idempotency key |
+| Other 3xx or 4xx, unsafe address, channel removed or unverified | `failed: rejected` | no |
+| Timeout, connection lost, anything unclear | `failed: outcome_unknown` | no: the receiver may have it |
+
+A retry that falls into quiet hours waits until they end.
+
+## Missing data
+
+A gap keeps the state. After 15 minutes the rule records `coverage_lost`, once,
+and says that it cannot check. It is never reported as cleared. With
+`notify_coverage_loss: false` the event is recorded with `notify: false` and
+nothing is sent. No maximum age is set for a snapshot, because no freshness
+budget has been approved. `maxAgeSeconds` applies one, and an older snapshot
+is then a gap.
+
+## Corrections
+
+When the current snapshot revises the one an alert cited:
+
+- still past the limit with another value: one `corrected` event per revision, with both values and the published reason;
+- back inside the limit: the `cleared` event carries `correction.corrects_event_id`.
+
+The first event is not changed.
+
+## Edited rules
+
+`config_key` stores the levels a state belongs to. New levels start again. A
+new waiting time keeps the state. Both restart the observation log, so
+`verifyReplay()` still holds. Observations older than 30 days are folded into
+the replay seed by the daily job.
+
+## Reading it back
+
+`GET /api/v1/alerts/events?limit=&before=` (signed in, behind
+`ACCOUNT_RISK_API_ENABLED`) lists the caller's events, newest first, each with
+its deliveries. It shows reason codes, not the receiver's own error text, and
+never an address. The account export has `subject_alert_events` and
+`subject_alert_deliveries`, and account deletion removes all four tables.
+
+## Not in this slice
+
+- Portfolio rules: no dated portfolio series is recorded yet.
+- Evaluation at the moment of publication. The scan picks a new snapshot up within 5 minutes.
+- Screens for events and delivery preferences.
+- Acknowledgement and assignment of an alert by a team (#721).
+- The rate ceiling counts these alerts only, not wallet alerts on the same channel.

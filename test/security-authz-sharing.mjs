@@ -104,13 +104,15 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO asset_watchlist_items (list_id, asset_id, note, added_at) VALUES (?, 'ast_fixture', ?, ?)", `awl_${tag}`, `item-note-${tag}`, NOW_MS);
   r("INSERT INTO asset_watchlist_visits (user_id, last_visit_at) VALUES (?, ?)", uid, NOW_MS);
   r("INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at) VALUES (?, ?, 'asset', ?, 'price', 'above', 2, 1, 'active', 1, ?, ?)", `sar_${tag}`, uid, `ast_target-${tag}`, NOW_MS, NOW_MS);
+  r("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'breached', ?, ?, ?)", `sae_${tag}`, `sar_${tag}`, NOW_MS, `{"content":{"marker":"event-${tag}"}}`, NOW_MS);
+  r("INSERT INTO subject_alert_deliveries (id, rule_id, user_id, fired_at, status, payload_json, event_id) VALUES (?, ?, ?, ?, 'sent', '{}', ?)", `sad_${tag}`, `sar_${tag}`, uid, NOW_MS, `sae_${tag}`);
   r("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES (?, ?, 1, ?)", uid, `{"marker":"prefs-${tag}"}`, NOW_MS);
   r("INSERT INTO saved_views (id, user_id, kind, name, params_json, params_schema_version, pin_mode, created_at, updated_at) VALUES (?, ?, 'index', ?, ?, 1, 'live', ?, ?)", `vw_${tag}`, uid, `view-${tag}`, `{"marker":"params-${tag}"}`, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observation_jobs (job_id, source, network, address, filter, lane, active, interval_ms, next_due_at, created_at) VALUES (?, 'fixture', 'eip155:1', ?, 'all', 'background', 1, 1000, ?, ?)", `obs_${tag}`, w, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observations (obs_id, job_id, kind, observed_at, value_json, content_hash, dedupe_key, recorded_at) VALUES (?, ?, 'chain_read', ?, '{}', 'h', 'k', ?)", `sob_${tag}`, `obs_${tag}`, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observation_subscriptions (job_id, portfolio_id, user_id, account_id, membership_version, alerting, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)", `obs_${tag}`, pf, uid, acct, NOW_MS);
   r("INSERT INTO shared_observation_projections (obs_id, portfolio_id, user_id, membership_version, outcome, alerts_json, projected_at) VALUES (?, ?, ?, 1, 'projected', ?, ?)", `sob_${tag}`, pf, uid, `["proj-${tag}"]`, NOW_MS);
-  return { wallet: w, markers: [`purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
+  return { wallet: w, markers: [`purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `sae_${tag}`, `event-${tag}`, `sad_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
     `ac-${tag}`, `alerts-${tag}@example.com`, `ad-${tag}`, `delivery-${tag}`, `ak-${tag}`, `key-${tag}`, `pf-${tag}`, `book-${tag}`, `ps-${tag}`, `pr-${tag}`, `asset:${tag}-usdc`] };
 }
 
