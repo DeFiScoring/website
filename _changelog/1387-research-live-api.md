@@ -9,3 +9,5 @@ data, and the switch to live data stays off.
 - A missing coverage figure is no longer shown as 0%.
 - Tables on the asset index and asset page stack below 900px, so nothing runs
   off a tablet screen.
+- The dashboard welcome dialog keeps keyboard focus when the page is opened at a
+  `#section` link and is still loading. Focus used to drop to the page behind.
