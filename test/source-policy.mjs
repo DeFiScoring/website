@@ -184,7 +184,7 @@ const S = () => [supply("src:chain", "1000000", { attribution: "chain_derived" }
   check("public page: /methodology/capitalization/ is published, not under the excluded docs/", !!page && !page.file.startsWith("docs/"));
   const eff = new Date(SOURCE_POLICY_V1.effective_from).toISOString().slice(0, 10);
   check("public page: names the version of each rule in force", [`Source hierarchy version ${SOURCE_POLICY_V1.version}. Effective ${eff}.`, `Selection version ${SELECTION_VERSION}.`, `Expansion version ${EXPANSION_VERSION}.`, `Coverage rules version ${COVERAGE_RULES_VERSION}.`].every((x) => t.includes(x)));
-  const row = (v) => (t.match(new RegExp(`^\\| \`${v}\` \\|.*\\| ([^|]+) \\|$`, "m")) || [])[1];
+  const row = (v) => (t.split("\n").find((l) => l.startsWith(`| \`${v}\` |`)) || "").split(" | ")[1];
   const computed = ["adequate", "single-source", "divergent-definitions"]; // stale inputs are withheld in 1.0.0 and restricted ones are not published
   check("public page: every verdict, and whether a figure is shown", Object.values(VERDICTS).every((v) => row(v) && row(v).startsWith("yes") === computed.includes(v)) && SOURCE_POLICY_V1.stale === "withhold", Object.values(VERDICTS).map((v) => [v, row(v)]));
   const word = { venue: "trading venue", aggregator: "aggregator", oracle: "oracle", issuer_nav: "the issuer's stated net asset value" };

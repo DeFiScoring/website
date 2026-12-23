@@ -57,17 +57,17 @@ When sources report different circulating supplies, each value and its source ar
 
 ### Verdicts
 
-| Verdict | Meaning | Figure shown |
+| Verdict | Figure shown | Meaning |
 |---|---|---|
-| `adequate` | Independent sources agree. | yes |
-| `single-source` | Only one independent source. | yes, marked |
-| `divergent-definitions` | Sources define or count circulating supply differently. | yes, with the differences |
-| `stale-input` | The price or the supply is too old. | no |
-| `licence-restricted` | A source does not allow its data to be published. | no |
-| `conflicting` | Independent prices disagree, or a source contradicts itself. | no |
-| `no-attributable-supply` | No circulating supply from a named source. | no |
-| `no-price` | No usable price. | no |
-| `policy-not-calibrated` | A limit in these rules is not set yet. | no |
+| `adequate` | yes | Independent sources agree. |
+| `single-source` | yes, marked | Only one independent source. |
+| `divergent-definitions` | yes, with the differences | Sources define or count circulating supply differently. |
+| `stale-input` | no | The price or the supply is too old. |
+| `licence-restricted` | no | A source does not allow its data to be published. |
+| `conflicting` | no | Independent prices disagree, or a source contradicts itself. |
+| `no-attributable-supply` | no | No circulating supply from a named source. |
+| `no-price` | no | No usable price. |
+| `policy-not-calibrated` | no | A limit in these rules is not set yet. |
 
 ### Not set yet
 
