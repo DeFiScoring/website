@@ -36,7 +36,8 @@ const row = (page, name) => page.$$eval("#tc-rows tr", (trs, n) => (trs.find((t)
       ok(`${n} healthy: nothing is called paused, and the page says it cannot tell`, !/paused/i.test(text) && /cannot say whether current scores are up to date/.test(text));
       ok(`${n}: incident history is stated as not published, not as none`, /No incident history is published yet/.test(text));
       ok(`${n}: no sideways scroll, no script error`, await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth) && !o.errors.length, o.errors);
-      ok(`${n}: the footer links here`, !!(await p.$('footer a[href$="/trust/"]')));
+      // Linking to it from the site is the owner's decision (#541): not before the text is approved.
+      ok(`${n}: no other page chrome links here before the owner publishes it`, !(await p.$('footer a[href$="/trust/"], header a[href$="/trust/"]')));
       const bad = await p.$$eval("main a", (as) => as.map((a) => a.getAttribute("href")));
       const codes = await Promise.all([...new Set(bad)].map(async (h) => [h, (await p.request.get(base + h)).status()]));
       ok(`${n}: every link on the page opens`, codes.every(([, c]) => c === 200), codes.filter(([, c]) => c !== 200));

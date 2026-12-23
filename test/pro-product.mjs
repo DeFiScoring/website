@@ -19,7 +19,7 @@ import { PLAN_FIXTURES, ADMISSION } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
-import { publicStatus, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
+import { publicStatus, correctionsView, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
 import { previewModel, defaultLayout } from "../assets/js/pro/composer.js";
 
 const results = [];
@@ -505,6 +505,14 @@ const none = publicStatus({ site: ok }, { now: NOW }), slow = publicStatus({ pri
 check("#820 no evidence is not called a pause: the banner says it cannot tell, and scores stay suppressed", none.cause === "unknown" && none.suppress_current_scores && !/paused/i.test(none.banner) && !/paused/i.test(scoreDisplay({ value: 72 }, none).text) && !scoreDisplay({ value: 72 }, none).show_value);
 check("#820 a degraded feed is not called a pause either", slow.cause === "degraded" && !/paused/i.test(slow.banner) && /Last verified 2026-12-10T11:55:00Z/.test(slow.banner));
 check("#820 all evidence current: no banner", publicStatus({ price_feeds: ok, scoring: ok }, { now: NOW }).banner === null);
+{
+  const entry = { state: "accepted", field: "display_name", subject: { subject_id: "ast_x" }, recorded_at: NOW, reason_category: "applied-as-requested", reporter_kind: "self-declared-issuer", links: { before: "/api/v1/b", after: "/api/v1/a" } };
+  const v = correctionsView({ ok: true, data: [entry], meta: { coverage: { accepted: 2, rejected: 1 } } });
+  check("#820 corrections log: a decision in words, with the record before and after", v.state === "list" && v.rows[0].decision === "Corrected" && v.rows[0].field === "Display name" && v.rows[0].reason === "applied as requested" && v.rows[0].before === "/api/v1/b");
+  check("#820 corrections log: a shortened list says how many there are", v.text === "The 1 most recent of 3 decisions.", v.text);
+  check("#820 corrections log: the reporter is not described", !/issuer|reporter/.test(JSON.stringify(v)));
+  check("#820 corrections log: unreadable is never 'no corrections'", [null, { ok: false, error: { kind: "network" } }, { ok: true, data: {} }].every((a) => correctionsView(a).state === "unavailable") && correctionsView({ ok: true, data: [] }).state === "empty");
+}
 check("#820 public status never reveals a private scope", !JSON.stringify(ps).match(/book|wallet|0x[0-9a-f]{6}/i));
 check("#820 reusable recovery states with safe return", ["403", "404", "offline", "stale", "rate_limited", "unsupported", "unavailable", "superseded"].every((c) => RECOVERY_STATES[c]) && recoveryFor(404, { returnTo: "https://evil.test" }).return_to === "/dashboard/" && recoveryFor("weird").code === "unknown");
 
