@@ -94,7 +94,7 @@ export function stateDrift(reg, states) {
   return out;
 }
 
-const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+const cell = (s) => String(s).replace(/[\\|]/g, "\\$&").replace(/\n/g, " ");
 export function renderMatrix(reg, lanes = {}) {
   const s = summary(reg);
   const kinds = { ...CLASSES, engineering: "Unbuilt work", dependency: "Another issue" };

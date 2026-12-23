@@ -55,6 +55,8 @@ check("an issue closed on GitHub shows as drift", stateDrift(reg, states).some((
 check("a closed issue is not listed as ready to close", summary(reg).closable.every((n) => reg.issues.find((i) => i.issue === n).github_state === "open"));
 states.delete(541);
 check("an unlisted issue shows as drift", stateDrift(reg, states).some((d) => d.startsWith("#541") && d.endsWith("not listed")));
+const slashed = changed((r, i) => { i(720).criteria[0].text = "a \\| b"; });
+check("a backslash before a pipe cannot open a new table column", renderMatrix(slashed, lanes).includes("| 1 | a \\\\\\| b |"));
 check("the summary counts what the issues hold", summary(reg).criteria === reg.issues.reduce((n, i) => n + i.criteria.length, 0));
 
 console.log(`\nclosure-register: ${passed}/${total} passed`);
