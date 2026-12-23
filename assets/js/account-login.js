@@ -215,11 +215,18 @@
   onSignOut("account-signout", auth.signOut, "Sign-out did not finish. Try again.");
   onSignOut("account-signout-all", function () { return auth.signOut("all"); }, "Sign-out did not finish, so other devices may still be signed in. Try again.");
 
+  // Let the click paint before the question holds the page (INP).
+  function yieldToPaint() {
+    return new Promise(function (done) { requestAnimationFrame(function () { setTimeout(done, 0); }); });
+  }
+
   REMOVABLE.forEach(function (provider) {
     var name = provider === "google" ? "Google" : "email";
-    byId("account-remove-" + provider).addEventListener("click", function () {
+    byId("account-remove-" + provider).addEventListener("click", async function () {
+      var button = this;
+      await yieldToPaint();
       if (!window.confirm("Remove " + name + " as a way to sign in? Other devices signed in without a wallet will be signed out.")) return;
-      attempt(this, async function () {
+      attempt(button, async function () {
         var result = await auth.api("/api/auth/identities/" + provider, { method: "DELETE" });
         if (!result.success) {
           if (result.error === "recent_signin_required") error.textContent = "Sign out and sign in again, then remove " + name + " within 10 minutes.";
