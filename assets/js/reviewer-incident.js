@@ -158,7 +158,7 @@
 
   function header(inc) {
     return '<dl class="pf-facts" data-incident-status="' + esc(inc.status) + '">' +
-      '<div><dt>Subject</dt><dd><a href="/research/asset/?id=' + encodeURIComponent(inc.subject) + '">' + esc(inc.subject) + "</a></dd></div>" +
+      '<div><dt>Subject</dt><dd><a href="/research/asset/?id=' + encodeURIComponent(inc.subject) + (inc.opened_at ? "&amp;as_of=" + new Date(inc.opened_at).toISOString().slice(0, 10) : "") + '" data-subject>' + esc(inc.subject) + "</a></dd></div>" +
       "<div><dt>Status</dt><dd><strong>" + esc(STATUS_LABEL[inc.status] || inc.status) + "</strong> (version " + esc(inc.version) + ")</dd></div>" +
       "<div><dt>Kind</dt><dd>" + esc(inc.kind) + (inc.rating_change_asserted ? ", rating changed" : "") + "</dd></div>" +
       "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +

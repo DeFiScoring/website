@@ -17,6 +17,7 @@ import { signSessionToken } from "../worker/lib/auth.js";
 import { D1PortfolioStore } from "../worker/lib/portfolio-store-d1.js";
 import { analyzePortfolio } from "../worker/lib/portfolio-analysis.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
+import { runRetentionPrune, SCENARIO_RUN_RETENTION_DAYS } from "../worker/lib/retention-prune.js";
 import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 import { SCENARIO_DISCLAIMER } from "../worker/lib/scenarios.js";
 
@@ -239,6 +240,28 @@ const saved = await save();
   check("a removed holding is reported too", (await call("GET", CC)).body.data.run.positions_changed_since === true);
 }
 
+/* ---------- one-year retention ---------- */
+{
+  const realNow = Date.now, NOW = Date.parse("2028-03-01T03:17:00Z"), YEAR = 365 * DAY;
+  const before = count("scenario_runs"), legs = count("portfolio_exposures"), lookthroughs = count("portfolio_lookthrough_runs");
+  sql("CREATE TEMP TABLE kept_runs AS SELECT * FROM scenario_runs");
+  sql(`UPDATE scenario_runs SET created_at = ${NOW - YEAR}`);
+  const oldest = db.db.prepare("SELECT rowid AS r FROM scenario_runs ORDER BY rowid LIMIT 1").get().r;
+  sql(`UPDATE scenario_runs SET created_at = ${NOW - YEAR - 1} WHERE rowid = ${oldest}`);
+  Date.now = () => NOW;
+  try {
+    const off = await runRetentionPrune({ HEALTH_DB: db });
+    check("retention: off by default, nothing is deleted", before > 1 && count("scenario_runs") === before && !("scenario_runs" in off.deleted), [before, off]);
+    const typo = await runRetentionPrune({ HEALTH_DB: db, SCENARIO_RUN_PRUNE_ENABLED: "1" });
+    check("retention: only the exact value \"true\" turns it on", count("scenario_runs") === before && !("scenario_runs" in typo.deleted));
+    const on = await runRetentionPrune({ HEALTH_DB: db, SCENARIO_RUN_PRUNE_ENABLED: "true" });
+    check("retention: a run older than 365 days goes, one exactly 365 days old stays",
+      SCENARIO_RUN_RETENTION_DAYS === 365 && on.deleted.scenario_runs === 1 && count("scenario_runs") === before - 1, [on, count("scenario_runs")]);
+    check("retention: look-through runs and their legs are kept", count("portfolio_exposures") === legs && count("portfolio_lookthrough_runs") === lookthroughs);
+  } finally { Date.now = realNow; }
+  sql("DELETE FROM scenario_runs"); sql("INSERT INTO scenario_runs SELECT * FROM kept_runs");
+}
+
 /* ---------- export and deletion ---------- */
 {
   const mine = (await collectAccountExport(db, "usr_a")).portfolio_risk_runs, theirs = (await collectAccountExport(db, "usr_b")).portfolio_risk_runs;
@@ -249,6 +272,8 @@ const saved = await save();
   const gone = await eraseAccountRiskData(db, "usr_a");
   check("account deletion removes runs, exposures and scenarios", gone.scenario_runs === n && ["scenario_runs", "portfolio_exposures", "portfolio_lookthrough_runs"].every((t) => count(t) === 0), gone);
   for (const t of ["scenario_runs", "portfolio_exposures", "portfolio_lookthrough_runs"]) db.db.exec("DROP TABLE " + t);
+  const missing = await runRetentionPrune({ HEALTH_DB: db, SCENARIO_RUN_PRUNE_ENABLED: "true" });
+  check("retention: a missing table is reported, not hidden", missing.ok === false && missing.scenario_runs_error === "retention_query_failed", missing);
   check("deletion still works where 0066 is not applied", !("scenario_runs" in await eraseAccountRiskData(db, "usr_a")));
 }
 

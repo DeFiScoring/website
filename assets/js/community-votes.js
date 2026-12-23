@@ -69,6 +69,15 @@
 
   function render(el, data, status) {
     const slug = el.dataset.defiVotes;
+    // No answer is not zero votes (#1043, #138): show no counts and no badge.
+    if (!data) {
+      el.innerHTML = '<div class="defi-votes__head"><div class="defi-votes__heading">' +
+        '<h4 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h4>' +
+        (el.dataset.defiVotesCat ? '<div class="defi-votes__cat">' + escapeHtml(el.dataset.defiVotesCat) + '</div>' : '') +
+        '</div><span class="defi-votes__badge defi-votes__badge--unverified">Votes unavailable</span></div>' +
+        '<div class="defi-votes__notice defi-votes__notice--err" role="status">' + escapeHtml(status ? status.text : "Community votes could not be loaded.") + '</div>';
+      return;
+    }
     const verified = data && data.verified;
     const total = (data && data.total) || 0;
     const up = (data && data.up) || 0;
@@ -127,11 +136,16 @@
       const url = base + "/api/votes/" + encodeURIComponent(slug) +
         (wallet ? "?wallet=" + encodeURIComponent(wallet) : "");
       const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (res.status === 401 || res.status === 403) {
+        render(el, null, { text: res.status === 401 ? "Your session has ended. Sign in again to see community votes."
+          : "You do not have access to these votes.", error: true });
+        return;
+      }
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || ("HTTP " + res.status));
       render(el, data, null);
     } catch (e) {
-      render(el, null, { text: "Couldn't load community votes: " + e.message, error: true });
+      render(el, null, { text: "Community votes could not be loaded: " + e.message + ". This is not zero votes.", error: true });
     }
   }
 

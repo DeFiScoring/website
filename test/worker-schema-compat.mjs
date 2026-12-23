@@ -149,7 +149,7 @@ try {
     const sha = git("rev-parse", "--short=12", rev).trim();
     const dir = path.join(tmp, sha);
     mkdirSync(dir, { recursive: true });
-    execFileSync("sh", ["-c", `git archive ${sha} worker package.json migrations | tar -x -C "${dir}"`], { cwd: root });
+    execFileSync("sh", ["-c", `git archive ${sha} worker assets/js docs/data-contracts package.json migrations | tar -x -C "${dir}"`], { cwd: root });
     symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"));
     const oldFiles = migrationsAt(sha);
     const later = current.filter((f) => !oldFiles.includes(f));

@@ -555,7 +555,7 @@
    "status": "main",
    "owner_issue": 230,
    "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
-   "sha256": "60dccd4d51ac46a3da769e54773a20212a7cc8de6b5ab0a7c6580721c890d268"
+   "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
   }
  ],
  "tables": [
@@ -3593,6 +3593,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "security-authz-sharing",
+   "test": "test/security-authz-sharing.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "38 checks; repaired and registered under #240"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-revocation-restore",
+   "test": "test/pro-revocation-restore.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "45 checks; registered under #240 for #751"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "revocation-ledger",
+   "test": "test/revocation-ledger.mjs",
+   "pr": 941,
+   "status": "main",
+   "note": "52 checks; registered under #240 for #531 and #751"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "action-pins",
    "test": "test/action-pins.mjs",
    "pr": 656,
@@ -3910,8 +3934,8 @@
    "file": "worker/index.js",
    "entry": "retire shared-secret POST /api/account/retention/run",
    "pr": 270,
-   "status": "requested",
-   "note": "session 08 deferred list"
+   "status": "carried",
+   "note": "removed by the #127 change that applies docs/handoffs/2026-12-18/S39-retire-retention-token.patch"
   },
   {
    "file": "worker/index.js",

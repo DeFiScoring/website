@@ -67,3 +67,4 @@ CREATE TABLE IF NOT EXISTS scenario_runs (
   PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_scenario_runs_portfolio ON scenario_runs (portfolio_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_scenario_runs_created ON scenario_runs (created_at);

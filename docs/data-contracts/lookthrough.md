@@ -86,7 +86,7 @@ Results carry canonical ids, position ids and source ids only. `raw_ref`,
 into a result. A test asserts that the fixture address, holder references and
 label never appear in any output.
 
-## Gross and net (decision for this contract)
+## Gross and net (owner decision, 2026-12-23)
 
 A look-through leg's `value` is **net**. For a lending position that is
 collateral minus debt: the position is one leg, with its `lending` fields
@@ -99,7 +99,7 @@ figures. `grossNetExposure()` in `worker/lib/portfolio-measures.js` computes
 them and reconciles net to the look-through valued total exactly. A leg whose
 value is not collateral minus debt withholds the figure. No gross field is
 added to legs, so `lookthrough_id` and contract `1.0.0` are unchanged.
-Owner confirmation is pending (requested in the S10 handoff for #230). Showing gross
+The owner confirmed net for totals and concentration (#230). Showing gross
 concentration as a separate view would be a new contract version.
 
 ## Read API (`worker/lib/lookthrough-read.js`, not routed)
