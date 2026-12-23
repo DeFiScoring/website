@@ -11,6 +11,7 @@ import { quoteAnalysisPlan } from "../worker/lib/agent-quote.js";
 import { acceptQuote, quoteDigest } from "../worker/lib/price-acceptance.js";
 import { hashOf } from "../worker/lib/pi-hash.js";
 import { analysisQuoteRef, consumeAnalysisQueue, runAgentWorkflow } from "../worker/lib/agent-workflow.js";
+import { readClaimReview } from "../worker/lib/claim-review.js";
 
 let pass = 0, fail = 0;
 const big = (_, v) => (typeof v === "bigint" ? String(v) : v);
@@ -285,6 +286,105 @@ check("private reasoning is dropped before storage", !("reasoning" in C.stripRea
 const blockedRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [bad["pools two loans"]], summary: "" } } }) }));
 check("in a run, a critical flag rejects that output, falls back and charges nothing", blockedRun.status === "fallback" && blockedRun.fallback.disposition.billable === false && blockedRun.charge.charged_nano === 0n, blockedRun.status);
 
+console.log("#864 typed ledger, evidence and review");
+const loanBasis = { unit: "ratio", method: "loan-health/1", denominator: "debt_value_usd", as_of: NOW };
+const pnlBasis = { unit: "USD", method: "flow-reconcile/1", denominator: "book", as_of: NOW };
+const typedPortfolio = { claims: [{ ...good.portfolio.claims[0], ...loanBasis }], summary: "" };
+const typedFlow = { claims: [{ ...good.trade_flow.claims[0], ...pnlBasis }], summary: "" };
+const typedFacts = { ...facts, schema: C.RISK_LEDGER_SCHEMA, view_hash: view.view_hash,
+  loans: { "acct-B": { ...facts.loans["acct-B"], ...loanBasis, evidence_refs: ["loan-B-rev7"] } },
+  pnl: { ...facts.pnl, ...pnlBasis, evidence_refs: ["ledger-net-rev7"] },
+  critical_conditions: ["An exposure remains unpriced"] };
+const typedVerify = (claims) => C.verifyClaims([{ task: "portfolio", claims }], typedFacts);
+const hf = typedPortfolio.claims[0];
+for (const [label, overrides, rule] of [
+  ["unit", { unit: "USD" }, "wrong_unit"], ["method", { method: "alternate" }, "wrong_method"],
+  ["denominator", { denominator: "gross_collateral" }, "wrong_denominator"], ["time", { as_of: NOW - DAY }, "wrong_observation_time"],
+  ["direction", { direction: "lower_is_safer" }, "wrong_direction"], ["sign", { value: "-0.8" }, "changed_sign"],
+  ["missing basis", { denominator: undefined }, "claim_basis_missing"],
+]) {
+  const result = typedVerify([{ ...hf, ...overrides }]);
+  check(`the same account and value cannot authorize a different typed ${label}`, result.blocked && result.results[0].rule === rule, result.results[0]);
+}
+const equal = C.verifyClaims([{ task: "portfolio", claims: [hf] }, { task: "trade_flow", claims: [{ ...hf, value: "0.80" }] }], typedFacts);
+check("equivalent decimals are not a disagreement", equal.disagreements.length === 0 && equal.results.every((claim) => claim.class === "supported"), equal.results);
+const dispute = C.verifyClaims([{ task: "portfolio", claims: [hf] }, { task: "trade_flow", claims: [{ ...hf, value: "0.95" }] }], typedFacts);
+check("a disputed observation exposes its ledger evidence and ruling without combining values", dispute.disagreements[0].positions.map((claim) => claim.value).join() === "0.8,0.95"
+  && dispute.disagreements[0].positions.every((claim) => claim.proof.evidence_refs[0] === "loan-B-rev7") && dispute.results[1].class === "contested", dispute.disagreements);
+const ambiguous = typedVerify([hf, { ...hf, value: "0.95" }]);
+check("both instances of a repeated claim ID are ineligible", ambiguous.results.every((claim) => claim.rule === "duplicate_claim_id" && claim.class === "unsupported"), ambiguous.results);
+{
+  const basis = { unit: "points", method: "fixture-score/1", denominator: "scale_100", as_of: NOW };
+  const scores = {
+    risk_severity: { fixture: { ...basis, value: "70", horizon: "P30D", evidence_refs: ["severity-rev7"] } },
+    protocol_safety_score: { fixture: { ...basis, value: "70", horizon: "point_in_time", evidence_refs: ["safety-rev7"] } },
+  };
+  const risk = { ...basis, id: "score", asset: "fixture", value: "70", book_id: view.book_id, horizon: "P30D", kind: "risk_severity", direction: "higher_is_more_risk" };
+  const safety = { ...risk, kind: "protocol_safety_score", direction: "higher_is_safer", horizon: "point_in_time" };
+  const score = (claim) => C.verifyClaims([{ task: "portfolio", claims: [claim] }], { ...typedFacts, scores }).results[0];
+  check("risk severity and legacy safety have distinct directions and horizons even when their value is identical",
+    score(risk).class === "supported" && score(safety).class === "supported"
+    && score({ ...risk, direction: safety.direction }).rule === "wrong_direction"
+    && score({ ...risk, horizon: "P7D" }).rule === "wrong_horizon", null);
+}
+{
+  const basis = { ...pnlBasis, method: "issuer-close/1", denominator: "token", as_of: NOW - 1_000 };
+  const observation = { ...basis, topic: "fixture-token", value: "1" };
+  const report = { as_of: NOW, allowed_use: true, observation, lineage: "independent" };
+  const sources = { a: { ...report, origin_ref: "release-a", data_origin: "common-price" },
+    b: { ...report, origin_ref: "release-b", data_origin: "common-price" }, c: { ...report, origin_ref: "release-c", data_origin: "independent-price" } };
+  const consensus = { ...observation, id: "news", kind: "source_consensus", book_id: view.book_id, sources: ["a", "c"] };
+  const verify = (claim, citations) => C.verifyClaims([{ task: "source", claims: [claim] }], { ...typedFacts, sources }, { allowed_citations: citations });
+  check("two different publishers repeating one data origin do not establish consensus", verify({ ...consensus, sources: ["a", "b"] }).results[0].rule === "single_origin_consensus", null);
+  check("independent observations must agree on the exact claim and still be permitted", verify(consensus).results[0].class === "supported"
+    && verify({ ...consensus, topic: "different-token" }).results[0].rule === "incompatible_observation"
+    && verify(consensus, new Set(["a"])).results[0].rule === "disallowed_use", null);
+}
+{
+  const typedPanel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow"], editor: true });
+  const selected = { highlights: [{ task: "portfolio", claim_id: hf.id }, { task: "trade_flow", claim_id: typedFlow.claims[0].id }] };
+  const packets = [];
+  const saveReview = async (packet) => { packets.push(JSON.parse(JSON.stringify(packet))); return true; };
+  const complete = await O.runPlan(O.emptyRunStore(), base({ plan: typedPanel, current_view: cv, ledgerFacts: typedFacts, saveReview,
+    binding: mock({ outputs: { ...good, portfolio: { ...typedPortfolio, reasoning: "private fixture reasoning" }, trade_flow: typedFlow, editor: selected } }) }));
+  check("the editor can order approved facts and the Worker records the accepted text digest without reasoning", complete.status === "complete"
+    && complete.narrative.includes("Account acct-B has a health factor of 0.8.") && complete.narrative.includes("Not assessed:")
+    && complete.narrative.includes("Critical condition: An exposure remains unpriced.") && complete.narrative_digest === hashOf(complete.narrative)
+    && packets[0].accepted_text_digest === complete.narrative_digest
+    && !JSON.stringify(packets).includes("private fixture reasoning"), complete);
+  const criticalBinding = mock({ outputs: { ...good, portfolio: typedPortfolio, trade_flow: { claims: [{ ...typedFlow.claims[0], value: "217.4" }] }, editor: selected } });
+  const blocked = await O.runPlan(O.emptyRunStore(), base({ plan: typedPanel, current_view: cv, ledgerFacts: typedFacts, saveReview, binding: criticalBinding }));
+  check("an internal transfer presented as profit blocks the whole typed synthesis and releases the hold", blocked.status === "fallback"
+    && blocked.fallback.disposition.reason === "internal_transfer_as_profit" && blocked.charge.charged_nano === 0n && !blocked.narrative
+    && !criticalBinding.calls.some((call) => call.task === "editor") && blocked.fallback.review.view_hash === view.view_hash, blocked);
+  const wrongEditor = await O.runPlan(O.emptyRunStore(), base({ plan: typedPanel, current_view: cv, ledgerFacts: typedFacts,
+    binding: mock({ outputs: { ...good, portfolio: typedPortfolio, trade_flow: typedFlow, editor: { highlights: [{ task: "portfolio", claim_id: "unknown" }] } } }) }));
+  check("an editor cannot add or substitute a reference even when both specialists return valid facts", wrongEditor.status === "fallback"
+    && wrongEditor.fallback.disposition.reason === "editor_unapproved_claim" && wrongEditor.charge.charged_nano === 0n, wrongEditor);
+  const noAudit = await O.runPlan(O.emptyRunStore(), base({ plan: typedPanel, current_view: cv, ledgerFacts: typedFacts, saveReview: async () => false,
+    binding: mock({ outputs: { ...good, portfolio: typedPortfolio, trade_flow: typedFlow, editor: selected } }) }));
+  check("an unavailable review store prevents publication and capture for a typed synthesis", noAudit.status === "fallback"
+    && noAudit.fallback.disposition.reason === "review_unavailable" && !noAudit.narrative_digest && noAudit.charge.charged_nano === 0n, noAudit);
+  const mismatch = await O.runPlan(O.emptyRunStore(), base({ current_view: cv, ledgerFacts: { ...typedFacts, view_hash: "sha256:other-book-version" } }));
+  check("a typed ledger for another revision is stopped before inference", mismatch.reason === "ledger_revision_mismatch" && mismatch.calls === 0, mismatch);
+
+  const run_id = blocked.job_id;
+  let reads = 0;
+  const db = { prepare: () => ({ bind: (user, book) => ({ first: async () => book === view.book_id && user === "reviewer"
+    ? { role: "reviewer", expires_at: new Date(NOW + DAY).toISOString() } : null }) }) };
+  const store = { async loadReview() { reads++; return packets[1]; } };
+  const query = { user_id: "reviewer", book_id: view.book_id, run_id, now: NOW };
+  const denied = await readClaimReview(db, store, { ...query, user_id: "viewer" });
+  const expired = await readClaimReview(db, store, { ...query, now: NOW + DAY });
+  const wrongBook = await readClaimReview(db, store, { ...query, book_id: "book_other" });
+  check("unauthorized, cross-book or expired requests cannot read the private packet", !denied.ok && !wrongBook.ok && !expired.ok && reads === 0, { denied, expired, wrongBook });
+  const reviewed = await readClaimReview(db, store, query);
+  check("an authorized reviewer reopens the evidence and decision for the pinned run", reviewed.ok && reviewed.packet.scope.view_hash === view.view_hash
+    && reviewed.packet.decisions.some((claim) => claim.rule === "internal_transfer_as_profit" && claim.proof.evidence_refs.includes("ledger-net-rev7")), reviewed);
+  const tampered = await readClaimReview(db, { loadReview: async () => ({ ...packets[1], verifier: "changed" }) }, query);
+  check("review evidence cannot be returned after its decision record is edited", tampered.reason === "review_unavailable", tampered);
+}
+
 console.log("#863 queue and workflow replay");
 {
   const priceBook = { ...PRICE_BOOK, models: { ...PRICE_BOOK.models, [M20]: { ...PRICE_BOOK.models[M20], qualified: true } } };
@@ -314,10 +414,10 @@ console.log("#863 queue and workflow replay");
   check("a failed create with no observable instance retries the queue reference", refused.dispositions.join() === "retry", refused);
 
   const packet = { plan, scope: scope({ acceptance, max_nano: BigInt(quote.maximum.nano), plan_hash: plan.plan_hash }),
-    authorized_view: cv, priceBooks: [priceBook], payer_id: "pay_1", epoch: 1, deterministic: "Fixture HF 0.8", inputs, ledgerFacts: facts };
+    authorized_view: cv, priceBooks: [priceBook], payer_id: "pay_1", epoch: 1, deterministic: "Fixture HF 0.8", inputs, ledgerFacts: typedFacts };
   const saved = new Map();
   let dropReply = true, suspended = true, ledger = mkLedger();
-  const provider = mock();
+  const provider = mock({ outputs: { ...good, portfolio: typedPortfolio } });
   const lookups = [];
   const step = {
     async do(name, options, fn = options) {
@@ -336,10 +436,11 @@ console.log("#863 queue and workflow replay");
       control: () => ({ allowed: true, epoch: 1, view: cv }),
       receipt(_ref, request_id) {
         lookups.push(request_id);
-        return { status: "completed", output: JSON.stringify(good.portfolio),
+        return { status: "completed", output: JSON.stringify({ ...typedPortfolio, reasoning: "private workflow fixture" }),
           receipt: { model: M20, request_id, attempt: 1, status: "complete", rate_revision: PRICE_BOOK.revision,
             api_variant: "binding:ai.run/messages", usage: { prompt_tokens: 2000, completion_tokens: 350, source: "provider" } } };
       },
+      saveReview: async () => ({ ok: true }),
     },
     PAYER_LEDGER: { idFromName: (name) => name, get() { return { async fetch(request) {
       const { op, args } = JSON.parse(await request.text(), (_, v) => v && typeof v === "object" && "$n" in v ? BigInt(v.$n) : v);
@@ -365,6 +466,7 @@ console.log("#863 queue and workflow replay");
     && provider.calls.length === 1 && lookups.length === 1 && resumed.records[0].receipt === lookups[0]
     && resumed.records[0].model_revision === plan.tasks[0].model_revision && resumed.charge.charged_nano === 2_525_000n
     && ledger.journal.filter((e) => e.kind === "capture").length === 1 && ledger.reconcile().ok, resumed);
+  check("Workflow checkpoints keep parsed output without private reasoning", !JSON.stringify([...saved.values()]).includes("private workflow fixture"), null);
   ledger = PayerLedger.restore(interrupted);
   saved.clear();
   for (const [name, checkpoint] of checkpoints) saved.set(name, checkpoint);
