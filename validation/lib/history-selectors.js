@@ -122,19 +122,26 @@ export function receiptFromObservation(obs, opts = {}) {
   };
 }
 
+const deliveryKey = (r) => canonicalJson([r.digest, r.subject, r.metric, r.kind, r.unit ?? null, r.effective_at, r.value ?? null, r.revision_of ?? null]);
+
 /**
- * Duplicate delivery of the same digest is one receipt: the first id for which
- * eligible(receipt) holds, else the first id. A history passes its own cutoff
- * test, so a delivery it could not have seen never stands in for one it saw.
+ * Duplicate delivery of the same reading is one receipt: the first id for which
+ * eligible(receipt) holds, else the first id. A history passes its own test, so
+ * a delivery it could not have used never stands in for one it used.
+ *
+ * The digest alone is not the identity: it may be the hash of a raw payload
+ * that carries many assets or metrics (`raw_hash`), and those are separate
+ * readings.
  */
 export function dedupeDeliveries(receipts, eligible = () => true) {
-  const byDigest = new Map(), duplicates = [];
+  const byKey = new Map(), duplicates = [];
   const order = receipts.map((r) => ({ r, late: eligible(r) ? 0 : 1 })).sort((a, b) => a.late - b.late || cmp(a.r.id, b.r.id));
   for (const { r } of order) {
-    if (byDigest.has(r.digest)) duplicates.push({ id: r.id, duplicate_of: byDigest.get(r.digest).id });
-    else byDigest.set(r.digest, r);
+    const key = deliveryKey(r);
+    if (byKey.has(key)) duplicates.push({ id: r.id, duplicate_of: byKey.get(key).id });
+    else byKey.set(key, r);
   }
-  return { kept: [...byDigest.values()], duplicates };
+  return { kept: [...byKey.values()], duplicates };
 }
 
 /* ---------- what each history could know ---------- */
@@ -157,7 +164,8 @@ const knownAtReview = (cutoff) => (r) => le(r.admitted_at, cutoff);
 export function asOperated(receipts, { cutoff, serviceManifests }) {
   const manifest = manifestAt(serviceManifests, cutoff);
   const excluded = [];
-  const usable = dedupeDeliveries(receipts, knownAsOperated(cutoff)).kept.filter((r) => {
+  const known = knownAsOperated(cutoff);
+  const usable = dedupeDeliveries(receipts, (r) => known(r) && !!manifest?.selects.includes(r.manifest)).kept.filter((r) => {
     if (r.revision_of) return false;                                   // corrections are restatements, not operations
     if (!manifest || !manifest.selects.includes(r.manifest)) { excluded.push({ id: r.id, reason: "not_in_service_manifest" }); return false; }
     if (!le(r.effective_at, cutoff)) return false;
