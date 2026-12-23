@@ -72,7 +72,11 @@ A hosted review goes through these steps, each of which can refuse:
 | 4. Work starts | `PayerLedger.dispatch()`, which checks step 1 again | the same as step 1 |
 | 5. Accepted work is charged once | `PayerLedger.settle()` | no charge for undelivered, canceled or withdrawn work |
 
-Step 1 returns a reference that names the payer, member, book, plan, policy and opt-in. The hold records it. A changed plan or a withdrawn opt-in makes it stale. See [usage ledger invariants](usage-ledger-invariants.md).
+Step 1 returns a reference that names the payer, member, book, plan, policy and opt-in. The hold records it. A changed plan or a withdrawn opt-in makes it stale.
+
+A recurring review uses the same steps. Its consent names a separate monthly ceiling, and its price acceptance replaces step 2. Each scheduled run asks for a fresh step 1 decision. If that decision is refused, the schedule pauses and its waiting hold is released. The price in step 2 is bound to one [analysis plan](analysis-plan.md): a quote accepted for one plan cannot pay for another.
+
+See [usage ledger invariants](usage-ledger-invariants.md).
 
 ## Changing this contract
 

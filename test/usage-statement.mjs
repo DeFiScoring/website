@@ -24,6 +24,7 @@ const q = S.buildQuote(tasks, ctx).quote;
 check("estimate 0.0145125 and hard maximum 0.02295 (synthetic 5× tariff)", q.estimate.usd === "0.0145125" && q.maximum.usd === "0.02295", { e: q.estimate, m: q.maximum });
 check("quote lists models, input/output rates, estimated counts, expiry, remaining allowance and a no-AI alternative", q.lines.every((l) => l.model && l.rates_usd_per_m.input && l.estimated_tokens.input) && q.expires_at && q.remaining_allowance.usd && /no model call/.test(q.no_ai_alternative), q);
 check("quote refuses estimates above the maximum and malformed counts", S.buildQuote([{ ...tasks[0], est_in: 3001 }], ctx).code === "invalid_token_bounds" && S.buildQuote([{ ...tasks[0], max_out: -1 }], ctx).code === "invalid_token_bounds", null);
+check("quote refuses a task without a name", ["", "  "].every((task) => S.buildQuote([{ ...tasks[0], task }], ctx).code === "invalid_quote_tasks"), null);
 check("a sub-cent estimate is labelled, not shown as free", S.buildQuote([tasks[0]], { ...ctx, tariff_multiplier: 1 }).quote.estimate.label === "less than one cent", null);
 const tight = S.buildQuote(tasks, { ...ctx, remaining_allowance_nano: 12_000_000n }).quote;
 check("insufficient capacity: a smaller fresh quote that fits is offered, plus the included calculation", !tight.sufficient && tight.smaller_quote && BigInt(tight.smaller_quote.maximum.nano) <= 12_000_000n && tight.offer === "smaller_quote_or_included_calculation", tight);
