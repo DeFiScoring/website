@@ -27,7 +27,7 @@ check("protocol path and real-host verification are separate: no host is host_ve
 check("an unlisted host/platform is unverified", Q.qualification("chatgpt", "desktop").state === "unverified", null);
 
 console.log("setup cards");
-const card = Q.setupCard({ host: "claude", platform: "web", tenant: { strict: false }, books: ["book_north"], scopes: ["portfolio:read"], expires_at: env.clock + 86_400_000 });
+const card = Q.setupCard({ host: "claude", platform: "web", tenant: { strict: false }, books: ["book_north"], scopes: ["portfolio:read"], revision: webRev.revision, expires_at: env.clock + 86_400_000 });
 check("card previews exact outgoing fields and the selected book", card.enable.preview.books.join() === "book_north" && card.enable.preview.outgoing_fields.get_portfolio_snapshot.includes("subtotal_usd"), card.enable.preview);
 check("card shows zero hosted inference, possible host fees and no API key in chat", card.hosted_inference_tokens === 0 && /host may charge/.test(card.host_fees) && card.api_key_in_chat === false, card);
 check("card claims no endorsement or universal plan access", card.disclaimers.some((d) => /Not an endorsement/.test(d)) && card.disclaimers.some((d) => /not every plan/.test(d)), card.disclaimers);

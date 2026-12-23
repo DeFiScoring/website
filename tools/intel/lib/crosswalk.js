@@ -30,18 +30,25 @@
 
 export const CROSSWALK_VERSION = 'intel-crosswalk/1';
 export const KINDS = Object.freeze(['resource', 'evidence', 'knowledge']);
-export const DECISIONS = Object.freeze(['merge', 'distinct', 'alias']);
+export const DECISIONS = Object.freeze(['merge', 'distinct', 'alias', 'split']);
 export const CANDIDATE_REASONS = Object.freeze(['same_content_other_source', 'similarity_hint', 'agent_ref_moved']);
 export const INGEST_RESULTS = Object.freeze(['created', 'new_revision', 'alias_added', 'duplicate_replay', 'pending_candidate']);
 export const REJECTIONS = Object.freeze([
   'invalid_kind', 'invalid_field', 'invalid_digest', 'invalid_time',
   'unknown_candidate', 'already_decided', 'reviewer_is_proposer', 'reviewer_not_authorized',
   'invalid_decision', 'kind_mismatch', 'merge_cycle', 'missing_reason',
+  'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer',
 ]);
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const TEXT = (s, max = 512) => typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f]/.test(s);
+const sameReviewer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function utc(t) {
+  if (typeof t !== 'string' || !ISO.test(t)) return NaN;
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === t.slice(0, 19) ? ms : NaN;
+}
 
 /** Canonical JSON: sorted keys, no whitespace. */
 export function canonicalJson(v) {
@@ -89,7 +96,16 @@ export function sha256Hex(str) {
 
 export const canonicalIdFor = (kind, system, uri) => `int:${kind}:${sha256Hex(canonicalJson({ kind, system, uri })).slice(0, 32)}`;
 const aliasKey = (agentId, agentRef) => `agent:${agentId}/${agentRef}`;
-const candidateIdFor = (c) => `cand:${sha256Hex(canonicalJson({ a: c.a, b: c.b, reason: c.reason, kind: c.kind, alias: c.alias ?? null })).slice(0, 24)}`;
+const candidateIdFor = ({ a, b, reason, kind, alias, after }) => {
+  const key = { a, b, reason, kind, alias: alias ?? null };
+  if (after) key.after = after;
+  return `cand:${sha256Hex(canonicalJson(key)).slice(0, 24)}`;
+};
+
+// Alias keys join agent_id and agent_ref with "/", source keys join system and uri
+// with "|". The first part must not contain the separator, or two different
+// things would share one key and merge without a decision.
+const unambiguousName = (name, separator) => typeof name === 'string' && !name.includes(separator);
 
 /** Validate an observation; returns null or a rejection { code, field }. */
 export function validateObservation(o) {
@@ -97,6 +113,8 @@ export function validateObservation(o) {
   if (!KINDS.includes(o.kind)) return { code: 'invalid_kind', field: 'kind' };
   for (const f of ['agent_id', 'agent_ref']) if (!TEXT(o[f], 200)) return { code: 'invalid_field', field: f };
   if (!o.source || !TEXT(o.source.system, 100) || !TEXT(o.source.uri, 2048)) return { code: 'invalid_field', field: 'source' };
+  if (!unambiguousName(o.agent_id, '/')) return { code: 'invalid_field', field: 'agent_id' };
+  if (!unambiguousName(o.source.system, '|')) return { code: 'invalid_field', field: 'source' };
   if (!TEXT(o.source_revision, 200)) return { code: 'invalid_field', field: 'source_revision' };
   if (!DIGEST.test(o.content_digest || '')) return { code: 'invalid_digest', field: 'content_digest' };
   if (!ISO.test(o.observed_at || '') || Number.isNaN(Date.parse(o.observed_at))) return { code: 'invalid_time', field: 'observed_at' };
@@ -106,7 +124,8 @@ export function validateObservation(o) {
 
 /** An empty store. All mutation goes through `apply(store, event)`. */
 export function createStore() {
-  return { version: CROSSWALK_VERSION, log: [], canonicals: new Map(), aliases: new Map(), sources: new Map(), observations: new Set(), candidates: new Map(), merged_into: new Map() };
+  return { version: CROSSWALK_VERSION, log: [], canonicals: new Map(), aliases: new Map(), sources: new Map(),
+    observations: new Set(), candidates: new Map(), merged_into: new Map(), merge_candidates: new Map(), split_merges: new Set() };
 }
 
 /** Follow merge decisions to the surviving canonical; returns [final, chain]. */
@@ -115,6 +134,24 @@ function follow(store, id) {
   let cur = id;
   while (store.merged_into.has(cur)) { cur = store.merged_into.get(cur); if (chain.includes(cur)) break; chain.push(cur); }
   return [cur, chain];
+}
+
+function canonicalGroup(store, id) {
+  const [target] = follow(store, id);
+  return [...store.canonicals.keys()].filter((member) => follow(store, member)[0] === target).sort();
+}
+
+/* Keep the original source binding even when two observations resolve to one merged group. */
+function rememberObservationAlias(store, key) {
+  let observation;
+  try { observation = JSON.parse(key); } catch { return; }
+  if (!observation || typeof observation !== 'object') return;
+  const canonical = store.sources.get(`${observation.k}|${observation.s}|${observation.u}`);
+  const alias = aliasKey(observation.a, observation.r);
+  const mapped = store.aliases.get(alias);
+  if (canonical && mapped && !mapped.includes(canonical) && mapped.some((id) => follow(store, id)[0] === follow(store, canonical)[0])) {
+    store.aliases.set(alias, [...mapped, canonical]);
+  }
 }
 
 /* Apply one event. This is the only writer; replay(log) calls it too. */
@@ -133,6 +170,7 @@ function apply(store, ev) {
       break;
     case 'observation_seen':
       store.observations.add(ev.key);
+      rememberObservationAlias(store, ev.key);
       break;
     case 'candidate_opened':
       store.candidates.set(ev.candidate_id, { candidate_id: ev.candidate_id, kind: ev.kind, a: ev.a, b: ev.b, reason: ev.reason, alias: ev.alias ?? null, proposed_by: ev.proposed_by, opened_at: ev.at, status: 'pending', decision: null });
@@ -141,18 +179,29 @@ function apply(store, ev) {
       const c = store.candidates.get(ev.candidate_id);
       c.status = 'decided';
       c.decision = { decision: ev.decision, reviewer: ev.reviewer, reason: ev.reason, at: ev.at, survivor: ev.survivor ?? null };
-      if (ev.decision === 'merge') store.merged_into.set(ev.merged, ev.into);
+      if (ev.decision === 'merge') {
+        store.merged_into.set(ev.merged, ev.into);
+        store.merge_candidates.set(ev.merged, ev.candidate_id);
+      }
       if (ev.decision === 'alias') store.aliases.set(ev.alias, [ev.survivor]);
       break;
     }
+    case 'split_recorded':
+      store.merged_into.delete(ev.merged);
+      store.merge_candidates.delete(ev.merged);
+      store.split_merges.add(ev.candidate_id);
+      break;
     default:
       throw new Error(`unknown crosswalk event ${ev.type}`);
   }
 }
 
-function openCandidate(store, { kind, a, b, reason, proposed_by, at, alias = null }, out) {
+function openCandidate(store, { kind, a, b, reason, proposed_by, at, alias = null, after_split = null }, out) {
   const [x, y] = [a, b].sort();
-  const id = candidateIdFor({ a: x, b: y, reason, kind, alias });
+  const key = { a: x, b: y, reason, kind, alias };
+  let id = candidateIdFor(key);
+  while (store.split_merges.has(id)) id = candidateIdFor({ ...key, after: id });
+  if (after_split && store.candidates.get(id)?.status === 'decided') id = candidateIdFor({ ...key, after: after_split });
   if (store.candidates.has(id)) return id; // the same pending question is asked once
   apply(store, { type: 'candidate_opened', candidate_id: id, kind, a: x, b: y, reason, alias, proposed_by, at });
   out.push(id);
@@ -220,16 +269,18 @@ export function ingest(store, o) {
  * merge: `survivor` (a or b) stays canonical; the other resolves to it and is kept as an alias.
  * alias: candidate side `alias` (an agent alias key) is pinned to `survivor`.
  * distinct: nothing moves; the question is closed.
+ * split: reference the candidate id of a live merge and review its original edge.
  */
 export function decide(store, { candidate_id, decision, reviewer, reason, at, survivor = null, alias = null }, { authorize = () => false } = {}) {
   const c = store.candidates.get(candidate_id);
   if (!c) return { ok: false, rejection: { code: 'unknown_candidate' } };
-  if (c.status !== 'pending') return { ok: false, rejection: { code: 'already_decided' } };
+  if (decision !== 'split' && c.status !== 'pending') return { ok: false, rejection: { code: 'already_decided' } };
   if (!DECISIONS.includes(decision)) return { ok: false, rejection: { code: 'invalid_decision' } };
-  if (!TEXT(reviewer, 200) || !authorize(reviewer)) return { ok: false, rejection: { code: 'reviewer_not_authorized' } };
-  if (reviewer === c.proposed_by) return { ok: false, rejection: { code: 'reviewer_is_proposer' } };
-  if (!TEXT(reason, 1000)) return { ok: false, rejection: { code: 'missing_reason' } };
-  if (!ISO.test(at || '')) return { ok: false, rejection: { code: 'invalid_time' } };
+  if (!TEXT(reviewer, 200) || !reviewer.trim() || authorize(reviewer) !== true) return { ok: false, rejection: { code: 'reviewer_not_authorized' } };
+  if (sameReviewer(reviewer, c.proposed_by)) return { ok: false, rejection: { code: 'reviewer_is_proposer' } };
+  if (!TEXT(reason, 1000) || !reason.trim()) return { ok: false, rejection: { code: 'missing_reason' } };
+  if (!Number.isFinite(utc(at))) return { ok: false, rejection: { code: 'invalid_time' } };
+  if (decision === 'split') return splitMerge(store, c, { reviewer, reason, at });
   const ev = { type: 'decision_recorded', candidate_id, decision, reviewer, reason, at };
   if (decision === 'merge') {
     if (![c.a, c.b].includes(survivor)) return { ok: false, rejection: { code: 'invalid_decision', field: 'survivor' } };
@@ -241,11 +292,44 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     if (into === from) return { ok: false, rejection: { code: 'merge_cycle' } };
     Object.assign(ev, { survivor, merged: from, into });
   } else if (decision === 'alias') {
+    // Without an alias of its own, a candidate can only pin a name that already means one of its two sides.
+    if (!c.alias && !(store.aliases.get(alias) || []).some((id) => [c.a, c.b].some((side) => follow(store, side)[0] === follow(store, id)[0]))) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     if (![c.a, c.b].includes(survivor) || !alias || (c.alias && alias !== c.alias) || !store.aliases.has(alias)) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     Object.assign(ev, { survivor, alias });
   }
   apply(store, ev);
   return { ok: true, candidate_id, decision };
+}
+
+function splitMerge(store, c, { reviewer, reason, at }) {
+  const candidate_id = c.candidate_id;
+  if (store.split_merges.has(candidate_id)) return { ok: false, rejection: { code: 'already_split' } };
+  if (c.decision?.decision !== 'merge') return { ok: false, rejection: { code: 'merge_not_active' } };
+  const merged = [...store.merge_candidates].find(([, id]) => id === candidate_id)?.[0];
+  if (!merged) return { ok: false, rejection: { code: 'merge_not_active' } };
+  if (sameReviewer(reviewer, c.decision.reviewer)) return { ok: false, rejection: { code: 'reviewer_is_merge_reviewer' } };
+  if (utc(at) < utc(c.decision.at)) return { ok: false, rejection: { code: 'invalid_time' } };
+  const into = store.merged_into.get(merged);
+  const canonical_ids = canonicalGroup(store, merged);
+  const affected = new Set(canonical_ids);
+  const aliases = [...store.aliases.entries()].filter(([, ids]) => ids.some((id) => affected.has(id))).map(([key]) => key).sort();
+  apply(store, { type: 'split_recorded', candidate_id, merged, into, reviewer, reason, at });
+  const candidates = [];
+  const pending_aliases = [];
+  for (const alias of aliases) {
+    const options = new Map(store.aliases.get(alias).map((id) => [follow(store, id)[0], id]));
+    if (options.size > 1) {
+      const [a, ...others] = [...options.values()].sort();
+      for (const b of others) openCandidate(store, { kind: store.canonicals.get(a).kind, a, b, alias,
+        reason: 'agent_ref_moved', proposed_by: reviewer, at, after_split: candidate_id }, candidates);
+    }
+    if (options.size > 1 || pendingAlias(store, alias).length) pending_aliases.push(alias);
+  }
+  return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases } };
+}
+
+function pendingAlias(store, alias) {
+  return [...store.candidates.values()].filter((c) => c.status === 'pending' && c.alias === alias);
 }
 
 /**
@@ -257,13 +341,14 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
  */
 export function resolve(store, ref) {
   let ids = [];
+  if (ref && typeof ref === 'object' && (ref.agent_id ? !unambiguousName(ref.agent_id, '/') : !unambiguousName(ref.system, '|'))) return { status: 'unknown' };
   if (typeof ref === 'string') ids = store.canonicals.has(ref) ? [ref] : [];
   else if (ref && ref.agent_id) ids = store.aliases.get(aliasKey(ref.agent_id, ref.agent_ref)) || [];
   else if (ref && ref.kind) { const id = store.sources.get(`${ref.kind}|${ref.system}|${ref.uri}`); ids = id ? [id] : []; }
   if (!ids.length) return { status: 'unknown' };
   const finals = [...new Set(ids.map((id) => follow(store, id)[0]))];
   const key = ref && ref.agent_id ? aliasKey(ref.agent_id, ref.agent_ref) : null;
-  const open = key ? [...store.candidates.values()].filter((c) => c.status === 'pending' && c.alias === key) : [];
+  const open = key ? pendingAlias(store, key) : [];
   if (finals.length > 1 || open.length) return { status: 'pending', candidates: open.map((c) => c.candidate_id).sort(), options: finals.sort() };
   return { status: 'resolved', canonical_id: finals[0], chain: follow(store, ids[0])[1] };
 }
@@ -271,14 +356,52 @@ export function resolve(store, ref) {
 /** Every name that resolves to `canonicalId` (itself, merged canonicals, agent aliases). */
 export function namesOf(store, canonicalId) {
   const [target] = follow(store, canonicalId);
-  const ids = [...store.canonicals.keys()].filter((id) => follow(store, id)[0] === target).sort();
+  const ids = canonicalGroup(store, target);
   // An alias belongs to the target only when every canonical it names resolves there (ambiguous aliases are excluded).
-  const aliases = [...store.aliases.entries()].filter(([, v]) => v.every((id) => follow(store, id)[0] === target)).map(([k]) => k).sort();
+  const open = new Set([...store.candidates.values()].filter((c) => c.status === 'pending' && c.alias).map((c) => c.alias));
+  const aliases = [...store.aliases.entries()].filter(([key, v]) => !open.has(key)
+    && v.every((id) => follow(store, id)[0] === target)).map(([k]) => k).sort();
   return { canonical_id: target, canonical_ids: ids, aliases };
 }
 
 export const pending = (store) => [...store.candidates.values()].filter((c) => c.status === 'pending').map((c) => ({ ...c })).sort((x, y) => x.candidate_id.localeCompare(y.candidate_id));
-export const decisions = (store) => [...store.candidates.values()].filter((c) => c.decision).map((c) => ({ candidate_id: c.candidate_id, ...c.decision })).sort((x, y) => x.at.localeCompare(y.at) || x.candidate_id.localeCompare(y.candidate_id));
+export function decisions(store) {
+  const reviews = [...store.candidates.values()].filter((c) => c.decision).map((c) => ({ candidate_id: c.candidate_id, ...c.decision }));
+  for (const ev of store.log) if (ev.type === 'split_recorded') {
+    const { type, ...review } = ev;
+    reviews.push({ ...review, decision: 'split' });
+  }
+  return reviews.sort((x, y) => x.at.localeCompare(y.at) || x.candidate_id.localeCompare(y.candidate_id));
+}
+
+/** Recover the possible or certain members for a legacy event with no recorded scope. */
+export function canonicalIdsAt(store, id, at, { certain = false } = {}) {
+  const history = { canonicals: store.canonicals, merged_into: new Map() };
+  const time = utc(at);
+  const simultaneous = [];
+  const applyEdge = (ev) => {
+    if (ev.type === 'split_recorded') history.merged_into.delete(ev.merged);
+    else history.merged_into.set(ev.merged, ev.into);
+  };
+  for (const ev of store.log) {
+    if (ev.type !== 'split_recorded' && !(ev.type === 'decision_recorded' && ev.decision === 'merge')) continue;
+    const issued = utc(ev.at);
+    if (issued < time) applyEdge(ev);
+    else if (issued === time) simultaneous.push(ev);
+  }
+  const ids = new Set(canonicalGroup(history, id));
+  for (const ev of simultaneous) {
+    applyEdge(ev);
+    const members = canonicalGroup(history, id);
+    if (certain) {
+      const after = new Set(members);
+      for (const member of ids) if (!after.has(member)) ids.delete(member);
+    } else {
+      for (const member of members) ids.add(member);
+    }
+  }
+  return [...ids].sort();
+}
 
 /** Rebuild a store from an event log. Deterministic: replay(s.log) equals s. */
 export function replay(log) {
@@ -294,6 +417,7 @@ export function snapshot(store) {
     canonicals: [...store.canonicals.values()].sort((a, b) => a.canonical_id.localeCompare(b.canonical_id)),
     aliases: [...store.aliases.entries()].sort(([a], [b]) => a.localeCompare(b)),
     merged_into: [...store.merged_into.entries()].sort(([a], [b]) => a.localeCompare(b)),
+    splits: store.log.filter((ev) => ev.type === 'split_recorded'),
     candidates: [...store.candidates.values()].sort((a, b) => a.candidate_id.localeCompare(b.candidate_id)),
     observations: store.observations.size,
   });

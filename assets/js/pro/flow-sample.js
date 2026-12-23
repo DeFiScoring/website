@@ -8,6 +8,7 @@ export const FLOW_SAMPLE = {
  "label": "Sample flows — simulated data, not a real wallet",
  "book": {
   "book_id": "bk_sample",
+  "label": "Book North",
   "membership_version": 4,
   "currency": "USD",
   "wallets": [
@@ -34,6 +35,10 @@ export const FLOW_SAMPLE = {
    "symbol": "ETH",
    "unit": "ETH (token units)"
   }
+ },
+ "protocols": {
+  "sample_dex": "Sample DEX",
+  "sample_bridge": "Sample bridge"
  },
  "source_range": {
   "from": "2026-11-01",
@@ -358,6 +363,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xint:0": {
@@ -371,6 +377,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": "wal_b",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xswap:1": {
@@ -384,6 +391,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:2": {
@@ -397,6 +405,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:3": {
@@ -410,6 +419,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:4": {
@@ -423,6 +433,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xcex:0": {
@@ -436,6 +447,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_b",
      "to_wallet": null,
      "destination_label": "Exchange deposit address (labelled)",
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xunk:0": {
@@ -449,6 +461,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_b",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xwd:0": {
@@ -462,6 +475,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xfot:0": {
@@ -475,6 +489,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_b",
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xbr:0": {
@@ -488,6 +503,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": "Bridge contract (labelled)",
+     "protocol_id": "sample_bridge",
      "note": null
     },
     "eip155:1:0xmiss:0": {
@@ -501,6 +517,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": "Trace coverage missing for this receipt"
     }
    },
@@ -926,6 +943,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xint:0": {
@@ -939,6 +957,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": "wal_b",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xswap:1": {
@@ -952,6 +971,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:2": {
@@ -965,6 +985,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:3": {
@@ -978,6 +999,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xswap:4": {
@@ -991,6 +1013,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": "sample_dex",
      "note": null
     },
     "eip155:1:0xcex:0": {
@@ -1004,6 +1027,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_b",
      "to_wallet": null,
      "destination_label": "Exchange deposit address (labelled)",
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xunk_old:0": {
@@ -1017,6 +1041,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_b",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xwd:0": {
@@ -1030,6 +1055,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xfot:0": {
@@ -1043,6 +1069,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_b",
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": null
     },
     "eip155:1:0xbr:0": {
@@ -1056,6 +1083,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": "wal_a",
      "to_wallet": null,
      "destination_label": "Bridge contract (labelled)",
+     "protocol_id": "sample_bridge",
      "note": null
     },
     "eip155:1:0xmiss:0": {
@@ -1069,6 +1097,7 @@ export const FLOW_SAMPLE = {
      "from_wallet": null,
      "to_wallet": "wal_a",
      "destination_label": null,
+     "protocol_id": null,
      "note": "Trace coverage missing for this receipt"
     }
    },

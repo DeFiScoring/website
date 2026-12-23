@@ -56,8 +56,6 @@
     { asset: "Centrifuge Pool", issuer: "Centrifuge",     value:  32000 },
   ];
 
-  let chartDiversification = null;
-  let chartCorrelation = null;
   let inflight = null;
   let lastResult = null;
 
@@ -374,32 +372,17 @@
       </div>`;
   }
 
-  // Attach the alternative before attempting Chart.js. On failure or when
-  // there is nothing to plot, remove the sized wrapper as well as the blank
-  // canvas so the expanded table is the presentation.
-  function drawWithTable(canvas, spec, config, shouldDraw) {
-    const tables = window.DefiChartTable;
-    tables.attach(canvas, spec);
-    if (shouldDraw && typeof Chart !== "undefined") {
-      try { return new Chart(canvas, config); }
-      catch (err) { console.warn("[portfolio-rwa-exposure] chart unavailable:", err); }
-    }
-    tables.fallback(canvas);
-    canvas.parentElement.style.display = "none";
-    return null;
-  }
-
   function renderDiversificationChart(portfolio) {
     const canvas = document.getElementById("portfolio-diversification-chart");
-    if (!canvas) return;
-    if (chartDiversification) { try { chartDiversification.destroy(); } catch (_) {} chartDiversification = null; }
+    if (!canvas || !window.DefiCharts) return;
     const holdings = portfolio.holdings.filter((h) => h.value != null);
     const totalValue = portfolio.totalValue;
     const labels = holdings.map((h) => h.asset);
     const values = holdings.map((h) => h.value);
     const sample = portfolio.source === "demo";
-    const palette = ["#2bd4a4", "#5b8cff", "#8a5cff", "#22d3ee", "#f5b042", "#fc6464", "#a3e635", "#f472b6"];
-    chartDiversification = drawWithTable(canvas, {
+    const T = window.DefiCharts.theme();
+    window.DefiCharts.draw(canvas, { entry: "composition", spec: {
+      period: "one wallet scan", source: sample ? "sample data" : "wallet scan",
       title: "Diversification map",
       summary: (sample ? "Sample data, not your wallet. " : "") +
         holdings.length + " priced holding(s); " + portfolio.unpricedCount +
@@ -417,14 +400,14 @@
         asset, value: values[i], share: totalValue > 0 ? values[i] / totalValue * 100 : null,
       })),
       empty: "No priced holdings to show.",
-    }, {
+    }, config: {
       type: "doughnut",
       data: {
         labels,
         datasets: [{
           data: values,
-          backgroundColor: holdings.map((_, i) => palette[i % palette.length]),
-          borderColor: "rgba(15,23,42,0.6)",
+          backgroundColor: holdings.map((_, i) => T.series[i % (T.series.length || 1)]),
+          borderColor: T.separator,
           borderWidth: 2,
         }],
       },
@@ -433,7 +416,7 @@
         maintainAspectRatio: false,
         cutout: "60%",
         plugins: {
-          legend: { position: "bottom", labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 11 } } },
+          legend: { position: "bottom", labels: { color: T.text, boxWidth: 10, font: { size: 11 } } },
           tooltip: {
             callbacks: {
               label: (ctx) => {
@@ -445,18 +428,19 @@
           },
         },
       },
-    }, totalValue > 0);
+    }, canDraw: totalValue > 0 });
   }
 
   function renderCorrelationChart(portfolio) {
     const canvas = document.getElementById("portfolio-correlation-chart");
-    if (!canvas) return;
-    if (chartCorrelation) { try { chartCorrelation.destroy(); } catch (_) {} chartCorrelation = null; }
+    if (!canvas || !window.DefiCharts) return;
     const enriched = portfolio.holdings.filter((h) => h.profile);
     const labels = enriched.map((h) => h.asset);
     const values = enriched.map((h) => h.profile.correlationToBTC);
     const sample = portfolio.source === "demo";
-    chartCorrelation = drawWithTable(canvas, {
+    const T = window.DefiCharts.theme();
+    window.DefiCharts.draw(canvas, { entry: "ranking", spec: {
+      period: "90-day estimates", source: "curated issuer profiles",
       title: "Cross-asset correlation to BTC",
       summary: (sample ? "Sample data, not your wallet. " : "") +
         enriched.length + " holding(s) with a curated issuer profile; " + portfolio.unassignedCount +
@@ -469,17 +453,14 @@
       ],
       rows: labels.map((asset, i) => ({ asset, correlation: values[i] })),
       empty: "No holdings with a curated issuer profile.",
-    }, {
+    }, config: {
       type: "bar",
       data: {
         labels,
         datasets: [{
           label: "BTC correlation",
           data: values,
-          backgroundColor: enriched.map((h) => {
-            const c = h.profile.correlationToBTC;
-            return c <= 0.20 ? "#2bd4a4" : c <= 0.40 ? "#5b8cff" : c <= 0.60 ? "#f5b042" : "#fc6464";
-          }),
+          backgroundColor: T.series[0],
           borderRadius: 6,
         }],
       },
@@ -489,11 +470,11 @@
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,.08)" }, min: 0, max: 1 },
-          y: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { display: false } },
+          x: { ticks: { color: T.dim }, grid: { color: T.grid }, suggestedMin: 0, max: 1 },
+          y: { ticks: { color: T.text, font: { size: 11 } }, grid: { display: false } },
         },
       },
-    }, values.length > 0);
+    }, canDraw: values.length > 0 });
   }
 
   // -------- public render ------------------------------------------------

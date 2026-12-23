@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { D1, D1_MAX_BOUND_PARAMS } from "./d1.mjs";
 import { D1AssetWatchlistStore, QUOTA_KEY, matchLegacyItem } from "../worker/lib/asset-watchlist-store-d1.js";
 import { TIERS } from "../worker/lib/tiers.js";
+import { WALLET_COUNT_SQL } from "../worker/lib/wallet-capacity.js";
 
 const require = createRequire(import.meta.url);
 const { build } = require("./fixtures/asset-watchlists/build.cjs");
@@ -125,7 +126,8 @@ const watch = (await store.createList("usr_a", { name: "Under review" })).list;
   const walletUsed = q.db.prepare("SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?").get("usr_a").n;   // worker/handlers/quota.js CARDINALITY_SQL["watchlist.size"]
   check("…and the wallet count the quota endpoint reads is unchanged by asset items", walletUsed === walletCap);
   const quotaSrc = readFileSync(new URL("../worker/handlers/quota.js", import.meta.url), "utf8");
-  check("watchlist.size counts watched_wallets only (worker/handlers/quota.js)", /"watchlist\.size":\s*"SELECT COUNT\(\*\) AS n FROM watched_wallets WHERE user_id = \?"/.test(quotaSrc));
+  check("watchlist.size counts watched_wallets only (worker/handlers/quota.js, through wallet-capacity.js)",
+    WALLET_COUNT_SQL["watchlist.size"] === "SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?" && /CARDINALITY_SQL = \{\s*\.\.\.WALLET_COUNT_SQL,/.test(quotaSrc) && !/"watchlist\.size":\s*"/.test(quotaSrc));
   const qq = await s.quota("usr_a", 3);
   check("quota() reports { key, used, limit, remaining, status } in the GET /api/quota shape", qq.key === QUOTA_KEY && qq.used === 3 && qq.remaining === 0 && qq.status === "known", qq);
   check("quota() with no configured value is unknown, not 0 used / null left", (await s.quota("usr_a", undefined)).status === "unknown");

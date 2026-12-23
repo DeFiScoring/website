@@ -173,8 +173,9 @@ async function listAll(bucket, pageSize) {
     const page = await bucket.list({ limit: pageSize, cursor, include: ["httpMetadata"] });
     out.push(...page.objects);
     if (!page.truncated) break;
+    // A partial listing would report every unlisted object as missing.
+    if (!page.cursor || page.cursor === cursor) throw new CasError("list-incomplete", "R2 reported a truncated listing without a new cursor", { listed: out.length });
     cursor = page.cursor;
-    if (!cursor) break;
   }
   return out;
 }

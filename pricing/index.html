@@ -176,6 +176,7 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
   </div>
   <div class="pr-compare__scroll" id="pr-reports-table"><p>Loading…</p></div>
   <p class="pr-table__legend" id="pr-reports-ai">Reports are built without AI. Creating, previewing and exporting a report never uses assistant (AI) requests; assistant usage, where a plan includes it, is counted and shown separately in your account.</p>
+  {% if site.pro_shell %}<p class="pr-table__legend">Daily explanations use the plan’s existing allowance. Hosted specialist runs require their own opt-in and accepted price. Read-only MCP requests use no DeFi Scoring hosted AI. <a href="{{ '/dashboard/usage/#pu-plan' | relative_url }}">See plan rights and usage examples</a>.</p>{% endif %}
   <noscript><p>Pro, Plus and Enterprise include creating, saving and exporting personal reports (PDF, CSV, JSON) on your device. Client review, signed copies, archiving and sharing are separate permissions.</p></noscript>
 </section>
 <script type="module">

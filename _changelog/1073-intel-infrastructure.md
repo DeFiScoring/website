@@ -11,3 +11,4 @@
   - The deploy contract and the provisioning receipt now state that the owner-created account-level token exists, is not authorized for deployment, and is no evidence of resource isolation. `docs/intel/infrastructure.md` records which resource-scoped Cloudflare credentials exist today and the owner's options.
   - The INT-024 backup rehearsal no longer picks up the retired synthetic schema, which made it crash.
   - Production workflows, `wrangler.jsonc`, `worker/`, `migrations/`, environments and secrets are unchanged.
+- Documentation, 2026-12-22: `docs/intel/infrastructure.md` records the owner's read-only audit. It confirms that D1 and Queues have no per-resource credential scope, and notes that a per-Worker token cannot create the queue consumer the config declares. It lists what the audit found on the provisioned resources: an HTTP Push producer on each queue, 4-day queue retention and no R2 expiry rules. No code or configuration changed.

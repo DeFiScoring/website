@@ -32,6 +32,8 @@ A right record carries:
 
 Recording, derivation and revocation each call an injected `authorize(actor)`, which denies by default. The rights-steward role belongs to INT-026 (#1094). A refused call writes nothing. The ledger is append-only.
 
+Ledger events retain the canonical scope at recording time. Rights and revocations record `subjects`, and derivations record `child_scope` and `parent_scope`.
+
 ## Evaluation (`evaluate(ledger, crosswalk, ref, use, at)`)
 
 1. **Identity.** The ref must resolve to exactly one canonical through the crosswalk. If it is `pending` (ambiguous) or `unknown`, the use is denied. An agent alias evaluates as its canonical, so it cannot escape a denial. A byte-identical copy at another uri is a different item, and it inherits nothing until a reviewer merges it.
@@ -57,18 +59,28 @@ Recording, derivation and revocation each call an injected `authorize(actor)`, w
 
 Executing the plan (purging indexes, rebuilding retrieval sets, removing training data) belongs to INT-029 (#1097), revocation propagation. This module produces the plan and denies further use, which is enough to block new indexing, training and distribution at once.
 
+**Earlier grants end with it.** A revocation in effect ends every grant that was on the ledger before it, across the merged group. That includes a grant whose start date is later than the revocation, such as a renewal already on file, and a revocation dated before the grant began. Only a grant recorded afterwards can restore the use.
+
 **Re-grant after revocation (owner decision, 2026-12-19).** Any authorized steward can re-enable a revoked use by recording a new grant. `recordRight` refuses the grant unless:
 - its `valid_from` is strictly after the latest revocation of that use on the item's merged group (otherwise `regrant_not_after_revocation`). History before the revocation is never rewritten.
 - it cites a licence reference that was not granted for that use before the revocation (otherwise `licence_ref_revoked`). The revoked licence cannot simply be re-recorded.
 
 Both checks run across the merged group, so going through an alias changes nothing. The re-grant is an ordinary logged record.
 
+## Crosswalk splits
+
+Rights recorded before a merge stay attached to the side that held them. A right or revocation recorded on a merged group applies to its recorded members after a split. Evaluation retains the original record and its provenance. The strictest effective record still controls each use, including where a shared grant meets an individual denial.
+
+Older ledger events without explicit scope use crosswalk merge history at their recording timestamp. When a timestamp ties a merge or split, grants stay with certainly attributed members and restrictions apply to every possible member. An uncertain legacy derivation can restrict use and requires confirmation before it grants inherited use.
+
+`splitRecheck(ledger, crosswalk, splitResult.recheck)` adds transitive derived items, their known aliases and the uses to re-evaluate. INT-029 owns execution of that re-check list.
+
 ## Limitations
 
 - The ledger is in memory, and `evaluate` scans the log. That is fine for fixtures, but it needs the D1 projections proposed in the contract once INT-019 (#1087) lands. No migration is added here.
 - `at` is supplied by the caller. Callers must use trusted recording time, not agent clocks.
 - The module does not judge licences. It records what a steward decided from a licence and enforces it.
-- After a crosswalk merge, the group's strictest record applies to every member, so a merge can only tighten rights, never loosen them. That is deliberate. Undoing a merge is not supported (see the crosswalk limitations).
+- Legacy scope recovery depends on the original crosswalk history and trusted recording timestamps.
 
 ## Test
 

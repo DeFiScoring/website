@@ -28,7 +28,7 @@
  *   - The ledger is an append-only event log; every answer is a pure function
  *     of (log, crosswalk, time), so replaying the log gives the same answers.
  */
-import { resolve as xwResolve, namesOf } from './crosswalk.js';
+import { resolve as xwResolve, namesOf, canonicalIdsAt } from './crosswalk.js';
 
 export const RIGHTS_VERSION = 'intel-rights/1';
 export const USES = Object.freeze(['storage', 'indexing', 'rag', 'training', 'commercial', 'redistribution']);
@@ -72,6 +72,18 @@ function identity(xw, ref) {
   return { id: r.canonical_id };
 }
 
+function recordedScope(xw, ids, at, certain = false) {
+  return xw.split_merges.size ? [...new Set(ids.flatMap((id) => canonicalIdsAt(xw, id, at, { certain })))].sort() : ids;
+}
+
+function rightScope(xw, event) {
+  return event.subjects ?? recordedScope(xw, [event.subject], event.recorded_at ?? event.at, event.state === 'granted');
+}
+
+function groupScope(xw, ids) {
+  return [...new Set(ids.flatMap((id) => namesOf(xw, id).canonical_ids))].sort();
+}
+
 /**
  * Record a right for one use of one item. `authorize(recorded_by)` is injected
  * (rights stewards are an INT-026 role) and denies by default.
@@ -90,21 +102,25 @@ export function recordRight(ledger, xw, rec, { authorize = () => false } = {}) {
   if (!authorize(rec.recorded_by)) return { ok: false, rejection: { code: 'not_authorized' } };
   const who = identity(xw, rec.subject);
   if (who.code) return { ok: false, rejection: { code: who.code } };
+  const subjects = namesOf(xw, who.id).canonical_ids;
   // Re-grant after revocation (owner decision 2026-12-19): any authorised steward may
   // re-enable a revoked use, but only with a grant that starts after the latest revocation
   // and cites a licence reference not granted for that use before it.
   if (rec.state === 'granted') {
-    const members = new Set(namesOf(xw, who.id).canonical_ids);
-    const revs = ledger.log.filter((e) => e.type === 'revocation_recorded' && e.uses.includes(rec.use) && members.has(e.subject));
+    const members = new Set(subjects);
+    const covers = (event) => rightScope(xw, event).some((id) => members.has(id));
+    const revs = ledger.log.filter((e) => e.type === 'revocation_recorded' && e.uses.includes(rec.use) && covers(e));
     if (revs.length) {
-      const last = revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m));
+      // Latest by effect for the start date; latest by record for the licence, since a
+      // revocation recorded later may take effect earlier.
+      const last = { at: revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m)).at, seq: Math.max(...revs.map((e) => e.seq)) };
       if (ms(rec.valid_from) <= ms(last.at)) return { ok: false, rejection: { code: 'regrant_not_after_revocation' } };
-      const before = ledger.log.filter((e) => e.type === 'right_recorded' && e.use === rec.use && e.state === 'granted' && members.has(e.subject) && e.seq < last.seq).map((e) => e.licence_ref);
+      const before = ledger.log.filter((e) => e.type === 'right_recorded' && e.use === rec.use && e.state === 'granted' && covers(e) && e.seq < last.seq).map((e) => e.licence_ref);
       if (before.includes(rec.licence_ref)) return { ok: false, rejection: { code: 'licence_ref_revoked' } };
     }
   }
   const ev = {
-    type: 'right_recorded', seq: ledger.log.length, subject: who.id, use: rec.use, state: rec.state, source: rec.source,
+    type: 'right_recorded', seq: ledger.log.length, subject: who.id, subjects, use: rec.use, state: rec.state, source: rec.source,
     licence_ref: rec.licence_ref ?? null, grantor: rec.grantor, valid_from: rec.valid_from, valid_until: rec.valid_until ?? null,
     recorded_by: rec.recorded_by, recorded_at: rec.recorded_at, note: rec.note ?? null,
   };
@@ -131,7 +147,8 @@ export function recordDerivation(ledger, xw, { child, parents, recorded_by, reco
   // Refuse a cycle: no parent may already descend from the child.
   const desc = new Set(descendants(ledger, xw, c.id).map(finalOf));
   if (ps.some((p) => desc.has(finalOf(p)))) return { ok: false, rejection: { code: 'derivation_cycle' } };
-  const ev = { type: 'derivation_recorded', seq: ledger.log.length, child: c.id, parents: [...new Set(ps)].sort(), recorded_by, recorded_at };
+  const ev = { type: 'derivation_recorded', seq: ledger.log.length, child: c.id, parents: [...new Set(ps)].sort(),
+    child_scope: groupScope(xw, [c.id]), parent_scope: groupScope(xw, ps), recorded_by, recorded_at };
   ledger.log.push(ev);
   return { ok: true, seq: ev.seq };
 }
@@ -156,7 +173,8 @@ export function revoke(ledger, xw, { subject, uses = USES, reason, revoked_by, a
   const closed = USES.filter((u) => revokedUses.includes(u) || REQUIRES[u].some((q) => revokedUses.includes(q)));
   const seqs = [];
   for (const t of targets) {
-    const ev = { type: 'revocation_recorded', seq: ledger.log.length, subject: t, uses: revokedUses, reason, revoked_by, at, ambiguous: r.status === 'pending' };
+    const ev = { type: 'revocation_recorded', seq: ledger.log.length, subject: t, subjects: namesOf(xw, t).canonical_ids,
+      uses: revokedUses, reason, revoked_by, at, ambiguous: r.status === 'pending' };
     ledger.log.push(ev);
     seqs.push(ev.seq);
   }
@@ -177,19 +195,44 @@ export function propagation(ledger, xw, targets, uses) {
   };
 }
 
+/** Complete a crosswalk split's INT-029 re-check list with transitive rights derivations. */
+export function splitRecheck(ledger, xw, { canonical_ids, aliases, pending_aliases }) {
+  const affected = new Set(canonical_ids);
+  const derived = new Set();
+  const derivedAliases = new Set(aliases);
+  for (const id of canonical_ids) for (const child of descendants(ledger, xw, id)) {
+    const group = namesOf(xw, child);
+    for (const member of group.canonical_ids) if (!affected.has(member)) derived.add(member);
+    for (const alias of group.aliases) derivedAliases.add(alias);
+  }
+  return { canonical_ids: [...affected].sort(), derived: [...derived].sort(), aliases: [...derivedAliases].sort(),
+    pending_aliases: [...pending_aliases].sort(), uses: [...USES] };
+}
+
+function derivationScope(xw, event) {
+  return {
+    children: event.child_scope ?? recordedScope(xw, [event.child], event.recorded_at),
+    certainChildren: event.child_scope ?? recordedScope(xw, [event.child], event.recorded_at, true),
+    parents: event.parent_scope ?? recordedScope(xw, event.parents, event.recorded_at),
+  };
+}
+
 /** Every item derived (transitively) from `id`'s merged group. */
 export function descendants(ledger, xw, id) {
   const finalOf = (x) => namesOf(xw, x).canonical_id;
-  const edges = ledger.log.filter((e) => e.type === 'derivation_recorded');
+  const edges = ledger.log.filter((e) => e.type === 'derivation_recorded').map((e) => derivationScope(xw, e));
   const seen = new Set(); const out = [];
-  const queue = [finalOf(id)];
+  const root = finalOf(id);
+  const queue = [root];
   while (queue.length) {
     const cur = queue.shift();
     for (const e of edges) {
       if (!e.parents.some((p) => finalOf(p) === cur)) continue;
-      const c = finalOf(e.child);
-      if (seen.has(c) || c === finalOf(id)) continue;
-      seen.add(c); out.push(c); queue.push(c);
+      for (const child of e.children) {
+        const c = finalOf(child);
+        if (seen.has(c) || c === root) continue;
+        seen.add(c); out.push(c); queue.push(c);
+      }
     }
   }
   return out.sort();
@@ -200,13 +243,17 @@ function ownState(ledger, xw, group, use, t) {
   const members = new Set(group.canonical_ids);
   const evs = [];
   for (const e of ledger.log) {
-    if (e.type === 'right_recorded' && e.use === use && members.has(e.subject)) evs.push({ at: e.valid_from, kind: e.state, e });
-    else if (e.type === 'revocation_recorded' && e.uses.includes(use) && members.has(e.subject)) evs.push({ at: e.at, kind: 'revoked', e });
+    if (e.type === 'right_recorded' && e.use === use && rightScope(xw, e).some((id) => members.has(id))) evs.push({ at: e.valid_from, kind: e.state, e });
+    else if (e.type === 'revocation_recorded' && e.uses.includes(use) && rightScope(xw, e).some((id) => members.has(id))) evs.push({ at: e.at, kind: 'revoked', e });
   }
   if (!evs.length) return { state: 'unresolved', reason: 'no_record', records: false };
+  // A revocation in effect ends every grant that was on the ledger before it, including one
+  // whose start date is later. Only a grant recorded afterwards (recordRight's rules) can lift it.
+  const lastRevoked = Math.max(-1, ...evs.filter((x) => x.kind === 'revoked' && ms(x.at) <= ms(t)).map((x) => x.e.seq));
+  const effective = evs.filter((x) => ms(x.at) <= ms(t) && !(x.kind === 'granted' && x.e.seq < lastRevoked));
   // Per member, the latest effective event at t (ties: stricter wins).
   const latest = new Map();
-  for (const x of evs.filter((x) => ms(x.at) <= ms(t)).sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
+  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
   const now = [...latest.values()];
   const strict = (k) => now.filter((x) => x.kind === k);
   if (strict('revoked').length) return { state: 'denied', reason: 'revoked', records: true, seq: strict('revoked')[0].e.seq };
@@ -239,13 +286,20 @@ export function evaluate(ledger, xw, ref, use, at, _path = []) {
   if (own.state === 'denied') return { permitted: false, state: 'denied', reason: own.reason, use, canonical_id: id };
   // Parents cap the child.
   const parents = new Set();
-  for (const e of ledger.log) if (e.type === 'derivation_recorded' && namesOf(xw, e.child).canonical_id === id) for (const p of e.parents) parents.add(namesOf(xw, p).canonical_id);
+  let uncertainInheritance = false;
+  const members = new Set(group.canonical_ids);
+  for (const e of ledger.log) if (e.type === 'derivation_recorded') {
+    const scope = derivationScope(xw, e);
+    if (!scope.children.some((child) => members.has(child))) continue;
+    if (!scope.certainChildren.some((child) => members.has(child))) uncertainInheritance = true;
+    for (const p of scope.parents) parents.add(namesOf(xw, p).canonical_id);
+  }
   for (const p of [...parents].sort()) {
     const r = evaluate(ledger, xw, p, use, at, [..._path, id]);
     if (!r.permitted) return { permitted: false, state: r.state === 'denied' ? 'denied' : 'unresolved', reason: r.reason === 'derivation_cycle' ? 'derivation_cycle' : 'parent_not_permitted', use, canonical_id: id, via: { parent: p, reason: r.reason } };
   }
   // With parents and no own record, the child inherits the parents' permission; otherwise its own record decides.
-  if (parents.size && !own.records) return { permitted: true, state: 'granted', reason: 'granted', use, canonical_id: id, via: { inherited_from: [...parents].sort() } };
+  if (parents.size && !own.records && !uncertainInheritance) return { permitted: true, state: 'granted', reason: 'granted', use, canonical_id: id, via: { inherited_from: [...parents].sort() } };
   if (own.state === 'granted') return { permitted: true, state: 'granted', reason: 'granted', use, canonical_id: id };
   return { permitted: false, state: 'unresolved', reason: own.reason, use, canonical_id: id };
 }
