@@ -60,7 +60,9 @@ durable owner remains, and expiry can never empty the system.
 Account deletion (`handleAccountDelete` in `worker/index.js`) performs several independent deletes. The database
 refuses the final `DELETE FROM users` for the last owner. The handler asks `accountDeletionRefusal` first, so the
 last owner gets **409 `last_owner`** with nothing erased and the session intact, and an audit row (`user.delete`,
-failed). If the owner check itself cannot be read, the answer is **503 `owner_check_unavailable`**, also with
+failed). An account that has ever held a role, revoked or not, gets **409 `role_records_retained`** the same way,
+because `role_assignments` and `owner_bootstrap` keep a reference to the user. Whether those records may be erased or
+detached is an open owner decision; until it is made, nothing is deleted. If the owner check itself cannot be read, the answer is **503 `owner_check_unavailable`**, also with
 nothing erased. Two owners deleting their accounts at the same moment can both pass this check. The database then
 still refuses the second one's final delete, after its other rows are gone.
 

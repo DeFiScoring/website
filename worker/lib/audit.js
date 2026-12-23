@@ -36,7 +36,7 @@ export const sha256Hex = (s) => hex(sha256(enc(String(s))));
  */
 export const ACTIONS = Object.freeze({
   "user.patch":        { criticality: "critical", resource: "user",           fields: ["is_admin", "suspended_at", "note_added"] },
-  // A refused self-service deletion (the last durable owner, #243). An accepted
+  // A refused self-service deletion (the last durable owner, or an account with role records, #243). An accepted
   // one leaves no audit row: the person asked to be erased.
   "user.delete":       { criticality: "critical", resource: "user",           fields: ["error"] },
   "user.note":         { criticality: "routine",  resource: "user",           fields: ["note_added"] },

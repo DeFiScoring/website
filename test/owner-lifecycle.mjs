@@ -161,6 +161,13 @@ check("path delete account: preflight reports the last owner", await wouldRemove
   check("path delete account: an owner check that fails refuses (503) and erases nothing",
     blind.status === 503 && blind.json.error === "owner_check_unavailable" && (await held(A.id)) === before, blind.json);
   await db.prepare("DELETE FROM alert_rules WHERE id = 'own-r1'").run();
+  // Anyone who ever held a role, revoked included: the same clean refusal.
+  const Y = await signIn(0x5b);
+  await db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, status, granted_by, granted_at, reason, revoked_at) VALUES ('own-y', ?, 'auditor', 'revoked', 'fixture', 1, 'fixture', 2)").bind(Y.id).run();
+  const yBefore = await held(Y.id);
+  const kept = await call("/api/account/delete", { cookie: Y.cookie, method: "POST", body: {} });
+  check("path delete account: a former role holder is refused before anything is erased", kept.status === 409 && kept.json.error === "role_records_retained" && (await held(Y.id)) === yBefore, { kept: kept.json, yBefore, after: await held(Y.id) });
+  check("path delete account: a former role holder stays signed in", (await call("/api/auth/me", { cookie: Y.cookie })).status === 200);
   // Control: an account that is not the last owner is deleted as before.
   const Z = await signIn(0x5a);
   const gone = await call("/api/account/delete", { cookie: Z.cookie, method: "POST", body: {} });
