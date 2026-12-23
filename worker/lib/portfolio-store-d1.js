@@ -64,12 +64,15 @@ export class D1PortfolioStore {
 
   /* ---------- portfolios and sources ---------- */
 
-  async createPortfolio(userId, { name, base_currency = "USD" } = {}) {
+  /** `max`: the most portfolios the account may hold; no ceiling when absent. */
+  async createPortfolio(userId, { name, base_currency = "USD" } = {}, { max = null } = {}) {
     if (typeof name !== "string" || !name.trim() || name.length > 100) return fail("invalid_request", 400, { field: "name" });
     if (!/^[A-Z]{3}$/.test(base_currency)) return fail("invalid_request", 400, { field: "base_currency" });
     const id = newId("prt", this.random), now = this.clock();
-    await this.db.prepare(`INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(id, userId, name.trim(), base_currency, now, now).run();
+    const r = await this.db.prepare(`INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT COUNT(*) FROM portfolios WHERE user_id = ?) < ?`)
+      .bind(id, userId, name.trim(), base_currency, now, now, max, userId, max).run();
+    if (r.meta.changes !== 1) return fail("too_many_portfolios", 409, { max });
     return { ok: true, portfolio: await this.getPortfolio(userId, id) };
   }
 
@@ -240,6 +243,32 @@ export class D1PortfolioStore {
         : fail("invalid_transition", 409, { status: cur?.status ?? null });
     }
     return { ok: true, already_confirmed: false, run_id: runId, ...result, replaced: res[1].meta.changes };
+  }
+
+  /** One import run of a portfolio, for review before or after it is confirmed. */
+  async getImportRun(userId, portfolioId, runId) {
+    const r = await this.db.prepare(`SELECT r.id, r.source_id, r.status, r.preview_json, r.result_json, r.created_at, r.confirmed_at
+      FROM portfolio_import_runs r JOIN portfolios p ON p.id = r.portfolio_id JOIN portfolio_sources s ON s.id = r.source_id
+      WHERE r.id = ? AND r.portfolio_id = ? AND p.user_id = ? AND s.type = 'file'`).bind(runId, portfolioId, userId).first();
+    if (!r) return NOT_FOUND;
+    return { ok: true, run: { run_id: r.id, source_id: r.source_id, status: r.status, preview: JSON.parse(r.preview_json),
+      result: r.result_json ? publicResult(JSON.parse(r.result_json)) : null, created_at: r.created_at, confirmed_at: r.confirmed_at } };
+  }
+
+  /** The portfolio's file sources, and how many previews await a decision. */
+  async fileSources(userId, portfolioId) {
+    const { results } = await this.db.prepare(`SELECT s.id AS source_id, s.label,
+        (SELECT COUNT(*) FROM portfolio_import_runs r WHERE r.source_id = s.id AND r.status = 'preview') AS open_previews
+      FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
+      WHERE s.portfolio_id = ? AND p.user_id = ? AND s.type = 'file' ORDER BY s.created_at, s.id`).bind(portfolioId, userId).all();
+    return results;
+  }
+
+  /** Remove a file source that never held a run, after a refused first preview. */
+  async dropUnusedSource(userId, sourceId) {
+    await this.db.prepare(`DELETE FROM portfolio_sources WHERE id = ? AND type = 'file'
+      AND portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.source_id = portfolio_sources.id)`).bind(sourceId, userId).run();
   }
 
   async discardPreview(userId, runId) {

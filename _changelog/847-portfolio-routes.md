@@ -1,0 +1,9 @@
+## Unreleased — Private portfolio routes and stored snapshots (#847, #1024)
+
+- New signed-in routes manage portfolios: members, file imports, snapshots and the plan's wallet limits. All are off until `PORTFOLIO_API_ENABLED` is `"true"`.
+- Migration 0069 stores snapshot requests and sealed snapshots. Neither can be edited; a correction is a new version. Account export and deletion include them.
+- A snapshot is complete only when every wallet, price, token and exchange-rate source was read by its cutoff. No source is connected yet, so requests stay pending with no figures.
+- A plan change, an unlink or an unwatch now stops monitoring wallets that no longer fit, in every portfolio. Nothing is deleted.
+- Fixed: a sign-in wallet left out of a portfolio's totals could be removed without the recovery step.
+- Fixed: an imported account could be monitored outside the plan's wallet limit.
+- File imports now match a contract to a known asset on the chain the file names.

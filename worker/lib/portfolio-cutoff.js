@@ -145,6 +145,15 @@ export function sealView(input) {
       rows: state === 'unread' ? null : rows,
     });
   }
+  // With value_every_holding, a held asset the manifest has no price for leaves
+  // the view partial: the list was fixed before the wallet was read.
+  const unpriced = new Set();
+  if (policy.value_every_holding === true) {
+    const priced = new Set(policy.market || []);
+    for (const p of partitions) if (p.kind === 'wallet' && p.state === 'ok') {
+      for (const row of p.rows) if (!priced.has(row.asset_id)) unpriced.add(nonemptyString(row.asset_id) ? row.asset_id : 'unidentified');
+    }
+  }
   // One branch per chain.
   const branchProblems = [];
   const perChain = new Map();
@@ -165,7 +174,7 @@ export function sealView(input) {
     }
   }
   const unread = partitions.filter((p) => p.state === 'unread');
-  const status = branchProblems.length ? 'rejected' : unread.length ? 'partial' : 'complete';
+  const status = branchProblems.length ? 'rejected' : unread.length || unpriced.size ? 'partial' : 'complete';
   const body = {
     schema: 'portfolio-view/1',
     book_id: snapshot.book_id,
@@ -177,7 +186,8 @@ export function sealView(input) {
     status,
     required: required.length,
     coverage: { ok: partitions.filter((p) => p.state === 'ok').length, absent: partitions.filter((p) => p.state === 'absent').length, unread: unread.length },
-    missing: unread.map((p) => ({ kind: p.kind, key: p.key, reason: p.reason })),
+    missing: [...unread.map((p) => ({ kind: p.kind, key: p.key, reason: p.reason })),
+      ...[...unpriced].sort().map((key) => ({ kind: 'market', key, reason: 'not_in_manifest' }))],
     branch_problems: branchProblems,
     partitions,
     supersedes: input.supersedes ?? null,

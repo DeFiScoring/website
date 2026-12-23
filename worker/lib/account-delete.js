@@ -29,6 +29,12 @@ const ACCOUNT_RISK_DELETES = [
 
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
+// Snapshot jobs and sealed views (#847, migration 0069).
+const PORTFOLIO_VIEW_DELETES = [
+  ["portfolio_views", "DELETE FROM portfolio_views WHERE job_id IN (SELECT job_id FROM portfolio_view_jobs WHERE user_id = ?)"],
+  ["portfolio_view_jobs", "DELETE FROM portfolio_view_jobs WHERE user_id = ?"],
+];
+
 const RISK_RUN_DELETES = [
   ["scenario_runs", "DELETE FROM scenario_runs WHERE user_id = ?"],
   ["portfolio_exposures", `DELETE FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios})`],
@@ -42,7 +48,7 @@ const RISK_RUN_DELETES = [
  */
 export async function eraseAccountRiskData(db, userId) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -85,6 +91,7 @@ export const USER_SCOPED = [
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
   ...RISK_RUN_DELETES,
+  ...PORTFOLIO_VIEW_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],

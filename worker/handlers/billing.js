@@ -15,6 +15,7 @@ import {
   isConfigured, createCheckoutSession, createPortalSession,
   verifyWebhook, tierForPriceId, getCustomer, getSubscription as stripeGetSubscription,
 } from "../lib/stripe.js";
+import { syncPlanMembership } from "../lib/plan-membership-sync.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -267,6 +268,8 @@ async function markPastDue(env, invoice) {
   await env.HEALTH_DB.prepare(
     "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ?"
   ).bind(Date.now(), invoice.customer).run();
+  const row = await env.HEALTH_DB.prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ?").bind(invoice.customer).first();
+  if (row) await syncPlanMembership(env, row.user_id);
 }
 
 async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
@@ -298,4 +301,5 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
     now, now
   ).run();
+  await syncPlanMembership(env, userId);
 }
