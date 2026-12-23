@@ -406,8 +406,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   font-variant-numeric: tabular-nums; text-align: right; min-width: 64px;
 }
 .defi-ledger__row.is-base .defi-ledger__amt { color: var(--defi-text); }
-.defi-ledger__row.is-up .defi-ledger__amt { color: var(--defi-good); }
-.defi-ledger__row.is-down .defi-ledger__amt { color: var(--defi-bad); }
+.defi-ledger__row.is-up .defi-ledger__amt { color: var(--tok-direction-up); }
+.defi-ledger__row.is-down .defi-ledger__amt { color: var(--tok-direction-down); }
 /* The clamp reads as neither a bonus nor a penalty, because it is neither —
    it is the scale ending. */
 .defi-ledger__row.is-clamp .defi-ledger__amt { color: var(--defi-warn); }
@@ -431,6 +431,10 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-band--Good, .defi-alignment--slight-drift { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
 .defi-band--Fair, .defi-alignment--drifting { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
 .defi-band--Poor, .defi-alignment--off-target { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
+/* A score band is a risk reading, not a data status (#533). */
+.defi-band--Excellent { color: var(--tok-severity-low); }
+.defi-band--Fair { color: var(--tok-severity-elevated); }
+.defi-band--Poor { color: var(--tok-severity-severe); }
 .defi-heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 /* When the heatmap renders its empty-state placeholder, let it span every
    column so the message reads as a normal sentence instead of one word per

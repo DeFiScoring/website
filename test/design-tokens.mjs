@@ -69,7 +69,15 @@ for (const th of T.themes) {
   const stale = known.filter((x) => !got.includes(x));
   check(`${th}: recorded collisions are all still real (list only shrinks)`, stale.length === 0, stale);
 }
-check("light proposal shares no colour value between groups", DT.groupCollisions(T, "light").length === 0, DT.groupCollisions(T, "light"));
+for (const th of T.themes) check(`${th}: no colour value is shared between groups (palette B)`, DT.groupCollisions(T, th).length === 0, DT.groupCollisions(T, th));
+{
+  // Risk readings must not follow the data-status colours when those change.
+  const dash = read("assets/css/dashboard.css"), audits = read("dashboard/audits.html");
+  const last = (src, sel) => [...src.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].split(",").some((s) => s.trim().endsWith(sel))).map((m) => (m[2].match(/(?:^|[\s;])color:\s*([^;]+)/) || [])[1]).filter(Boolean).pop();
+  const want = [[dash, ".defi-band--Excellent", "low"], [dash, ".defi-band--Fair", "elevated"], [dash, ".defi-band--Poor", "severe"], [audits, ".sev-clean", "low"], [audits, ".sev-medium", "elevated"], [audits, ".sev-high", "severe"]];
+  const off = want.filter(([src, sel, k]) => last(src, sel) !== `var(--tok-severity-${k})`).map(([src, sel]) => `${sel}: ${last(src, sel)}`);
+  check("score bands and audit severities use the severity colours, not data status", off.length === 0, off);
+}
 
 section("3. every band and status is distinguishable without colour");
 const sev = T.groups.severity.tokens;
