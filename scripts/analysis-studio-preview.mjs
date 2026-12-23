@@ -14,7 +14,7 @@ export async function buildAnalysisStudio(outdir) {
       define: { __STUDIO_EVIDENCE__: JSON.stringify(fixtureEvidence()) } }),
     copyFile(resolve(source, 'index.html'), resolve(outdir, 'index.html')),
     copyFile(resolve(root, 'assets/css/tokens.css'), resolve(outdir, 'tokens.css')),
-    copyFile(resolve(root, 'assets/css/analysis-studio.css'), resolve(outdir, 'studio.css')),
+    copyFile(resolve(source, 'studio.css'), resolve(outdir, 'studio.css')),
   ]);
   const [html, tokens, css, module] = await Promise.all(['index.html', 'tokens.css', 'studio.css', 'studio.js']
     .map((file) => readFile(resolve(outdir, file), 'utf8')));

@@ -7,7 +7,7 @@
 | Issue | Generator | Committed record | State on this revision |
 |---|---|---|---|
 | #832 V1 | `scripts/validation/pilot-decision.mjs` | `docs/decisions/ethereum-pilot-decision.json` | `not_yet_decidable`; unsigned; 0 structural problems; 8 lines without an accountable reviewer |
-| #833 V2 | `scripts/validation/ui-release-gate.mjs` | `docs/validation/ui-release-gate.json` | 203 rows; 199 design-complete, 0 implemented, 0 tested, 0 released; 33 routes without an owner; every capability blocked |
+| #833 V2 | `scripts/validation/ui-release-gate.mjs` | `docs/validation/ui-release-gate.json` | 203 rows; 199 design-complete, 0 implemented, 0 tested, 0 released; every check has an owning issue; every capability blocked |
 | #834 V3 | `scripts/validation/release-matrix.mjs` | `docs/decisions/release-matrix.json` | every product and class `untested`; nothing can be enabled |
 
 ## #832: Ethereum pilot decision record
@@ -52,7 +52,7 @@ Line status on `7d2f4888`:
 
 ## #833: UI release gate
 
-The map is seeded from `docs/design/issue-713/pass3/Coverage3.dc.html`. It complements the design register in #905 and does not replace it. Design status and frames come from that page. Route owner, capability, flag, plan, sample data, implementation PR, test and reviewer start empty, because none has been observed.
+The map is seeded from `docs/design/issue-713/pass3/Coverage3.dc.html`. It complements the design register in #905 and does not replace it. Design status and frames come from that page. The owner of a check is the issue that delivers it, from `docs/design/issue-713/coverage.json`. Its capability and flag come from the route registry, `docs/validation/route-coverage/routes.json`; a check with no route takes the release wave of its issue. Plan, sample data, implementation PR, test and reviewer stay empty until a reviewer records them.
 
 Rules the suite checks:
 - **Map.** Fail on:
@@ -72,7 +72,9 @@ Rules the suite checks:
 - **Release.** An unresolved row blocks its own capability only.
 - **Failures.** A failure entry needs fixture, route, screenshot or recording, severity, owner and retest.
 
-**Unrun on this revision:** all 7 widths, all 7 device checks and all 8 mobile report checks. There is no live candidate route, no real device and no manual screen-reader pass, and the Pro report route is not served (S03, `/api/v2/reports`).
+**Run on this revision:** the 7 widths, in emulated Chromium on a local build (`docs/validation/route-coverage/sweep.json`). 768 px fails: `/research/` scrolls sideways. A width that passes here says nothing about a real device.
+
+**Unrun on this revision:** all 7 device checks and all 8 mobile report checks. There is no live candidate route, no real device and no manual screen-reader pass, and the Pro report route is not served (S03, `/api/v2/reports`).
 
 ## #834: release matrix
 
@@ -109,8 +111,7 @@ Each of these, applied by hand, is caught by the suite:
   Exact step: choose R29 (a) or (b) in `docs/handoffs/2026-12-15/owner-closeout/10-owner-decision-register.md` (#898), then fill `signature` and rerun the generator.
 - **#833:**
   - Claude Design frames (#716);
-  - route owners for the 33 legacy routes;
-  - capability assignment per row;
+  - people: each check is owned by an issue, and the owner names who is accountable for it;
   - real iOS Safari and Android Chrome runs;
   - a manual screen-reader pass;
   - a reviewer for each tested row.
