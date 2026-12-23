@@ -95,6 +95,8 @@ html { scroll-padding-top: 88px; }
   .rs-table thead tr::before { content: "Sort by"; color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; margin-right: 2px; }
   .rs-table thead th { display: block; padding: 0; border: 0; }
   .rs-table thead th:not([data-sort]) { display: none; }
+  /* Nothing to sort: no empty "Sort by" bar. */
+  .rs-table:not(:has(thead [data-sort])) thead { display: none; }
   .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
   .rs-table, .rs-table tbody, .rs-table tr, .rs-table caption { display: block; width: 100%; }
   .rs-table tr { border: 1px solid var(--ds-border); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
@@ -103,9 +105,8 @@ html { scroll-padding-top: 88px; }
   .rs-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
   .rs-table .rs-secondary { display: none; }
   .rs-table tr > [data-label="Rank"], .rs-table tr > [data-label="Asset"] { display: inline-block; vertical-align: top; }
-  /* Wide enough for "Unranked" and its reason: the asset then takes the next line. */
-  .rs-table tr > [data-label="Rank"] { min-width: 4.5em; max-width: 100%; }
-  .rs-table tr > [data-label="Asset"] { width: calc(100% - 5em); }
+  .rs-table tr > [data-label="Rank"] { width: 7em; }
+  .rs-table tr > [data-label="Asset"] { width: calc(100% - 7.5em); }
   .rs-more { display: block; }
 }
 .rs-historical { padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
@@ -349,7 +350,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .dx-paths { list-style: none; margin: 0; padding: 0; }
 .dx-paths li { margin: 0 0 4px; overflow-wrap: anywhere; }
 .dx-meta dd .rs-id, .dx-tree .rs-id { overflow-wrap: anywhere; }
-@media (max-width: 900px) {
+@media (max-width: 760px) {
   /* Nothing to sort: no empty "Sort by" bar; each stacked cell carries its data-label. */
   .rs-table.dx-nosort thead { display: none; }
 }
