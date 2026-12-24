@@ -301,6 +301,16 @@ jobs:
       - name: Dry-run gate fixtures (recorded + live negatives)
         run: node test/dryrun.mjs --live
 
+      # The Pages build and its parity with the Jekyll output built above, so a
+      # pull request that breaks either one turns CI verdict red (#572). Same
+      # three commands as pages.yml's build and parity jobs, which stay beside
+      # the credentialed preview jobs. Goes with Jekyll (#79).
+      - name: Pages build, publish list and parity with Jekyll (#572)
+        run: |
+          RELEASE_SHA=$(git rev-parse HEAD) npm run build
+          node scripts/publish-manifest.mjs --dir dist --target pages
+          node scripts/parity.mjs
+
       # Keyboard/focus checks for the onboarding dialog and the mobile drawer
       # (test/onboarding-a11y.cjs) need the _site/ built above and a real
       # Chromium, which is why they run here and not in the worker job.

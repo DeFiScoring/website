@@ -220,8 +220,9 @@ evidence is:
   …") and some are skipped by design. Block force pushes and deletion. The
   proposed policy, with the owner's open decisions, is
   `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
-  the result offline (docs/release-publisher.md step 2). Pages checks are not
-  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
+  the result offline (docs/release-publisher.md step 2). The Pages
+  build, its publish list and parity are inside the verdict through the
+  browser job of `tests.yml` (#572); only the preview upload is not.
 - **OWNER-78-2:** environment `production` → deployment branches `main`
   only. Keep the Worker token there, then delete the repository-level secret
   of the same name.

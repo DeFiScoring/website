@@ -213,31 +213,22 @@ choice. Consequences for this change and the S02 patch:
   checks. They stay as workflow-internal aggregates: each states one end
   state for its own workflow, and `test/workflow-guards.mjs` keeps checking
   that they need every other job. Nobody adds them to branch protection.
-- **The Pages checks must feed `CI verdict`.** On #698's head,
-  `.github/ci-verdict.json` lists `pages.yml` under `uncovered`, because Build
-  site and Parity run in the same workflow as the credentialed jobs. The
+- **The Pages checks must feed `CI verdict`.** `.github/ci-verdict.json`
+  lists `pages.yml` under `uncovered`, because it also holds the credentialed
+  jobs. The
   promote lane does not change that: `rc`, `verify-rc`, `production` and
   `verify-production` run on push to main only, after merge, so they are
   never part of a PR or merge-queue verdict. What the verdict needs is the
   credential-free part, and the S02R patch keeps it separable:
   `test/pages-workflow.mjs` asserts that `build` and `parity` hold no secret,
   name no environment and need nothing but each other.
-- **Requirement for S03 / #698** (the wiring is in `ci.yml` and
-  `.github/ci-verdict.json`, outside this branch):
-  1. Move the `build` and `parity` jobs of `pages.yml` into a reusable
-     workflow (`on: workflow_call`, outputs `revision`, `head_sha`,
-     `merged_onto`, `digest`, `artifact_id`), and call it from `pages.yml`
-     in their place, so the preview and promote jobs keep their
-     `needs.build.outputs.*`. The file does not exist until that change
-     adds it.
-  2. In `ci.yml`, add a `pages` job that calls the same reusable workflow
-     with no `secrets:`, and add `pages` to `verdict.needs`.
-  3. In `.github/ci-verdict.json`, add a `pages` prerequisite
-     (`workflow: pages-checks.yml`, `required_on: [pull_request,
-     merge_group]`) and remove the `pages.yml` entry from `uncovered`.
-  4. Re-target `test/workflow-guards.mjs` "aggregate" rules and
-     `test/pages-workflow.mjs` job lookups to the split files in the same
-     change.
+- **Done on 2026-12-23 (#572), without a reusable workflow.** The browser job
+  of `tests.yml` already builds the Jekyll output, so it now also runs the
+  Pages build, the publish list and `scripts/parity.mjs`. `tests.yml` is a
+  prerequisite of `CI verdict`, so a pull request that breaks the Pages build
+  or parity cannot merge. `test/workflow-guards.mjs` fails if the step is
+  removed or soft-failed. `pages.yml` keeps its own `build` and `parity` jobs,
+  because the preview and promote jobs use their artifact.
   Making `pages.yml` itself callable is not recommended: it holds the
   `pages-preview` and `pages-production` secrets, a called run of a labelled
   PR would request the `pages-preview` environment and wait for its
