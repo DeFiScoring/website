@@ -43,7 +43,7 @@ function section(track, reports) {
     : `<p>Published ${esc(r.published_on)} for <code>${esc(r.version_id)}</code>.</p>
     <div class="mh-scroll" tabindex="0" role="region" aria-label="${esc(track.name)} validation table"><table class="mh-table mh-index">
       <caption>${esc(track.name)}: validation results</caption><thead><tr>${COLS.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead>
-      <tbody>${rowsFor(r).map(([name, p, result]) => `<tr data-status="${esc(p.status)}"><th scope="row">${esc(name)}</th>${[result, p.data_range.replace("..", " to "), p.event_count, p.model_version, p.report_hash]
+      <tbody>${rowsFor(r).map(([name, p, result]) => `<tr data-status="${esc(p.status)}"><th scope="row">${esc(name)}</th>${[result, p.data_range.split("..").join(" to "), p.event_count, p.model_version, p.report_hash]
     .map((v, i) => `<td data-label="${COLS[i + 1]}">${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>`;
   return `  <section aria-labelledby="${id}" data-class="${esc(track.class_label)}">\n    <h2 id="${id}">${esc(track.name)}</h2>\n    ${body}\n  </section>`;
