@@ -9,6 +9,7 @@
   "currency": "USD",
   "fx": null,
   "unit": "1",
+  "display_unit": "1",
   "cutoff": "2026-12-10T13:00:00Z",
   "observed_at": "2026-12-10T13:00:00Z",
   "mode": "current",
@@ -187,6 +188,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:02a2dd7463be846ad9634540615ceb006fce09cb78e9954ca090f8a6340a7799"
+    "content_digest": "sha256:2bfc377c945380e3be52d12a0d58c2b0f86a5ce5fe52f5abce6ef17bfaadc8f6"
   }
 }

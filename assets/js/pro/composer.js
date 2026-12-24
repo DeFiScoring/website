@@ -15,8 +15,8 @@
 //   MANDATORY_DISCLOSURES
 // ----------------------------------------------------------------------------
 
-import { scopedLabel, SECTION_IDS } from "./revision.js";
-import { dec, fixed, isDecimal } from "./canon.js";
+import { lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
+import { dec, fixed } from "./canon.js";
 
 export const PREVIEW_SCHEMA = "report-preview/1";
 
@@ -70,13 +70,13 @@ export function setSettings(layout, patch) {
 export function currencySwitch(revision, ccy) {
   if (ccy === revision.currency) return { ok: true, rate: "1" };
   const fx = revision.fx?.[ccy];
-  if (!fx || !isDecimal(fx.rate)) return { ok: false, reason: "fx_unknown", message: `No dated ${ccy} rate in this revision; the currency cannot be switched.` };
+  if (!usableRate(fx?.rate)) return { ok: false, reason: "fx_unknown", message: `No dated ${ccy} rate in this revision; the currency cannot be switched.` };
   return { ok: true, rate: fx.rate, as_of: fx.as_of };
 }
 
 export function staleEvidence(revision, { now, maxAgeHours = 24 } = {}) {
   const limit = Date.parse(now) - maxAgeHours * 3600e3;
-  return revision.evidence.filter((e) => e.status === "stale" || Date.parse(e.observed_at) < limit).map((e) => e.id);
+  return revision.evidence.filter((e) => e.status === "stale" || !(Date.parse(e.observed_at) >= limit)).map((e) => e.id);
 }
 
 /**
@@ -98,10 +98,14 @@ export function sourceFreshness(revision, { now, maxAgeHours = 24 } = {}) {
 }
 
 const UNIT_LABEL = { "1": "", "1000": " thousand", "1000000": " million" };
+const UNIT_FACTOR = { "1": "1", "1000": "0.001", "1000000": "0.000001" };
+// `v` is the exact amount in the revision's currency. Convert and scale exactly,
+// then round once, so the printed figure and the CSV/JSON value cannot disagree.
 function money(v, unit, ccy, rate = "1") {
   if (v == null) return null;
-  const scaled = dec.div(dec.mul(v, rate), unit, 6);
-  return { value: dec.round(dec.mul(v, rate), 2), display: `${fixed(scaled, unit === "1" ? 2 : 3)} ${ccy}${UNIT_LABEL[unit]}` };
+  const converted = dec.mul(v, rate);
+  const scaled = dec.mul(converted, UNIT_FACTOR[unit]);
+  return { value: dec.round(converted, 2), display: `${fixed(scaled, unit === "1" ? 2 : 3)} ${ccy}${UNIT_LABEL[unit]}` };
 }
 
 /**
@@ -138,21 +142,35 @@ export function previewModel(revision, layout, opts = {}) {
   const accountLabel = new Map(revision.positions.filter((p) => p.account_id)
     .map((p) => [p.account_id, scopedLabel(p.account_label, scopedLabel(p.account_id, "Wallet"))]));
   for (const a of revision.wallet_scope?.accounts || []) accountLabel.set(a.ref, a.label);
+  distinctLabels(accountLabel);
+  const withheldFigures = revision.state === "withheld";
+  // A hidden value must not be readable from a total, a loan figure or a flow.
+  const hideValues = withheldFigures || restricted.has("value");
+  // Totals are summed from the frozen rows and rounded once, after conversion.
+  // A group with rows but nothing assessed has no value; it is not worth zero.
+  const total = (rows, emptyIsZero = false) => {
+    const known = rows.filter((p) => p.status === "assessed");
+    if (hideValues || (!known.length && !emptyIsZero)) return null;
+    return money(dec.sum(known.map((p) => p.value)), unit, ccy, cs.rate);
+  };
 
   const positions = revision.positions.map((p) => {
     const row = {
       id: p.id, kind: p.kind, section: p.section, chain: p.chain, asset: p.asset, status: p.status, reason: p.reason,
-      value: revision.state === "withheld" ? null : money(p.value, unit, ccy, cs.rate),
+      value: withheldFigures ? null : money(p.value, unit, ccy, cs.rate),
       quantity: p.quantity, unit_scale: p.unit_scale, observed_at: p.observed_at, evidence_ids: p.evidence_ids,
       ...(p.account_id ? { account: accountLabel.get(p.account_id) } : {}),
     };
+    if (accountLabel.size && !p.account_id) row.account = UNASSIGNED;
     for (const f of restricted) if (f in row && row[f] != null) { row[f] = null; redactions.push(`${p.id}.${f}`); }
     return row;
   });
 
+  const byPosition = new Map(revision.positions.map((p) => [p.id, p]));
+  const rowsOf = (ids) => ids.map((id) => byPosition.get(id));
   const subtotals = revision.subtotals.map((s) => ({
     section: s.section, kind: s.kind,
-    value: revision.state === "withheld" ? null : money(s.value_assessed, unit, ccy, cs.rate),
+    value: total(rowsOf(s.position_ids)),
     coverage: s.coverage,
     label: `${s.section} ${s.kind}: ${s.coverage.label}`,
   }));
@@ -176,14 +194,15 @@ export function previewModel(revision, layout, opts = {}) {
 
   const wallet_scope = revision.wallet_scope && {
     counts: revision.wallet_scope.counts,
-    accounts: revision.wallet_scope.accounts.map((a) => ({ alias: a.label, state: a.state })),
+    accounts: revision.wallet_scope.accounts.map((a) => ({ alias: accountLabel.get(a.ref), state: a.state })),
   };
-  const withheldFigures = revision.state === "withheld";
-  const account_subtotals = (revision.account_subtotals || []).map((a) => ({
-    account: accountLabel.get(a.account_id), coverage: a.coverage.label,
-    holdings: withheldFigures ? null : money(a.holdings_value_assessed, unit, ccy, cs.rate),
-    debt: withheldFigures ? null : money(a.debt_value_assessed, unit, ccy, cs.rate),
-  }));
+  const account_subtotals = (revision.account_subtotals || []).map((a) => {
+    const rows = rowsOf(a.position_ids);
+    // Zero debt is a finding only when every row of the account was read.
+    return { account: accountLabel.get(a.account_id) || UNASSIGNED, coverage: a.coverage.label,
+      holdings: total(rows.filter((p) => p.kind !== "debt"), a.coverage.complete),
+      debt: total(rows.filter((p) => p.kind === "debt"), a.coverage.complete) };
+  });
   // Flows: what the member gave and received. Venue totals stay detail.
   const flows = revision.flows && !withheldFigures ? {
     economic: revision.flows.economic.map((e) => ({ id: e.id, kind: e.kind, gave: e.gave, received: e.received, hops: e.hops, venue_detail: e.venue_detail, evidence: e.evidence || [],
@@ -191,6 +210,7 @@ export function previewModel(revision, layout, opts = {}) {
     costs: revision.flows.costs || [],
     counts: revision.flows.counts, unresolved: revision.flows.unresolved, quarantine: revision.flows.quarantine,
   } : null;
+  if (flows && restricted.has("quantity")) redactFlowAmounts(flows, redactions);
   // Optional accepted explanation (#871). It is never a computed figure, it
   // must have been accepted for this exact revision, and it carries no cost,
   // spend or grant fields into the output. Turning it off changes nothing else.
@@ -198,7 +218,10 @@ export function previewModel(revision, layout, opts = {}) {
     enabled: opts.include_commentary !== false && shown.has("notes"), stale });
 
   const scenarioById = new Map(revision.scenarios.map((s) => [s.id, s]));
-  const scenarios = revision.state === "withheld" ? [] : Object.entries(revision.lending).map(([id, markets]) => ({
+  const marketKey = (m) => `${m.account_id || ""}|${m.market}`;
+  const exactBuffers = (id) => new Map(lendingMetrics(revision.positions, { exact: true, shock: scenarioById.get(id)?.shock || "0", accounts: scenarioById.get(id)?.accounts || null })
+    .map((m) => [marketKey(m), m.buffer_exact]));
+  const scenarios = withheldFigures ? [] : Object.entries(revision.lending).map(([id, markets]) => ({ id, markets, exact: exactBuffers(id) })).map(({ id, markets, exact }) => ({
     id, shock: id === "baseline" ? "0" : scenarioById.get(id)?.shock,
     label: id === "baseline" ? "Baseline" : scenarioById.get(id)?.label || id,
     ...(scenarioById.get(id)?.accounts ? { accounts: scenarioById.get(id).accounts.map((ref) => accountLabel.get(ref)).filter(Boolean),
@@ -206,9 +229,10 @@ export function previewModel(revision, layout, opts = {}) {
     markets: markets.map((m) => ({
       ...(m.account_id ? { account: accountLabel.get(m.account_id) || m.account_id } : {}),
       market: m.market, status: m.status, reason: m.reason || null, coverage: m.coverage.label,
-      ltv: m.ltv, health_factor: m.health_factor, health_factor_display: m.health_factor == null ? (m.status === "no_debt" ? "No debt" : "Withheld") : fixed(m.health_factor, 4),
-      buffer: m.buffer == null ? null : money(m.buffer, unit, ccy, cs.rate),
-      breach: !!m.breach, at_threshold: !!m.at_threshold,
+      ...(hideValues ? { status: "withheld", reason: "restricted" } : {}),
+      ltv: hideValues ? null : m.ltv, health_factor: hideValues ? null : m.health_factor, health_factor_display: hideValues ? "Withheld" : m.health_factor == null ? (m.status === "no_debt" ? "No debt" : "Withheld") : fixed(m.health_factor, 4),
+      buffer: hideValues || m.buffer == null ? null : money(exact.get(marketKey(m)) ?? m.buffer, unit, ccy, cs.rate),
+      breach: !hideValues && !!m.breach, at_threshold: !hideValues && !!m.at_threshold,
     })),
   }));
 
@@ -226,14 +250,16 @@ export function previewModel(revision, layout, opts = {}) {
     unit, paper: layout.settings?.paper || "A4", logo_placeholder: !!layout.settings?.logo_placeholder,
     model: revision.model, methods: revision.methods, policy_versions: revision.policy_versions,
     qualifications: revision.qualifications, coverage: revision.coverage,
-    sections, positions, subtotals, scenarios, exclusions: revision.exclusions,
+    sections, positions, subtotals, scenarios,
+    exclusions: revision.exclusions.map((x) => { const a = positions.find((p) => p.id === x.position_id)?.account; return a ? { ...x, account: a } : x; }),
     account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
     ...(wallet_scope ? { wallet_scope, consolidated_exposure: {
-      holdings: withheldFigures ? null : money(revision.consolidated_exposure.holdings, unit, ccy, cs.rate),
-      debt: withheldFigures ? null : money(revision.consolidated_exposure.debt, unit, ccy, cs.rate),
+      holdings: total(revision.positions.filter((p) => p.kind !== "debt")),
+      debt: total(revision.positions.filter((p) => p.kind === "debt")),
     } } : {}),
     // Attached sections render only inside a section this layout shows.
-    attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section)),
+    attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section))
+      .map((a) => (restricted.has("value") ? { ...a, notes: [], rows: a.rows.map((r) => ({ ...r, value: null, reason: "restricted" })) } : a)),
     // Attached rows are frozen text: never converted or scaled. They keep the
     // revision's own currency at unit 1, whatever display currency or unit the
     // layout picked, and every output says so (#783, #784).
@@ -241,6 +267,28 @@ export function previewModel(revision, layout, opts = {}) {
     notes, hidden_notes: hiddenNotes, redactions,
     disclosures: MANDATORY_DISCLOSURES.map((d) => ({ ...d, locked: true })),
   };
+}
+
+const UNASSIGNED = "No wallet recorded";
+
+/** Two wallets may carry the same alias; the report still has to tell them apart. */
+function distinctLabels(labels) {
+  const used = new Set(labels.values());
+  const seen = new Set();
+  for (const [ref, label] of [...labels.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (!seen.has(label)) { seen.add(label); continue; }
+    let n = 2;
+    while (used.has(`${label} ${n}`)) n++;
+    labels.set(ref, `${label} ${n}`);
+    used.add(`${label} ${n}`);
+  }
+}
+
+/** Flow amounts are token quantities, so the quantity permission covers them. */
+function redactFlowAmounts(flows, redactions) {
+  flows.economic = flows.economic.map((e) => ({ ...e, gave: { ...e.gave, amount: null }, received: { ...e.received, amount: null }, venue_detail: null }));
+  flows.costs = flows.costs.map((c) => ({ ...c, amount: null }));
+  redactions.push(...flows.economic.map((e) => `${e.id}.amounts`), ...flows.costs.map((c) => `${c.ref}.amount`));
 }
 
 function acceptedCommentary(c, revision, { audience, enabled, stale }) {

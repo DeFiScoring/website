@@ -22,7 +22,7 @@ export const INTEGRITY_SCHEMA = "export-integrity/1";
 export const EXPORT_SCHEMA = "report-export/1";
 export const CSV_COLUMNS = Object.freeze([
   "record_type", "section", "id", "kind", "chain", "asset", "status", "reason",
-  "value", "currency", "unit", "quantity", "unit_scale", "as_of", "coverage", "detail", "revision_digest",
+  "value", "currency", "unit", "quantity", "unit_scale", "as_of", "coverage", "detail", "revision_digest", "account",
 ]);
 
 export function filenameFor(model, ext) {
@@ -44,7 +44,9 @@ export function toJSON(model) {
     schema: EXPORT_SCHEMA,
     revision_id: model.revision_id, revision_digest: model.revision_digest, parent_revision: model.parent_revision,
     output_mode: model.output_mode, output_label: model.output_label,
-    audience: model.audience, currency: model.currency, fx: model.fx, unit: model.unit,
+    audience: model.audience, currency: model.currency, fx: model.fx,
+    // Every `value` is a full amount in `currency`; the display unit only scales the `display` text.
+    unit: "1", display_unit: model.unit,
     cutoff: model.cutoff, observed_at: model.observed_at, mode: model.mode,
     title: model.title, period: model.period,
     model: model.model, methods: model.methods, policy_versions: model.policy_versions,
@@ -61,7 +63,7 @@ export function toJSON(model) {
   if (model.sources) out.sources = model.sources;
   if (model.flows) out.flows = model.flows;
   if (model.commentary) out.commentary = model.commentary;
-  if (model.attachments?.length) { out.attachments = model.attachments; out.attachments_basis = model.attachments_basis || { currency: model.currency, unit: model.unit }; }
+  if (model.attachments?.length) { out.attachments = model.attachments; out.attachments_basis = model.attachments_basis || { currency: model.currency, unit: "1" }; }
   if (model.left_out.length) out.left_out_by_layout = model.left_out;
   // Seal over the whole export (#870), written last so a truncated file loses it.
   out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
@@ -121,13 +123,17 @@ export function toCSV(model) {
   model = layoutScope(model);
   const rows = [CSV_COLUMNS];
   const R = (o) => rows.push(CSV_COLUMNS.map((c) => o[c] ?? null));
-  const base = { currency: model.currency, unit: model.unit, revision_digest: model.revision_digest };
+  // Values are full amounts, never scaled, so the row unit is always 1 (a "1000" here would be read as ×1000).
+  const base = { currency: model.currency, unit: "1", revision_digest: model.revision_digest };
   R({ ...base, record_type: "meta", id: "output_mode", detail: model.output_label, status: model.output_mode, as_of: model.cutoff });
   R({ ...base, record_type: "meta", id: "model", detail: `${model.model.id}@${model.model.version}`, as_of: model.observed_at });
   for (const m of model.methods || []) R({ ...base, record_type: "meta", id: `method:${m.id}`, detail: m.version });
   R({ ...base, record_type: "meta", id: "coverage", coverage: model.coverage.label });
   if (model.omitted_sections?.length) R({ ...base, record_type: "meta", id: "omitted_sections", detail: model.omitted_sections.map((s) => `${s.id} (${s.reason})`).join("; ") });
   if (model.left_out.length) R({ ...base, record_type: "meta", id: "left_out_by_layout", detail: model.left_out.map((x) => `${x.data} (${x.section})`).join("; ") });
+  if (model.unit !== "1") R({ ...base, record_type: "meta", id: "display_unit", detail: model.unit });
+  for (const q of model.qualifications || []) R({ ...base, record_type: "meta", id: `qualification:${q.code}`, reason: q.field || q.currency || null, detail: (q.ids || []).join(" ") });
+  if (model.redactions?.length) R({ ...base, record_type: "meta", id: "redactions", detail: model.redactions.join(" ") });
   if (model.fx) R({ ...base, record_type: "meta", id: "fx", detail: model.fx.rate, as_of: model.fx.as_of });
   if (model.wallet_scope) {
     for (const [status, value] of Object.entries(model.wallet_scope.counts)) R({ ...base, record_type: "wallet_scope", id: status, value });
@@ -135,15 +141,15 @@ export function toCSV(model) {
   }
   for (const p of model.positions) {
     R({ ...base, record_type: "position", section: p.section, id: p.id, kind: p.kind, chain: p.chain, asset: p.asset,
-      status: p.status, reason: p.reason, value: p.value ? p.value.value : null, quantity: p.quantity, unit_scale: p.unit_scale, as_of: p.observed_at,
+      status: p.status, reason: p.reason, value: p.value ? p.value.value : null, quantity: p.quantity, unit_scale: p.unit_scale, as_of: p.observed_at, account: p.account,
       detail: p.evidence_ids.join(" ") });
   }
   for (const s of model.subtotals) {
     R({ ...base, record_type: "subtotal", section: s.section, kind: s.kind, value: s.value ? s.value.value : null, coverage: s.coverage.label });
   }
   for (const a of model.account_subtotals || []) {
-    R({ ...base, record_type: "account_subtotal", id: a.account, kind: "holdings", value: a.holdings ? a.holdings.value : null, coverage: a.coverage });
-    R({ ...base, record_type: "account_subtotal", id: a.account, kind: "debt", value: a.debt ? a.debt.value : null, coverage: a.coverage });
+    R({ ...base, record_type: "account_subtotal", id: a.account, account: a.account, kind: "holdings", value: a.holdings ? a.holdings.value : null, coverage: a.coverage });
+    R({ ...base, record_type: "account_subtotal", id: a.account, account: a.account, kind: "debt", value: a.debt ? a.debt.value : null, coverage: a.coverage });
   }
   if (model.consolidated_exposure) for (const [kind, value] of Object.entries(model.consolidated_exposure)) {
     R({ ...base, record_type: "consolidated_exposure", kind, value: value?.value });
@@ -153,9 +159,10 @@ export function toCSV(model) {
     for (const m of model.sources.missing_partitions || []) R({ ...base, record_type: "source", id: m.ref, kind: m.kind, status: "unread", reason: m.reason, as_of: model.sources.cutoff });
   }
   if (model.flows) {
+    for (const [k, n] of Object.entries(model.flows.counts)) R({ ...base, record_type: "flow_count", id: k, quantity: String(n) });
     for (const e of model.flows.economic) {
       R({ ...base, record_type: "flow", id: e.id, kind: e.kind, asset: e.gave.asset, quantity: e.gave.amount, status: "economic",
-        detail: `received=${e.received.amount} ${e.received.asset};hops=${e.hops ?? ""}${e.accounts ? `;gave_from=${e.accounts.gave};received_by=${e.accounts.received}` : ""}${e.venue_detail ? `;venue_pool_leg_inputs=${e.venue_detail.pool_leg_inputs_total} (${e.venue_detail.note})` : ""}${e.evidence?.length ? `;evidence=${e.evidence.join(" ")}` : ""}` });
+        detail: `received=${e.received.amount ?? "withheld"} ${e.received.asset};hops=${e.hops ?? ""}${e.accounts ? `;gave_from=${e.accounts.gave};received_by=${e.accounts.received}` : ""}${e.venue_detail ? `;venue_pool_leg_inputs=${e.venue_detail.pool_leg_inputs_total} (${e.venue_detail.note})` : ""}${e.evidence?.length ? `;evidence=${e.evidence.join(" ")}` : ""}` });
     }
     for (const c of model.flows.costs || []) R({ ...base, record_type: "flow", id: c.ref, kind: c.kind, asset: c.asset, quantity: c.amount, status: "cost" });
     for (const u of model.flows.unresolved) R({ ...base, record_type: "flow", id: u.ref, status: "unresolved", reason: u.reason });
@@ -166,11 +173,11 @@ export function toCSV(model) {
       detail: `${sc.assumptions} Wallets: ${sc.accounts.join(", ")}` });
     for (const m of sc.markets) {
       R({ ...base, record_type: "scenario", section: sc.id, id: m.account ? `${m.account} · ${m.market}` : m.market, status: m.status, reason: m.reason,
-        value: m.buffer ? m.buffer.value : null, coverage: m.coverage,
+        value: m.buffer ? m.buffer.value : null, coverage: m.coverage, account: m.account,
         detail: `shock=${sc.shock};ltv=${m.ltv ?? ""};health_factor=${m.health_factor ?? ""};breach=${m.breach}` });
     }
   }
-  for (const x of model.exclusions) R({ ...base, record_type: "exclusion", id: x.position_id, status: x.status, reason: x.reason });
+  for (const x of model.exclusions) R({ ...base, record_type: "exclusion", id: x.position_id, status: x.status, reason: x.reason, account: x.account });
   // Attached rows carry their own basis: frozen values are never converted or scaled (#783, #784).
   const abase = { ...base, ...(model.attachments_basis || {}) };
   for (const a of model.attachments || []) {
@@ -186,7 +193,7 @@ export function toCSV(model) {
   for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
   const body = rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
   // Closing seal row (#870): row count and digest of every line above it. A cut-off file has no seal.
-  const seal = CSV_COLUMNS.map((c) => (c === "record_type" ? "integrity" : c === "id" ? "end" : c === "detail" ? `rows=${rows.length - 1};sha256=${sha256Hex(body)}` : c === "revision_digest" ? model.revision_digest : c === "currency" ? model.currency : c === "unit" ? model.unit : null));
+  const seal = CSV_COLUMNS.map((c) => (c === "record_type" ? "integrity" : c === "id" ? "end" : c === "detail" ? `rows=${rows.length - 1};sha256=${sha256Hex(body)}` : c === "revision_digest" ? model.revision_digest : c === "currency" ? model.currency : c === "unit" ? "1" : null));
   return "\ufeff" + body + seal.map(csvCell).join(",") + "\r\n";
 }
 
@@ -262,16 +269,18 @@ export function toPrintHTML(model) {
   const scope = model.wallet_scope;
   const walletHeader = scope ? `<p>Wallet scope: ${scope.counts.included} included · ${scope.counts.excluded} excluded · ${scope.counts.unread} unread.</p>
     <p>${scope.accounts.map((a) => `${esc(a.alias)} · ${esc(a.state)}`).join(" / ")}</p>` : "";
-  const posRows = model.positions.map((p) => `<tr><td class="id">${esc(p.id)}</td><td>${esc(p.kind)}</td><td>${esc(p.chain || "")}</td><td>${esc(p.asset || "")}</td><td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason)}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
-  sec.exposure = `<table><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
+  const byWallet = model.positions.some((p) => p.account);
+  const byChain = !byWallet || model.positions.some((p) => p.chain);
+  const posRows = model.positions.map((p) => `<tr><td class="id">${esc(p.id)}</td>${byWallet ? `<td>${esc(p.account)}</td>` : ""}<td>${esc(p.kind)}</td>${byChain ? `<td>${esc(p.chain || "")}</td>` : ""}<td>${esc(p.asset || "")}</td><td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason)}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
+  sec.exposure = `<table${byWallet ? ' class="by-wallet"' : ""}><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th>${byWallet ? "<th>Wallet</th>" : ""}<th>Kind</th>${byChain ? "<th>Chain</th>" : ""}<th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
 <table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody>${model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join("")}</tbody></table>`;
   const acctRows = model.account_subtotals || [];
   if (model.consolidated_exposure) sec.exposure += `<p>Consolidated assessed holdings ${v(model.consolidated_exposure.holdings)} · known debt ${v(model.consolidated_exposure.debt)}.</p>`;
   if (acctRows.length) sec.exposure += `<table><caption>By account (accounts are never netted)</caption><thead><tr><th>Account</th><th>Holdings assessed</th><th>Debt assessed</th><th>Coverage</th></tr></thead><tbody>${acctRows.map((a) => `<tr><td>${esc(a.account)}</td><td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td><td>${esc(a.coverage)}</td></tr>`).join("")}</tbody></table>`;
   if (model.flows) {
     const f = model.flows;
-    sec.exposure += `<table><caption>Flows: what you gave and received (venue legs are detail, not volume)</caption><thead><tr><th>Transaction</th><th>Gave</th><th>Received</th><th>Venue detail</th></tr></thead><tbody>${f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount)} ${esc(e.gave.asset)}${e.accounts ? `<br>${esc(e.accounts.gave)}` : ""}</td><td class="num">${esc(e.received.amount)} ${esc(e.received.asset)}${e.accounts ? `<br>${esc(e.accounts.received)}` : ""}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>'}</tbody></table>
-<p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
+    sec.exposure += `<table><caption>Flows: what you gave and received (venue legs are detail, not volume)</caption><thead><tr><th>Transaction</th><th>Gave</th><th>Received</th><th>Venue detail</th></tr></thead><tbody>${f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount ?? "withheld")} ${esc(e.gave.asset)}${e.accounts ? `<br>${esc(e.accounts.gave)}` : ""}</td><td class="num">${esc(e.received.amount ?? "withheld")} ${esc(e.received.asset)}${e.accounts ? `<br>${esc(e.accounts.received)}` : ""}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>'}</tbody></table>
+<p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${f.costs?.length ? `<ul>${f.costs.map((c) => `<li>Cost <span class="id">${esc(c.ref)}</span>: ${esc(c.amount ?? "withheld")} ${esc(c.asset)} (${esc(c.kind)})</li>`).join("")}</ul>` : ""}${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
   }
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
   const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr><td>${esc(sc.label)}</td><td>${esc(sc.shock)}</td>${hasAcct ? `<td>${esc(m.account || "")}</td>` : ""}<td>${esc(m.market)}</td><td>${esc(m.ltv ?? "—")}</td><td>${esc(m.health_factor_display)}</td><td class="num">${v(m.buffer)}</td><td>${m.breach ? "Breach" : m.at_threshold ? "At threshold" : esc(m.status)}</td><td>${esc(m.coverage)}</td></tr>`).join("")).join("");
@@ -280,7 +289,7 @@ export function toPrintHTML(model) {
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
   sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
-  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
+  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
   const ab = model.attachments_basis;
   const basisNote = ab && (ab.currency !== model.currency || ab.unit !== model.unit)
@@ -312,6 +321,7 @@ table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
 thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.by-wallet,.by-wallet .id{font-size:8pt}
 .scoped-loans{table-layout:fixed;font-size:9pt}
 .scoped-loans td.num{white-space:normal}
 @media screen and (max-width:550px){
@@ -340,7 +350,7 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 ${model.left_out.length ? `<p class="omitted" data-left-out="${esc(model.left_out.map((x) => x.data).join(" "))}">Not in this report's layout, so left out of every format: ${model.left_out.map((x) => `${esc(LEFT_OUT_LABEL[x.data])} (${esc(x.section)} section)`).join(", ")}.</p>` : ""}
 ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
 <p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
-${walletHeader}
+${walletHeader}${model.redactions?.length ? `<p class="omitted">${model.redactions.length} ${model.redactions.length === 1 ? "field is" : "fields are"} withheld from this audience.</p>` : ""}
 <p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
 <main>${body}</main>
 <footer class="disc"><h2>Disclosures</h2><ul>${model.disclosures.map((d) => `<li>${esc(d.text)}</li>`).join("")}</ul></footer>
