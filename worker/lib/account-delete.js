@@ -38,14 +38,20 @@ const SUBJECT_ALERT_DELETES = [
 
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
+const RISK_RUN_DELETES = [
+  ["scenario_runs", "DELETE FROM scenario_runs WHERE user_id = ?"],
+  ["portfolio_exposures", `DELETE FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios})`],
+  ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
+];
+
 /**
- * Delete migration 0060, 0064 and 0071 data atomically before the route revokes the
+ * Delete migration 0060, 0064, 0066 and 0071 data atomically before the route revokes the
  * session. Each migration is checked on its own, so an installation that has
- * one and still awaits the other can delete accounts.
+ * some and still awaits the others can delete accounts.
  */
 export async function eraseAccountRiskData(db, userId) {
   const present = [];
-  for (const group of [SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES]) {
+  for (const group of [SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -87,6 +93,7 @@ export const USER_SCOPED = [
   ["portfolio_membership_removals", "DELETE FROM portfolio_membership_removals WHERE user_id = ?"],
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
+  ...RISK_RUN_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
