@@ -564,6 +564,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0079",
+   "file": "0079_pit_archive.sql",
+   "status": "main",
+   "owner_issue": 245,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); point-in-time input archive; its publication gate does nothing until pit_archive_opening holds its row",
+   "sha256": "936db3e017ed193cdd324e9045c02e3bfee6d77241ed10b118ff90edf9974a7d"
   }
  ],
  "tables": [
@@ -1520,6 +1528,24 @@
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_archive_entries",
+   "owner_issue": 245,
+   "migration": "0079",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_snapshot_inputs",
+   "owner_issue": 245,
+   "migration": "0079",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_archive_opening",
+   "owner_issue": 245,
+   "migration": "0079",
    "status": "implemented"
   }
  ],
