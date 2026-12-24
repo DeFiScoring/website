@@ -155,7 +155,7 @@ export function marketSink(opts = {}) {
         outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, rawKey);
       }
       if (opts.metrics) for (const k of Object.keys(m)) opts.metrics[k] = (opts.metrics[k] || 0) + m[k];
-      return { written: m.rows_written, outcomes };
+      return { written: m.rows_written, outcomes, metrics: m };
     },
   });
 }
