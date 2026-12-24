@@ -26,6 +26,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -90,8 +91,8 @@ class Component extends DCLogic {
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
     const clocks = ['12:00:18', '12:01:00', '12:02:00'].map((t) => Object.assign(mk(clock === t), { label: t, pick: () => this.setState({ clock: t }) }));
     const sums = [['change', 'Change first'], ['exposure', 'Exposure first']].map(([k, l]) => Object.assign(mk(s.summary === k), { label: l, pick: () => this.setState({ summary: k }) }));
-    const change = { title: 'What changed since 11:55:00 UTC', lines: [{ t: paused ? 'P-01 health factor: 1.31 → 1.25 at 12:00:00 UTC (last reading, dated). Collateral price −4.58%.' : 'P-01 health factor 1.31 → 1.25. Cause: collateral price −4.58%. Debt and model unchanged.' }, { t: 'P-02 oracle price became unavailable at 11:58:00 UTC.' }] };
-    const expo = { title: paused ? 'Exposure · paused, last totals at 12:00:00 UTC' : 'Exposure', lines: [{ t: 'Known debt $8,000.00 · eligible collateral $12,500.00 · 1 of 3 positions assessed.' }, { t: 'P-02 value unknown, not zero. P-03 on Base excluded from totals, still listed.' }] };
+    const change = { title: 'What changed since 11:55:00 UTC', lines: [{ t: paused ? 'P-01 health factor: 1.31 → 1.25 at 12:00:00 UTC (last reading, dated). Collateral price −4.58%.' : 'P-01 health factor 1.31 → 1.25. Cause: collateral price −4.58%. Debt and model unchanged.' }, { t: 'The price of sUSD-E, the debt of P-02, became unavailable at 11:58:00 UTC.' }] };
+    const expo = { title: paused ? 'Exposure · paused, last totals at 12:00:00 UTC' : 'Exposure', lines: [{ t: 'Known debt $8,000.00 · eligible collateral $12,500.00 · 1 of 3 positions assessed.' }, { t: 'P-02 is not in these totals: its sUSD-E debt has no price. It is not counted as zero. P-03 on Base excluded from totals, still listed.' }] };
     const sumBlocks = s.summary === 'change' ? [change, expo] : [expo, change];
     const queues = [['risk', 'Needs review (1)'], ['coverage', 'Data gaps (2)']].map(([k, l]) => Object.assign(mk(s.q === k), { label: l, pick: () => this.setState({ q: k }) }));
     const P = {
@@ -112,7 +113,7 @@ class Component extends DCLogic {
     const pts = sel === 'P-01' ? hist.map((v, i) => x(i) + ',' + y(v[1]).toFixed(1)).join(' ') : '';
     const E = {
       'P-01': { ev: [['Evidence', 'EX-104'], ['Block', '24,000,000'], ['Block time', '12:00:00 UTC'], ['Read', '12:00:18 UTC'], ['Model', 'hf-demo.1 (specimen)'], ['Status', paused ? '⏱ Stale from 12:02:00 UTC' : '◔ Observed · provisional']], href: 'P06' + b.sfx + '.dc.html', link: 'Open the EX-104 evidence drawer' },
-      'P-02': { ev: [['Evidence', 'None after 11:58:00 UTC'], ['Missing input', 'Collateral oracle price'], ['Effect', 'Health factor withheld, value unknown']], href: 'P05' + b.sfx + '.dc.html', link: 'See the monitoring alert for P-02' },
+      'P-02': { ev: [['Evidence', 'None after 11:58:00 UTC'], ['Missing input', 'Price of its sUSD-E debt'], ['Effect', 'Health factor withheld; collateral is priced, debt is not']], href: 'P05' + b.sfx + '.dc.html', link: 'See the monitoring alert for P-02' },
       'P-03': { ev: [['Network', 'Base'], ['Coverage', 'Unsupported in research mode'], ['Effect', 'Listed, excluded from totals']], href: 'P02' + b.sfx + '.dc.html', link: 'Supported networks' }
     }[sel];
     return Object.assign(b, {
