@@ -6,6 +6,7 @@
 // body on HEAD) that never reaches the binding; published files, dynamic
 // routes and ordinary unknown pages (the home-page fallback) are unchanged.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
@@ -13,8 +14,8 @@ import { build } from "../scripts/build-site.mjs";
 import { isInternalPath } from "../worker/lib/internal-paths.js";
 
 const ORIGIN = "https://defiscoring.com";
-const OUT = "test-dist-internal";
-const DIST = path.resolve(OUT);
+// Outside the checkout: other suites scan it while this one builds.
+const DIST = fs.mkdtempSync(path.join(os.tmpdir(), "internal-paths-"));
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -74,7 +75,7 @@ const get = async (p, method = "GET") => {
   check("GET /: the home page", r.status === 200 && r.body === HOME, r);
 
   // No file the site really publishes is caught by the guard.
-  await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
+  await build({ out: DIST, time: "2026-12-08T00:00:00Z" });
   const published = fs.readdirSync(DIST, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
     .map((e) => "/" + path.relative(DIST, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"))
     .filter((f) => f !== "/_worker.js");   // Pages only; never in the Worker's assets
