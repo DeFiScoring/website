@@ -355,7 +355,7 @@ code {
   border-radius: 50%; transition: transform .2s ease, background .2s ease;
 }
 .switch input:checked + .switch-slider { background: var(--ds-cyan); border-color: var(--ds-cyan); }
-.switch input:checked + .switch-slider::before { transform: translateX(20px); background: #0a0a0a; }
+.switch input:checked + .switch-slider::before { transform: translateX(20px); background: var(--tok-bg); }
 .switch input:focus-visible + .switch-slider { outline: 2px solid var(--ds-gold); outline-offset: 2px; }
 .pref-status {
   display: inline-block; margin-left: 8px; padding: 2px 8px;
@@ -392,8 +392,8 @@ code {
   position: absolute;
   inset: -2px;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    linear-gradient(var(--tok-surface) 1px, transparent 1px),
+    linear-gradient(90deg, var(--tok-surface) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: radial-gradient(ellipse at 50% 0%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 40%, transparent 80%);
   -webkit-mask-image: radial-gradient(ellipse at 50% 0%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 40%, transparent 80%);
@@ -633,7 +633,7 @@ code {
 .ds-figure { display: flex; flex-direction: column; gap: 5px; }
 .ds-figure__value {
   font: 700 26px/1 var(--ds-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--tok-numeric);
   letter-spacing: -0.02em;
   color: var(--ds-text);
 }
@@ -696,7 +696,7 @@ code {
   margin-top: 8px;
   background: linear-gradient(180deg, #fff, #b4b4c7);
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--tok-numeric);
 }
 .ds-gauge__grade {
   margin-top: 4px;
@@ -755,7 +755,7 @@ code {
 .ds-pillar__value {
   grid-area: value;
   font: 500 11px/1 var(--ds-font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--tok-numeric);
   color: var(--ds-text);
 }
 .ds-pillar__bar {

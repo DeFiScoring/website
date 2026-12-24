@@ -244,6 +244,13 @@ const count = (db, t, where = "1") => db.db.prepare(`SELECT COUNT(*) n FROM ${t}
   check("bad inputs refused: as_of, rows, registry", (await store.saveLookthroughRun("usr_a", p.portfolio_id, { ...args, as_of: "x" })).http === 400 &&
     (await store.saveLookthroughRun("usr_a", p.portfolio_id, { ...args, rows: null })).http === 400 &&
     (await store.saveLookthroughRun("usr_a", p.portfolio_id, { ...args, graph: null })).http === 422);
+  const lateG = { registry_version: "reg_late", graph: { ...GRAPH, [A.WSTB]: { ...GRAPH[A.WSTB], to: GRAPH[A.WSTB].to.map((e) => ({ ...e, as_of: "2026-06-02T00:00:00Z" })) } } };
+  const before = await store.saveLookthroughRun("usr_a", p.portfolio_id, { ...args, graph: lateG });
+  const after = await store.saveLookthroughRun("usr_a", p.portfolio_id, { ...args, graph: lateG, as_of: "2026-06-02T00:00:00Z" });
+  const wrapped = (r) => r.result.legs.filter((l) => l.path[0] === A.WSTB && l.value != null);
+  check("a link recorded after the run's as_of is not followed: its value stays opaque and the total holds",
+    wrapped(before).every((l) => l.status === "opaque") && wrapped(after).some((l) => l.underlying_id === A.STB) && before.result.totals.valued === after.result.totals.valued, before.result?.totals);
+  check("…and recomputing that run gives the same rows", (await store.recomputeLookthroughRun("usr_a", before.run_id, { graph: async () => lateG })).identical);
   const d = await store.deletePortfolio("usr_a", p.portfolio_id);
   check("delete portfolio removes its runs and exposures", d.ok && count(db, "portfolio_lookthrough_runs") === 0 && count(db, "portfolio_exposures") === 0);
   const q2 = (await store.createPortfolio("usr_b", { name: "B" })).portfolio;
