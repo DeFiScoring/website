@@ -20,7 +20,7 @@ import { parseId, PARSE_STATUS } from '../../lib/ids.js';
 import { envelope, respond, errorBody, parseAsOf, ERROR_CODES } from '../../lib/read-envelope.js';
 import { classify, CLASSES, VOCABULARY_VERSION, METHODOLOGY_URL as GROUPS_URL } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
-import { currentPointer, getSnapshot } from '../../lib/snapshot.js';
+import { ratingsInForce, ratingOf } from '../../lib/ratings-in-force.js';
 import { handleV1Directory } from './assets.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Evidence } from './evidence.js';
@@ -59,6 +59,7 @@ export function peerGroupOf(labels) {
     definition: cls.definition + (sub ? ` Sub-class: ${words(sub)}.` : ''), definition_url: GROUPS_URL, vocabulary_version: VOCABULARY_VERSION,
   } };
 }
+const summary = (item) => { const { confidence, coverage, horizon, ...x } = ratingOf(item); return x; };
 const brief = (g) => (g ? { id: g.id, name: g.name } : null);
 
 export async function handleV1Compare(request, env, opts = {}) {
@@ -110,28 +111,6 @@ const isAssetId = (id) => { const p = parseId(id); return p.status === PARSE_STA
 // Peers
 // ---------------------------------------------------------------------------
 
-/** Ratings by subject from each risk cohort's snapshot in force at the as-of. */
-async function ratingsInForce(ctx) {
-  const { results } = await ctx.db.prepare("SELECT snapshot_id, cohort_id, as_of, published_at FROM risk_snapshots WHERE state = 'published' ORDER BY as_of DESC, published_at DESC, snapshot_id").all();
-  const out = new Map();
-  for (const c of uniq(results.map((r) => r.cohort_id))) {
-    const hit = ctx.asOf.explicit
-      ? results.find((r) => r.cohort_id === c && Date.parse(r.as_of) <= ctx.asOf.ms && Date.parse(r.published_at) <= ctx.asOf.ms)
-      : await currentPointer(ctx.db, c);
-    if (!hit) continue;
-    const got = await getSnapshot(ctx.db, hit.snapshot_id);
-    if (got.status !== 'ok') throw new Error(`risk snapshot: ${got.status}`);
-    for (const i of got.items) {
-      const prev = out.get(i.subject.subject_id);
-      if (i.subject.subject_type !== 'asset' || (prev && prev.as_of >= i.as_of)) continue;
-      const rated = i.state === 'rated' && i.overall?.severity != null;
-      out.set(i.subject.subject_id, { status: i.state, value: rated ? i.overall.severity : null, band: rated ? i.overall.band : null,
-        withheld_reason: i.reasons?.[0] ?? null, as_of: i.as_of, model_version: i.model_version, snapshot_id: i.snapshot_id });
-    }
-  }
-  return out;
-}
-
 async function peers(ctx, id) {
   if (!isAssetId(id)) return ctx.fail('invalid_id', `'${id.slice(0, 64)}' is not an asset identifier`);
   if (!(await read(ctx, handleV1Directory, `/assets/${id}`))) return ctx.fail('not_found', `no asset with identifier ${id} is recorded at this date`);
@@ -144,11 +123,11 @@ async function peers(ctx, id) {
   const list = lists[at] ?? null;
   const mine = peerGroupOf(labels.get(id));
   let ratings = null;
-  try { ratings = await ratingsInForce(ctx); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
+  try { ratings = await ratingsInForce(ctx.db, ctx.asOf.explicit ? ctx.asOf.ms : null); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
   const rows = (list?.data || []).filter((r) => r.subject.subject_id !== id && ['ranked', 'withheld'].includes(r.rank_status)).map((r) => {
     const g = peerGroupOf(labels.get(r.subject.subject_id)).group;
     return { asset_id: r.subject.subject_id, name: r.display_name, symbol: r.ticker, rank: r.rank, peer_group_id: g?.id ?? null, peer_group_name: g?.name ?? null,
-      rating_summary: ratings ? ratings.get(r.subject.subject_id) ?? { status: 'not_published', value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null } : null };
+      rating_summary: ratings ? ratings.has(r.subject.subject_id) ? summary(ratings.get(r.subject.subject_id)) : { status: 'not_published', value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null } : null };
   });
   const inGroup = (r) => !!mine.group && r.peer_group_id === mine.group.id;
   const listed = rows.filter(inGroup);

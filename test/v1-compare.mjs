@@ -17,6 +17,9 @@ import { buildLiveWorld, answer, NOW, AS_OF } from "./lib/research-live-world.mj
 import { assertLabel } from "../worker/lib/classification.js";
 import { peerGroupOf, comparability, handleV1Compare, MAX_SPREAD_HOURS } from "../worker/handlers/v1/compare.js";
 import { handleV1 } from "../worker/handlers/v1/index.js";
+import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
+import { ratingsInForce, ratingOf } from "../worker/lib/ratings-in-force.js";
+import { buildTimelineWorld, T, NOW as TNOW } from "./lib/timeline-world.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let failed = 0, checked = 0;
@@ -78,6 +81,23 @@ await label(w.unrated, "stablecoin", "fiat_backed");
   } };
   const r = await (await handleV1(new Request(`https://x.test/api/v1/assets/${w.rated}/peers`), { HEALTH_DB: other }, { now: () => NOW })).json();
   check("peers: come from the ranking the asset is in", r.data.ranking_cohort === "rwa" && r.data.peers.map((x) => x.asset_id).join() === w.stale && (await get(`/api/v1/assets/${w.rated}/peers`)).data.ranking_cohort === "fungible", r.data);
+}
+
+{
+  // One rule for "the rating in force": the list and the asset's own evidence read never disagree.
+  // In this world `input` is left out of day 4, so its rating then is still the one of day 3.
+  const tw = await buildTimelineWorld(), bad = [];
+  let held = 0;
+  for (const at of [null, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    const list = await ratingsInForce(tw.db, at == null ? null : Date.parse(T(at, 13)));
+    for (const id of Object.values(tw.ids)) {
+      const r = await (await handleV1Evidence(new Request(`https://x.test/api/v1/assets/${id}/evidence${at == null ? "" : `?as_of=${T(at, 13)}`}`), { HEALTH_DB: tw.db }, { now: () => TNOW })).json();
+      const s = r.data.snapshot, mine = list.has(id) ? ratingOf(list.get(id)) : null;
+      if ((mine?.snapshot_id ?? null) !== (s?.snapshot_id ?? null) || (s && (mine.status !== s.rating.status || mine.value !== s.rating.value || mine.band !== s.rating.band || mine.coverage !== s.rating.coverage))) bad.push([at, id, mine, s?.rating]);
+      if (at === 4 && id === tw.ids.input && mine?.snapshot_id === tw.snapshots[3]) held++;
+    }
+  }
+  check("ratings in force: every asset on every day has the rating its evidence read gives, also when a snapshot left it out", !bad.length && held === 1, { bad: bad.slice(0, 2), held });
 }
 
 // ── compare: values equal the single-asset reads ─────────────────────────────
