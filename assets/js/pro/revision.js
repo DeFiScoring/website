@@ -20,6 +20,7 @@ import { canonicalJson, sha256Hex, dec, isDecimal, freezeCopy } from "./canon.js
 export const REVISION_SCHEMA = "report-revision/1";
 export const STATES = Object.freeze(["complete", "exceptions_only", "historical", "withheld"]);
 export const POSITION_STATUS = Object.freeze(["assessed", "missing", "excluded", "unsupported"]);
+export const EVIDENCE_STATUS = Object.freeze(["current", "stale", "retracted"]);
 export const AUDIENCES = Object.freeze(["owner", "client", "reviewer", "public"]);
 export const SECTION_IDS = Object.freeze([
   "summary", "exposure", "loans", "scenarios", "incidents", "coverage", "notes", "methodology", "appendix",
@@ -63,13 +64,14 @@ export function coverageOf(rows) {
  * Debt 0 → HF is null with `no_debt` (never Infinity). Any unassessed leg in
  * the market withholds that market's metrics.
  */
-export function lendingMetrics(positions, { shock = "0", accounts = null } = {}) {
+export function lendingMetrics(positions, { shock = "0", accounts = null, exact = false } = {}) {
   const markets = new Map();
   for (const p of positions) {
     if (p.kind !== "collateral" && p.kind !== "debt") continue;
     // Accounts are never netted against each other (#850): the group is the
     // account's collateral scope in a market, not the market.
-    const m = p.account_id ? `${p.account_id}|${p.market_id || "default"}` : (p.market_id || "default");
+    // The leading separator keeps an account-less market id that itself contains "|" whole.
+    const m = `${p.account_id || ""}|${p.market_id || "default"}`;
     if (!markets.has(m)) markets.set(m, []);
     markets.get(m).push(p);
   }
@@ -77,8 +79,9 @@ export function lendingMetrics(positions, { shock = "0", accounts = null } = {})
   const out = [];
   for (const [market, rows] of [...markets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const cov = coverageOf(rows.map((r) => ({ status: r.status })));
-    const [acct, mkt] = market.includes("|") ? market.split("|") : [null, market];
-    const base = acct ? { market: mkt, account_id: acct, shock, coverage: cov } : { market, shock, coverage: cov };
+    const cut = market.indexOf("|");
+    const [acct, mkt] = [market.slice(0, cut), market.slice(cut + 1)];
+    const base = acct ? { market: mkt, account_id: acct, shock, coverage: cov } : { market: mkt, shock, coverage: cov };
     const blocked = rows.filter((r) => r.status !== "assessed");
     if (blocked.length) {
       out.push({ ...base, status: "withheld", reason: blocked.some((r) => r.status === "missing") ? "missing_input" : "leg_not_assessed",
@@ -111,6 +114,8 @@ export function lendingMetrics(positions, { shock = "0", accounts = null } = {})
       buffer: dec.round(dec.sub(adjusted, debt), VALUE_SCALE),
       breach: noDebt ? false : dec.cmp(adjusted, debt) < 0,
       at_threshold: noDebt ? false : dec.cmp(adjusted, debt) === 0,
+      // For display in another currency or unit: convert first, round once. Never stored in a revision.
+      ...(exact ? { buffer_exact: dec.sub(adjusted, debt) } : {}),
     });
   }
   return out;
@@ -146,7 +151,7 @@ function attachmentsOf(list, input) {
     if (!ATTACHMENT_KINDS[a.kind]) return { ok: false, error: "attachment_unknown_kind" };
     if (!ISO.test(a.as_of || "")) return { ok: false, error: "attachment_undated" };
     // A section dated after the report's cutoff cannot be part of it.
-    if (a.as_of > input.cutoff) return { ok: false, error: "attachment_after_cutoff" };
+    if (after(a.as_of, input.cutoff)) return { ok: false, error: "attachment_after_cutoff" };
     // Another book's context never enters this book's report.
     if (a.book_id != null && a.book_id !== input.book_id) return { ok: false, error: "attachment_other_book" };
     if (typeof a.title !== "string" || !a.title.trim()) return { ok: false, error: "attachment_untitled" };
@@ -156,7 +161,7 @@ function attachmentsOf(list, input) {
       if (!r || typeof r.label !== "string") return { ok: false, error: "attachment_row_invalid" };
       for (const k of Object.keys(r)) if (!ATTACHMENT_ROW_FIELDS.includes(k)) return { ok: false, error: "attachment_row_unknown_field" };
       if (r.at != null && !ISO.test(r.at)) return { ok: false, error: "attachment_row_invalid_time" };
-      if (r.at != null && r.at > input.cutoff) return { ok: false, error: "attachment_row_after_cutoff" };
+      if (r.at != null && after(r.at, input.cutoff)) return { ok: false, error: "attachment_row_after_cutoff" };
       rows.push(Object.fromEntries(ATTACHMENT_ROW_FIELDS.map((k) => [k, r[k] == null ? null : String(r[k])])));
     }
     out.push({
@@ -174,6 +179,9 @@ const fail = (error, field) => ({ ok: false, error, field });
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const OPAQUE = /^[A-Za-z0-9_.:-]{1,120}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const isTime = (t) => typeof t === "string" && ISO.test(t) && Number.isFinite(Date.parse(t));
+// Instants, not text: "…00.900Z" sorts before "…00Z" as a string but is later.
+const after = (a, b) => Date.parse(a) > Date.parse(b);
 
 /**
  * input: {
@@ -193,7 +201,7 @@ export function buildRevision(input) {
   }
   if (!OPAQUE.test(input.book_id)) return fail("book_id_not_opaque", "book_id");
   if (!AUDIENCES.includes(input.audience)) return fail("invalid_audience", "audience");
-  if (!ISO.test(input.cutoff) || !ISO.test(input.observed_at)) return fail("invalid_time", "cutoff");
+  if (!isTime(input.cutoff) || !isTime(input.observed_at)) return fail("invalid_time", "cutoff");
   if (!/^[A-Z]{3}$/.test(input.currency)) return fail("invalid_currency", "currency");
   const sections = (input.sections || SECTION_IDS.slice()).slice();
   for (const s of sections) if (!SECTION_IDS.includes(s)) return fail("unknown_section", s);
@@ -208,12 +216,20 @@ export function buildRevision(input) {
   if (!input.model || !input.model.id || !input.model.version) return fail("missing_required", "model");
 
   const positions = [];
+  const seenPositions = new Set();
   for (const p of input.positions || []) {
     if (!OPAQUE.test(p.id || "")) return fail("invalid_position_id", "positions");
+    // A repeated row would be summed twice.
+    if (seenPositions.has(p.id)) return fail("duplicate_position_id", `positions.${p.id}`);
+    seenPositions.add(p.id);
+    if (p.observed_at != null && !isTime(p.observed_at)) return fail("invalid_time", `positions.${p.id}.observed_at`);
     if (!POSITION_STATUS.includes(p.status)) return fail("invalid_status", `positions.${p.id}`);
     if (p.status === "assessed") {
       if (p.value == null && !(isDecimal(p.quantity) && isDecimal(p.price))) return fail("assessed_without_value", `positions.${p.id}`);
       if (p.value != null && !isDecimal(p.value)) return fail("value_not_decimal", `positions.${p.id}`);
+      // A negative leg or a threshold written as a percentage turns a breach into a healthy loan.
+      if ((p.kind === "debt" || p.kind === "collateral") && dec.cmp(valueOf(p), "0") < 0) return fail("negative_lending_value", `positions.${p.id}`);
+      if (p.kind === "collateral" && isDecimal(p.liquidation_threshold) && (dec.cmp(p.liquidation_threshold, "0") < 0 || dec.cmp(p.liquidation_threshold, "1") > 0)) return fail("liquidation_threshold_out_of_range", `positions.${p.id}`);
     } else if (!p.reason) return fail("unassessed_without_reason", `positions.${p.id}`);
     if (p.section && SECTION_SCHEMAS[p.section]) {
       const missing = SECTION_SCHEMAS[p.section].required.filter((k) => !(k in (p.extension || {})));
@@ -233,10 +249,28 @@ export function buildRevision(input) {
   }
   positions.sort(byId);
 
+  const seenEvidence = new Set();
+  for (const e of input.evidence || []) {
+    if (seenEvidence.has(e.id)) return fail("duplicate_evidence_id", `evidence.${e.id}`);
+    seenEvidence.add(e.id);
+    if (e.status && !EVIDENCE_STATUS.includes(e.status)) return fail("invalid_evidence_status", `evidence.${e.id}`);
+    if (!isTime(e.observed_at)) return fail("evidence_undated", `evidence.${e.id}`);
+  }
   const evidence = [...(input.evidence || [])].map((e) => ({ id: e.id, digest: e.digest, status: e.status || "current", observed_at: e.observed_at })).sort(byId);
   const notes = [...(input.notes || [])].map((n) => ({ id: n.id, text: String(n.text), visibility: n.visibility === "recipient" ? "recipient" : "owner" })).sort(byId);
+  const seenScenarios = new Set(["baseline"]);
+  const accountIds = new Set(positions.map((p) => p.account_id).filter(Boolean));
+  for (const s of input.scenarios || []) {
+    // "baseline" is the unshocked book; a second row under any id would replace the first one's figures.
+    if (!OPAQUE.test(s.id || "") || s.id === "baseline") return fail("invalid_scenario_id", "scenarios");
+    if (seenScenarios.has(s.id)) return fail("duplicate_scenario_id", `scenarios.${s.id}`);
+    seenScenarios.add(s.id);
+    if (!isDecimal(s.shock)) return fail("scenario_shock_not_decimal", `scenarios.${s.id}`);
+    if (dec.cmp(s.shock, "-1") < 0) return fail("scenario_shock_below_total_loss", `scenarios.${s.id}`);
+    // A scope that names no account in the book would print unshocked figures as a stress result.
+    if (Array.isArray(s.accounts) && (!s.accounts.length || s.accounts.some((a) => !accountIds.has(String(a)) && !(input.wallet_scope || []).some((w) => w?.ref === a)))) return fail("scenario_unknown_account", `scenarios.${s.id}`);
+  }
   const scenarios = [...(input.scenarios || [])].map((s) => {
-    if (!isDecimal(s.shock)) throw new TypeError(`scenario ${s.id} shock must be a decimal string`);
     return { id: s.id, shock: dec.norm(s.shock), label: s.label || null, ...(Array.isArray(s.accounts) ? { accounts: [...s.accounts].map(String).sort() } : {}) };
   }).sort(byId);
 
@@ -297,6 +331,9 @@ export function buildRevision(input) {
   const revision = freezeCopy({ ...content, digest, revision_id: "rev_" + digest.slice(7, 31) });
   return { ok: true, revision };
 }
+
+/** A conversion rate must be a positive decimal: zero would print every figure as 0.00. */
+export const usableRate = (rate) => isDecimal(rate) && dec.cmp(rate, "0") > 0;
 
 /** A report alias is a short label, never a pasted wallet address or identity. */
 export function scopedLabel(value, fallback) {
@@ -430,14 +467,17 @@ function qualify(input, positions, evidence) {
   if (retracted.length) reasons.push({ code: "evidence_retracted", ids: retracted.map((e) => e.id) });
   if (input.currency !== "USD") {
     const fx = input.fx?.[input.currency];
-    if (!fx || !isDecimal(fx.rate)) reasons.push({ code: "fx_unknown", currency: input.currency });
+    if (!usableRate(fx?.rate)) reasons.push({ code: "fx_unknown", currency: input.currency });
   }
-  const late = positions.filter((p) => p.observed_at > input.cutoff);
-  if (late.length) reasons.push({ code: "cutoff_incompatible", ids: late.map((p) => p.id) });
+  const late = [...positions, ...evidence].filter((x) => after(x.observed_at, input.cutoff));
+  if (late.length) reasons.push({ code: "cutoff_incompatible", ids: late.map((x) => x.id) });
   const withheld = reasons.length > 0;
 
   const unassessed = positions.filter((p) => p.status !== "assessed");
   if (unassessed.length) reasons.push({ code: "positions_not_assessed", ids: unassessed.map((p) => p.id) });
+  const known = new Set(evidence.map((e) => e.id));
+  const unbacked = positions.filter((p) => p.status === "assessed" && p.evidence_ids.some((id) => !known.has(id)));
+  if (unbacked.length) reasons.push({ code: "evidence_missing", ids: unbacked.map((p) => p.id) });
   const stale = evidence.filter((e) => e.status === "stale");
   if (stale.length && input.mode !== "historical") reasons.push({ code: "evidence_stale", ids: stale.map((e) => e.id) });
   const missingLT = positions.filter((p) => p.kind === "collateral" && p.status === "assessed" && p.section === "lending" && !isDecimal(p.liquidation_threshold));

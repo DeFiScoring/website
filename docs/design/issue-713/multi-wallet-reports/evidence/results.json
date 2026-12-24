@@ -10,8 +10,8 @@
     "U074",
     "U076"
   ],
-  "engine": "Chromium 156.0.8078.79",
-  "tested_on": "2026-12-22",
+  "engine": "Chromium 159.0.8154.112",
+  "tested_on": "2026-12-24",
   "route": "/dashboard/reports/",
   "entry": "/fixture/portfolio-review/",
   "return": "Reports library",
