@@ -70,6 +70,8 @@ export function d1Meter(budget) {
     }),
   };
 }
+// A suspended account's rules are neither checked nor sent. They run again when the suspension ends.
+const NOT_SUSPENDED = "user_id IN (SELECT id FROM users WHERE suspended_at IS NULL)";
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
@@ -149,7 +151,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
-         FROM alert_rules WHERE is_active = 1 AND id > ? AND (? IS NULL OR id <= ?)
+         FROM alert_rules WHERE is_active = 1 AND ${NOT_SUSPENDED} AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
       ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
@@ -267,7 +269,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   let waiting = null;
   try {
     const w = await env.HEALTH_DB.prepare(
-      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND updated_at < ?"
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + NOT_SUSPENDED + " AND updated_at < ?"
     ).bind(tickStart).first();
     waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
   } catch (e) {
@@ -306,7 +308,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
     `SELECT id, kind, destination, secret FROM alert_channels
-     WHERE user_id = ? AND is_verified = 1 AND kind IN (${placeholders})`
+     WHERE user_id = ? AND ${NOT_SUSPENDED} AND is_verified = 1 AND kind IN (${placeholders})`
   ).bind(rule.user_id, ...rule.channels).all();
 
   if (!results || !results.length) {
