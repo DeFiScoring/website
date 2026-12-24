@@ -72,8 +72,8 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <input id="lt" inputmode="decimal" value="{{ lt }}" onInput="{{ onLt }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 10px">
             <fieldset style="border: 1px solid #26262E; border-radius: 6px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px">
               <legend style="font-size: 14px; color: #A3A3B2">Fixture variants</legend>
-              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ multi }}" onChange="{{ onMulti }}" style="width: 22px; height: 22px"> Two collateral legs (wstETH and WBTC)</label>
-              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ missing }}" onChange="{{ onMissing }}" style="width: 22px; height: 22px"> wstETH price missing</label>
+              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ multi }}" onChange="{{ onMulti }}" style="width: 22px; height: 22px"> Two collateral legs (sSTK-A and WBTC)</label>
+              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ missing }}" onChange="{{ onMissing }}" style="width: 22px; height: 22px"> sSTK-A price missing</label>
             </fieldset>
             <button type="button" onClick="{{ reset }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Reset inputs</button>
           </section>
@@ -191,7 +191,7 @@ class Component extends DCLogic {
   renderVals() {
     const b = this.baseVals('P04', {
       empty: { what: 'No open position in this book.', rely: 'A book with no positions has no health factor. It is not a zero.' },
-      partial: { what: 'P-01 can be explored. P-02 is withheld: price missing since 11:58:00 UTC. P-03 on Base is unsupported.', rely: 'Use the “wstETH price missing” variant to see how a withheld result looks.' }
+      partial: { what: 'P-01 can be explored. P-02 is withheld: its sUSD-E debt has had no price since 11:58:00 UTC. P-03 on Base is unsupported.', rely: 'Use the “sSTK-A price missing” variant to see how a withheld result looks.' }
     });
     const s = this.state;
     const money = (v) => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -200,7 +200,7 @@ class Component extends DCLogic {
     const missing = s.missing, multi = s.multi;
     const coll = 12500 * (1 + chg / 100), w = coll * lt;
     let hf = null, status, fg = '#E8E8F0', bg = '#0F0F14', bd = '#3A3A46', sym = '▲';
-    if (missing) { status = 'Withheld: wstETH price missing since 11:58:00 UTC. No figure is shown, and it is not zero.'; fg = '#FDE68A'; sym = '✕'; }
+    if (missing) { status = 'Withheld: sSTK-A price missing in this what-if. No figure is shown, and it is not zero.'; fg = '#FDE68A'; sym = '✕'; }
     else if (bad) { status = 'Input not usable: enter a change from −100%, a debt of 0 or more and a threshold up to 100%.'; fg = '#FDE68A'; sym = '!'; }
     else if (debt === 0) { status = 'No debt: the health factor is not defined and nothing can be liquidated.'; sym = '∅'; }
     else {
