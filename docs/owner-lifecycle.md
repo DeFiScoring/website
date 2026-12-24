@@ -57,7 +57,7 @@ succeeds.
 Owners whose assignment has an expiry never count towards the invariant. So an owner can lapse with time only when a
 durable owner remains, and expiry can never empty the system.
 
-Account deletion (`handleAccountDelete` in `worker/index.js`) performs several independent deletes. The database
+Account deletion (`handleAccountDelete` in `worker/handlers/account-data.js`) performs several independent deletes. The database
 refuses the final `DELETE FROM users` for the last owner. The handler asks `accountDeletionRefusal` first, so the
 last owner gets **409 `last_owner`** with nothing erased and the session intact, and an audit row (`user.delete`,
 failed). An account that has ever held a role, revoked or not, gets **409 `role_records_retained`** the same way,
