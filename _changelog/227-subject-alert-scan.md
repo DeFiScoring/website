@@ -8,3 +8,7 @@ is applied and `SUBJECT_ALERTS_ENABLED` is `"true"`.
 - A rule can no longer name another account's watchlist. It is refused like one that does not exist.
 - `GET /api/v1/alerts/events` lists what an account's rules recorded and what was sent.
 - A dry run now replays the published history.
+- A watchlist rule no longer says "back inside your limit" when the asset past the limit lost its data.
+- A digest or group that fails is retried as one message, not one per alert.
+- A held alert is not sent to a channel taken off its rule, or to an account suspended meanwhile.
+- An alert found more than a day late is recorded as not sent, with the reason.

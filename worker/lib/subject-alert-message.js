@@ -100,13 +100,13 @@ export function settle(res) {
 /**
  * The sender for one user's messages. The address is read when sending, and
  * only for a channel that is still the user's and still verified, so a removed
- * or unverified channel receives nothing.
+ * or unverified channel, or an account suspended meanwhile, receives nothing.
  */
 export function alertSender(env, db, userId, transports = {}) {
   const t = { email: sendEmail, telegram: sendTelegram, webhook: sendWebhook, ...transports };
   return {
     async send(m) {
-      const ch = await db.prepare("SELECT kind, destination, secret FROM alert_channels WHERE id = ? AND user_id = ? AND is_verified = 1").bind(m.channel_id, userId).first();
+      const ch = await db.prepare("SELECT kind, destination, secret FROM alert_channels WHERE id = ? AND user_id = ? AND is_verified = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.suspended_at IS NULL)").bind(m.channel_id, userId).first();
       if (!ch) throw sendError("channel_removed_or_unverified", "rejected");
       const r = render(m);
       const call = async (f) => { let res; try { res = await f(); } catch (e) { throw sendError(String(e?.message || e), "unknown"); } settle(res); };

@@ -13,7 +13,7 @@
  * The decisions are in worker/lib/alert-state.js and alert-delivery.js.
  */
 import { step, initialMemory, EVENT } from "../lib/alert-state.js";
-import { plan, dispatch, DEFAULT_POLICY, STATUS } from "../lib/alert-delivery.js";
+import { plan, dispatch, DEFAULT_POLICY, STATUS, REASON } from "../lib/alert-delivery.js";
 import { deliveryEvent, pruneObservations, sweep } from "../lib/alert-pipeline.js";
 import { D1AlertStore, SUBJECT_ALERT_TABLES } from "../lib/alert-store-d1.js";
 import { toEvaluatorRule, observe, notificationContent } from "../lib/alert-rules-v1.js";
@@ -33,7 +33,7 @@ const HOUR = 3600_000;
 /** An event older than this with no delivery row is not sent any more. */
 export const UNDELIVERED_WINDOW_MS = 24 * HOUR;
 // Most a user, and each of their rules, can cost before sending (#757).
-const USER_D1 = 16, RULE_D1 = 8;
+const USER_D1 = 17, RULE_D1 = 9;
 
 export const enabled = (env) => env?.SUBJECT_ALERTS_ENABLED === "true";
 
@@ -59,7 +59,7 @@ export async function evaluateRule(db, store, rule, source, now) {
   const evalRule = toEvaluatorRule(rule);
   const key = configKey(rule);
   const got = await source.forRule(rule);
-  const seen = observe(rule, got.state, now);
+  const seen = observe(rule, got.state, now, got.ids);
   const obs = seen.status === "observed" || seen.status === "partial" ? seen
     : { ...seen, ...(got.stale ? { status: "stale" } : {}), reason: got.reason || seen.reason };
 
@@ -74,13 +74,14 @@ export async function evaluateRule(db, store, rule, source, now) {
     // The replay log restarts with the new configuration, so it stays checkable.
     if (edited) await store.compactObservations(rule.id, now, memory);
 
-    const item = citedItem(rule, got.items, obs.value ?? null);
+    // A gap cites no figure, although other assets of a list may still have one.
+    const item = r.outcome === "gap" && rule.subject_type !== "asset" ? null : citedItem(rule, got.items, obs.value ?? null);
     const events = r.events.slice();
     let correction = null;
     if (item?.revision_of) {
       const cited = await lastCited(db, rule.id);
-      if (cited?.content?.snapshot_id === item.revision_of) {
-        correction = { corrects_event_id: cited.id, revises: item.revision_of, reason: item.revision_reason };
+      if (await source.revises(item, cited?.content?.snapshot_id)) {
+        correction = { corrects_event_id: cited.id, revises: cited.content.snapshot_id, reason: item.revision_reason };
         // Still past the limit, but the figure we sent was wrong: say so once per revision.
         const told = events.some((e) => e.type === EVENT.CLEARED || e.type === EVENT.BREACHED);
         if (!told && r.memory.state === "breached" && Number.isFinite(obs.value) && obs.value !== cited.content.value) {
@@ -111,21 +112,38 @@ export async function evaluateRule(db, store, rule, source, now) {
 /** Committed events with no delivery row: this run's, and any an earlier run left behind. */
 async function undelivered(db, userId, now) {
   const { results } = await db.prepare(
-    `SELECT e.event_json FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
-      WHERE r.user_id = ? AND e.created_at >= ? AND NOT EXISTS (SELECT 1 FROM subject_alert_deliveries d WHERE d.event_id = e.id)
+    `SELECT e.event_json, e.created_at FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
+      WHERE r.user_id = ? AND json_extract(e.event_json, '$.notify') IS NOT 0
+        AND NOT EXISTS (SELECT 1 FROM subject_alert_deliveries d WHERE d.event_id = e.id)
       ORDER BY e.at, e.id LIMIT 200`,
-  ).bind(userId, now - UNDELIVERED_WINDOW_MS).all();
-  return (results || []).map((r) => JSON.parse(r.event_json)).filter((e) => e.notify !== false);
+  ).bind(userId).all();
+  const fresh = [], expired = [];
+  for (const r of results || []) (r.created_at >= now - UNDELIVERED_WINDOW_MS ? fresh : expired).push(JSON.parse(r.event_json));
+  return { fresh, expired };
+}
+
+/** A held or retried alert is not sent to a channel its rule no longer names. */
+async function dropRevoked(db, userId) {
+  await db.prepare(
+    `UPDATE subject_alert_deliveries SET status = ?1, reason = ?2, row_json = json_set(COALESCE(row_json, '{}'), '$.status', ?1, '$.reason', ?2)
+      WHERE user_id = ?3 AND status IN ('queued', 'deferred', 'retry_scheduled') AND channel_id IS NOT NULL
+        AND channel_id NOT IN (SELECT value FROM subject_alert_rules r, json_each(r.channels_json) WHERE r.id = subject_alert_deliveries.rule_id)`,
+  ).bind(STATUS.SUPPRESSED, REASON.RECIPIENT_REMOVED, userId).run();
 }
 
 async function deliver(db, store, ctx, now, policy) {
-  const events = await undelivered(db, ctx.id, now);
+  const { fresh: events, expired } = await undelivered(db, ctx.id, now);
+  const toPlan = (e) => {
+    const rule = ctx.rules.get(e.rule_id) || { id: e.rule_id, user_id: ctx.id, channels: [] };
+    return { ...deliveryEvent({ ...rule, kind: "metric", params: {} }, e), subject: `${e.content.subject_type}:${e.content.subject_id}`, channel_ids: rule.channels };
+  };
+  // Too late to send as news: recorded with the reason, so that no event is without an outcome.
+  if (expired.length) {
+    await store.insertDeliveries(plan({ events: expired.map(toPlan), channels: [], now, policy }).rows.map((r) => ({ ...r, reason: REASON.EXPIRED })));
+  }
   if (!events.length) return [];
   const planned = plan({
-    events: events.map((e) => {
-      const rule = ctx.rules.get(e.rule_id) || { id: e.rule_id, user_id: ctx.id, channels: [] };
-      return { ...deliveryEvent({ ...rule, kind: "metric", params: {} }, e), subject: `${e.content.subject_type}:${e.content.subject_id}`, channel_ids: rule.channels };
-    }),
+    events: events.map(toPlan),
     channels: ctx.channels, prefs: ctx.prefs, now, policy,
     rows: await store.listDeliveries({ user_id: ctx.id, since: now - HOUR }),
   });
@@ -181,14 +199,18 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
   const tally = (report) => { for (const r of report) { if (r.outcome === STATUS.SENT) out.sent++; else if (r.outcome !== "not_claimed") out.failed++; } };
   let last = null, capped = due.length > maxUsers;
   for (const u of due.slice(0, maxUsers)) {
-    if (meter.left() < USER_D1 + RULE_D1 * u.rules) { capped = true; break; }
+    // An account that needs more than a whole run is still taken, first in its
+    // run and as far as the budget goes. Otherwise it would block all after it.
+    if (meter.left() < USER_D1 + (out.users ? RULE_D1 * u.rules : RULE_D1)) { capped = true; break; }
     last = u.id;
     out.users++;
     try {
       const ctx = await userContext(env, db, u.id, opts);
       const store = new D1AlertStore(db, { clock: () => now, tables: SUBJECT_ALERT_TABLES, hooks: opts.hooks });
-      for (const rule of ctx.rules.values()) {
-        if (rule.status !== "active") continue;
+      // Longest unchecked first, so that an account cut short continues with its other rules.
+      const active = [...ctx.rules.values()].filter((r) => r.status === "active").sort((a, b) => (a.last_tick_at ?? 0) - (b.last_tick_at ?? 0));
+      for (const rule of active) {
+        if (meter.left() < USER_D1 + RULE_D1) { capped = true; break; }
         try {
           const r = await evaluateRule(db, store, rule, source, now);
           out.evaluated++;
@@ -199,6 +221,7 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
           console.warn(`[${JOB}] rule ${rule.id} failed:`, redactAddresses(e?.message));
         }
       }
+      await dropRevoked(db, u.id);
       tally(await deliver(db, store, ctx, now, policy));
       const s = await sweep(store, { user_id: u.id, channels: ctx.channels, prefs: ctx.prefs, now, sender: ctx.sender, policy });
       tally([...s.digest, ...s.retried]);

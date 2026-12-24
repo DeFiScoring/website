@@ -339,12 +339,27 @@ export function toEvaluatorRule(rule, id = rule.id ?? null) {
   return r;
 }
 
-/** What the evaluator sees for one published subject state (item, or items for a watchlist). */
-export function observe(rule, subjectState, at) {
+/**
+ * What the evaluator sees for one published subject state (item, or items for a
+ * watchlist). `ids` names the watchlist members in the same order, so that the
+ * evaluator can tell which member lost its data.
+ */
+export function observe(rule, subjectState, at, ids = null) {
   const m = findMetric(rule.subject_type, rule.metric);
   if (!m) throw new TypeError("unknown metric " + rule.metric);
   const o = m.observe(subjectState);
-  return { at, status: o.status, value: o.value, ...(o.reason ? { reason: o.reason } : {}) };
+  return { at, status: o.status, value: o.value, ...(o.reason ? { reason: o.reason } : {}), ...(rule.subject_type === "asset_watchlist" && ids ? members(rule, subjectState, ids) : {}) };
+}
+
+function members(rule, items, ids) {
+  const one = findMetric("asset", rule.metric).observe;
+  const beyond = [], missing = [];
+  ids.forEach((id, i) => {
+    const o = one(items[i] ?? null);
+    if (o.status !== "observed") missing.push(id);
+    else if (Number.isFinite(o.value) && (rule.comparator === "below" ? o.value < rule.clear : o.value > rule.clear)) beyond.push(id);
+  });
+  return { beyond, missing };
 }
 
 /* ---------- dry run ---------- */
@@ -361,7 +376,7 @@ export function dryRun(rule, history = []) {
     .filter((h) => Number.isFinite(h.ms)).sort((a, b) => a.ms - b.ms);
   if (!rows.length) return { replay: true, available: false, reason: "no_history", label, snapshots: 0, events: [] };
   const evalRule = toEvaluatorRule(rule, "dry_run");
-  const obs = rows.map((h) => observe(rule, h.state, h.ms));
+  const obs = rows.map((h) => observe(rule, h.state, h.ms, h.ids));
   const r = replay(evalRule, obs.map(({ reason, ...o }) => o));
   let changes = 0, prev;
   for (const o of obs) { if (o.status === "observed" || o.status === "partial") { if (prev !== undefined && o.value !== prev) changes++; prev = o.value; } }

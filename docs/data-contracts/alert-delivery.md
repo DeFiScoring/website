@@ -32,7 +32,8 @@ subset and the 0040 CHECK values are exactly this list; the test reads both.
 
 Reasons: `quiet_period`, `rate_limited`, `no_verified_channel`,
 `send_error`, `max_attempts`, `outcome_unknown`, `already_delivered`,
-`digest`, `digest_overflow`, `grouped`.
+`digest`, `digest_overflow`, `grouped`, `expired` (found too late to send),
+`recipient_removed` (held, and the rule stopped naming the channel meanwhile).
 
 Every non-sent outcome is a row with a status and a reason. Nothing is
 silent. `userStatusView(status, reason)` gives the tone, label and
@@ -102,7 +103,8 @@ An unknown zone falls back to UTC and returns `tz_fallback: true`.
 - On send error, the row becomes `retry_scheduled` with
   `next_at = now + backoffMs(attempt)` (exponential from 1 minute, capped at 1
   hour, with ±20% jitter derived from the id). After `max_attempts` (default 4)
-  it becomes `failed: max_attempts`.
+  it becomes `failed: max_attempts`. A retried group or digest is one message
+  again, with the same message id and idempotency key.
 - If `finish` throws after a successful send, the rows stay `sending`.
   `reconcile` later records them as `failed: outcome_unknown` once
   `sending_lease_ms` has passed. **They are never resent automatically**;

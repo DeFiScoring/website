@@ -25,7 +25,8 @@ and watchlists **only `coverage` is offered**; the severity metrics are listed
 in `unavailable` with that reason and its text. Portfolio offers nothing yet
 (`portfolio_series_not_recorded`). A watchlist metric takes the worst member;
 some members in a gap make the observation `partial` (usable), all in a gap
-make it `insufficient`.
+make it `insufficient`. If the member that was past the limit is the one in a
+gap, the others do not clear the rule (alert-state.md, `beyond` and `missing`).
 
 ## Observations (#221 words)
 

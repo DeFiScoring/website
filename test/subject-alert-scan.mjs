@@ -562,6 +562,167 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   check("and an account can still be deleted", w.one("SELECT COUNT(*) AS n FROM subject_alert_events").n === 0);
 }
 
+/* ---------- a list whose worst asset loses its data (#811) ---------- */
+const withList = (w, ids = [X, Y, Z]) => {
+  w.db.db.exec("INSERT INTO asset_watchlists (id, user_id, name, created_at, updated_at) VALUES ('awl_s11', 'usr_a', 'List', 1, 1)");
+  for (const id of ids) w.db.db.prepare("INSERT INTO asset_watchlist_items (list_id, asset_id, added_at) VALUES ('awl_s11', ?, 1)").run(id);
+  return { subject_type: "asset_watchlist", subject_id: "awl_s11" };
+};
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  const id = await w.rule(withList(w));
+  await w.scan(at(0));
+  await w.publish(1, {}, { subjects: SUBJECTS.slice(1) });          // the asset past the limit leaves the cohort
+  await w.scan(at(1)); await w.scan(at(1, 13, 5));
+  check("the asset past the limit has no data: the other assets do not clear the list", events(w).length === 1 && w.outbox.length === 1 && w.one("SELECT state FROM subject_alert_rules WHERE id = ?", id).state === "breached", events(w).map((e) => e.type));
+  await w.scan(at(1, 13, 20));
+  const lost = events(w).at(-1);
+  check("after the grace period the list says that it cannot check, and cites no other asset's figure", lost.type === "coverage_lost" && lost.body.reason === "past_limit_member_missing" && lost.body.content.snapshot_id === null && /cannot check/.test(w.outbox[1].subject) && /past your limit/.test(w.outbox[1].text), lost.body);
+  await w.publish(2, { [Y]: 0.6 }, { subjects: SUBJECTS.slice(1) });
+  await w.scan(at(2));
+  check("another asset past the limit is a value again: restored, not cleared", events(w).at(-1).type === "coverage_restored" && w.one("SELECT last_value AS v FROM subject_alert_rules WHERE id = ?", id).v === 60, events(w).map((e) => e.type));
+  await w.publish(3, {}, { subjects: SUBJECTS.slice(1) });
+  await w.scan(at(3));
+  check("that asset recovers while the first is still missing: still not cleared", !events(w).some((e) => e.type === "cleared"));
+  await w.publish(4, { [X]: 0.95 });
+  await w.scan(at(4));
+  check("the first asset is back inside the limit: cleared once", events(w).filter((e) => e.type === "cleared").length === 1, events(w).map((e) => e.type));
+  const v = await verifyReplay(new D1AlertStore(w.db, { tables: SUBJECT_ALERT_TABLES }), toEvaluatorRule(await new D1RuleRepo(w.db).get("usr_a", id)));
+  check("the log replays to the same state, members included", v.consistent, v);
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule(withList(w));
+  await w.scan(at(0));
+  w.db.db.prepare("DELETE FROM asset_watchlist_items WHERE asset_id = ?").run(X);
+  await w.scan(at(0, 13, 5));
+  check("taking the asset off the list is the user's own change: the list clears", events(w).at(-1).type === "cleared");
+}
+
+/* ---------- a digest or group that fails is retried as one message ---------- */
+{
+  const w = await world();
+  w.db.db.prepare("INSERT INTO alert_preferences (user_id, version, prefs_json, updated_at) VALUES ('usr_a', 1, ?, 1)").run(JSON.stringify({ timezone: "UTC", quiet_start: "12:30", quiet_end: "14:00" }));
+  await w.publish(0, { [X]: 0.5 });
+  for (let i = 0; i < 6; i++) await w.rule({ trigger: 80 - i });
+  await w.scan(at(0));
+  let tries = 0;
+  w.fail = () => (++tries <= 2 ? { ok: false, status: 503, error: "gmail_send_failed: 503" } : null);
+  await w.scan(at(0, 14)); await w.scan(at(0, 14, 5)); await w.scan(at(0, 14, 20)); await w.scan(at(0, 15));
+  check("a digest of six refused twice: three requests in all, and one message, still a digest", tries === 3 && w.outbox.length === 1 && /6 alerts held/.test(w.outbox[0].subject), { tries, out: w.outbox.map((m) => m.subject) });
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  for (let i = 0; i < 3; i++) await w.rule({ trigger: 80 - i, channels: ["ch_hook"] });
+  const keys = [];
+  w.fail = (_k, m) => { keys.push(m.deliveryId); return keys.length === 1 ? { ok: false, status: 503, error: "webhook_failed: 503" } : null; };
+  await w.scan(at(0)); await w.scan(at(0, 13, 5));
+  check("a refused group is one webhook again, with the same idempotency key", keys.length === 2 && keys[0] === keys[1] && w.outbox[0].payload.alerts.length === 3, keys);
+}
+
+/* ---------- revised twice between two runs ---------- */
+{
+  const w = await world();
+  const a = await w.publish(0, { [X]: 0.6 });
+  await w.rule();
+  await w.scan(at(0));
+  const b = await w.publish(0, { [X]: 0.65 }, { revision_of: a, revision_reason: "first restatement", published_at: T(0, 15) });
+  await w.publish(0, { [X]: 0.75 }, { revision_of: b, revision_reason: "second restatement", published_at: T(0, 16) });
+  await w.scan(at(0, 17)); await w.scan(at(0, 17, 5));
+  const cor = events(w).filter((e) => e.type === "corrected");
+  check("two revisions between runs: one correction, from the figure that was sent to the current one", cor.length === 1 && cor[0].body.previous_value === 60 && cor[0].body.value === 75 && cor[0].body.content.correction.revises === a, events(w).map((e) => e.body));
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.6 });
+  await w.rule();
+  await w.scan(at(0));
+  const b = await w.publish(1, { [X]: 0.65 });
+  await w.publish(1, { [X]: 0.7 }, { revision_of: b, revision_reason: "restated", published_at: T(1, 15) });
+  await w.scan(at(1, 16));
+  check("a revision of a snapshot that no alert cited corrects nothing", !events(w).some((e) => e.type === "corrected") && w.outbox.length === 1, events(w).map((e) => e.type));
+}
+
+/* ---------- every alert has an outcome ---------- */
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  const muted = await w.rule({ subject_id: Y, notify_coverage_loss: false });
+  const ins = w.db.db.prepare("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'coverage_lost', ?, ?, ?)");
+  for (let i = 0; i < 220; i++) ins.run("ast_muted_" + i, muted, at(0) - 9999 + i, JSON.stringify({ id: "ast_muted_" + i, rule_id: muted, type: "coverage_lost", at: at(0) - 9999 + i, notify: false, content: {} }), at(0) - 9999);
+  await w.rule();
+  await w.scan(at(0));
+  check("220 older muted events do not hold back a new alert", w.outbox.length === 1, w.outbox.length);
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule();
+  w.db.db.exec("CREATE TRIGGER stop_deliveries BEFORE INSERT ON subject_alert_deliveries BEGIN SELECT RAISE(ABORT, 'injected'); END");
+  await quiet(() => w.scan(at(0)));
+  w.db.db.exec("DROP TRIGGER stop_deliveries");
+  await w.scan(at(0) + UNDELIVERED_WINDOW_MS + MIN); await w.scan(at(0) + UNDELIVERED_WINDOW_MS + 6 * MIN);
+  const d = deliveries(w);
+  check("an alert found a day late is recorded once as not sent, with the reason", w.outbox.length === 0 && d.length === 1 && d[0].status === "suppressed" && d[0].reason === "expired", d);
+  const r = await w.api("GET", "/api/v1/alerts/events");
+  check("and the account page says why", /too late/.test(JSON.stringify(r.body)), r.body);
+}
+
+/* ---------- recipients revoked while an alert waits ---------- */
+{
+  const w = await world();
+  w.db.db.prepare("INSERT INTO alert_preferences (user_id, version, prefs_json, updated_at) VALUES ('usr_a', 1, ?, 1)").run(JSON.stringify({ timezone: "UTC", quiet_start: "12:30", quiet_end: "14:00" }));
+  await w.publish(0, { [X]: 0.5 });
+  const id = await w.rule({ channels: ["ch_mail", "ch_hook"] });
+  await w.scan(at(0));
+  w.db.db.prepare("UPDATE subject_alert_rules SET channels_json = '[\"ch_hook\"]' WHERE id = ?").run(id);
+  await w.scan(at(0, 14));
+  const d = deliveries(w);
+  check("a held alert is not sent to a channel taken off the rule, and says so; the other channel gets it", w.outbox.length === 1 && w.outbox[0].kind === "webhook" && d.find((x) => x.channel_id === "ch_mail").reason === "recipient_removed", d);
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule({ channels: ["ch_hook"] }); await w.rule({ subject_id: X, channels: ["ch_mail"] });
+  // The account is suspended while the first of two messages is on its way.
+  w.fail = () => { w.db.db.exec("UPDATE users SET suspended_at = 5 WHERE id = 'usr_a'"); return null; };
+  await w.scan(at(0));
+  check("an account suspended in the middle of a run receives nothing more", w.outbox.length === 1 && deliveries(w).filter((d) => d.status === "failed" && d.reason === "rejected").length === 1, deliveries(w));
+}
+
+/* ---------- several workers, an account larger than a run ---------- */
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5, [Y]: 0.6 });
+  await w.rule({ channels: ["ch_mail", "ch_hook"] }); await w.rule({ subject_id: Y }); await w.rule({ ...withList(w) });
+  await Promise.all(Array.from({ length: 5 }, () => w.scan(at(0))));
+  await Promise.all(Array.from({ length: 5 }, (_, i) => w.scan(at(0, 13, 11) + i)));
+  const d = deliveries(w);
+  check("ten overlapping runs: three events, one row per event and channel, one message each", events(w).length === 3 && d.length === 4 && d.every((x) => x.status === "sent") && w.outbox.length === 4, { n: w.outbox.length, d: d.map((x) => [x.status, x.reason]) });
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  const list = withList(w, Array.from({ length: 100 }, (_, i) => "ast_" + String(i + 1).padStart(26, "0")));
+  for (let i = 0; i < 5; i++) await w.rule({ ...list, trigger: 80 - i });
+  const r = await w.scan(at(0));
+  check("a list of 100 assets costs one lookup per snapshot, not one per asset", r.evaluated === 5 && r.d1_calls < 100, r.d1_calls);
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  for (let i = 0; i < 20; i++) await w.rule({ trigger: 80 - i });
+  w.db.db.exec("UPDATE alert_channels SET is_verified = 1 WHERE id = 'ch_b'");
+  await w.rule({ user_id: "usr_b", channels: ["ch_b"] });
+  const seen = [];
+  for (let k = 0; k < 14; k++) seen.push(await w.scan(at(0, 13, 5 * k), { d1Budget: 90 }));
+  const done = w.one("SELECT COUNT(*) AS n FROM subject_alert_rules WHERE state = 'breached'").n;
+  check("an account that needs more than one run's budget is worked through, and does not block the next account", done === 21 && w.outbox.some((m) => /secret-b/.test(m.to)) && seen.every((r) => r.d1_calls <= 90), { done, calls: seen.map((r) => r.d1_calls) });
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

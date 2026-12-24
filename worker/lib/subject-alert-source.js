@@ -21,6 +21,7 @@ export class PublishedSubjects {
   constructor(db, { now = Date.now(), maxAgeSeconds = Infinity } = {}) {
     this.db = db; this.now = now; this.maxAgeMs = maxAgeSeconds * 1000;
     this.snapshots = new Map();
+    this.found = new Map();
     this.pointers = null;
   }
 
@@ -46,41 +47,63 @@ export class PublishedSubjects {
     return this.snapshots.get(id);
   }
 
-  /** { item, reason? }: the newest current snapshot that holds the asset. */
-  async asset(assetId) {
-    for (const p of await this.#current()) {
-      const holds = await this.db.prepare(
-        "SELECT 1 AS n FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?",
-      ).bind(p.snapshot_id, ASSET, assetId).first();
-      if (!holds) continue;
-      const s = await this.#snapshot(p.snapshot_id);
-      if (!s.ok) return missing(s.reason);
-      const item = s.items.get(assetId);
-      if (!item) return missing("item_missing");
-      if (item.model_withdrawn) return missing("model_withdrawn");
-      if (this.now - ms(item.as_of) > this.maxAgeMs) return { item: null, reason: "snapshot_too_old", stale: true };
-      return { item: { ...item, revision_of: s.snapshot.revision_of ?? null, revision_reason: s.snapshot.revision_reason ?? null } };
-    }
-    return missing("not_in_current_snapshot");
+  /** Is the item's snapshot a revision of `snapshotId`, directly or through later revisions? */
+  async revises(item, snapshotId) {
+    if (!item?.revision_of || !snapshotId) return false;
+    if (item.revision_of === snapshotId) return true;
+    return !!(await this.db.prepare(
+      `WITH RECURSIVE older(id, depth) AS (SELECT ?, 0 UNION ALL
+         SELECT s.revision_of, depth + 1 FROM older JOIN risk_snapshots s ON s.snapshot_id = older.id WHERE s.revision_of IS NOT NULL AND depth < 50)
+       SELECT 1 AS n FROM older WHERE id = ?`,
+    ).bind(item.revision_of, snapshotId).first());
   }
 
   /**
-   * { state, items, reason? } for a rule. `state` is what observe() reads: the
+   * { item, reason? } per id: the newest current snapshot that holds the asset.
+   * One lookup per snapshot however long the list is, and each asset once per run.
+   */
+  async assets(ids) {
+    let open = [...new Set(ids)].filter((id) => !this.found.has(id));
+    for (const p of open.length ? await this.#current() : []) {
+      if (!open.length) break;
+      const { results } = await this.db.prepare(
+        "SELECT subject_id FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id IN (SELECT value FROM json_each(?))",
+      ).bind(p.snapshot_id, ASSET, JSON.stringify(open)).all();
+      const held = new Set((results || []).map((r) => r.subject_id));
+      if (!held.size) continue;
+      const s = await this.#snapshot(p.snapshot_id);
+      for (const id of held) this.found.set(id, this.#read(s, id));
+      open = open.filter((id) => !held.has(id));
+    }
+    for (const id of open) this.found.set(id, missing("not_in_current_snapshot"));
+    return ids.map((id) => this.found.get(id));
+  }
+
+  #read(s, assetId) {
+    if (!s.ok) return missing(s.reason);
+    const item = s.items.get(assetId);
+    if (!item) return missing("item_missing");
+    if (item.model_withdrawn) return missing("model_withdrawn");
+    if (this.now - ms(item.as_of) > this.maxAgeMs) return { item: null, reason: "snapshot_too_old", stale: true };
+    return { item: { ...item, revision_of: s.snapshot.revision_of ?? null, revision_reason: s.snapshot.revision_reason ?? null } };
+  }
+
+  /**
+   * { state, items, ids?, reason? } for a rule. `state` is what observe() reads: the
    * item, or one entry per watchlist asset. The list is read through its
    * owner, so a rule that names someone else's list observes nothing.
    */
   async forRule(rule) {
     if (rule.subject_type === "asset") {
-      const a = await this.asset(rule.subject_id);
+      const [a] = await this.assets([rule.subject_id]);
       return { state: a.item, items: a.item ? [a.item] : [], reason: a.reason, stale: a.stale };
     }
     if (rule.subject_type === "asset_watchlist") {
       const ids = await watchlistAssets(this.db, rule.user_id, rule.subject_id);
       if (!ids) return { state: [], items: [], reason: "watchlist_not_found" };
-      const got = [];
-      for (const id of ids) got.push(await this.asset(id));
+      const got = await this.assets(ids);
       const items = got.map((g) => g.item);
-      return { state: items, items: items.filter(Boolean), reason: got.find((g) => g.reason)?.reason };
+      return { state: items, ids, items: items.filter(Boolean), reason: got.find((g) => g.reason)?.reason };
     }
     return { state: null, items: [], reason: "portfolio_series_not_recorded" };
   }
@@ -121,6 +144,6 @@ export async function publishedHistory(db, subjectType, subjectId, user, { limit
     byTime.set(r.as_of, at);
   }
   return [...byTime.values()].map(({ found, ...h }) => ({
-    ...h, state: subjectType === "asset" ? found.get(subjectId) ?? null : ids.map((id) => found.get(id) ?? null),
+    ...h, ...(subjectType === "asset" ? {} : { ids }), state: subjectType === "asset" ? found.get(subjectId) ?? null : ids.map((id) => found.get(id) ?? null),
   }));
 }
