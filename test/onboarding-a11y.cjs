@@ -297,16 +297,29 @@ async function caseStepChange(browser, base, vp) {
 // waiting for the page's later scripts. Those scripts are held back here:
 // controls that need them must wait, and closing the dialog cancels the wait.
 async function caseSlowScripts(browser, base, vp) {
-  const held = async (obState, signedIn) => {
+  const held = async (obState, signedIn, route = "/dashboard/") => {
     const { ctx, page } = await newPage(browser, base, vp, { obState, signedIn });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     let release; const gate = new Promise((r) => { release = r; });
     await ctx.route("**/assets/js/score-bands.js*", async (route) => { await gate; await route.continue(); });
-    await page.goto(base + "/dashboard/", { waitUntil: "commit" });
+    await page.goto(base + route, { waitUntil: "commit" });
     return { ctx, page, errors, release };
   };
   const loading = (page) => page.evaluate(() => document.querySelector("#ob-signin").getAttribute("aria-busy") === "true");
+
+  // The browser applies a #fragment as loading finishes, after the dialog has
+  // opened, and clears focus when the target cannot take it.
+  let h = await held({ status: "new", step: 1 }, false, "/dashboard/#defi-home-grid");
+  await waitOpen(h.page).catch(() => {});
+  const before = (await focusInfo(h.page)).inside && await h.page.evaluate(() => document.readyState !== "complete");
+  h.release();
+  await h.page.waitForFunction(() => document.readyState === "complete", null, { timeout: 10000 }).catch(() => {});
+  await h.page.waitForTimeout(300);
+  const after = await focusInfo(h.page);
+  check(`${vp.name}: focus stays in the dialog when a #fragment is applied after it opens`, before && after.inside,
+    `before=${before} activeElement=${after.tag}`);
+  await h.ctx.close();
 
   let t = await held({ status: "new", step: 1 }, true);
   await waitOpen(t.page).catch(() => {});
