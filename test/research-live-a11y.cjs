@@ -18,7 +18,7 @@ const T = H.counter();
 const ok = T.check;
 const VPS = [{ name: "320px", width: 320, height: 640 }, { name: "390px", width: 390, height: 844 }, { name: "768px", width: 768, height: 1024 },
   { name: "1280px", width: 1280, height: 900 }, { name: "200% zoom", width: 640, height: 400 }];
-let world, answer;
+let world, answer, past;
 
 // over(url) may return { status, body } or "abort"; anything else is the real handler.
 async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
@@ -91,7 +91,7 @@ async function asset(browser, base, vp) {
   await sound(o, vp, "asset");
   const t = await text(page);
   ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
-  ok(`${vp.name} asset: only the timeline says it is not served`, (t.match(/not served by the read API/g) || []).length === 1, t.match(/not served.{0,20}/g));
+  ok(`${vp.name} asset: every part is served`, !/not served by the read API/.test(t), t.match(/not served.{0,20}/g));
   const peer = await page.waitForSelector(`[data-section="peers"] [data-peer="${world.stale}"]`, { timeout: 8000 }).then((e) => e.innerText(), () => "");
   ok(`${vp.name} asset: names its peer group and its one peer, with the peer's rating state`, /Protocol tokens: governance/.test(await text(page)) && /PL2/.test(peer) && !/null|undefined|\bNaN\b/.test(peer) && (await page.$$('[data-section="peers"] [data-peer]')).length === 1, peer);
   const dl = await page.$$eval("a[download]", (as) => as.map((a) => { const s = getComputedStyle(a); return { h: a.getAttribute("href"), c: s.color, b: s.backgroundColor }; }));
@@ -169,7 +169,7 @@ async function states(browser, base, vp) {
   ok(`${vp.name} asset: a dimension with several inputs lists each`, inputs > 1, inputs);
   await o.ctx.close();
   o = await open(browser, base, vp, "/research/asset/?id=" + world.B);
-  ok(`${vp.name} asset with an accepted correction: it is on the timeline`, /corrected from .+ to “ABD”/.test(await text(o.page)) && /timeline is not served/.test(await text(o.page)));
+  ok(`${vp.name} asset with an accepted correction: it is on the timeline`, /corrected from .+ to “ABD”/.test(await text(o.page)));
   await sound(o, vp, "asset, corrected");
   await o.ctx.close();
 
@@ -212,6 +212,34 @@ async function states(browser, base, vp) {
   }
 }
 
+// The history of an asset moved by its inputs, by the model and left out for a day (#218).
+async function history(browser, base, vp) {
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  const api = (over) => async (u) => {
+    if (over && over(u.pathname)) return { status: 503 };
+    const r = await handleV1(new Request("https://defiscoring.test" + u.pathname + u.search), { HEALTH_DB: past.db }, { now: () => past.now });
+    return { status: r.status, body: await r.text() };
+  };
+  let o = await open(browser, base, vp, "/research/asset/?id=" + past.ids.input, { over: api() }), page = o.page;
+  await sound(o, vp, "timeline");
+  const li = await page.$$eval(".ra-tl > li", (l) => l.map((e) => ({ type: e.dataset.type || "gap", attr: e.querySelector("[data-attribution]")?.dataset.attribution || "", text: e.innerText, at: e.querySelector("time")?.getAttribute("datetime") })));
+  ok(`${vp.name} timeline: a dated list, oldest first`, li.length > 8 && li.every((x, i) => x.at && (!i || Date.parse(x.at) >= Date.parse(li[i - 1].at))), li.map((x) => x.at));
+  ok(`${vp.name} timeline: input-driven and model-driven changes are labelled apart`, li.some((x) => x.type === "band_changed" && x.attr === "Input-driven") && li.some((x) => x.type === "rating_withheld" && x.attr === "Model-driven"), li);
+  ok(`${vp.name} timeline: the day left out is drawn as a gap`, li.filter((x) => x.type === "gap" && /Coverage gap/.test(x.text) && /not a flat line/.test(x.text)).length === 1, li.filter((x) => x.type === "gap"));
+  await page.focus('input[name="tl-type"][value="rating_published"]');
+  await page.keyboard.press("Space");
+  ok(`${vp.name} timeline: the keyboard filter hides that type and keeps the gap`, !(await page.$('.ra-tl > li[data-type="rating_published"]')) && Boolean(await page.$(".ra-tl > li[data-gap]")) && Boolean(await page.$('.ra-tl > li[data-type="band_changed"]')));
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/asset/?id=" + past.ids.thin, { over: api() });
+  const t = await text(o.page);
+  ok(`${vp.name} timeline: an asset never rated shows no score, on the page or in its history`, !(await o.page.$(".ra-big")) && !/\d\s*\/\s*100/.test(await o.page.innerText(".ra-tl")) && /No overall rating under/.test(t));
+  await sound(o, vp, "timeline, never rated");
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/asset/?id=" + past.ids.input, { over: api((p) => /timeline$/.test(p)) });
+  ok(`${vp.name} timeline down: said so, the rest of the page stays`, !(await o.page.$(".ra-tl")) && /Timeline/.test(await text(o.page)) && Boolean(await o.page.$("#ra-dims")) && Boolean(await o.page.$('[aria-labelledby="ra-tl-h"] [data-state="unavailable"]')));
+  await o.ctx.close();
+}
+
 async function compare(browser, base, vp) {
   const url = (ids) => "/research/compare/?ids=" + ids.join(",");
   let o = await open(browser, base, vp, url([world.rated, world.stale])), page = o.page;
@@ -249,6 +277,8 @@ async function compare(browser, base, vp) {
   H.requireBuilt("research/asset/index.html");
   const L = await import("./lib/research-live-world.mjs");
   world = await L.buildLiveWorld(); answer = L.answer;
+  const P = await import("./lib/timeline-world.mjs");
+  past = { ...(await P.buildTimelineWorld()), now: P.NOW };
   const { assertLabel } = await import("../worker/lib/classification.js");
   const at = Date.parse("2026-11-10T00:00:00Z");
   for (const [id, label, subLabel] of [[world.rated, "protocol_token", "governance"], [world.stale, "protocol_token", "governance"], [world.unrated, "stablecoin", "fiat_backed"]]) {
@@ -259,7 +289,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); }
     }));
   } finally {
     await browser.close();

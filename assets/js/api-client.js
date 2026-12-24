@@ -57,6 +57,7 @@
     "/api/v1/assets/{id}/evidence",
     "/api/v1/assets/{id}/peers",
     "/api/v1/compare",
+    "/api/v1/assets/{id}/timeline",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -87,7 +88,6 @@
   // reads as "this asset does not exist". Each leaves this list when its
   // owner ships it and adds it to ROUTES above.
   var PENDING = {
-    "/api/v1/assets/{id}/timeline": "asset history timeline (#218, S08)",
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
     "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
@@ -295,6 +295,9 @@
       compare: accessor("/api/v1/compare", [], function (d) {
         return isObj(d) && Array.isArray(d.subjects) && isObj(d.comparability) && typeof d.comparability.comparable === "boolean" && Array.isArray(d.comparability.checks) ? null : "no comparison verdict in the body";
       }),
+      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.events) && isObj(d.coverage) && Array.isArray(d.coverage.gaps) ? null : "no event list in the body";
+      }),
       coverage: accessor("/api/v1/coverage", [], null),
       resolve: accessor("/api/v1/resolve", [], null),
       excluded: accessor("/api/v1/excluded", [], isArr),
@@ -308,7 +311,6 @@
       coverageHistory: accessor("/api/v1/coverage/history", [], isRec),
       revisions: accessor("/api/v1/revisions", [], isRec),
       // Pending routes: answer "unserved" until their owners ship them.
-      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], null),
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
       methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
       licences: accessor("/api/v1/licences", [], null),

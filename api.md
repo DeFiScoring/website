@@ -1616,6 +1616,39 @@ GET /api/v1/compare?ids=ast_5nq739atpdgetmqt0shkh58pwb,ast_3cy62fav4addjp93b11y6
 }
 ```
 
+### Asset timeline
+
+The dated history of one asset, newest first: ratings, band and model changes, days left out of the ratings, corrections and registry events. Filter with `types`, `from` and `to`; follow `links.next` for more. `attribution` says whether the model, the inputs or missing data moved a rating, and is `null` when that was not recorded. The history names bands and gives no scores.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/timeline
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+    "events": [
+      {
+        "id": "registry:18",
+        "type": "identifier_event",
+        "occurred_at": "2026-10-03T00:00:00.000Z",
+        "recorded_at": "2026-10-03T00:00:01.000Z",
+        "snapshot_id": null,
+        "model_version": null,
+        "summary": "Name or ticker changed.",
+        "attribution": null,
+        "evidence_ids": [],
+        "status": "recorded"
+      }
+    ],
+    "coverage": { "from": null, "to": null, "gaps": [] }
+  },
+  "status": "populated"
+}
+```
+
 ### Unknown routes
 
 ```http

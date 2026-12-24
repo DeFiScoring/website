@@ -208,7 +208,7 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   const f = stubFetch(() => ({ status: 200, body: rk.body }));
   const api = Api.create({ mode: "live", fetch: f });
   const kinds = [
-    await api.timeline("ast_x"),
+    
     await api.rating("snp_x"), await api.methodologyChanges(), await api.licences(),
   ].map((r) => r.error && r.error.kind);
   check("pending routes → unserved without a request", kinds.every((k) => k === "unserved") && f.calls.length === 0, { kinds, calls: f.calls.length });
@@ -234,7 +234,7 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   } });
   const failure = await rejected.rankings("fungible");
   check("fixture resolver rejection is typed and demo, never thrown", !failure.ok && failure.error.kind === "no_fixture" && failure.demo === true);
-  const pending = await api.timeline("ast_x");
+  const pending = await api.rating("snp_x");
   check("pending fixture route remains unserved and labelled demo", !pending.ok && pending.error.kind === "unserved" && pending.demo === true);
   const older = api.latest("fixture", async () => {
     await new Promise((r) => setTimeout(r, 20));

@@ -42,7 +42,7 @@ reads it through `assets/js/research-live.js` and `api-client.js`, which
 | index rows | `/rankings/{cohort}?include=all`, every page of one snapshot; `/rankings/{cohort}/snapshots`; names from the rows, or from `/assets` as known when the snapshot was published | No rating in the list: "Not in this list", band and status filters off, no severity sort. Search and sort run in the browser, and only once the whole snapshot is read. Over 5,000 rows is refused, not cut. An asset with no recorded name is shown by ticker or identifier. |
 | index cohorts | `fungible`, `rwa`, `nft` | `nft` is ranked by an indicative value. The column, caption, notice and export columns say so, and none is called a capitalization. |
 | which snapshot is current | the undated read | The current list can be set back to an earlier snapshot (#170). The page then names the later one and does not call it current. |
-| asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | Timeline is not served, except accepted corrections, which come from `/assets/{id}/corrections`. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
+| asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | The timeline comes from `/assets/{id}/timeline` (#218); new evidence is shown with each snapshot, not as an event. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
 | export on asset | `/assets/{id}/evidence?format=json` or `csv` | None. The server applies the licence register. |
 | rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | Methodology changes are not served. |
 | peers, compare | `/assets/{id}/peers`, `/compare` (#219) | An asset with no recorded class, or no single sub-class, has no peer group. Peers are assets of the published ranking only. The verdict and its reasons are the server's. |
@@ -66,8 +66,8 @@ never reads a missing route as "this asset does not exist".
    cohort passes 5,000 rows.
 2. **Licence grants (#222, #195).** The register clears no source for the API
    channel, so every source value on the asset page is withheld.
-3. **Timeline (#218).** Until a route exists, live mode says so. Compare and
-   peers are served; they need recorded classes and sub-classes to find peers.
+3. **Classes and sub-classes (#110).** Compare and peers find no peers until
+   they are recorded.
 
 ## Shared modules
 

@@ -112,8 +112,8 @@ Open for the worker owner (the test prints these as notes and does not fail on t
 - When the subscription lookup fails, a paid route ends in an uncaught 500. It
   fails closed and public reads are unaffected, but the answer is not the typed
   `billing_unavailable`.
-- Four public `/api/v1` rows in the map are not routed on `main` yet:
-  timeline, rating, methodology changes and licences. They are covered once they land.
+- Three public `/api/v1` rows in the map are not routed on `main` yet:
+  rating, methodology changes and licences. They are covered once they land.
 
 ## For the worker/API owner (not changed here)
 - Set by the owner on 2026-12-22: `asset_watchlist.size` (#226, separate from

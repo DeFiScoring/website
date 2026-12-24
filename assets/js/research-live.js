@@ -9,7 +9,8 @@
  *   /api/v1/assets, /api/v1/assets/{id}, /api/v1/resolve,
  *   /api/v1/assets/{id}/capitalization, /api/v1/assets/{id}/capitalization/history,
  *   /api/v1/assets/{id}/evidence, /api/v1/assets/{id}/corrections,
- *   /api/v1/assets/{id}/peers, /api/v1/compare. Each needs a
+ *   /api/v1/assets/{id}/peers, /api/v1/compare,
+ *   /api/v1/assets/{id}/timeline. Each needs a
  *   row in assets/fixtures/access/access-map.json (docs/access-classes.md).
  *
  * Rules:
@@ -21,7 +22,7 @@
  *     every row of the snapshot has been read, as the demo source does.
  *
  * Not served today, so said on the page: ratings in the ranking list, the
- * timeline, methodology changes (DefiApi.PENDING).
+ * methodology changes (DefiApi.PENDING).
  *
  * A rating record belongs to /api/v1/ratings/{snapshot_id}, which is not served
  * either; until it is, the rating page reads the evidence of that snapshot.
@@ -214,12 +215,16 @@
     }
     // Published snapshots named in a "no such snapshot" answer.
     function others(e) { return ((e.details && e.details.snapshots) || []).filter(function (s) { return s && s.snapshot_id && s.as_of; }).map(function (s) { return { snapshot_id: s.snapshot_id, as_of: s.as_of }; }); }
-    function correctionEvents(corr) {
-      var show = function (v) { v = v && typeof v === "object" ? v.value : v; return v == null || v === "" ? "no value" : "“" + v + "”"; };
-      return ((corr.ok && corr.data.entries) || []).filter(function (e) { return e.state === "accepted"; }).map(function (e) {
-        return { id: e.request_id, type: "correction", occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at,
-          summary: "Registry field “" + String(e.field).replace(/_/g, " ") + "” corrected from " + show(e.old_value) + " to " + show(e.new_value) + "." };
-      }).sort(function (x, y) { return x.occurred_at < y.occurred_at ? -1 : x.occurred_at > y.occurred_at ? 1 : 0; });
+    async function history(id) {
+      var events = [], first = null, cursor;
+      for (var n = 0; n < 5; n++) {
+        var r = await api.timeline(id, { limit: 200, cursor: cursor });
+        if (!r.ok) return { events: [], coverage: null, unavailable: why("The history timeline", r.error) };
+        first = first || r.data; events = events.concat(r.data.events);
+        cursor = r.links.next ? new URL(r.links.next, "https://x.invalid").searchParams.get("cursor") : null;
+        if (!cursor) break;
+      }
+      return { events: events, coverage: first.coverage, older: !!cursor };
     }
 
     // ---- Asset detail ---------------------------------------------------------
@@ -302,8 +307,8 @@
       if (!ID_RE.test(id || "")) return unknown(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
       if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
       var q = { as_of: endOf(asOf) };
-      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), api.corrections(id)]);
-      var rec = got[0], ev = got[2], hist = got[3], corr = got[4];
+      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), history(id)]);
+      var rec = got[0], ev = got[2], hist = got[3], line = got[4];
       if (!rec.ok) {
         if (rec.error.kind === "not_found" || rec.error.kind === "invalid") return unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
         return down("The asset service", rec.error);
@@ -313,8 +318,6 @@
         var ent = await api.entity(a.issuer.entity_id);
         if (ent.ok && (ent.data.display_name || ent.data.legal_name)) a.issuer.name = ent.data.display_name || ent.data.legal_name;
       }
-      // Accepted corrections are served on their own route; the rest is not.
-      var line = { events: correctionEvents(corr), partial: true, corrections_failed: !corr.ok, coverage: null, unavailable: root.DefiApi.PENDING["/api/v1/assets/{id}/timeline"] ? "The history timeline is not served by the read API yet." : null };
       if (a.lifecycle.status === "tombstoned") return { ok: true, demo: false, asset: a, snapshot: null, snapshots: [], latest: true, timeline: line, superseded_by: null };
 
       var cap = capOf(got[1]), snap, downloads = null;
