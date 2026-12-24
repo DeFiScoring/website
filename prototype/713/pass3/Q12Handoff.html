@@ -25,6 +25,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -61,7 +62,7 @@ class Component extends DCLogic {
     const cases = Object.keys(K).map(k => { const on = s.c === k; return { label: K[k], on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#737373', pick: () => this.setState({ c: k }) }; });
     const V = {
       p01: { subject: 'P-01', status: 'observed', finality: 'provisional', value: '1.25', ev: 'EX-104', missing: '[]', sup: 'EX-103', note: 'Observed, provisional. All three surfaces carry the same fields with the same values.' },
-      p02: { subject: 'P-02', status: 'unavailable', finality: 'null', value: 'null', ev: 'EX-104', missing: '["oracle_price_missing"]', sup: 'null', note: 'Missing price: value is null in the API and MCP and “Unavailable” in the report, never 0.' },
+      p02: { subject: 'P-02', status: 'unavailable', finality: 'null', value: 'null', ev: 'EX-104', missing: '["oracle_price_missing"]', sup: 'null', note: 'Its collateral has a price but its sUSD-E debt does not, so debt and health factor are null in the API and MCP and “Unavailable” in the report, never 0.' },
       stale: { subject: 'P-01', status: 'stale', finality: 'provisional', value: 'null', ev: 'EX-104', missing: '["no_newer_observation"]', sup: 'EX-103', note: 'At 12:02:00 the current value is null everywhere; the dated observation stays in the evidence record.' },
       ex103: { subject: 'P-01', status: 'corrected', finality: 'provisional', value: '1.25', ev: 'EX-104', missing: '[]', sup: 'EX-103', note: 'EX-103 was retracted at 12:00:40 and superseded by EX-104. Reports pinned to EX-103 show a correction.' }
     }[s.c];
@@ -73,7 +74,7 @@ class Component extends DCLogic {
       row('Status', { observed: 'Observed', unavailable: 'Unavailable', stale: 'Stale · value withheld', corrected: 'Corrected' }[V.status], 'status', '"' + V.status + '"', 'One enum, six values', V.status !== 'observed' && V.status !== 'corrected'),
       row('Finality', nul(V.finality) ? 'Not applicable' : 'Provisional', 'finality', nul(V.finality) ? 'null' : '"' + V.finality + '"', 'Separate from status'),
       row('Health factor', nul(V.value) ? (V.status === 'stale' ? 'Withheld · last 1.25 at 12:00:00 UTC' : 'Unavailable') : V.value, 'value', V.value, 'null is never 0', nul(V.value)),
-      row('Collateral', V.subject === 'P-02' ? 'Unavailable' : 'USD 12,500', 'collateral_usd', V.subject === 'P-02' ? 'null' : '12500', 'Eligible collateral', V.subject === 'P-02'),
+      row('Collateral', V.subject === 'P-02' ? 'USD 1,024.46' : 'USD 12,500', 'collateral_usd', V.subject === 'P-02' ? '1024.46' : '12500', 'Eligible collateral'),
       row('Debt', V.subject === 'P-02' ? 'Unavailable' : 'USD 8,000', 'debt_usd', V.subject === 'P-02' ? 'null' : '8000', 'No fees or interest'),
       row('Evidence', V.ev, 'evidence_id', '"' + V.ev + '"', 'Pinned per report version'),
       row('Block', '24,000,000', 'observed_block', '24000000', 'Integer'),
