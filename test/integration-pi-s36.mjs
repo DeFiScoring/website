@@ -289,5 +289,9 @@ const count = (v) => results.filter((r) => r.verdict === v).length;
 const summary = { suite: "integration-pi-s36", session: "DFS-20261218-S36", pass: count("PASS"), gap: count("GAP"), fail: count("FAIL"), total: results.length,
   gaps: [...new Set(results.filter((r) => r.verdict === "GAP").map((r) => r.issue))] };
 if (JSON_OUT) console.log(JSON.stringify({ summary, results }, null, 1));
-else console.log(`\n${summary.pass} passed, ${summary.gap} gap, ${summary.fail} failed (of ${summary.total}). Gaps: ${summary.gaps.join(", ") || "none"}`);
+else {
+  console.log(`\n${summary.pass} passed, ${summary.gap} gap, ${summary.fail} failed (of ${summary.total}). Gaps: ${summary.gaps.join(", ") || "none"}`);
+  // The total test/run.mjs reads; a known gap is listed above, not counted.
+  console.log(`${summary.pass} passed, ${summary.fail} failed`);
+}
 process.exit(summary.fail > 0 || (STRICT && summary.gap > 0) ? 1 : 0);

@@ -4914,7 +4914,7 @@
    "file": "test/run.mjs",
    "entry": "intel-infra",
    "test": "test/intel-infra.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
    "pr": 1153
   },
@@ -4946,7 +4946,7 @@
    "file": "test/run.mjs",
    "entry": "intel-numref",
    "test": "test/intel-numref.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-finmath",
    "pr": 1192
   },
