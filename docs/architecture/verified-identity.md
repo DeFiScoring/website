@@ -105,7 +105,7 @@ An unknown value counts as `enforce`. If the link cannot be read, changes are re
 
 ## Console
 
-The header shows the session's email beside "admin" today. It should read as a contact address: for example the label "Contact email (not used for access)", or no email at all in the console header. This is a copy change in `assets/js/admin.js`, made with the console owners.
+The console header shows the wallet and "admin", and no email: the stored address is a contact detail, not proof of who someone is.
 
 ## What this PR proves now
 
@@ -153,7 +153,7 @@ is treated as `enforce`.
 
 The D1 storage, the passkey steps and the state `authorize()` reads are in `worker/lib/identity-store.js`. The tests are `test/identity-link.mjs` (through the real router, with a synthetic authenticator) and `test/authz-identity-fields.mjs`.
 
-**Not built yet:** the console pages for registering and using a passkey, and the label on the console header (above).
+**Not built yet:** the console pages for registering and using a passkey.
 
 ## Open decisions for the owner
 

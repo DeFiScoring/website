@@ -238,7 +238,7 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
     !pAdmin.dom.gateShown(), pAdmin.dom.gateTitle());
   check("page: administrator's users table is loaded from /api/admin/users",
     pAdmin.requests.some((r) => r.path.startsWith("/api/admin/users")) &&
-    pAdmin.dom.el("#users-table tbody").innerHTML.includes("data-user-id"),
+    pAdmin.dom.el("#users-table tbody").innerHTML.includes("data-user-id") && /admin/.test(pAdmin.dom.el("#admin-me").innerHTML) && !/@|email/i.test(pAdmin.dom.el("#admin-me").innerHTML),
     pAdmin.requests);
 
   const pRegular = await bootPage({ cookie: regular.cookie });

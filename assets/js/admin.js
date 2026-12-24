@@ -153,7 +153,7 @@
   function renderMe(user) {
     $("#admin-me").innerHTML =
       `<strong>${escapeHtml(shortAddr(user.primary_wallet))}</strong>` +
-      `<span>admin · ${escapeHtml(user.email || "no email")}</span>`;
+      "<span>admin</span>";   // no email here: it is a contact address, never proof of who someone is (#238)
   }
 
   // -- tab switching -------------------------------------------------------
