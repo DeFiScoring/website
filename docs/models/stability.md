@@ -87,3 +87,31 @@ A negative control (a bridge that re-denominates the ladder but not the referenc
 - Snapshot-hash identity on persisted snapshots (#179).
 - Registration in `test/run.mjs` and CI. A request for `validation-stability` is on #200.
 - Tolerance and floor values, set after baseline measurement.
+
+## Shocks on the real models
+
+`scripts/validation/shock-sensitivity.mjs` worsens one market input in graded steps and records the score at each step in `docs/validation/risk/250-shock-sensitivity.json`. The inputs and class thresholds are the synthetic fixtures. These are test scenarios, not forecasts.
+
+- A rating may never improve as the input worsens, and a withheld rating may not come back.
+- The table is an exact baseline. If a model change moves any cell, `test/risk-rating-stability.mjs` fails until the table is regenerated with `--write` and reviewed. A wider tolerance is a risk-owner decision.
+- RWA has no scenario: the model reads documents and dates, not market prices.
+
+| Model | Scenario | Shock size is | Sizes | Score | Largest step |
+|---|---|---|---|---|---|
+| native | liquidity_withdrawal | multiple of trading cost | 1 → 32 | 39 → 100 | 40 |
+| native | volatility_spike | largest drawdown | 0.35 → 0.95 | 39 → 100 | 11 |
+| protocol_token | liquidity_withdrawal | multiple of trading cost | 1 → 32 | 20 → 100 | 36 |
+| nft | bid_price_gap | fall in every bid | 0 → 0.8 | 10 → 100 | 33 |
+| nft | bid_withdrawal | share of each bid withdrawn | 0 → 1 | 10 → 80 | 64 |
+| derivative | peg_deviation | discount on the last seven days | 0.004 → 0.2 | 35 → 100 | 20 |
+| stablecoin_fiat | peg_deviation | fall in every price over the last day | 0 → 0.3 | 20 → 100 | 80 |
+| stablecoin_crypto | peg_deviation | fall in every price over the last day | 0 → 0.3 | 47 → 100 | 53 |
+| stablecoin_crypto | collateral_price_gap | fall in collateral value | 0 → 0.8 | 47 → 90 | 31 |
+| wallet_loan_pillar | collateral_price_gap | fall in collateral value | 0 → 0.8 | 85 → 0 | 40 |
+| wallet_portfolio_pillar | price_gap | fall in portfolio value | 0 → 0.99 | 88 → 65 | 13 |
+| loan_scope | collateral_price_gap | fall in collateral value | 0 → 0.8 | 1.6 → 0.32 | 0.48 |
+| loan_scope | debt_price_spike | rise in debt value | 0 → 1 | 1.6 → 0.8 | 0.2667 |
+
+For the wallet and loan rows a lower score is worse. The loan score is a health factor.
+
+**For the reviewer.** With the fixture thresholds, a stablecoin that trades 0.5% below its reference for one day already scores 100, the same as a 30% fall. The duration part of the peg rule reaches its maximum, so larger deviations add nothing. Whether that is intended is open until the published thresholds are set.

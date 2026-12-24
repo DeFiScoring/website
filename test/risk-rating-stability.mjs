@@ -1,4 +1,5 @@
 // Assurance X4 (#824): rating stability and cutoff sensitivity. Synthetic blinded pairs.
+import { SHOCKS, NOT_APPLICABLE, SHOCK_RECORD, runShock, runShocks, renderShocks } from "../scripts/validation/shock-sensitivity.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -126,6 +127,21 @@ const base = { holding: "70000", total: "100000", age_days: "45", custody: "segr
   check("real models: a correction to one model shows only in that model's held-out cases", cmp.changed === 4 && cmp.rows.filter((r) => r.changed).every((r) => r.id.startsWith("stablecoin_crypto.")), cmp.changed);
   let edited = false; try { compareCorrection({}, { cases: HELDOUT.slice(1) }); } catch { edited = true; }
   check("real models: a changed held-out list is refused", edited);
+}
+
+// ── market shocks (#250) ──
+{
+  const t = runShocks();
+  check(`shocks: the recorded sensitivity table regenerates byte for byte (${SHOCKS.length} scenarios)`, fs.readFileSync(path.join(here, "..", SHOCK_RECORD), "utf8") === renderShocks(),
+    "a model's sensitivity changed: review it, then run node scripts/validation/shock-sensitivity.mjs --write");
+  check("shocks: no scenario improves a rating or brings back a withheld one", t.scenarios.every((x) => x.problems.length === 0), t.scenarios.filter((x) => x.problems.length));
+  check("shocks: every scenario moves its model, so none passes by missing the input", t.scenarios.every((x) => x.total_move > 0), t.scenarios.filter((x) => !(x.total_move > 0)).map((x) => x.scenario));
+  check("shocks: every model has a scenario or a stated reason for none", Object.keys(MODELS).every((m) => SHOCKS.some((x) => x.model === m) !== (m in NOT_APPLICABLE)));
+  const toy = (f, over = {}) => runShock({ model: "toy", scenario: "s", unit: "u", sizes: [0, 1, 2, 3], apply: (d, x) => x, ...over }, { base: 0, run: f });
+  const at = (list) => (x) => ({ score: list[x], review_action: "none" });
+  check("shocks: a rating that improves is caught, for either direction of score", toy(at([10, 20, 15, 30])).problems.join() === "improved_at:2" && toy(at([90, 80, 85, 70]), { worse: -1 }).problems.join() === "improved_at:2");
+  check("shocks: withholding is allowed, a rating that returns is caught", toy(at([10, 20, null, null])).problems.length === 0 && toy(at([10, 20, null, null])).withheld_from === 2 && toy(at([10, null, 40, 50])).problems.join() === "rating_returned_at:2");
+  check("shocks: an unrated base case is caught", toy(at([null, null, null, null])).problems.join() === "base_not_rated");
 }
 
 const failed = results.filter((r) => !r.ok).length;
