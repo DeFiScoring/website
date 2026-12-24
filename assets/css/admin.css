@@ -403,7 +403,7 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-queue label { display: grid; gap: 4px; color: var(--ds-muted); font-size: 13px; }
 .ds-queue select, .ds-queue input, .ds-queue textarea {
   min-height: 44px; max-width: 100%; padding: 8px 10px; font: inherit; font-size: 16px;
-  color: var(--ds-text); background: var(--ds-surface-2); border: 1px solid #6b7280; border-radius: 6px;
+  color: var(--ds-text); background: var(--ds-surface-2); border: 1px solid var(--ds-muted); border-radius: 6px;
 }
 .ds-queue textarea { width: min(480px, 100%); }
 .ds-queue button { min-height: 44px; }
