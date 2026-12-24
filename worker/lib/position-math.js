@@ -19,7 +19,7 @@
 // outcome; nothing divides by zero and nothing falls back to a neutral value.
 import { add, cmp, div, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
 
-export const METHODOLOGY_VERSION = "position-math/1.0.0";
+export const METHODOLOGY_VERSION = "position-math/1.0.1";
 export const BASES = Object.freeze(["observed", "hypothetical", "historical"]);
 export const OUTCOMES = Object.freeze(["computed", "unknown_price", "stale_input", "duplicate_input", "invalid_input", "no_position"]);
 const WAD = 10n ** 18n;
@@ -50,6 +50,10 @@ export function fixed(decimal, places) {
   const [i, f = ""] = round(decimal, places).split(".");
   return places ? `${i}.${f.padEnd(places, "0")}` : i;
 }
+
+// Rounded once, from the exact ratio. Rounding to 8 places first and to 2
+// afterwards showed a health factor of 1.01499999999 as 1.02.
+const percent = (a, b) => fixed(div(mul(a, "100"), b, 2), 2);
 
 /** Aave V3 PercentageMath.percentMul: (value × bps + 5000) / 10000. */
 export function percentMul(value, bps) { return (value * bps + PERCENT / 2n) / PERCENT; }
@@ -113,10 +117,10 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   };
   out.weighted_threshold = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: percent(weighted_collateral, eligible_collateral) };
   out.ltv = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: fixed(mul(div(debt, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: percent(debt, eligible_collateral) };
   if (isZero(debt)) {
     out.health_factor = { defined: false, reason: "no_debt" };
     out.relation = "no_debt";
@@ -134,7 +138,7 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
       defined: true, exact: fracString(hf),
       protocol_wad: wad === null ? null : wad.toString(), protocol_avg_lt_bps: Number(avgLt),
       ...(wad === null ? { protocol_reason: "debt_below_base_unit" } : {}),
-      display: fixed(div(weighted_collateral, debt, 8), 2),
+      display: fixed(div(weighted_collateral, debt, 2), 2),
     };
     const c = cmp(weighted_collateral, debt);
     out.relation = c < 0 ? "below" : c === 0 ? "at" : "above";
