@@ -195,6 +195,9 @@ export function describeChange(action, resource = {}, payload = {}) {
   if (action === "users.admin_flag" && typeof payload.is_admin === "boolean") {
     return (payload.is_admin ? "Give admin access to account " : "Remove admin access from account ") + String(resource.user_id);
   }
+  if (action === "roles.grant" && payload.identity_link === "activate") {
+    return "Confirm that I verified the person behind account " + String(resource.principal_id);
+  }
   return null;
 }
 

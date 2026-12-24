@@ -16,6 +16,7 @@ import { requireSession } from "./auth.js";
 import { ACTIONS, buildAuditRow, commitAudited, requireReason } from "./audit.js";
 import { authorize, PERMISSIONS } from "./permissions.js";
 import { loadAssignments, expireDue, withActorRole } from "./roles.js";
+import { identityGate } from "./identity-store.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
@@ -58,6 +59,9 @@ export async function requirePrincipal(request, env) {
     await expireDue(env, auth.user.id, now).catch(() => {});
     principal.assignments = await loadAssignments(env.HEALTH_DB, auth.user.id);
   }
+  // The verified identity link (#238). Null, and no read, while it is not required.
+  const link = await identityGate(env, { principalId: auth.user.id, sessionId: auth.session.id });
+  if (link) principal.identity_link = link;
   return { ...withActorRole(auth, principal, mode), principal, mode };
 }
 
@@ -71,6 +75,9 @@ export function checkActions(auth, actions, resource = {}) {
     const d = authorize(auth.principal, action, resource, { mode: auth.mode });
     if (d.disagreement) {
       console.warn("[authz] dual-mode disagreement", JSON.stringify({ action, principal: auth.principal.id, reason: d.reason }));
+    }
+    if (d.identity_link_warning) {
+      console.warn("[identity] would refuse", JSON.stringify({ action, principal: auth.principal.id, reason: d.identity_link_warning }));
     }
     if (!d.allow) return forbidden(d.reason);
   }

@@ -26,6 +26,7 @@ import { newId } from "./auth.js";
 import { ACTIONS, buildAuditRow, commitAudited, requireReason, AuditError } from "./audit.js";
 import { checkStepUp, checkTwoPerson } from "./step-up.js";
 import { authorize } from "./permissions.js";
+import { identityStoreReady } from "./identity-store.js";
 import { loadAssignments } from "./roles.js";
 import { validRecordRef } from "./identity-link.js";
 
@@ -83,6 +84,8 @@ export async function accountDeletionRefusal(env, { user, request, now = Date.no
     else if (await db.prepare("SELECT 1 AS x FROM role_assignments WHERE principal_id = ?1 UNION ALL SELECT 1 FROM owner_bootstrap WHERE principal_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
     // A recovery request names its beneficiary and is never deleted, even when it was cancelled.
     else if (await storeReady(db) && await db.prepare("SELECT 1 AS x FROM owner_recovery_requests WHERE beneficiary_id = ?1 OR subject_owner_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
+    // Whose identity was verified, or who verified someone (#238).
+    else if (await identityStoreReady(db) && await db.prepare("SELECT 1 AS x FROM verified_identity WHERE principal_id = ?1 OR verifier_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
     else return null;
   } catch {
     return { status: 503, body: { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." } };

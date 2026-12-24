@@ -1,4 +1,4 @@
-/* DeFiScoring – Admin: routes for staff roles and the owner's lifecycle (#239, #240, #243)
+/* DeFiScoring – Admin: routes for staff roles and the owner's lifecycle (#239, #240, #243), and the identity link (#238)
  *
  * The handlers, and what each one checks, are in roles.js and owner.js.
  *
@@ -11,8 +11,11 @@
 import { handleAdminRolesList, handleAdminRolesMe, handleAdminRoleGrant, handleAdminRoleChange, handleAdminRoleRevoke } from "./roles.js";
 import { handleAdminOwnerStatus, handleAdminOwnerBootstrap, handleAdminRoleRevokeAll, handleAdminRecoveryNotices, handleAdminRecoveryRequest,
   handleAdminRecoveryVerify, handleAdminRecoveryCancel, handleAdminRecoveryComplete } from "./owner.js";
+import { handleAdminIdentityStatus, handleAdminIdentityLinks, handleAdminPasskeyChallenge, handleAdminPasskeyRegister, handleAdminPasskeyAssert,
+  handleAdminIdentityPropose, handleAdminIdentityActivate, handleAdminIdentitySuspend, handleAdminIdentityRevoke } from "./identity.js";
 
 // [method, path, handler, the permission it needs]. "self": any signed-in account, about itself;
+// "staff": the same, for someone who holds a role;
 // "nominee" and "beneficiary": a fixed rule in worker/lib/owner.js, for someone who holds no role yet.
 export const GOVERNANCE_ROUTES = Object.freeze([
   ["GET",   "/api/admin/roles",                              handleAdminRolesList,        "roles.read"],
@@ -28,6 +31,15 @@ export const GOVERNANCE_ROUTES = Object.freeze([
   ["POST",  "/api/admin/owner/recovery/{id}/verify",         handleAdminRecoveryVerify,   "recovery.execute"],
   ["POST",  "/api/admin/owner/recovery/{id}/cancel",         handleAdminRecoveryCancel,   "recovery.execute"],
   ["POST",  "/api/admin/owner/recovery/{id}/complete",       handleAdminRecoveryComplete, "recovery.execute"],
+  ["GET",   "/api/admin/identity",                           handleAdminIdentityStatus,   "self"],
+  ["GET",   "/api/admin/identity/links",                     handleAdminIdentityLinks,    "roles.read"],
+  ["POST",  "/api/admin/identity/passkey/challenge",         handleAdminPasskeyChallenge, "staff"],
+  ["POST",  "/api/admin/identity/passkey/register",          handleAdminPasskeyRegister,  "staff"],
+  ["POST",  "/api/admin/identity/passkey/assert",            handleAdminPasskeyAssert,    "staff"],
+  ["POST",  "/api/admin/identity/{id}/propose",              handleAdminIdentityPropose,  "roles.grant"],
+  ["POST",  "/api/admin/identity/{id}/activate",             handleAdminIdentityActivate, "roles.grant"],
+  ["POST",  "/api/admin/identity/{id}/suspend",              handleAdminIdentitySuspend,  "roles.revoke"],
+  ["POST",  "/api/admin/identity/{id}/revoke",               handleAdminIdentityRevoke,   "roles.revoke"],
 ].map(([method, path, handle, action]) => Object.freeze({
   method, path, handle, action, match: new RegExp("^" + path.replace("{id}", "([A-Za-z0-9_-]{1,64})") + "$"),
 })));

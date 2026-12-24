@@ -62,6 +62,14 @@ export const ACTIONS = Object.freeze({
   "owner.recovery_cancel":   { criticality: "critical", resource: "owner_recovery", fields: ["status", "cancelled_by", "error"] },
   "owner.recovery_complete": { criticality: "critical", resource: "owner_recovery", fields: ["status", "kind", "beneficiary_id", "assignment_id", "revoked_assignment_ids", "subject_access_ended", "error"] },
   "owner.recovery_restore_guard": { criticality: "critical", resource: "owner_recovery", fields: ["status", "closed_by_audit", "from_status"] },
+  // Verified identity link (#238, worker/lib/identity-store.js): states, times and a key fingerprint. The private reference is not copied here.
+  "identity.link_propose":  { criticality: "critical", resource: "identity_link", fields: ["status", "option", "method_class", "expires_at", "version"] },
+  "identity.link_activate": { criticality: "critical", resource: "identity_link", fields: ["status", "option", "method_class", "expires_at", "version"] },
+  "identity.link_expire":   { criticality: "critical", resource: "identity_link", fields: ["status", "option", "method_class", "expires_at", "version"] },
+  "identity.link_suspend":  { criticality: "critical", resource: "identity_link", fields: ["status", "option", "method_class", "expires_at", "version"] },
+  "identity.link_revoke":   { criticality: "critical", resource: "identity_link", fields: ["status", "option", "method_class", "expires_at", "version"] },
+  "identity.link_restore_guard": { criticality: "critical", resource: "identity_link", fields: ["status", "version", "by_audit_seq"] },
+  "identity.passkey_register":   { criticality: "routine",  resource: "identity_link", fields: ["fingerprint", "syncable"] },
   // A revocation re-applied after a database restore (S08-25): the restored
   // assignment row was active although the audit log records it revoked.
   "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
@@ -274,6 +282,7 @@ const GUARDS = [
   { re: /\brecovery_not_ready\b/, code: "recovery_not_ready", status: 409 },
   { re: /\brecovery_closed\b/, code: "recovery_closed", status: 409 },
   { re: /\brecovery_binding_immutable\b/, code: "recovery_binding_immutable", status: 409 },
+  { re: /\bidentity_link_closed\b/, code: "identity_link_closed", status: 409 },   // migration 0081
 ];
 /** The trigger guards commitAudited maps to a typed refusal (code → status). */
 export const AUDIT_GUARDS = Object.freeze(GUARDS.map((g) => Object.freeze({ code: g.code, status: g.status, recordRefusal: !!g.recordRefusal })));

@@ -184,6 +184,12 @@ The switch grants nothing. `AUTHZ_MODE` still decides, and in `legacy` and
 Changing requests are limited to 30 a minute from one address, because some
 refusals are written to the append-only audit log.
 
+The identity-link routes (#238, `worker/handlers/admin/identity.js`) are behind
+the same switch. When `IDENTITY_LINK_MODE` is `enforce`, `authorize()` also
+refuses every action that changes something unless the caller's identity link
+is active and their passkey was used in this session. The reasons start with
+`identity_`. See `docs/architecture/verified-identity.md`.
+
 Not wired: effective permissions on `/api/auth/me`, and a console page for
 roles.
 

@@ -31,7 +31,7 @@ function check(name, cond, detail) {
 
 // ---- 1. static ---------------------------------------------------------------------
 export const AUTHZ_MODULES = ["worker/lib/permissions.js", "worker/lib/roles.js", "worker/lib/admin.js", "worker/lib/step-up.js", "worker/lib/owner.js",
-  "worker/lib/identity-link.js", "worker/lib/ratings-v2.js"];
+  "worker/lib/identity-link.js", "worker/lib/identity-store.js", "worker/lib/passkey.js", "worker/lib/ratings-v2.js"];
 export const FORBIDDEN = [
   [/\bemail\b/i, "email"],
   [/display_name|displayName/, "display name"],
@@ -50,7 +50,7 @@ export function staticFindings(files = AUTHZ_MODULES, read = (f) => fs.readFileS
   return out;
 }
 const present = AUTHZ_MODULES.filter((f) => fs.existsSync(f));
-check("the authorization modules exist on this base (permissions, roles, admin, step-up, owner, identity-link)", present.length === AUTHZ_MODULES.length, AUTHZ_MODULES.filter((f) => !present.includes(f)));
+check("the authorization modules exist on this base (permissions, roles, admin, step-up, owner, identity)", present.length === AUTHZ_MODULES.length, AUTHZ_MODULES.filter((f) => !present.includes(f)));
 const decisionFiles = fs.readdirSync("worker/lib").filter((f) => f.endsWith(".js")).map((f) => "worker/lib/" + f)
   .filter((f) => /export\s+(async\s+)?function\s+(authorize\w*|requirePermission|requirePrincipal|checkActions|requireActiveLink|linkDecision)\b/.test(fs.readFileSync(f, "utf8")));
 // Modules whose exported decision is not about a principal, each with its reason.
@@ -189,7 +189,7 @@ const ROUTES = [
   }
 
   // ---- 3. identity link: option-neutral contract (#238) -----------------------------
-  // The owner has not chosen option A, B or C. Every case below runs once per
+  // The owner chose option A. Every case below still runs once per
   // option with a fake adapter, to show the contract does not depend on the
   // choice, and once with no option recorded, where nothing can be linked.
   // Record references are synthetic ("test-record-…"); no real identity.
@@ -198,7 +198,7 @@ const ROUTES = [
   const fakeAdapter = (option, ok = true) => ({ option, methodClass: IDENTITY_OPTIONS[option].method_classes[0], verify: async (ev) => ok && ev === "test-evidence" });
   const stepOk = { ok: true, audit: { method_class: "wallet_signature", nonce_ref: "sha256:0000000000000000" } };
 
-  check("identity option is a recorded unknown with no default", IDENTITY_OPTION.status === "unknown" && recordedOption({}) === null &&
+  check("the option is the owner's recorded decision (passkey), and the code still has no default", IDENTITY_OPTION.status === "decided" && IDENTITY_OPTION.value === "passkey" && recordedOption({}) === null &&
     recordedOption({ IDENTITY_LINK_OPTION: "A" }) === null && recordedOption({ IDENTITY_LINK_OPTION: "passkey " }) === "passkey");
   check("link lifetime is a recorded unknown with no default", LINK_LIFETIME.status === "unknown" && linkLifetimeMs({}) === null &&
     ["0", "-1", "x", "1.5"].every((v) => linkLifetimeMs({ IDENTITY_LINK_LIFETIME_MS: v }) === null));

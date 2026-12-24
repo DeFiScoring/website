@@ -3,3 +3,10 @@
 - A wallet sign-in or wallet link whose message names a chain the service does
   not know is refused (`401 unsupported_chain`) before its nonce is spent. The
   site itself always signs with chain 1, so nobody using it is affected.
+
+**Verified identity for staff, off by default.**
+
+- The owner chose a passkey as the second proof for people with an administrator role. Migration 0081 stores the link between an account and a verified person: an opaque reference, never a name or a document.
+- A second owner checks the person, matches the passkey, and confirms it with a wallet signature. Nobody can verify themselves.
+- When it is switched on, an administrator without an active link, or who has not used their passkey in this session, gets a 403 with the reason and can change nothing. A customer's account is not affected.
+- It cannot be switched on usefully yet: the owner still has to set how long a link lasts, and the console pages come next.

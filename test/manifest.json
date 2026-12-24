@@ -184,6 +184,7 @@
   {"id": "history-selectors", "file": "test/history-selectors.mjs", "lane": "runner", "prerequisites": [], "owner": "#746", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "history-selectors-oracle", "file": "test/history-selectors-oracle.mjs", "lane": "runner", "prerequisites": [], "owner": "#746", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
   {"id": "https-rpc-adapter", "file": "test/https-rpc-adapter.mjs", "lane": "runner", "prerequisites": [], "owner": "#398", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "identity-link", "file": "test/identity-link.mjs", "lane": "deferred", "prerequisites": ["node-sqlite"], "owner": "#238", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120, "deferred": {"reason": "passes standalone (120 checks, exit 0, offline); runner line requested from session 03", "issue": "#200"}},
   {"id": "identity-hygiene", "file": "test/identity-hygiene.mjs", "lane": "runner", "prerequisites": ["git-history"], "owner": "#441", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "ids", "file": "test/ids.mjs", "lane": "runner", "prerequisites": [], "owner": "#266", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "incidents", "file": "test/incidents.mjs", "lane": "runner", "prerequisites": [], "owner": "#344", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},

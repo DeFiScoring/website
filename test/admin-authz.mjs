@@ -440,7 +440,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     const rows = async () => JSON.stringify((await db.prepare("SELECT id, status, expires_at, scope_json FROM role_assignments ORDER BY id").all()).results);
 
     check("governance · every route's action is a declared permission or a named fixed rule",
-      GOVERNANCE_ROUTES.every((r) => PERMISSIONS[r.action] || ["self", "nominee", "beneficiary"].includes(r.action)), GOVERNANCE_ROUTES.map((r) => r.action));
+      GOVERNANCE_ROUTES.every((r) => PERMISSIONS[r.action] || ["self", "staff", "nominee", "beneficiary"].includes(r.action)), GOVERNANCE_ROUTES.map((r) => r.action));
     for (const value of [undefined, "", "false", "1", "TRUE"]) {
       const e = { ...gEnv, ADMIN_ROLES_API_ENABLED: value }, got = [];
       for (const r of GOVERNANCE_ROUTES) got.push((await send(r, owner, held, e)).status);
@@ -453,7 +453,9 @@ const assign = (p, role, extra = {}) => db.prepare(
         const may = p.roles.some((role) => MATRIX[role].includes(r.action));
         if (may) continue;   // allowed cells below
         // Someone without a role reaches the two fixed rules: not the nominee; no waiting period, so no recovery.
-        const want = p.expect === "401" ? 401 : r.action === "self" ? 200 : r.action === "beneficiary" ? 503 : 403;
+        // A passkey step is for anyone with a role: it gets as far as its missing input or the unset passkey host.
+        const staff = p.roles.length > 0 || p.name === "legacy is_admin, no role";
+        const want = p.expect === "401" ? 401 : r.action === "staff" && staff ? (r.path.endsWith("/challenge") ? 400 : 503) : r.action === "self" ? 200 : r.action === "beneficiary" ? 503 : 403;
         for (const id of r.path.includes("{id}") ? [held, "no_such_id"] : ["-"]) {
           const res = await send(r, p, id);
           check(`governance · ${p.name} × ${r.method} ${r.path} (${id === held ? "real id" : id}) [${r.action}] → ${want}`, res.status === want

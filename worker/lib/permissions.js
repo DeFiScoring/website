@@ -209,7 +209,23 @@ function authorizeLegacy(principal, action) {
  *   dual:   both must allow; a disagreement is denied and flagged.
  *   roles:  role assignments decide; the flag is not read.
  */
-export function authorize(principal, action, resource = {}, { mode = "legacy", now } = {}) {
+export function authorize(principal, action, resource = {}, opts = {}) {
+  const d = decide(principal, action, resource, opts);
+  // The verified identity link (#238): requirePrincipal() puts its state here
+  // when IDENTITY_LINK_MODE asks for it. It can only refuse, never allow.
+  const link = principal && principal.identity_link;
+  if (!d.allow || !link || link.ok === true || (link.reads && !needsIdentityLink(action))) return d;
+  return link.warn ? { ...d, identity_link_warning: link.code } : { ...d, allow: false, reason: link.code };
+}
+
+/** Actions that need an active identity link: those marked, else every one that changes something. Unknown actions do. */
+export function needsIdentityLink(action) {
+  const p = PERMISSIONS[action];
+  if (!p) return true;
+  return typeof p.requires_identity_link === "boolean" ? p.requires_identity_link : !!p.mutates;
+}
+
+function decide(principal, action, resource = {}, { mode = "legacy", now } = {}) {
   const m = AUTHZ_MODES.includes(mode) ? mode : "legacy";
   const byRole = authorizeRoles(principal, action, resource, { now });
   if (m === "roles") return { ...byRole, mode: m };

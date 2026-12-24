@@ -556,6 +556,14 @@
    "owner_issue": 243,
    "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8032275680); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
    "sha256": "e8a0a5270471363f65d3cba148a2efede9106aa9d14cc4f9dbf6f83ddbf4ce05"
+  },
+  {
+   "slot": "0081",
+   "file": "0081_identity_link.sql",
+   "status": "main",
+   "owner_issue": 238,
+   "note": "requested by DFS-20261223-S02N on #200 (issuecomment-8033596872); verified identity link and passkeys; no personal data; additive, enables nothing: IDENTITY_LINK_MODE is off",
+   "sha256": "c4ba1e8d2a687a5b9edb6f39421b5d1008567c0bc68f35b8f5a24f170fbfbf3a"
   }
  ],
  "tables": [
@@ -1525,6 +1533,30 @@
    "owner_issue": 243,
    "migration": "0080",
    "status": "implemented"
+  },
+  {
+   "name": "passkey_challenges",
+   "owner_issue": 238,
+   "migration": "0081",
+   "status": "implemented"
+  },
+  {
+   "name": "passkey_sessions",
+   "owner_issue": 238,
+   "migration": "0081",
+   "status": "implemented"
+  },
+  {
+   "name": "principal_passkeys",
+   "owner_issue": 238,
+   "migration": "0081",
+   "status": "implemented"
+  },
+  {
+   "name": "verified_identity",
+   "owner_issue": 238,
+   "migration": "0081",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1995,6 +2027,69 @@
    "owner_issue": 243,
    "status": "planned",
    "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity",
+   "method": "GET",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "signed in; the caller's own link and passkeys; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/links",
+   "method": "GET",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, roles.read; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/passkey/challenge",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, about themselves; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/passkey/register",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, about themselves; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/passkey/assert",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, about themselves; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/{id}/propose",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, roles.grant; never about oneself; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/{id}/activate",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, roles.grant, step-up always; the same verifier; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/{id}/suspend",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, roles.revoke; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/identity/{id}/revoke",
+   "method": "POST",
+   "owner_issue": 238,
+   "status": "planned",
+   "note": "staff, roles.revoke; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
   },
   {
    "route": "/api/admin/universe/changes",
