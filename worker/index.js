@@ -54,7 +54,7 @@ import { exposureScanStatus } from "./lib/exposure-status.js";
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
-import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
+import { handleWalletScore, scoreAndPersistWallet, heldScore } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
 import { buildIssue, upstreamError } from "./lib/report-issue.js";
@@ -1299,7 +1299,7 @@ async function handleHealthScore(request, env) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
       const history = await fetchHistory(env, walletLower, body.history_limit || 30);
-      return json({ ...hit, history, cached: true });
+      return json({ ...hit, history, cached: true, ...(await heldScore(env, hit)) });
     }
   }
 
@@ -1326,7 +1326,9 @@ async function handleHealthScore(request, env) {
     const { history, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
-  return json(payload);
+  // #820: added after the cache write, so a cached score is held or shown by
+  // the feed's state now, not by its state when the score was stored.
+  return json({ ...payload, ...(await heldScore(env, payload)) });
 }
 
 async function handleHealthHistory(wallet, env, url, request) {

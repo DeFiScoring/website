@@ -43,9 +43,11 @@ import { handleV1History } from './history.js';
 import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
+import { handleV1Status, STATUS_ROUTES } from './status.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
+import { publicStatusEnabled } from '../../lib/public-status.js';
 
 export const V1_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/v1/corrections', handler: 'handleV1Corrections' },
@@ -83,8 +85,9 @@ export const V1_ROUTES = Object.freeze([
 // treat every entry as public and served. The signed-in routes (#226–#228) are
 // declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
 // ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
-// SAVED_VIEWS_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES };
+// SAVED_VIEWS_API_ENABLED. The public status read (#820) is in STATUS_ROUTES,
+// behind PUBLIC_STATUS_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, STATUS_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -97,6 +100,7 @@ const ORDER = [
   ['handleSnapshots', handleSnapshots],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
+  ['handleV1Status', (request, env, opts) => (publicStatusEnabled(env) ? handleV1Status(request, env, opts) : null)],
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
 ];
 

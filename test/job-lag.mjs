@@ -15,6 +15,8 @@ import worker from "../worker/index.js";
 import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger } from "../worker/lib/job-lag.js";
 import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
 
+import { publicStatusChecks } from "./lib/public-status-checks.mjs";
+
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -273,6 +275,8 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   check("#753 the current slot is open, not missing", open.slots.at(-1).status === "open" && open.due.length === 0, open);
   check("#753 an empty run list over 48 slots is 48 due slots, never satisfied", slotLedger({ intervalMs: HOUR, from, to, runs: [] }).due.length === 48);
 }
+
+await publicStatusChecks(check); // #820: what the public may read of this
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} job-lag checks passed`);
