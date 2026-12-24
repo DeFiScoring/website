@@ -93,7 +93,7 @@ The parent closes last, after every child and all four gates.
 |---|---|---|---|
 | 1 | Requirements sheet and comparison; each candidate has a terms link and date read | Repository record: `docs/data-contracts/source-licences.md` | **Unbuilt work:** No provider's terms have been read. All seven rows say so. *Owner: a person on a network that reaches the providers.* Next: Read each terms page, quote it and enter the date. |
 | 2 | Every existing upstream has a current-use row with an outcome | Repository record: `docs/data-contracts/source-licences.json` | **Unbuilt work:** Ten rows exist, all under review, with no terms outcome. *Owner: the same reader.* Next: Record the outcome for each current source. |
-| 3 | The owner records a dated decision | Owner decision: `docs/decisions/source-activation-packet.md` (2026-12-15) | Nothing. Met. |
+| 3 | The owner records a dated decision | Owner decision: `docs/decisions/source-activation-packet.json` (2026-12-15) | Nothing. Met. |
 | 4 | The register exists and every public numeric field in the M1 slice maps to a licence id | Repository record: `docs/data-contracts/source-licences.json`<br>Fixture test: `test/licence-register.mjs` | **Unbuilt work:** Circulating supply maps to no licence because no supply source is fetched. It is withheld. *Owner: data engineering, after the licence choice.* Next: Map it when a source is chosen, or record the withheld field as the accepted outcome. |
 | 5 | The publish-time check passes the four fixture cases in npm test | Fixture test: `test/licence-register.mjs` | Nothing. Met. |
 | 6 | No contract, price quotation or account identifier in the repository | Repository record: `docs/data-contracts/source-licences.md` | Nothing. Met. |

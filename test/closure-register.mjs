@@ -21,7 +21,7 @@ check("every unmet criterion has a next step", reg.issues.every((i) => i.criteri
 check("no parent with an open child is ready to close", [105, 546, 713, 715, 843].every((n) => !isClosable(reg.issues.find((i) => i.issue === n))));
 check("only two owner decisions are recorded, #195 and #528", (() => {
   const refs = new Set(reg.issues.flatMap((i) => i.criteria.flatMap((c) => c.have.filter((h) => h.class === "owner_decision").map((h) => h.ref))));
-  return refs.size === 2 && refs.has("docs/decisions/source-activation-packet.md") && refs.has("docs/architecture/outside-compute.md");
+  return refs.size === 2 && refs.has("docs/decisions/source-activation-packet.json") && refs.has("docs/architecture/outside-compute.md");
 })());
 check("no device, participant, live, legal or human-review evidence is claimed", reg.issues.every((i) => i.criteria.every((c) => c.have.every((h) => h.class === "owner_decision" || !OUTSIDE_CLASSES[h.class]))));
 

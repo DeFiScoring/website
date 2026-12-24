@@ -392,9 +392,9 @@
      "have": [
       {
        "class": "owner_decision",
-       "ref": "docs/decisions/source-activation-packet.md",
+       "ref": "docs/decisions/source-activation-packet.json",
        "date": "2026-12-15",
-       "quote": "the #195 deferral of 2026-12-15"
+       "quote": "defer (owner decision 2026-12-15)"
       }
      ],
      "blockers": []
