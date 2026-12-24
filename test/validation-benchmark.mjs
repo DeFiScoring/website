@@ -87,7 +87,7 @@ const withRaters = (p, over = {}) => (p.terms_review ? { ...p, rater_reviews: Ob
   const rate = (over) => cellsOf(withRaters(a, over)).replay;
   const split = { b: { rater: "rater_2", labels: { i1: "reachable", i2: "not_reachable" } } };
   const dis = rate(split);
-  check("raters: a disagreement makes the cell disputed and hides its value", dis.state === "disputed" && !("value" in dis) && dis.disputed_items.join() === "i2" && dis.agreement_rate === "0.5000", dis);
+  check("raters: a disagreement makes the cell disputed and hides its value", dis.state === "disputed" && !("value" in dis) && dis.disputed_items?.join() === "i2" && dis.agreement_rate === "0.5000", dis);
   check("raters: only a third person who labels every disputed item settles it",
     rate({ ...split, third_review: { rater: "rater_3", labels: { i2: "reachable" } } }).state === "assessed" &&
     rate({ ...split, third_review: { rater: "rater_1", labels: { i2: "reachable" } } }).state === "disputed" &&
