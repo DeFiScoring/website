@@ -57,9 +57,9 @@ const INV = [
   ["G22Life", "retracted", "light and dark embeds show retraction, method and evidence", (t) => (t.match(/Retracted · no current value/g) || []).length === 2 && (t.match(/hf-demo\.1/g) || []).length >= 2],
   ["G22Life", "*", "sandbox or production named on every view", (t) => /Sandbox|Production/.test(t)],
   ["F18Csv", "*", "file stays on the device; nothing uploaded", (t, sc) => sc === "loading" ? /0 bytes sent/.test(t) : /on this phone|on this device|never uploaded/.test(t)],
-  ["F18Csv", "*", "every valued book row keeps amount, percent and date", (t, sc) => { if (sc === "loading") return true; const L = t.split("\n"); const v = L.map((l, i) => [l, L[i + 1] || ""]).filter(([l]) => /^USD [\d,]+ · [\d.]+% of known$/.test(l)); return v.length >= 1 && v.every(([, n]) => /\d{1,2} Dec( \d{2}:\d{2}| 2026)/.test(n)); }],
-  ["F18Csv", "done", "wrapper counted once; unknown not 0; shares as F18Phone", (t) => /gross known USD 16,000/.test(t) && /78\.1% of known/.test(t) && /12\.5% of known/.test(t) && /9\.4% of known/.test(t) && /H-3 · 500 ZZZ-9[^\n]*\n(?:[^\n]*\n)?Value unknown/.test(t) && !/STK-1 · /.test(t.replace(/wSTK-1/g, ""))],
-  ["F18Csv", "undone", "undo restores the prior book exactly", (t) => /gross known USD 12,500/.test(t) && !/IMP-1 · r/.test(t) && /back to exactly what it held/.test(t)],
+  ["F18Csv", "*", "every valued book row keeps amount, percent and date", (t, sc) => { if (sc === "loading") return true; const L = t.split("\n"); const v = L.map((l, i) => [l, L[i + 1] || ""]).filter(([l]) => /^USD [\d,]+(?:\.\d+)? · [\d.]+% of known$/.test(l)); return v.length >= 1 && v.every(([, n]) => /\d{1,2} Dec( \d{2}:\d{2}| 2026)/.test(n)); }],
+  ["F18Csv", "done", "wrapper counted once; unknown not 0; shares as F18Phone", (t) => /gross known USD 17,024\.46/.test(t) && /73\.4% of known/.test(t) && /11\.7% of known/.test(t) && /8\.8% of known/.test(t) && /USD 1,024\.46 · 6\.0% of known/.test(t) && /H-3 · 500 ZZZ-9[^\n]*\n(?:[^\n]*\n)?Value unknown/.test(t) && !/STK-1 · /.test(t)],
+  ["F18Csv", "undone", "undo restores the prior book exactly", (t) => /gross known USD 13,524\.46/.test(t) && !/IMP-1 · r/.test(t) && /back to exactly what it held/.test(t)],
   ["F18Csv", "review", "invalid units and overlap isolated per row", (t) => (t.match(/Invalid:/g) || []).length === 2 && /count USD 12,500 twice/.test(t) && /Value Unknown, never 0/.test(t)],
   ["F18Csv", "cols", "units and dates never assumed", async (t, sc, p) => /never assumed/.test(t) && (await p.$$eval("#dc-root button:not([disabled])", (bs) => bs.filter((b) => /^Check /.test(b.textContent)).length)) === 0],
   ["F18Csv", "offline", "offline: nothing is queued or imported", async (t, sc, p) => /nothing is queued/.test(t) && (await p.$$eval("#dc-root button:not([disabled])", (bs) => bs.filter((b) => /^Import \d/.test(b.textContent)).length)) === 0],
@@ -84,7 +84,7 @@ const INV = [
     const done = await txt();
     await p.getByRole("button", { name: "Undo IMP-1", exact: true }).click({ timeout: 3000 });
     const undone = await txt();
-    return /IMP-1 imported/.test(done) && /gross known USD 14,500/.test(done) && !/IMP-1 · r2/.test(done) && /gross known USD 12,500/.test(undone);
+    return /IMP-1 imported/.test(done) && /gross known USD 15,524\.46/.test(done) && !/IMP-1 · r2/.test(done) && /gross known USD 13,524\.46/.test(undone);
   }],
   ["R00States", "*", "no current value before data arrives", (t, sc) => sc === "retried" || /Not shown/.test(t)],
 ];
@@ -167,7 +167,7 @@ const INV = [
   const inv = results.flatMap((r) => r.invariants);
   const summary = { note: "This is emulation in headless Chromium " + browserVersion + " (Playwright " + require("playwright/package.json").version + "). It is not a test with people, physical devices or assistive technology.", renders: results.length, failures: fails.length, warnings: warns.length, invariants: { checked: inv.length, passed: inv.filter((x) => x.ok).length }, widths: WIDTHS };
   console.log(JSON.stringify(summary, null, 1));
-  fails.slice(0, 40).forEach((f) => console.log("FAIL  " + f));
+  fails.forEach((f) => console.log("FAIL  " + f));
   warns.slice(0, 15).forEach((f) => console.log("WARN  " + f));
   if (process.argv.includes("--write")) {
     const qa = path.join(SRC, "qa");
