@@ -11,12 +11,12 @@ const usd = (v) => "$" + String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const pct = (v) => `${Math.round(Number(v) * 1000) / 10}%`;
 
 export function samplePortfolioHtml(p = SAMPLE_PORTFOLIO) {
-  const row = (x) => `<tr><th scope="row">${esc(x.label)}</th>${x.status === "assessed"
-    ? `<td>${esc(usd(x.value))}</td><td>${esc(x.health_factor)}</td><td>${esc(pct(x.ltv))}</td>`
-    : `<td colspan="3" data-sample-state="${esc(x.status)}">${esc(WHY[x.reason] || "Not assessed")}</td>`}</tr>`;
+  // A list, not a table: four columns do not fit a 320px screen.
+  const item = (x) => `<li><strong>${esc(x.label)}</strong><br>${x.status === "assessed"
+    ? `Value ${esc(usd(x.value))} · Health factor ${esc(x.health_factor)} · Loan to value ${esc(pct(x.ltv))}`
+    : `<span data-sample-state="${esc(x.status)}">${esc(WHY[x.reason] || "Not assessed")}</span>`}</li>`;
   return `<p><strong>${esc(p.label)}</strong><br>${esc(p.coverage)}, as of <time datetime="${esc(p.cutoff)}">${esc(p.cutoff.slice(0, 10))}</time>. The other positions are listed, not counted as zero.</p>
-    <div class="pp-scroll" role="region" aria-labelledby="pp-h" tabindex="0"><table class="defi-table" aria-labelledby="pp-h"><thead><tr><th scope="col">Position</th><th scope="col">Value</th><th scope="col">Health factor</th><th scope="col">Loan to value</th></tr></thead>
-    <tbody>${p.positions.map(row).join("")}</tbody></table></div>`;
+    <ul>${p.positions.map(item).join("")}</ul>`;
 }
 
 const box = typeof document === "undefined" ? null : document.getElementById("pp-sample");

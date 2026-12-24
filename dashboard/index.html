@@ -8,7 +8,7 @@ dashboard_subtitle: Your DeFi credit health at a glance.
 sitemap: false
 ---
 
-<a href="/dashboard/risk-profiler/" class="defi-card defi-cta-card" style="display:flex;align-items:center;justify-content:space-between;gap:18px;text-decoration:none;color:var(--defi-text);background:linear-gradient(135deg, rgba(91,140,255,0.18), rgba(138,92,255,0.18));border-color:var(--defi-accent);margin-bottom:18px">
+<a href="/dashboard/risk-profiler/" class="defi-card defi-cta-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;text-decoration:none;color:var(--defi-text);background:linear-gradient(135deg, rgba(91,140,255,0.18), rgba(138,92,255,0.18));border-color:var(--defi-accent);margin-bottom:18px">
   <div>
     <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:var(--defi-accent)">New · AI-powered</div>
     <div style="font-size:20px;font-weight:700;margin-top:6px">Get Your AI Risk Profile &amp; Project Recommendations</div>
@@ -36,9 +36,8 @@ sitemap: false
     <p>{% if site.pro_reports %}<a href="/dashboard/reports/">Open the sample report book</a> · {% endif %}<a href="/dashboard/watchlist/">Watch an address</a> without claiming that it is yours</p>
   </section>
   <style>
-    .pp{margin-top:20px;text-align:left}.pp h2{font-size:18px;margin:0 0 8px}.pp-scroll{overflow-x:auto}
-    .pp .defi-table th,.pp .defi-table td{overflow-wrap:break-word}.pp .defi-table tbody th{color:inherit;text-transform:none;font-size:13px;letter-spacing:0}
-    .pp-scroll:focus-visible,.pp a:focus-visible{outline:3px solid #ffd166;outline-offset:2px}.pp a{display:inline-block;min-height:24px;text-decoration:underline}
+    .pp{margin-top:20px;text-align:left}.pp h2{font-size:18px;margin:0 0 8px}.pp ul{list-style:none;margin:12px 0;padding:0}.pp li{padding:10px 0;border-top:1px solid var(--defi-border)}
+    .pp time{white-space:nowrap}.pp a:focus-visible{outline:3px solid #ffd166;outline-offset:2px}.pp a{display:inline-block;min-height:24px;text-decoration:underline}
   </style>
   <script type="module" src="{{ '/assets/js/pro/sample-portfolio.js' | relative_url }}"></script>
   {%- endif %}

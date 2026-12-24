@@ -76,12 +76,13 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const r = await H.newPage(browser, base, { width: w, height: h, api: (u, route) => route.fulfill({ status: 401, contentType: "application/json", body: '{"success":false,"error":"not_authenticated"}' }) });
       await r.ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
       await r.page.goto(base + "/dashboard/");
-      await r.page.waitForSelector("#pp-sample table");
+      await r.page.waitForSelector("#pp-sample li");
       const t = await r.page.locator(".pp").innerText();
       ok(`${w}px signed out: the sample is labelled simulated, with its coverage and date`, /simulated data, not a real wallet/.test(t) && /1 of 3 assessed, as of 2026-12-01/.test(t), t);
-      const cells = await r.page.locator("#pp-sample tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
-      ok(`${w}px signed out: an unpriced and an uncovered position say why, with no figure and no zero`, cells.length === 3 && cells[0].slice(1).join() === "$12,500,1.25,64%" && cells.slice(1).every((c) => c.length === 2 && !/\d/.test(c[1])), cells);
+      const items = await r.page.locator("#pp-sample li").allInnerTexts();
+      ok(`${w}px signed out: an unpriced and an uncovered position say why, with no figure and no zero`, items.length === 3 && /Value \$12,500 · Health factor 1\.25 · Loan to value 64%/.test(items[0]) && /No price/.test(items[1]) && /not covered/.test(items[2]) && !/\d/.test(items[1] + items[2]), items);
       ok(`${w}px signed out: no document overflow, no script error`, (await H.horizontalOverflow(r.page)) <= 0 && !r.errors.length, r.errors);
+      ok(`${w}px signed out: nothing in the sample is cut off`, await r.page.locator(".pp, .pp *").evaluateAll((es) => es.every((e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= Math.ceil(e.clientWidth || e.scrollWidth))));
       const links = r.page.locator(".pp a");
       await links.first().focus();
       ok(`${w}px signed out: its links are at least 24px high and show focus`, (await links.evaluateAll((as) => as.every((a) => a.getBoundingClientRect().height >= 24))) && (await links.first().evaluate((a) => getComputedStyle(a).outlineStyle)) !== "none");
@@ -90,7 +91,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         await r.page.waitForSelector("#pro-library, .pr-empty, #pro-app", { timeout: 10000 }).catch(() => {});
         ok("390px signed out: the sample's first link opens Reports with the keyboard", /\/dashboard\/reports\/$/.test(r.page.url()), r.page.url());
         await r.page.goBack();
-        await r.page.waitForSelector("#pp-sample table");
+        await r.page.waitForSelector("#pp-sample li");
         ok("390px signed out: Back returns to the sample", /\/dashboard\/$/.test(r.page.url()));
       }
       await r.ctx.close();
