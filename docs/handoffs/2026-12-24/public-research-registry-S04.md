@@ -19,15 +19,15 @@ All are open. Those marked "after" contain the named one.
 | #1501 | `32fecc4c` | #172 | NFT rows show executed sales and standing bids | after #1496 |
 | #1502 | `db7bd5bc` | #171 | Two real-world asset cohorts at issuer NAV | after #1501 |
 | #1495 | `cd1e5d3f` | #167 | Coverage stored with each published snapshot | free |
-| #1503 | `1294fc5e` | closes #162 | Ingestion subjects from the registry, cost record per run | free |
+| #1503 | `f16011f4` | closes #162 | Ingestion subjects from the registry, cost record per run | free |
 | #1506 | `326fb5ae` | #154 | Crosswalk reconciliation job, off | free |
 | #1507 | `a780ee5f` | #153 | Inclusion decision job, off | after #1506 |
 | #1508 | `17c72098` | #170 | `RANKING_CURRENT_SNAPSHOTS` rolls a ranking back | free |
 | #1374 | `b937d16e` | #156 | Protocol score states its registry subject | free |
 | #1387 | `1374adf1` | #217 | Research pages read the API as served | free |
 | #1412 | `9423d226` | #139, #217 | Tablet and narrow layouts, touch targets | free |
-| #1479 | `16b59e17` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
-| #1512 | `a98f7490` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
+| #1479 | `e8056c4d` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
+| #1512 | `17b9e7a7` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
 | #1420 | `c950b91c` | #140 | Focused footer links stay on screen in Firefox | free |
 | #1392 | `071bc33f` | #820 | Trust page says what is known | free |
 | #1497 | `6eaa898a` | #220 | Watched wallets: scale, date and method | free |
