@@ -1,7 +1,9 @@
 // Assurance X4 (#824): rating stability and cutoff sensitivity. Synthetic blinded pairs.
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { registerStudy, thresholdSweep, invariance, missingEvidence, known621, correctionComparison, KNOWN_621 } from "../scripts/validation/rating-stability.mjs";
+import { registerStudy, thresholdSweep, invariance, missingEvidence, known621, correctionComparison, freezeHeldout, decimalText, KNOWN_621 } from "../scripts/validation/rating-stability.mjs";
+import { MODELS, THRESHOLDS, HELDOUT, RECORD, runStudy, renderRecord, compareCorrection } from "../scripts/validation/rating-stability-models.mjs";
 import { compareShare } from "../worker/lib/risk/wallet-completeness.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -80,10 +82,52 @@ const base = { holding: "70000", total: "100000", age_days: "45", custody: "segr
 {
   const heldout = [{ id: "h1", input: { ...base, holding: "80000" } }, { id: "h2", input: { ...base, holding: "80001" } }, { id: "h3", input: { ...base, age_days: "29" } }];
   const looser = (x) => { const r = model(x); return x.holding === "80000" ? { ...r, review_action: "review" } : r; }; // proposed ≥ instead of >
-  const cmp = correctionComparison(heldout, model, looser);
+  const frozen_hash = freezeHeldout(heldout);
+  const cmp = correctionComparison(heldout, model, looser, { frozen_hash });
+  const refused = (set, o) => { try { correctionComparison(set, model, looser, o); return false; } catch (e) { return /differ from the frozen set/.test(e.message); } };
+  check("a held-out set edited after the freeze, or never frozen, is refused", refused(heldout.slice(1), { frozen_hash }) && refused(heldout, {}) && refused(heldout, undefined));
+  const quieter = correctionComparison(heldout, model, (x) => ({ ...model(x), score: null, abstain: true }), { frozen_hash });
+  check("a correction that turns a rating into an abstention counts as a change, with no score difference", quieter.changed === 3 && quieter.rows.every((r) => r.availability_changed && r.score_delta === null));
   check("held-out cases are frozen (hashed) and before/after sensitivity is compared", /^sha256:/.test(cmp.frozen_hash) && cmp.changed === 1 && cmp.rows[0].changed);
   check("accept / revise / withhold is left to an independent decision", cmp.decision.state === "blocked_for_independent_reviewer");
 }
+// ── what a sweep must not pass ──
+{
+  const t = { id: "t", kind: "inferred_band", family: "f", field: "a.0.x", value: "10", epsilon: "0.01", as: "number", range: { low: "9", high: "11", step: "0.5" } };
+  const study = (over = {}) => registerStudy({ families: { f: { tolerance: 1 } }, baseline_model: "m", thresholds: [t], registered_at: "2026-12-01T00:00:00Z", data_cutoff: "2026-11-30T00:00:00Z", ...over });
+  const sweep = (f) => thresholdSweep((d) => ({ score: 50, review_action: "none", abstain: false, ...f(d.a[0].x) }), { a: [{ x: 5 }] }, study(), { convert: { number: Number } })[0];
+  check("a flat model passes, and the probes are decimals the model can read", sweep(() => ({})).ok && [sweep(() => ({})).below.value, sweep(() => ({})).above.value].join() === "9.99,10.01" && decimalText("2999/100") === "29.99");
+  check("a jump only at the exact point is flagged, though both sides agree", !sweep((x) => ({ score: x === 10 ? 90 : 50 })).ok);
+  check("a changed review action is flagged, though the score does not move", !sweep((x) => (x > 10 ? { review_action: "review" } : {})).ok);
+  const gone = sweep((x) => (x > 10 ? { score: null, abstain: true } : {}));
+  check("a rating that disappears is flagged, and its score change is null, not a number", !gone.ok && gone.changes.score === null && gone.above.rank === null && gone.sensitivity.score_min === 50, gone.changes);
+  const throws = (over) => { try { study(over); return false; } catch { return true; } };
+  check("a discontinuity without a rationale, or for no registered threshold, is refused", throws({ discontinuities: [{ threshold: "t", rationale: " " }] }) && throws({ discontinuities: [{ threshold: "other", rationale: "because" }] }));
+}
+
+// ── the models in this repository (synthetic fixtures) ──
+{
+  const s = runStudy();
+  const committed = fs.readFileSync(path.join(here, "..", RECORD), "utf8");
+  check(`real models: the committed record regenerates byte for byte (${Object.keys(s.models).length} models, ${THRESHOLDS.length} cut-offs)`, committed === renderRecord(), "run node scripts/validation/rating-stability-models.mjs --write");
+  const all = Object.entries(s.models);
+  check("real models: every clean case is rated", all.every(([, m]) => m.base.abstain === false && Number.isFinite(m.base.score)), all.map(([k, m]) => [k, m.base]));
+  check("real models: reordering, relabelling, redelivery and unit changes keep the score, the band and availability", all.every(([, m]) => m.invariance.every((r) => r.ok)) && all.flatMap(([, m]) => m.invariance).length >= 20, all.map(([k, m]) => [k, m.invariance]));
+  check("real models: removing any material fact makes the model abstain", all.every(([, m]) => m.missing.length && m.missing.every((r) => r.ok)), all.map(([k, m]) => [k, m.missing]));
+  const sw = all.flatMap(([, m]) => m.sweeps);
+  check("real models: every liquidation line and evidence-age limit is documented; every other jump is listed for an independent decision, none accepted",
+    sw.filter((x) => x.kind !== "inferred_band").every((x) => x.ok && x.discontinuous) && sw.filter((x) => x.kind === "inferred_band" && x.discontinuous).map((x) => x.threshold).join() === s.unexplained_jumps.join() && s.decision.state === "blocked_for_independent_reviewer", s.unexplained_jumps);
+  check("real models: a wallet exactly at health factor 1 is not under the liquidation penalty; just below it is",
+    (({ at, below }) => at.review_action === "none" && below.review_action === "liquidation_penalty")(sw.find((x) => x.threshold === "wallet_loan_pillar.health_factor_1").probes));
+  const same = compareCorrection({});
+  check(`real models: the ${HELDOUT.length} held-out cases match their freeze, and no correction changes none of them`, same.changed === 0 && same.rows.length === HELDOUT.length);
+  const softer = { ...MODELS.stablecoin_crypto, run: (d) => ({ ...MODELS.stablecoin_crypto.run(d), review_action: "changed" }) };
+  const cmp = compareCorrection({ stablecoin_crypto: softer });
+  check("real models: a correction to one model shows only in that model's held-out cases", cmp.changed === 4 && cmp.rows.filter((r) => r.changed).every((r) => r.id.startsWith("stablecoin_crypto.")), cmp.changed);
+  let edited = false; try { compareCorrection({}, { cases: HELDOUT.slice(1) }); } catch { edited = true; }
+  check("real models: a changed held-out list is refused", edited);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
