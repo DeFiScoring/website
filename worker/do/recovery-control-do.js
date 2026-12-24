@@ -48,7 +48,7 @@ export class RecoveryControlDO {
 /** The control record behind a Durable Object stub. Any failure throws, and every fence function then refuses. */
 export function durableControlRecord(stub) {
   const call = (op) => async (...args) => {
-    const res = await stub.fetch("https://recovery-control.internal/", { method: "POST", body: JSON.stringify({ op, args }) });
+    const res = await stub.fetch("https://recovery-control.invalid/", { method: "POST", body: JSON.stringify({ op, args }) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     return body.value;
