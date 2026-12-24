@@ -222,7 +222,7 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
           decision: n == null ? { state: "withheld", reasons: ["input_stale"], overall: null, dimensions: [], label: "withheld" } : { state: "rated", reasons: [], overall, dimensions, label: overall.band } });
       }
       const job = { as_of, published_at: iso(day(d)), subjects: items.map((i) => ({ subject_type: "asset", subject_id: i.subject_id })), items };
-      const r = revision_of ? await publishRevision(db, { ...job, revision_of, revision_reason: "Synthetic correction." }) : await publishCohort(db, { ...job, cohort_id });
+      const r = revision_of ? await publishRevision(db, { ...job, revision_of, revision_reason: "Synthetic correction.", revision: { revision_kind: "data_correction", actor_role: "data_steward" } }) : await publishCohort(db, { ...job, cohort_id });
       if (r.state !== "published") throw new Error(JSON.stringify(r));
       return r.snapshot_id;
     };
