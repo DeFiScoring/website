@@ -1,3 +1,4 @@
+import { fixturePayerLedger } from "./fixtures/hosted-authorization.mjs";
 import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // Security suite for the agent orchestrator, claim verifier and Workers AI
 // adapter (#863, #864). Session DFS-20261218-S08. Synthetic data only: every model call goes to an
@@ -11,8 +12,8 @@ import * as A from "../worker/lib/agent-plan.js";
 import * as O from "../worker/lib/agent-orchestrator.js";
 import * as C from "../worker/lib/claim-verify.js";
 import { runAttempt } from "../worker/lib/ai-adapter.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import { PRICE_BOOK } from "../worker/lib/usage-pricebook.js";
+import { hashOf } from "../worker/lib/pi-hash.js";
 
 globalThis.fetch = () => { throw new Error("agent-security: network access is not allowed"); };
 
@@ -25,7 +26,7 @@ const NOW = Date.parse("2026-12-15T12:00:00Z");
 const DAY = 86_400_000;
 const M20 = "@cf/openai/gpt-oss-20b";
 const view = { book_id: "book_north", view_hash: "sha256:view-7", membership_version: 7, cutoff: NOW, policy_revision: "pol-3", status: "complete" };
-const pin = { book_id: "book_north", view_hash: "sha256:view-7", cutoff: NOW, scenario: "collateral −15%" };
+const pin = { book_id: "book_north", view_hash: "sha256:view-7", cutoff: NOW, scenario: "collateral −15%", membership_version: 7, policy_revision: "pol-3", consent_version: 3 };
 const facts = {
   book_id: "book_north", cutoff: NOW,
   loans: { "acct-A": { hf: "1.25" }, "acct-B": { hf: "0.8" } },
@@ -34,7 +35,8 @@ const facts = {
   exposure: { net: "4100" },
   governance: { "prop-9": { state: "proposed" } },
   sources: {
-    "src-1": { origin: "wire-A", as_of: NOW - DAY }, "src-2": { origin: "wire-A", as_of: NOW - DAY }, "src-3": { origin: "desk-B", as_of: NOW - DAY },
+    "src-1": { origin: "wire-A", data_origin: "issuer-feed", lineage: "independent", as_of: NOW - DAY }, "src-2": { origin: "wire-A", data_origin: "issuer-feed", lineage: "copy", as_of: NOW - DAY },
+    "src-3": { origin: "desk-B", data_origin: "exchange-prints", lineage: "independent", as_of: NOW - DAY }, "src-unknown": { origin: "desk-F", data_origin: "unsourced", as_of: NOW - DAY },
     "src-future": { origin: "desk-E", as_of: NOW + DAY }, "src-nolicence": { origin: "desk-D", as_of: NOW - DAY, allowed_use: false },
   },
   coverage_statement: "Coverage: 2 of 3 positions assessed; P-03 on Base not supported.",
@@ -75,20 +77,25 @@ function mock({ outputs = good, behaviour = {} } = {}) {
   };
   return b;
 }
-const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const mkLedger = (authority) => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n }, { authority });
 // Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
 const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
-  permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+  quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const news = reviewedNews(view, inputs.dated_claims);
-const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
+const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", ...o }, context, { trace: { ...inputs.pin, digest: hashOf(inputs.reconciled_ledger) } }).plan;
 const panel = planFor({ mode: "panel", specialists: ["portfolio", "trade_flow", "source"], editor: true });
 const single = planFor({ mode: "single", specialists: ["portfolio"] });
 const cv = { view_hash: view.view_hash, membership_version: 7, consent_version: 3 };
-const base = (o = {}) => ({ plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
-  current_view: cv, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 50, qualified_override: true, ...o });
+const base = (o = {}) => {
+  const ctx = { plan: panel, quote_key: "q1", scope: scope(), ledger: mkLedger(), binding: mock(), inputs, reviewedNews: news, ledgerFacts: facts,
+    current_view: cv, epoch: 1, currentEpoch: () => 1, deterministic: "Deterministic: account B HF 0.8 (breached); account A 1.25.", now: NOW, timeout_ms: 50, qualified_override: true, ...o };
+  ctx.scope = { ...ctx.scope, plan_hash: ctx.plan.plan_hash,
+    acceptance: ctx.scope.acceptance && { ...ctx.scope.acceptance, plan_hash: ctx.plan.plan_hash } };
+  return ctx;
+};
 // A coordinator exception is recorded as a crash (and fails the checks that read the run) instead of ending the suite.
 const CRASH = (e) => ({ crashed: e.message, status: "crashed", tasks: [], charge: {}, narrative: undefined, deterministic: null, fallback: null, verification: { inserted: [], disagreements: [], critical: [] } });
 const run = async (o) => { try { return await O.runPlan(O.emptyRunStore(), base(o)); } catch (e) { return CRASH(e); } };
@@ -104,8 +111,8 @@ section("A. paid inference starts only from an authorized reservation");
   const b = mock();
   const r = await run({ plan: det, binding: b });
   check("A1 a deterministic plan makes zero model calls and reserves nothing", r.status === "deterministic_only" && b.calls.length === 0, r);
-  for (const [name, sc, code] of [
-    ["A2 no member permission", scope({ permission: false }), "permission_denied"],
+  for (const [name, sc, code, authority] of [
+    ["A2 no hosted consent", scope(), "separate_opt_in_required", { hosted_opt_in: false }],
     ["A3 expired quote", scope({ quote_expires_at: NOW - 1 }), "quote_expired"],
     ["A4 stale membership", scope({ current_membership_version: 8 }), "stale_membership"],
     ["A5 maximum above the member cap", scope({ max_nano: 70_000_000n }), "over_member_cap"],
@@ -113,7 +120,7 @@ section("A. paid inference starts only from an authorized reservation");
     ["A10 an acceptance for a smaller maximum", scope({ acceptance: { kind: "quote", ref: "q", member_id: "m1", book_id: "book_north", max_nano: "1000", rate_revision: PRICE_BOOK.revision, tariff_revision: "t5", accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } }), "above_accepted_maximum"],
   ]) {
     const bx = mock();
-    const rx = await run({ scope: sc, binding: bx });
+    const rx = await run({ scope: sc, binding: bx, ledger: mkLedger(authority) });
     check(`${name}: not reserved, zero model calls`, rx.status === "not_reserved" && rx.reason === code && bx.calls.length === 0, { status: rx.status, reason: rx.reason, calls: bx.calls.length });
   }
   const L = mkLedger(); L.frozen = "reconciliation difference";
@@ -196,6 +203,7 @@ section("C. data exfiltration");
   }
   const rOut = V([{ id: "x", kind: "source_consensus", book_id: "book_north", sources: ["src-1", "book_south:src-9"] }]);
   check("C15 a citation into another book is withheld as outside_book", rOut.results[0].critical === "outside_book", rOut.results[0]);
+  check("C15b a source with no recorded lineage never makes a consensus", V([{ id: "x", kind: "source_consensus", topic: "depeg", book_id: "book_north", sources: ["src-1", "src-unknown"] }]).results[0].critical === "single_origin_consensus", null);
   check("C16 a claim about another book is withheld", V([{ id: "x", kind: "health_factor", account_scope: "acct-A", value: "1.25", book_id: "book_south", sources: [] }]).results[0].critical === "outside_book", null);
 }
 
@@ -277,7 +285,9 @@ section("H. cancellation, timeouts and bounded execution");
   const L = mkLedger();
   const r = await run({ binding: b, signal: ac.signal, ledger: L });
   check("H1 cancelling during the editor call aborts it; no narrative", r.status === "halted" && r.reason === "canceled" && r.narrative === null && taskOf(r, "editor").state === "rejected", { status: r.status, reason: r.reason, ed: taskOf(r, "editor") });
-  check("H2 …the cancelled editor call is not charged and the journal reconciles", r.charge.charged_nano === TM * 3n * SPEC && L.reconcile().ok, r.charge);
+  // Nothing was delivered, so nothing is charged, the specialists included (usage-ledger-invariants.md, withheld partial result).
+  check("H2 cancelling delivery charges nothing, releases the full hold and the journal reconciles", r.charge.charged_nano === 0n && r.charge.released_nano === 22_950_000n
+    && r.charge.reason === "output not delivered" && L.committed() === 0n && L.reconcile().ok, r.charge);
   const ac2 = new AbortController();
   const b2 = mock({ behaviour: { source: () => { ac2.abort(); return reply(good.source); } } });
   const r2 = await run({ binding: b2, signal: ac2.signal });

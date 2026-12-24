@@ -31,6 +31,10 @@ noindex: true
   .pu-summary{display:list-item;min-height:44px;padding-block:10px;cursor:pointer}
   .pu-summary:focus-visible,.pu-link:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pu-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
+  .pu-jump{display:flex;flex-wrap:wrap;gap:0 16px}
+  #pu-history th[scope="row"]{overflow-wrap:anywhere}
+  #pu-root .pr-kv dd{overflow-wrap:anywhere}
+  @media(max-width:420px){#pu-root .pr-kv{grid-template-columns:1fr}#pu-root .pr-kv dd{margin-bottom:4px}}
   #pu-plan .pr-actions{gap:4px 16px}
   .pu-wallets{min-width:0;border:0;padding:0;margin:8px 0;width:100%}
   .pu-link[hidden],.pu-wallets[hidden]{display:none}
@@ -46,7 +50,7 @@ noindex: true
     .pu-cards,.pu-cards caption,.pu-cards tbody,.pu-cards tr,.pu-cards td,.pu-cards th{display:block;width:100%;box-sizing:border-box}
     .pu-cards tr{border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px;margin:0 0 10px}
     .pu-cards td,.pu-cards th{border:0;padding:3px 0}
-    .pu-cards td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:#a9b4c6}
+    .pu-cards td[data-label]:not(:empty)::before{content:attr(data-label);display:block;font-size:12px;color:#a9b4c6}
   }
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
@@ -55,8 +59,19 @@ noindex: true
     <h2 class="pr-h" id="pu-h">Usage and AI costs <span class="pr-sample">Sample</span></h2>
     <p class="pr-muted" id="pu-notice"></p>
     <p class="pr-muted" id="pu-book"></p>
-    <label class="pr-label" for="pu-scenario">Sample state (for review)</label>
-    <select class="pr-input" id="pu-scenario"></select>
+    <p class="pr-warn" id="pu-scope-status" role="status" hidden></p>
+    <div class="pu-plan-grid">
+      <div><label class="pr-label" for="pu-payer">Payer</label><select class="pr-input" id="pu-payer"></select></div>
+      <div><label class="pr-label" for="pu-book-choice">Book</label><select class="pr-input" id="pu-book-choice"></select></div>
+      <div><label class="pr-label" for="pu-scenario">Sample state (for review)</label><select class="pr-input" id="pu-scenario"></select></div>
+    </div>
+    <nav class="pu-jump" aria-label="Usage sections">
+      <a class="pu-link" id="pu-quote-link" href="#pu-hosted">Review quote</a>
+      <a class="pu-link" id="pu-history-link" href="#pu-history">Run history</a>
+      <a class="pu-link" id="pu-rec-link" href="#pu-recurring">Weekly review</a>
+      <a class="pu-link" href="#pu-statement">Statement</a>
+      {% if site.pro_reports %}<a class="pu-link" id="pu-back" href="{{ '/dashboard/reports/' | relative_url }}">Back to Reports</a>{% else %}<a class="pu-link" id="pu-back" href="{{ '/dashboard/' | relative_url }}">Back to Portfolio</a>{% endif %}
+    </nav>
   </section>
 
   <section class="pr-card pu-plan-scroll" aria-labelledby="pu-plan-h" id="pu-plan">
@@ -104,8 +119,8 @@ noindex: true
     <div id="pu-capacity-result" class="pu-plan-scroll" tabindex="-1" aria-label="Wallet change preview" hidden></div>
   </section>
 
-  <section class="pr-card" id="pu-hosted" aria-labelledby="pu-quote-h">
-    <h3 class="pr-h3" id="pu-quote-h">Price for a hosted AI review</h3>
+  <section class="pr-card pu-plan-scroll" id="pu-hosted" aria-labelledby="pu-quote-h" hidden>
+    <h3 class="pr-h3" id="pu-quote-h" tabindex="-1">Price for a hosted AI review</h3>
     <p class="pr-muted">This sample collects no payment. Hosted AI is metered separately from your plan. A run needs opt-in and acceptance of its maximum price.</p>
     <dl class="pr-kv" id="pu-quote-sum"></dl>
     <details>
@@ -126,17 +141,23 @@ noindex: true
       <p class="pu-note" id="pu-accept-why"></p>
     </div>
     <p class="pr-muted" id="pu-quote-status" role="status"></p>
+    {% if site.pro_reports %}<a class="pu-link" id="pu-included-report" href="{{ '/dashboard/reports/' | relative_url }}" hidden>Open personal reports</a>{% else %}<a class="pu-link" id="pu-included-report" href="{{ '/dashboard/' | relative_url }}" hidden>Return to the included portfolio</a>{% endif %}
   </section>
 
-  <section class="pr-card" aria-labelledby="pu-rcpt-h" id="pu-rcpt" hidden>
+  <section class="pr-card pu-plan-scroll" aria-labelledby="pu-rcpt-h" id="pu-rcpt" hidden>
     <h3 class="pr-h3" id="pu-rcpt-h" tabindex="-1">Receipt for this run</h3>
     <dl class="pr-kv" id="pu-rcpt-sum"></dl>
     <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rcpt-lines"><caption class="sr-only">Charges by part of the run</caption>
-      <thead><tr><th scope="col">Part</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody></tbody></table></div>
+      <thead><tr><th scope="col">Part</th><th scope="col">Input tokens</th><th scope="col">Output tokens</th><th scope="col">Billed</th><th scope="col">Note</th></tr></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="pr-card" aria-labelledby="pu-stm-h">
-    <h3 class="pr-h3" id="pu-stm-h">Statement for <span id="pu-period"></span></h3>
+  <section class="pr-card pu-plan-scroll" id="pu-history" aria-labelledby="pu-history-h" hidden>
+    <h3 class="pr-h3" id="pu-history-h" tabindex="-1">Run history</h3>
+    <div id="pu-history-content"></div>
+  </section>
+
+  <section class="pr-card pu-plan-scroll" id="pu-statement" aria-labelledby="pu-stm-h">
+    <h3 class="pr-h3" id="pu-stm-h" tabindex="-1">Statement for <span id="pu-period"></span></h3>
     <div id="pu-stm"></div>
   </section>
 
@@ -151,14 +172,18 @@ noindex: true
     </form>
   </section>
 
-  <section class="pr-card" id="pu-recurring" aria-labelledby="pu-rec-h">
-    <h3 class="pr-h3" id="pu-rec-h">Weekly AI review</h3>
-    <p class="pr-muted">A scheduled review has its own monthly AI ceiling, separate from runs you start yourself. When that ceiling is reached, the AI section is skipped and nothing is charged. Alerts and the draft report continue.</p>
-    <dl class="pr-kv" id="pu-rec-sum"></dl>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
-      <thead><tr><th scope="col">Week</th><th scope="col">AI section</th><th scope="col">Charged</th></tr></thead><tbody></tbody></table></div>
+  <section class="pr-card pu-plan-scroll" id="pu-recurring" aria-labelledby="pu-rec-h" hidden>
+    <h3 class="pr-h3" id="pu-rec-h" tabindex="-1">Weekly AI review</h3>
+    <p class="pr-muted">Risk monitoring and deterministic alerts are included. This separate hosted review needs its own consent and monthly AI ceiling.</p>
     <p class="pr-state" id="pu-rec-status" role="status"></p>
+    <dl class="pr-kv" id="pu-rec-sum"></dl>
+    <details>
+      <summary class="pu-summary">Preview schedule and data scope</summary>
+      <dl class="pr-kv" id="pu-rec-preview"></dl>
+    </details>
     <div class="pr-actions" id="pu-rec-actions"></div>
+    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
+      <thead><tr><th scope="col">Week</th><th scope="col">AI section</th><th scope="col">Amount</th><th scope="col">Draft</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section class="pr-card" aria-labelledby="pu-st-h">

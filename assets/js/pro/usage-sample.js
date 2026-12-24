@@ -1631,6 +1631,387 @@ export const USAGE_SAMPLE = Object.freeze({
    "label": null
   }
  },
+ "smaller": {
+  "quote": {
+   "payer_id": "pay_north",
+   "book_id": "book_north",
+   "rate_revision": "synthetic-2026-12-15",
+   "tariff_multiplier": "5",
+   "lines": [
+    {
+     "task": "portfolio",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "trade_flow",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "source",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    }
+   ],
+   "estimate": {
+    "nano": "7575000",
+    "usd": "0.007575",
+    "label": "less than one cent"
+   },
+   "maximum": {
+    "nano": "11250000",
+    "usd": "0.01125",
+    "label": null
+   },
+   "expires_at": "2026-12-15T12:12:00.000Z",
+   "remaining_allowance": {
+    "nano": "12000000",
+    "usd": "0.012",
+    "label": null
+   },
+   "no_ai_alternative": "Included deterministic calculation: no model call, no charge.",
+   "sufficient": true
+  },
+  "receipt": {
+   "specialists": [
+    {
+     "task": "portfolio",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "trade_flow",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "source",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    }
+   ],
+   "shared_editor": null,
+   "waived_attempts": [
+    {
+     "task": "trade_flow",
+     "request_id": "r2",
+     "attempt": 1,
+     "reason": "superseded internal retry: vendor cost only"
+    }
+   ],
+   "billable_total": {
+    "nano": "7575000",
+    "usd": "0.007575",
+    "label": "less than one cent"
+   },
+   "unused_hold": {
+    "nano": "3675000",
+    "usd": "0.003675",
+    "label": "less than one cent"
+   },
+   "no_charge_reason": null,
+   "final_price_version": "synthetic-2026-12-15",
+   "quote_maximum": {
+    "nano": "11250000",
+    "usd": "0.01125",
+    "label": null
+   }
+  },
+  "job_id": "run_49ef0d2e6b669c26c931"
+ },
+ "renewed": {
+  "quote": {
+   "payer_id": "pay_north",
+   "book_id": "book_north",
+   "rate_revision": "synthetic-2026-12-15",
+   "tariff_multiplier": "5",
+   "lines": [
+    {
+     "task": "portfolio",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "trade_flow",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "source",
+     "model": "@cf/openai/gpt-oss-20b",
+     "rates_usd_per_m": {
+      "input": "0.20",
+      "output": "0.30"
+     },
+     "estimated_tokens": {
+      "input": 2000,
+      "output": 350
+     },
+     "max_tokens": {
+      "input": 3000,
+      "output": 500
+     },
+     "estimate": {
+      "nano": "2525000",
+      "usd": "0.002525",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "3750000",
+      "usd": "0.00375",
+      "label": "less than one cent"
+     }
+    },
+    {
+     "task": "editor",
+     "model": "@cf/openai/gpt-oss-120b",
+     "rates_usd_per_m": {
+      "input": "0.35",
+      "output": "0.75"
+     },
+     "estimated_tokens": {
+      "input": 3000,
+      "output": 450
+     },
+     "max_tokens": {
+      "input": 4200,
+      "output": 1160
+     },
+     "estimate": {
+      "nano": "6937500",
+      "usd": "0.0069375",
+      "label": "less than one cent"
+     },
+     "maximum": {
+      "nano": "11700000",
+      "usd": "0.0117",
+      "label": null
+     }
+    }
+   ],
+   "estimate": {
+    "nano": "14512500",
+    "usd": "0.0145125",
+    "label": null
+   },
+   "maximum": {
+    "nano": "22950000",
+    "usd": "0.02295",
+    "label": null
+   },
+   "expires_at": "2026-12-15T12:22:00.000Z",
+   "remaining_allowance": {
+    "nano": "40000000",
+    "usd": "0.04",
+    "label": null
+   },
+   "no_ai_alternative": "Included deterministic calculation: no model call, no charge.",
+   "sufficient": true
+  },
+  "receipt": {
+   "specialists": [
+    {
+     "task": "portfolio",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "trade_flow",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    },
+    {
+     "task": "source",
+     "input_tokens": 2000,
+     "output_tokens": 350,
+     "nano": "2525000",
+     "usd": "0.002525"
+    }
+   ],
+   "shared_editor": {
+    "task": "editor",
+    "input_tokens": 3000,
+    "output_tokens": 450,
+    "nano": "6937500",
+    "usd": "0.0069375"
+   },
+   "waived_attempts": [
+    {
+     "task": "trade_flow",
+     "request_id": "r2",
+     "attempt": 1,
+     "reason": "superseded internal retry: vendor cost only"
+    }
+   ],
+   "billable_total": {
+    "nano": "14512500",
+    "usd": "0.0145125",
+    "label": null
+   },
+   "unused_hold": {
+    "nano": "8437500",
+    "usd": "0.0084375",
+    "label": "less than one cent"
+   },
+   "no_charge_reason": null,
+   "final_price_version": "synthetic-2026-12-15",
+   "quote_maximum": {
+    "nano": "22950000",
+    "usd": "0.02295",
+    "label": null
+   }
+  },
+  "job_id": "run_c28855eb54980ea698e2"
+ },
+ "history": [
+  {
+   "id": "run_881b266d625945002f1a",
+   "at": "2026-12-15T12:02:00.000Z",
+   "state": "refunded",
+   "maximum": "22950000",
+   "captured": "14512500",
+   "refunded": "1000000",
+   "reason": null
+  },
+  {
+   "id": "run_3003ed10adcfeb230430",
+   "at": "2026-12-15T12:04:00.000Z",
+   "state": "released",
+   "maximum": "4000000",
+   "captured": "0",
+   "refunded": "0",
+   "reason": "canceled before dispatch"
+  },
+  {
+   "id": "run_ecbc2ed8cc4e0a3c2f7d",
+   "at": "2026-12-15T12:05:00.000Z",
+   "state": "uncertain",
+   "maximum": "6000000",
+   "captured": "0",
+   "refunded": "0",
+   "reason": null
+  }
+ ],
+ "duplicate_request": {
+  "replay": true,
+  "job_id": "run_881b266d625945002f1a"
+ },
  "statement": {
   "ok": true,
   "payer_id": "pay_north",
@@ -1667,7 +2048,10 @@ export const USAGE_SAMPLE = Object.freeze({
      "label": null
     },
     "rate_revision": "synthetic-2026-12-15",
-    "disputed": null
+    "disputed": {
+     "reference": "DSP-SAMPLE-01",
+     "state": "open"
+    }
    },
    {
     "seq": 9,
@@ -1714,11 +2098,13 @@ export const USAGE_SAMPLE = Object.freeze({
    "period": "2026-12"
   }
  },
- "statement_csv": "seq,kind,job_id,amount_usd,rate_revision,disputed\n3,billed_usage,run_881b266d625945002f1a,0.0145125,synthetic-2026-12-15,\n9,reversal,run_881b266d625945002f1a,-0.001,synthetic-2026-12-15,\n,total_exact,,0.0135125,,\n,total_rounded,,0.01,,\n",
+ "statement_csv": "seq,kind,job_id,amount_usd,rate_revision,disputed\n3,billed_usage,run_881b266d625945002f1a,0.0145125,synthetic-2026-12-15,DSP-SAMPLE-01\n9,reversal,run_881b266d625945002f1a,-0.001,synthetic-2026-12-15,\n,total_exact,,0.0135125,,\n,total_rounded,,0.01,,\n",
  "ceiling": {
   "id": "member:m_owner",
   "nano": "50000000",
   "used": "19512500",
+  "payer_limit": "100000000",
+  "book_limit": "100000000",
   "probe": {
    "max_usd": "0.031",
    "result": "over_ceiling_cap"
@@ -1732,6 +2118,8 @@ export const USAGE_SAMPLE = Object.freeze({
    "local_time": "08:00",
    "timezone": "Europe/Zurich",
    "end_date": "2027-03-31",
+   "book": "Book North",
+   "payer": "Book North owner",
    "models": [
     "@cf/openai/gpt-oss-20b",
     "@cf/openai/gpt-oss-120b"
@@ -1742,7 +2130,9 @@ export const USAGE_SAMPLE = Object.freeze({
     "positions",
     "flows"
    ],
-   "rate_revision": "synthetic-2026-12-15"
+   "rate_revision": "synthetic-2026-12-15",
+   "maximum_occurrences": 4,
+   "full_price_reviews": 2
   },
   "acceptance_ok": true,
   "ceiling_used": "0.0459",
@@ -1752,15 +2142,23 @@ export const USAGE_SAMPLE = Object.freeze({
     "action": "reserved",
     "reason": null,
     "period": "2026-W50",
-    "skipped": [
-     "2026-11-30 08:00 Europe/Zurich"
-    ]
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
+    "skipped": []
    },
    {
     "at": "2026-12-14T07:30:00.000Z",
     "action": "reserved",
     "reason": null,
     "period": "2026-W51",
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
     "skipped": []
    },
    {
@@ -1768,12 +2166,17 @@ export const USAGE_SAMPLE = Object.freeze({
     "action": "ai_skipped",
     "reason": "over_ceiling_cap",
     "period": "2026-W52",
+    "draft": {
+     "issued": false,
+     "sent": false
+    },
+    "alerts": "continued",
     "skipped": []
    }
   ],
   "notices": [
    {
-    "key": "rc-north-weekly:v3:2026-W52",
+    "key": "recurring:rc-north-weekly:2026-W52",
     "kind": "ai_skipped_over_ceiling_cap",
     "billable": false
    }
@@ -1782,10 +2185,23 @@ export const USAGE_SAMPLE = Object.freeze({
    "local": "2026-12-28 08:00 Europe/Zurich",
    "utc": "2026-12-28T07:00:00.000Z"
   },
+  "next_affordable": {
+   "local": "2027-01-04 08:00 Europe/Zurich",
+   "utc": "2027-01-04T07:00:00.000Z"
+  },
   "paused_example": {
    "action": "paused",
    "reason": "plan_downgraded",
    "resume_without_reconfirmation": "reconfirmation_required"
+  },
+  "permission_paused": "permission_withdrawn",
+  "evidence_paused": "billing_evidence_missing",
+  "price_paused": "price_changed",
+  "proposed": {
+   "version": 4,
+   "rate_revision": "synthetic-2027-01-01",
+   "max_per_run": "0.025",
+   "monthly_ceiling": "0.055"
   }
  },
  "collection": "collection_disabled"

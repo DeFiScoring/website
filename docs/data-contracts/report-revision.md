@@ -78,19 +78,21 @@ These fields are optional. They are added to the digest only when present, so re
   - `lendingMetrics` groups by `account_id|market`, so two accounts are never netted into one health factor.
   - A scenario with `accounts: [...]` shocks only those accounts.
   - `content.account_subtotals` lists, per account: `holdings_value_assessed`, `debt_value_assessed`, `coverage` and `position_ids`.
+  - `wallet_scope` records opaque account refs, safe aliases and included, excluded and unread counts for the selected membership snapshot. A verified empty wallet counts as included. An unread wallet remains a coverage gap. The scoped report records consolidated assessed holdings and known debt, each calculated from the assessed rows.
 - **Sources.** `content.sources` holds `membership_version`, `snapshot_hash`, `view_hash`, `job_id`, `cutoff`, `policy_revision`, `view_status` and `missing_partitions`. It describes one sealed `portfolio-view/1`.
   - Any field missing gives `source_basis_incomplete`.
   - `comparePeriods` attributes a change of `membership_version` or `snapshot_hash` to `membership_revision` and suppresses the trend (`membership_changed`).
 - **Flows.** `content.flows.economic` records what the member gave and received, per transaction: `{id, kind, gave, received, hops}`.
   - `venue_detail.pool_leg_inputs_total` is labelled "venue activity, not member volume" and is never a total of the member's trades.
   - `counts`, `unresolved`, `quarantine`, `manifest_hash` and `branch` come from `worker/lib/flow-reconcile.js`.
+  - When reconciliation supplies account attribution, the revision records the giving and receiving scope refs. Outputs display the approved aliases. An attribution outside the scoped membership is refused.
 - **Commentary.** Commentary is not part of the revision. The preview includes it only when all of these hold:
   - the owner left it on;
   - it is `authorized`;
   - it is bound to this `revision_digest`;
-  - it has text, `evidence_ids` and a `method`.
+  - it has text, an acceptance receipt, a method and evidence IDs still available on the frozen revision.
 
-  Otherwise the reason is given in `commentary_omitted`: `turned_off`, `different_revision`, `not_authorized` or `incomplete`. Spend and grant fields are dropped. Removing the commentary leaves `computedFacts` unchanged.
+`commentary_omitted` records `turned_off`, `different_revision`, `not_authorized`, `incomplete` or `evidence_unavailable`. Spend and grant fields are dropped. Toggling commentary rebuilds the preview from the already frozen revision. The Reports page checks the current account-bound capability before including or exporting commentary. Owner-only notes are excluded from print. [#871 browser and PDF evidence](../design/issue-713/multi-wallet-reports/README.md)
 
 The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
 

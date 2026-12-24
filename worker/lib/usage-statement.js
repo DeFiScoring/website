@@ -22,26 +22,40 @@ function taskNano(rate, inTok, outTok, mult) {
  * ctx:   { payer_id, book_id, tariff_multiplier, remaining_allowance_nano, now, ttl_ms, book }
  */
 export function buildQuote(tasks, ctx) {
+  if (!Array.isArray(tasks) || !tasks.length) return fail('invalid_quote_tasks');
+  if (!ctx || !Number.isFinite(ctx.now)) return fail('invalid_quote_context');
   const book = ctx.book || PRICE_BOOK;
-  const mult = BigInt(ctx.tariff_multiplier ?? 1);
+  let mult, remaining;
+  try { mult = BigInt(ctx.tariff_multiplier ?? 1); remaining = BigInt(ctx.remaining_allowance_nano); }
+  catch { return fail('invalid_quote_context'); }
+  const expires = new Date(ctx.now + (ctx.ttl_ms ?? 10 * 60_000));
+  if (mult <= 0n || remaining < 0n || !Number.isFinite(expires.getTime()) || expires.getTime() <= ctx.now) return fail('invalid_quote_context');
   let est = 0n, max = 0n;
   const lines = [];
   for (const t of tasks) {
+    if (!t || typeof t.task !== 'string' || !t.task.trim() || typeof t.model !== 'string') return fail('invalid_quote_tasks');
+    if (!Object.hasOwn(book.models ?? {}, t.model)) return fail('model_not_in_price_book', { model: t.model });
     const rate = rateFor(book, t.model);
     if (!rate) return fail('model_not_in_price_book', { model: t.model });
+    if (![t.est_in, t.est_out, t.max_in, t.max_out].every((n) => Number.isSafeInteger(n) && n >= 0)
+      || t.est_in > t.max_in || t.est_out > t.max_out) return fail('invalid_token_bounds', { task: t.task });
     const e = taskNano(rate, t.est_in, t.est_out, mult);
     const m = taskNano(rate, t.max_in, t.max_out, mult);
     est += e; max += m;
     lines.push({ task: t.task, model: t.model, rates_usd_per_m: { input: book.models[t.model].input_usd_per_m, output: book.models[t.model].output_usd_per_m },
       estimated_tokens: { input: t.est_in, output: t.est_out }, max_tokens: { input: t.max_in, output: t.max_out }, estimate: money(e), maximum: money(m) });
   }
-  const remaining = BigInt(ctx.remaining_allowance_nano);
   const quote = {
     payer_id: ctx.payer_id, book_id: ctx.book_id, rate_revision: book.revision, tariff_multiplier: mult.toString(),
-    lines, estimate: money(est), maximum: money(max), expires_at: new Date(ctx.now + (ctx.ttl_ms ?? 10 * 60_000)).toISOString(),
+    ...(ctx.plan_hash && { plan_hash: ctx.plan_hash }),
+    lines, estimate: money(est), maximum: money(max), expires_at: expires.toISOString(),
     remaining_allowance: money(remaining), no_ai_alternative: 'Included deterministic calculation: no model call, no charge.',
     sufficient: max <= remaining,
   };
+  if (!quote.sufficient && quote.plan_hash) {
+    quote.offer = 'included_calculation_only';
+    return { ok: true, quote };
+  }
   if (!quote.sufficient) {
     // Offer a smaller fresh quote: drop the editor first, then the most expensive specialist, until it fits.
     const order = [...tasks].sort((a, b) => (a.task === 'editor' ? -1 : b.task === 'editor' ? 1 : 0));
@@ -66,8 +80,8 @@ export function buildReceipt(quote, { lines, taskOf, settle, price_version }) {
     const task = taskOf(l.request_id);
     if (!l.billable) { waived.push({ task, request_id: l.request_id, attempt: l.attempt ?? 1, reason: l.reason }); continue; }
     const t = byTask.get(task) || { task, input_tokens: 0, output_tokens: 0, nano: 0n };
-    t.input_tokens += l.usage?.prompt_tokens ?? 0;
-    t.output_tokens += l.usage?.completion_tokens ?? 0;
+    t.input_tokens = addReportedTokens(t.input_tokens, l.usage?.prompt_tokens);
+    t.output_tokens = addReportedTokens(t.output_tokens, l.usage?.completion_tokens);
     t.nano += l.nano * mult;
     byTask.set(task, t);
   }
@@ -84,6 +98,10 @@ export function buildReceipt(quote, { lines, taskOf, settle, price_version }) {
   };
 }
 
+function addReportedTokens(total, count) {
+  return total !== null && Number.isSafeInteger(count) && count >= 0 && Number.isSafeInteger(total + count) ? total + count : null;
+}
+
 /**
  * Monthly statement for one payer. The viewer must be the payer (or its
  * finance role); anyone else gets no financial detail.
@@ -96,7 +114,7 @@ export function buildStatement(ledger, { viewer, subscription, api_quota, credit
   const lines = [];
   for (const e of ledger.journal) {
     if (!['capture', 'reversal', 'adjustment'].includes(e.kind)) continue;
-    const d = disputes.find((x) => x.job_id === e.job_id);
+    const d = e.kind === 'capture' ? disputes.find((x) => x.job_id === e.job_id) : undefined;
     lines.push({ seq: e.seq, kind: e.kind === 'capture' ? 'billed_usage' : e.kind, job_id: e.job_id, amount: money(e.nano),
       rate_revision: e.rate_revision, disputed: d ? { reference: d.reference, state: d.state } : null });
   }

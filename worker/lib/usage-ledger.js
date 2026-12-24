@@ -20,6 +20,8 @@
 //   - No hold without an explicit price acceptance that covers it: same
 //     member, revision and tariff, a maximum at or above the hold, unexpired
 //     (price-acceptance.js).
+//   - Each hosted hold records a plan-rights decision verified against current
+//     server-side authority at reservation and again before initial dispatch.
 //   - A named ceiling (a person's own limit, or a recurring review's monthly
 //     AI ceiling) is one more nested cap; lowering it never cuts existing holds.
 //   - Usage that names no price-book revision, or another revision than the
@@ -30,6 +32,7 @@
 
 import { canonical, hashOf } from './pi-hash.js';
 import { acceptanceProblem } from './price-acceptance.js';
+import { decide } from './plan-rights.js';
 
 export const JOB_STATES = Object.freeze(['reserved', 'dispatched', 'uncertain', 'settled', 'released', 'refunded', 'expired']);
 const OPEN_STATES = new Set(['reserved', 'dispatched', 'uncertain']);
@@ -59,7 +62,10 @@ function recordAttempts(attempts) {
 }
 
 export class PayerLedger {
-  constructor({ payer_id, period, caps, policy_version, tariff_multiplier = 1n, invoice_capacity_nano }) {
+  #readHostedAuthority;
+
+  constructor({ payer_id, period, caps, policy_version, tariff_multiplier = 1n, invoice_capacity_nano }, { readHostedAuthority = () => null } = {}) {
+    this.#readHostedAuthority = readHostedAuthority;
     this.payer_id = payer_id;
     this.period = period;
     this.caps = { payer: caps.payer, members: { ...(caps.members || {}) }, books: { ...(caps.books || {}) }, ceilings: { ...(caps.ceilings || {}) } };
@@ -73,6 +79,7 @@ export class PayerLedger {
     this.refunds = new Map();    // refund_id -> { key, nano }
     this.callbacks = new Map();  // callback_id -> key
     this.withdrawn = new Set();  // member ids whose recurring consent is withdrawn (#861)
+    this.consentGeneration = new Map(); // withdrawal invalidates references even after a later grant
     this.plan_history = [{ policy_version, tariff_multiplier: this.tariff_multiplier, caps: this.caps }];
   }
 
@@ -96,6 +103,7 @@ export class PayerLedger {
    * dispatched settles under the existing rules (permission_ok=false → no charge).
    */
   withdrawConsent(member_id, now) {
+    if (!this.withdrawn.has(member_id)) this.consentGeneration.set(member_id, (this.consentGeneration.get(member_id) || 0) + 1);
     this.withdrawn.add(member_id);
     const released = [];
     for (const j of this.jobs.values()) {
@@ -140,6 +148,30 @@ export class PayerLedger {
     return t;
   }
 
+  /** Resolve current authority independently of the caller's reservation payload. */
+  hostedEntitlement({ member_id, book_id, policy_version, membership_version, plan_hash }) {
+    if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
+    if (this.withdrawn.has(member_id)) return { ok: false, code: 'consent_withdrawn' };
+    if (policy_version !== this.policy_version) return { ok: false, code: 'stale_policy' };
+    let current;
+    try { current = this.#readHostedAuthority({ payer_id: this.payer_id, member_id, book_id }); }
+    catch { return { ok: false, code: 'authority_unavailable' }; }
+    if (!current) return { ok: false, code: 'authority_unavailable' };
+    if (current.policy_version !== this.policy_version) return { ok: false, code: 'stale_policy' };
+    const d = decide(current.account_kind, 'hosted_specialist_run', { phase: 'entitlement',
+      flag: current.flag, hosted_opt_in: current.hosted_opt_in, authority_version: current.version,
+      entitlement_scope: { payer_id: this.payer_id, member_id, book_id, policy_version, membership_version,
+        plan_hash, consent_generation: this.consentGeneration.get(member_id) || 0 } });
+    return d.allowed ? { ok: true, entitlement_ref: d.entitlement_ref } : { ok: false, code: d.reason };
+  }
+
+  #checkEntitlement(scope) {
+    if (!scope.entitlement_ref) return { ok: false, code: 'entitlement_required' };
+    const current = this.hostedEntitlement(scope);
+    if (!current.ok) return current;
+    return current.entitlement_ref === scope.entitlement_ref ? { ok: true } : { ok: false, code: 'stale_entitlement' };
+  }
+
   reserve({ key, scope, now }) {
     const fp = hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, rate: scope.rate_revision,
       period: scope.period, policy: scope.policy_version, membership: scope.membership_version, ceiling: scope.ceiling_id ?? null,
@@ -153,21 +185,31 @@ export class PayerLedger {
       }
       const expected = legacy
         ? hashOf({ member: scope.member_id, book: scope.book_id, tariff: scope.tariff_revision, max: String(scope.max_nano), plan: scope.plan_hash }) : fp;
-      return prior.fingerprint === expected ? { ok: true, job: prior, replay: true } : { ok: false, code: 'idempotency_conflict' };
+      if (prior.fingerprint !== expected) return { ok: false, code: 'idempotency_conflict' };
+      // A hold that has not started must still be authorized. Once work has started,
+      // the replay only reports the job, so a withdrawn member's run can be settled.
+      if (prior.state === 'reserved') {
+        if (scope.membership_version !== scope.current_membership_version) return { ok: false, code: 'stale_membership' };
+        const auth = this.#checkEntitlement(scope);
+        if (!auth.ok) return auth;
+        if (prior.entitlement_ref !== scope.entitlement_ref) return { ok: false, code: 'stale_entitlement' };
+      }
+      return { ok: true, job: prior, replay: true };
     }
     if (this.frozen) return { ok: false, code: 'frozen', reason: this.frozen };
     if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (scope.policy_version !== this.policy_version) return { ok: false, code: 'stale_policy' };
     if (scope.membership_version !== scope.current_membership_version) return { ok: false, code: 'stale_membership' };
-    if (scope.permission !== true) return { ok: false, code: 'permission_denied' };
     if (this.withdrawn.has(scope.member_id)) return { ok: false, code: 'consent_withdrawn' };
     if (!(now < scope.quote_expires_at)) return { ok: false, code: 'quote_expired' };
     if (scope.period !== this.period) return { ok: false, code: 'wrong_period' };
     let max;
     try { max = BigInt(scope.max_nano); } catch { return { ok: false, code: 'invalid_max' }; }
     if (max <= 0n) return { ok: false, code: 'invalid_max' };
-    const unaccepted = acceptanceProblem(scope.acceptance, scope, now);
+    const unaccepted = acceptanceProblem(scope.acceptance, { ...scope, payer_id: this.payer_id }, now);
     if (unaccepted) return { ok: false, code: unaccepted };
+    const auth = this.#checkEntitlement(scope);
+    if (!auth.ok) return auth;
     // Named ceilings: the scope's own (recurring) and the member's personal ceiling, when set.
     const ceiling_ids = [...new Set([scope.ceiling_id, `member:${scope.member_id}`].filter((c) => c && (c === scope.ceiling_id || this.caps.ceilings[c] !== undefined)))];
     const checks = [
@@ -181,15 +223,19 @@ export class PayerLedger {
       if (cap === undefined) { if (name === 'member' || name === 'book' || name === 'ceiling') return { ok: false, code: `no_${name}_cap` }; continue; }
       if (used + max > BigInt(cap)) return { ok: false, code: `over_${name}_cap` };
     }
+    if (scope.acceptance.kind === 'recurring_consent' && scope.acceptance.ceiling_nano != null
+      && this.ceilingUsed(scope.ceiling_id) + max > BigInt(scope.acceptance.ceiling_nano)) return { ok: false, code: 'over_ceiling_cap' };
     // Hold, run state and pending dispatch are written together (one DO transaction).
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
       tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version,
       membership_version: scope.membership_version, quote_expires_at: scope.quote_expires_at, max_nano: max,
+      recurring_consent_id: scope.recurring_consent_id, recurring_period: scope.recurring_period,
+      entitlement_ref: scope.entitlement_ref, plan_hash: scope.plan_hash,
       tariff_multiplier: this.tariff_multiplier, // fixed at quote time (#856)
       ceiling_ids, acceptance_ref: scope.acceptance?.ref ?? null, acceptance_kind: scope.acceptance?.kind ?? null,
       allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, adjusted_nano: 0n, attempts: [], reserved_at: now };
     this.jobs.set(key, job);
-    this.post('hold', job, max, now);
+    this.post('hold', job, max, now, { entitlement_ref: job.entitlement_ref });
     return { ok: true, job };
   }
 
@@ -213,17 +259,38 @@ export class PayerLedger {
   }
 
   /** Inference may start only from here. */
-  dispatch(key) {
+  dispatch(key, _now, workflow_id = null) {
     const j = this.jobs.get(key);
     if (this.frozen) return { ok: false, code: 'frozen' };
     if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (!j) return { ok: false, code: 'no_reservation' };
+    if (workflow_id !== null && (typeof workflow_id !== 'string' || !/^analysis-[a-zA-Z0-9_-]{1,80}$/.test(workflow_id))) return { ok: false, code: 'invalid_workflow' };
+    if (workflow_id && j.workflow_id === workflow_id && ['dispatched', 'uncertain'].includes(j.state)) {
+      return { ok: true, job_id: j.job_id, duplicate: true };
+    }
     if (j.state === 'uncertain') return { ok: false, code: 'outcome_unknown' };
     if (j.state === 'released') return { ok: false, code: 'released', reason: j.no_charge_reason ?? null };
     if (j.state !== 'reserved' || !j.pending_dispatch) return { ok: false, code: 'already_dispatched' };
     if (!j.allocations) return { ok: false, code: 'no_allocations' };
+    const auth = this.#checkEntitlement(j);
+    if (!auth.ok) return auth;
     j.state = 'dispatched'; j.pending_dispatch = false;
+    if (workflow_id) j.workflow_id = workflow_id;
     return { ok: true, job_id: j.job_id };
+  }
+
+  /** Commit one task's right to call AI before the binding can receive it. */
+  claimAttempt(key, workflow_id, task) {
+    const j = this.jobs.get(key);
+    if (this.frozen || !this.authority_available) return { ok: false, code: 'authority_unavailable' };
+    if (!j?.workflow_id || j.workflow_id !== workflow_id || !['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: 'not_dispatched' };
+    if (!j.allocations.some((allocation) => allocation.task === task)) return { ok: false, code: 'task_not_allocated' };
+    j.claimed_tasks ??= [];
+    if (j.claimed_tasks.includes(task)) return { ok: false, code: 'attempt_already_claimed' };
+    const auth = this.#checkEntitlement(j);
+    if (!auth.ok) return auth.code === 'authority_unavailable' ? auth : { ok: false, code: 'entitlement_lost', reason: auth.code };
+    j.claimed_tasks.push(task);
+    return { ok: true, request_id: `${j.job_id}:${task}` };
   }
 
   /** Cancel before dispatch: the hold is released with no charge. After dispatch, settle decides (S15, #859). */
@@ -285,6 +352,14 @@ export class PayerLedger {
     if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
     const attempts = Array.isArray(priced.attempts ?? []) ? recordAttempts(priced.attempts ?? []) : null;
     if (!attempts) return { ok: false, code: 'invalid_attempt_evidence' };
+    if (j.claimed_tasks?.length) {
+      const absent = priced.uncompleted_tasks ?? [];
+      if (!Array.isArray(absent) || absent.some((task) => !j.claimed_tasks.includes(task))) return { ok: false, code: 'invalid_attempt_evidence' };
+      const pending_tasks = j.claimed_tasks.filter((task) => !absent.includes(task) && !attempts.some((attempt) =>
+        attempt.request_id === `${j.job_id}:${task}` && attempt.attempt === 1 && attempt.rate_revision === j.rate_revision
+        && ['complete', 'truncated', 'missing_usage', 'rejected', 'canceled', 'cached'].includes(attempt.status)));
+      if (pending_tasks.length) return { ok: false, code: 'reconciliation_required', pending_tasks };
+    }
     let charge = null;
     try {
       if (priced.nano != null) charge = BigInt(priced.nano) * j.tariff_multiplier;
@@ -436,7 +511,7 @@ export class PayerLedger {
     return JSON.parse(JSON.stringify({
       payer_id: this.payer_id, period: this.period, caps: this.caps, policy_version: this.policy_version,
       tariff_multiplier: this.tariff_multiplier, invoice_capacity: this.invoice_capacity, frozen: this.frozen,
-      authority_available: this.authority_available, withdrawn: [...this.withdrawn], plan_history: this.plan_history,
+      authority_available: this.authority_available, withdrawn: [...this.withdrawn], consent_generation: [...this.consentGeneration], plan_history: this.plan_history,
       jobs: [...this.jobs.entries()], journal: this.journal, refunds: [...this.refunds.entries()], callbacks: [...this.callbacks.entries()],
     }, encodeNano));
   }
@@ -448,15 +523,16 @@ export class PayerLedger {
    * cannot be charged again. A projection that disagrees with the snapshot on
    * an overlapping entry freezes the scope.
    */
-  static restore(snap, { projection = null } = {}) {
+  static restore(snap, { projection = null, readHostedAuthority } = {}) {
     const unbig = (v) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && '$n' in v ? BigInt(v.$n)
       : Array.isArray(v) ? v.map(unbig) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unbig(x)])) : v);
     const s = unbig(snap);
     const L = new PayerLedger({ payer_id: s.payer_id, period: s.period, caps: s.caps, policy_version: s.policy_version,
-      tariff_multiplier: s.tariff_multiplier, invoice_capacity_nano: s.invoice_capacity });
+      tariff_multiplier: s.tariff_multiplier, invoice_capacity_nano: s.invoice_capacity }, { readHostedAuthority });
     L.caps = s.caps; L.frozen = s.frozen;
     if (s.authority_available !== undefined) L.authority_available = s.authority_available;
     L.withdrawn = new Set(s.withdrawn || []);
+    L.consentGeneration = new Map(s.consent_generation || []);
     if (s.plan_history) L.plan_history = s.plan_history;
     L.jobs = new Map(s.jobs); L.journal = s.journal;
     // Older snapshots stored refund and callback ids as bare lists; they keep working but bind no job.
@@ -467,7 +543,7 @@ export class PayerLedger {
     try {
       const p = unbig(projection);
       if (!Array.isArray(p)) return freeze();
-      const restored = PayerLedger.restore(snap);
+      const restored = PayerLedger.restore(snap, { readHostedAuthority });
       let priorSeq = null;
       for (const e of p) {
         if (!Number.isSafeInteger(e?.seq) || e.seq < 1 || (priorSeq !== null && e.seq !== priorSeq + 1)) return freeze();

@@ -3,6 +3,7 @@
 // then normalized to the same fact keys and compared to the first-party value.
 // No network, no live host, no live model: the hosted channel uses a mock
 // Workers AI binding and the host profiles use the fixture MCP server.
+import { fixturePayerLedger } from "../hosted-authorization.mjs";
 import { mcpEnv } from "./mcp-env.mjs";
 import * as G from "../../../worker/lib/mcp-grants.js";
 import { POSITIONS, VALUATION, PERIODS, T0 } from "./book.mjs";
@@ -14,7 +15,6 @@ import { buildStore, quotaCounter, AUTH_A, T0 as DIST_T0 } from "../distribution
 import * as A from "../../../worker/lib/agent-plan.js";
 import * as O from "../../../worker/lib/agent-orchestrator.js";
 import { decide as planDecide } from "../../../worker/lib/plan-rights.js";
-import { PayerLedger } from "../../../worker/lib/usage-ledger.js";
 import { PRICE_BOOK } from "../../../worker/lib/usage-pricebook.js";
 import { hashOf } from "../../../worker/lib/pi-hash.js";
 import { dec } from "../../../worker/lib/loan-health.js";
@@ -47,7 +47,7 @@ export async function rehearse() {
   const rev = north.revisions[north.revisions.length - 1];
   const manifest = { book: "book_north", revision: rev.revision, cutoff: rev.cutoff, evidence: rev.provenance.map((p) => p.id), exclusions: rev.unsupported };
   const raw = {}, facts = {}, digests = {};
-  const ledger = new PayerLedger({ payer_id: "pay_a", period: "2026-12", caps: { payer: 100_000_000n, members: { usr_a: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-1", tariff_multiplier: 5n });
+  const ledger = fixturePayerLedger({ payer_id: "pay_a", period: "2026-12", caps: { payer: 100_000_000n, members: { usr_a: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-1", tariff_multiplier: 5n });
   const actions = [];
   const captures = () => ledger.journal.filter((e) => e.kind === "capture" && e.nano > 0n).length;
   const act = (channel, action, fn) => async (...a) => { const before = captures(); const r = await fn(...a); actions.push({ channel, action, debit: captures() > before }); return r; };
@@ -104,11 +104,11 @@ export async function rehearse() {
   const unconfirmed = planDecide("pro", "hosted_specialist_run", { flag: true, hosted_opt_in: false, reservation_ok: true });
   actions.push({ channel: "hosted_explanation", action: "unconfirmed_request", debit: false, refused: unconfirmed.reason });
   const scope = { member_id: "usr_a", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
-    permission: true, quote_expires_at: T0 + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: plan.plan_hash ?? "p" };
+    quote_expires_at: T0 + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: plan.plan_hash ?? "p" };
   // Explicit price acceptance (worker/lib/price-acceptance.js, #856-#861): the confirmed run reserves only what the
   // member accepted, so the fixture accepts exactly this quote. Without it the ledger refuses with price_not_accepted.
   scope.acceptance = { kind: "quote", ref: "fixture-quote-hosted", member_id: scope.member_id, book_id: scope.book_id, max_nano: String(scope.max_nano),
-    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, accepted_at: T0, expires_at: T0 + 600_000 };
+    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, plan_hash: plan.plan_hash, accepted_at: T0, expires_at: T0 + 600_000 };
   const ledgerFacts = { book_id: "book_north", cutoff: T0, loans: { "lend_fixture|W2|account": { hf: "0.8" } }, pnl: {}, prices: {}, exposure: {}, governance: {}, sources: {},
     coverage_statement: "Coverage: 3 of 4 holdings assessed; H-04 not supported.", abstentions: ["H-04 (chain not supported)"] };
   const runStore = O.emptyRunStore();

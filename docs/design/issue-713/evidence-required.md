@@ -41,7 +41,7 @@ The plan for all of these is the [moderated test protocol](moderated-test-protoc
 | Required | Source | State |
 |---|---|---|
 | 2 accessibility reviewers and 2 users of assistive technology complete import correction, evidence, filters, status, disposition and report review | #805 | not run |
-| Keyboard order for every phone and desktop variant | #716–#741 (shared criterion) | not run; no keyboard walk was recorded |
+| Keyboard order for every phone and desktop variant | #716–#741 (shared criterion) | partly run: a Tab walk of every page at 390 and 1440 is in [`qa/emulation.md`](qa/emulation.md). No person has checked that the order makes sense |
 | Keyboard, zoom, safe-area, focus, motion and assistive-technology evidence per flow | #742 | not run |
 | Reopen a filtered route with the on-screen keyboard shown; restore focus and filters after a cancelled link flow | #718 | **cannot be run on the boards**: the R13 filter chips do not change state, opening a record does not change the URL, and focus goes to the top of the page after "Back to index" |
 | Keyboard sorting | #728 | not run |

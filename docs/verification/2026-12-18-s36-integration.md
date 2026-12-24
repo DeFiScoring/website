@@ -1,5 +1,7 @@
 # Portfolio intelligence: integration reconciliation (S36, 2026-12-18)
 
+The #862 follow-up passes checks 4.2 and 4.4 by quoting the compiled task manifest at its pinned price revision. An accepted quote now also fails if presented for another plan under a fresh reservation key. The reservation itself carries the account's plan decision (#1020). [Analysis-plan verification](../data-contracts/analysis-plan.md)
+
 Session **DFS-20261218-S36**. Parents #715 and #843. Claim: https://github.com/DeFiScoring/website/issues/843#issuecomment-7838595789.
 Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
 
@@ -16,7 +18,7 @@ Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
   - Manifest lane: `deferred`. Runner registration is requested from S03 on #200.
 - This record.
 
-Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
+Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. After the #1019, #1020 and #1023 follow-ups: **47 PASS, 3 GAP, 0 FAIL** of 50. With #1021 and the recovered #860, #861 and #862 follow-ups: **51 PASS, 1 GAP, 0 FAIL** of 52; the remaining gap is the known valuation adapter (#850). Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
 
 ## 1. Dependency map
 
@@ -66,7 +68,7 @@ The arrow means "consumes the output of". State is given for main `6aa93c70`.
 | 3 | Deterministic risk integration | Holds. Loan scopes use membership account ids. The breach is found with the pooled HF suppressed. Runs on one view compare; a missing basis or an older membership is refused. There is no valuation adapter from view rows to positions (known, recorded on #850) | 2.1, 2.2, 2.4–2.6 PASS; 2.3 GAP |
 | 4 | Portfolio → report data contract | Holds when the snapshot is current: `pro-acceptance` 117/117, S18 oracle 79/79. Stale-snapshot defect as above | 1.7 → #1018 |
 | 5 | Subscription entitlement | **Defect.** Capabilities, plan rights and the pricing page disagree with flags off. Plan names differ (`organization` vs `enterprise`) | 3.2–3.4 → #1019; 3.1, 3.7 PASS |
-| 6 | Paid AI authorization | **Defect.** Plan rights and reservation each wait for the other, and `permission` is a caller boolean. Expired and restricted accounts are refused by plan rights | 3.5 → #1020; 3.6 PASS |
+| 6 | Paid AI authorization | Fixed in the #1020 follow-up. The ledger obtains and verifies the current plan-rights decision before writing a hold | 3.5–3.6 PASS |
 | 7 | Workers AI orchestration | Not on main (PR #994). Plan-scope gating on main holds (4.10). S08's 84-check hardening is only on the S15 branch | #1025 |
 | 8 | Reservation and settlement | Holds end to end on main once an adapter is used: acceptance = hold = quote max; stale membership refused; plan hash in the fingerprint; settle once; receipt = capture; unqualified routes nonbillable. **Defect:** no plan→quote adapter, and the static price book | 4.1, 4.3, 4.5–4.15 PASS; 4.2, 4.4 → #1021 |
 | 9 | API and MCP consistency | Not on main. #995 claims MCP structured content equals REST byte for byte; #997 rehearses 7 channels with 0 discrepancies. Two OpenAPI documents and duplicated MCP code across #994 and #995 | #1025 |
@@ -103,9 +105,9 @@ Column key:
 | #853 | News admission | main (`assets/js/pro`) | pro-news 64/64 (runner) | PASS 5.1; GAP #1023 | — | I | #1023, licence decisions |
 | #854 | Origin groups, disputes | main | pro-news (runner) | — | — | I | — |
 | #855 | Disputed news → holdings | main | pro-news (runner) | — | — | I | #833 |
-| #856 | Plan rights | main | plan-rights 35/35 (**deferred**) | GAP #1019, #1020; PASS 3.1, 3.6, 3.7 | verified on S15 head by the PR #917 session (comments on #856) | I | #1019, #1020, runner |
+| #856 | Plan rights | main | plan-rights 35/35 (**deferred**) | GAP #1019; PASS 3.1, 3.5–3.7 | verified on S15 head by the PR #917 session (comments on #856) | I | #1019, runner |
 | #857 | Receipts, price book | main | ai-adapter 22/22 (**deferred**); usage-ledger 64/64 (runner) | PASS 4.14; GAP #1021 | PR #917 session found the unversioned-charge gap; fixed on main | I | owner qualification (#857 items 3–4), #1021 |
-| #858 | Atomic reservation | main (pure + DO class) | usage-ledger (runner); usage-billing 93/93 (**deferred**) | PASS 4.5–4.9 | — | I | DO binding, real concurrency, #1020 |
+| #858 | Atomic reservation | main (pure + DO class) | usage-ledger (runner); usage-billing (**deferred**) | PASS 3.5–3.5b, 4.5–4.9 | — | I | DO binding and trusted authority producer |
 | #859 | Settle once | main | usage-settlement 31/31 (**deferred**) | PASS 4.11–4.13 | — | I | runner |
 | #860 | Estimate, maximum, receipt, statement | main (+ `/dashboard/usage` view) | usage-statement 48/48 (**deferred**) | PASS 4.3, 4.13; GAP #1021 | — | I | #1021, #833 |
 | #861 | Recurring AI ceiling | main | usage-statement / usage-billing (**deferred**) | — | — | I | runner |
@@ -163,8 +165,8 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 | Issue | Seam | Checks |
 |---|---|---|
 | #1018 | membership snapshot ↔ sealed view ↔ report / plan | 1.4, 1.5, 1.7 |
-| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2–3.4 |
-| #1020 | plan rights ↔ payer reservation | 3.5 |
+| #1019 | capabilities ↔ plan rights ↔ pricing | 3.2, 3.3 and 3.4 pass. Capabilities, plan rights and the pricing table read one switch, `pro_reports` (off). Turning it on stays an owner decision. |
+| #1020 | plan rights ↔ payer reservation | 3.5–3.5b PASS in follow-up |
 | #1021 | analysis plan ↔ quote ↔ price book | 4.2, 4.4 |
 | #1023 | news permission ↔ paid analysis | 5.2 |
 | #1024 | membership ↔ plan capacity | 7.1 |
@@ -176,7 +178,7 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 - private portfolio routes (#255, #745);
 - persistence (#973, #998);
 - owner landing order (#1025);
-- owner flag decision (#1019);
+- owner decision to turn `pro_reports` on (#1019);
 - price qualification (#857).
 
 ## 8. Remaining release gates (from #843 "Release dependencies by capability")
@@ -194,6 +196,8 @@ Independently verified on fixtures: #849, #850 and #871 (S18 oracle). #871 still
 
 | Date (UTC) | Session | Main | State |
 |---|---|---|---|
+| 2026-12-23 | S07N | #1344 | #1020 fixed on the current payer object: checks 3.5, 3.5a and 3.5b are PASS. |
+| 2026-12-23 | S07N | #1342 | #1019 fixed: checks 3.2, 3.3 and 3.4 are PASS. Sections 1–4 above keep the original finding. |
 | 2026-12-22 | S08 | `54f6baf1` | #1024 fixed in the follow-up PR: check 7.1 is a PASS. 48 seam checks, 41 PASS, 7 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `0696332b` | #1018 fixed in the follow-up PR: 48 seam checks, 39 PASS, 9 GAP, 0 FAIL. |
 | 2026-12-18 | S36 | `6aa93c70` | 43 seam checks: 31 PASS, 12 GAP (7 issues + 1 known), 0 FAIL. 3 of 30 child capabilities are fixture-verified independently (#849, #850, #871*). 17 are implemented but not independently verified. 9 exist only in open PRs (#863–#870, #872). #873 has no decision. *#871 subject to #1018. |
@@ -231,3 +235,9 @@ The registered context must come from a server-controlled evidence store and
 authenticated audience and territory. This change exercises the planner and
 orchestrator with synthetic fixtures. The live feed and licensing workflow are
 outside this verification.
+
+### Hosted authorization follow-up · #1020
+
+S36 3.5 now exercises entitlement and reservation through the real plan-rights decision and payer ledger. Checks 3.5a and 3.5b cover denied account states and invalidation on plan and consent changes. A synthetic local workerd test also exercises persisted authority, revocation before dispatch and concurrent holds against one payer cap.
+
+The [ledger contract](../data-contracts/usage-ledger-invariants.md#hosted-authorization-and-reservation-1020) describes the internal API. Live use still depends on the private workflow binding, the server-side producer of current authority records and route qualification.

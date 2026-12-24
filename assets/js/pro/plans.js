@@ -30,7 +30,8 @@ export const ACTION_LABELS = Object.freeze({
 });
 
 export function comparisonRows(plans = ["free", "pro", "plus", "enterprise"]) {
-  const acct = (plan) => ({ account: { id: "cmp", plan, plan_status: "active" } });
+  // The comparison is only published with pro_reports on (pricing/index.html), so it describes that offer.
+  const acct = (plan) => ({ account: { id: "cmp", plan, plan_status: "active" }, flags: { pro_reports: true } });
   const rows = [];
   for (const action of ["public_read", "rwa_local_export", ...PERSONAL_ACTIONS, ...RESTRICTED_ACTIONS]) {
     const cells = {};
