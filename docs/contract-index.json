@@ -564,6 +564,14 @@
    "owner_issue": 721,
    "note": "claimed by DFS-20261223-S02N on #200 (issuecomment-8014091531); when an account acknowledged an alert; additive, unused while ACCOUNT_RISK_API_ENABLED is unset",
    "sha256": "dc7464fe9e69b5f37822bac1814a8b34913db80bdb2574147bba65933eded0dd"
+  },
+  {
+   "slot": "0073",
+   "file": "0073_review_incidents.sql",
+   "status": "main",
+   "owner_issue": 232,
+   "note": "claimed on #200 (issuecomment-8013319949); reviewer incidents, their events and the scan's place per cohort; history goes into review_queue_history (0053); unused unless REVIEW_INCIDENTS_ENABLED is \"true\"",
+   "sha256": "76ffa1ad650ad1159e9a74b69969db9237781b7203a62b4af919b8cb4d87cd4f"
   }
  ],
  "tables": [
@@ -1551,6 +1559,24 @@
    "owner_issue": 721,
    "migration": "0075",
    "status": "implemented"
+  },
+  {
+   "name": "review_incidents",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_events",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_cursors",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1909,6 +1935,48 @@
    "status": "planned",
    "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
    "pr": 1009
+  },
+  {
+   "route": "/api/v1/review/history",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/acknowledge",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/actions",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/attribution/replay",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
   },
   {
    "route": "/api/v1/review/items",

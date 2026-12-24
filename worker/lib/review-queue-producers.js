@@ -59,7 +59,7 @@ const ms = (t) => (t == null ? NaN : typeof t === "number" ? t : Date.parse(t));
 /** Recorded overrides with the fields the queue needs (ids and dates only; no severity). */
 export async function overrideRows(db) {
   const { results } = await db.prepare(
-    `SELECT o.override_id, o.subject_id, o.starts_at, o.expires_at, o.review_by, a.at AS recorded_at,
+    `SELECT o.override_id, o.subject_type, o.subject_id, o.starts_at, o.expires_at, o.review_by, a.at AS recorded_at,
             (SELECT MIN(e.at) FROM risk_override_events e WHERE e.override_id = o.override_id AND e.event = 'revoked') AS revoked_at
        FROM risk_overrides o JOIN risk_override_audit a ON a.override_id = o.override_id
       ORDER BY o.expires_at, o.override_id`).all();

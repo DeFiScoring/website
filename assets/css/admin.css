@@ -424,3 +424,6 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
   .ds-queue td::before { content: attr(data-label); display: block; color: var(--ds-muted); font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .ds-queue *, .ds-admin__tab { transition: none; } }
+.ds-queue__pick { display: inline-grid !important; place-items: center; width: 44px; height: 44px; vertical-align: middle; }
+.ds-queue input[type="checkbox"] { width: 22px; min-height: 22px; height: 22px; accent-color: var(--ds-cyan); }
+.ds-queue [aria-disabled="true"] { opacity: .7; }

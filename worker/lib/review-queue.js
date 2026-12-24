@@ -96,7 +96,8 @@ const fail = (http, error, extra = {}) => ({ ok: false, http, error, ...extra })
 
 /**
  * action: { type: claim|release|resolve|dismiss, reason?, resolved_by? { kind, id } }
- * ctx:    { actor { user_id, role }, now, if_match, authorize(role, action, itemType) → bool, writeAudit(record) }
+ * ctx:    { actor { user_id, role }, now, if_match, authorize(role, action, itemType) → bool, writeAudit(record),
+ *           holder_lapsed? }   true when the holder may no longer act (holder-access.js): claim takes the item over
  *
  * Every attempt, allowed or refused, is written to the audit log. A refused
  * transition is logged with `refused: <error>` and changes nothing. If the
@@ -123,7 +124,8 @@ export function transition(item, action, ctx) {
   if (ctx.if_match !== item.version) {
     return refuse(409, "stale_version", { current_version: item.version, state: item.state, holder: item.holder });
   }
-  if (!spec.from.includes(item.state)) return refuse(409, "invalid_transition", { state: item.state, holder: item.holder });
+  const takeover = action.type === "claim" && item.state === STATE.CLAIMED && item.holder !== actor.user_id && ctx.holder_lapsed === true;
+  if (!takeover && !spec.from.includes(item.state)) return refuse(409, "invalid_transition", { state: item.state, holder: item.holder });
   if (item.state === STATE.CLAIMED && item.holder !== actor.user_id && action.type !== "claim") {
     return refuse(409, "claimed_by_other", { holder: item.holder });
   }
@@ -147,7 +149,7 @@ export function transition(item, action, ctx) {
       break;
   }
   const audit = Object.freeze(record({ after: { state: next.state, holder: next.holder, version: item.version + 1 },
-    resolution: next.resolution ?? null }));
+    resolution: next.resolution ?? null, ...(takeover ? { takeover: "holder_without_access" } : {}) }));
   try { ctx.writeAudit(audit); } catch { return fail(500, "audit_write_failed"); }
   return { ok: true, item: Object.freeze({ ...item, ...next, version: item.version + 1 }), audit };
 }
@@ -190,12 +192,12 @@ export function linkedEvidenceState(item, evidenceLookup) {
  *   already_holder      claim on an item this user already holds
  *   not_claimed         release on an item nobody holds
  * opts: { user_id?, registry?(subject_id) } — without user_id, holder checks
- * treat the caller as not the holder.
+ * treat the caller as not the holder. `holder_lapsed` as in transition().
  */
 export const NOT_ACTIONABLE_REASONS = Object.freeze([
   "role_not_permitted", "subject_unknown", "final_state", "claimed_by_other", "already_holder", "not_claimed",
 ]);
-export function itemPermissions(item, role, authorize, now, { user_id = null, registry = null } = {}) {
+export function itemPermissions(item, role, authorize, now, { user_id = null, registry = null, holder_lapsed = false } = {}) {
   const can = Object.fromEntries(Object.keys(ACTIONS).map((a) => [a, !!authorize(role, a, item.type)]));
   const subjectKnown = !registry || subjectView(item, registry).actionable;
   const mine = user_id != null && item.holder === user_id;
@@ -203,7 +205,7 @@ export function itemPermissions(item, role, authorize, now, { user_id = null, re
     if (!can[a]) return "role_not_permitted";
     if (!subjectKnown) return "subject_unknown";
     if (!ACTIVE.has(item.state)) return "final_state";
-    if (item.state === STATE.CLAIMED && !mine) return "claimed_by_other";
+    if (item.state === STATE.CLAIMED && !mine) return a === "claim" && holder_lapsed ? null : "claimed_by_other";
     if (a === "claim" && item.state === STATE.CLAIMED) return "already_holder";
     if (a === "release" && item.state === STATE.OPEN) return "not_claimed";
     return null;

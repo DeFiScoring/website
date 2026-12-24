@@ -273,11 +273,43 @@ const decision = (w, id, subject, over = {}) => {
   check("so can the caller's own", (await w.call("s1", "GET", "/api/v1/review/items?holder=me")).body.items.map((i) => i.id).join() === ids[3]);
 }
 
+/* ---------- work held by someone who lost access ---------- */
+for (const [why, sql] of [
+  ["is suspended", "UPDATE users SET suspended_at = 1 WHERE id = 's1'"],
+  ["lost the role", "UPDATE role_assignments SET status = 'revoked' WHERE principal_id = 's1'"],
+  ["has a role that expired", "UPDATE role_assignments SET expires_at = 1 WHERE principal_id = 's1'"],
+  ["deleted the account", "DELETE FROM sessions WHERE user_id = 's1'; DELETE FROM role_assignments WHERE principal_id = 's1'; DELETE FROM users WHERE id = 's1'"],
+]) {
+  const w = await world();
+  w.account("s1", ["data_steward"]); w.account("s2", ["data_steward"]); w.account("ro", ["auditor"]);
+  const id = await w.item("override_expiring");
+  await w.act("s1", id, 1, { type: "claim" });
+  const before = await w.act("s2", id, 2, { type: "claim" }), seen = (await w.call("s2", "GET", "/api/v1/review/items/" + id)).body.item.permissions.actions.claim;
+  check(`holder with access: nobody takes the item over (${why}, before)`, before.status === 409 && w.row(id).version === 2 && seen.allowed === false, [before, seen]);
+  w.db.db.exec("PRAGMA foreign_keys = OFF; " + sql);
+  const view = (await w.call("s2", "GET", "/api/v1/review/items")).body.items[0].permissions.actions;
+  check(`holder ${why}: only taking it over is offered`, view.claim.allowed && !view.release.allowed && !view.resolve.allowed && !view.dismiss.allowed, view);
+  const skip = await w.act("s2", id, 2, { type: "dismiss", reason: "no" }), ro = await w.act("ro", id, 2, { type: "claim" });
+  check(`holder ${why}: closing it without taking it over is refused, and so is a role without the permission`, skip.body.error === "claimed_by_other" && ro.status === 403 && w.row(id).version === 2, [skip, ro]);
+  const two = await Promise.all([w.act("s2", id, 2, { type: "claim" }), w.act("s2", id, 2, { type: "claim" })]);
+  const last = JSON.stringify((await w.log()).filter((e) => JSON.stringify(e).includes("takeover")));
+  check(`holder ${why}: taken over once, with the former holder and the reason on record`, two.map((x) => x.status).sort().join() === "200,409" && JSON.parse(w.row(id).holder_json) === "s2" && last.includes("holder_without_access") && last.includes('"s1"') && verifyQueueChain(await w.log()).ok, [two, last]);
+}
+{
+  const w = await world();
+  w.account("s1", ["data_steward"]); w.account("s2", ["data_steward"]);
+  const id = await w.item("override_expiring");
+  await w.act("s1", id, 1, { type: "claim" });
+  const prepare = w.db.prepare.bind(w.db);
+  w.db.prepare = (sql) => { if (/SELECT id, is_admin, suspended_at FROM users/.test(sql)) throw new Error("injected"); return prepare(sql); };
+  check("holder's access cannot be read: 503, the item stays with its holder", (await w.act("s2", id, 2, { type: "claim" })).status === 503 && w.row(id).version === 2);
+}
+
 /* ---------- nothing public reads the queue ---------- */
 {
   const readers = [];
   (function walk(d) { for (const f of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/review_queue_(items|history)|review-queue-d1/.test(fs.readFileSync(path.join(root, p), "utf8"))) readers.push(p); } })("worker");
-  check("only the staff routes, the operations page and the daily job touch the queue tables", readers.sort().join() === ["worker/handlers/admin/health.js", "worker/handlers/review-queue.js", "worker/lib/review-queue-d1.js", "worker/lib/review-queue-producers.js"].join(), readers);
+  check("only the staff routes, the operations page and the daily jobs touch the queue tables", readers.sort().join() === ["worker/handlers/admin/health.js", "worker/handlers/review-incidents.js", "worker/handlers/review-queue.js", "worker/lib/review-incidents-d1.js", "worker/lib/review-queue-d1.js", "worker/lib/review-queue-producers.js"].join(), readers);
 }
 
 const passed = results.filter(Boolean).length;

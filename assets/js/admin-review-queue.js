@@ -5,6 +5,8 @@
  * answer says this account may use it now, and a refusal is shown as one.
  * All values are set as text, never as markup. Nothing is stored in the browser.
  */
+import { el, age, when, send, announcer, showGate } from "./admin-review-common.js";
+
 const API = "/api/v1/review/items";
 const TYPES = {
   evidence_review_due: "Evidence due for review", override_expiring: "Override expiring", correction_request: "Correction request",
@@ -33,43 +35,11 @@ const ERRORS = {
 const FAILED = "The change could not be made. Nothing was recorded. Try again.";
 const UNKNOWN = "No answer came back, so it is not known whether the change was made. The list now shows the current state.";
 
-const root = document.getElementById("queue-root"), live = document.getElementById("queue-live");
+const root = document.getElementById("queue-root"), say = announcer(document.getElementById("queue-live"));
 const query = { state: "", type: "", mine: false, overdue: false, sort: "age" };
 let items = [], cursor = null, matched = 0, open = null, busy = false;
 
-function el(tag, props = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (k === "text") n.textContent = v; else n.setAttribute(k, v === true ? "" : v);
-  }
-  n.append(...kids.filter((x) => x != null));
-  return n;
-}
-const say = (t) => { live.textContent = ""; requestAnimationFrame(() => { live.textContent = t; }); };
-const when = (ms) => (ms == null ? "None" : new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC");
-function age(ms) {
-  const h = Math.floor(ms / 3600000);
-  return h < 1 ? "under 1 hour" : h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.floor(h / 24)} days`;
-}
-async function send(path, init) {
-  try {
-    const res = await fetch(path, { credentials: "include", ...init, headers: { accept: "application/json", ...(init?.headers || {}) } });
-    let body = null; try { body = await res.json(); } catch { /* not JSON */ }
-    return { status: res.status, body };
-  } catch { return { status: 0, body: null }; }
-}
-
-function gate(status) {
-  open = null;
-  const [title, text] = status === 401 ? ["Session ended", "Sign in again to continue. Nothing was changed."]
-    : status === 403 || status === 404 ? ["Not found", "There is nothing here for this account."]
-    : ["Queue unavailable", "The queue could not be loaded. This does not mean that it is empty."];
-  root.replaceChildren(el("section", { "data-gate": String(status) }, el("h2", { id: "queue-title", tabindex: "-1", text: title }), el("p", { text }),
-    status === 401 ? el("a", { href: "/dashboard/", text: "Sign in from the dashboard" })
-      : status === 403 || status === 404 ? null : el("button", { type: "button", class: "ds-admin__btn", onclick: () => load(), text: "Try again" })));
-  say(title);
-}
+const gate = (status) => { open = null; showGate(root, say, status, { title: "queue", retry: () => load() }); };
 
 async function load({ more = false, focus = null } = {}) {
   const p = new URLSearchParams({ sort: query.sort });
@@ -117,6 +87,7 @@ function row(i) {
     el("th", { scope: "row", id: `item-${i.id}`, tabindex: "-1" }, el("strong", { text: TYPES[i.type] || i.type }), el("br"), i.subject_id),
     cell("Why", i.reason),
     cell("State", STATES[i.state] || i.state, i.state === "claimed" ? ` by ${mine ? "you" : i.holder}` : "",
+      i.state === "claimed" && acts.claim?.allowed ? el("div", { class: "ds-queue__note", text: "The holder no longer has access. Claim to take it over." }) : null,
       i.resolution ? el("div", { class: "ds-queue__note", text: i.resolution.kind === "dismissed" ? i.resolution.reason : `${KINDS[i.resolution.kind] || i.resolution.kind}: ${i.resolution.id}` }) : null),
     cell("Waiting", age(i.age_ms)),
     cell("Due", when(i.due_at), i.permissions?.overdue ? el("span", { class: "ds-queue__late", text: " Overdue" }) : null),
