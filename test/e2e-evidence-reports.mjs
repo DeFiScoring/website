@@ -39,6 +39,8 @@ import { createD1EvidenceManifest } from "../worker/lib/evidence-runtime.js";
 import * as LR from "../worker/lib/licence-register.js";
 import * as CC from "../worker/lib/correction-cases.js";
 import { D1AlertStore } from "../worker/lib/alert-store-d1.js";
+import { FLOW_SAMPLE } from "../assets/js/pro/flow-sample.js";
+import { flowRows } from "../assets/js/pro/flow-view.js";
 import { runTick, sweep } from "../worker/lib/alert-pipeline.js";
 import { STATUS, REASON, DEFAULT_POLICY, replayMessage, retryMessages } from "../worker/lib/alert-delivery.js";
 import { EVENT } from "../worker/lib/alert-state.js";
@@ -261,7 +263,15 @@ const session = (user_id, role = "user", scope = null) => ({ user_id, role, scop
     });
     if (!consumers.length) {
       gap("C17", `no chart or flow explorer on main renders flow-reconcile output or links a chart point to its transaction (no dashboard/ or assets/js/ consumer; only ${loc("worker/lib/agent-plan.js", "flow-reconcile/1")} names the schema). IN PR #907 economic rows reach the report bridge (worker/lib/pro/portfolio-report.js:172), still no chart link`);
-    } else check("C17", "a UI consumer links chart points to economic transactions", false, consumers);
+    } else {
+      // The flow page renders flowRows(): each row must lead to its receipts, and a swap to one transaction.
+      const rows = flowRows(FLOW_SAMPLE).rows, txOf = (r) => new Set(r.receipts.map((x) => x.tx_hash));
+      const swaps = rows.filter((r) => r.kind === "swap");
+      check("C17", "every row of the flow page resolves to its cited receipts, and the swap is one row on one transaction",
+        rows.length > 0 && rows.every((r) => r.cites.length > 0 && r.receipts.every((x, k) => x.ref === r.cites[k] && x.amount && x.kind) && !txOf(r).has(undefined))
+        && swaps.length === 1 && txOf(swaps[0]).size === 1 && swaps[0].swap.gave.amount === "200" && swaps[0].swap.legs.length === 3,
+        rows.map((r) => [r.kind, r.cites, [...txOf(r)]]));
+    }
     evidence("C17", loc("worker/lib/flow-reconcile.js", "out.economic.push"));
   }
 

@@ -8,6 +8,8 @@
 
 **Status: fixture only.** The portfolio, identities, amounts and mappings are invented. `synthetic-a` and `synthetic-b` are fixture labels, not reviewers. No review has taken place, and `review.status` is `not_reviewed`. The module connects to no chain, uses no RPC, and has no route, table or UI. Nothing here is a rating or a measured result.
 
+**Reviewers:** use the [review pack](../validation/lookthrough-review/review-pack.md) and do not read this page first. It gives one possible answer.
+
 ## Why
 
 #230's `lookThrough()` follows share edges between registry identities and conserves value along them. An accurate edge count can still hide a material exposure error:
