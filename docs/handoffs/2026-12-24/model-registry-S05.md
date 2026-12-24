@@ -11,12 +11,12 @@ All are based on `main` and add no migration.
 | PR | Issues | What it does |
 |---|---|---|
 | #1521 | #250, #178, #179 | Applies band hysteresis when a snapshot is published |
-| #1524 | #748, #772, #773 | Outcome, rare-event and alert-bias checks no longer pass on incomplete input |
-| #1534 | #175, #179 | Refuses a value without inputs; every rating answer has an as-of time |
-| #1541 | #245, #248, #249, #251 | Walk-forward reports cover baselines, censoring and archived data |
+| #1524 | #748, #772, #773 | Validation helpers refuse input they used to pass as clean |
+| #1534 | #175, #179 | A stored feature value needs an input; reconstruction states its as-of time |
+| #1541 | #245, #248, #249, #251 | Walk-forward reports carry their baselines, empty cells and data range |
 | #1547 | #526, #185 | After the governance cutover, only `promote()` activates a model; monitoring breaches reach the review queue |
-| #1551 | #178, #180, #523 | One abstention contract, tests against quantities leaking between products |
-| #1552 | #184, #525 | Conflicting evidence and critical conditions travel with exports |
+| #1551 | #178, #180, #523 | One label for a missing score; the model API gives the withholding reasons |
+| #1552 | #184, #525 | Names every override in the asset evidence file |
 | #1553 | #186 | Applies class exclusions at publication and in shadow runs |
 | #1554 | #246 | A release-gate waiver needs its audit record |
 | #1555 | #253 | Peer comparison protocol: terms before collection, two raters, approval bound to the table |
@@ -85,5 +85,5 @@ The browser suites ran only on their own branches.
 
 1. Watch CI on the pull requests above; resolve the conflicts as they merge.
 2. After each merge, recheck the related issue on `main`.
-3. Ask Session 03 for a `test/run.mjs` or workflow line for `model-history-a11y` (#1565).
+3. Session 03 was asked on #200 for a workflow step for `model-history-a11y` (#1565) and for two migration slots (#185 role check, #245 archive table).
 4. When every required input is stale, `decide()` withholds the item with the reason `input_stale` but drops the list of stale dimensions. #250 asks for that list. The change alters stored item hashes, so agree it before the first published snapshot.
