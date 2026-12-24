@@ -548,14 +548,6 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
-  },
-  {
-   "slot": "0070",
-   "file": "0070_pro_reports.sql",
-   "status": "main",
-   "owner_issue": 779,
-   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
-   "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
   }
  ],
  "tables": [
@@ -1512,90 +1504,6 @@
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_books",
-   "owner_issue": 779,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_mandates",
-   "owner_issue": 779,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_reviews",
-   "owner_issue": 779,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_review_events",
-   "owner_issue": 779,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_consent_receipts",
-   "owner_issue": 779,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_issue_jobs",
-   "owner_issue": 780,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_issued",
-   "owner_issue": 780,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_access_grants",
-   "owner_issue": 781,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_access_receipts",
-   "owner_issue": 781,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_revocation_log",
-   "owner_issue": 781,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_corrections",
-   "owner_issue": 781,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_notices",
-   "owner_issue": 781,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_schedules",
-   "owner_issue": 782,
-   "migration": "0070",
-   "status": "implemented"
-  },
-  {
-   "name": "pro_schedule_periods",
-   "owner_issue": 782,
-   "migration": "0070",
    "status": "implemented"
   }
  ],
@@ -5697,14 +5605,6 @@
    "pr": 1342,
    "status": "requested",
    "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
-  },
-  {
-   "file": "test/run.mjs",
-   "entry": "pro-storage",
-   "test": "test/pro-storage.mjs",
-   "pr": 1467,
-   "status": "requested",
-   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
   },
   {
    "file": "test/run.mjs",
