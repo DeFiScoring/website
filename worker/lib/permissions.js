@@ -272,12 +272,14 @@ export const CONSOLE_SECTIONS = Object.freeze({
   health:        { read: "health.read",        actions: [] },
   audit:         { read: "audit.read",         actions: [] },
   nodes:         { read: "registry.read",      actions: [] },
+  // Everyone with a role reaches their own identity and passkey (#238), so there is no read permission.
+  identity:      { read: null,                 actions: ["roles.grant", "roles.revoke"] },
 });
 
 /** The sections (and actions within them) a permission list may see. Unknown permissions are ignored. */
 export function consoleView(permissions = []) {
   const held = new Set(permissions);
   return Object.entries(CONSOLE_SECTIONS)
-    .filter(([, s]) => held.has(s.read))
+    .filter(([, s]) => (s.read === null ? held.size > 0 : held.has(s.read)))
     .map(([section, s]) => ({ section, actions: s.actions.filter((a) => held.has(a)) }));
 }

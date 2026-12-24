@@ -139,7 +139,8 @@ built.
 `CONSOLE_SECTIONS` maps each console section to the permission that shows it
 and the actions it may offer. `consoleView(permissions)` returns only the
 sections the caller may read and, within them, only the actions the caller
-holds. The node console (`nodes`, `admin/nodes.html`) offers no action for any
+holds. `identity` has no read permission: everyone with a role reaches their own
+passkey there (#238). The node console (`nodes`, `admin/nodes.html`) offers no action for any
 role (owner decision on #244). The console is meant to render from
 `GET /api/admin/roles/me` through `consoleView`; the server still decides
 every request.

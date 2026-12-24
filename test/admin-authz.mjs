@@ -593,12 +593,12 @@ const assign = (p, role, extra = {}) => db.prepare(
     const tabs = [...fs.readFileSync("admin/index.html", "utf8").matchAll(/data-tab="([a-z_]+)"/g)].map((m) => m[1]).sort();
     check("console · every tab in admin/index.html has a CONSOLE_SECTIONS row (nodes is admin/nodes.html)",
       tabs.join() === Object.keys(CONSOLE_SECTIONS).filter((s) => s !== "nodes").sort().join() && fs.existsSync("admin/nodes.html"), tabs);
-    check("console · every section names declared permissions", Object.values(CONSOLE_SECTIONS).every((s) => PERMISSIONS[s.read] && s.actions.every((a) => PERMISSIONS[a])), null);
+    check("console · every section names declared permissions", Object.values(CONSOLE_SECTIONS).every((s) => (s.read === null || PERMISSIONS[s.read]) && s.actions.every((a) => PERMISSIONS[a])), null);
     lib.console += 2;
     for (const role of Object.keys(ROLES)) {
       const perms = MATRIX[role];
       const view = consoleView(perms);
-      const wantSections = Object.entries(CONSOLE_SECTIONS).filter(([, s]) => perms.includes(s.read)).map(([k]) => k);
+      const wantSections = Object.entries(CONSOLE_SECTIONS).filter(([, s]) => s.read === null || perms.includes(s.read)).map(([k]) => k);
       check(`console · ${role}: sees exactly the sections it may read, and only actions it holds`,
         view.map((v) => v.section).join() === wantSections.join() && view.every((v) => v.actions.every((a) => perms.includes(a))), view);
       check(`console · ${role}: the node console offers no action`, view.every((v) => v.section !== "nodes" || v.actions.length === 0), view);
