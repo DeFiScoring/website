@@ -3,7 +3,8 @@
 // Classifies each movement relative to the effective book membership (#844)
 // and keeps three things apart that pool-level data mixes up:
 //   venue legs              every hop a router touched (pool inputs/outputs)
-//   economic transactions   what the member actually gave and received
+//   economic transactions   what the member actually gave and received, net per
+//                           asset over a split route or a refund
 //   external contributions  money entering or leaving the book from outside
 // Nothing is guessed: a movement whose economic purpose is not established is
 // `unresolved`; anything that does not reconcile is quarantined with its reasons.
@@ -13,7 +14,7 @@
 //   purpose?: deposit|withdrawal|repayment, on_behalf_of?, received_amount?,
 //   traced?: boolean (false = trace coverage missing) }
 
-import { dec, str } from './loan-health.js';
+import { dec, str, strExact } from './loan-health.js';
 import { hashOf } from './pi-hash.js';
 
 const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
@@ -106,8 +107,10 @@ export function reconcile({ members, movements, branch }) {
       continue;
     }
     if (m.on_behalf_of && inBook(m.on_behalf_of) && !f) {
-      // A third party repaid a member's debt: an external contribution to the book, labelled as such.
-      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'delegated_repayment' });
+      // A third party repaid a member's debt, or supplied for a member: an external contribution of what arrived.
+      const sent = dec(m.amount), got = dec(m.received_amount ?? m.amount);
+      if (got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: m.purpose === 'deposit' ? 'external_deposit' : 'delegated_repayment' });
       continue;
     }
     if (f && t) {
@@ -137,10 +140,25 @@ export function reconcile({ members, movements, branch }) {
     }
     const userIn = legs.filter((l) => inBook(l.from));
     const userOut = legs.filter((l) => inBook(l.to));
-    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs`, evidence: legs.map(key) }); continue; }
+    // Net per asset over the member's own legs, exact: a split route adds up
+    // and a refund of unspent input comes off what was given. A swap has one
+    // asset out and one in. Anything else is not guessed.
+    const net = new Map();
+    for (const l of userIn) net.set(l.asset_id, (net.get(l.asset_id) ?? 0n) - dec(l.amount));
+    for (const l of userOut) net.set(l.asset_id, (net.get(l.asset_id) ?? 0n) + dec(l.amount));
+    const gave = [...net].filter(([, v]) => v < 0n), received = [...net].filter(([, v]) => v > 0n);
+    if (gave.length !== 1 || received.length !== 1) {
+      out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs, a net ${gave.length} assets given and ${received.length} received`, evidence });
+      continue;
+    }
+    // One leg keeps the digits it was reported with.
+    const side = ([asset_id, v]) => {
+      const own = [...userIn, ...userOut].filter((l) => l.asset_id === asset_id);
+      return { asset_id, amount: own.length === 1 ? own[0].amount : strExact(v < 0n ? -v : v) };
+    };
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
-      route_id, kind: 'swap', gave: { asset_id: userIn[0].asset_id, amount: userIn[0].amount }, received: { asset_id: userOut[0].asset_id, amount: userOut[0].amount },
+      route_id, kind: 'swap', gave: side(gave[0]), received: side(received[0]),
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
       // Source evidence (#852): every receipt the transaction was derived from, in event order.
       evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),

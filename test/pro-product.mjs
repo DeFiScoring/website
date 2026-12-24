@@ -132,6 +132,22 @@ check("#812 first seen never becomes wallet creation", /not wallet creation/.tes
 check("#812 allowances read-only; delegation version history recorded", sm.allowances.every((a) => a.read_only) && sm.contexts.length === 3);
 check("#812 execution-context change invalidates a comparison", !L2.comparable("2026-01-01", "2026-12-01").ok && L2.comparable("2026-07-01", "2026-12-01").ok);
 check("#812 monitored address is not verified ownership; history never complete", sm.address_kind === "monitored_address" && sm.history_complete === false);
+{
+  const mk = "aave-v3:ethereum", ledger = (...rows) => { const L = createLedger("0xm"); for (const [kind, result, at] of rows) L.record({ kind, market: mk, from: "2026-01-01", to: at, result, at }); return L.marketCoverage([mk])[0]; };
+  const both = [["borrowing", "observed", "2026-12-01"], ["liquidation", "observed_zero", "2026-12-02"]];
+  check("#812 borrowing found and no liquidations is an assessed market, never a true zero", ledger(...both).state === "assessed" && ledger(...both.slice().reverse()).state === "assessed", ledger(...both));
+  const liq = ledger(["liquidation", "observed_zero", "2026-12-01"]);
+  check("#812 no liquidations alone does not say there was no borrowing", liq.state === "unknown" && liq.reason === "borrowing_not_scanned", liq);
+  const later = ledger(["borrowing", "observed_zero", "2026-12-01"], ["borrowing", "partial", "2026-12-05"]);
+  check("#812 a later partial read leaves the last complete result and its date, and is shown", later.state === "observed_zero" && later.last_success === "2026-12-01" && later.reason === "later_read_partial", later);
+  const early = ledger(["borrowing", "failed", "2026-11-01"], ["borrowing", "observed", "2026-12-01"]);
+  check("#812 a failed read before the last success is not reported as later", early.state === "assessed" && early.reason === undefined, early);
+  const june = createLedger("0xj"); june.setContext({ context: "eoa", at: "2026-06-01" });
+  const vague = createLedger("0xv"); vague.setContext({ context: "eoa", at: "2026-01-01" }); vague.setContext({ context: "unknown", at: "2026-05-01" }); vague.setContext({ context: "eoa", at: "2026-06-01" });
+  check("#812 a window is comparable only when the account type is known for all of it",
+    [createLedger("0xn"), june].every((L) => L.comparable("2026-01-01", "2026-12-01").reason === "execution_context_unknown") && june.comparable("2026-07-01", "2026-12-01").ok
+    && !vague.comparable("2026-02-01", "2026-12-01").ok && vague.comparable("2026-05-15", "2026-05-20").reason === "execution_context_unknown" && vague.comparable("2026-07-01", "2026-12-01").ok);
+}
 // Counts and omission reasons match the Pro preview.
 const ledgerRows = L2.marketCoverage().map((c) => ({ id: c.market, kind: "holding", status: c.state === "assessed" || c.state === "observed_zero" ? "assessed" : "missing", reason: c.reason, value: "0" }));
 const lrev = buildRevision({ book_id: "bk_l", audience: "owner", currency: "USD", cutoff: NOW, observed_at: NOW, model: { id: "ledger", version: "1" }, positions: ledgerRows }).revision;
@@ -205,6 +221,27 @@ const lt2 = lookThroughClaims([{ id: "h", wrapper: "pos", units: "1" }], { pos: 
   { to: "ETH", units: "1" }, { to: "ETH", units: "2", kind: "pending_withdrawal" }, { to: "USDC", units: "30", kind: "fee_receivable" },
   { to: "USDC", units: "100", kind: "margin_restricted" }, { to: "SYN", units: "5", status: "inaccessible", reason: "leg_inaccessible" },
 ] } }, { ETH: { price: "2000" }, USDC: { price: "1" } });
+{
+  // Missing is not zero: a position nobody could read never comes back as a complete value (#815).
+  const A = { ETH: { price: "2000" } }, eth = { to: "ETH", units: "1", kind: "principal" };
+  const one = (w, h = {}) => { try { return lookThroughClaims([{ id: "h", wrapper: "v", units: "10", ...h }], { v: w }, A); } catch (e) { return { threw: e.message, unresolved: [] }; } };
+  const gap = (r, reason) => r.conclusion === "withheld" && r.unresolved.length === 1 && r.unresolved[0].reason === reason && r.unresolved[0].holding === "h" && r.nav === "0";
+  const cases = [
+    ["a wrapper with no legs", one({ total_units: "10", legs: [] }), "no_legs"],
+    ["a wrapper whose legs were not read", one({ total_units: "10" }), "no_legs"],
+    ["a wrapper with no supply", one({ total_units: "0", legs: [eth] }), "no_supply"],
+    ["a wrapper whose supply was not read", one({ total_units: null, legs: [eth] }), "no_supply"],
+    ["more units than the wrapper issued", one({ total_units: "10", legs: [eth] }, { units: "20" }), "units_exceed_supply"],
+    ["a holding whose units were not read", one({ total_units: "10", legs: [eth] }, { units: null }), "no_units"],
+    ["a leg whose units were not read", one({ total_units: "10", legs: [{ ...eth, units: null }] }), "no_units"],
+    ["a leg of a kind this trace does not know", one({ total_units: "10", legs: [{ ...eth, kind: "queued_exit" }] }), "unknown_kind"],
+  ];
+  for (const [name, r, reason] of cases) check(`${name} is unresolved value, never zero or cash`, gap(r, reason), r);
+  const mixed = one({ total_units: "10", legs: [eth, { ...eth, units: null }] });
+  check("the legs that were read still count beside the one that was not", mixed.nav === "2000" && mixed.conclusion === "withheld", mixed);
+  const zero = one({ total_units: "10", legs: [{ ...eth, units: "0" }] });
+  check("a leg read as zero is a known zero", zero.nav === "0" && zero.conclusion === "complete", zero);
+}
 const av = availability(lt2.rows);
 check("#815 pending withdrawal, LP fees and restricted margin are never cash now", av.available_now === "2000" && av.pending === "4000" && av.receivable === "30" && av.restricted === "100");
 check("#815 inaccessible leg stops its conclusion", lt2.conclusion === "withheld" && lt2.unresolved[0].reason === "leg_inaccessible");
