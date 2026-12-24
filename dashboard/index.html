@@ -29,6 +29,19 @@ sitemap: false
     <a href="/research/" class="defi-btn defi-btn--ghost" style="text-decoration:none">Browse the asset index (no wallet needed)</a>
   </p>
   {%- endif %}
+  {%- if site.pro_shell %}
+  <section aria-labelledby="pp-h" class="pp">
+    <h2 id="pp-h">See a sample portfolio</h2>
+    <div id="pp-sample"><p>The sample needs JavaScript.</p></div>
+    <p>{% if site.pro_reports %}<a href="/dashboard/reports/">Open the sample report book</a> · {% endif %}<a href="/dashboard/watchlist/">Watch an address</a> without claiming that it is yours</p>
+  </section>
+  <style>
+    .pp{margin-top:20px;text-align:left}.pp h2{font-size:18px;margin:0 0 8px}.pp-scroll{overflow-x:auto}
+    .pp .defi-table th,.pp .defi-table td{overflow-wrap:break-word}.pp .defi-table tbody th{color:inherit;text-transform:none;font-size:13px;letter-spacing:0}
+    .pp-scroll:focus-visible,.pp a:focus-visible{outline:3px solid #ffd166;outline-offset:2px}.pp a{display:inline-block;min-height:24px;text-decoration:underline}
+  </style>
+  <script type="module" src="{{ '/assets/js/pro/sample-portfolio.js' | relative_url }}"></script>
+  {%- endif %}
 </div>
 
 <div id="defi-home-grid" style="display:none">

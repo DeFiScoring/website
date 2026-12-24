@@ -71,6 +71,39 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       if (w >= 1024) ok("1440: bar hidden, desktop rail in use", !(await r.page.locator(".pro-shell").isVisible()));
       await r.ctx.close();
     }
+    // #809: the sample portfolio on the signed-out Overview.
+    for (const [w, h] of [[320, 568], [390, 844], [768, 1024], [1440, 900], [640, 400]]) {
+      const r = await H.newPage(browser, base, { width: w, height: h, api: (u, route) => route.fulfill({ status: 401, contentType: "application/json", body: '{"success":false,"error":"not_authenticated"}' }) });
+      await r.ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
+      await r.page.goto(base + "/dashboard/");
+      await r.page.waitForSelector("#pp-sample table");
+      const t = await r.page.locator(".pp").innerText();
+      ok(`${w}px signed out: the sample is labelled simulated, with its coverage and date`, /simulated data, not a real wallet/.test(t) && /1 of 3 assessed, as of 2026-12-01/.test(t), t);
+      const cells = await r.page.locator("#pp-sample tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
+      ok(`${w}px signed out: an unpriced and an uncovered position say why, with no figure and no zero`, cells.length === 3 && cells[0].slice(1).join() === "$12,500,1.25,64%" && cells.slice(1).every((c) => c.length === 2 && !/\d/.test(c[1])), cells);
+      ok(`${w}px signed out: no document overflow, no script error`, (await H.horizontalOverflow(r.page)) <= 0 && !r.errors.length, r.errors);
+      const links = r.page.locator(".pp a");
+      await links.first().focus();
+      ok(`${w}px signed out: its links are at least 24px high and show focus`, (await links.evaluateAll((as) => as.every((a) => a.getBoundingClientRect().height >= 24))) && (await links.first().evaluate((a) => getComputedStyle(a).outlineStyle)) !== "none");
+      if (w === 390) {
+        await r.page.keyboard.press("Enter");
+        await r.page.waitForSelector("#pro-library, .pr-empty, #pro-app", { timeout: 10000 }).catch(() => {});
+        ok("390px signed out: the sample's first link opens Reports with the keyboard", /\/dashboard\/reports\/$/.test(r.page.url()), r.page.url());
+        await r.page.goBack();
+        await r.page.waitForSelector("#pp-sample table");
+        ok("390px signed out: Back returns to the sample", /\/dashboard\/$/.test(r.page.url()));
+      }
+      await r.ctx.close();
+    }
+    {
+      const W = "0x" + "ab".repeat(20);
+      const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(u.pathname === "/api/auth/me" ? { success: true, user: { id: 1, primary_wallet: W } } : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: 1 }] } : {}) }) });
+      await r.ctx.addInitScript((a) => { localStorage.setItem("defi.wallet", a); localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); }, W);
+      await r.page.goto(base + "/dashboard/");
+      await r.page.waitForSelector("#defi-home-grid", { state: "visible" });
+      ok("with a wallet: the sample is gone", !(await r.page.locator(".pp").isVisible()));
+      await r.ctx.close();
+    }
     // #817 plan comparison (flag on)
     for (const w of [320, 360]) {
       const r = await open("/pricing/#reports", w, 800);
