@@ -135,7 +135,13 @@ async function ratingsInForce(ctx) {
 async function peers(ctx, id) {
   if (!isAssetId(id)) return ctx.fail('invalid_id', `'${id.slice(0, 64)}' is not an asset identifier`);
   if (!(await read(ctx, handleV1Directory, `/assets/${id}`))) return ctx.fail('not_found', `no asset with identifier ${id} is recorded at this date`);
-  const [labels, list] = await Promise.all([labelsOf(ctx), read(ctx, handleV1Rankings, '/rankings/fungible', { include: 'all', limit: LIST_LIMIT })]);
+  // Every published ranking of assets. NFT collections are ranked by an indicative value, apart (#172).
+  const cohorts = (await ctx.db.prepare("SELECT DISTINCT cohort_id FROM rank_snapshots WHERE cohort_id <> 'nft' ORDER BY cohort_id").all()).results.map((r) => r.cohort_id);
+  const [labels, ...lists] = await Promise.all([labelsOf(ctx), ...cohorts.map((c) => read(ctx, handleV1Rankings, `/rankings/${c}`, { include: 'all', limit: LIST_LIMIT }))]);
+  // Peers come from the ranking the asset itself is in; real-world assets have their own (#171).
+  let at = lists.findIndex((l) => l?.data?.some((r) => r.subject.subject_id === id));
+  if (at < 0) at = cohorts.indexOf('fungible');
+  const list = lists[at] ?? null;
   const mine = peerGroupOf(labels.get(id));
   let ratings = null;
   try { ratings = await ratingsInForce(ctx); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
@@ -153,7 +159,7 @@ async function peers(ctx, id) {
     status: mine.group ? 'ok' : 'no_peer_group', reason: mine.reason, peer_group: mine.group,
     // Assets of the published ranking only. Members of the group outside it are counted, not listed.
     peers: listed, members_not_ranked: members - listed.length, others: rows.filter((r) => !inGroup(r)),
-    ranking_snapshot_id: list?.meta?.coverage?.snapshot?.snapshot_id ?? null, ratings_status: ratings ? 'read' : 'unavailable',
+    ranking_cohort: cohorts[at] ?? null, ranking_snapshot_id: list?.meta?.coverage?.snapshot?.snapshot_id ?? null, ratings_status: ratings ? 'read' : 'unavailable',
   };
   return respond(envelope({ data, status: whole && ratings ? 'populated' : 'partial', asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }), { request: ctx.request });
 }

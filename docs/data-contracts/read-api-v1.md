@@ -133,7 +133,7 @@ Module `worker/handlers/v1/compare.js`, `handleV1Compare(request, env, opts)`. I
 
 | Route | Answers |
 |---|---|
-| `GET /api/v1/assets/{id}/peers` | The asset's peer group with its published definition, the peers in it, and every other asset of the published `fungible` ranking in `others`. |
+| `GET /api/v1/assets/{id}/peers` | The asset's peer group with its published definition, the peers in it, and every other asset of the same published ranking in `others`. That is the ranking the asset is in, named in `ranking_cohort`, or `fungible` if it is in none. |
 | `GET /api/v1/compare?ids=` | Two to four assets side by side, with a `comparability` verdict. |
 
 Both take `?as_of=`.

@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"72219b137cc89e9d5ab62b1f91780087\""
+    "etag": "\"2f624958b8afa7e5729ef5b3c0a285e8\""
   },
   "body": {
     "data": {
@@ -91,6 +91,7 @@
           }
         }
       ],
+      "ranking_cohort": "fungible",
       "ranking_snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
       "ratings_status": "read"
     },
@@ -136,6 +137,7 @@
       "peers": [
         "empty"
       ],
+      "ranking_cohort": "string",
       "ranking_snapshot_id": "string",
       "ratings_status": "string",
       "reason": "string",

@@ -69,6 +69,17 @@ await label(w.unrated, "stablecoin", "fiat_backed");
     (await get(`/api/v1/assets/${w.rated}/peers?as_of=soon`)).status === 400 && (await handleV1Compare(new Request("https://x.test/api/v1/compare", { method: "POST" }), { HEALTH_DB: w.db })).status === 405);
 }
 
+{
+  // The asset's own ranking is used: here the one published ranking is served under the real-world name.
+  const other = { ...w.db, batch: (b) => w.db.batch(b), prepare: (sql) => {
+    const st = w.db.prepare(sql), out = (r) => (r && r.cohort_id === "fungible" ? { ...r, cohort_id: "rwa" } : r);
+    const wrap = (x) => ({ bind: (...a) => wrap(x.bind(...a.map((v) => (v === "rwa" ? "fungible" : v)))), first: async (...a) => out(await x.first(...a)), all: async () => { const r = await x.all(); return { ...r, results: r.results.map(out) }; } });
+    return /rank_snapshot/.test(sql) ? wrap(st) : st;
+  } };
+  const r = await (await handleV1(new Request(`https://x.test/api/v1/assets/${w.rated}/peers`), { HEALTH_DB: other }, { now: () => NOW })).json();
+  check("peers: come from the ranking the asset is in", r.data.ranking_cohort === "rwa" && r.data.peers.map((x) => x.asset_id).join() === w.stale && (await get(`/api/v1/assets/${w.rated}/peers`)).data.ranking_cohort === "fungible", r.data);
+}
+
 // ── compare: values equal the single-asset reads ─────────────────────────────
 {
   const c = await get(`/api/v1/compare?ids=${w.stale},${w.rated},${w.stale}`), [a, b] = c.data.subjects;
