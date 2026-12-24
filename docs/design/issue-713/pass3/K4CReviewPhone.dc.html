@@ -176,6 +176,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           </sc-for>
         </div>
         <div role="status" style="font-size: 14px; color: #A3A3A3">{{ countLine }}</div>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Same list as the desktop library. R-121 (Book Ridge) is not here: it is blocked in the review queue, so no file exists.</p>
         <sc-for list="{{ exps }}" as="r" hint-placeholder-count="4">
           <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 60px; font: inherit; text-align: left; padding: 8px 12px; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: {{ r.bg }}; border: 1px solid {{ r.bd }}; display: flex; flex-direction: column; gap: 2px">
             <span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong>{{ r.id }}</strong><span style="font-size: 14px; color: {{ r.sfg }}">{{ r.status }}</span></span>
@@ -206,7 +207,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                   </li>
                 </sc-for>
               </ul>
-              <p role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; background: {{ rBg }}; border: 1px solid {{ rBd }}; color: {{ rFg }}">{{ rResult }}</p>
+              <p id="k4creplay" tabindex="-1" role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; background: {{ rBg }}; border: 1px solid {{ rBd }}; color: {{ rFg }}">{{ rResult }}</p>
             </sc-if>
             <a href="V19Library.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Verify signature and compare versions on desktop</a>
           </div>
@@ -335,7 +336,8 @@ class Component extends DCLogic {
       { id: 'R-118 d1', book: 'Book North', period: '15 Dec 2026', status: 'Superseded', dg: '3e07…19ac', sign: 'Valid but superseded by R-118 d2 · digest sha256:3e07…19ac', del: 'Link LK-118-1 withdrawn 12:01:30 UTC · receipt RC-118-1', recon: 'full', at: 'block 24,000,000 (replaced block)' },
       { id: 'R-117', book: 'Book North', period: '14 Dec 2026', status: 'Approved', dg: '5a90…e3d1', sign: 'Signed with KEY-2026-A · manifest MF-117-1 · digest sha256:5a90…e3d1', del: 'Delivered 14 Dec 12:06 UTC · opened 14 Dec 13:10 UTC · receipt RC-117-1', recon: 'partial', at: 'block 23,992,800 (14 Dec 12:00 UTC)' },
       { id: 'R-119', book: 'Book Harbor', period: '14 Dec 2026', status: 'Approved', dg: '61fe…2b05', sign: 'Signed with KEY-2026-A · manifest MF-119-1 · digest sha256:61fe…2b05', del: 'Delivered 14 Dec 12:20 UTC · not opened', recon: 'full', at: 'block 23,992,800 (14 Dec 12:00 UTC)' },
-      { id: 'R-121 draft', book: 'Book Ridge', period: 'Nov 2026', status: 'Draft', dg: 'not signed', sign: 'Draft · not signed, so there is nothing to verify', del: 'Not delivered. Drafts cannot be sent to recipients.', recon: 'none', at: '' }];
+      { id: 'R-116', book: 'Book Ridge', period: 'Nov 2026', status: 'Approved', dg: '0d2b…88c4', sign: 'Cannot check the signature here: key KEY-2025-B was rotated out on 10 Dec 2026 and is not on this phone. This is not evidence of tampering. Manifest MF-116-1 · digest sha256:0d2b…88c4', del: 'Delivered 1 Dec 09:00 UTC · opened 1 Dec 10:42 UTC · link expired 8 Dec 09:00 UTC · receipt RC-116-1', recon: 'full', at: 'block 23,770,000 (30 Nov 12:00 UTC)' },
+      { id: 'R-120 d1', book: 'Book Harbor', period: '15 Dec 2026', status: 'Draft', dg: 'not signed', sign: 'Draft · not signed, so there is nothing to verify', del: 'Not delivered. Drafts cannot be sent to recipients.', recon: 'none', at: '' }];
     const ql = s.q.trim().toLowerCase();
     const list = X.filter(r => (s.stat === 'All' || r.status === s.stat) && (!ql || (r.id + ' ' + r.book + ' ' + r.dg).toLowerCase().indexOf(ql) >= 0));
     const exps = list.map(r => { const on = s.xsel === r.id; return { ...r, on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', sfg: r.status === 'Superseded' ? W : (r.status === 'Draft' ? '#C4C4C4' : '#E5E5E5'), pick: () => this.setState({ xsel: r.id }) }; });
@@ -343,7 +345,19 @@ class Component extends DCLogic {
     const stats = ['All', 'Approved', 'Superseded', 'Draft'].map(k => ({ label: k, ...pill(s.stat === k), pick: () => this.setState({ stat: k }) }));
     const rep = xs && s.replayed[xs.id];
     let rrows = [], rResult = '', rb = ['#141414', '#3A3A3A', '#F5F5F5'];
-    if (xs && xs.recon === 'full') { rrows = [['P-01 health factor', '1.25', '1.25', 'Match'], ['P-02', 'Unavailable', 'Unavailable', 'Match · missing input stays missing, not 0'], ['P-03 on Base', 'Excluded', 'Excluded', 'Match · listed separately'], ['File digest', xs.dg, xs.dg, 'Equal']]; rResult = 'Reproduced: every archived input was found and the results equal the signed report.'; }
+    // Replay rows belong to one report. A report without its own rows shows only what every replay checks, never another book's positions.
+    const NORTH = [['P-01 health factor', '1.25', '1.25', 'Match'], ['P-02', 'Unavailable', 'Unavailable', 'Match · missing input stays missing, not 0'], ['P-03 on Base', 'Excluded', 'Excluded', 'Match · listed separately']];
+    const REPLAY = {
+      'R-118 d2': [['Evidence', 'EX-104', 'EX-104', 'Match'], ...NORTH],
+      'R-118 d1': [['Evidence', 'EX-103 (retracted)', 'EX-103 (retracted)', 'Match'], ...NORTH],
+      'R-119': [['H-01 health factor', '1.64', '1.64', 'Match'], ['H-01 debt', 'USD 3,100', 'USD 3,100', 'Match'], ['Positions computable', '1 of 1', '1 of 1', 'Match · count of positions']]
+    };
+    if (xs && xs.recon === 'full') {
+      rrows = (REPLAY[xs.id] || [['All archived inputs', 'as recorded', 'as recorded', 'Match']]).concat([['File digest', xs.dg, xs.dg, 'Equal']]);
+      rResult = 'Reproduced: every archived input was found and the results equal the signed ' + xs.id + ' for ' + xs.book + '.';
+      if (xs.id === 'R-118 d1') { rResult = 'Reproduced, but superseded: d1 is kept for history and R-118 d2 is current.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
+      if (xs.id === 'R-116') rResult += ' Its signature is still unchecked: key KEY-2025-B is not on this phone.';
+    }
     if (xs && xs.recon === 'partial') { rrows = [['P-01 health factor', '1.31', '1.31', 'Match'], ['P-02 oracle input', '1.43', 'Unavailable', 'Input not in the archive · not filled with 0'], ['File digest', xs.dg, 'Not comparable', 'Replay is incomplete']]; rResult = 'Incomplete reproduction: the P-02 oracle input for 14 Dec is not archived. The signed report stays the record; the gap is noted.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
     rrows = rrows.map(([k, a, b, m]) => ({ k, a, b, m, fg: m.indexOf('Match') === 0 || m === 'Equal' ? '#C4C4C4' : W }));
     const libFailed = s.libScen === 'failed';
@@ -379,10 +393,10 @@ class Component extends DCLogic {
       rows, selText: n ? n + ' selected in ' + book.name : 'None selected in ' + book.name, allLabel: all ? 'Clear all' : 'Select all', toggleAll: () => { const o = {}; if (!all) rows.forEach(r => { o[r.id] = true; }); this.setState({ bsel: o, amsg: '' }); },
       viewerA: viewer, onOwner: e => this.setState({ owner: e.target.value }), oA2: s.owner === 'Analyst 2', oA4: s.owner === 'Analyst 4', oR1: s.owner === 'Reviewer 1',
       noneSel: n === 0, asBg: n ? '#00F5FF' : '#262626', asFg: n ? '#0A0A0A' : '#C4C4C4', asLabel: n ? 'Assign ' + n + ' in ' + book.name + ' to ' + s.owner : 'Select positions to assign', assign, actionMsg: s.amsg || 'Bulk actions apply to the active book only.', books,
-      sLib: s.area === 'lib' && showMain, q: s.q, onQ: e => this.setState({ q: e.target.value }), stats, statLabel: s.stat, countLine: list.length + ' of 5 exports' + (s.stat !== 'All' ? ' · ' + s.stat : '') + (ql ? ' · matching "' + s.q.trim() + '"' : ''),
+      sLib: s.area === 'lib' && showMain, q: s.q, onQ: e => this.setState({ q: e.target.value }), stats, statLabel: s.stat, countLine: list.length + ' of ' + X.length + ' exports' + (s.stat !== 'All' ? ' · ' + s.stat : '') + (ql ? ' · matching "' + s.q.trim() + '"' : ''),
       exps, noMatch: list.length === 0, clearQ: () => this.setState({ q: '', stat: 'All' }), hasX: !!xs,
       x: xs ? { id: xs.id, status: xs.status, sign: xs.sign, del: xs.del, replayWhat: xs.recon === 'none' ? 'Drafts are not signed, so there is nothing to replay.' : 'Replays the archived inputs at ' + xs.at + ' with model hf-demo.1 and compares them with the signed report. Missing inputs are reported, never filled with 0.' } : { id: '', status: '', sign: '', del: '', replayWhat: '' },
-      replay: () => { if (xs) this.setState({ replayed: { ...s.replayed, [xs.id]: true } }); }, noReplay: !xs || xs.recon === 'none' || !!rep, rBtn: !xs || xs.recon === 'none' ? 'Replay not available for drafts' : (rep ? 'Replayed at 12:31:04 UTC' : 'Replay ' + xs.id), replayed: !!rep && rrows.length > 0, rrows, rResult, rBg: rb[0], rBd: rb[1], rFg: rb[2],
+      replay: () => { if (xs) this.setState({ replayed: { ...s.replayed, [xs.id]: true } }, () => { const el = document.getElementById('k4creplay'); if (el) el.focus(); }); }, noReplay: !xs || xs.recon === 'none' || !!rep, rBtn: !xs || xs.recon === 'none' ? 'Replay not available for drafts' : (rep ? 'Replayed at 12:31:04 UTC' : 'Replay ' + xs.id), replayed: !!rep && rrows.length > 0, rrows, rResult, rBg: rb[0], rBd: rb[1], rFg: rb[2],
       sPartner: s.area === 'partner', envName: prd ? 'Production' : 'Sandbox', prd, sbx: !prd,
       submitBatch: () => this.setState({ batch: bState === 'idle' ? 'timeout' : 'done' }), bOff: bState === 'done', bBg: bState === 'done' ? '#262626' : '#00F5FF', bFg: bState === 'done' ? '#C4C4C4' : '#0A0A0A', bLabel, hasBMsg: !!bMsg, bMsg, bMsgFg: bState === 'timeout' ? W : '#E5E5E5',
       histFail: s.hist === 'fail', histOk: s.hist !== 'fail', retryHist: () => this.setState({ hist: 'ok' })

@@ -13,22 +13,22 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,h1:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
   <header style="padding: 6px 16px 8px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column">
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
-      <h1 style="margin: 0; font-size: 21px">Source triage</h1>
+      <h1 id="top" tabindex="-1" style="margin: 0; font-size: 21px">{{ title }}</h1>
       <a href="Main.dc.html" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">Hub</a>
     </div>
-    <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · fixture mode · clock {{ clock }} UTC</div>
+    <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · {{ headNote }}</div>
   </header>
   <div style="flex: 1; overflow-y: auto; padding: 12px 16px 24px 16px; display: flex; flex-direction: column; gap: 12px">
     <p style="margin: 0; font-size: 13px; color: #A3A3A3">{{ who }}</p>
 
     <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
-      <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">Prototype scenario</legend>
+      <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">{{ tabsLegend }}</legend>
       <div style="display: flex; flex-wrap: wrap; gap: 6px">
         <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="6">
           <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}">{{ t.label }}</button>
@@ -37,12 +37,10 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     </fieldset>
 
     <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
-      <section aria-labelledby="nf" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 16px 12px; display: flex; flex-direction: column; gap: 8px">
-        <h2 id="nf" style="margin: 0; font-size: 20px">Not found</h2>
+      <section aria-label="Not found" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 16px 12px; display: flex; flex-direction: column; gap: 8px">
         <p style="margin: 0">There is nothing at this address for your account.</p>
         <a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center">Go to the journey hub</a>
       </section>
-      <p style="margin: 0; font-size: 14px; color: #A3A3A3">Design note: without the operator role the console shows no content and no hint that it exists. Scoped staff keep the existing /admin/ Health tab (existing route · behaviour not verified), which shows application health, not sources.</p>
     </sc-if>
 
     <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
@@ -106,8 +104,8 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     </sc-if>
 
     <nav aria-label="Related boards" style="display: flex; flex-direction: column; gap: 8px">
-      <a href="O24Desk.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: 25 candidates and source health</a>
-      <a href="O24Incident.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: reviewed incident and recovery</a>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Desk.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: 25 candidates and source health</a></sc-if>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Incident.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: reviewed incident and recovery</a></sc-if>
       <a href="Main.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Back to the journey hub</a>
     </nav>
   </div>
@@ -115,13 +113,16 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"scenario":{"editor":"enum","options":["stalled","gap","clear","offline","denied","recovered"],"default":"stalled","label":"Scenario"}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sc: null, sel: null, ack: {}, note: '' }; }
+  constructor(p) { super(p); this.state = { sc: null, back: null, sel: null, ack: {}, note: '' }; }
   renderVals() {
     const st = this.state, set = (o) => this.setState(o);
     const sc = st.sc || this.props.scenario || 'stalled';
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const TABS = [['stalled', 'Stalled 12:02'], ['gap', 'Gap 12:04'], ['clear', 'All clear'], ['offline', 'Offline'], ['denied', 'No role'], ['recovered', 'Recovered']];
-    const tabs = TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => set({ sc: k, sel: null, note: '' }) }));
+    // Without the role the scenario names would say what happened, so only a neutral way back is offered.
+    const pick = (o) => this.setState({ sel: null, note: '', ...o }, () => { const h = document.getElementById('top'); if (h) h.focus(); });
+    const tabs = sc === 'denied' ? [{ label: 'No role', ...chip(true), pick: () => {} }, { label: 'Operator 2', ...chip(false), pick: () => pick({ sc: st.back || 'stalled' }) }]
+      : TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => (k === 'denied' ? pick({ sc: k, back: sc }) : set({ sc: k, sel: null, note: '' })) }));
     const I = { warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', eye: 'M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z M12 10 A2 2 0 1 0 12.01 10' };
     const SEV = { breach: ['Breach now', '#F87171', I.warn], review: ['Needs review', '#FACC15', I.eye], warning: ['Warning', '#FACC15', I.warn], resolved: ['Resolved', '#C4C4C4', I.check] };
     const AL = {
@@ -166,8 +167,9 @@ class Component extends DCLogic {
     const ak = selId ? ackOf(selId) : '';
     const ackOff = offline || !!ak;
     return {
-      clock: s.t, tabs, denied, allowed: !denied, offline,
-      who: denied ? 'Signed in as Staff 3 · scoped staff, no operator role · /ops/sources/ (Proposed).' : 'Signed in as Operator 2 · operator role · /ops/sources/ · Proposed, separate from /admin/. Fixture mode: every source, height and message is fake metadata; this console reads no real network and changes nothing.',
+      title: denied ? 'Not found' : 'Source triage', headNote: denied ? 'nothing here is real' : 'fixture mode · clock ' + s.t + ' UTC', tabsLegend: denied ? 'View as (prototype)' : 'Prototype scenario',
+      tabs, denied, allowed: !denied, offline,
+      who: denied ? 'Signed in as Staff 3 · scoped staff, no operator role.' : 'Signed in as Operator 2 · operator role · /ops/sources/ · Proposed, separate from /admin/. Fixture mode: every source, height and message is fake metadata; this console reads no real network and changes nothing.',
       dHref: selId === 'AL-1' || selId === 'AL-4' ? 'O24Incident.dc.html' : 'O24Desk.dc.html',
       dLink: selId === 'AL-1' || selId === 'AL-4' ? 'Open the reviewed incident flow on desktop' : (selId === 'AL-2' ? 'Triage dead letters on desktop' : 'Open the reorganization investigation on desktop'),
       facts: s.facts.map(([k, v, w]) => ({ k, v, fg: w ? '#FACC15' : '#F5F5F5' })),

@@ -68,9 +68,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           </select>
         </div>
       </div>
-      <p id="mErr" role="status" style="margin: 0; font-size: 14px; color: {{ mMsgFg }}">{{ mMsg }}</p>
+      <p id="mErr" role="status" tabindex="-1" style="margin: 0; font-size: 14px; color: {{ mMsgFg }}">{{ mMsg }}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 8px">
         <button type="button" onClick="{{ addManual }}" disabled="{{ cantAdd }}" style="min-height: 44px; font: inherit; color: {{ addFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Add to Book North</button>
+        <sc-if value="{{ canLot }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ addLot }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Add as a separate lot</button>
+        </sc-if>
         <sc-if value="{{ manDone }}" hint-placeholder-val="{{ false }}">
           <button type="button" onClick="{{ undoManual }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Undo · remove {{ manId }}</button>
         </sc-if>
@@ -96,7 +99,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           <button type="button" onClick="{{ p.pick }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; cursor: pointer">{{ p.label }}</button>
         </sc-for>
       </div>
-      <p id="wMsg" role="status" style="margin: 0; font-size: 14px; color: {{ wMsgFg }}">{{ wMsg }}</p>
+      <p id="wMsg" role="status" tabindex="-1" style="margin: 0; font-size: 14px; color: {{ wMsgFg }}">{{ wMsg }}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 8px">
         <button type="button" onClick="{{ addWatch }}" disabled="{{ cantWatch }}" style="min-height: 44px; font: inherit; color: {{ watchFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Watch address</button>
         <sc-if value="{{ watched }}" hint-placeholder-val="{{ false }}">
@@ -108,7 +111,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 
   <section aria-labelledby="csvH" style="background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
-      <h2 id="csvH" style="margin: 0; font-size: 18px">3 · Local CSV import</h2>
+      <h2 id="csvH" tabindex="-1" style="margin: 0; font-size: 18px">3 · Local CSV import</h2>
       <span style="font-size: 14px; color: #A3A3A3">Step: {{ stepName }}</span>
     </div>
     <div role="group" aria-label="Fixture file" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
@@ -165,7 +168,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     </sc-if>
 
     <sc-if value="{{ showDone }}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+      <div id="impDone" role="status" tabindex="-1" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
         <strong>{{ doneTitle }}</strong>
         <span style="color: #C4C4C4">{{ doneText }}</span>
         <div style="display: flex; flex-wrap: wrap; gap: 8px">
@@ -176,7 +179,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
             <button type="button" onClick="{{ restart }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Review the file again</button>
           </sc-if>
         </div>
-        <span style="font-size: 13px; color: #A3A3A3">Undo stays available for [UNDO WINDOW]; it restores the book exactly as before IMP-1.</span>
+        <span style="font-size: 13px; color: #A3A3A3">Undo stays available for [UNDO WINDOW]; it removes only the rows IMP-1 added.</span>
       </div>
     </sc-if>
   </section>
@@ -204,7 +207,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           <tr><th scope="row" style="font-weight: 600">Empty file</th><td>Header only · nothing to import · choose another file</td></tr>
           <tr><th scope="row" style="font-weight: 600">Unreadable</th><td>Not CSV text · book unchanged · re-export as CSV</td></tr>
           <tr><th scope="row" style="font-weight: 600">Missing column</th><td>Required field unmapped · Check rows disabled</td></tr>
-          <tr><th scope="row" style="font-weight: 600">Duplicate</th><td>Skipped by default · can import as a separate lot</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Duplicate</th><td>Manual entry, watch and CSV are each checked against the whole book · skipped by default · a separate lot only if you choose it</td></tr>
           <tr><th scope="row" style="font-weight: 600">Wrapper overlap</th><td>Underlying of a held wrapper · always skipped</td></tr>
           <tr><th scope="row" style="font-weight: 600">Unmatched</th><td>Import as unassessed, value Unknown · or skip</td></tr>
           <tr><th scope="row" style="font-weight: 600">Invalid</th><td>Never imported · fix the file</td></tr>
@@ -214,7 +217,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       <h2 style="margin: 4px 0 0 0; font-size: 18px">Notes for engineering</h2>
       <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #C4C4C4">
         <li>Parse with a local parser in the browser; no network request carries file content. Row limit [ROW LIMIT].</li>
-        <li>Duplicate key: asset, normalised amount, location, as-of date. Wrapper overlap uses the look-through registry.</li>
+        <li>Duplicate key: asset, normalised amount, location, as-of date, checked against the whole current book from every entry path. Wrapper overlap uses the look-through registry.</li>
         <li>Decimal separator must be a full stop; ambiguous values are invalid, never guessed. Dates ISO 8601.</li>
         <li>Proposed POST /v2/books/{id}/imports stores only the reviewed rows; DELETE /v2/books/{id}/imports/{imp} undoes.</li>
       </ul>
@@ -227,7 +230,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { mA: 'RWA-TB1', mN: '2000', mU: 'units', mD: '2026-12-15', mC: 'CU-2', manual: false,
+    this.state = { mA: 'RWA-TB1', mN: '2000', mU: 'units', mD: '2026-12-15', mC: 'CU-2', manual: false, manLot: false, lots: {},
       wAddr: '0x' + '0'.repeat(34) + 'c01704', wNet: 'eth', watched: false, wTried: false,
       file: 'fix', step: 'map', map: { asset: 'Ticker', amount: 'Qty', unit: 'Unit', loc: 'Wallet', date: 'AsOf', cust: 'Custodian' }, act: {}, imported: null, undone: false };
   }
@@ -238,27 +241,42 @@ class Component extends DCLogic {
     const PRICE = { 'RWA-TB1': [1, 'issuer NAV claim 1.0000'], 'sUSD-B': [1, 'OF-3 price 1.0000'] };
     // manual entry
     const raw = String(st.mN).trim();
-    let mMsg = '', mErr = false, mDup = false;
+    const imported = st.imported && !st.undone ? st.imported : [];
+    // One duplicate rule for every way in: asset, amount, location and date against the whole current book.
+    const REG = ['RWA-TB1', 'sUSD-B', 'sSTK-A'], DAY = '2026-12-15';
+    const same = (x, y) => (REG.includes(x.asset) ? x.asset : '') === (REG.includes(y.asset) ? y.asset : '') && x.qty === y.qty && x.loc === y.loc && x.date === y.date;
+    const CSV = { 1: { id: 'IMP-1·r1', asset: 'RWA-TB1', qty: 2000, loc: 'CU-2', date: DAY }, 2: { id: 'IMP-1·r2', asset: 'sUSD-B', qty: 1500, loc: 'W-4', date: DAY }, 4: { id: 'H-3', asset: 'ZZZ-9', qty: 500, loc: 'CU-2', date: DAY } };
+    const inCsv = imported.map(n => CSV[n]);
+    const inOther = [];
+    if (st.manual) inOther.push({ id: 'H-1', asset: st.manAsset, qty: st.manQty, loc: st.manCust, date: st.manDate });
+    const W4READ = { id: 'H-2', asset: 'sUSD-B', qty: 1500, loc: 'W-4', date: DAY };
+    if (st.watched) inOther.push(W4READ);
+    let mMsg = '', mErr = false, mDup = false, canLot = false;
     const num = /^\d+(\.\d+)?$/.test(raw) ? parseFloat(raw) : NaN;
     const qty = isNaN(num) ? NaN : num * (st.mU === 'k' ? 1000 : 1);
+    const twin = inCsv.concat(inOther).find(x => same(x, { asset: st.mA === 'other' ? 'unlisted asset' : st.mA, qty, loc: st.mC, date: st.mD }));
     if (raw === '') { mMsg = 'Enter an amount.'; mErr = true; }
     else if (/,/.test(raw)) { mMsg = 'Use a full stop for decimals and no thousands separator: "5,0000" could mean 5 or 50,000.'; mErr = true; }
     else if (isNaN(num) || num <= 0) { mMsg = 'Enter a positive number.'; mErr = true; }
     else if (!st.mD) { mMsg = 'Enter the date the amount was true.'; mErr = true; }
     else if (st.mD > '2026-12-15') { mMsg = 'The as-of date cannot be after today, 15 Dec 2026.'; mErr = true; }
     else if (st.mA === 'sSTK-A' && st.mC === 'W-1') { mMsg = 'Duplicate: W-1 already holds 10.3713 sSTK-A as P-01 collateral, read onchain. Not added twice.'; mDup = true; }
-    else if (st.manual && st.mA === 'RWA-TB1' && qty === 2000 && st.mC === 'CU-2') { mMsg = 'Already in the book as H-1 (2,000 RWA-TB1 at CU-2, 15 Dec 2026).'; mDup = true; }
+    else if (twin && !st.manual) { mMsg = 'Possible duplicate of ' + twin.id + ' (CSV import: ' + f(twin.qty) + ' ' + twin.asset + ' at ' + twin.loc + ', as of ' + twin.date + '). Not added. Add it only if it is a second, separate lot.'; mDup = true; canLot = true; }
     else { const p = PRICE[st.mA]; mMsg = f(qty) + ' units of ' + (st.mA === 'other' ? 'an asset not in the registry' : st.mA) + (p ? ' · USD ' + f(qty * p[0]) + ' at ' + p[1] : ' · value Unknown until the asset is matched') + (st.mU === 'k' ? ' (converted from thousand units)' : ''); }
     const cantAdd = mErr || mDup || st.manual;
     const manDone = st.manual;
+    const focusId = id => { const el = document.getElementById(id); if (el) el.focus(); };
+    const addAs = lot => this.setState({ manual: true, manLot: lot, manQty: qty, manAsset: st.mA === 'other' ? 'unlisted asset' : st.mA, manCust: st.mC, manDate: st.mD }, () => focusId('mErr'));
     // watch
     const W1 = '0x' + '0'.repeat(34) + 'c01701', W4 = '0x' + '0'.repeat(34) + 'c01704';
     const a = String(st.wAddr).trim();
+    const wTwin = a.toLowerCase() === W4 && inCsv.find(x => same(x, W4READ));
     let wMsg = 'Valid Ethereum address format. Watching reads balances only.', wBad = false;
     if (!/^0x[0-9a-fA-F]{40}$/.test(a)) { wMsg = 'Not a valid address: expected 0x followed by 40 hexadecimal characters (' + Math.max(0, a.length - 2) + ' given).'; wBad = true; }
     else if (st.wNet === 'base') { wMsg = 'Base is unsupported in research mode, so this address cannot be read here. Nothing was added.'; wBad = true; }
     else if (a.toLowerCase() === W1) { wMsg = 'Already watched as W-1 (holds P-01). No duplicate watch was created.'; wBad = true; }
     else if (st.watched && a.toLowerCase() === W4) { wMsg = 'Watching W-4 · read-only · 1,500 sUSD-B at block 24,000,000 · no ownership proof needed.'; wBad = true; }
+    else if (wTwin) { wMsg = 'Already in the book: W-4’s 1,500 sUSD-B was imported as ' + wTwin.id + ' (CSV import). Watching W-4 as well would count it twice, so nothing was added. To watch it instead, undo import IMP-1 and skip row 2.'; wBad = true; }
     else if (a.toLowerCase() !== W4) { wMsg = 'Valid format. This prototype only has fixture data for W-4; another address would show no balances yet (empty, not zero).'; wBad = true; }
     const wPresets = [['W-4 (valid)', W4, 'eth'], ['Too short', '0x00c017', 'eth'], ['W-1 duplicate', W1, 'eth'], ['On Base', W4, 'base']].map(([label, v, n]) => ({ label, pick: () => this.setState({ wAddr: v, wNet: n }) }));
     // csv
@@ -278,34 +296,37 @@ class Component extends DCLogic {
     const clash = used.length !== new Set(used).size;
     const cantCheck = missing.length > 0 || clash || fk !== 'fix';
     const mapMsg = fk === 'cols' ? 'This file has no Unit or As of date column. Add them to the file; units and dates are never assumed.' : missing.length ? 'Map ' + missing.join(', ') + ' to continue.' : clash ? 'Each source column can map to one field only.' : 'All required fields mapped. Rows are checked next; nothing is imported yet.';
-    const act = Object.assign({ 1: st.manual ? 'skip' : 'import', 2: st.watched ? 'skip' : 'import', 4: 'unassessed' }, st.act);
-    if (st.act.m !== st.manual || st.act.w !== st.watched) { if (st.act[1] && st.act.m !== st.manual) act[1] = st.manual ? 'skip' : 'import'; if (st.act[2] && st.act.w !== st.watched) act[2] = st.watched ? 'skip' : 'import'; }
-    const setAct = (n, v) => this.setState({ act: Object.assign({}, st.act, { [n]: v, m: st.manual, w: st.watched }) });
+    const dupOf = {};
+    [1, 2, 4].forEach(n => { const d = inOther.find(x => same(x, CSV[n])); dupOf[n] = d ? d.id : ''; });
+    // A choice counts only for the check it answered: when a row becomes a duplicate, or stops being one, its default comes back.
+    const act = {};
+    [1, 2, 4].forEach(n => { const c = st.act[n]; act[n] = c && c.dup === dupOf[n] ? c.v : dupOf[n] ? 'skip' : n === 4 ? 'unassessed' : 'import'; });
+    const setAct = (n, v) => this.setState({ act: Object.assign({}, st.act, { [n]: { v, dup: dupOf[n] } }) });
+    const pickLot = (v, label) => [['skip', 'Skip (default)'], [v, label]];
     const R = [
-      { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1', kind: st.manual ? 'dup' : 'ok', check: st.manual ? 'Possible duplicate of H-1 (manual entry, same asset, amount, custodian, date)' : 'Ready · unit k converted to 2,000 units · USD 2,000 at issuer NAV claim', opts: st.manual ? [['skip', 'Skip (default)'], ['import', 'Import as a separate lot']] : [['import', 'Import'], ['skip', 'Skip']] },
-      { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B', kind: st.watched ? 'dup' : 'ok', check: st.watched ? 'Duplicate of watched address W-4 · the onchain read is the source' : 'Ready · W-4 is not watched, so this enters as a manual balance', opts: st.watched ? [['skip', 'Skip (default)'], ['import', 'Import anyway']] : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1', kind: dupOf[1] ? 'dup' : 'ok', check: dupOf[1] ? 'Possible duplicate of H-1 (manual entry, same asset, amount, custodian, date)' : 'Ready · unit k converted to 2,000 units · USD 2,000 at issuer NAV claim', opts: dupOf[1] ? pickLot('import', 'Import as a separate lot') : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B', kind: dupOf[2] ? 'dup' : 'ok', check: dupOf[2] ? 'Duplicate of watched address W-4 · the onchain read is the source' : 'Ready · W-4 is not watched, so this enters as a manual balance', opts: dupOf[2] ? pickLot('import', 'Import anyway') : [['import', 'Import'], ['skip', 'Skip']] },
       { n: 3, raw: 'STK-1, 10.4149, units, W-1, 2026-12-15,', norm: '10.4149 STK-1', kind: 'overlap', check: 'Underlying of P-01 collateral (10.3713 sSTK-A = 10.4149 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Skipped · look-through' },
-      { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9', kind: 'unk', check: 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
+      { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9', kind: dupOf[4] ? 'dup' : 'unk', check: dupOf[4] ? 'Possible duplicate of H-1 (manual entry not in the registry, same amount, custodian, date). Value Unknown, never 0.' : 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: dupOf[4] ? pickLot('unassessed', 'Import as a separate lot, unassessed') : [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
       { n: 5, raw: 'RWA-TB1, -50, units, , 2026-12-15, CU-2', norm: 'Invalid', kind: 'bad', check: 'Invalid: negative amount', fixedAct: 'Not imported' },
       { n: 6, raw: 'sSTK-A, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', check: 'Invalid: ambiguous decimal separator and a non-ISO date', fixedAct: 'Not imported' }
     ];
     const rows = R.map(r => { const fg = r.kind === 'ok' ? '#C4C4C4' : '#FACC15'; const choose = !!r.opts; return { n: r.n, raw: r.raw, norm: r.norm, check: r.check, fg, choose, fixedAct: r.fixedAct || '', sid: 'row-act-' + r.n, opts: choose ? r.opts.map(([v, label]) => ({ v, label, sel: act[r.n] === v })) : [], on: e => setAct(r.n, e.target.value) }; });
     const willImport = [1, 2, 4].filter(n => act[n] === 'import' || act[n] === 'unassessed');
     const counts = { ok: R.filter(r => r.kind === 'ok').length, dup: R.filter(r => r.kind === 'dup').length, bad: 2 };
-    const checkSum = '6 rows · ' + counts.ok + ' ready · ' + counts.dup + ' duplicate · 1 wrapper overlap · 1 unmatched · 2 invalid';
-    const imported = st.imported && !st.undone ? st.imported : [];
+    const checkSum = '6 rows · ' + counts.ok + ' ready · ' + counts.dup + (counts.dup === 1 ? ' duplicate' : ' duplicates') + ' · 1 wrapper overlap · ' + R.filter(r => r.kind === 'unk').length + ' unmatched · 2 invalid';
     // book
     const book = [
       { id: 'P-01', name: '10.3713 sSTK-A · Aave V3 Core', v: 'USD 12,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · 12:00:00 UTC', val: 12500 },
       { id: 'P-02', name: '0.8500 sSTK-A · Aave V3 Core', v: 'USD 1,024.46', fg: '#F5F5F5', src: 'Collateral only · RF-1 at 12:00:00 UTC · its debt, 600 sUSD-E, has no price since 11:58:00 UTC', val: 1024.46 },
       { id: 'P-03', name: 'Position on Base', v: 'Excluded', fg: '#FACC15', src: 'Base unsupported in research mode · listed, not read', val: null }
     ];
-    if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset + ' · ' + st.manCust, v: PRICE[st.manAsset] ? 'USD ' + f(st.manQty * PRICE[st.manAsset][0]) : 'Unknown', fg: PRICE[st.manAsset] ? '#F5F5F5' : '#FACC15', src: 'Manual entry · Manager 1 · as of ' + st.manDate, val: PRICE[st.manAsset] ? st.manQty * PRICE[st.manAsset][0] : null });
+    if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset + ' · ' + st.manCust, v: PRICE[st.manAsset] ? 'USD ' + f(st.manQty * PRICE[st.manAsset][0]) : 'Unknown', fg: PRICE[st.manAsset] ? '#F5F5F5' : '#FACC15', src: 'Manual entry · Manager 1' + (st.manLot ? ' · added as a separate lot' : '') + ' · as of ' + st.manDate, val: PRICE[st.manAsset] ? st.manQty * PRICE[st.manAsset][0] : null });
     if (st.watched) book.push({ id: 'H-2', name: '1,500 sUSD-B · watched W-4', v: 'USD 1,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · read-only watch', val: 1500 });
     imported.forEach(n => {
-      if (n === 1) book.push({ id: 'IMP-1·r1', name: '2,000 RWA-TB1 · CU-2', v: 'USD 2,000', fg: '#F5F5F5', src: 'CSV IMP-1 row 1' + (st.manual ? ' · imported as a separate lot' : '') + ' · as of 2026-12-15', val: 2000 });
-      if (n === 2) book.push({ id: 'IMP-1·r2', name: '1,500 sUSD-B · W-4', v: 'USD 1,500', fg: '#F5F5F5', src: 'CSV IMP-1 row 2 · manual balance · as of 2026-12-15', val: 1500 });
-      if (n === 4) book.push({ id: 'H-3', name: '500 ZZZ-9 · unmatched', v: 'Unknown', fg: '#FACC15', src: 'CSV IMP-1 row 4 · unassessed', val: null });
+      if (n === 1) book.push({ id: 'IMP-1·r1', name: '2,000 RWA-TB1 · CU-2', v: 'USD 2,000', fg: '#F5F5F5', src: 'CSV IMP-1 row 1' + (st.lots[1] ? ' · imported as a separate lot' : '') + ' · as of 2026-12-15', val: 2000 });
+      if (n === 2) book.push({ id: 'IMP-1·r2', name: '1,500 sUSD-B · W-4', v: 'USD 1,500', fg: '#F5F5F5', src: 'CSV IMP-1 row 2 · manual balance' + (st.lots[2] ? ' · imported although W-4 was watched' : '') + ' · as of 2026-12-15', val: 1500 });
+      if (n === 4) book.push({ id: 'H-3', name: '500 ZZZ-9 · unmatched', v: 'Unknown', fg: '#FACC15', src: 'CSV IMP-1 row 4 · unassessed' + (st.lots[4] ? ' · imported as a separate lot' : ''), val: null });
     });
     const gross = book.filter(b => b.val !== null).reduce((s, b) => s + b.val, 0);
     const nUnk = book.filter(b => b.val === null).length;
@@ -316,21 +337,21 @@ class Component extends DCLogic {
       onMA: e => this.setState({ mA: e.target.value }), mAmt: st.mN, onMN: e => this.setState({ mN: e.target.value }), mNBd: mErr ? '#6B5A0A' : '#3A3A3A',
       uUnits: st.mU === 'units', uK: st.mU === 'k', onMU: e => this.setState({ mU: e.target.value }), mDate: st.mD, onMD: e => this.setState({ mD: e.target.value }),
       cCU2: st.mC === 'CU-2', cW1: st.mC === 'W-1', onMC: e => this.setState({ mC: e.target.value }),
-      mMsg: st.manual ? 'Added as H-1. Undo removes it; nothing else changes.' : mMsg, mMsgFg: (mErr || mDup) && !st.manual ? '#FACC15' : '#C4C4C4',
-      cantAdd, addFg: cantAdd ? '#A3A3A3' : '#F5F5F5', addManual: () => { if (!cantAdd) this.setState({ manual: true, manQty: qty, manAsset: st.mA === 'other' ? 'unlisted asset' : st.mA, manCust: st.mC, manDate: st.mD }); },
-      manDone, manId: 'H-1', undoManual: () => this.setState({ manual: false }),
+      mMsg: st.manual ? 'Added as H-1' + (st.manLot ? ', a separate lot by your choice' : '') + '. Undo removes it; nothing else changes.' : mMsg, mMsgFg: (mErr || mDup) && !st.manual ? '#FACC15' : '#C4C4C4',
+      cantAdd, addFg: cantAdd ? '#A3A3A3' : '#F5F5F5', addManual: () => { if (!cantAdd) addAs(false); }, canLot: canLot && !st.manual, addLot: () => { if (canLot && !st.manual) addAs(true); },
+      manDone, manId: 'H-1', undoManual: () => this.setState({ manual: false, manLot: false }, () => focusId('mErr')),
       wAddr: st.wAddr, onWA: e => this.setState({ wAddr: e.target.value }), wBd: wBad && !(st.watched && a.toLowerCase() === W4) ? '#6B5A0A' : '#3A3A3A', nEth: st.wNet === 'eth', nBase: st.wNet === 'base', onWC: e => this.setState({ wNet: e.target.value }),
       wPresets, wMsg, wMsgFg: wBad && !(st.watched && a.toLowerCase() === W4) ? '#FACC15' : '#C4C4C4',
-      cantWatch: wBad || a.toLowerCase() !== W4, watchFg: (wBad || a.toLowerCase() !== W4) ? '#A3A3A3' : '#F5F5F5', addWatch: () => this.setState({ watched: true }), watched: st.watched, unwatch: () => this.setState({ watched: false }),
+      cantWatch: wBad || a.toLowerCase() !== W4, watchFg: (wBad || a.toLowerCase() !== W4) ? '#A3A3A3' : '#F5F5F5', addWatch: () => this.setState({ watched: true }, () => focusId('wMsg')), watched: st.watched, unwatch: () => this.setState({ watched: false }, () => focusId('wMsg')),
       stepName: fk === 'bad' || fk === 'empty' ? 'file rejected' : steps[st.step],
       files: Object.entries(FILES).map(([k, v]) => Object.assign({ label: v[0], pick: () => this.setState({ file: k, step: 'map', imported: null, undone: false }) }, chip(k === fk))), fileErr,
       showMap, srcCols: cols.length + ' source columns: ' + cols.join(', '), maps, mapMsg, mapFg: cantCheck ? '#FACC15' : '#C4C4C4', cantCheck, checkFg: cantCheck ? '#A3A3A3' : '#F5F5F5', toCheck: () => { if (!cantCheck) this.setState({ step: 'check' }); },
       showCheck: st.step === 'check' && fk === 'fix', rows, checkSum, importLabel: 'Import ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows'), backMap: () => this.setState({ step: 'map' }),
-      commit: () => { if (willImport.length) this.setState({ step: 'done', imported: willImport, undone: false }); }, noneToImport: willImport.length === 0, commitBg: willImport.length ? '#00F5FF' : '#A3A3A3',
+      commit: () => { if (willImport.length) this.setState({ step: 'done', imported: willImport, lots: dupOf, undone: false }, () => focusId('impDone')); }, noneToImport: willImport.length === 0, commitBg: willImport.length ? '#00F5FF' : '#A3A3A3',
       showDone: st.step === 'done' && fk === 'fix', canUndo: !st.undone,
       doneTitle: st.undone ? 'IMP-1 undone at 12:01:30 UTC' : 'IMP-1 imported at 12:00:50 UTC · ' + (st.imported || []).length + ((st.imported || []).length === 1 ? ' row' : ' rows') + ' added',
-      doneText: st.undone ? 'Book North is back to exactly what it held before IMP-1. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - 2 - (st.imported || []).length) + '. Invalid, not imported: rows 5 and 6.',
-      undoImport: () => this.setState({ undone: true }), restart: () => this.setState({ step: 'map', imported: null, undone: false }), undoneNow: !!st.undone,
+      doneText: st.undone ? 'The rows IMP-1 added are removed; every other item in Book North is unchanged. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - 2 - (st.imported || []).length) + '. Invalid, not imported: rows 5 and 6.',
+      undoImport: () => this.setState({ undone: true }, () => focusId('impDone')), restart: () => this.setState({ step: 'map', imported: null, undone: false }, () => focusId('csvH')), undoneNow: !!st.undone,
       book: book.map(b => ({ id: b.id, name: b.name, v: b.v, fg: b.fg, src: b.src })), bookCount: book.length, gross: f(gross),
       unkLine: nUnk + (nUnk === 1 ? ' item' : ' items') + ' with unknown or excluded value, listed above and not counted as 0. P-02’s debt has no price, so P-02 has no health factor'
     };

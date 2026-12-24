@@ -22,7 +22,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
   <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end">
       <div>
-        <div style="font-size: 13px; color: #A3A3A3">Research prototype · simulated data · Book North · C-017 · draft d1 · pass 4 · prompt 08</div>
+        <div style="font-size: 13px; color: #A3A3A3">Research prototype · simulated data · {{ bookLine }} · draft d1 · pass 4 · prompt 08</div>
         <h1 style="margin: 4px 0 0 0; font-size: 30px; letter-spacing: -0.02em">Report templates, redaction and archive consent</h1>
         <p style="margin: 4px 0 0 0; color: #C4C4C4; max-width: 760px">Pick a template, see exactly what the client copy hides, and see why a signed archive is a separate, consented step that this prototype does not perform.</p>
       </div>
@@ -105,8 +105,10 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
     </section>
 
     <section aria-labelledby="red" style="background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
-      <h2 id="red" style="margin: 0; font-size: 19px">2 · Privacy redaction · author copy against client copy</h2>
+      <h2 id="red" style="margin: 0; font-size: 19px">{{ redTitle }}</h2>
       <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+        <sc-if value="{{ isDenied }}" hint-placeholder-val="{{ false }}"><p style="flex: 1 1 280px; min-width: 0; margin: 0; color: #C4C4C4">Your role sees the redacted client copy of the restricted template only. Redaction rules are set by the advisor team. Ask Reviewer 1 if you need more.</p></sc-if>
+        <sc-if value="{{ isAuthor }}" hint-placeholder-val="{{ true }}">
         <fieldset style="flex: 1 1 280px; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 4px">
           <legend style="font-size: 14px; color: #C4C4C4; padding-bottom: 6px">Rules for the client copy</legend>
           <sc-for list="{{ rules }}" as="r" hint-placeholder-count="4">
@@ -118,7 +120,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
               <span>Check: 1 field could not be classified (analyst note, free text). It is withheld and the report cannot be issued until a person decides.</span>
               <div style="display: flex; flex-wrap: wrap; gap: 8px">
                 <button type="button" onClick="{{ keepNote }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">Keep withheld</button>
-                <button type="button" onClick="{{ releaseNote }}" disabled="{{ isDenied }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">Mark note client-safe</button>
+                <button type="button" onClick="{{ releaseNote }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">Mark note client-safe</button>
               </div>
             </div>
           </sc-if>
@@ -126,17 +128,18 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
             <span id="note-now" role="status" tabindex="-1" style="margin-top: 6px; font-size: 14px; color: #C4C4C4">{{ noteDecision }}</span>
           </sc-if>
         </fieldset>
+        </sc-if>
         <div style="flex: 3 1 620px; min-width: 0; overflow-x: auto">
           <table class="t" style="width: 100%; min-width: 600px; font-size: 14px">
-            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 6px">Field by field · what each copy shows</caption>
-            <thead><tr><th scope="col" style="width: 18%; padding: 8px 8px 8px 0; color: #A3A3A3; font-weight: 500">Field</th><th scope="col" style="width: 30%; padding: 8px; color: #A3A3A3; font-weight: 500">Author copy · never sent</th><th scope="col" style="width: 30%; padding: 8px; color: #A3A3A3; font-weight: 500">Client copy · redacted preview</th><th scope="col" style="width: 22%; padding: 8px 0 8px 8px; color: #A3A3A3; font-weight: 500">Rule</th></tr></thead>
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 6px">{{ redCaption }}</caption>
+            <thead><tr><th scope="col" style="width: 18%; padding: 8px 8px 8px 0; color: #A3A3A3; font-weight: 500">Field</th><sc-if value="{{ isAuthor }}" hint-placeholder-val="{{ true }}"><th scope="col" style="width: 30%; padding: 8px; color: #A3A3A3; font-weight: 500">Author copy · never sent</th></sc-if><th scope="col" style="width: 30%; padding: 8px; color: #A3A3A3; font-weight: 500">Client copy · redacted preview</th><th scope="col" style="width: 22%; padding: 8px 0 8px 8px; color: #A3A3A3; font-weight: 500">Rule</th></tr></thead>
             <tbody>
               <sc-for list="{{ redRows }}" as="r" hint-placeholder-count="8">
-                <tr><th scope="row" style="padding: 8px 8px 8px 0; font-weight: 500">{{ r.f }}</th><td style="padding: 8px; overflow-wrap: anywhere; font-family: {{ r.mono }}">{{ r.a }}</td><td style="padding: 8px; overflow-wrap: anywhere; color: {{ r.cFg }}; font-family: {{ r.mono }}">{{ r.c }}</td><td style="padding: 8px 0 8px 8px; color: #C4C4C4">{{ r.rule }}</td></tr>
+                <tr><th scope="row" style="padding: 8px 8px 8px 0; font-weight: 500">{{ r.f }}</th><sc-if value="{{ isAuthor }}" hint-placeholder-val="{{ true }}"><td style="padding: 8px; overflow-wrap: anywhere; font-family: {{ r.mono }}">{{ r.a }}</td></sc-if><td style="padding: 8px; overflow-wrap: anywhere; color: {{ r.cFg }}; font-family: {{ r.mono }}">{{ r.c }}</td><td style="padding: 8px 0 8px 8px; color: #C4C4C4">{{ r.rule }}</td></tr>
               </sc-for>
             </tbody>
           </table>
-          <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullExp }}" style="margin-top: 8px; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button>
+          <sc-if value="{{ isAuthor }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullExp }}" style="margin-top: 8px; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button></sc-if>
         </div>
       </div>
       <article aria-label="Redacted client copy preview" style="background: #FFFFFF; color: #141414; border-radius: 6px; padding: 18px 22px; display: flex; flex-direction: column; gap: 6px; max-width: 760px">
@@ -205,8 +208,8 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
             <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Ready</th><td style="padding: 6px 8px">4 built-in + 1 house template</td><td style="padding: 6px 8px">Use, save as house, preview</td><td style="padding: 6px 0 6px 8px">—</td></tr>
             <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Empty</th><td style="padding: 6px 8px">No house templates; built-ins only</td><td style="padding: 6px 8px">Use a built-in, then save it</td><td style="padding: 6px 0 6px 8px">Save as house template</td></tr>
             <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Gallery failed</th><td style="padding: 6px 8px">TPL-503 banner; built-ins still listed</td><td style="padding: 6px 8px">Built-ins; draft unchanged</td><td style="padding: 6px 0 6px 8px">Retry loading</td></tr>
-            <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Unclassified field</th><td style="padding: 6px 8px">Analyst note withheld; issue blocked</td><td style="padding: 6px 8px">Preview, local export of client copy</td><td style="padding: 6px 0 6px 8px">Keep withheld or mark safe</td></tr>
-            <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Denied · Viewer</th><td style="padding: 6px 8px">Restricted exceptions-only; others disabled with reason</td><td style="padding: 6px 8px">Preview client copy</td><td style="padding: 6px 0 6px 8px">Ask Reviewer 1</td></tr>
+            <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Unclassified field</th><td style="padding: 6px 8px">Free text withheld; issue blocked</td><td style="padding: 6px 8px">Preview, local export of client copy</td><td style="padding: 6px 0 6px 8px">Keep withheld or mark safe</td></tr>
+            <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Denied · Viewer</th><td style="padding: 6px 8px">Restricted exceptions-only in the redacted client copy; no author copy, free text, client ID or address</td><td style="padding: 6px 8px">Preview client copy</td><td style="padding: 6px 0 6px 8px">Ask Reviewer 1</td></tr>
             <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">Consent missing, withdrawn or expired</th><td style="padding: 6px 8px">Gate unmet, reason in words</td><td style="padding: 6px 8px">Local export and print only</td><td style="padding: 6px 0 6px 8px">New consent record [CONSENT REF]</td></tr>
             <tr><th scope="row" style="padding: 6px 8px 6px 0; font-weight: 500">All gates met</th><td style="padding: 6px 8px">Request still disabled · Proposed</td><td style="padding: 6px 8px">Nothing is sent in the prototype</td><td style="padding: 6px 0 6px 8px">Owner decision on service</td></tr>
           </tbody>
@@ -218,7 +221,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
           <li>A template is a section order plus defaults; it never stores values. Applying one to draft d1 keeps EX-104 pinned.</li>
           <li>Issuability is computed from coverage, not from the template: with 1 of 3 positions assessed, every template issues as exceptions-only at most.</li>
           <li>Redaction runs on the rendered model, before CSV, JSON and print. Unclassified free text defaults to withheld, never to shown.</li>
-          <li>The author copy is a view only; no export path takes it.</li>
+          <li>The author copy is a view only; no export path takes it. The Viewer role never receives it: its fields are left out of the response, not hidden on the page.</li>
           <li>Signed archive is a proposal: it needs an approved immutable version, a consent record and a role that may archive. No network call exists in this prototype.</li>
           <li>Test status: untested with people, devices or screen readers.</li>
         </ul>
@@ -233,10 +236,10 @@ class Component extends DCLogic {
   focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
   renderVals() {
     const s = this.state, sc = s.sc || (this.props.scenario ?? 'ready');
-    const denied = sc === 'denied', empty = sc === 'empty', failed = sc === 'failed', recovered = sc === 'recovered';
+    const denied = sc === 'denied', tpl = denied ? 'rex' : s.tpl, empty = sc === 'empty', failed = sc === 'failed', recovered = sc === 'recovered';
     const btn = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#737373' });
     const S = [['ready', 'Ready'], ['empty', 'Empty'], ['failed', 'Gallery failed'], ['denied', 'Denied · Viewer'], ['recovered', 'Recovered']];
-    const scen = S.map(([k, label]) => ({ label, ...btn(sc === k), pick: () => this.setState({ sc: k, tpl: k === 'denied' ? 'rex' : 'exc', used: '', saved: false, note: 'open' }) }));
+    const scen = S.map(([k, label]) => ({ label, ...btn(sc === k), pick: () => this.setState({ sc: k, tpl: k === 'denied' ? 'rex' : 'exc', used: '', saved: false, note: 'open', full: false }) }));
     const T0secs = ['Executive summary', 'Exposure', 'Stress', 'Alerts', 'Coverage exceptions', 'Methodology', 'Evidence appendix'];
     const T = {
       exc: { name: 'Exceptions-only packet', kind: 'Built-in', purpose: 'Every computable value plus what could not be assessed and why, marked incomplete. No analyst note. The default while coverage is incomplete.', secs: ['Executive summary', 'Exposure', 'Stress', 'Alerts', 'Coverage exceptions', 'Methodology', 'Evidence appendix'], st: 'Issuable now · marked incomplete', ok: true, red: 'Redaction: on by default, author can switch the preview' },
@@ -247,7 +250,7 @@ class Component extends DCLogic {
       mine: { name: 'Saved from draft d1 · house', kind: 'House · you · just now (simulated)', purpose: 'Saved from the template you used, with its section order.', secs: T0secs, st: 'Same limits as its source', ok: true, red: 'Redaction: on by default' }
     };
     const notes = { 'Exposure': '· 1 of 3 positions assessed', 'Stress': '· 1 of 3 positions assessed · illustrative', 'Coverage exceptions': '· P-02 missing price · P-03 unsupported', 'Evidence appendix': '· EX-104 pinned', 'Analyst note': '· withheld in client copy' };
-    const card = (k) => { const t = T[k], on = s.tpl === k, off = denied && k !== 'rex'; return { name: t.name, status: off ? 'Not available to the Viewer role' : t.st, stFg: off ? '#A3A3A3' : (t.ok ? '#C4C4C4' : '#FDE68A'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, used: '' }) }; };
+    const card = (k) => { const t = T[k], on = tpl === k, off = denied && k !== 'rex'; return { name: t.name, status: off ? 'Not available to the Viewer role' : t.st, stFg: off ? '#A3A3A3' : (t.ok ? '#C4C4C4' : '#FDE68A'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, used: '' }) }; };
     const builtins = ['exc', 'full', 'cli', 'rex'].map(card);
     const houseOk = !failed && !(empty && !s.saved);
     const houseKeys = empty ? (s.saved ? ['mine'] : []) : (s.saved ? ['hq', 'mine'] : ['hq']);
@@ -255,10 +258,10 @@ class Component extends DCLogic {
     const W = ['#1C1A0C', '#6B5A0A', '#FDE68A'], N = ['#141414', '#333333', '#E5E5E5'];
     const hm = failed ? W : N;
     const houseText = failed ? 'House templates are unavailable (TPL-503). Not counted as none: they may exist. Built-in templates still work.' : 'No house templates for Book North yet. Use a built-in template, then save it here.';
-    const t = T[s.tpl] || T.exc;
+    const t = T[tpl] || T.exc;
     const v = t.ok ? ['Coverage check: issuable as exceptions-only, labelled “1 of 3 positions assessed”. Never as a complete assessment.', N] : ['Coverage check: this template can be drafted but not issued as a complete assessment. P-02 price missing, P-03 on Base unsupported. Switch to Exceptions-only to issue.', W];
     const d = { name: t.name, kind: t.kind, purpose: t.purpose, redaction: t.red, sections: t.secs.map(n => ({ n, note: notes[n] || '' })), verdict: v[0], vBg: v[1][0], vBd: v[1][1], vFg: v[1][2] };
-    const usedThis = s.used === s.tpl;
+    const usedThis = s.used === tpl;
     const B = { empty: ['Empty: no house templates saved for Book North.', N, false], failed: ['House templates did not load (TPL-503). Your draft is unchanged.', W, true], denied: ['Your role, Viewer, can preview the restricted exceptions-only template only. No edits, saves, exports or archive.', W, false], recovered: ['Recovered: house templates loaded again after TPL-503. Nothing in draft d1 changed.', N, false] }[sc];
     // redaction
     const rr = s.rr, FULL = '0x00000000000000000000000000000000000c0017', SHORT = '0x0000…000c0017';
@@ -271,7 +274,15 @@ class Component extends DCLogic {
     const noteShown = s.note === 'safe';
     const NOTE = 'Client asked about the −20% case.';
     const mono = 'ui-monospace, Menlo, monospace', sans = 'inherit';
-    const redRows = [
+    // The Viewer gets the client copy of the restricted template: no author values, no mention of a note, no P-01 reading.
+    const redRows = (denied ? [
+      { f: 'Client', c: 'Client [REDACTED]', rule: 'Locked', mono: sans },
+      { f: 'Wallet address', c: 'Reference W1', rule: 'Locked', mono: mono },
+      { f: 'Prepared by', c: rr.reviewer ? 'Advisor team' : 'Analyst 2 · Reviewer 1', rule: 'Set by the advisor team', mono: sans },
+      { f: 'Period', c: rr.period ? 'December 2026' : 'to 15 Dec 2026', rule: 'Set by the advisor team', mono: sans },
+      { f: 'P-02 / P-03', c: 'Unavailable / Excluded', rule: 'Never redacted', mono: sans },
+      { f: 'Evidence', c: 'EX-104 · hf-demo.1', rule: 'Never redacted', mono: sans }
+    ] : [
       { f: 'Client', a: 'C-017', c: 'Client [REDACTED]', rule: 'Locked', mono: sans },
       { f: 'Wallet address', a: s.full ? FULL : SHORT, c: 'Reference W1', rule: 'Locked', mono: mono },
       { f: 'Prepared by', a: 'Analyst 2 · Reviewer 1', c: rr.reviewer ? 'Advisor team' : 'Analyst 2 · Reviewer 1', rule: rr.reviewer ? 'On' : 'Off', mono: sans },
@@ -280,7 +291,7 @@ class Component extends DCLogic {
       { f: 'P-01 health factor', a: '1.25 · observed provisional', c: '1.25 · observed provisional', rule: 'Never redacted', mono: sans },
       { f: 'P-02 / P-03', a: 'Unavailable / Excluded', c: 'Unavailable / Excluded', rule: 'Never redacted', mono: sans },
       { f: 'Evidence', a: 'EX-104 · hf-demo.1', c: 'EX-104 · hf-demo.1', rule: 'Never redacted', mono: sans }
-    ].map(r => ({ ...r, cFg: r.a === r.c ? '#F5F5F5' : '#C4C4C4' }));
+    ]).map(r => ({ ...r, cFg: denied || r.a === r.c ? '#F5F5F5' : '#C4C4C4' }));
     const has = (n) => t.secs.includes(n), prevLines = [];
     if (has('Executive summary') || has('Exposure')) prevLines.push({ t: 'P-01 · Ethereum / Aave V3 Core · health factor 1.25, observed provisional · LTV 64% against an 80% threshold.' });
     if (has('Stress')) prevLines.push({ t: '−15% collateral (USD 12,500 → 10,625): HF 1.25 → 1.0625 · less room. Illustrative, no fees or interest.' });
@@ -291,13 +302,13 @@ class Component extends DCLogic {
     // consent
     const CS = [['none', 'Not recorded'], ['rec', 'Recorded'], ['wd', 'Withdrawn'], ['exp', 'Expired']];
     const consents = CS.map(([k, label]) => ({ label, ...btn(s.consent === k), pick: () => this.setState({ consent: k }) }));
-    const ct = { none: 'No consent record for C-017. A signed archive cannot be requested.', rec: 'Recorded [CONSENT REF] on [CONSENT DATE] by the client contact role (simulated). Scope: archive the redacted client copy.', wd: 'Withdrawn [WITHDRAWAL DATE]. Earlier archives keep their own record; no new archive.', exp: 'Expired after [CONSENT TERM]. A new record is needed.' }[s.consent];
+    const ct = { none: 'No consent record for ' + (denied ? 'this client' : 'C-017') + '. A signed archive cannot be requested.', rec: 'Recorded [CONSENT REF] on [CONSENT DATE] by the client contact role (simulated). Scope: archive the redacted client copy.', wd: 'Withdrawn [WITHDRAWAL DATE]. Earlier archives keep their own record; no new archive.', exp: 'Expired after [CONSENT TERM]. A new record is needed.' }[s.consent];
     const versions = [['d1', 'Draft d1'], ['v3', 'Approved v3 · immutable']].map(([k, label]) => ({ label, ...btn(s.ver === k), pick: () => this.setState({ ver: k }) }));
     const g = (ok, t, unk) => ({ t, st: ok ? 'Met' : (unk ? 'Unknown' : 'Not met'), fg: ok ? '#C4C4C4' : '#FACC15' });
     const gates = [
       g(s.consent === 'rec', 'Client consent recorded and in scope'),
       g(s.ver === 'v3', 'Version approved and immutable (draft d1 cannot be archived)'),
-      g(s.note !== 'open', 'Redaction check passed: no unclassified fields'),
+      denied ? g(false, 'Redaction check: made by the advisor team', true) : g(s.note !== 'open', 'Redaction check passed: no unclassified fields'),
       g(!denied, denied ? 'Role may archive: Viewer may not' : 'Role may archive: Reviewer 1 (simulated grant)'),
       g(false, 'Archive service exists: owner decision [NOT SET]', true)
     ];
@@ -307,12 +318,13 @@ class Component extends DCLogic {
       scen, hasBanner: !!B, banner: B ? B[0] : '', banBg: B ? B[1][0] : '', banBd: B ? B[1][1] : '', banFg: B ? B[1][2] : '', canRetry: B ? B[2] : false,
       retry: () => this.setState({ sc: 'recovered' }, () => this.focusId('ban')),
       builtins, house, houseOk, houseNo: !houseOk, houseText, hmBg: hm[0], hmBd: hm[1], hmFg: hm[2], d,
-      useTpl: () => this.setState({ used: s.tpl }), useOff: usedThis || denied, useLabel: usedThis ? 'Applied to draft d1' : 'Use for draft d1',
+      useTpl: () => this.setState({ used: tpl }), useOff: usedThis || denied, useLabel: usedThis ? 'Applied to draft d1' : 'Use for draft d1',
       useFg: usedThis || denied ? '#A3A3A3' : '#0A0A0A', useBg: usedThis || denied ? 'transparent' : '#00F5FF', useBd: usedThis || denied ? '1px solid #3A3A3A' : '0',
       useNote: usedThis ? 'Section order replaced; values, EX-104 and your note are kept.' : (denied ? 'Viewer: preview only. Changing the draft needs the Advisor role.' : 'Replaces the section order of draft d1. Undo restores the previous order.'),
       saveHouse: () => this.setState({ saved: true }), saveOff: denied || failed || s.saved, saveFg: denied || failed || s.saved ? '#A3A3A3' : '#F5F5F5',
       saveLabel: s.saved ? 'Saved as house template' : 'Save as house template',
-      rules, unclassified: s.note === 'open', noteDecided: s.note !== 'open', noteDecision: noteShown ? 'Analyst note marked client-safe by you. Recorded with the version.' : 'Analyst note kept withheld from the client copy.',
+      rules, bookLine: denied ? 'Book North' : 'Book North · C-017', redTitle: denied ? '2 · Privacy redaction · client copy' : '2 · Privacy redaction · author copy against client copy', redCaption: denied ? 'Field by field · what the client copy shows' : 'Field by field · what each copy shows',
+      isAuthor: !denied, unclassified: s.note === 'open', noteDecided: s.note !== 'open', noteDecision: noteShown ? 'Analyst note marked client-safe by you. Recorded with the version.' : 'Analyst note kept withheld from the client copy.',
       keepNote: () => this.setState({ note: 'kept' }, () => this.focusId('note-now')), releaseNote: () => this.setState({ note: 'safe' }, () => this.focusId('note-now')), isDenied: denied,
       redRows, toggleFull: () => this.setState({ full: !s.full }), fullExp: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short address' : 'Show full address (author copy)',
       prevLines, prevPeriod: rr.period ? 'December 2026' : 'to 15 Dec 2026', prevNoteLabel: t.secs.includes('Analyst note') ? ' · Note: ' + (noteShown ? NOTE : 'withheld') : '',

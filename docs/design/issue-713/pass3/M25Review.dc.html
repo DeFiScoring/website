@@ -59,7 +59,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
     <sc-if value="{{ sLoading }}" hint-placeholder-val="{{ false }}">
       <div role="status" style="display: flex; flex-direction: column; gap: 8px">
         <p style="margin: 0">Loading the model registry…</p>
-        <p style="margin: 0; font-size: 15px; color: #A3A3A3">No model state is shown until it loads. hf-demo.1 keeps serving meanwhile.</p>
+        <p style="margin: 0; font-size: 15px; color: #A3A3A3">No model state is shown until it loads. {{ active }}, the last confirmed active model, keeps serving meanwhile.</p>
         <sc-for list="{{ skel }}" as="k" hint-placeholder-count="4"><div aria-hidden="true" style="height: 48px; border-radius: 6px; background: #141414; border: 1px solid #1F1F1F"></div></sc-for>
       </div>
     </sc-if>
@@ -113,7 +113,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
       <!-- compare + release approval (U186, U190) -->
       <sc-if value="{{ tCompare }}" hint-placeholder-val="{{ true }}">
         <sc-if value="{{ noCand }}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px">No candidate is waiting. hf-demo.2 is active since {{ promotedAt }} UTC; nothing else is proposed. See Rollback for the comparison with hf-demo.1.</p>
+          <p style="margin: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px">{{ noCandText }}</p>
         </sc-if>
         <sc-if value="{{ hasCand }}" hint-placeholder-val="{{ true }}">
           <table class="t25">
@@ -202,8 +202,8 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
         </sc-if>
         <sc-if value="{{ rbReady }}" hint-placeholder-val="{{ true }}">
           <table class="t25">
-            <caption>If hf-demo.2 is rolled back to hf-demo.1 · EX-104</caption>
-            <thead><tr><th scope="col" style="color: #A3A3A3; width: 30%">Subject</th><th scope="col" style="color: #A3A3A3">Now · hf-demo.2</th><th scope="col" style="color: #A3A3A3">After · hf-demo.1</th></tr></thead>
+            <caption>{{ rbCap }}</caption>
+            <thead><tr><th scope="col" style="color: #A3A3A3; width: 30%">Subject</th><th scope="col" style="color: #A3A3A3">{{ rbColA }}</th><th scope="col" style="color: #A3A3A3">{{ rbColB }}</th></tr></thead>
             <tbody>
               <tr><th scope="row" style="font-weight: 500">P-01 value</th><td>HF 1.25</td><td>HF 1.25 · no change</td></tr>
               <tr><th scope="row" style="font-weight: 500">P-01 live view</th><td>Suppressed at 12:01:30</td><td style="color: #FDE68A">Suppressed at 12:02:00 · stays live 30 s longer</td></tr>
@@ -252,10 +252,12 @@ class Component extends DCLogic {
     const I = { warn: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', info: 'M12 16v-4m0-4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', ok: 'M20 6 9 17l-5-5', no: 'M18 6 6 18M6 6l12 12' };
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const T = ['12:02:00', '12:02:15', '12:02:30', '12:02:45', '12:03:00', '12:03:15', '12:03:30', '12:03:45'];
+    const copyAt = st.copyAt || st.promotedAt || '11:58:00'; // when the copy on this device was last confirmed
     const now = T[Math.min(st.tick, T.length - 1)], next = T[Math.min(st.tick + 1, T.length - 1)];
     const say = (msg, kind, extra) => this.setState({ msg, msgKind: kind || 'info', tick: st.tick + 1, ...(extra || {}) });
     const near = (key, text, extra) => this.setState({ msg: '', [key]: text, tick: st.tick + 1, ...(extra || {}) });
-    const R = [['pub1', 'Publisher 1 (proposer)'], ['pub2', 'Publisher 2'], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
+    const by = st.rb === 'none' ? 'pub1' : st.rbBy; // who proposed the latest change: PR-14, then RB-3
+    const R = [['pub1', 'Publisher 1' + (by === 'pub1' ? ' (proposer)' : '')], ['pub2', 'Publisher 2' + (by === 'pub2' ? ' (proposer)' : '')], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
     const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, msg: '', apOut: '', rbOut: '' }) }));
     const C = [['ok', 'Live'], ['loading', 'Loading'], ['stale', 'Stale copy'], ['offline', 'Offline'], ['error', 'Error']];
     const scens = C.map(([k, label]) => ({ label, ...chip(st.conn === k), pick: () => this.setState({ conn: k, msg: '' }) }));
@@ -284,13 +286,13 @@ class Component extends DCLogic {
     ];
     let apWhy = '', apDis = true, apWhyFg = '#C4C4C4';
     if (isBlocked) apWhy = 'Blocked candidates cannot be approved.';
-    else if (!live) apWhy = st.conn === 'stale' ? 'Approval is off on a stale copy: PR-14 may have changed since 11:58:00 UTC.' : 'Approval needs a connection. Nothing is queued.';
+    else if (!live) apWhy = st.conn === 'stale' ? 'Approval is off on a stale copy: PR-14 may have changed since ' + copyAt + ' UTC.' : 'Approval needs a connection. Nothing is queued.';
     else if (role === 'pub1') { apWhy = 'You proposed PR-14. A different publisher must approve it.'; apWhyFg = W; }
     else if (role === 'pub2') { apWhy = 'You did not propose PR-14, so you can give the second approval.'; apDis = false; }
     else if (role === 'research') apWhy = 'Risk research can propose and validate, not approve a release.';
     else apWhy = 'Auditor: read-only.';
     const approve = () => {
-      if (!apDis) { say('PR-14 approved by Publisher 2 at ' + next + ' UTC. hf-demo.2 is active in the prototype; hf-demo.1 is retired and kept for reconstruction. Logged as AUD-5531.', 'ok', { approved: true, promotedAt: next, apOut: '' }); return; }
+      if (!apDis) { say('PR-14 approved by Publisher 2 at ' + next + ' UTC. hf-demo.2 is active in the prototype; hf-demo.1 is retired and kept for reconstruction. Logged as AUD-5531.', 'ok', { approved: true, promotedAt: next, copyAt: next, apOut: '' }); return; }
       if (role === 'pub1' && live && !isBlocked) near('apOut', 'Refused at ' + next + ' UTC: the proposer cannot approve their own release. Nothing changed. Attempt logged as AUD-5532.');
       else near('apOut', apWhy + ' Nothing changed.');
     };
@@ -317,29 +319,32 @@ class Component extends DCLogic {
     else if (st.rb === 'proposed') { rbLabel = 'Approve RB-3'; rbDis = false; rbWhy = 'Publisher ' + st.rbBy.slice(-1) + ' proposed RB-3. You can give the second approval.'; }
     const rbAct = () => {
       if (rbDis) { if (st.rb === 'proposed' && role === st.rbBy && live) near('rbOut', 'Refused at ' + next + ' UTC: the proposer cannot approve their own rollback. Nothing changed. Attempt logged as AUD-5534.'); else near('rbOut', rbWhy + ' Nothing changed.'); return; }
-      if (st.rb === 'none') near('rbOut', 'RB-3 proposed at ' + next + ' UTC. It takes effect only after the other publisher approves.', { rb: 'proposed', rbBy: role });
-      else near('rbOut', 'RB-3 approved at ' + next + ' UTC. hf-demo.1 is active again; hf-demo.2 is retired and kept. Logged as AUD-5535.', { rb: 'approved', rbAt: next });
+      if (st.rb === 'none') near('rbOut', 'RB-3 proposed at ' + next + ' UTC. It takes effect only after the other publisher approves.', { rb: 'proposed', rbBy: role, copyAt: next });
+      else near('rbOut', 'RB-3 approved at ' + next + ' UTC. hf-demo.1 is active again; hf-demo.2 is retired and kept. Logged as AUD-5535.', { rb: 'approved', rbAt: next, copyAt: next });
     };
     const rbs = [{ id: 'RB-2', d: '14 Nov 2026', c: 'hf-demo.1-rc2 rolled back to hf-demo.1 after drift in VC-2', p: 'Publisher 2 proposed · Publisher 1 approved' }, { id: 'RB-1', d: '02 Oct 2026', c: 'hf-demo.0.9 rolled back to hf-demo.0 after a parameter snapshot error', p: 'Publisher 1 proposed · Publisher 2 approved' }];
     if (st.rb !== 'none') rbs.unshift({ id: 'RB-3', d: '15 Dec 2026', c: st.rb === 'approved' ? 'hf-demo.2 rolled back to hf-demo.1' : 'Proposed: hf-demo.2 back to hf-demo.1', p: 'Publisher ' + (st.rbBy || 'pub1').slice(-1) + ' proposed · ' + (st.rb === 'approved' ? 'Publisher ' + other.slice(-1) + ' approved' : 'waiting for the other publisher') });
 
     const TB = [['compare', 'Compare'], ['back', 'Backtests'], ['coh', 'Cohorts'], ['exc', 'Exceptions'], ['rb', 'Rollback']];
     const tabs = TB.map(([k, label]) => { const on = st.tab === k; return { label, cur: on ? 'page' : 'false', ...chip(on), pick: () => this.setState({ tab: k, msg: '' }) }; });
-    const active = st.rb === 'approved' ? 'hf-demo.1' : (st.approved ? 'hf-demo.2' : 'hf-demo.1');
+    const rolled = st.rb === 'approved';
+    const active = rolled ? 'hf-demo.1' : (st.approved ? 'hf-demo.2' : 'hf-demo.1');
     const mk = { info: ['#141414', '#3A3A3A', '#E5E5E5', I.info], ok: ['#141414', '#3A3A3A', '#E5E5E5', I.ok], warn: ['#1C1A0C', '#6B5A0A', W, I.warn], no: ['#1C1A0C', '#6B5A0A', W, I.no] }[st.msgKind];
     return {
       now, roles, scens, roleName: (R.find(r => r[0] === role) || R[0])[1],
       msg: st.msg, mBg: mk[0], mBd: mk[1], mFg: mk[2], mIcon: mk[3],
-      sLoading: !denied && st.conn === 'loading', skel: [1, 2, 3, 4], sError: !denied && st.conn === 'error', retry: () => this.setState({ conn: 'ok', msg: 'Registry loaded at ' + next + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }),
+      sLoading: !denied && st.conn === 'loading', skel: [1, 2, 3, 4], sError: !denied && st.conn === 'error', retry: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Registry loaded at ' + next + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }),
       sDenied: denied, sStale: readable && st.conn !== 'ok', canRefresh: st.conn === 'stale',
-      staleText: st.conn === 'stale' ? 'Stale copy from 11:58:00 UTC. Approval and rollback are off until it refreshes, because the registry may have changed.' : 'Offline. Showing the copy saved at 11:58:00 UTC. Approval and rollback need a connection and are never queued.',
-      refresh: () => this.setState({ conn: 'ok', msg: 'Refreshed at ' + next + ' UTC. Nothing changed since 11:58:00 UTC.', msgKind: 'ok', tick: st.tick + 1 }),
+      staleText: st.conn === 'stale' ? 'Stale copy from ' + copyAt + ' UTC. Approval and rollback are off until it refreshes, because the registry may have changed.' : 'Offline. Showing the copy saved at ' + copyAt + ' UTC. Approval and rollback need a connection and are never queued.',
+      refresh: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Refreshed at ' + next + ' UTC. Nothing changed since ' + copyAt + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }),
       sMain: readable, headline: 'Active: ' + active + (hasCand ? ' · candidate waiting' : ''), subline: hasCand ? 'PR-14 proposes hf-demo.2. Compare it with the approved model before any approval.' : (st.rb === 'approved' ? 'Rolled back by RB-3. No candidate is waiting.' : 'Promoted by PR-14 at ' + st.promotedAt + ' UTC after two approvals.'),
-      hasCand, noCand: !hasCand, cands, promotedAt: st.promotedAt, tabs,
+      hasCand, noCand: !hasCand, cands, active, tabs,
+      noCandText: rolled ? 'No candidate is waiting. RB-3 rolled hf-demo.2 back, and hf-demo.1 is active again since ' + st.rbAt + ' UTC. hf-demo.2 is retired and kept. See Rollback for what changed.' : 'No candidate is waiting. hf-demo.2 is active since ' + st.promotedAt + ' UTC; nothing else is proposed. See Rollback for the comparison with hf-demo.1.',
+      rbCap: rolled ? 'What RB-3 changed: hf-demo.2 rolled back to hf-demo.1 · EX-104' : 'If hf-demo.2 is rolled back to hf-demo.1 · EX-104', rbColA: rolled ? 'Before RB-3 · hf-demo.2' : 'Now · hf-demo.2', rbColB: rolled ? 'Now · hf-demo.1' : 'After · hf-demo.1',
       tCompare: st.tab === 'compare', candId: st.cand, candState: cd.state, cmp, ci: cd.ci, ciFg: cd.ciFg,
       apHead: isBlocked ? 'Release status' : 'Release approval · PR-14', steps, showApprove: !isBlocked, approve, apDis: apDis ? 'true' : 'false', apBg: apDis ? '#262626' : '#00F5FF', apFg: apDis ? '#C4C4C4' : '#0A0A0A', apLabel: 'Give second approval', apWhy: st.apOut || apWhy, apWhyFg: st.apOut ? W : apWhyFg,
       tBack: st.tab === 'back', bts,
-      tCoh: st.tab === 'coh', cohModel: st.cand === 'hf-demo.2' ? 'hf-demo.2 · same counts as approved hf-demo.1' : 'hf-demo.2b', cohorts, cohNote, cohNoteFg: st.cand === 'hf-demo.2b' ? W : '#C4C4C4',
+      tCoh: st.tab === 'coh', cohModel: st.cand === 'hf-demo.2' ? 'hf-demo.2 · same counts as ' + (st.approved ? '' : 'approved ') + 'hf-demo.1' : 'hf-demo.2b', cohorts, cohNote, cohNoteFg: st.cand === 'hf-demo.2b' ? W : '#C4C4C4',
       tExc: st.tab === 'exc', excs,
       tRb: st.tab === 'rb', rbNotYet: !st.approved, rbReady: st.approved, rbAct, rbDis: rbDis ? 'true' : 'false', rbBg: rbDis ? '#262626' : '#00F5FF', rbFg: rbDis ? '#C4C4C4' : '#0A0A0A', rbLabel, rbWhy: st.rbOut || rbWhy, rbWhyFg: st.rbOut && /^Refused/.test(st.rbOut) ? W : rbWhyFg, rbs
     };

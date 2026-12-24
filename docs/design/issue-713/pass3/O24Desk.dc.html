@@ -23,9 +23,16 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
   <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
-      <a href="O24Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: triage and acknowledge</a>
-      <a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Desktop: reviewed incident and recovery</a>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: triage and acknowledge</a></sc-if>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Desktop: reviewed incident and recovery</a></sc-if>
     </nav>
+    <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
+      <header style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Not found</h1>
+        <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · {{ whoLine }}</p>
+      </header>
+    </sc-if>
+    <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
     <header style="display: flex; flex-direction: column; gap: 6px">
       <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
         <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Source operations</h1>
@@ -35,11 +42,12 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     </header>
 
     <div role="note" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 14px">Fixture mode. Every source, height, hash, signature and message on this page is fake metadata. The console makes no network calls, has no form for real credentials, and none of its buttons changes a real system. Actions here only record a review in the prototype.</div>
+    </sc-if>
 
     <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end">
       <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
         <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">View as (prototype)</legend>
-        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <div id="roles" style="display: flex; flex-wrap: wrap; gap: 6px">
           <sc-for list="{{ roles }}" as="r" hint-placeholder-count="3">
             <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
           </sc-for>
@@ -59,14 +67,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
       <div style="display: flex; flex-wrap: wrap; gap: 16px">
-        <section aria-labelledby="nf" style="flex: 1 1 420px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
-          <h2 id="nf" style="margin: 0; font-size: 22px">Not found</h2>
+        <section aria-label="Not found" style="flex: 0 1 640px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
           <p style="margin: 0">There is nothing at this address for your account.</p>
           <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Go to the journey hub</a>
-        </section>
-        <section aria-labelledby="hl" style="flex: 1 1 420px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
-          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 id="hl" style="margin: 0; font-size: 16px">Design note · /admin/ · Health</h2><span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">Existing route · behaviour not verified</span></div>
-          <p style="margin: 0; color: #C4C4C4">Scoped staff keep the existing Health tab, titled Platform health, which lists application checks. It is not a source console: it should not show network admission, heights or recovery actions, and this console should not be linked from it for staff without the operator role. The Not found answer gives no hint that /ops/sources/ exists.</p>
         </section>
       </div>
     </sc-if>
@@ -339,6 +342,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           <li>Proposed read APIs: GET /ops/v1/networks, GET /ops/v1/networks/{id}, GET /ops/v1/sources/{id}/health?at=, GET /ops/v1/dead-letters, GET /ops/v1/reorgs/{id}. Proposed review writes: POST /ops/v1/reorgs/{id}/review and POST /ops/v1/dead-letters/{id}/review, recording actor and time only.</li>
           <li>There is no endpoint to set admission or switch a network live, and no endpoint that takes a credential or endpoint URL.</li>
           <li>Acceptance: null heights render as Not read, never 0; blocked rows never show a live control; the role check runs on the server and answers 404 without the operator role; auditor writes are refused with 403; every review shows actor and UTC time; the chart has a text summary and a table.</li>
+          <li>Existing /admin/ Health tab (existing route · behaviour not verified): scoped staff keep it, titled Platform health, for application checks. It should not show network admission, heights or recovery actions, and should not link to this console for staff without the operator role. Their Not found answer gives no hint that /ops/sources/ exists.</li>
           <li>Test status: Untested.</li>
         </ul>
       </section>
@@ -354,7 +358,7 @@ class Component extends DCLogic {
     const role = st.role || this.props.role || 'operator';
     const ck = st.ck || this.props.clock || 'gap';
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const roles = [['operator', 'Operator 2'], ['auditor', 'Auditor · read-only'], ['none', 'Scoped staff · no operator role']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => set({ role: k, msg: '' }) }));
+    const roles = [['operator', 'Operator 2'], ['auditor', 'Auditor · read-only'], ['none', 'Scoped staff · no operator role']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => { set({ role: k, msg: '' }); setTimeout(() => { const b = document.querySelector('#roles [aria-pressed=true]'); if (b) b.focus(); }, 0); } }));
     const C = {
       normal: { t: '12:00:20', head: '24,000,000', fin: '23,999,936', lag: '20 s', lagSub: 'Within the 120 s freshness limit', warn: 0, miss: 'None known. Coverage is continuous from 23,600,000 to the head.', missW: 0, queue: '2 s', queueSub: 'Oldest message waiting', pub: 'Live', pubSub: 'EX-104 provisional until finalized', inc: 'No incident open.', cur: 73.3, rg: 'Detected 12:00:18 · EX-103 is being retracted; EX-104 replaces it', bf: 'No backfill needed.' },
       stalled: { t: '12:02:00', head: '24,000,000', fin: '23,999,936', lag: '120 s', lagSub: 'At the freshness limit · no block since 12:00:18', warn: 1, miss: 'Not yet known. Nothing is arriving, so a gap cannot be measured yet. This is not the same as no gap.', missW: 1, queue: 'Empty', queueSub: 'Since 12:00:19 · nothing arriving', pub: 'Suppressed', pubSub: 'Since 12:02:00 · freshness rule', inc: 'No incident open yet. Alert AL-1 was raised at 12:02:00. An operator can open an incident in the reviewed flow.', cur: 240, rg: 'EX-103 retracted 12:00:40 and superseded by EX-104', bf: 'Nothing to backfill until the source resumes.' },

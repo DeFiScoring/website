@@ -198,6 +198,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px;flex:none}
               <tr><th scope="row">1 Dec 2026</th><td>Production contract PC-04 · 100,000 calls a month · hard stop · ratings:read</td><td>Account team</td></tr>
               <tr><th scope="row">1 Dec 2026</th><td>Event subscription ES-03 created in sandbox</td><td>Integration admin</td></tr>
               <tr><th scope="row">15 Dec 12:01</th><td>Key A revoked after rotation to Key B</td><td>Integration admin</td></tr>
+              <sc-for list="{{ keyLog }}" as="e" hint-placeholder-count="0"><tr><th scope="row">15 Dec 12:05</th><td>{{ e.what }}</td><td>Integration admin</td></tr></sc-for>
               <tr><th scope="row">{{ qcWhen }}</th><td>{{ qcText }}</td><td>{{ qcBy }}</td></tr>
             </tbody>
           </table>
@@ -262,9 +263,9 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px;flex:none}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"env":"sbx","$preview":{"width":1440,"height":3700}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { env: p.env ?? 'sbx', sel: 'ratings', keys: null, kmsg: '', hard: false, qc: false, ev: { 'rating.updated': true, 'rating.retracted': true, 'evidence.superseded': true, 'coverage.changed': false }, retried: false, b: 'idle', bto: true }; }
+  constructor(p) { super(p); this.state = { env: p.env ?? 'sbx', sel: 'ratings', keys: {}, kmsgs: {}, klog: {}, confirm: '', hard: {}, qc: false, ev: { 'rating.updated': true, 'rating.retracted': true, 'evidence.superseded': true, 'coverage.changed': false }, retried: false, b: 'idle', bto: true }; }
   renderVals() {
-    const s = this.state, prd = s.env === 'prd', W = '#FACC15';
+    const s0 = this.state, s = { ...s0, hard: !!s0.hard[s0.env] }, prd = s.env === 'prd', W = '#FACC15';
     const pill = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const F = (k, v) => ({ k, v }), P = 'Proposed', X = 'Existing route · behaviour not verified';
     const J = o => JSON.stringify(o, null, 2);
@@ -289,11 +290,13 @@ class Component extends DCLogic {
     const cd = { path: c[1], badge: c[2], bfg: c[2] === P ? '#A855F7' : '#C4C4C4', bs: c[2] === P ? 'dashed' : 'solid', what: c[3], facts: c[4], json: c[5], foot: c[2] === P ? 'Sample response, ' + env + '. Field names may change before v2 ships.' : 'Listed from the /api/ docs; not called or verified by this prototype.' };
     const K0 = prd ? [{ id: 'P', name: 'Production read key', mask: 'dsk_prd_••••91c4', scopes: 'ratings:read', st: 'active', t: 'Active · last used 12:04:58 UTC' }]
       : [{ id: 'B', name: 'Key B · server', mask: 'dsk_sbx_••••8b1c', scopes: 'ratings:read, evidence:read, batch:run', st: 'active', t: 'Active · created 15 Dec 12:00 UTC' }, { id: 'A', name: 'Key A · server', mask: 'dsk_sbx_••••3f2a', scopes: 'ratings:read, evidence:read', st: 'revoked', t: 'Revoked 15 Dec 2026 12:01:10 UTC · 401 key_revoked' }];
-    const list = (s.keys && s.keys.env === s.env) ? s.keys.v : K0, setK = (v, m) => this.setState({ keys: { env: s.env, v }, kmsg: m });
+    // keys, their message, the pending confirmation and the change log are kept per environment
+    const list = s.keys[s.env] || K0, kmsg = s.confirm ? 'Press again to confirm. A revoked key cannot be restored.' : (s.kmsgs[s.env] || '');
+    const setK = (v, m, what) => this.setState({ keys: { ...s.keys, [s.env]: v }, kmsgs: { ...s.kmsgs, [s.env]: m }, klog: { ...s.klog, [s.env]: (s.klog[s.env] || []).concat([what]) }, confirm: '' });
     const keys = list.map(k => {
       const base = { ...k, status: k.t, sfg: k.st === 'grace' ? W : (k.st === 'revoked' ? '#A3A3A3' : '#E5E5E5'), off: false, bfg: '#F5F5F5', bbd: '#3A3A3A' };
-      if (k.st === 'active' && !list.some(x => x.st === 'grace')) return { ...base, label: 'Rotate', run: () => setK([{ id: 'N' + list.length, name: 'New key ' + list.length + ' · server', mask: (prd ? 'dsk_prd_••••' : 'dsk_sbx_••••') + ['5e77', 'c2d4', '6a90', 'e2b3'][list.length % 4], scopes: k.scopes, st: 'active', t: 'Active · created 15 Dec 12:05 UTC' }, ...list.map(x => x.id === k.id ? { ...x, st: 'grace', t: 'Grace until 16 Dec 2026 12:05 UTC, then revoked' } : x)], 'New key created (simulated; full value shown once in the real flow). ' + k.name + ' keeps working for 24 hours.') };
-      if (k.st === 'grace') return { ...base, label: s.confirm === k.id ? 'Confirm: revoke now' : 'Revoke now', bbd: s.confirm === k.id ? W : '#3A3A3A', run: () => s.confirm === k.id ? (setK(list.map(x => x.id === k.id ? { ...x, st: 'revoked', t: 'Revoked 15 Dec 2026 12:05 UTC · 401 key_revoked' } : x), k.name + ' revoked. Calls with it now get 401 key_revoked.'), this.setState({ confirm: '' })) : this.setState({ confirm: k.id, kmsg: 'Press again to confirm. A revoked key cannot be restored.' }) };
+      if (k.st === 'active' && !list.some(x => x.st === 'grace')) return { ...base, label: 'Rotate', run: () => setK([{ id: 'N' + list.length, name: 'New key ' + list.length + ' · server', mask: (prd ? 'dsk_prd_••••' : 'dsk_sbx_••••') + ['5e77', 'c2d4', '6a90', 'e2b3'][list.length % 4], scopes: k.scopes, st: 'active', t: 'Active · created 15 Dec 12:05 UTC' }, ...list.map(x => x.id === k.id ? { ...x, st: 'grace', t: 'Grace until 16 Dec 2026 12:05 UTC, then revoked' } : x)], 'New key created (simulated; full value shown once in the real flow). ' + k.name + ' keeps working for 24 hours.', k.name + ' rotated; it stays in grace until 16 Dec 2026 12:05 UTC') };
+      if (k.st === 'grace') return { ...base, label: s.confirm === k.id ? 'Confirm: revoke now' : 'Revoke now', bbd: s.confirm === k.id ? W : '#3A3A3A', run: () => s.confirm === k.id ? setK(list.map(x => x.id === k.id ? { ...x, st: 'revoked', t: 'Revoked 15 Dec 2026 12:05 UTC · 401 key_revoked' } : x), k.name + ' revoked. Calls with it now get 401 key_revoked.', k.name + ' revoked') : this.setState({ confirm: k.id }) };
       if (k.st === 'revoked') return { ...base, label: 'Revoked', off: true, bfg: '#A3A3A3', run: () => {} };
       return { ...base, label: 'Rotation running', off: true, bfg: '#A3A3A3', run: () => {} };
     });
@@ -324,10 +327,10 @@ class Component extends DCLogic {
     if (!prd && s.b === 'timeout') { bLabel = 'Retry · same request'; bmsg = 'No answer in time (simulated). Nothing was started twice: the retry reuses bj-req-0008.'; bmfg = '#FDE68A'; }
     if (!prd && s.b === 'done') { bLabel = 'Queued · BJ-0008'; bOff = true; bmsg = 'BJ-0008 queued once (simulated): 2 subjects, results per row when done.'; }
     return {
-      envs: [['sbx', 'Sandbox'], ['prd', 'Production']].map(([id, label]) => ({ label, ...pill(s.env === id), bs: id === 'sbx' ? 'dashed' : 'solid', pick: () => this.setState({ env: id, confirm: '', kmsg: '' }) })),
+      envs: [['sbx', 'Sandbox'], ['prd', 'Production']].map(([id, label]) => ({ label, ...pill(s.env === id), bs: id === 'sbx' ? 'dashed' : 'solid', pick: () => this.setState({ env: id, confirm: '' }) })),
       band: prd ? { t: 'Production (simulated)', sub: 'contract PC-04 · dsk_prd_ keys · ratings:read only · webhooks and batch not in contract', fg: '#0A0A0A', bg: '#F5F5F5', bd: '#F5F5F5', bs: 'solid' } : { t: 'Sandbox', sub: 'fixture data and Sepolia test scope · dsk_sbx_ keys · never billed', fg: '#E5E5E5', bg: '#0A0A0A', bd: '#A3A3A3', bs: 'dashed' },
-      envName: env, prd, sbx: !prd, cat, cd, keys, kmsg: s.kmsg, kfg: /again/.test(s.kmsg) ? '#FDE68A' : '#C4C4C4',
-      q, hard: s.hard, flipHard: () => this.setState({ hard: !s.hard }), qOff: s.qc, qbfg: s.qc ? '#A3A3A3' : '#F5F5F5', qLabel: s.qc ? 'Requested once · QC-0012' : 'Ask for a quota change', askQuota: () => this.setState({ qc: true }),
+      envName: env, prd, sbx: !prd, cat, cd, keys, kmsg, keyLog: ['sbx', 'prd'].flatMap(e => (s.klog[e] || []).map(what => ({ what: what + (e === 'prd' ? ' · production' : ' · sandbox') }))), kfg: /again/.test(kmsg) ? '#FDE68A' : '#C4C4C4',
+      q, hard: s.hard, flipHard: () => this.setState({ hard: { ...s0.hard, [s.env]: !s.hard } }), qOff: s.qc, qbfg: s.qc ? '#A3A3A3' : '#F5F5F5', qLabel: s.qc ? 'Requested once · QC-0012' : 'Ask for a quota change', askQuota: () => this.setState({ qc: true }),
       qcWhen: s.qc ? '15 Dec 12:05' : '—', qcText: s.qc ? 'Quota change request QC-0012 sent to the account team; nothing changes until they reply' : 'No pending quota change', qcBy: s.qc ? 'Integration admin' : '—',
       evt, evOff, strict: !!s.strict, flipStrict: () => this.setState({ strict: !s.strict, test: false }), dels, dmsg, dfg,
       sendTest: () => this.setState({ test: true }), testOff: evOff || !!s.test, testFg: evOff || s.test ? '#A3A3A3' : '#F5F5F5', testLabel: s.test ? 'Fixture event sent' : 'Send a fixture test event',

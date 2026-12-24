@@ -66,7 +66,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
       <section aria-labelledby="dnH" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
         <h2 id="dnH" style="margin: 0; font-size: 17px">403 · {{ secName }} needs another role</h2>
         <p style="margin: 0; color: #C4C4C4">{{ denyText }}</p>
-        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Refusal logged as AUD-5526. No model names, cohorts or results were sent to this phone.</p>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Refusal logged as AUD-5526. Nothing from this section was sent to this phone.</p>
         <button type="button" onClick="{{ toMethod }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">Open public methodology versions</button>
       </section>
     </sc-if>
@@ -248,7 +248,7 @@ class Component extends DCLogic {
       bnBg: tone[0], bnBd: tone[1], bnFg: tone[2], bnIcon: tone[3], banner,
       canRetry: unav, retry: () => this.setState({ fixed: true }),
       isDenied: denied, secName: cur[1],
-      denyText: role === 'visitor' ? 'Visitors see the public methodology only.' : (role === 'support' ? 'Support covers accounts and tickets, not model governance.' : 'The operator role runs sources, not models. Ask a publisher or risk research.') + ' The last confirmed model, hf-demo.1, keeps serving; nothing was promoted or rolled back.',
+      denyText: role === 'visitor' ? 'Visitors see the public methodology only.' : (role === 'support' ? 'Support covers accounts and tickets, not model governance.' : 'The operator role runs sources, not models. Ask a publisher or risk research.'),
       toMethod: () => this.setState({ sec: 'method' }),
       isUnav: unav, unavText: cur[2] === 'ops' ? 'The freshness limit, admission and rehearsal records are not shown from memory. The console keeps enforcing the last signed policy, revision 14.' : 'No cohort, backtest, exception or rollback values are shown, and none is counted as 0. hf-demo.1 keeps serving.',
       show, emptyNext: sc === 'empty', trueVal: true,

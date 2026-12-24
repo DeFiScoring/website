@@ -187,10 +187,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
               </tbody>
             </table>
           </div>
+          <div role="status" style="font-size: 14px; color: #FDE68A">{{ sessMsg }}</div>
         </sc-if>
 
         <sc-if value="{{ sWallets }}" hint-placeholder-val="{{ false }}">
-          <h3 style="margin: 0; font-size: 16px">Linked wallets · watch only</h3>
+          <h3 id="lw20" tabindex="-1" style="margin: 0; font-size: 16px">Linked wallets · watch only</h3>
           <p style="margin: 0; color: #C4C4C4">Public addresses you follow. Linking never asks for a signature and this page cannot move funds.</p>
           <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
             <sc-for list="{{ wallets }}" as="w" hint-placeholder-count="2">
@@ -200,7 +201,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                   <div style="font-size: 13px; color: {{ w.noteFg }}">{{ w.note }}</div>
                 </div>
                 <button type="button" onClick="{{ w.toggle }}" aria-expanded="{{ w.exp }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ w.fullLabel }}</button>
-                <button type="button" onClick="{{ w.unlink }}" disabled="{{ w.noEdit }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Unlink</button>
+                <button type="button" onClick="{{ w.unlink }}" disabled="{{ w.noEdit }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ w.uLabel }}</button>
               </li>
             </sc-for>
           </ul>
@@ -369,7 +370,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <p style="margin: 0; color: #C4C4C4">Every grant and every withdrawal creates a receipt. A receipt says what leaves the platform, to whom, for what, and until when.</p>
           <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
             <sc-for list="{{ receipts }}" as="c" hint-placeholder-count="5">
-              <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start">
+              <li id="{{ c.rid }}" tabindex="-1" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start">
                 <div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                   <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><strong>{{ c.id }} · {{ c.what }}</strong><span style="font-size: 12px; border: 1px solid {{ c.bd }}; color: {{ c.fg }}; border-radius: 4px; padding: 0 6px">{{ c.status }}</span></div>
                   <div style="font-size: 14px; color: #C4C4C4">{{ c.detail }}</div>
@@ -377,7 +378,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 6px">
                   <sc-if value="{{ c.canWithdraw }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ c.withdraw }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Withdraw</button></sc-if>
-                  <button type="button" onClick="{{ c.dl }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ c.dlLabel }}</button>
+                  <sc-if value="{{ c.canDl }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ c.dl }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ c.dlLabel }}</button></sc-if>
                 </div>
               </li>
             </sc-for>
@@ -436,7 +437,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <caption style="text-align: left; color: #A3A3A3; font-size: 13px; padding-bottom: 6px">Identity, settings and privacy states with recovery</caption>
           <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">State</th><th scope="col" style="width: 28%; color: #A3A3A3; font-weight: 500">Condition</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Shown</th><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">Recovery</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Session expired</th><td>[IDLE TIMEOUT] without activity</td><td>Where you were, local draft kept</td><td>Sign in, return to the same screen</td></tr>
+            <tr><th scope="row">Session expired</th><td>[IDLE TIMEOUT] without activity</td><td>That an unsent draft is kept; no screen name or note text until sign-in</td><td>Sign in, return to the same screen</td></tr>
             <tr><th scope="row">Return denied</th><td>Role changed while away</td><td>No return; reason; local draft untouched</td><td>Shared reports, or delete draft</td></tr>
             <tr><th scope="row">Wrong code</th><td>Code does not match</td><td>Reason and tries left</td><td>New code or a recovery code</td></tr>
             <tr><th scope="row">Locked</th><td>5 wrong codes</td><td>Pause for [LOCKOUT WINDOW]</td><td>Recovery code or Owner reset</td></tr>
@@ -447,7 +448,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <tr><th scope="row">Denied role</th><td>Analyst opens Team actions</td><td>Read-only list, disabled actions</td><td>Ask the Owner</td></tr>
             <tr><th scope="row">Client viewer</th><td>External role</td><td>Shared reports only, no internal notes</td><td>Recipient view</td></tr>
             <tr><th scope="row">Local only</th><td>Device setting</td><td>"This device only"</td><td>Not synced by design</td></tr>
-            <tr><th scope="row">Queued offline</th><td>Edit while offline</td><td>"Queued offline"</td><td>Sync now when online</td></tr>
+            <tr><th scope="row">Queued offline</th><td>Edit while offline</td><td>"Queued offline" and not in effect yet; the receipt or record is issued on sync</td><td>Sync now when online</td></tr>
+            <tr><th scope="row">Needs a connection</th><td>Sign out a device, invite, revoke or review a member while offline</td><td>Refused with the reason; nothing queued</td><td>Reconnect and try again</td></tr>
             <tr><th scope="row">Consent withdrawn</th><td>Member withdraws a grant</td><td>New withdrawal receipt; access stops</td><td>Grant again later</td></tr>
             <tr><th scope="row">Partial deletion</th><td>Active retention obligation</td><td>Deleted vs kept lists, dates as placeholders</td><td>Request ID to follow up</td></tr>
           </tbody>
@@ -472,7 +474,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { role: null, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', changes: [], ended: {}, unlinked: {}, full: {}, fiat: 'EUR', notif: { alerts: true, digest: false, delivered: true, quiet: true, compact: false }, members: { 'Reviewer 3': 'active', 'Client contact 1': 'active' }, confirm: '', review: false, kept: {}, invEmail: 'analyst-5@example.invalid', invRole: 'Analyst', invMsg: '', invFg: '#C4C4C4', invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], withdrawn: {}, dl: {}, exp: 'idle', corr: '', corrMsg: '', delAck: false, delDone: false, siEmail: 'member-017@example.invalid', siUsed: [] };
+    this.state = { role: null, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', changes: [], ended: {}, unlinked: {}, full: {}, fiat: 'EUR', notif: { alerts: true, digest: false, delivered: true, quiet: true, compact: false }, members: {}, confirm: '', review: false, kept: {}, invEmail: 'analyst-5@example.invalid', invRole: 'Analyst', invMsg: '', invFg: '#C4C4C4', invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], refuse: '', invRefused: false, dl: {}, exp: 'idle', corr: '', delAck: false, delDone: false, siEmail: 'member-017@example.invalid', siUsed: [] };
     Object.assign(this.state, this.siState(this.props.signin));
   }
   // the four sign-in states of the chip row and of ?signin=
@@ -524,25 +526,30 @@ class Component extends DCLogic {
       },
       siAddPk: () => go('in', { siMsg: 'Passkey added on this device.' }), siSkip: () => go('in', { siMsg: 'No passkey was added. You can sign in with an email code.' })
     };
-    const roles = [['owner', 'Owner 1 · Owner'], ['member', 'Analyst 2 · Member'], ['viewer', 'Client contact 1 · Client viewer']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => this.setState({ role: k, confirm: '' }) }));
-    const nets = [[false, 'Online'], [true, 'Offline']].map(([k, label]) => ({ label, ...chip(st.offline === k), pick: () => this.setState({ offline: k }) }));
+    const roles = [['owner', 'Owner 1 · Owner'], ['member', 'Analyst 2 · Member'], ['viewer', 'Client contact 1 · Client viewer']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => this.setState({ role: k, confirm: '', refuse: '' }) }));
+    const nets = [[false, 'Online'], [true, 'Offline']].map(([k, label]) => ({ label, ...chip(st.offline === k), pick: () => this.setState({ offline: k, refuse: '', ...(st.invRefused ? { invMsg: '', invRefused: false } : {}) }) }));
     const t = '12:33:' + String(10 + st.changes.length * 3).padStart(2, '0');
-    const change = (what, scope) => {
+    // ref ties a control or receipt to its change, so its state follows the change and not the connection
+    const last = (ref) => st.changes.filter(c => c.ref === ref).pop();
+    const waits = (ref) => { const c = last(ref); return !!c && c.kind === 'queued'; };
+    const focus = (id) => () => { const h = document.getElementById(id); if (h) h.focus(); };
+    const change = (what, scope, ref, after) => {
       const kind = scope === 'device' ? 'local' : (st.offline ? 'queued' : 'synced');
-      this.setState({ changes: st.changes.concat([{ what, kind, t }]) });
+      // a newer choice for the same item replaces the one still waiting
+      this.setState({ changes: st.changes.filter(c => !(ref && c.ref === ref && c.kind === 'queued')).concat([{ what, kind, t, ref }]) }, after);
     };
     const TAG = { local: ['This device only', '#525252', '#C4C4C4'], queued: ['Queued offline', '#6B5A0A', W], synced: ['Synced', '#3A3A3A', '#E5E5E5'] };
     const changes = st.changes.map(c => ({ what: c.what + (c.kind === 'synced' ? ' · ' + c.t + ' UTC' : ''), tag: TAG[c.kind][0], bd: TAG[c.kind][1], fg: TAG[c.kind][2] }));
     const queued = st.changes.filter(c => c.kind === 'queued').length;
     const SEC = [['account', 'Account', '/account/ · Existing route · behaviour not verified', 'existing'], ['wallets', 'Wallets, Billing & API', '/dashboard/settings/ · Existing route · behaviour not verified', 'existing'], ['prefs', 'Currency and notifications', 'Settings · Proposed', 'proposed'], ['team', 'Team and access', 'Settings · Proposed', 'proposed'], ['privacy', 'Privacy Preferences and consent', '/account/privacy/ · Existing route · behaviour not verified', 'existing'], ['data', 'Your data: export, correction, deletion', 'Settings · Proposed', 'proposed']];
-    const secs = SEC.map(([k, label, route]) => { const on = st.sec === k; return { label, route, cur: on ? 'page' : 'false', bg: on ? '#1A1A1A' : '#111', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ sec: k, confirm: '' }) }; });
+    const secs = SEC.map(([k, label, route]) => { const on = st.sec === k; return { label, route, cur: on ? 'page' : 'false', bg: on ? '#1A1A1A' : '#111', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ sec: k, confirm: '', refuse: '' }) }; });
     const cur = SEC.find(s => s[0] === st.sec) || SEC[0];
     const hidden = viewer && (st.sec === 'wallets' || st.sec === 'team');
     // sessions
-    const sessions = [['web', 'This browser · desktop', 'Now'], ['phone', 'Phone · passkey', '12:33:05 UTC (returned after expiry)'], ['old', 'Tablet · email code', '9 Dec 2026 08:14 UTC']].map(([k, dev, last]) => ({ dev, last: st.ended[k] ? 'Signed out ' + t + ' UTC' : last, off: k === 'web' || !!st.ended[k], label: k === 'web' ? 'Current session' : (st.ended[k] ? 'Signed out' : 'Sign out this device'), end: () => { this.setState({ ended: { ...st.ended, [k]: true } }); } }));
+    const sessions = [['web', 'This browser · desktop', 'Now'], ['phone', 'Phone · passkey', '12:33:05 UTC (returned after expiry)'], ['old', 'Tablet · email code', '9 Dec 2026 08:14 UTC']].map(([k, dev, last]) => ({ dev, last: st.ended[k] ? 'Signed out ' + st.ended[k] + ' UTC' : last, off: k === 'web' || !!st.ended[k], label: k === 'web' ? 'Current session' : (st.ended[k] ? 'Signed out' : 'Sign out this device'), end: () => { if (st.offline) { this.setState({ refuse: 'session' }); return; } this.setState({ ended: { ...st.ended, [k]: t } }); } }));
     // wallets
     const WAL = [['w1', '0x00000000000000000000000000000000000c0017', 'Ethereum · watch only · in proposed coverage (Aave V3 Core)', '#A3A3A3'], ['w2', '0x00000000000000000000000000000000000b0003', 'Base · watch only · unsupported in research mode, kept and listed, not scored', W]];
-    const wallets = WAL.filter(w => !st.unlinked[w[0]]).map(([k, a, note, noteFg]) => ({ addr: st.full[k] ? a : a.slice(0, 6) + '…' + a.slice(-6), note, noteFg, exp: st.full[k] ? 'true' : 'false', fullLabel: st.full[k] ? 'Show short value' : 'Show full value', toggle: () => this.setState({ full: { ...st.full, [k]: !st.full[k] } }), noEdit: viewer, unlink: () => { this.setState({ unlinked: { ...st.unlinked, [k]: true } }); change('Unlinked ' + a.slice(0, 6) + '…' + a.slice(-6), 'account'); } }));
+    const wallets = WAL.filter(w => !st.unlinked[w[0]] || waits(w[0])).map(([k, a, note0, fg0]) => ({ k, a, note: note0 + (waits(k) ? ' · unlink queued on this device, still linked until you sync' : ''), noteFg: waits(k) ? W : fg0 })).map(({ k, a, note, noteFg }) => ({ addr: st.full[k] ? a : a.slice(0, 6) + '…' + a.slice(-6), note, noteFg, exp: st.full[k] ? 'true' : 'false', fullLabel: st.full[k] ? 'Show short value' : 'Show full value', toggle: () => this.setState({ full: { ...st.full, [k]: !st.full[k] } }), noEdit: viewer || waits(k), uLabel: waits(k) ? 'Unlink queued' : 'Unlink', unlink: () => { this.setState({ unlinked: { ...st.unlinked, [k]: true } }); change('Unlink ' + a.slice(0, 6) + '…' + a.slice(-6), 'account', k, focus('lw20')); } }));
     // billing (U022) · plan values as placeholders, same as B21 and K4C
     const bill = st.bill || this.props.billing || 'active', keyset = st.keyset || this.props.keys || 'one';
     const BS = {
@@ -566,21 +573,22 @@ class Component extends DCLogic {
     const fxCol = fx.rate ? fmt(12500 * fx.rate) : 'Unavailable · shown in USD';
     const fxDebt = fx.rate ? fmt(8000 * fx.rate) : 'Unavailable · shown in USD';
     const NO = [['alerts', 'In-app alerts', 'Synced to your account', 'account'], ['digest', 'Daily email digest', 'Synced to your account', 'account'], ['delivered', 'Report opened by a recipient', 'Synced to your account', 'account'], ['quiet', 'Quiet hours 22:00–07:00 UTC', 'Synced to your account', 'account'], ['compact', 'Compact tables', 'This device only', 'device']];
-    const notifs = NO.filter(n => !(viewer && n[0] === 'delivered')).map(([k, label, scope, sc]) => { const on = !!st.notif[k]; return { label, scope, on: on ? 'true' : 'false', aria: label + (on ? ', on' : ', off'), state: on ? 'On' : 'Off', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', noEdit: false, toggle: () => { this.setState({ notif: { ...st.notif, [k]: !on } }); change(label + (on ? ' off' : ' on'), sc); } }; });
+    const notifs = NO.filter(n => !(viewer && n[0] === 'delivered')).map(([k, label, scope, sc]) => { const on = !!st.notif[k]; return { label, scope: waits(k) ? 'Queued on this device · your account keeps the earlier setting until you sync' : scope, on: on ? 'true' : 'false', aria: label + (on ? ', on' : ', off'), state: on ? 'On' : 'Off', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', noEdit: false, toggle: () => { this.setState({ notif: { ...st.notif, [k]: !on } }); change(label + (on ? ' off' : ' on'), sc, k); } }; });
     // team
     const MEM = [['Owner 1', 'Owner', 'self'], ['Analyst 2', 'Analyst · preparer', ''], ['Reviewer 1', 'Reviewer', ''], ['Reviewer 3', 'Reviewer', 'Last active 2 Dec 2026'], ['Analyst 4', 'Analyst · preparer', ''], ['Client contact 1', 'Client viewer · Book North only', '']];
-    const isActive = (n) => (st.members[n] || 'active') === 'active';
+    const isActive = (n) => !st.members[n];
     const activeSeat = MEM.filter(m => m[1].indexOf('Client viewer') < 0 && isActive(m[0])).length + st.invites.filter(i => i.indexOf('Client viewer') < 0).length;
     const members = MEM.map(([name, r, note]) => {
       const active = isActive(name), self = note === 'self', conf = st.confirm === name;
       const reviewed = st.kept[name];
-      return { name: name + (self ? ' (you)' : ''), role: active ? r : 'Removed ' + t + ' UTC', review: !active ? 'Revoked' : (reviewed ? 'Kept · reviewed ' + reviewed : (st.review ? (self ? 'Owner' : 'Needs a decision') : (note && !self ? note : 'Reviewed 1 Dec 2026'))), revFg: st.review && active && !reviewed && !self ? W : '#C4C4C4',
-        showKeep: st.review && owner && active && !self && !reviewed, keep: () => this.setState({ kept: { ...st.kept, [name]: t + ' UTC' } }),
+      return { name: name + (self ? ' (you)' : ''), role: active ? r : 'Removed ' + st.members[name] + ' UTC', review: !active ? 'Revoked' : (reviewed ? 'Kept · reviewed ' + reviewed : (st.review ? (self ? 'Owner' : 'Needs a decision') : (note && !self ? note : 'Reviewed 1 Dec 2026'))), revFg: st.review && active && !reviewed && !self ? W : '#C4C4C4',
+        showKeep: st.review && owner && active && !self && !reviewed, keep: () => st.offline ? this.setState({ refuse: 'keep' }) : this.setState({ refuse: '', kept: { ...st.kept, [name]: t + ' UTC' } }),
         noRevoke: !owner || self || !active, rvBd: conf ? '#FACC15' : '#3A3A3A', rvLabel: !active ? 'Revoked' : (self ? 'Owner cannot revoke self' : (conf ? 'Confirm: end access now' : 'Revoke membership')),
-        revoke: () => { if (!conf) { this.setState({ confirm: name }); return; } this.setState({ members: { ...st.members, [name]: 'revoked' }, confirm: '', teamMsg: name + ' removed. Their sessions ended; reports they signed keep their name.' }); } };
+        revoke: () => { if (st.offline) { this.setState({ refuse: 'revoke', confirm: '' }); return; } if (!conf) { this.setState({ confirm: name }); return; } this.setState({ members: { ...st.members, [name]: t }, confirm: '', refuse: '', teamMsg: name + ' removed. Their sessions ended; reports they signed keep their name.' }); } };
     });
     const invite = () => {
       if (!owner) return;
+      if (st.offline) { this.setState({ invMsg: 'Not sent: invites need a connection. Nothing was queued.', invFg: W, invRefused: true }); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.invEmail)) { this.setState({ invMsg: 'Enter a complete address. Nothing was sent.', invFg: W }); return; }
       if (st.invRole !== 'Client viewer' && activeSeat >= 5) { this.setState({ invMsg: 'Not sent: 5 of 5 seats are in use. Revoke a member or change the plan first.', invFg: W }); return; }
       this.setState({ invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat([st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
@@ -590,16 +598,17 @@ class Component extends DCLogic {
     const pre = { 'CR-203': '12:06:00 UTC' };
     let receipts = [];
     RC.forEach(([id, what, detail, meta]) => {
-      const w = st.withdrawn[id] || pre[id];
+      const mine = last(id), q = waits(id), w = mine ? mine.t + ' UTC' : pre[id];
       const show = !(viewer && (id === 'CR-202' || id === 'CR-203'));
       if (!show) return;
-      receipts.push({ id, what, detail, meta, status: w ? 'Withdrawn' : 'Active', bd: w ? '#525252' : '#3A3A3A', fg: w ? '#C4C4C4' : '#E5E5E5', canWithdraw: !w, withdraw: () => { this.setState({ withdrawn: { ...st.withdrawn, [id]: t + ' UTC' } }); change('Withdrew ' + what.toLowerCase() + ' (' + id + ')', 'account'); }, dl: () => this.setState({ dl: { ...st.dl, [id]: true } }), dlLabel: st.dl[id] ? 'Saved to this device' : 'Download receipt (JSON)' });
-      if (w) { const n = 'CR-2' + (10 + Number(id.slice(-1))); receipts.push({ id: n, what: 'Withdrawal of ' + id, detail: id === 'CR-203' ? 'G-07 reads stopped at once; nothing new was shared after withdrawal.' : (id === 'CR-201' ? 'New data is no longer stored. Existing records follow the deletion and retention rules under Your data.' : 'Access stops now. Data already sent is listed in ' + id + '.'), meta: 'Recorded ' + w + (st.offline && st.withdrawn[id] ? ' · queued offline, applies when you reconnect' : ''), status: st.offline && st.withdrawn[id] ? 'Queued offline' : 'Recorded', bd: st.offline && st.withdrawn[id] ? '#6B5A0A' : '#3A3A3A', fg: st.offline && st.withdrawn[id] ? W : '#E5E5E5', canWithdraw: false, withdraw: () => {}, dl: () => this.setState({ dl: { ...st.dl, [n]: true } }), dlLabel: st.dl[n] ? 'Saved to this device' : 'Download receipt (JSON)' }); }
+      receipts.push({ rid: 'rc-' + id, canDl: true, id, what, detail, meta, status: q ? 'Active · withdrawal queued' : (w ? 'Withdrawn' : 'Active'), bd: q ? '#6B5A0A' : (w ? '#525252' : '#3A3A3A'), fg: q ? W : (w ? '#C4C4C4' : '#E5E5E5'), canWithdraw: !w, withdraw: () => change('Withdraw ' + what.toLowerCase() + ' (' + id + ')', 'account', id, focus('rc-w-' + id)), dl: () => this.setState({ dl: { ...st.dl, [id]: true } }), dlLabel: st.dl[id] ? 'Saved to this device' : 'Download receipt (JSON)' });
+      if (w) { const n = 'CR-2' + (10 + Number(id.slice(-1))); receipts.push({ rid: 'rc-w-' + id, canDl: !q, id: q ? 'No receipt yet' : n, what: 'Withdrawal of ' + id, detail: q ? 'Not in effect yet. This change is only on this device; the current access continues until it is synced.' : (id === 'CR-203' ? 'G-07 reads stopped at once; nothing new was shared after withdrawal.' : (id === 'CR-201' ? 'New data is no longer stored. Existing records follow the deletion and retention rules under Your data.' : 'Access stops now. Data already sent is listed in ' + id + '.')), meta: q ? 'Made ' + w + ' · the receipt is issued when you sync' : 'Recorded ' + w, status: q ? 'Queued offline' : 'Recorded', bd: q ? '#6B5A0A' : '#3A3A3A', fg: q ? W : '#E5E5E5', canWithdraw: false, withdraw: () => {}, dl: () => this.setState({ dl: { ...st.dl, [n]: true } }), dlLabel: st.dl[n] ? 'Saved to this device' : 'Download receipt (JSON)' }); }
     });
     // data
     const exportLabel = { idle: 'Prepare account export', ready: 'Save export to this device', saved: 'Saved' }[st.exp];
     const exportMsg = { idle: st.offline ? 'Needs a connection to collect synced data.' : '', ready: 'Ready: account-export-2026-12-15.zip · JSON and CSV · digest sha256:4be1…90af', saved: 'Saved locally at ' + t + ' UTC. Nothing was sent elsewhere.' }[st.exp];
     const exportOff = st.exp === 'saved' || (st.exp === 'idle' && st.offline);
+    const cqs = st.changes.filter(c => /^CQ-/.test(c.ref || '')), cq = cqs[cqs.length - 1];
     const badgeProposed = cur[3] === 'proposed';
     return {
       ...siVals,
@@ -616,15 +625,16 @@ class Component extends DCLogic {
       sessions, wallets, noWallets: wallets.length === 0,
       billStates, billStatus: bs.status, billFg: bs.fg, billBd: bs.bd, billBg: bs.bg, renewKey: bs.rk, renewVal: bs.rv, billNote: bs.note, billLink: bs.link,
       keyStates, keys, noKeys: keys.length === 0, hasKeys: keys.length > 0,
-      fiat: st.fiat, onFiat: (e) => { this.setState({ fiat: e.target.value }); change('Currency set to ' + e.target.value, 'account'); },
-      fxLine: fx.line, fxFg: fx.ok ? '#E5E5E5' : W, fxBd: fx.ok ? '#3A3A3A' : '#6B5A0A', fxBg: fx.ok ? '#141414' : '#1C1A0C', fxCol, fxDebt, notifs,
+      fiat: st.fiat, onFiat: (e) => { this.setState({ fiat: e.target.value }); change('Currency set to ' + e.target.value, 'account', 'fiat'); },
+      fxLine: fx.line + (waits('fiat') ? ' · This choice is queued on this device; your account keeps the earlier currency until you sync.' : ''), fxFg: fx.ok ? '#E5E5E5' : W, fxBd: fx.ok ? '#3A3A3A' : '#6B5A0A', fxBg: fx.ok ? '#141414' : '#1C1A0C', fxCol, fxDebt, notifs,
+      sessMsg: st.refuse === 'session' ? 'Not signed out: ending a session needs a connection. That device is still signed in and nothing was queued.' : '',
       teamDenied: role === 'member', notOwner: !owner, seatLine: 'Seats: ' + activeSeat + ' of 5 in use or invited', members,
-      startReview: () => this.setState({ review: !st.review }), reviewLabel: st.review ? 'Finish access review' : 'Start access review', teamMsg: st.teamMsg || (st.review ? 'Decide for each member: keep access or revoke.' : 'Last access review 1 Dec 2026 · next due [REVIEW INTERVAL]'),
+      startReview: () => this.setState({ review: !st.review }), reviewLabel: st.review ? 'Finish access review' : 'Start access review', teamMsg: { revoke: 'Not removed: ending access needs a connection. The member still has access and nothing was queued.', keep: 'Not recorded: an access review decision needs a connection. Nothing was queued.' }[st.refuse] || st.teamMsg || (st.review ? 'Decide for each member: keep access or revoke.' : 'Last access review 1 Dec 2026 · next due [REVIEW INTERVAL]'),
       invEmail: st.invEmail, onInv: (e) => this.setState({ invEmail: e.target.value }), invRole: st.invRole, onInvRole: (e) => this.setState({ invRole: e.target.value }), invite, invMsg: st.invMsg, invFg: st.invFg, invites: st.invites,
       receipts,
       exportLabel, exportMsg, exportOff, exBg: exportOff ? '#262626' : '#00F5FF', exFg: exportOff ? '#C4C4C4' : '#0A0A0A', doExport: () => this.setState({ exp: st.exp === 'idle' ? 'ready' : 'saved' }),
-      corr: st.corr, onCorr: (e) => this.setState({ corr: e.target.value }), corrEmpty: st.corr.trim().length === 0, corrMsg: st.corrMsg,
-      sendCorr: () => { if (st.corr.trim()) { change('Correction request CQ-12', 'account'); } if (st.corr.trim()) this.setState({ corrMsg: (st.offline ? 'Queued offline as CQ-12; sent when you reconnect.' : 'Sent as CQ-12 at ' + t + ' UTC. Reply within [SLA HOURS].'), corr: '' }); },
+      corr: st.corr, onCorr: (e) => this.setState({ corr: e.target.value }), corrEmpty: st.corr.trim().length === 0, corrMsg: cq ? (cq.kind === 'queued' ? 'Queued on this device as ' + cq.ref + ', not sent yet. It is sent when you are online and sync.' : 'Sent as ' + cq.ref + ' at ' + cq.t + ' UTC. Reply within [SLA HOURS].') : '',
+      sendCorr: () => { if (!st.corr.trim()) return; const n = 'CQ-' + (12 + cqs.length); change('Correction request ' + n, 'account', n); this.setState({ corr: '' }); },
       delAck: st.delAck, onAck: () => this.setState({ delAck: !st.delAck }), delDone: st.delDone, delOff: !st.delAck || st.delDone || st.offline,
       delLabel: st.delDone ? 'Deletion requested' : (st.offline ? 'Deletion needs a connection' : 'Request account deletion'),
       doDelete: () => this.setState({ delDone: true }),

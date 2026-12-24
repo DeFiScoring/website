@@ -7,8 +7,9 @@
 //   node scripts/build-prototype-713.mjs && node test/prototype-713-states.cjs [--root <dir with prototype/713>]
 //
 // Each case in fixtures/prototype-713-states.json opens a page, presses the named buttons
-// (or a #id, for a row with a long name; "=x" picks x in the State control) in order, then checks what is and is not on screen. Every page must also run
-// without script errors, repeated ids or sideways page scroll.
+// (or a #id, for a row with a long name; "=x" picks x in the State control;
+// {"set": label, "to": value} fills or picks a field) in order, then checks what
+// is and is not on screen. --cases <file> runs another list. Every page must also run without script errors, repeated ids or sideways page scroll.
 // Headless Chromium emulation of a design prototype: not a device or
 // screen-reader test, and not backend behaviour.
 "use strict";
@@ -19,7 +20,8 @@ const { chromium } = require("playwright");
 
 const ri = process.argv.indexOf("--root");
 const ROOT = ri > 0 ? path.resolve(process.argv[ri + 1]) : path.resolve(__dirname, "..");
-const CASES = require("./fixtures/prototype-713-states.json");
+const ci = process.argv.indexOf("--cases");
+const CASES = require(ci > 0 ? path.resolve(process.argv[ci + 1]) : "./fixtures/prototype-713-states.json");
 const flat = (s) => s.replace(/\s+/g, " ").trim();
 
 (async () => {
@@ -37,6 +39,7 @@ const flat = (s) => s.replace(/\s+/g, " ").trim();
       await page.setViewportSize({ width: t.width, height: t.width >= 1000 ? 900 : t.width === 320 ? 568 : 844 });
       await page.goto(pathToFileURL(path.join(ROOT, "prototype/713", t.page + ".html")).href + (t.query ? "?" + t.query : ""), { waitUntil: "load" });
       for (const s of t.steps) {
+        if (s.set) { const f = page.getByLabel(s.set, { exact: true }).first(); if (await f.evaluate((e) => e.tagName === "SELECT")) await f.selectOption(s.to); else await f.fill(s.to); continue; }
         if (s[0] === "=") { await page.getByLabel("Research state shown").selectOption(s.slice(1)); continue; }
         const named = s[0] === "#" ? page.locator(s) : page.getByRole("button", { name: s, exact: true }).or(page.getByRole("radio", { name: s, exact: true })).or(page.getByRole("tab", { name: s, exact: true })).first();
         await named.click();

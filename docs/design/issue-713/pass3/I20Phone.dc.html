@@ -92,7 +92,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <button type="button" onClick="{{ useRec }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">{{ recBtn }}</button>
       <section aria-labelledby="ow20" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h2 id="ow20" style="margin: 0; font-size: 16px">No codes left?</h2>
-        <p style="margin: 0; font-size: 15px; color: #C4C4C4">The Owner of Book North's organization can reset sign-in. A reset takes effect after [RECOVERY DELAY] and every active session is signed out.</p>
+        <p style="margin: 0; font-size: 15px; color: #C4C4C4">Your organization owner can reset sign-in. A reset takes effect after [RECOVERY DELAY] and every active session is signed out.</p>
         <button type="button" onClick="{{ askOwner }}" disabled="{{ asked }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ askLabel }}</button>
       </section>
     </sc-if>
@@ -101,12 +101,12 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <h2 style="margin: 0; font-size: 18px">You were signed out</h2>
       <p style="margin: 0">Your session ended at 12:31:00 UTC after [IDLE TIMEOUT] without activity.</p>
       <section aria-labelledby="wh20" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
-        <h3 id="wh20" style="margin: 0; font-size: 16px">Where you were</h3>
-        <div>Review queue · RV-21 · Private notes</div>
+        <h3 id="wh20" style="margin: 0; font-size: 16px">Your last screen</h3>
+        <div>Sign in to go back to it. Its name and anything you wrote there are shown only after you sign in and your role is checked again.</div>
         <div style="font-size: 15px; color: #C4C4C4">{{ draftLine }}</div>
       </section>
       <button type="button" onClick="{{ signBack }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">Sign in and return there</button>
-      <button type="button" onClick="{{ discard }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ discardLabel }}</button>
+      <button type="button" onClick="{{ discard }}" disabled="{{ noDraft }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ discardLabel }}</button>
     </sc-if>
 
     <sc-if value="{{ sFresh }}" hint-placeholder-val="{{ false }}">
@@ -128,10 +128,10 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ sDenied }}" hint-placeholder-val="{{ false }}">
       <h2 style="margin: 0; font-size: 18px">Your access changed while you were away</h2>
-      <p style="margin: 0">You are now a Client viewer for Book North. The review room is not available to this role, so we did not return you there.</p>
+      <p style="margin: 0">You are now a Client viewer for Book North. The screen you were on is not available to this role, so we did not return you to it.</p>
       <p style="margin: 0; color: #C4C4C4">{{ deniedDraft }}</p>
       <a href="V19Phone.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: #0A0A0A; background: #00F5FF">Open reports shared with you</a>
-      <button type="button" onClick="{{ discard }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ discardLabel }}</button>
+      <button type="button" onClick="{{ discard }}" disabled="{{ noDraft }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ discardLabel }}</button>
     </sc-if>
 
     <sc-if value="{{ sLocked }}" hint-placeholder-val="{{ false }}">
@@ -143,7 +143,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ sOffline }}" hint-placeholder-val="{{ false }}">
       <h2 style="margin: 0; font-size: 18px">No connection</h2>
-      <p style="margin: 0">Signing in needs a connection. Your draft note and settings changed offline are kept on this device and marked "Not synced" until you are back.</p>
+      <p style="margin: 0">Signing in needs a connection. Anything you had not sent is kept on this device and marked "Not synced" until you are back.</p>
       <button type="button" onClick="{{ retryNet }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">Try again</button>
     </sc-if>
 
@@ -167,7 +167,7 @@ class Component extends DCLogic {
     const warnB = { bBg: '#1C1A0C', bBd: '#6B5A0A', bFg: W }, neuB = { bBg: '#141414', bBd: '#3A3A3A', bFg: '#E5E5E5' };
     const I = { warn: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', info: 'M12 16v-4m0-4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', off: 'M1 1l22 22M16.7 11.1A11 11 0 0 1 19 12.6M5 12.6a11 11 0 0 1 5.2-2.5M8.5 16.1a5 5 0 0 1 7 0M12 20h.01', ok: 'M20 6 9 17l-5-5', dev: 'M7 2h10v20H7zM11 18h2' };
     let banner = '', B = neuB, bIcon = I.info;
-    if (st.step === 'code' && st.ret) banner = 'After sign-in you go back to Review queue · RV-21. Only screens inside DeFi Scoring are allowed as a return target.';
+    if (st.step === 'code' && st.ret) banner = 'After sign-in and a role check you go back to your last screen. Only screens inside DeFi Scoring are allowed as a return target.';
     if (st.step === 'expired') { banner = 'Signed out for inactivity. Nothing you saved was lost.'; B = warnB; bIcon = I.warn; }
     if (st.step === 'locked') { banner = 'Too many attempts. This is a pause, not a closed account.'; B = warnB; bIcon = I.warn; }
     if (st.step === 'offline') { banner = 'You are offline. Changes stay on this device until you reconnect.'; B = warnB; bIcon = I.off; }
@@ -203,8 +203,8 @@ class Component extends DCLogic {
       recHint: recBad ? st.recErr : (st.recErr === 'ok' ? 'Accepted.' : 'Prototype code: TEST-0001-AAAA. Each code works once.'), recHintFg: recBad ? W : '#A3A3A3',
       useRec: () => { if (st.recErr === 'ok') { go('enroll'); return; } if (codes.indexOf(st.rec) >= 0) this.setState({ recErr: 'ok', pk: false }); else this.setState({ recErr: 'That code is not valid or was already used.' }); },
       askOwner: () => this.setState({ asked: true }), asked: st.asked, askLabel: st.asked ? 'Request sent to the Owner at 12:30:58 UTC' : 'Ask the Owner to reset sign-in',
-      signBack: () => go('code', { ret: true, code: '', codeErr: '' }), discard: () => this.setState({ discarded: true }), discardLabel: st.discarded ? 'Local draft deleted from this device' : 'Delete the local draft',
-      draftLine: st.discarded ? 'The unsent note was deleted from this device.' : 'Unsent note kept on this device only, not synced: "Check P-02 oracle again at 12:05."', draftText: st.discarded ? 'No draft: you deleted it from this device before signing in.' : '"Check P-02 oracle again at 12:05."', deniedDraft: st.discarded ? 'Your unsent note was deleted from this device. Nothing was uploaded.' : 'Your unsent note stays on this device only. It was not uploaded and nobody else can see it. You can copy it or delete it.', noSync: st.synced || st.discarded, recBtn: st.recErr === 'ok' ? 'Continue to add a passkey' : 'Recover access',
+      signBack: () => go('code', { ret: true, code: '', codeErr: '' }), discard: () => { if (!st.synced) this.setState({ discarded: true }); }, noDraft: st.synced || st.discarded, discardLabel: st.discarded ? 'Local draft deleted from this device' : st.synced ? 'No local draft to delete' : 'Delete the local draft',
+      draftLine: st.discarded ? 'The unsent draft was deleted from this device.' : (st.synced ? 'No unsent draft is kept on this device.' : 'An unsent draft is kept on this device only. It was not synced.'), draftText: st.discarded ? 'No draft: you deleted it from this device before signing in.' : '"Check P-02 oracle again at 12:05."', deniedDraft: st.discarded ? 'Your unsent note was deleted from this device. Nothing was uploaded.' : st.synced ? 'No unsent note is kept on this device. It was saved to the team notes before your role changed.' : 'Your unsent note stays on this device only. It was not uploaded and nobody else can see it. You can copy it or delete it.', noSync: st.synced || st.discarded, recBtn: st.recErr === 'ok' ? 'Continue to add a passkey' : 'Recover access',
       syncLine: st.discarded ? 'Nothing to sync' : st.synced ? 'Synced at 12:33:10 UTC · visible to Reviewer 1 and Analyst 2' : 'Restored from this device · local only, not synced', syncFg: st.synced ? '#E5E5E5' : W, syncIcon: st.synced ? I.ok : I.dev,
       sync: () => this.setState({ synced: true }), synced: st.synced, syncLabel: st.synced ? 'Synced' : 'Save to the team notes',
       retryNet: () => go('signin')

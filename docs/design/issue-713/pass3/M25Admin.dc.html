@@ -34,7 +34,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 8px">Existing route · behaviour not verified</span>
         <span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 8px">Proposed: role scoping, grants, denials</span>
       </div>
-      <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · /admin/ · simulated clock 12:02:00 UTC, 15 Dec 2026 · signed in as {{ roleName }}</p>
+      <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · /admin/ · simulated clock {{ clock }} UTC, 15 Dec 2026{{ notReread }} · signed in as {{ roleName }}</p>
     </header>
     <div role="note" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 14px">No real billing or personal data. Every account, contact and invoice reference is synthetic and masked. Buttons here record a prototype decision only; none changes a real account.</div>
 
@@ -67,10 +67,10 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <section aria-labelledby="dn" role="alert" style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 10px; max-width: 760px">
         <div style="display: flex; gap: 10px; align-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg><h2 id="dn" style="margin: 0; font-size: 20px">403 · {{ tabName }} is not part of the {{ roleName }} role</h2></div>
         <p style="margin: 0">{{ denyText }} No rows, counts or names from this view were sent to your browser.</p>
-        <p style="margin: 0; color: #A3A3A3; font-size: 14px">Refusal logged as {{ denyRef }} at 12:02:00 UTC. You can still use the views marked in the rail above.</p>
+        <p style="margin: 0; color: #A3A3A3; font-size: 14px">Refusal logged as {{ denyRef }} at {{ clock }} UTC. You can still use the views marked in the rail above.</p>
         <sc-if value="{{ grantable }}" hint-placeholder-val="{{ false }}">
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-            <button type="button" onClick="{{ askGrant }}" disabled="{{ grantAsked }}" style="min-height: 44px; font: inherit; font-weight: 600; background: {{ askBg }}; color: {{ askFg }}; border: 0; border-radius: 6px; padding: 0 16px; cursor: pointer">{{ askLabel }}</button>
+            <button type="button" onClick="{{ askGrant }}" aria-disabled="{{ grantAsked }}" style="min-height: 44px; font: inherit; font-weight: 600; background: {{ askBg }}; color: {{ askFg }}; border: 0; border-radius: 6px; padding: 0 16px; cursor: pointer">{{ askLabel }}</button>
             <span style="font-size: 14px; color: #C4C4C4">{{ askNote }}</span>
           </div>
         </sc-if>
@@ -88,7 +88,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <sc-if value="{{ failing }}" hint-placeholder-val="{{ false }}">
             <div role="alert" style="margin: 12px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start">
               <strong>{{ tabName }} is unavailable</strong>
-              <span>The admin service did not answer at 12:02:00 UTC. Nothing is shown and nothing is counted as zero. No change was made.</span>
+              <span>The admin service did not answer at {{ clock }} UTC. Nothing is shown and nothing is counted as zero. No change was made.</span>
               <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; background: transparent; color: #FDE68A; border: 1px solid #6B5A0A; border-radius: 6px; padding: 0 14px; cursor: pointer">Try again</button>
             </div>
           </sc-if>
@@ -164,25 +164,29 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       </div>
     </section>
 
+    <sc-if value="{{ seesGrants }}" hint-placeholder-val="{{ true }}">
     <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <sc-if value="{{ seesGrants }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="gr" style="flex: 1 1 520px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
-        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 id="gr" style="margin: 0; font-size: 18px">Time-limited grants</h2><span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 id="gr" tabindex="-1" style="margin: 0; font-size: 18px">Time-limited grants</h2><span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span></div>
         <div style="overflow-x: auto">
           <table class="t" style="width: 100%; font-size: 14px">
-            <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Grants need a ticket and a second person; none lasts beyond 30 minutes</caption>
+            <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">{{ grantCap }} Grants need a ticket and a second person; none lasts beyond 30 minutes</caption>
             <thead><tr><th scope="col" style="width: 14%; color: #A3A3A3">Grant</th><th scope="col" style="width: 34%; color: #A3A3A3">Scope</th><th scope="col" style="width: 26%; color: #A3A3A3">Approved by</th><th scope="col" style="width: 26%; color: #A3A3A3">State</th></tr></thead>
             <tbody>
-              <tr><th scope="row">{{ g31.id }}</th><td>Support · Subscriptions, read-only · SUP-208</td><td>{{ g31.by }}</td><td style="color: {{ g31.fg }}">{{ g31.state }}</td></tr>
-              <tr><th scope="row">TG-29</th><td>Support · Member 41 full contact value · SUP-199</td><td>Reviewer 1</td><td>Expired 11:20:00 UTC</td></tr>
-              <tr><th scope="row">TG-27</th><td>Financial admin · invoice INV-••••204 detail</td><td>Refused by Reviewer 2</td><td>Refused · reason recorded</td></tr>
+              <sc-for list="{{ grantRows }}" as="g" hint-placeholder-count="2">
+                <tr><th scope="row">{{ g.id }}</th><td>{{ g.scope }}</td><td>{{ g.by }}</td><td style="color: {{ g.fg }}">{{ g.state }}</td></tr>
+              </sc-for>
             </tbody>
           </table>
         </div>
         <sc-if value="{{ hasStep }}" hint-placeholder-val="{{ false }}">
           <button type="button" onClick="{{ grantStep }}" style="align-self: flex-start; min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ stepLabel }}</button>
         </sc-if>
-        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Try it: as Support, open Subscriptions and request a grant.</p>
+        <sc-if value="{{ isSupport }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; font-size: 14px; color: #A3A3A3">Try it: open Subscriptions and request a grant.</p></sc-if>
       </section>
+      </sc-if>
+      <sc-if value="{{ seesReviews }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="rv" style="flex: 1 1 520px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
         <h2 id="rv" style="margin: 0; font-size: 18px">Access review history</h2>
         <div style="overflow-x: auto">
@@ -197,7 +201,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           </table>
         </div>
       </section>
+      </sc-if>
     </div>
+    </sc-if>
 
     <section aria-labelledby="stt" style="display: flex; flex-direction: column; gap: 8px">
       <h2 id="stt" style="margin: 0; font-size: 20px">State table</h2>
@@ -209,6 +215,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
             <tr><th scope="row">Allowed</th><td>Role includes the view</td><td>List and detail, masked references</td><td>Not needed</td></tr>
             <tr><th scope="row">Denied</th><td>Role lacks the view (403)</td><td>Explicit refusal naming the role needed; no data sent</td><td>Ticket-backed grant, or ask a role holder</td></tr>
             <tr><th scope="row">Grant pending</th><td>Grant requested</td><td>Still denied; request ID shown</td><td>Second person approves or refuses</td></tr>
+            <tr><th scope="row">Granted</th><td>A second person approved</td><td>Only the record on the ticket, references masked; a full value needs its own reveal grant</td><td>Ends after 30 minutes</td></tr>
             <tr><th scope="row">Grant expired</th><td>30 minutes passed</td><td>View cleared, back to Denied</td><td>Request again with the ticket</td></tr>
             <tr><th scope="row">Empty</th><td>Query returns no rows</td><td>Says what is empty; never “all clear”</td><td>Clear filters</td></tr>
             <tr><th scope="row">Unavailable</th><td>Service error or timeout</td><td>No rows, no zero counts</td><td>Try again; nothing changed</td></tr>
@@ -220,9 +227,10 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <h2 id="en" style="margin: 0; font-size: 18px">Notes for engineering</h2>
       <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: #E5E5E5">
         <li>Authorise on the server per view and per field: GET /admin/api/{view} returns 403 with {role_required, audit_id} and no body data. Hiding a tab in the client is not access control.</li>
-        <li>Masked fields arrive masked; the full value comes only from GET /admin/api/reveal/{ref} with an active grant_id, and each reveal writes an audit entry.</li>
-        <li>Grant record: {grant_id, holder_role, scope_view, ticket, approver, approved_at, expires_at ≤ +30 min}; approver ≠ requester is enforced server-side.</li>
+        <li>Masked fields arrive masked; the full value comes only from GET /admin/api/reveal/{ref} with an active reveal grant for that record; a view grant never unmasks. Each reveal and each refused reveal writes an audit entry.</li>
+        <li>Grant record: {grant_id, holder_role, scope_view, scope_record, ticket, approver, approved_at, expires_at ≤ +30 min}; approver ≠ requester is enforced server-side.</li>
         <li>Chatbot leads: store a lead only with consent_version and consented_at; withdrawal deletes the contact reference and keeps a tombstone.</li>
+        <li>The grant list returns the caller’s own grants only; the full list and access reviews go to the auditor. For any other role the panels are not in the response.</li>
         <li>Acceptance: each role sees exactly the matrix above; a denied request leaves no rows in the network response; empty and unavailable never render 0.</li>
       </ul>
     </section>
@@ -230,28 +238,56 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300}}'>
+const ACCESS = {
+  support:   { users: 'masked', subs: 'none', alerts: 'read', leads: 'masked', ret: 'none', health: 'read', audit: 'none' },
+  finance:   { users: 'masked', subs: 'full', alerts: 'none', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+  research:  { users: 'none', subs: 'none', alerts: 'full', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+  publisher: { users: 'none', subs: 'none', alerts: 'read', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+  auditor:   { users: 'masked', subs: 'read', alerts: 'read', leads: 'masked', ret: 'read', health: 'read', audit: 'read' }
+};
+const LEVEL = { full: 'Full', read: 'Read-only', masked: 'Masked', none: 'No access' };
+const VIEW = { users: 'Users', subs: 'Subscriptions', alerts: 'Alert cases', leads: 'Chatbot leads', ret: 'Retention', health: 'Health', audit: 'Audit log' };
+const ACTOR = { support: 'Support 2', finance: 'Financial admin', research: 'Risk research', publisher: 'Publisher', auditor: 'Auditor' };
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { role: 'support', scen: 'normal', tab: 'users', sel: 0, refOpen: false, grant: 'none', retried: false }; }
+  constructor(p) { super(p); this.state = { role: 'support', scen: 'normal', tab: 'users', sel: 0, refOpen: false, refAud: '', retried: false, grants: [], log: [], denyRef: '', seed521: false }; }
+  // Simulated access log. Each step is dated from the grant clock: 12:02:00, approval 40 s later, expiry 30 minutes after that.
+  hms(s) { return [s / 3600, (s / 60) % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':'); }
+  clockOf(st) { const g = st.grants[0]; return g ? (g.ex && g.ph === 'expired' ? g.ex : g.ap || g.at) : 43320; }
+  entry(st, actor, s, b, f) { const id = 'AUD-' + (5551 + st.log.length); return { id, log: [{ a: this.hms(this.clockOf(st)) + ' · ' + actor, s, b: b + ' · ' + id, f: [['Audit ID', id], ['Actor', actor], ...f] }, ...st.log] }; }
+  // Opening a view writes one entry: denied, failed or viewed. The first Support refusal on Subscriptions is the one already listed, AUD-5521.
+  opened(st) {
+    const actor = ACTOR[st.role], view = VIEW[st.tab], g = st.grants[0];
+    const byGrant = st.role === 'support' && st.tab === 'subs' && !!g && g.ph === 'granted';
+    if (ACCESS[st.role][st.tab] === 'none' && !byGrant) {
+      if (st.role === 'support' && st.tab === 'subs' && !g && !st.seed521) return { ...st, seed521: true, denyRef: 'AUD-5521' };
+      const e = this.entry(st, actor, 'Denied', 'Opened ' + view + ' · role lacks this view', [['Result', '403 · no data returned']]);
+      return { ...st, log: e.log, denyRef: e.id };
+    }
+    if (st.scen === 'fail' && !st.retried) return { ...st, log: this.entry(st, actor, 'Failed', 'Opened ' + view + ' · service did not answer', [['Result', 'No data returned']]).log };
+    if (st.scen === 'empty') return { ...st, log: this.entry(st, actor, 'Allowed', 'Viewed ' + view + ' · no rows returned', [['Result', 'Empty list']]).log };
+    if (byGrant) return { ...st, log: this.entry(st, actor, 'Allowed', 'Viewed Subscriptions · Member 58 only, masked · TG-' + g.n + ' · SUP-208', [['Grant', 'TG-' + g.n + ' · approved by Reviewer 1'], ['Fields', 'Masked only']]).log };
+    return { ...st, log: this.entry(st, actor, 'Allowed', 'Viewed ' + view, [['Access', LEVEL[ACCESS[st.role][st.tab]]]]).log };
+  }
+  go(patch) {
+    const st = this.state, n = { ...st, ...patch, sel: 0, refOpen: false, refAud: '' };
+    if (n.role === st.role && n.tab === st.tab && n.scen === st.scen && !patch.retried) { this.setState({ sel: 0, refOpen: false, refAud: '' }); return; }
+    if (!patch.retried) n.retried = false;
+    this.setState(this.opened(n));
+  }
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const R = [['support', 'Support'], ['finance', 'Financial admin'], ['research', 'Risk research'], ['publisher', 'Publisher'], ['auditor', 'Auditor']];
-    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, sel: 0, refOpen: false, retried: false }) }));
+    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.go({ role: k }) }));
     const SC = [['normal', 'Normal'], ['empty', 'Empty'], ['fail', 'Unavailable']];
-    const scens = SC.map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, retried: false }) }));
-    const M = {
-      support:   { users: 'masked', subs: 'none', alerts: 'read', leads: 'masked', ret: 'none', health: 'read', audit: 'none' },
-      finance:   { users: 'masked', subs: 'full', alerts: 'none', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
-      research:  { users: 'none', subs: 'none', alerts: 'full', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
-      publisher: { users: 'none', subs: 'none', alerts: 'read', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
-      auditor:   { users: 'masked', subs: 'read', alerts: 'read', leads: 'masked', ret: 'read', health: 'read', audit: 'read' }
-    };
-    const AL = { full: 'Full', read: 'Read-only', masked: 'Masked', none: 'No access' };
-    const T = [['users', 'Users'], ['subs', 'Subscriptions'], ['alerts', 'Alert cases'], ['leads', 'Chatbot leads'], ['ret', 'Retention'], ['health', 'Health'], ['audit', 'Audit log']];
+    const scens = SC.map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.go({ scen: k }) }));
+    const M = ACCESS, AL = LEVEL, T = Object.entries(VIEW);
+    const g = st.grants[0], phase = g ? g.ph : 'none', tg = g ? 'TG-' + g.n : '', until = g && g.ex ? this.hms(g.ex) : '';
+    const clock = this.hms(this.clockOf(st)), moved = clock !== '12:02:00';
     const role = st.role, m = M[role];
-    const granted = role === 'support' && st.tab === 'subs' && st.grant === 'granted';
+    const granted = role === 'support' && st.tab === 'subs' && phase === 'granted';
     const acc = m[st.tab] === 'none' && granted ? 'read' : m[st.tab];
-    const tabs = T.map(([k, name]) => { const on = st.tab === k; const a = m[k] === 'none' && role === 'support' && k === 'subs' && st.grant === 'granted' ? 'read' : m[k]; return { name, acc: AL[a], ...chip(on), subFg: on ? '#262626' : (a === 'none' ? '#A3A3A3' : '#C4C4C4'), pick: () => this.setState({ tab: k, sel: 0, refOpen: false, retried: false }) }; });
+    const tabs = T.map(([k, name]) => { const on = st.tab === k; const a = m[k] === 'none' && role === 'support' && k === 'subs' && phase === 'granted' ? 'read' : m[k]; return { name, acc: AL[a], ...chip(on), subFg: on ? '#262626' : (a === 'none' ? '#A3A3A3' : '#C4C4C4'), pick: () => this.go({ tab: k }) }; });
     const D = {
       users: { lead: 'Synthetic member accounts. Contact details are references only.', h1: 'Account', h3: 'Detail', cap: '3 synthetic accounts', e: ['No accounts match', 'Clear the search to see all synthetic accounts.'],
         rows: [
@@ -290,8 +326,9 @@ class Component extends DCLogic {
           { a: 'Scheduled jobs', s: 'Degraded', b: 'Last check 12:00:50 UTC · every 5 min · 2 of 5 jobs ran late', f: [['Status', 'Degraded'], ['Last check', '12:00:50 UTC'], ['Interval', 'Every 5 min'], ['Detail', '2 of 5 jobs ran late']] },
           { a: 'Email delivery', s: 'Not reported', b: 'Last check 11:40:00 UTC · every 5 min · overdue by 17 min', f: [['Status', 'Not reported'], ['Last check', '11:40:00 UTC · last result not used'], ['Interval', 'Every 5 min'], ['Overdue', '17 min at 12:02:00 UTC']] }
         ] },
-      audit: { lead: 'Access audit: every view, refusal, reveal and grant. Entries cannot be edited or deleted here.', h1: 'Time · actor', h3: 'Event', cap: '5 entries · 15 Dec 2026 · filtered to access events', e: ['No entries for this filter', 'Widen the time range. An empty result does not mean nothing happened.'],
+      audit: { lead: 'Access audit: every view, refusal, reveal and grant. Entries cannot be edited or deleted here.', h1: 'Time · actor', h3: 'Event', cap: (st.log.length + 5) + ' entries · 15 Dec 2026, from 11:00:00 UTC · filtered to access events', e: ['No entries for this filter', 'Widen the time range. An empty result does not mean nothing happened.'],
         rows: [
+          ...st.log,
           { a: '12:02:00 · Support 2', s: 'Denied', b: 'Opened Subscriptions · role lacks financial administration · AUD-5521', f: [['Audit ID', 'AUD-5521'], ['Actor', 'Support 2 · role Support'], ['Result', '403 · no data returned']] },
           { a: '12:01:05 · Support 2', s: 'Allowed', b: 'Viewed Users · Member 58 masked · SUP-208', f: [['Audit ID', 'AUD-5519'], ['Fields', 'Masked only']] },
           { a: '11:50:00 · Publisher 1', s: 'Proposed', b: 'Proposed hf-demo.2 for promotion · PR-14 · needs a second publisher', f: [['Audit ID', 'AUD-5510'], ['Link', 'Model registry PR-14']] },
@@ -299,46 +336,67 @@ class Component extends DCLogic {
           { a: '11:08:44 · Support 2', s: 'Revealed', b: 'Full value of CT-••••19 under TG-29 · SUP-199', f: [['Audit ID', 'AUD-5497'], ['Grant', 'TG-29 · approved by Reviewer 1']] }
         ] }
     };
-    const d = D[st.tab];
+    // A grant opens only the record on its ticket: Member 58, SUP-208.
+    const d = granted ? { ...D.subs, lead: 'Only Member 58, the record on ticket SUP-208. References stay masked.', cap: 'Member 58 only · grant ' + tg + ' · no real billing', e: ['No subscription for Member 58', 'The record on SUP-208 returned no subscription.'], rows: D.subs.rows.filter(x => x.a.startsWith('Member 58')) } : D[st.tab];
     const denied = acc === 'none';
     const failing = !denied && st.scen === 'fail' && !st.retried;
     const empty = !denied && !failing && st.scen === 'empty';
     const hasRows = !denied && !failing && !empty;
-    const amber = { Locked: 1, 'Past due': 1, Open: 1, 'Rule not set': 1, Stale: 1, Denied: 1, Quote: 1, Degraded: 1, 'Not reported': 1 };
+    const amber = { Locked: 1, 'Past due': 1, Open: 1, 'Rule not set': 1, Stale: 1, Denied: 1, Quote: 1, Degraded: 1, 'Not reported': 1, Refused: 1, Failed: 1 };
     const sel = Math.min(st.sel, d.rows.length - 1);
-    const rows = d.rows.map((r, i) => ({ a: r.a, s: r.s, b: r.b, sFg: amber[r.s] ? '#FACC15' : '#C4C4C4', on: i === sel ? 'true' : 'false', bd: i === sel ? '#E5E5E5' : 'transparent', rowBg: i === sel ? '#1A1A1A' : 'transparent', pick: () => this.setState({ sel: i, refOpen: false }) }));
+    const rows = d.rows.map((r, i) => ({ a: r.a, s: r.s, b: r.b, sFg: amber[r.s] ? '#FACC15' : '#C4C4C4', on: i === sel ? 'true' : 'false', bd: i === sel ? '#E5E5E5' : 'transparent', rowBg: i === sel ? '#1A1A1A' : 'transparent', pick: () => this.setState({ sel: i, refOpen: false, refAud: '' }) }));
     const r = d.rows[sel];
     const show = hasRows;
     const tabName = (T.find(t => t[0] === st.tab) || T[0])[1];
     const roleName = (R.find(x => x[0] === role) || R[0])[1];
     const denyFor = { users: 'support, financial administration or auditor', subs: 'financial administration or auditor', alerts: 'risk research, support, publisher or auditor', leads: 'support or auditor', ret: 'auditor', audit: 'auditor', health: 'any staff role' };
     const grantable = denied && role === 'support' && st.tab === 'subs';
-    const grantAsked = st.grant === 'pending';
-    const canReveal = granted;
-    const hasRef = show && !!r.ref;
-    const g31 = st.grant === 'expired' ? { id: 'TG-31', by: 'Reviewer 1 · 12:02:40', state: 'Expired 12:32:40 UTC · view cleared', fg: '#C4C4C4' } : st.grant === 'granted' ? { id: 'TG-31', by: 'Reviewer 1 · 12:02:40', state: 'Active until 12:32:40 UTC', fg: '#F5F5F5' } : st.grant === 'pending' ? { id: 'TG-31', by: 'Waiting for a second person', state: 'Pending', fg: '#FACC15' } : { id: 'TG-31', by: 'Not requested', state: 'Not requested', fg: '#A3A3A3' };
+    const grantAsked = phase === 'pending';
+    const hasRef = show && !!r.ref, refMasked = hasRef ? r.ref.slice(0, 5) + '••••' + r.ref.slice(-4) : '';
+    const SC31 = 'Support · Member 58 subscription, read-only, masked · SUP-208';
+    const mine = st.grants.map(x => ({ id: 'TG-' + x.n, scope: SC31, by: x.ap ? 'Reviewer 1 · ' + this.hms(x.ap) : 'Waiting for a second person', state: x.ph === 'expired' ? 'Expired ' + this.hms(x.ex) + ' UTC · view cleared' : x.ph === 'granted' ? 'Active until ' + this.hms(x.ex) + ' UTC' : 'Pending', fg: x.ph === 'pending' ? '#FACC15' : x.ph === 'granted' ? '#F5F5F5' : '#C4C4C4' }));
+    const own29 = { id: 'TG-29', scope: 'Support · Member 41 full contact value · SUP-199', by: 'Reviewer 1', state: 'Expired 11:20:00 UTC', fg: '#C4C4C4' };
+    const own27 = { id: 'TG-27', scope: 'Financial admin · invoice INV-••••204 detail', by: 'Refused by Reviewer 2', state: 'Refused · reason recorded', fg: '#C4C4C4' };
+    const grantRows = role === 'auditor' ? [...mine, own29, own27] : role === 'support' ? [...mine, own29] : role === 'finance' ? [own27] : [];
     return {
       roles, scens, tabs, roleName, tabName, denied, allowed: !denied,
-      denyText: tabName + ' needs ' + denyFor[st.tab] + '.', denyRef: role === 'support' && st.tab === 'subs' ? 'AUD-5521' : 'AUD-5524',
-      grantable, grantAsked, askGrant: () => this.setState({ grant: 'pending' }),
+      denyText: tabName + ' needs ' + denyFor[st.tab] + '.', denyRef: st.denyRef, clock, notReread: moved ? ' · lists were read at 12:02:00 UTC and not re-read' : '',
+      grantable, grantAsked: grantAsked ? 'true' : 'false',
+      askGrant: () => {
+        if (grantAsked) return;
+        const n = g ? g.n + 1 : 31, s0 = { ...st, grants: [{ n, ph: 'pending', at: this.clockOf(st) }, ...st.grants] };
+        this.setState({ ...s0, log: this.entry(s0, 'Support 2', 'Requested', 'Requested TG-' + n + ' · Member 58 subscription, read-only, masked · SUP-208', [['Grant', 'TG-' + n], ['Ticket', 'SUP-208'], ['Result', 'Waiting for a second person']]).log });
+      },
       askBg: grantAsked ? '#262626' : '#00F5FF', askFg: grantAsked ? '#C4C4C4' : '#0A0A0A',
-      askLabel: grantAsked ? 'Grant TG-31 pending' : (st.grant === 'expired' ? 'TG-31 expired · request a new grant' : 'Request a 30-minute read-only grant'),
-      askNote: grantAsked ? 'Reviewer 1 must approve. See Time-limited grants below.' : 'Needs ticket SUP-208 and a second person.',
-      accLabel: AL[acc] + (granted ? ' · grant TG-31 until 12:32:40' : ''), tabLead: d.lead,
-      failing, retry: () => this.setState({ retried: true }), empty, emptyTitle: d.e[0], emptyText: d.e[1],
+      askLabel: grantAsked ? 'Grant ' + tg + ' pending' : (phase === 'expired' ? tg + ' expired · request a new grant' : 'Request a 30-minute read-only grant'),
+      askNote: grantAsked ? 'Reviewer 1 must approve. See Time-limited grants below.' : 'Needs ticket SUP-208 and a second person. Covers Member 58 only, with masked references.',
+      accLabel: AL[acc] + (granted ? ' · grant ' + tg + ' · Member 58 only · until ' + until : ''), tabLead: d.lead,
+      failing, retry: () => this.go({ retried: true }), empty, emptyTitle: d.e[0], emptyText: d.e[1],
       hasRows, caption: d.cap, h1: d.h1, h3: d.h3, rows,
       dTitle: show ? r.a : (denied ? 'Nothing to show' : 'No selection'),
       dFields: show ? r.f.map(([k, v]) => ({ k, v })) : [{ k: 'Detail', v: denied ? 'Denied: no data was loaded.' : (failing ? 'Unavailable: try again.' : 'Nothing selected because the list is empty.') }],
       hasRef, refOpen: st.refOpen ? 'true' : 'false',
-      refShown: hasRef ? (st.refOpen && canReveal ? r.ref : r.ref.slice(0, 5) + '••••' + r.ref.slice(-4)) : '',
-      refBtn: st.refOpen ? (canReveal ? 'Hide full value' : 'Close') : 'Show full value',
-      refNote: !st.refOpen ? 'Showing the full value is logged.' : (canReveal ? 'Shown under grant TG-31 · logged as reveal AUD-5530 · synthetic value.' : 'Not shown: a reveal needs an active grant for this record. Request one from the ticket.'),
-      toggleRef: () => this.setState({ refOpen: !st.refOpen }),
+      refShown: hasRef ? refMasked : '',
+      refBtn: st.refOpen ? 'Close' : 'Show full value',
+      refNote: !st.refOpen ? 'A full value needs its own reveal grant. Every attempt is logged.' : 'Not shown: ' + (granted ? tg + ' covers masked references only. A' : 'a') + ' full value needs a separate reveal grant for this record. Refusal logged as ' + st.refAud + '.',
+      toggleRef: () => {
+        if (st.refOpen) { this.setState({ refOpen: false, refAud: '' }); return; }
+        const e = this.entry(st, ACTOR[role], 'Refused', 'Asked for the full value of ' + refMasked + ' · no reveal grant', [['Reference', refMasked], ['Result', 'Not shown · stays masked'], ...(granted ? [['Grant', tg + ' · masked references only']] : [])]);
+        this.setState({ refOpen: true, refAud: e.id, log: e.log });
+      },
       isHealthTab: !denied && st.tab === 'health', readOnly: show && acc !== 'full',
-      readOnlyText: role === 'auditor' ? 'Auditor: read-only. Every change control is absent for this role.' : (acc === 'masked' ? 'Masked view: references only. Full values need a logged, ticket-backed grant.' : 'Read-only for your role. Changes are made by the role that owns this view.'),
-      g31, hasStep: st.grant === 'pending' || st.grant === 'granted',
-      stepLabel: st.grant === 'pending' ? 'Simulate: Reviewer 1 approves TG-31' : 'Simulate: clock passes 12:32:40 (grant expires)',
-      grantStep: () => this.setState({ grant: st.grant === 'pending' ? 'granted' : 'expired', refOpen: false })
+      readOnlyText: role === 'auditor' ? 'Auditor: read-only. Every change control is absent for this role.' : (granted ? 'Read-only under ' + tg + ', for Member 58 only, until ' + until + ' UTC. Every view is logged.' : acc === 'masked' ? 'Masked view: references only. Full values need a logged, ticket-backed grant.' : 'Read-only for your role. Changes are made by the role that owns this view.'),
+      seesGrants: role === 'support' || role === 'finance' || role === 'auditor', seesReviews: role === 'auditor', isSupport: role === 'support',
+      grantRows, grantCap: role === 'auditor' ? 'All grants ·' : 'Your role’s own grants only ·',
+      hasStep: role === 'support' && (phase === 'pending' || phase === 'granted'),
+      stepLabel: phase === 'pending' ? 'Simulate: Reviewer 1 approves ' + tg : 'Simulate: clock passes ' + until + ' (grant expires)',
+      grantStep: () => {
+        const ok = phase === 'pending', ap = g.at + 40;
+        const s0 = { ...st, refOpen: false, refAud: '', sel: 0, grants: [ok ? { ...g, ph: 'granted', ap, ex: ap + 1800 } : { ...g, ph: 'expired' }, ...st.grants.slice(1)] };
+        s0.log = (ok ? this.entry(s0, 'Reviewer 1', 'Approved', 'Approved ' + tg + ' for Support 2 · Member 58 subscription, read-only, masked · SUP-208', [['Grant', tg], ['Expires', this.hms(ap + 1800) + ' UTC']])
+          : this.entry(s0, 'system', 'Expired', 'Grant ' + tg + ' expired · view access removed', [['Grant', tg]])).log;
+        this.setState(st.tab === 'subs' ? this.opened(s0) : s0, () => { const h = document.getElementById('gr'); if (!ok && h) h.focus(); });
+      }
     };
   }
 }
