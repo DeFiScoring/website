@@ -182,19 +182,19 @@ cannot report them. Reproduce with `node scripts/measure-read-api.mjs` (about
 
 | Request | Bytes, 25 | Statements, 25 | Rows read, 25 | Bytes, 100 | Statements, 100 | Rows read, 100 |
 |---|---:|---:|---:|---:|---:|---:|
-| Asset list, whole catalogue | 25546 | 7 | 179 | 100400 | 7 | 704 |
-| Asset list, 10 per page | 10739 | 7 | 179 | 10754 | 7 | 704 |
-| Asset search | 11597 | 7 | 179 | 11598 | 7 | 704 |
-| One asset | 2252 | 14 | 17 | 2252 | 14 | 17 |
-| Ranking, whole cohort | 18150 | 8 | 179 | 67359 | 8 | 704 |
-| Ranking, 10 per page | 8509 | 8 | 179 | 8516 | 8 | 704 |
-| Ranking by snapshot id | 18196 | 8 | 179 | 67405 | 8 | 704 |
+| Asset list, whole catalogue | 30301 | 7 | 254 | 119480 | 7 | 1004 |
+| Asset list, 10 per page | 12639 | 7 | 254 | 12662 | 7 | 1004 |
+| Asset search | 13696 | 7 | 254 | 13697 | 7 | 1004 |
+| One asset | 2443 | 14 | 20 | 2443 | 14 | 20 |
+| Ranking, whole cohort | 17790 | 8 | 229 | 65949 | 8 | 904 |
+| Ranking, 10 per page | 8369 | 8 | 229 | 8376 | 8 | 904 |
+| Ranking by snapshot id | 17836 | 8 | 229 | 65995 | 8 | 904 |
 | One capitalization | 1447 | 6 | 19 | 1447 | 6 | 56 |
 | Capitalization history | 738 | 2 | 28 | 738 | 2 | 103 |
 
 The first measurement read 435 rows more for every check that a table exists,
 because it asked `sqlite_master`, which has no index. One asset made that check
-five times and read 2,192 rows; it now reads 17. The checks now name the table
+five times and read 2,195 rows; it now reads 20. The checks now name the table
 instead, and `test/read-api-v1.mjs` and `test/read-api-v1-caps.mjs` fail if a public read asks
 `sqlite_master` again.
 

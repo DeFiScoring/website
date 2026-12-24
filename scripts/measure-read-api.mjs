@@ -33,8 +33,9 @@ export async function seed(n) {
     const id = await mintRegistryId(db, "asset");
     ids.push(id);
     await createAsset(db, { id, status: "active", validFrom: T - HOUR }, prov("a" + i), { reason: "fixture", eventKey: "measure:a" + i });
-    for (const [nameKind, value] of [["ticker", "T" + i], ["display", "Synthetic asset " + i]]) {
-      await addName(db, { subjectId: id, nameKind, value, validFrom: T - HOUR }, prov(nameKind + i), { reason: "fixture", eventKey: `measure:${nameKind}${i}` });
+    for (const [nameKind, value] of [["ticker", "T" + i], ["display_name", "Synthetic asset " + i]]) {
+      const w = await addName(db, { subjectId: id, nameKind, value, validFrom: T - HOUR }, prov(nameKind + i), { reason: "fixture", eventKey: `measure:${nameKind}${i}` });
+      if (w.status !== "applied") throw new Error(`seed: ${nameKind} name was ${w.status}`);
     }
     await recordDecision(db, { subject: { subject_type: "asset", subject_id: id }, decided_at: T - HOUR, class: "protocol_token", chains: ["eip155:1"],
       override: { decision: "included", reason: "fixture", actor: "steward:fixture", expires_at: NOW + 24 * HOUR } });
