@@ -508,7 +508,7 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
 {
   const item = (o = {}) => ({ event_id: "e", rule_id: "r", occurred_at: 1, payload: { type: "breached", at: 1, content: { metric_label: "Evidence coverage", subject_type: "asset", subject_id: "<b>x</b>\r\nBcc: a", comparator: "below", unit: "%", trigger: 80, value: 1.005, permalink: "/x\"><script>", ...o } } });
   const m = render({ items: [item()], digest: false });
-  check("text from data cannot add a mail header or markup", !/[\r\n]/.test(m.subject) && !/<script|<b>x/.test(m.html) && !/<script|<b>x/.test(m.telegram), m);
+  check("text from data cannot add a mail header or markup", !/[\r\n]/.test(m.subject) && [m.html, m.telegram].every((t) => !["<script", "<b>x"].some((tag) => t.toLowerCase().includes(tag))), m);
   const big = render({ items: Array.from({ length: 80 }, () => item({ subject_id: "ast_x" })), digest: true });
   check("a long digest stays under Telegram's limit, says what is left out, and closes its tags", big.telegram.length <= 4096 && /more alerts are listed/.test(big.telegram) && (big.telegram.match(/<b>/g) || []).length === (big.telegram.match(/<\/b>/g) || []).length, big.telegram.length);
   const model = render({ items: [item({ coincides_with_model_change: true })], digest: false });
