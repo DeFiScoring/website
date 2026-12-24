@@ -85,7 +85,7 @@ export function malformedField(d, now) {
 
 export async function handleAdminCorrectionsQueue(request, env) {
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { allow: "GET", "cache-control": "no-store" } });
-  const auth = await requirePermission(request, env, PERMISSION);
+  const auth = await requirePermission(request, env, "corrections.apply");
   if (auth instanceof Response) return auth;
   const q = new URL(request.url).searchParams;
   const limit = q.get("limit") == null ? DEFAULT_LIMIT : Number(q.get("limit"));
@@ -103,7 +103,7 @@ export async function handleAdminCorrectionsQueue(request, env) {
 
 export async function handleAdminCorrectionDecision(request, env, requestId, deps = {}) {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST", "cache-control": "no-store" } });
-  const auth = await requirePermission(request, env, PERMISSION);
+  const auth = await requirePermission(request, env, "corrections.apply");
   if (auth instanceof Response) return auth;
   const db = env.HEALTH_DB, now = deps.now ?? Date.now();
   if (!REQUEST_ID.test(requestId || "")) return refuse(404, "request_not_found");

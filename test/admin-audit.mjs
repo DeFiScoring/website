@@ -271,8 +271,8 @@ function wellFormed(r, action, outcome) {
   // Every exported admin handler is named in exactly one group, so a new one
   // fails here until someone says how it is audited.
   const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
-    "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "LeadsList", "AlertDeliveries"];
-  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay"];
+    "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "LeadsList", "AlertDeliveries", "CorrectionsQueue"];
+  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "CorrectionDecision"];
   // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).
   const IN_LIB = ["RoleGrant", "RoleChange", "RoleRevoke", "RoleRevokeAll", "OwnerBootstrap", "RecoveryRequest", "RecoveryVerify", "RecoveryCancel", "RecoveryComplete",
     "NodeRegister", "NodeTransition", "CredentialAdd", "CredentialOperation"];
