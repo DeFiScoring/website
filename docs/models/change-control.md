@@ -162,7 +162,7 @@ The limits and fractions are fixture values chosen to exercise the paths; real l
 ## Public reads
 - `listTransitionsPublic(version_id)` is the body for `GET /api/v1/models/{id}/transitions`. It returns roles, reasons and times, no people.
 - `changelog(family_id)` returns one entry per promoted version, newest first, with the card reference and a withdrawn flag; served as `GET /api/v1/models/changelog?family=<family_id>`.
-- Both are served by `worker/handlers/v1/models.js`, which is not routed yet: the `V1_ROUTES` entries are requested from S03 on #200. A link from methodology.md to the changelog is requested from its owner.
+- Both are served by `worker/handlers/v1/models.js`, routed through `V1_ROUTES`. A link from methodology.md to the changelog is requested from its owner.
 
 ## Not set yet
 - The number of shadow cycles, the canary fraction and the guardrail limits are arguments. The test uses fixture values only; real values follow baseline measurement (#247/#118).

@@ -10,89 +10,22 @@
     "colour": 46,
     "font": 3
   },
-  "assets/css/color/aqua.css": {
-    "colour": 2
-  },
-  "assets/css/color/blue.css": {
-    "colour": 3
-  },
-  "assets/css/color/brown.css": {
-    "colour": 1
-  },
-  "assets/css/color/cobalt.css": {
-    "colour": 3
-  },
-  "assets/css/color/green.css": {
-    "colour": 2
-  },
-  "assets/css/color/hibiscus.css": {
-    "colour": 2
-  },
-  "assets/css/color/leaf.css": {
-    "colour": 3
-  },
-  "assets/css/color/meander.css": {
-    "colour": 4
-  },
-  "assets/css/color/orange.css": {
-    "colour": 2
-  },
-  "assets/css/color/pink.css": {
-    "colour": 2
-  },
-  "assets/css/color/purple.css": {
-    "colour": 1
-  },
-  "assets/css/color/red.css": {
-    "colour": 3
-  },
-  "assets/css/color/rose.css": {
-    "colour": 1
-  },
-  "assets/css/color/sky.css": {
-    "colour": 1
-  },
-  "assets/css/color/teal.css": {
-    "colour": 1
-  },
-  "assets/css/color/violet.css": {
-    "colour": 1
-  },
-  "assets/css/color/yellow.css": {
-    "colour": 3
-  },
   "assets/css/dashboard.css": {
     "colour": 109,
     "font": 4,
     "numeric": 7
   },
-  "assets/css/font/font1.css": {
-    "font": 1
-  },
-  "assets/css/font/font2.css": {
-    "font": 1
-  },
-  "assets/css/font/font3.css": {
-    "font": 2
-  },
-  "assets/css/font/font4.css": {
-    "font": 1
-  },
-  "assets/css/font/font5.css": {
-    "font": 1
-  },
   "assets/css/footer.css": {
-    "colour": 27
+    "colour": 24
   },
   "assets/css/landing.css": {
-    "colour": 90,
-    "numeric": 3
+    "colour": 87
   },
   "assets/css/onboarding.css": {
     "colour": 22
   },
   "assets/css/pricing.css": {
-    "colour": 44
+    "colour": 43
   },
   "assets/css/research.css": {
     "colour": 31,
@@ -100,8 +33,7 @@
     "numeric": 7
   },
   "assets/css/score-breakdown.css": {
-    "colour": 32,
-    "numeric": 1
+    "colour": 27
   },
   "assets/css/states.css": {
     "font": 1,

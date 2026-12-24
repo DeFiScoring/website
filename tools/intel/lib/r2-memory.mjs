@@ -1,6 +1,7 @@
 // tools/intel/lib/r2-memory.mjs: an in-memory, R2-shaped bucket for offline
 // tests (INT-020, #1088). It covers the subset cas.mjs uses: head, get, put
-// with `sha256` and `onlyIf: { etagDoesNotMatch: "*" }`, list with
+// with `sha256` and `onlyIf: { etagDoesNotMatch: "*" }` or `{ etagMatches }`
+// (channel-store.mjs), list with
 // prefix/limit/cursor, and delete. test/intel-r2-cas.mjs runs the same
 // scenarios against Miniflare's R2 to keep this double honest.
 //
@@ -40,6 +41,7 @@ export class MemoryR2 {
     // R2 evaluates the condition atomically with the write: check it after
     // the last await, so the check and the set below cannot interleave.
     if (opts.onlyIf?.etagDoesNotMatch === "*" && this.objects.has(key)) return null;
+    if (opts.onlyIf?.etagMatches !== undefined && this.objects.get(key)?.etag !== opts.onlyIf.etagMatches) return null;
     this.puts++;
     const rec = { bytes, etag: actual.slice(0, 32), uploaded: Date.now(), httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {}, sha256: opts.sha256 || null };
     this.objects.set(key, rec);

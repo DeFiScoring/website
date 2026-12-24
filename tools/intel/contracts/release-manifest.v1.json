@@ -59,7 +59,7 @@
   "envelope": "{ manifest, signatures: [{ alg, key_id, sig: base64url }] } (1 to 4 signatures; every one must be by a trusted, unrevoked key and valid)",
   "deterministic": true
  },
- "trust_root": "{ key_id: { publicKey, revoked_at? } } held by the client (INTEL_RELEASE_PUBLIC_KEYS); a key revoked at or before created_at refuses the release",
+ "trust_root": "{ key_id: { publicKey, revoked_at? } } held by the client (INTEL_RELEASE_PUBLIC_KEYS); a key whose revoked_at is not later than the time of verification refuses the release, whatever created_at says",
  "max_validity_days": 30,
  "max_clock_skew_seconds": 300,
  "max_entries": 10000,
@@ -73,7 +73,7 @@
   "ci-internal",
   "knowledge-candidate"
  ],
- "build_rule": "An item is released only if its admission record is admitted, its last applied approval carries the current digest and gates.reviewer = allowed (unless requireReviewerGate is false), its data class is releasable, rightsPermit allows every release use at created_at, and its object bytes hash to the approved digest. Every other item is excluded with a reason.",
+ "build_rule": "An item is released only if its admission record, rebuilt by replaying the verified log, is admitted, its last applied approval carries the current digest and gates.reviewer = allowed (unless requireReviewerGate is false), its data class is releasable, rightsPermit allows every release use at created_at, and its object bytes hash to the approved digest. Every other item is excluded with a reason.",
  "verify_order": [
   "structure",
   "canonical bytes (when given)",

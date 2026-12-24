@@ -322,6 +322,33 @@ function contrastOf(sel) {
       ok("#1043 rule form 403: a refused wallet list is not 'No linked wallets'", /could not be loaded/.test(o) && !/No linked wallets/.test(o), o);
       await w.ctx.close();
     });
+    // The session can answer before dashboard.js has loaded. The page must still
+    // learn which wallet is signed in, or that nobody is.
+    const OTHER = "0x" + "b2".repeat(20);
+    for (const [label, me, status, stored, want, never] of [
+      ["signed in", ME.member, 200, null, /No score yet/, /Sign in with your wallet/],
+      ["ended session", ME.member, 401, null, /Session ended — sign in again/, /Sign in with your wallet/],
+      ["refused", ME.member, 403, null, /Score access denied/, /Sign in with your wallet/],
+      ["signed out, earlier wallet saved", null, 200, OTHER, /Sign in with your wallet/, /No score yet/],
+    ]) jobs.push(async () => {
+      const { ctx, page } = await open("/account/privacy/", { me, api: answer(status) });
+      await page.evaluate((w) => w ? localStorage.setItem("defi.wallet", w) : localStorage.removeItem("defi.wallet"), stored);
+      let session = false, early = null;
+      page.on("response", (r) => { if (r.url().includes("/api/auth/me")) session = true; });
+      await page.route(/\/assets\/js\/dashboard\.js/, async (r) => {
+        for (let i = 0; i < 50 && !session; i++) await new Promise((d) => setTimeout(d, 50));
+        await new Promise((d) => setTimeout(d, 400));
+        early = await page.evaluate(() => window.DefiAuth.snapshot().ready && !window.DefiState);
+        await r.continue();
+      });
+      await page.goto(base + "/dashboard/score/");
+      await page.waitForTimeout(1200);
+      const t = await page.evaluate(() => document.getElementById("defi-main").innerText);
+      ok(`#1043 late dashboard.js, ${label}: the session did answer first`, early === true, early);
+      ok(`#1043 late dashboard.js, ${label}: the page follows the session`, want.test(t) && !never.test(t), t.slice(0, 600));
+      ok(`#1043 late dashboard.js, ${label}: active wallet`, (await page.evaluate(() => window.DefiState.wallet)) === (me ? WALLET : null));
+      await ctx.close();
+    });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 

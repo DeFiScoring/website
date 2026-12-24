@@ -12,3 +12,4 @@
   Instruction-like text in evidence quotes is flagged. A release needs every flag acknowledged by a reviewer other than the submitter.
 - An end-to-end run covers a synthetic CI failure, a reviewed repair, the check, a signed release (test double), sync and local retrieval. The injected text reaches the client only as untrusted quoted evidence.
 - Nothing is deployed, and no real data or keys are used.
+- The self-approval check ignores case, width and surrounding spaces in ids, and treats an unknown submitter as a refusal.

@@ -7,7 +7,7 @@ import { admit, buildArchive } from "../validation/lib/pit-archive.js";
 import { BASELINES } from "../validation/lib/baselines.js";
 import {
   checkCurrencyInvariance, sensitivityTable, checkShockResponse, compareSensitivity,
-  countBandChanges, checkOutageFamily, checkStaleQuarantine, OUTAGE_MODES,
+  countBandChanges, checkOutageFamily, checkStaleQuarantine, OUTAGE_MODES, IMPOSSIBLE_OBSERVATIONS,
   checkShockMembership, rankCohort,
 } from "../validation/lib/invariants.js";
 import {
@@ -97,6 +97,14 @@ const table = sensitivityTable(model, BASE_INPUTS, SHOCKS, MAGNITUDES, { now: NO
   const z = checkOutageFamily(broken.zero_substitute, BASE_INPUTS, { now: NOW });
   check("outage: a model that substitutes zeros is caught (rated_despite_outage / zero_substituted)",
     !z.ok && z.failures.some((f) => f.kind === "zero_substituted") && z.failures.some((f) => f.kind === "rated_despite_outage"), z.failures.slice(0, 3));
+  const im = checkOutageFamily(model, BASE_INPUTS, { now: NOW }, { table: IMPOSSIBLE_OBSERVATIONS });
+  check("outage: an observed value that is null, absent, NaN or infinite is a gap with a reason (4 inputs x 4), never zero or NaN",
+    im.ok && im.cells.length === 16, im.failures);
+  const nan = checkOutageFamily(broken.nan_passthrough, BASE_INPUTS, { now: NOW }, { table: IMPOSSIBLE_OBSERVATIONS });
+  check("outage: a model that lets NaN through is caught on every input (non_finite_severity)",
+    !nan.ok && Object.keys(BASE_INPUTS).every((k) => nan.failures.some((f) => f.input === k && f.mode === "observed_nan" && f.kind === "non_finite_severity")), nan.failures.slice(0, 3));
+  const zi = checkOutageFamily(broken.zero_substitute, BASE_INPUTS, { now: NOW }, { table: IMPOSSIBLE_OBSERVATIONS });
+  check("outage: a model that reads an observed gap as zero is caught", zi.failures.some((f) => f.mode === "observed_null" && f.kind === "zero_substituted"), zi.failures.slice(0, 3));
   const two = model({ ...BASE_INPUTS, drawdown: OUTAGE_MODES.timeout(BASE_INPUTS.drawdown), depth: OUTAGE_MODES.error(BASE_INPUTS.depth) }, { now: NOW });
   check("outage: losing inputs below the coverage floor abstains with both reasons",
     two.status === "abstained" && two.severity === null && two.reasons.some((r) => r.startsWith("drawdown")) && two.reasons.some((r) => r.startsWith("depth")), two);
@@ -140,6 +148,18 @@ const table = sensitivityTable(model, BASE_INPUTS, SHOCKS, MAGNITUDES, { now: NO
   check("quarantine: the model abstains once coverage falls below the floor", r.steps.some((s) => s.status === "abstained") && r.steps[r.steps.length - 1].status === "abstained");
   const nq = checkStaleQuarantine(broken.no_quarantine, BASE_INPUTS, PARAMS.budgets_ms, times, { coverage_floor: PARAMS.coverage_floor });
   check("quarantine: a model that keeps using aged inputs is caught", !nq.ok && nq.failures.some((f) => f.kind === "quarantine_mismatch"));
+  // A value with no known age: undated, unreadable date, or dated after the clock.
+  const day = [new Date(base).toISOString()];
+  const opt = { coverage_floor: PARAMS.coverage_floor };
+  for (const [label, as_of] of [["no date", null], ["an unreadable date", "yesterday"], ["a date 1 ms in the future", new Date(base + 1).toISOString()]]) {
+    const inputs = { ...BASE_INPUTS, depth: { ...BASE_INPUTS.depth, as_of } };
+    const u = checkStaleQuarantine(model, inputs, PARAMS.budgets_ms, day, opt);
+    check(`quarantine: a value with ${label} is quarantined, not treated as fresh`, u.ok && u.steps[0].quarantined.join() === "depth", u);
+    const uf = checkStaleQuarantine(broken.undated_is_fresh, inputs, PARAMS.budgets_ms, day, opt);
+    check(`quarantine: a model that uses a value with ${label} is caught`, uf.failures.some((f) => f.kind === "quarantine_mismatch"), uf.failures);
+  }
+  const now0 = checkStaleQuarantine(model, { ...BASE_INPUTS, depth: { ...BASE_INPUTS.depth, as_of: day[0] } }, PARAMS.budgets_ms, day, opt);
+  check("quarantine: a value dated exactly at the clock is fresh", now0.ok && now0.steps[0].quarantined.length === 0, now0);
 }
 {
   // On a real subject: the liquidity baseline's 2-day depth budget, exactly.

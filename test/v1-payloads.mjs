@@ -26,6 +26,7 @@ import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js"
 import { createEntity, addRelationship } from "../worker/lib/registry.js";
 import { recordDecision, evaluate, decisionAt } from "../worker/lib/inclusion.js";
 import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/lib/observations.js";
+import { registerLegacyModels } from "../worker/lib/model-registry.js";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
 import { computeCoverage, persistCoverage } from "../worker/lib/coverage.js";
@@ -116,6 +117,8 @@ async function world() {
   const rq2 = (await submitRequest(db, { subject_id: B, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/b"] }, { now: T })).request_id;
   await stewardAction(db, rq2, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
     apply: { op: "correct", reason: "corrections #158", args: { subjectId: B, nameKind: "ticker", value: "ABD" }, prov: prov(T + 2 * H, "corr") } }, { now: T + 2 * H });
+  // The model registry as #176 registers it: the models already in use.
+  await registerLegacyModels(db, iso(T - 30 * DAY));
   return { db, ranked, withheld, E, B, X, tomb: LC["03-redenomination"].ids.A, deployed: LC["02-contract-migration"].ids.A };
 }
 
@@ -149,6 +152,19 @@ function requests(w) {
     g("asset-evidence-unknown", `/api/v1/assets/${w.ranked}/evidence`),
     { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
+    // Model registry reads (#176, #185).
+    g("models", "/api/v1/models"),
+    g("model", "/api/v1/models/wallet-credit@2026.11"),
+    g("model-unknown", "/api/v1/models/wallet-credit@0.0.0"),
+    g("model-transitions", "/api/v1/models/wallet-credit@2026.11/transitions"),
+    g("model-changelog", "/api/v1/models/changelog?family=wallet-credit"),
+    { ...g("models-unavailable", "/api/v1/models"), broken: true },
+    // Model history, coverage history and revisions (#252). No risk snapshot
+    // exists here; populated bodies are checked in test/model-history.mjs.
+    g("model-history", "/api/v1/models/history?family=wallet-credit"),
+    g("coverage-history-none", "/api/v1/coverage/history?cohort=fungible"),
+    g("revisions-none", "/api/v1/revisions?cohort=fungible"),
+    { ...g("revisions-unavailable", "/api/v1/revisions?cohort=fungible"), broken: true },
     // Snapshot reads (#179): routed, own body shape (not the envelope) until
     // S03 rules. No risk snapshot exists in this world, so these pin the
     // empty and unknown answers; populated bodies are pinned by test/snapshot.mjs.
@@ -290,7 +306,7 @@ check("two independent builds give byte-identical payloads", JSON.stringify(A) =
   Object.keys(A).filter((k) => JSON.stringify(A[k]) !== JSON.stringify(Bb[k])));
 
 // Every route in V1_ROUTES has at least one pinned example.
-const tpl = (u) => u.split("?")[0].replace(/\/snapshots\/[0-9a-f]{64}/, "/snapshots/{id}").replace(/\/items\/[^/]+\/[^/]+/, "/items/{subject_type}/{subject_id}").replace(/\/(ast|ent)_[^/]+/g, "/$1").replace(/rankings\/fungible/, "rankings/{cohort}");
+const tpl = (u) => u.split("?")[0].replace(/\/models\/[^/]+@[^/]+/, "/models/{id}").replace(/\/snapshots\/[0-9a-f]{64}/, "/snapshots/{id}").replace(/\/items\/[^/]+\/[^/]+/, "/items/{subject_type}/{subject_id}").replace(/\/(ast|ent)_[^/]+/g, "/$1").replace(/rankings\/fungible/, "rankings/{cohort}");
 const covered = new Set(Object.values(A).map((p) => `${p.request.method} ${tpl(p.request.url).replace(/\/ast\b/, "/{id}").replace(/\/ent\b/, "/{id}")}`));
 const missing = V1_ROUTES.filter((r) => !covered.has(`${r.method} ${r.path}`)).map((r) => `${r.method} ${r.path}`);
 check("every V1_ROUTES row has a pinned example", missing.length === 0, missing);

@@ -46,6 +46,13 @@
     }
   }
 
+  // The linked wallet in use, or the primary one if that is not linked.
+  function activeWallet(s) {
+    var primary = s.primaryWallet || (s.wallets[0] && s.wallets[0].wallet_address) || null;
+    var active = window.DefiState && window.DefiState.wallet ? window.DefiState.wallet.toLowerCase() : primary;
+    return s.wallets.some(function (w) { return w.wallet_address === active; }) ? active : primary;
+  }
+
   /* ---------- render ---------- */
 
   function render(s) {
@@ -78,11 +85,7 @@
       return;
     }
 
-    var primary = s.primaryWallet || (s.wallets[0] && s.wallets[0].wallet_address) || null;
-    var active = window.DefiState && window.DefiState.wallet ? window.DefiState.wallet.toLowerCase() : primary;
-    if (!s.wallets.some(function (w) { return w.wallet_address === active; })) {
-      active = primary;
-    }
+    var active = activeWallet(s);
     setLegacyWallet(active);
 
     if (status) {
@@ -333,6 +336,15 @@
   window.addEventListener("defi:session-expired", renderExpired);
 
   if (window.DefiAuth) {
+    // dashboard.js loads after this file. If the session answered first, the
+    // wallet had nowhere to go, so hand it over now, an ended session included:
+    // the page then says the session ended, not "sign in" (#1043).
+    document.addEventListener("defi:state-ready", function () {
+      var s = window.DefiAuth.snapshot();
+      if (!s.ready) return;
+      setLegacyWallet(s.isSignedIn ? activeWallet(s) : "");
+      render(s);
+    });
     window.DefiAuth.subscribe(render);
     window.DefiAuth.init().then(function () {
       render(window.DefiAuth.snapshot());
