@@ -166,7 +166,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
                   <tr><th scope="row">ME-2</th><td>Unsupported chain → exclude, keep as a separate line</td><td>P-03 on Base · 31 positions</td><td>Enforced</td></tr>
                   <tr><th scope="row">ME-3</th><td>Retracted evidence → mark corrected, link replacement</td><td>EX-103 → EX-104 at 12:00:40</td><td>Enforced</td></tr>
                   <tr><th scope="row">ME-4</th><td>Stale input past freshness limit → suppress live result</td><td>EX-104 at 12:02:00</td><td>Enforced</td></tr>
-                  <tr><th scope="row">OV-4</th><td>Withhold results for Synthetic stablecoin sUSD-A during peg review · Analyst 2, approved by Publisher 2</td><td>Positions using sUSD-A</td><td>Expired 11 Dec 2026</td></tr>
+                  <tr><th scope="row">OV-4</th><td>Withhold results for Synthetic stablecoin sUSD-G during peg review · Analyst 2, approved by Publisher 2</td><td>Positions using sUSD-G</td><td>Expired 11 Dec 2026</td></tr>
                 </tbody>
               </table>
             </div>
@@ -272,17 +272,17 @@ class Component extends DCLogic {
     const promoted = st.approvedBy2;
     const MD = {
       'hf-demo.1': { state: promoted ? 'Retired after PR-14' : 'Active', sub: 'Since 14 Nov 2026 · serving EX-104', lead: 'Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. Freshness limit 120 s.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000a71 (synthetic)'], ['Sources', 'src-eth-a (Ethereum, synthetic RPC) · oracle feed OF-1 (synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s · live result suppressed at 12:02:00 for EX-104'], ['Registered by', 'Analyst 2 · 02 Nov 2026'], ['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18']] },
+        lin: [['Build', 'b-00000000000000000000000000000000000000a71 (synthetic)'], ['Sources', 'src-eth-a (Ethereum, synthetic RPC) · oracle feeds RF-1 and OF-1 (synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s · live result suppressed at 12:02:00 for EX-104'], ['Registered by', 'Analyst 2 · 02 Nov 2026'], ['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18']] },
       'hf-demo.2': { state: promoted ? 'Active' : 'Proposed', sub: 'PR-14 · stricter freshness, finality label', lead: 'Same arithmetic. Freshness limit 90 s, and results stay “observed provisional” until the block is finalized.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000b02 (synthetic)'], ['Sources', 'src-eth-a · OF-1 · finality from src-eth-ref (all synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '90 s · would suppress EX-104 at 12:01:30'], ['Registered by', 'Analyst 2 · 09 Dec 2026'], ['Proposed by', 'Publisher 1 · 11:50:00 UTC today']],
+        lin: [['Build', 'b-00000000000000000000000000000000000000b02 (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1 · finality from src-eth-ref (all synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '90 s · would suppress EX-104 at 12:01:30'], ['Registered by', 'Analyst 2 · 09 Dec 2026'], ['Proposed by', 'Publisher 1 · 11:50:00 UTC today']],
         imp: [['P-01', 'HF 1.25 · observed provisional', 'HF 1.25 · observed provisional', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:01:30', 'Stale 30 s sooner', '#FACC15'], ['P-02', 'Unavailable · missing price', 'Unavailable · missing price', 'No change', '#C4C4C4'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
         ci: 'Cohort VC-1: no health factor changes; 14 of 228 computed results would be labelled stale earlier in the replay.' },
       'hf-demo.2b': { state: 'Blocked', sub: 'Fills missing prices · fails ME-1', lead: 'Competing candidate. Uses the last known price when the oracle price is missing.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000b2b (synthetic)'], ['Sources', 'src-eth-a · OF-1 with last-value fallback'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s'], ['Registered by', 'Analyst 3 · 10 Dec 2026'], ['Blocked by', 'Exception ME-1 · 10 Dec 2026']],
+        lin: [['Build', 'b-00000000000000000000000000000000000000b2b (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1, with last-value fallback'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s'], ['Registered by', 'Analyst 3 · 10 Dec 2026'], ['Blocked by', 'Exception ME-1 · 10 Dec 2026']],
         imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-02', 'Unavailable · missing price', 'A number from a stale price', 'Not allowed: missing is not a value', '#FACC15'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
         ci: 'Cohort VC-1: 12 abstentions would become values. That hides uncertainty, so the candidate is blocked.' },
       'hf-demo.0': { state: 'Retired', sub: 'Until 14 Nov 2026 · kept for reconstruction', lead: 'Earlier specimen. Kept so dated evidence created under it can be rebuilt.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000a09 (synthetic)'], ['Sources', 'src-eth-a · OF-1'], ['Freshness limit', '300 s'], ['Retired', '14 Nov 2026, when hf-demo.1 became active']],
+        lin: [['Build', 'b-00000000000000000000000000000000000000a09 (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1'], ['Freshness limit', '300 s'], ['Retired', '14 Nov 2026, when hf-demo.1 became active']],
         imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:05:00', 'Stale 3 min later', '#FACC15']],
         ci: 'Retired models are not compared for promotion.' }
     };
