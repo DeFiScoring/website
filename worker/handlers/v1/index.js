@@ -22,11 +22,13 @@
 // their paths get this dispatcher's typed 404, as before they existed. The
 // variable goes on once migration 0060 is applied (owner / session 03).
 // Saved views (#233, handleSavedViews, SAVED_VIEW_ROUTES) work the same way,
-// behind SAVED_VIEWS_API_ENABLED and migration 0064. The staff review queue
-// (#235, handleReviewQueue, REVIEW_QUEUE_ROUTES) needs a session and a role,
-// behind REVIEW_QUEUE_API_ENABLED and migration 0053. Reviewer incidents (#232,
-// handleReviewIncidents, REVIEW_INCIDENT_ROUTES) likewise, behind
-// REVIEW_INCIDENTS_ENABLED and migrations 0053 and 0073.
+// behind SAVED_VIEWS_API_ENABLED and migration 0064. So do look-through,
+// concentration and scenarios (#230, #231, handlePortfolioRiskV1,
+// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066.
+// The staff review queue (#235, handleReviewQueue, REVIEW_QUEUE_ROUTES) needs a
+// session and a role, behind REVIEW_QUEUE_API_ENABLED and migration 0053.
+// Reviewer incidents (#232, handleReviewIncidents, REVIEW_INCIDENT_ROUTES)
+// likewise, behind REVIEW_INCIDENTS_ENABLED and migrations 0053 and 0073.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to
@@ -51,6 +53,7 @@ import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js'
 import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { handleReviewQueue, REVIEW_QUEUE_ROUTES } from '../review-queue.js';
 import { handleReviewIncidents, REVIEW_INCIDENT_ROUTES } from '../review-incidents.js';
+import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -89,8 +92,9 @@ export const V1_ROUTES = Object.freeze([
 // treat every entry as public and served. The signed-in routes (#226–#228) are
 // declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
 // ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
-// SAVED_VIEWS_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, REVIEW_QUEUE_ROUTES, REVIEW_INCIDENT_ROUTES };
+// SAVED_VIEWS_API_ENABLED. Portfolio risk (#230, #231) is in
+// PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, REVIEW_QUEUE_ROUTES, REVIEW_INCIDENT_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -104,8 +108,9 @@ const ORDER = [
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
-  ['handleReviewQueue', (request, env, opts) => (env?.REVIEW_QUEUE_API_ENABLED === 'true' ? handleReviewQueue(request, env, opts) : null)],
   ['handleReviewIncidents', (request, env, opts) => (env?.REVIEW_INCIDENTS_ENABLED === 'true' ? handleReviewIncidents(request, env, opts) : null)],
+  ['handleReviewQueue', (request, env, opts) => (env?.REVIEW_QUEUE_API_ENABLED === 'true' ? handleReviewQueue(request, env, opts) : null)],
+  ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

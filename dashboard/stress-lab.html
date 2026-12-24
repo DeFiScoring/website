@@ -1,0 +1,55 @@
+---
+layout: dashboard
+title: Stress lab – DeFi Scoring
+permalink: /dashboard/stress-lab/
+dashboard_section: stress-lab
+dashboard_title: Stress lab
+dashboard_subtitle: See how a stated shock would change a portfolio, with every assumption listed.
+description: "Stated shocks on a portfolio, with assumptions, horizon and ranges."
+sitemap: false
+noindex: true
+---
+{% if site.stress_lab %}
+<!-- Stress lab (#231). Behind the `stress_lab` flag. The server runs every
+     scenario (PORTFOLIO_RISK_API_ENABLED); the page prints the answer. The
+     sample is the frozen output of the same engine on invented holdings
+     (scripts/stress-lab-sample.mjs). -->
+{% include dashboard/pro-styles.html %}
+<style>
+  .sl-set{border:0;padding:0;margin:0;min-width:0}
+  .sl-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));gap:8px}
+  .sl-summary{min-height:44px;padding-block:10px;cursor:pointer}
+  .sl-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
+  .sl-summary:focus-visible,.sl-link:focus-visible,#sl-result-h:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
+  .pr-input[aria-invalid="true"]{border-color:#ff9a9a}
+  #sl-result-h{scroll-margin-top:140px}
+  .pr-table td{font-variant-numeric:tabular-nums}
+  .pr-table td[data-label^="Value"]{white-space:nowrap;overflow-wrap:normal}
+</style>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw pw--split" id="sl-root">
+  <section class="pr-card" aria-labelledby="sl-h">
+    <h2 class="pr-h" id="sl-h">Scenario settings</h2>
+    <p class="pr-muted" id="sl-subject"></p>
+    <form id="sl-form" novalidate hidden>
+      <label class="pr-label" for="sl-template">Scenario</label>
+      <select class="pr-input" id="sl-template"></select>
+      <div id="sl-fields"></div>
+      <p class="pr-warn" id="sl-err" role="alert" hidden></p>
+      <button type="submit" class="pr-btn pr-btn--primary" id="sl-run">Run scenario</button>
+    </form>
+  </section>
+  <section class="pr-card" aria-labelledby="sl-result-h">
+    <h2 class="pr-h" id="sl-result-h" tabindex="-1">Result</h2>
+    <div id="sl-result" aria-busy="true"></div>
+  </section>
+</div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/stress-lab-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="sl-off">
+  <h2 id="sl-off">Stress lab is not available yet</h2>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}
