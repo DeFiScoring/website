@@ -12,14 +12,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 body{margin:0;background:#0A0A0A}
+@media (min-width:761px) and (max-width:899px){html:root{scroll-padding-top:100px}}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible,h2:focus-visible,#bn15:focus-visible,[role=region]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;vertical-align:top}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
 </style>
 </helmet>
 <div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div role="status" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">{{ say }}</div>
   <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
     <header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between">
       <div style="min-width: 0; flex: 1 1 520px">
@@ -32,7 +34,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       </div>
       <nav aria-label="Boards" style="display: flex; flex-wrap: wrap; gap: 8px">
         <a href="Main.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Journey hub</a>
-        <a href="P15Phone.dc.html" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Phone 390</a>
+        <a href="{{ phHref }}" style="min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Phone 390</a>
       </nav>
     </header>
 
@@ -44,7 +46,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     </nav>
 
     <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="display: flex; gap: 10px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 6px; padding: 12px 14px">
+      <div id="bn15" tabindex="-1" style="display: flex; gap: 10px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 6px; padding: 12px 14px">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="{{ bIcon }}"></path></svg>
         <span style="flex: 1">{{ banner }}</span>
         <sc-if value="{{ actIsBtn }}" hint-placeholder-val="{{ false }}">
@@ -58,30 +60,36 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <sc-for list="{{ tabs }}" as="tb" hint-placeholder-count="3">
           <button type="button" onClick="{{ tb.pick }}" aria-pressed="{{ tb.on }}" style="min-height: 44px; text-align: left; font: inherit; color: #F5F5F5; background: {{ tb.bg }}; border: 1px solid {{ tb.bd }}; border-radius: 6px; padding: 10px 12px; cursor: pointer"><strong style="font-weight: 600; display: block">{{ tb.label }} · {{ tb.name }}</strong><span style="display: block; font-size: 13px; color: #A3A3A3">{{ tb.kind }}</span><span style="display: block; font-size: 13px; color: {{ tb.sFg }}">{{ tb.status }}</span></button>
         </sc-for>
-        <p style="margin: 4px 0 0 0; font-size: 13px; color: #A3A3A3">Proposed coverage is Ethereum / Aave V3 Core. DX-1 and LS-1 are research only: no position result uses them directly.</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #A3A3A3">Proposed coverage is Ethereum / Aave V3 Core. DX-1 and LS-1 are research only{{ holdNote }}.</p>
       </nav>
 
-      <section aria-labelledby="pd15" aria-live="polite" style="flex: 3 1 760px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+      <sc-if value="{{ isLoad }}" hint-placeholder-val="{{ false }}"><section aria-labelledby="ld15" style="flex: 3 1 760px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <h2 id="ld15" style="margin: 0; font-size: 20px">{{ pName }}</h2>
+        <sc-for list="{{ loadHeads }}" as="lh" hint-placeholder-count="6"><div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 10px"><h3 style="margin: 0; font-size: 15px">{{ lh }}</h3><span style="font-size: 13px; color: #A3A3A3">Loading</span></div></sc-for>
+      </section></sc-if>
+      <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}"><section aria-labelledby="pd15" style="flex: 3 1 760px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
         <div style="display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: space-between; align-items: flex-start">
           <div style="min-width: 0; flex: 1 1 340px">
-            <h2 id="pd15" style="margin: 0; font-size: 20px">{{ pName }}</h2>
+            <h2 id="pd15" tabindex="-1" style="margin: 0; font-size: 20px">{{ pName }}</h2>
             <div style="font-size: 14px; color: #C4C4C4">{{ pSub }}</div>
-            <p style="margin: 6px 0 0 0; font-size: 14px; color: #C4C4C4"><strong style="color: #F5F5F5">Dimensions that apply:</strong> {{ dimsOn }}. <span style="color: #A3A3A3">Not applicable: {{ dimsOff }}.</span></p>
+            <dl style="margin: 10px 0 0 0; display: flex; flex-direction: column; gap: 6px">
+              <sc-for list="{{ glance }}" as="gn" hint-placeholder-count="3"><div><dt style="font-size: 13px; color: #A3A3A3">{{ gn.k }}</dt><dd style="margin: 0; color: {{ gn.fg }}">{{ gn.v }}</dd></div></sc-for>
+            </dl>
           </div>
-          <div style="flex: 0 1 340px; min-width: 0; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
-            <sc-if value="{{ scoreOn }}" hint-placeholder-val="{{ true }}">
-              <div style="display: flex; align-items: baseline; gap: 8px"><strong style="font-size: 26px">71</strong><span style="color: #C4C4C4">of 100 · legacy protocol safety, higher is better</span></div>
-              <span style="font-size: 13px; color: #C4C4C4">Model ps-demo.2 approved · all inputs passed at 12:00:18 UTC · synthetic. Read with the evidence, not instead of it.</span>
-            </sc-if>
-            <sc-if value="{{ scoreOff }}" hint-placeholder-val="{{ false }}">
-              <strong>No protocol safety score</strong>
-              <span style="color: #FDE68A">{{ scoreWhy }}</span>
-              <span style="font-size: 13px; color: #C4C4C4">No badge or stand-in number. The evidence is unchanged.</span>
-            </sc-if>
+          <div style="flex: 0 1 300px; min-width: 0; font-size: 14px; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
+            <strong>No protocol safety score</strong>
+      <span style="color: #FDE68A">{{ scoreWhy }}</span>
+      <span style="font-size: 13px; color: #C4C4C4">No badge or stand-in number is shown. Each item below carries its own status.</span>
           </div>
         </div>
+        <details><summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; text-decoration: underline">What each dimension tells you, and what is not used here</summary>
+          <dl style="margin: 4px 0 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 20px; font-size: 14px">
+            <sc-for list="{{ dimsOn }}" as="dm" hint-placeholder-count="6"><div><dt style="font-weight: 600">{{ dm.k }}</dt><dd style="margin: 0; color: #C4C4C4">{{ dm.v }}</dd></div></sc-for>
+            <sc-for list="{{ dimsOff }}" as="dm" hint-placeholder-count="2"><div><dt style="font-weight: 600; color: #A3A3A3">Not used: {{ dm.k }}</dt><dd style="margin: 0; color: #A3A3A3">{{ dm.v }}</dd></div></sc-for>
+          </dl>
+        </details>
         <sc-if value="{{ failed }}" hint-placeholder-val="{{ false }}">
-          <div style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px">Supply, debt, reserves and oracle readings are unavailable (request rq-15-0107, synthetic). Nothing is shown as zero. Governance, audit and incident records below are dated and unaffected.</div>
+          <div style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px">Supply, debt, reserves and oracle readings are unavailable (request rq-15-0107, synthetic). Nothing is shown as zero. Governance, audit and incident records below are dated; versions and audit coverage are not confirmed.</div>
         </sc-if>
         <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
           <sc-if value="{{ showFacts }}" hint-placeholder-val="{{ true }}">
@@ -98,54 +106,60 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
             <section aria-labelledby="gv15" style="display: flex; flex-direction: column; gap: 6px">
               <h3 id="gv15" style="margin: 0; font-size: 15px">Governance, admin rights and timelocks</h3>
               <sc-for list="{{ gov }}" as="gv" hint-placeholder-count="3">
-                <div><span style="font-size: 13px; color: #A3A3A3">{{ gv.k }}</span><div>{{ gv.v }}</div></div>
+                <div><span style="font-size: 13px; color: #A3A3A3">{{ gv.k }}</span><div style="color: {{ gv.fg }}">{{ gv.v }}</div></div>
               </sc-for>
             </section>
             <section aria-labelledby="im15" style="display: flex; flex-direction: column; gap: 6px">
               <h3 id="im15" style="margin: 0; font-size: 15px">Implementation changes</h3>
               <sc-for list="{{ impl }}" as="im" hint-placeholder-count="2">
-                <div style="display: flex; gap: 8px; align-items: flex-start; color: {{ im.fg }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ im.icon }}"></path></svg><span>{{ im.v }}</span></div>
+                <div style="display: flex; gap: 8px; align-items: flex-start; color: {{ im.fg }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ im.icon }}"></path></svg><span>{{ im.v }}<sc-if value="{{ im.can }}" hint-placeholder-val="{{ true }}"><br><a href="{{ im.href }}" style="min-height: 44px; display: inline-flex; align-items: center">{{ im.openLabel }}</a></sc-if></span></div>
               </sc-for>
             </section>
           </div>
         </div>
 
         <sc-if value="{{ isLending }}" hint-placeholder-val="{{ true }}">
-          <sc-if value="{{ showRes }}" hint-placeholder-val="{{ true }}"><div style="overflow-x: auto">
+          <sc-if value="{{ showRes }}" hint-placeholder-val="{{ true }}"><div role="region" aria-label="Reserves table" style="overflow-x: auto">
             <table class="t" style="width: 100%; min-width: 760px; font-size: 14px">
               <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 6px">Reserves · {{ resCap }}</caption>
               <thead><tr>
-                <th scope="col" style="width: 16%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 8px 6px 0">Reserve</th>
-                <th scope="col" style="width: 19%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Supplied</th>
-                <th scope="col" style="width: 19%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Borrowed</th>
-                <th scope="col" style="width: 16%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Price used</th>
+                <th scope="col" style="width: 11%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 8px 6px 0">Reserve</th>
+                <th scope="col" style="width: 16%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Supplied</th>
+                <th scope="col" style="width: 16%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Borrowed</th>
+                <th scope="col" style="width: 16%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Available now</th>
+                <th scope="col" style="width: 14%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Price used</th>
                 <th scope="col" style="width: 11%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 6px 8px">Utilization</th>
-                <th scope="col" style="width: 19%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 0 6px 8px">Status</th>
+                <th scope="col" style="width: 16%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 0 6px 8px">Status</th>
               </tr></thead>
               <tbody>
                 <sc-for list="{{ reserves }}" as="rs" hint-placeholder-count="5">
-                  <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 7px 8px 7px 0">{{ rs.code }}</th><td style="text-align: right; padding: 7px 8px">{{ rs.sup }}<span style="display: block; font-size: 12px; color: {{ rs.uFg }}">{{ rs.supUsd }}</span></td><td style="text-align: right; padding: 7px 8px">{{ rs.bor }}<span style="display: block; font-size: 12px; color: {{ rs.uFg }}">{{ rs.borUsd }}</span></td><td style="text-align: right; padding: 7px 8px; color: {{ rs.pFg }}">{{ rs.price }}<span style="display: block; font-size: 12px; color: #A3A3A3">{{ rs.pMeta }}</span></td><td style="text-align: right; padding: 7px 8px">{{ rs.util }}</td><td style="padding: 7px 0 7px 8px; color: {{ rs.sFg }}">{{ rs.status }}</td></tr>
+                  <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 7px 8px 7px 0">{{ rs.code }}</th><td style="text-align: right; padding: 7px 8px">{{ rs.sup }}<span style="display: block; font-size: 12px; color: {{ rs.uFg }}">{{ rs.supUsd }}</span></td><td style="text-align: right; padding: 7px 8px">{{ rs.bor }}<span style="display: block; font-size: 12px; color: {{ rs.uFg }}">{{ rs.borUsd }}</span></td><td style="text-align: right; padding: 7px 8px; color: {{ rs.avFg }}">{{ rs.av }}<span style="display: block; font-size: 12px; color: {{ rs.avU }}">{{ rs.avUsd }}</span></td><td style="text-align: right; padding: 7px 8px; color: {{ rs.pFg }}">{{ rs.price }}<span style="display: block; font-size: 12px; color: #A3A3A3">{{ rs.pMeta }}</span></td><td style="text-align: right; padding: 7px 8px">{{ rs.util }}</td><td style="padding: 7px 0 7px 8px; color: {{ rs.sFg }}">{{ rs.status }}</td></tr>
                 </sc-for>
               </tbody>
               <tfoot><tr>
                 <th scope="row" style="text-align: left; font-weight: 600; padding: 8px 8px 8px 0; border-top: 1px solid #3A3A3A">Priced total</th>
                 <td style="text-align: right; padding: 8px; border-top: 1px solid #3A3A3A; font-weight: 600">{{ totSup }}</td>
                 <td style="text-align: right; padding: 8px; border-top: 1px solid #3A3A3A; font-weight: 600">{{ totBor }}</td>
+                <td style="text-align: right; padding: 8px; border-top: 1px solid #3A3A3A; color: #A3A3A3">Not summed</td>
                 <td style="text-align: right; padding: 8px; border-top: 1px solid #3A3A3A; color: #A3A3A3">4 of 5 priced</td>
                 <td style="text-align: right; padding: 8px; border-top: 1px solid #3A3A3A; font-weight: 600">{{ totUtil }}</td>
                 <td style="padding: 8px 0 8px 8px; border-top: 1px solid #3A3A3A; color: #FDE68A">sUSD-E shown apart, not as 0</td>
               </tr></tfoot>
             </table>
+            <p style="margin: 8px 0 0 0; font-size: 14px; color: #C4C4C4">Available now is supplied minus borrowed in that reserve. It is not summed, because a supplier can only withdraw the asset they supplied. A paused reserve or your own health factor can lower it further.</p>
           </div></sc-if>
           <section aria-labelledby="gp15" style="background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start">
             <div style="flex: 1 1 320px; min-width: 0">
-              <h3 id="gp15" style="margin: 0; font-size: 15px">Parameter change GP-118 · pending, not executed</h3>
+              <h3 id="gp15" style="margin: 0; font-size: 15px">Parameter change GP-118 · {{ gpTitle }}</h3>
               <p style="margin: 4px 0 0 0">sSTK-A liquidation threshold 80% → 78%. Queued 14 Dec 18:00 UTC with a 48 h timelock; executable from 16 Dec 18:00 UTC.</p>
+              <p style="margin: 4px 0 0 0; font-size: 14px; color: #FDE68A">{{ gpAudit }}</p>
             </div>
-            <ul style="flex: 1 1 360px; margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px">
+            <sc-if value="{{ posHidden }}" hint-placeholder-val="{{ false }}"><p style="flex: 1 1 360px; margin: 0; color: #C4C4C4">Positions are not shown. You may not have access to them, or there may be none. Ask the workspace owner [OWNER].</p></sc-if>
+            <sc-if value="{{ posShown }}" hint-placeholder-val="{{ true }}"><ul style="flex: 1 1 360px; margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px">
               <sc-for list="{{ gpLines }}" as="gl" hint-placeholder-count="3"><li style="color: {{ gl.fg }}">{{ gl.v }}</li></sc-for>
-            </ul>
-            <a href="P15Contract.dc.html" style="min-height: 48px; padding: 0 18px; display: flex; align-items: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: {{ lnFg }}; background: {{ lnBg }}; border: 1px solid {{ lnBd }}">Open contract detail and impact</a>
+            </ul></sc-if>
+            <div style="flex: 1 1 260px"><sc-if value="{{ rec104 }}" hint-placeholder-val="{{ true }}"><details><summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; color: #E5E5E5; text-decoration: underline">EX-104 record for the P-01 result</summary><dl style="margin: 0 0 6px 0; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{ rec104Rows }}" as="rw" hint-placeholder-count="4"><div><dt style="font-size: 13px; color: #A3A3A3">{{ rw.k }}</dt><dd style="margin: 0; font-size: 14px; overflow-wrap: anywhere">{{ rw.v }}</dd></div></sc-for></dl></details></sc-if></div>
+            <a href="{{ ctHref }}" style="min-height: 48px; padding: 0 18px; display: flex; align-items: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: {{ lnFg }}; background: {{ lnBg }}; border: 1px solid {{ lnBd }}">Open contract detail and impact</a>
           </section>
         </sc-if>
 
@@ -153,7 +167,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <section aria-labelledby="in15" style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
             <h3 id="in15" style="margin: 0; font-size: 15px">Past incidents</h3>
             <sc-for list="{{ incidents }}" as="ic" hint-placeholder-count="2">
-              <div><strong style="font-weight: 600">{{ ic.id }}</strong> · {{ ic.when }}<div style="color: #C4C4C4">{{ ic.v }}</div></div>
+              <div><strong style="font-weight: 600">{{ ic.id }}</strong> · {{ ic.when }}<div style="color: #C4C4C4">{{ ic.v }}</div><div style="font-size: 14px; color: #C4C4C4">{{ ic.c }}</div><div style="font-size: 14px; color: #A3A3A3">{{ ic.src }}</div></div>
             </sc-for>
             <sc-if value="{{ noInc }}" hint-placeholder-val="{{ false }}">
               <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px">No incident records for DX-1 in the sources checked ([INCIDENT SOURCES]) since deployment. This is not evidence that nothing happened.</p>
@@ -162,27 +176,29 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <section aria-labelledby="au15" style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
             <h3 id="au15" style="margin: 0; font-size: 15px">Audits for this protocol</h3>
             <sc-for list="{{ audits }}" as="au" hint-placeholder-count="2">
-              <div><strong style="font-weight: 600">{{ au.id }}</strong> · {{ au.scope }}<div style="font-size: 14px; color: #C4C4C4">{{ au.age }}</div><div style="font-size: 14px; color: {{ au.gFg }}">{{ au.gap }}</div></div>
+              <div><strong style="font-weight: 600">{{ au.id }}</strong> · {{ au.scope }}<div style="font-size: 14px; color: #C4C4C4">{{ au.line }}</div><div style="font-size: 14px; color: {{ au.fg }}">{{ au.cov }}</div></div>
             </sc-for>
+            <sc-if value="{{ noAudits }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #FDE68A">Audit records are unavailable: the read at 12:00:18 UTC failed. Coverage is unknown, not absent.</p></sc-if>
           </section>
           <sc-if value="{{ notLending }}" hint-placeholder-val="{{ false }}">
-            <a href="P15Contract.dc.html" style="align-self: flex-start; min-height: 48px; padding: 0 18px; display: flex; align-items: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: {{ lnFg }}; background: {{ lnBg }}; border: 1px solid {{ lnBd }}">Open contract detail</a>
+            <a href="{{ ctHref }}" style="align-self: flex-start; min-height: 48px; padding: 0 18px; display: flex; align-items: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: {{ lnFg }}; background: {{ lnBg }}; border: 1px solid {{ lnBd }}">Open contract detail</a>
           </sc-if>
         </div>
-      </section>
+      </section></sc-if>
     </div>
 
+    <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
     <section aria-labelledby="cmp15" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
       <h2 id="cmp15" style="margin: 0; font-size: 17px">Evidence-led comparison</h2>
       <p style="margin: 0; color: #C4C4C4">No generic safety badge: a column shows a score only when its model is approved and every input passed. Otherwise the row says why, and the evidence rows still compare.</p>
-      <div style="overflow-x: auto">
+      <div role="region" aria-label="Comparison table" style="overflow-x: auto">
         <table class="t" style="width: 100%; min-width: 900px; font-size: 14px">
           <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding: 0 0 6px 0">Three protocols compared dimension by dimension · {{ cmpAsOf }}</caption>
           <thead><tr>
             <th scope="col" style="width: 19%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 8px 6px 0">Dimension</th>
-            <th scope="col" style="width: 27%; text-align: left; font-weight: 600; color: #A855F7; padding: 6px 8px">Aave V3 Core · lending</th>
+            <th scope="col" style="width: 27%; text-align: left; font-weight: 600; color: #F5F5F5; padding: 6px 8px">Aave V3 Core · lending</th>
             <th scope="col" style="width: 27%; text-align: left; font-weight: 600; color: #F5F5F5; padding: 6px 8px">DX-1 · DEX pool</th>
-            <th scope="col" style="width: 27%; text-align: left; font-weight: 600; color: #C4C4C4; padding: 6px 0 6px 8px">LS-1 · liquid staking</th>
+            <th scope="col" style="width: 27%; text-align: left; font-weight: 600; color: #F5F5F5; padding: 6px 0 6px 8px">LS-1 · liquid staking</th>
           </tr></thead>
           <tbody>
             <sc-for list="{{ cmpRows }}" as="cr" hint-placeholder-count="10">
@@ -205,7 +221,12 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           </sc-for>
         </div>
       </div>
-      <div style="overflow-x: auto">
+      <sc-if value="{{ noAudits }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px"><span style="flex: 1 1 420px">The audit directory is unavailable: the read at 12:00:18 UTC failed. Coverage is unknown, not absent.</span>
+          <button type="button" onClick="{{ act }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Retry audit records</button>
+          <button type="button" onClick="{{ toTop }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Back to {{ pShort }}</button></div>
+      </sc-if>
+      <sc-if value="{{ hasAudits }}" hint-placeholder-val="{{ true }}"><div role="region" aria-label="Audit directory table" style="overflow-x: auto">
         <table class="t" style="width: 100%; min-width: 900px; font-size: 14px">
           <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding: 0 0 6px 0">Audits · {{ auCount }}</caption>
           <thead><tr>
@@ -219,17 +240,18 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           </tr></thead>
           <tbody>
             <sc-for list="{{ auRows }}" as="ar" hint-placeholder-count="4">
-              <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 7px 8px 7px 0">{{ ar.id }}</th><td style="padding: 7px 8px">{{ ar.p }}</td><td style="padding: 7px 8px">{{ ar.scope }}</td><td style="padding: 7px 8px">{{ ar.date }}</td><td style="text-align: right; padding: 7px 8px">{{ ar.age }}</td><td style="padding: 7px 8px; color: {{ ar.cFg }}">{{ ar.cov }}</td><td style="padding: 7px 0 7px 8px">{{ ar.ex }}</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 7px 8px 7px 0">{{ ar.id }}</th><td style="padding: 7px 8px">{{ ar.p }}</td><td style="padding: 7px 8px">{{ ar.scope }}</td><td style="padding: 7px 8px">{{ ar.date }}</td><td style="text-align: right; padding: 7px 8px">{{ ar.age }}</td><td style="padding: 7px 8px; color: {{ ar.fg }}">{{ ar.cov }}</td><td style="padding: 0 0 0 8px"><a href="{{ ar.href }}" aria-label="{{ ar.hrefLabel }}" style="min-height: 44px; display: inline-flex; align-items: center">{{ ar.ex }}</a></td></tr>
             </sc-for>
           </tbody>
         </table>
-      </div>
+      </div></sc-if>
     </section>
+    </sc-if>
 
     <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; border-top: 1px solid #262626; padding-top: 20px">
       <section aria-labelledby="stt15" style="flex: 3 1 700px; min-width: 0">
         <h2 id="stt15" style="margin: 0 0 8px 0; font-size: 17px">State table</h2>
-        <div style="overflow-x: auto">
+        <div role="region" aria-label="State table" style="overflow-x: auto">
           <table class="t" style="width: 100%; min-width: 680px; font-size: 13px">
             <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding: 0 0 6px 0">States of protocol research, their trigger and recovery</caption>
             <thead><tr>
@@ -239,174 +261,361 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
               <th scope="col" style="width: 24%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 6px 0 6px 8px">Action · recovery</th>
             </tr></thead>
             <tbody>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Observed</th><td style="padding: 6px 8px">Read at 12:00:18, block 24,000,000</td><td style="padding: 6px 8px">Facts, reserves, legacy score 71 on lending only</td><td style="padding: 6px 0 6px 8px">Open contract detail</td></tr>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Frozen reserve</th><td style="padding: 6px 8px">sGOV-A frozen at block 23,996,400</td><td style="padding: 6px 8px">Recorded state with block and time; not a breach</td><td style="padding: 6px 0 6px 8px">None needed</td></tr>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Oracle disagreement</th><td style="padding: 6px 8px">sSTK-B sources 3.00% apart, tolerance 2.00%</td><td style="padding: 6px 8px">Both prices kept; score withheld</td><td style="padding: 6px 0 6px 8px">Clears when within tolerance</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Observed</th><td style="padding: 6px 8px">Read at 12:00:18, block 24,000,000</td><td style="padding: 6px 8px">Facts and reserves; score withheld because sUSD-E has no price</td><td style="padding: 6px 0 6px 8px">Open contract detail</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Frozen reserve</th><td style="padding: 6px 8px">sGOV-A frozen at block 23,996,400</td><td style="padding: 6px 8px">Recorded state with block and time, not a breach; score withheld</td><td style="padding: 6px 0 6px 8px">Clears when an unfreeze is observed at a block; watched by [OWNER]</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Oracle disagreement</th><td style="padding: 6px 8px">sSTK-B sources 3.00% apart, tolerance 2.00%</td><td style="padding: 6px 8px">Both prices kept; supply, debt and utilization shown as a range; score withheld</td><td style="padding: 6px 0 6px 8px">Clears when within tolerance</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Contradictory data</th><td style="padding: 6px 8px">DX-1 TVL sources 13.50% apart</td><td style="padding: 6px 8px">Both values with source; no blended figure</td><td style="padding: 6px 0 6px 8px">Analyst review [OWNER]</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Model not approved</th><td style="padding: 6px 8px">dex-demo.0, lst-demo.0</td><td style="padding: 6px 8px">No score, reason named; evidence still shown</td><td style="padding: 6px 0 6px 8px">Approval in the model registry</td></tr>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Unknown proxy</th><td style="padding: 6px 8px">Bytecode matches no known version</td><td style="padding: 6px 8px">Change block and time; audit marked as not covering it</td><td style="padding: 6px 0 6px 8px">Contract detail · version intervals</td></tr>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Source failed</th><td style="padding: 6px 8px">Protocol read fails</td><td style="padding: 6px 8px">Live facts hidden, never zero; records stay</td><td style="padding: 6px 0 6px 8px">Retry → recovered 12:00:31</td></tr>
-              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Stale</th><td style="padding: 6px 8px">12:02:00, nothing newer</td><td style="padding: 6px 8px">Live facts and score withheld</td><td style="padding: 6px 0 6px 8px">Check again</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Unknown proxy</th><td style="padding: 6px 8px">Bytecode matches no known version</td><td style="padding: 6px 8px">Change block and time on LS-1, DX-1 and the lending reserve; score and P-01 result withheld; audit marked as not covering it</td><td style="padding: 6px 0 6px 8px">Contract detail opens on the sSTK-A proxy, same state</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Source failed</th><td style="padding: 6px 8px">Protocol read fails</td><td style="padding: 6px 8px">Live facts hidden, never zero; versions, audit coverage and open conditions not confirmed; dated records stay</td><td style="padding: 6px 0 6px 8px">Retry → recovered 12:00:31</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Stale</th><td style="padding: 6px 8px">12:02:00, nothing newer</td><td style="padding: 6px 8px">Live facts, reserve status and score withheld; versions and coverage dated 12:00:00</td><td style="padding: 6px 0 6px 8px">Check again</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">No incidents</th><td style="padding: 6px 8px">No record in checked sources</td><td style="padding: 6px 8px">Says which sources; not evidence of none</td><td style="padding: 6px 0 6px 8px">None needed</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Partial</th><td style="padding: 6px 8px">sUSD-E has no price</td><td style="padding: 6px 8px">4 of 5 reserves in USD totals; sUSD-E listed apart, not as 0</td><td style="padding: 6px 0 6px 8px">Clears when a price is observed</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Audits unavailable</th><td style="padding: 6px 8px">Audit read fails</td><td style="padding: 6px 8px">Directory and coverage unknown, never “no audit”; other facts stay</td><td style="padding: 6px 0 6px 8px">Retry → recovered 12:00:31, or back to the protocol</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Audit scope missing</th><td style="padding: 6px 8px">AU-27 has no recorded scope</td><td style="padding: 6px 8px">“Scope not recorded”; coverage unknown, never yes</td><td style="padding: 6px 0 6px 8px">Analyst review [OWNER]</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Loading</th><td style="padding: 6px 8px">Read in progress</td><td style="padding: 6px 8px">Headings only: no value, zero or badge</td><td style="padding: 6px 0 6px 8px">Resolves to observed or failed</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Offline</th><td style="padding: 6px 8px">No connection since 12:01:10</td><td style="padding: 6px 8px">Dated records readable; live values withheld after 2 minutes; nothing queued</td><td style="padding: 6px 0 6px 8px">Try again</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Access denied</th><td style="padding: 6px 8px">Reader has no access to positions</td><td style="padding: 6px 8px">Same message whether or not positions exist; protocol facts stay</td><td style="padding: 6px 0 6px 8px">Ask [OWNER]</td></tr>
             </tbody>
           </table>
         </div>
       </section>
       <section aria-labelledby="eng15" style="flex: 2 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px">
         <h2 id="eng15" style="margin: 0; font-size: 17px">Notes for engineering</h2>
-        <p style="margin: 0; color: #C4C4C4"><strong style="color: #F5F5F5">Fields:</strong> protocol_type (lending | dex | lst), applicable_dimensions[], known_supply, known_debt, unpriced[], tvl[] with source and definition, utilization, withdrawal_liquidity, governance, admin_roles[], timelock_s, implementations[] with block intervals, audits[] with scope, version, date, incidents[], model with approval, score (null unless approved and inputs pass).</p>
+        <p style="margin: 0; color: #C4C4C4"><strong style="color: #F5F5F5">Fields:</strong> protocol_type (lending | dex | lst), applicable_dimensions[], known_supply, known_debt, unpriced[], available_liquidity[] per reserve, tvl[] with source and definition, utilization, withdrawal_liquidity, governance, admin_roles[], timelock_s, implementations[] with block intervals, audits[] with scope, version, date, incidents[], model with approval, score (null unless approved and inputs pass).</p>
         <p style="margin: 0; color: #C4C4C4"><strong style="color: #F5F5F5">Proposed API:</strong> <code>GET /v2/protocols/{id}?as_of=</code> · <code>GET /v2/protocols/{id}/contracts</code> · <code>GET /v2/audits?protocol=</code> · <code>GET /v2/proposals/{id}/impact</code> · <code>GET /v2/evidence/{id}</code>.</p>
+        <p style="margin: 0; color: #C4C4C4"><strong style="color: #F5F5F5">Keyboard order:</strong> board links, prototype states, the banner action, protocol tabs, the open protocol from top to bottom, then the audit filter and records. Choosing a state, tab or filter keeps focus on that control and announces the result. After Retry, Check again or Try again, focus moves to the banner with the result. A table is a stop only while it is wider than the page, and arrow keys then scroll it. On the phone the order is board links, state list, protocol type, page content, then the sticky action. Opening a contract, the comparison or the audit directory moves focus to its heading, and Back moves it to the heading of the view returned to. Not on the phone: the shock table and CSV export; it links to the desktop contract page for both.</p>
+        <p style="margin: 0; color: #C4C4C4"><strong style="color: #F5F5F5">Test record:</strong> focus order, focus targets and outlines are checked in emulated Chromium by test/prototype-713-p15.cjs. Not run: real devices, screen readers and people.</p>
         <ul style="margin: 0; padding-left: 18px; color: #C4C4C4; display: flex; flex-direction: column; gap: 3px">
-          <li>Never average disagreeing sources; return both with their source and the tolerance.</li>
+          <li>Never average or pick between disagreeing sources; return both with their source and the tolerance, and return every total that depends on them as a range.</li>
           <li>Unpriced reserves are excluded from USD totals and returned as a separate list.</li>
-          <li>Score is null when the model is not approved or any input fails; the reason is a code plus text.</li>
-          <li>An audit covers the current code only when its version matches the live implementation.</li>
+          <li>Score is null when the model is not approved, or any reserve in scope is unpriced, frozen or depends on an unmatched implementation; the reason is a code plus text. A published score states its model, scale and the time every input passed.</li>
+          <li>An audit covers the current code only when its reviewed commit or bytecode hash matches the live code. A matching version label alone reads as “code match not verified”; a missing scope or a failed read as unknown.</li>
+          <li>An implementation change is traced to every reserve, pool and position that uses the token, not only to its own protocol.</li>
           <li>Pending proposals list affected positions; positions that cannot be computed say why.</li>
+          <li>P-01 is USD 12,500 of collateral on every board: 10.3713 sSTK-A (rounded) at USD 1,205.25 from RF-1.</li>
         </ul>
       </section>
     </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["observed","frozen","oracle","conflict","notapproved","proxy","failed","stale","noinc"],"default":"observed"},"$preview":{"width":1440,"height":2900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["observed","frozen","oracle","conflict","notapproved","proxy","failed","audfail","stale","offline","loading","denied","noinc"],"default":"observed"},"tab":{"editor":null,"default":""},"$preview":{"width":1440,"height":2900}}'>
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    const k = (p && p.scenario) || (this.props && this.props.scenario) || 'observed';
-    this.state = Object.assign({ auP: 'all' }, this.preset(k));
+    const q = p || this.props || {}, k = q.scenario || 'observed';
+    this.state = Object.assign({ auP: 'all' }, this.preset(k), ['lend', 'dex', 'lst'].includes(q.tab) ? { tab: q.tab } : {});
   }
+  // Kept in the address by the prototype page, so browser Back returns to the same tab and state.
+  pageQuery() { return 'scenario=' + (this.state.rec ? 'observed' : this.state.scen) + '&tab=' + this.state.tab; }
   preset(k) {
     const tab = { conflict: 'dex', notapproved: 'dex', noinc: 'dex', proxy: 'lst' }[k] || 'lend';
-    return { scen: k, tab, failed: k === 'failed', rec: false, stale: k === 'stale', chk: false };
+    return Object.assign(this.flags(k), { tab });
   }
-  renderVals() {
-    const s = this.state, set = (x) => this.setState(x), k = s.scen, tab = s.tab;
-    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3';
-    const ICON = { ok: 'M5 12 L10 17 L19 7', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', snow: 'M12 2 V22 M3 7 L21 17 M21 7 L3 17', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', q: 'M12 3 A9 9 0 1 0 12.01 3 M9.5 9.5 A2.5 2.5 0 1 1 12 12 V14 M12 17 V17.5' };
-    const pill = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const SC = [['observed', 'Observed'], ['frozen', 'Frozen reserve'], ['oracle', 'Oracles differ'], ['conflict', 'Data conflict'], ['notapproved', 'Not approved'], ['proxy', 'Unknown proxy'], ['failed', 'Source failed'], ['stale', 'Stale 12:02'], ['noinc', 'No incidents']];
-    const scens = SC.map(([key, label]) => Object.assign({ label, pick: () => set(this.preset(key)) }, pill(k === key)));
-    const TABS = [['lend', 'Lending'], ['dex', 'DEX'], ['lst', 'Liquid staking']];
-    const NAMES = { lend: ['Aave V3 Core', 'Lending pool · Ethereum · proposed coverage'], dex: ['DX-1', 'DEX pool sSTK-A / sUSD-A · research only'], lst: ['LS-1', 'Liquid staking · receipt sSTK-A · research only'] };
-    const tabStatus = (key) => s.failed ? ['Unavailable · protocol read failed', W] : s.stale ? ['Stale · live values and score withheld', W] : key === 'lend' ? (k === 'oracle' ? ['Score withheld · oracles differ', W] : k === 'frozen' ? ['Score 71 · sGOV-A reserve frozen', '#C4C4C4'] : ['Score 71 · inputs passed', '#C4C4C4']) : key === 'dex' ? (k === 'conflict' ? ['No score: model not approved · TVL sources differ', W] : ['No score: model not approved', '#C4C4C4']) : (k === 'proxy' ? ['No score: model not approved · unknown proxy version', W] : ['No score: model not approved', '#C4C4C4']);
-    const tabs = TABS.map(([key, label]) => { const st = tabStatus(key); return { label, name: NAMES[key][0], kind: NAMES[key][1], status: st[0], sFg: st[1], on: tab === key ? 'true' : 'false', bg: tab === key ? '#1A1A1A' : '#111', bd: tab === key ? '#E5E5E5' : '#262626', pick: () => set({ tab: key }) }; });
-    const P = {
-      lend: { name: 'Aave V3 Core · Ethereum', sub: 'Lending pool · proposed coverage · model ps-demo.2 approved' },
-      dex: { name: 'Synthetic DEX pool DX-1', sub: 'sSTK-A / sUSD-A · Ethereum · outside proposed coverage · model dex-demo.0 not approved' },
-      lst: { name: 'Synthetic liquid-staking protocol LS-1', sub: 'Receipt token sSTK-A · Ethereum · model lst-demo.0 not approved' }
+  // The button that ran is gone after a retry or a second check, so focus moves to the result.
+  again(x) { this.setState(Object.assign({ say: false }, x), () => { const b = document.getElementById('bn15'); if (b) b.focus(); }); }
+  // p15-shared:start (identical in P15Phone, P15Desk and P15Contract; test/prototype-713-p15.cjs checks it)
+  states() {
+    return [['observed', 'Observed'], ['frozen', 'Frozen reserve'], ['oracle', 'Oracles differ'], ['conflict', 'Data conflict'], ['notapproved', 'Not approved'], ['proxy', 'Unknown proxy'], ['failed', 'Source failed'], ['audfail', 'Audits unavailable'], ['stale', 'Stale 12:02'], ['offline', 'Offline'], ['loading', 'Loading'], ['denied', 'Access denied'], ['noinc', 'No incidents']];
+  }
+  // Offline past 12:02:00 has the same age problem as stale, so live values are withheld the same way.
+  flags(k) { return { scen: k, failed: k === 'failed', stale: k === 'stale' || k === 'offline', rec: false, chk: 0 }; }
+  // Each check moves the clock on by 30 seconds, so the page never shows a check later than its own time.
+  checkTime(s) { const n = (s.scen === 'offline' ? 155 : 125) + 30 * (s.chk - 1), two = (x) => String(x).padStart(2, '0'); return '12:' + two(Math.floor(n / 60)) + ':' + two(n % 60); }
+  clockOf(s) { return 'clock ' + (s.stale && s.chk ? this.checkTime(s) : s.scen === 'offline' ? '12:02:30' : s.stale ? '12:02:00' : s.rec ? '12:00:31' : '12:00:18') + ' UTC'; }
+  tabOf(id) { return { dex: 'dex', lst: 'lst' }[id] || 'lend'; }
+  // The contract a reader needs first in each state.
+  contractFor(k, tab) { return tab !== 'lend' ? tab : ({ oracle: 'orc', proxy: 'lst', frozen: 'pool' }[k] || 'conf'); }
+  heads(tab) {
+    return {
+      lend: { name: 'Aave V3 Core · Ethereum', short: 'Aave V3 Core', sub: 'Lending pool · proposed coverage · model ps-demo.2 approved' },
+      dex: { name: 'Synthetic DEX pool DX-1', short: 'DX-1', sub: 'sSTK-A / sUSD-A · Ethereum · outside proposed coverage · model dex-demo.0 not approved' },
+      lst: { name: 'Synthetic liquid-staking protocol LS-1', short: 'LS-1', sub: 'Receipt token sSTK-A · Ethereum · outside proposed coverage · model lst-demo.0 not approved' }
     }[tab];
-    let scoreWhy = '';
-    if (tab === 'dex') scoreWhy = 'Model dex-demo.0 is not approved for publication.';
-    else if (tab === 'lst') scoreWhy = 'Model lst-demo.0 is not approved for publication.';
-    else if (s.failed) scoreWhy = 'Inputs failed: the protocol read did not complete.';
-    else if (s.stale) scoreWhy = 'Inputs are stale: nothing newer than 12:00:00 UTC at 12:02:00.';
-    else if (k === 'oracle') scoreWhy = 'Inputs failed: two oracles for sSTK-B differ by 3.00%, above the 2.00% tolerance.';
-    const wh = 'nothing newer than 12:00:00 UTC';
-    const v = (txt, meta) => s.stale ? { v: 'Withheld', m: wh, fg: W } : { v: txt, m: meta, fg: F };
-    let facts = [];
-    if (tab === 'lend') facts = [
-      Object.assign({ k: 'Known supply' }, v('$283,481,000', '4 priced reserves · block 24,000,000')),
-      Object.assign({ k: 'Known debt' }, v('$140,320,500', 'same 4 reserves')),
-      Object.assign({ k: 'Utilization' }, v('49.50%', 'debt ÷ supply, priced reserves')),
-      Object.assign({ k: 'Available withdrawal liquidity' }, v('$143,160,500', 'supply − debt, before any reserve caps')),
-      { k: 'Not in totals', v: 'sUSD-E: 30,000,000 supplied, 21,000,000 borrowed', m: 'unpriced since 11:58:00 UTC · shown apart, not as 0', fg: W },
-      k === 'oracle' ? { k: 'Oracle check', v: 'sSTK-B: pool oracle 1,163.03 vs reference 1,199.00', m: '3.00% apart · tolerance 2.00% · both kept', fg: W } : Object.assign({ k: 'Oracle check' }, v('sSTK-B: 1,198.40 vs 1,199.00', '0.05% apart · within 2.00%')),
-      k === 'frozen' ? { k: 'Reserve status', v: 'sGOV-A frozen since block 23,996,400', m: '15 Dec 00:00 UTC · no new supply or borrow; withdraw and repay continue', fg: W } : { k: 'Reserve status', v: 'No frozen or paused reserves', m: 'checked at block 24,000,000', fg: F }
-    ];
-    if (tab === 'dex') facts = [
+  }
+  bannerOf(tab, s, k, ICON) {
+    const y = (text, icon) => ({ text, bg: '#1C1A0C', bd: '#6B5A0A', fg: '#FDE68A', icon: icon || ICON.warn });
+    if (s.failed) return y('Protocol read failed at 12:00:18 UTC (simulated). Live values are not shown.');
+    if (s.rec) return { text: 'Recovered: ' + (s.scen === 'audfail' ? 'audit records read' : 'read') + ' again at 12:00:31 UTC' + (s.scen === 'audfail' ? '.' : ' from block 24,000,000.'), bg: '#141414', bd: '#333', fg: '#E5E5E5', icon: ICON.ok };
+    if (k === 'offline') return y(s.chk ? 'Still offline at ' + this.checkTime(s) + ' UTC. Nothing was sent or queued. Live values stay withheld.' : 'Offline since 12:01:10 UTC. The newest observation is 12:00:00 UTC, more than 2 minutes old, so live values are withheld. Dated records stay readable.');
+    if (s.stale) return y(s.chk ? 'Checked again at ' + this.checkTime(s) + ' UTC: still nothing newer than 12:00:00 UTC.' : '12:02:00 UTC: no observation newer than 12:00:00 UTC. Live values and the score are withheld.', ICON.clock);
+    if (k === 'loading') return { text: 'Loading: reading block 24,000,000. No value is shown until the read finishes.', bg: '#141414', bd: '#333', fg: '#E5E5E5', icon: ICON.clock };
+    if (k === 'denied') return y('Positions are not shown in this view. Protocol facts are public and unaffected.');
+    if (k === 'audfail') return y('Audit records could not be read at 12:00:18 UTC (simulated). Audit coverage is unknown. Other facts are unaffected.');
+    if (k === 'frozen' && tab === 'lend') return y('Reserve sGOV-A is frozen since 00:00 UTC. This is a recorded state, not a breach. No score is published while it lasts.', ICON.snow);
+    if (k === 'oracle' && tab === 'lend') return y('Oracles disagree on sSTK-B by 3.00%. Neither is picked: totals that depend on it are shown as a range.');
+    if (k === 'conflict' && tab === 'dex') return y('Two sources disagree on TVL by 13.50%. Both are shown with their source.');
+    if (k === 'notapproved' && tab !== 'lend') return y('The model for this protocol type is not approved, so no score is published. Evidence is shown as observed.');
+    if (k === 'proxy') return y(tab === 'lst' ? 'Unknown implementation behind the sSTK-A proxy since 11:36:00 UTC. It also affects the Aave V3 Core reserve, DX-1, P-01 and P-02.' : tab === 'lend' ? 'sSTK-A, a reserve in this pool, has had an unknown implementation since 11:36:00 UTC. The score and the P-01 result are withheld.' : 'sSTK-A, one side of this pool, has had an unknown implementation since 11:36:00 UTC.', ICON.q);
+    return { text: '', bg: '', bd: '', fg: '', icon: ICON.ok };
+  }
+  // The lending score is withheld while any reserve in scope is unpriced, frozen or depends on an unknown implementation.
+  scoreWhy(tab, k, failed, stale) {
+    if (tab === 'dex') return 'Model dex-demo.0 is not approved for publication.';
+    if (tab === 'lst') return 'Model lst-demo.0 is not approved for publication.';
+    if (failed) return 'Inputs failed: the protocol read did not complete.';
+    if (stale) return 'Inputs are stale: nothing newer than 12:00:00 UTC.';
+    const why = [];
+    if (k === 'proxy') why.push('the sSTK-A reserve has had an unknown implementation since 11:36:00 UTC');
+    if (k === 'oracle') why.push('two oracles for sSTK-B differ by 3.00%, above the 2.00% tolerance');
+    if (k === 'frozen') why.push('the sGOV-A freeze is not reflected in any published score');
+    if (k === 'audfail') why.push('audit records could not be read');
+    why.push('sUSD-E has had no price since 11:58:00 UTC, so 1 of 5 reserves cannot be assessed');
+    return 'Inputs incomplete: ' + why.join('; ') + '.';
+  }
+  scoreShort(k, failed, stale) {
+    return failed ? 'inputs failed' : stale ? 'inputs stale' : k === 'proxy' ? 'sSTK-A implementation unknown, sUSD-E unpriced' : k === 'oracle' ? 'sSTK-B oracles differ, sUSD-E unpriced' : k === 'frozen' ? 'sGOV-A frozen, sUSD-E unpriced' : k === 'audfail' ? 'audit records unavailable, sUSD-E unpriced' : 'sUSD-E has no price';
+  }
+  // What changed, who it reaches and what is not known, before any static fact.
+  glance(tab, k, failed, stale) {
+    const W = '#FDE68A', F = '#F5F5F5', C = '#C4C4C4', px = k === 'proxy', no = k === 'denied', at = stale ? ' as of 12:00:00 UTC' : '';
+    const hid = { k: 'Who it reaches', v: 'Positions are not shown in this view', fg: C };
+    if (tab === 'dex') return [
+      failed ? { k: 'What changed', v: 'Unknown: protocol read failed', fg: W } : px ? { k: 'What changed', v: 'sSTK-A, one side of the pool, has had an unknown implementation since 11:36:00 UTC', fg: W } : k === 'conflict' ? { k: 'What changed', v: 'TVL sources are 13.50% apart', fg: W } : { k: 'What changed', v: 'No code change since deployment on 27 Apr 2025' + (at ? ',' + at : ''), fg: F },
+      no ? hid : { k: 'Who it reaches', v: 'None of P-01, P-02 or P-03 is recorded in this pool', fg: F },
+      { k: 'Not known', v: (failed ? 'TVL, reserves and whether the audit covers the live code: read failed at 12:00:18 UTC · ' : '') + 'Who controls DX governance, the fee-switch terms and whether a timelock applies to it' + (k === 'audfail' ? ' · audit coverage' : ''), fg: W }];
+    if (tab === 'lst') return [
+      failed ? { k: 'What changed', v: 'Unknown: protocol read failed', fg: W } : px ? { k: 'What changed', v: 'The sSTK-A proxy moved to an unknown implementation at 11:36:00 UTC', fg: W } : { k: 'What changed', v: 'No upgrade since v2.1 on 23 Sep 2026' + (at ? ',' + at : ''), fg: F },
+      no ? hid : { k: 'Who it reaches', v: 'P-01 and P-02 hold sSTK-A through Aave V3 Core', fg: px ? W : F },
+      { k: 'Not known', v: 'Withdrawal wait time' + (failed ? ' · supply, rate, queue, buffer, live version and audit coverage: read failed at 12:00:18 UTC' : stale ? ' · current queue and buffer' : ' · 1,313.02 underlying in the queue is not covered by the buffer') + (k === 'audfail' ? ' · audit coverage' : ''), fg: W }];
+    const P = this.positions(k, failed, stale), gp = 'GP-118 pending: sSTK-A threshold 80% → 78%';
+    return [
+      { k: 'What changed', v: failed ? gp + ' (dated record). Anything newer is unknown: read failed' : (px ? 'sSTK-A implementation unknown since 11:36:00 UTC · ' : k === 'frozen' ? 'sGOV-A frozen since 00:00 UTC · ' : k === 'oracle' ? 'sSTK-B oracles 3.00% apart · ' : '') + gp + at, fg: failed || stale || px || k === 'frozen' || k === 'oracle' ? W : F },
+      no ? hid : { k: 'Who it reaches', v: P.gp.map((g) => g.id + ' ' + g.brief).join(' · '), fg: failed || stale || px ? W : F },
+      { k: 'Not known', v: failed ? 'Supply, debt, reserves, oracle readings, live versions and audit coverage: read failed at 12:00:18 UTC' : 'sUSD-E price since 11:58:00 UTC · ' + (k === 'audfail' ? 'audit coverage: records unavailable' : 'oracle adapter v1.1 has no audit'), fg: W }];
+  }
+  // One line per dimension: what it measures, or why it does not apply here.
+  dims(tab) {
+    const m = (a) => a.map((x) => ({ k: x[0], v: x[1] }));
+    return {
+      lend: { on: m([['Supply and debt', 'How much is lent in and borrowed out'], ['Utilization', 'Share borrowed: the higher it is, the less can be withdrawn'], ['Withdrawal liquidity', 'What is left to withdraw in each reserve right now'], ['Oracle configuration', 'Which price can trigger a liquidation'], ['Reserve status', 'Whether a reserve is frozen or paused'], ['Governance, admin and timelocks', 'Who can change the rules, and with how much notice'], ['Implementation', 'Which code is live and when it changed'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
+        off: m([['TVL', 'Supplied minus borrowed. Not used as a headline because it hides how much is borrowed'], ['Validator concentration', 'No validators in a lending pool']]) },
+      dex: { on: m([['TVL', 'Pool reserves × reference price at one block'], ['Reserves', 'The two tokens a withdrawal pays out in'], ['Admin rights', 'The code cannot be upgraded, but a fee switch exists'], ['Governance', 'DX governance holds the fee switch'], ['Implementation', 'Which code is live'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
+        off: m([['Debt and utilization', 'Nothing is borrowed from this pool'], ['Withdrawal queue', 'Exits are immediate: a pro rata share of both tokens']]) },
+      lst: { on: m([['Staked supply', 'How many receipt tokens exist'], ['Redemption rate', 'What one receipt token redeems for'], ['Withdrawal queue', 'How much is waiting to exit, against the buffer that pays it'], ['Operator concentration', 'How much stake depends on a few operators'], ['Proxy upgrades and timelock', 'Who can change the token code, and with how much notice'], ['Audits', 'What was reviewed, and when'], ['Incidents', 'What went wrong before, per source']]),
+        off: m([['TVL', 'Staked supply × redemption rate × price. Withheld: no USD price for the underlying is read here'], ['Debt and utilization', 'No lending in this protocol']]) }
+    }[tab];
+  }
+  facts(tab, k, stale, liqNote) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', px = k === 'proxy', od = k === 'oracle';
+    const v = (name, txt, meta, fg) => stale ? { k: name, v: 'Withheld', m: 'nothing newer than 12:00:00 UTC', fg: W } : { k: name, v: txt, m: meta, fg: fg || F };
+    const two = 'sSTK-B at the pool oracle or at reference RF-1 · neither picked';
+    if (tab === 'dex') return [
       { k: 'TVL definition', v: 'Reserves × reference price at one block', m: 'excludes unclaimed fees', fg: F },
-      Object.assign({ k: 'TVL · onchain reserves' }, v('$48,209,820', 'source A · block 24,000,000')),
-      k === 'conflict' ? { k: 'TVL · aggregator AG-2', v: '$41,700,000', m: '13.50% apart · both shown, no blended figure', fg: W } : Object.assign({ k: 'TVL · aggregator AG-2' }, v('$48,190,000', '0.04% apart · within 1.00%')),
-      Object.assign({ k: 'Reserves' }, v('20,000 sSTK-A · 24,100,000 sUSD-A', 'block 24,000,000')),
+      v('TVL · onchain reserves', '$48,209,820', 'source A · block 24,000,000'),
+      k === 'conflict' ? { k: 'TVL · aggregator AG-2', v: '$41,700,000', m: '13.50% apart · both shown, no blended figure', fg: W } : v('TVL · aggregator AG-2', '$48,190,000', '0.04% apart · within 1.00%'),
+      v('Reserves', '20,000 sSTK-A · 24,100,000 sUSD-A', 'block 24,000,000'),
       { k: 'Utilization', v: 'Not applicable', m: 'no borrowing in this pool', fg: N },
-      { k: 'Withdrawal liquidity', v: 'Pro rata from reserves', m: 'no queue; price impact applies to large exits', fg: F }
-    ];
-    if (tab === 'lst') facts = [
-      Object.assign({ k: 'Staked supply' }, v('122,400 sSTK-A', 'measured onchain · block 24,000,000')),
-      Object.assign({ k: 'Redemption rate' }, v('1.0042 underlying per sSTK-A', 'synthetic')),
-      Object.assign({ k: 'Withdrawal queue' }, v('3,100 sSTK-A pending', 'buffer 1,800 underlying · wait [QUEUE TIME]')),
+      { k: 'Withdrawal liquidity', v: 'A pro rata share of both tokens', m: 'no queue, no price impact · converting it all to one token does have price impact: [DEPTH BY SIZE]', fg: F }
+    ].concat(px ? [{ k: 'Pool token', v: 'sSTK-A: unknown implementation since block 23,999,880', m: '11:36:00 UTC · EX-205', fg: W }] : []);
+    if (tab === 'lst') return [
+      v('Staked supply', '122,400 sSTK-A', 'measured onchain · block 24,000,000'),
+      v('Redemption rate', '1.0042 underlying per sSTK-A', 'synthetic'),
+      v('Withdrawal queue', '3,100 sSTK-A pending = 3,113.02 underlying', 'wait [QUEUE TIME]'),
+      v('Withdrawal buffer', '1,800 underlying: 1,313.02 of the queue is not covered', 'immediate withdrawal is not established', W),
       { k: 'Operator concentration', v: 'Top 3 operators run 61% of validators', m: 'snapshot 14 Dec 2026', fg: F },
-      { k: 'Used as collateral', v: 'Aave V3 Core reserve: 40,000 sSTK-A supplied', m: 'see the Lending tab and GP-118', fg: F },
+      v('Used as collateral', 'Aave V3 Core reserve: 40,000 sSTK-A supplied', px ? 'P-01 and P-02 depend on it · see the Lending tab' : 'see the Lending tab and GP-118'),
+      { k: 'TVL', v: 'Withheld', m: 'no USD price for the underlying is read here', fg: N },
       { k: 'Utilization', v: 'Not applicable', m: 'no lending in this protocol', fg: N }
     ];
-    const GOV = {
-      lend: [{ k: 'Voting power', v: 'Top 10 delegates hold 58% (snapshot 14 Dec 2026)' }, { k: 'Admin rights', v: 'Governance executor behind a 48 h timelock. An emergency guardian can freeze or pause a reserve with no timelock.' }, { k: 'Pending', v: 'GP-118, executable from 16 Dec 18:00 UTC' }],
-      dex: [{ k: 'Admin rights', v: 'None: the pool contract is immutable' }, { k: 'Fee switch', v: 'Held by DX governance · terms [NOT SET]' }, { k: 'Timelock', v: 'Not applicable: nothing can be upgraded' }],
-      lst: [{ k: 'Admin rights', v: 'LS-1 multisig 4-of-7 can upgrade the sSTK-A proxy' }, { k: 'Timelock', v: '24 h on upgrades' }, { k: 'Voting power', v: 'Not applicable: no token vote' }]
+    return [
+      od ? v('Known supply', '$282,581,750 to $283,481,000', two, W) : v('Known supply', '$283,481,000', '4 priced reserves · block 24,000,000'),
+      od ? v('Known debt', '$140,284,530 to $140,320,500', two, W) : v('Known debt', '$140,320,500', 'same 4 reserves'),
+      od ? v('Utilization', '49.50% to 49.64%', two, W) : v('Utilization', '49.50%', 'debt ÷ supply, priced reserves'),
+      { k: 'Withdrawal liquidity', v: 'Reserve by reserve', m: liqNote, fg: F },
+      { k: 'Not in totals', v: 'sUSD-E: 30,000,000 supplied, 21,000,000 borrowed', m: (stale ? 'units dated 12:00:00 UTC · ' : '') + 'unpriced since 11:58:00 UTC · shown apart, not as 0', fg: W },
+      od ? { k: 'Oracle check', v: 'sSTK-B: pool oracle 1,163.03 vs reference 1,199.00', m: '3.00% apart · tolerance 2.00% · both kept', fg: W } : v('Oracle check', 'sSTK-B: 1,198.40 vs 1,199.00', '0.05% apart · within 2.00%'),
+      k === 'frozen' ? { k: 'Reserve status', v: 'sGOV-A frozen since block 23,996,400', m: '15 Dec 00:00 UTC · no new supply or borrow; withdraw and repay continue', fg: W } : v('Reserve status', 'No frozen or paused reserves', 'checked at block 24,000,000')
+    ].concat(px ? [{ k: 'Reserve token', v: 'sSTK-A: unknown implementation since block 23,999,880', m: '11:36:00 UTC · EX-205 · its supply, P-01 and P-02 depend on it', fg: W }] : []);
+  }
+  factsCap(s) { return s.stale ? 'Dated 12:00:00 UTC values withheld from the live view' : 'Observed provisional · block 24,000,000 · read at ' + (s.rec && s.scen === 'failed' ? '12:00:31' : '12:00:18') + ' UTC'; }
+  gov(tab, k) {
+    const W = '#FDE68A', F = '#F5F5F5';
+    const g = {
+      lend: [['Voting power', 'Top 10 delegates hold 58% (snapshot 14 Dec 2026)'], ['Admin rights', 'Governance executor behind a 48 h timelock. An emergency guardian can freeze or pause a reserve with no timelock.'], ['Pending', 'GP-118, executable from 16 Dec 18:00 UTC']],
+      dex: [['Upgrade rights', 'None: the pool code is immutable'], ['Fee switch', 'DX governance can change it · terms [NOT SET]'], ['Timelock', 'Upgrades: not applicable. Fee switch: unknown, not read', W], ['Voting power', 'Unknown: DX governance was not read', W]],
+      lst: [['Admin rights', 'LS-1 multisig 4-of-7 can upgrade the sSTK-A proxy'], k === 'proxy' ? ['Timelock', '24 h configured, but no queued record was found for the 11:36:00 UTC change (EX-205). This may be a reading gap.', W] : ['Timelock', '24 h on upgrades'], ['Voting power', 'Not applicable: no token vote']]
     }[tab];
-    const ok = (t) => ({ v: t, fg: F, icon: ICON.ok });
-    const IMPL = {
-      lend: [ok('Pool proxy → v3.0.2 since block 23,100,000 · bytecode matches · EX-201'), ok('Oracle adapter v1.1 since block 23,620,000 · EX-202')],
-      dex: [{ v: 'Immutable since deployment at block 22,400,000 · EX-203', fg: F, icon: ICON.minus }],
-      lst: k === 'proxy' ? [{ v: 'sSTK-A proxy changed at block 23,999,880 (11:36:00 UTC) to bytecode 0x…c9e1 that matches no known version · EX-205', fg: W, icon: ICON.q }, { v: 'Previous: v2.1 since block 23,400,000 · EX-204', fg: N, icon: ICON.minus }] : [ok('sSTK-A proxy → v2.1 since block 23,400,000 · bytecode matches · EX-204')]
-    }[tab];
-    const AUD = {
-      lend: [{ id: 'AU-11', scope: 'Pool and configurator v3.0.2', age: 'Report Nov 2025 · 13 months old', gap: 'Oracle adapter not in scope', gFg: W }, { id: 'AU-04', scope: 'Oracle adapter v1.0', age: 'Report Jun 2024 · 30 months old', gap: 'Current adapter v1.1 is not covered', gFg: W }],
-      dex: [{ id: 'AU-31', scope: 'DX-1 pool and router v1', age: 'Report Apr 2025 · 20 months old', gap: 'Covers the deployed bytecode', gFg: '#C4C4C4' }],
-      lst: [{ id: 'AU-22', scope: 'sSTK-A token v2.1 and staking manager', age: 'Report Feb 2026 · 10 months old', gap: k === 'proxy' ? 'Does not cover the current, unknown implementation' : 'Covers the current implementation v2.1', gFg: k === 'proxy' ? W : '#C4C4C4' }]
-    }[tab];
-    const INC = {
-      lend: [{ id: 'IN-12', when: 'Aug 2025', v: 'Oracle feed delayed 14 minutes on one reserve. Source [INCIDENT SOURCE].' }, { id: 'IN-16', when: 'Mar 2026', v: 'Interface outage for 2 h; contracts unaffected per the source.' }],
-      dex: k === 'noinc' ? [] : [{ id: 'IN-07', when: 'Jan 2026', v: 'Price manipulation attempt through thin liquidity, reverted by the pool TWAP check per the source.' }],
-      lst: [{ id: 'IN-15', when: 'Jun 2026', v: 'Withdrawal queue paused 6 h during an operator migration.' }]
-    }[tab];
-    const DIMS = {
-      lend: ['Supply and debt · utilization · withdrawal liquidity · oracle configuration · reserve status · governance and admin · timelocks · implementation · audits · incidents', 'TVL as a headline (supply and debt are used), validator concentration'],
-      dex: ['TVL with its definition · reserves · admin rights · implementation · audits · incidents', 'debt, utilization, withdrawal queue'],
-      lst: ['Staked supply · redemption rate · withdrawal queue · operator concentration · proxy upgrades · timelock · audits · incidents', 'debt, utilization']
-    }[tab];
-    let banner = '', bBg = '#1C1A0C', bBd = '#6B5A0A', bFg = '#FDE68A', bIcon = ICON.warn;
-    if (s.failed) banner = 'Protocol read failed at 12:00:18 UTC (simulated). Live values are not shown.';
-    else if (s.rec) { banner = 'Recovered: read again at 12:00:31 UTC from block 24,000,000.'; bBg = '#141414'; bBd = '#333'; bFg = '#E5E5E5'; bIcon = ICON.ok; }
-    else if (s.stale) { banner = s.chk ? 'Checked again at 12:02:05 UTC: still nothing newer than 12:00:00 UTC.' : '12:02:00 UTC: no observation newer than 12:00:00 UTC. Live values and the score are withheld.'; bIcon = ICON.clock; }
-    else if (k === 'frozen' && tab === 'lend') { banner = 'Reserve sGOV-A is frozen since 00:00 UTC. This is a recorded state, not a breach.'; bIcon = ICON.snow; }
-    else if (k === 'oracle' && tab === 'lend') banner = 'Oracles disagree on sSTK-B by 3.00%. Both values are kept; neither is picked.';
-    else if (k === 'conflict' && tab === 'dex') banner = 'Two sources disagree on TVL by 13.50%. Both are shown with their source.';
-    else if (k === 'notapproved' && tab !== 'lend') banner = 'The model for this protocol type is not approved, so no score is published. Evidence is shown as observed.';
-    else if (k === 'proxy' && tab === 'lst') { banner = 'Unknown implementation behind the sSTK-A proxy since 11:36:00 UTC.'; bIcon = ICON.q; }
-
-    const RS = [['sUSD-A', '180,000,000', '$180,036,000', '135,000,000', '$135,027,000', '$1.0002', 'reference RF-1', '75.00%'], ['sSTK-A', '40,000', '$48,210,000', '2,000', '$2,410,500', '$1,205.25', 'reference RF-1', '5.00%'], ['sSTK-B', '25,000', '$29,975,000', '1,000', '$1,199,000', '$1,199.00', '', '4.00%'], ['sGOV-A', '300,000', '$25,260,000', '20,000', '$1,684,000', '$84.20', 'reference RF-1', '6.67%'], ['sUSD-E', '30,000,000', 'Unpriced', '21,000,000', 'Unpriced', 'Unavailable', 'missing since 11:58:00 UTC', '70.00% by units']];
-    const reserves = RS.map((r) => {
-      const e = r[0] === 'sUSD-E', o = r[0] === 'sSTK-B' && k === 'oracle', fz = r[0] === 'sGOV-A' && k === 'frozen';
-      let status = e ? 'Not in USD totals' : o ? 'Oracles differ · 3.00%' : fz ? 'Frozen since block 23,996,400' : r[0] === 'sSTK-A' ? 'Active · GP-118 pending' : 'Active';
-      return { code: r[0], sup: r[1], bor: r[3], supUsd: s.stale && !e ? 'Withheld' : r[2], borUsd: s.stale && !e ? 'Withheld' : r[4], uFg: e || s.stale ? W : N,
-        price: s.stale && !e ? 'Withheld' : r[5], pMeta: r[0] === 'sSTK-B' && !s.stale ? (o ? 'pool oracle 1,163.03 · both kept' : 'pool oracle 1,198.40 · 0.05%') : (s.stale && !e ? 'nothing newer than 12:00:00' : r[6]), pFg: e || o || s.stale ? W : F,
-        util: s.stale && !e ? 'Withheld' : r[7], status, sFg: e || o || fz ? W : F };
-    });
-    const live = (x) => s.failed ? ['Unavailable · read failed', W] : s.stale ? ['Withheld · stale at 12:02:00', W] : [x, F];
-    const C = [
-      ['Type and coverage', ['Lending pool · proposed coverage', F], ['DEX pool · outside coverage', F], ['Liquid staking · receipt is an Aave reserve', F]],
-      ['Model', ['ps-demo.2 · approved', F], ['dex-demo.0 · not approved', W], ['lst-demo.0 · not approved', W]],
-      ['Legacy safety 0–100', s.failed || s.stale ? ['Not published · inputs ' + (s.failed ? 'failed' : 'stale'), W] : (k === 'oracle' ? ['Not published · oracles for sSTK-B differ by 3.00%', W] : ['71 of 100 · inputs passed', F]), ['Not published · model not approved', W], ['Not published · model not approved', W]],
-      ['Size, with definition', live('Known supply $283,481,000 · priced reserves'), k === 'conflict' && !s.failed && !s.stale ? ['TVL $48,209,820 (reserves) or $41,700,000 (AG-2) · not blended', W] : live('TVL $48,209,820 · reserves × reference price'), live('Staked 122,400 sSTK-A')],
-      ['Utilization', live('49.50% · priced reserves'), ['Not applicable', N], ['Not applicable', N]],
-      ['Withdrawal liquidity', live('$143,160,500 available'), ['Pro rata from reserves · no queue', F], live('3,100 sSTK-A queued · [QUEUE TIME]')],
-      ['Concentration', ['Top 10 delegates hold 58% of votes', F], ['Not applicable to an immutable pool', N], ['Top 3 operators run 61% of validators', F]],
-      ['Admin rights', ['Executor; guardian can freeze or pause', F], ['None · immutable', F], ['Multisig 4-of-7 can upgrade', F]],
-      ['Timelock', ['48 h · guardian actions have none', F], ['Not applicable', N], ['24 h on upgrades', F]],
-      ['Latest implementation change', ['v3.0.2 at block 23,100,000 · matched', F], ['None since block 22,400,000', F], k === 'proxy' ? ['Unknown bytecode at block 23,999,880', W] : ['v2.1 at block 23,400,000 · matched', F]],
-      ['Audit of current code', ['AU-11 partial · adapter v1.1 not covered', W], ['AU-31 · 20 months old', F], k === 'proxy' ? ['None · AU-22 covers v2.1 only', W] : ['AU-22 · 10 months old', F]],
-      ['Incidents on record', ['2 · IN-12, IN-16', F], k === 'noinc' ? ['None in checked sources · not proof of none', N] : ['1 · IN-07', F], ['1 · IN-15', F]],
-      ['Open conditions now', k === 'frozen' ? ['sGOV-A frozen · GP-118 pending', W] : k === 'oracle' ? ['sSTK-B oracles differ · GP-118 pending', W] : ['GP-118 pending', F], k === 'conflict' ? ['TVL sources differ by 13.50%', W] : ['None recorded', F], k === 'proxy' ? ['Unknown proxy version since 11:36:00 UTC', W] : ['None recorded', F]]
-    ];
-    const cmpRows = C.map((r) => ({ k: r[0], v1: r[1][0], f1: r[1][1], v2: r[2][0], f2: r[2][1], v3: r[3][0], f3: r[3][1] }));
-    const AR = [['AU-04', 'lend', 'Aave V3 Core', 'Oracle adapter v1.0', 'Jun 2024', '30 months', ['No · live adapter is v1.1', W], 'EX-202'], ['AU-11', 'lend', 'Aave V3 Core', 'Pool and configurator v3.0.2', 'Nov 2025', '13 months', ['Yes for pool and configurator', F], 'EX-201'], ['AU-22', 'lst', 'LS-1', 'sSTK-A token v2.1 and staking manager', 'Feb 2026', '10 months', k === 'proxy' ? ['No · implementation changed at block 23,999,880', W] : ['Yes · v2.1 is live', F], 'EX-204'], ['AU-31', 'dex', 'DX-1', 'Pool and router v1', 'Apr 2025', '20 months', ['Yes · immutable bytecode matches', F], 'EX-203']];
-    const auP = s.auP || 'all';
-    const auRows = AR.filter((r) => auP === 'all' || r[1] === auP).map((r) => ({ id: r[0], p: r[2], scope: r[3], date: r[4], age: r[5], cov: r[6][0], cFg: r[6][1], ex: r[7] }));
-    const auF = [['all', 'All'], ['lend', 'Aave V3 Core'], ['dex', 'DX-1'], ['lst', 'LS-1']].map(([key, label]) => Object.assign({ label, pick: () => set({ auP: key }) }, pill(auP === key)));
-    const gpLines = [s.failed ? { v: 'P-01 (Book North, C-017): impact unavailable while the protocol read has failed. Nothing is shown as 0.', fg: W } : s.stale ? { v: 'P-01 (Book North, C-017): dated 12:00:00 UTC, not live: HF 1.25 → 1.21875 · less room. The live result is withheld at 12:02:00.', fg: W } : { v: 'P-01 (Book North, C-017): HF 1.25 → 1.21875 · less room', fg: F },
-      { v: 'P-02: impact unavailable, sUSD-E price missing since 11:58:00 UTC', fg: W }, { v: 'P-03: on Base, unsupported, not computed', fg: N }];
-    let act = () => {}, actLabel = '', actIsBtn = false;
-    if (s.failed) { actIsBtn = true; actLabel = 'Retry'; act = () => set({ failed: false, rec: true }); }
-    else if (s.stale && !s.chk) { actIsBtn = true; actLabel = 'Check again for newer data'; act = () => set({ chk: true }); }
+    return g.map((x) => ({ k: x[0], v: x[1], fg: x[2] || F }));
+  }
+  // Each incident names the contract and the version live that month, so an old record is not read as being about the current code.
+  incidents(tab, k) {
+    const src = 'Block and time not recorded · source [INCIDENT SOURCE]';
     return {
-      clock: s.stale ? 'clock 12:02:00 UTC' : (s.rec ? 'clock 12:00:31 UTC' : 'clock 12:00:18 UTC'), scens, tabs,
-      banner, bBg, bBd, bFg, bIcon, pName: P.name, pSub: P.sub, scoreOn: !scoreWhy, scoreOff: !!scoreWhy, scoreWhy,
-      failed: s.failed, showFacts: !s.failed, facts, factsCap: s.stale ? 'Dated 12:00:00 UTC values withheld from the live view' : 'Observed provisional · block 24,000,000 · 12:00:18 UTC',
-      isLending: tab === 'lend', notLending: tab !== 'lend', showRes: !s.failed, reserves, resCap: s.stale ? 'units dated 12:00:00 UTC, USD withheld' : 'block 24,000,000 · USD at the reference price',
-      totSup: s.stale ? 'Withheld' : '$283,481,000', totBor: s.stale ? 'Withheld' : '$140,320,500', totUtil: s.stale ? 'Withheld' : '49.50%',
-      dimsOn: DIMS[0], dimsOff: DIMS[1], gov: GOV, impl: IMPL, audits: AUD, incidents: INC, noInc: !INC.length,
-      cmpRows, auRows, auF, gpLines, cmpAsOf: s.failed ? 'live rows unavailable, read failed' : s.stale ? 'live rows withheld at 12:02:00 UTC' : 'block 24,000,000 · 12:00:18 UTC', auCount: auRows.length + ' of ' + AR.length + ' shown · ' + (auP === 'all' ? 'all protocols' : auRows[0].p), act, actLabel, actIsBtn,
+      lend: [{ id: 'IN-12', when: 'Dec 2025', v: 'Oracle feed delayed 14 minutes on one reserve.', c: 'Contract: price oracle adapter. Earlier implementation: v1.0 was live that month, before v1.1 on 23 Oct 2026.', src }, { id: 'IN-16', when: 'Mar 2026', v: 'Interface outage for 2 h; contracts unaffected per the source.', c: 'Contract: none, only the interface. Pool proxy v3.0.0 was live that month, an earlier implementation.', src }],
+      dex: k === 'noinc' ? [] : [{ id: 'IN-07', when: 'Jan 2026', v: 'Price manipulation attempt through thin liquidity, reverted by the pool TWAP check per the source.', c: 'Contract: DX-1 pool v1, deployed 27 Apr 2025 and live that month.', src }],
+      lst: [{ id: 'IN-15', when: 'Aug 2026', v: 'Withdrawal queue paused 6 h during an operator migration.', c: 'Contract: withdrawal queue, version not recorded. The sSTK-A token proxy was on v2.0 that month, an earlier implementation.', src }]
+    }[tab];
+  }
+  // Supplied minus borrowed, per reserve. A supplier can only withdraw the asset they supplied.
+  liquidity(k, stale) {
+    return [['sUSD-A', '45,000,000', '$45,009,000'], ['sSTK-A', '38,000', '$45,799,500'], ['sSTK-B', '24,000', k === 'oracle' ? '$27,912,720 to $28,776,000' : '$28,776,000'], ['sGOV-A', '280,000', '$23,576,000'], ['sUSD-E', '9,000,000', 'Unpriced']]
+      .map((r) => ({ code: r[0], units: stale ? 'Withheld' : r[1], usd: stale ? 'nothing newer than 12:00:00' : r[2], fg: stale ? '#FDE68A' : '#F5F5F5', uFg: stale || r[2] === 'Unpriced' || (k === 'oracle' && r[0] === 'sSTK-B') ? '#FDE68A' : '#A3A3A3' }));
+  }
+  // Newest change first.
+  implRows(tab, k, failed, stale, ICON) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', px = k === 'proxy';
+    const ref = (ex, ct, x) => Object.assign({ ex, ct, can: !failed }, x, failed ? { v: x.v + ' · record ' + ex + ' cannot be opened until the read succeeds' } : {});
+    const row = (name, ver, since, ex, ct, tail) => ref(ex, ct, failed ? { v: name + ': current version not confirmed, read failed · last recorded ' + ver + ' from block ' + since, fg: W, icon: ICON.warn }
+      : stale ? { v: name + ' → ' + ver + ' as of 12:00:00 UTC, from block ' + since + tail, fg: tail ? W : F, icon: ICON.clock }
+      : { v: name + ' → ' + ver + ' since block ' + since + ' · bytecode matches' + tail, fg: tail ? W : F, icon: tail ? ICON.warn : ICON.ok });
+    const dep = px ? [ref('EX-205', 'lst', { v: 'sSTK-A, used here, has had an unknown implementation since block 23,999,880 (11:36:00 UTC)', fg: W, icon: ICON.q })] : [];
+    if (tab === 'lend') return dep.concat([row('Oracle adapter', 'v1.1', '23,620,000 (23 Oct 2026)', 'EX-202', 'orc', k === 'audfail' ? '' : ' · no audit covers it'), row('Pool proxy', 'v3.0.2', '23,100,000 (12 Aug 2026)', 'EX-201', 'pool', '')]);
+    if (tab === 'dex') return dep.concat([ref('EX-203', 'dex', failed ? { v: 'Deployed as immutable at block 19,700,000 (27 Apr 2025) · bytecode not checked again, read failed', fg: W, icon: ICON.warn } : { v: 'Immutable since deployment at block 19,700,000 (27 Apr 2025)' + (stale ? ' · checked at 12:00:00 UTC' : ''), fg: F, icon: ICON.minus })]);
+    return px ? [ref('EX-205', 'lst', { v: 'sSTK-A proxy changed at block 23,999,880 (11:36:00 UTC) to bytecode 0x…c9e1 that matches no known version', fg: W, icon: ICON.q }), ref('EX-204', 'lst', { v: 'Previous: v2.1 since block 23,400,000 (23 Sep 2026)', fg: N, icon: ICON.minus })]
+      : [row('sSTK-A proxy', 'v2.1', '23,400,000 (23 Sep 2026)', 'EX-204', 'lst', '')];
+  }
+  // A matching version label is not proof that the reviewed code is the live code: that needs a reviewed commit or hash.
+  audits(k, failed, stale) {
+    const W = '#FDE68A', px = k === 'proxy', at = stale ? ' · as of 12:00:00 UTC' : '';
+    if (k === 'audfail') return [];
+    const label = (v, tail) => 'Same version label as the live code (' + v + '), but the code match is not verified: no reviewed commit recorded' + (tail || '');
+    const A = [
+      ['AU-04', 'lend', ['orc'], 'Oracle adapter v1.0', 'Jun 2024', '30 months', 'No: the live adapter is v1.1', 'EX-202'],
+      ['AU-11', 'lend', ['pool', 'conf'], 'Pool and configurator v3.0.2', 'Nov 2025', '13 months', label('v3.0.2', '. Reviewed before v3.0.2 went live on 12 Aug 2026. Not in scope: oracle adapter, ACL manager, rate strategy RS-3'), 'EX-201'],
+      ['AU-22', 'lst', ['lst'], 'sSTK-A token v2.1 and staking manager', 'Feb 2026', '10 months', px ? 'No: the implementation changed at block 23,999,880 to an unknown version' : label('v2.1', '. Reviewed before v2.1 went live on 23 Sep 2026'), 'EX-204'],
+      ['AU-27', 'lst', ['lst'], 'Scope not recorded', 'Sep 2025', '15 months', 'Unknown: without a scope, this record cannot say what was reviewed', 'EX-206'],
+      ['AU-31', 'dex', ['dex'], 'DX-1 pool and router v1', 'Apr 2025', '20 months', label('v1'), 'EX-203']
+    ];
+    return A.map((r) => ({ id: r[0], tab: r[1], ct: r[2][0], cts: r[2], p: this.heads(r[1]).short, scope: r[3], date: r[4], age: r[5], line: 'Report ' + r[4] + ' · ' + r[5] + ' old',
+      cov: failed ? 'Coverage of the live version cannot be confirmed: read failed' : r[6] + at, fg: W, ex: r[7],
+      rows: [['Auditor', 'Not recorded'], ['Report date', r[4]], ['Scope', r[3]], ['Reviewed commit', 'Not recorded'], ['Reviewed bytecode hash', 'Not recorded'], ['Report file hash', '[REPORT HASH]'], ['Source', '[AUDIT SOURCE]'], ['Evidence', r[7]]].map((x) => ({ k: x[0], v: x[1] })) }));
+  }
+  compare(k, s) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', failed = s.failed, stale = s.stale, px = k === 'proxy', od = k === 'oracle', na = k === 'audfail';
+    const live = (x, fg) => failed ? ['Unavailable · read failed', W] : stale ? ['Withheld · nothing newer than 12:00:00 UTC', W] : [x, fg || F];
+    const at = stale ? ' · as of 12:00:00 UTC' : '', nc = failed ? ['Not confirmed · read failed', W] : ['Unknown · audit records unavailable', W], unk = ['Unknown · read failed', W];
+    const seen = (ver, when, tail) => failed ? ['Last recorded: ' + ver + ' ' + when + ' · current version not confirmed', W] : [ver + ' ' + when + (stale ? at : ' · matched') + (tail || ''), tail ? W : F];
+    const C = [
+      ['Type and coverage', ['Lending pool · proposed coverage', F], ['DEX pool · outside coverage', F], ['Liquid staking · outside coverage · receipt is an Aave reserve', F]],
+      ['Model', ['ps-demo.2 · approved', F], ['dex-demo.0 · not approved', W], ['lst-demo.0 · not approved', W]],
+      ['Legacy safety 0–100', ['Not published · ' + this.scoreShort(k, failed, stale), W], ['Not published · model not approved', W], ['Not published · model not approved', W]],
+      ['Size, with definition', od ? live('Known supply $282,581,750 to $283,481,000 · sSTK-B oracles differ', W) : live('Known supply $283,481,000 · priced reserves'), k === 'conflict' ? ['TVL $48,209,820 (reserves) or $41,700,000 (AG-2) · not blended', W] : live('TVL $48,209,820 · reserves × reference price'), live('Staked 122,400 sSTK-A · TVL withheld, no USD price')],
+      ['Utilization', od ? live('49.50% to 49.64% · sSTK-B oracles differ', W) : live('49.50% · priced reserves'), ['Not applicable', N], ['Not applicable', N]],
+      ['Withdrawal liquidity', live('By reserve, $23,576,000 to $45,799,500 · sUSD-E 9,000,000 units, unpriced'), ['Pro rata share of both tokens · no queue, no price impact · converting to one token has price impact: [DEPTH BY SIZE]', F], live('Queue 3,113.02 underlying, buffer 1,800 · 1,313.02 not covered · wait [QUEUE TIME]', W)],
+      ['Concentration', ['Top 10 delegates hold 58% of votes', F], ['Unknown · DX governance not read', W], ['Top 3 operators run 61% of validators', F]],
+      ['Admin rights', ['Executor; guardian can freeze or pause', F], ['No upgrade rights · DX governance controls the fee switch', F], ['Multisig 4-of-7 can upgrade', F]],
+      ['Timelock', ['48 h · guardian actions have none', F], ['Upgrades: not applicable · fee switch: unknown', W], px ? ['24 h configured · no queued record for the 11:36:00 UTC change (EX-205); may be a reading gap', W] : ['24 h on upgrades', F]],
+      ['Latest implementation change', seen('Oracle adapter v1.1', 'at block 23,620,000 (23 Oct 2026)', failed || na ? '' : ' · no audit covers it. Before it: pool v3.0.2, 12 Aug 2026'), failed ? ['Deployed immutable at block 19,700,000 (27 Apr 2025) · not checked again', W] : ['None since deployment, 27 Apr 2025' + at, F], px ? ['Unknown bytecode at block 23,999,880 (11:36:00 UTC)', W] : seen('v2.1', 'at block 23,400,000 (23 Sep 2026)')],
+      ['Audit of current code', failed || na ? nc : ['AU-11 has the same version label, code match not verified · adapter v1.1 not covered' + at, W], failed || na ? nc : ['AU-31 has the same version label, code match not verified · 20 months old' + at, W], failed || na ? nc : px ? ['None · AU-22 reviewed v2.1 only' + at, W] : ['AU-22 has the same version label, code match not verified · 10 months old' + at, W]],
+      ['Incidents on record', ['2 · IN-12, IN-16', F], k === 'noinc' ? ['None in checked sources · not proof of none', N] : ['1 · IN-07', F], ['1 · IN-15', F]],
+      ['Open conditions now', failed ? ['GP-118 pending (dated record) · others unknown, read failed', W] : stale ? ['sUSD-E unpriced · GP-118 pending · as of 12:00:00 UTC', W] : [(px ? 'sSTK-A implementation unknown · ' : k === 'frozen' ? 'sGOV-A frozen · ' : od ? 'sSTK-B oracles differ · ' : '') + 'sUSD-E unpriced · GP-118 pending', W], failed ? unk : px ? ['sSTK-A implementation unknown', W] : k === 'conflict' ? ['TVL sources differ by 13.50%', W] : ['None recorded' + at, F], failed ? unk : stale ? ['Queue against buffer withheld', W] : [(px ? 'Unknown proxy version since 11:36:00 UTC · ' : '') + 'Queue larger than buffer', W]]
+    ];
+    return C.map((r) => ({ k: r[0], v1: r[1][0], f1: r[1][1], v2: r[2][0], f2: r[2][1], v3: r[3][0], f3: r[3][1] }));
+  }
+  compareCap(s) { return s.failed ? 'live rows unavailable, read failed' : s.stale ? 'live rows withheld, nothing newer than 12:00:00 UTC' : 'block 24,000,000 · read at ' + (s.rec && s.scen === 'failed' ? '12:00:31' : '12:00:18') + ' UTC'; }
+  contracts(k, failed, stale, ICON) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', G = '#C4C4C4';
+    const px = k === 'proxy', od = k === 'oracle', fz = k === 'frozen', AU = this.audits(k, failed, stale);
+    const open = stale ? 'last seen at block 24,000,000, 12:00:00 UTC' : 'now', end = ' – ' + open;
+    const hash = (t) => '0x' + '0'.repeat(64 - t.length) + t;
+    // tag marks the obviously fake implementation address and bytecode hash of a version.
+    const ver = (v, blocks, dates, ex, tag, bad) => ({ v, b: blocks, dates, ex, fg: bad ? W : F, m: bad ? 'Bytecode 0x…' + tag + ' matches no known version' : 'Matches published bytecode', recLabel: ex + ' record for ' + v,
+      rec: true, rows: [{ k: 'Implementation address', v: '0x' + '0'.repeat(40 - tag.length) + tag }, { k: 'Deployed bytecode hash', v: hash(tag) }, { k: 'Published bytecode hash', v: bad ? 'None found' : hash(tag) }, { k: 'Source', v: 'Synthetic record ' + ex + ' · read at block 24,000,000' }] });
+    // Blocks whose version was never read are a row of their own, not a silent hole in the history.
+    const gap = (blocks, dates) => ({ v: 'Not read', b: blocks, dates, ex: 'no record', fg: W, m: 'Version and bytecode unknown for these blocks', gap: true, rec: false, rows: [] });
+    const cur = (v) => stale ? [v + ' as of 12:00:00 UTC', W, ICON.clock] : ['Current ' + v + ' · matched', G, ICON.ok];
+    const C = {
+      pool: { name: 'Pool proxy · Aave V3 Core', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000a0be01', st: fz ? ['Current v3.0.2 · sGOV-A reserve frozen', W, ICON.warn] : cur('v3.0.2'),
+        hist: 'History starts at block 21,000,000 (24 Oct 2025). Earlier blocks were not read.', sub: 'Lending pool entry point · admin via governance executor', ver: [ver('v3.0.0', '21,000,000 – 22,499,999', '24 Oct 2025 – 21 May 2026', 'EX-201', 'a300'), ver('v3.0.1', '22,500,000 – 23,099,999', '21 May 2026 – 12 Aug 2026', 'EX-201', 'a301'), ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'a302')],
+        deps: (fz ? [{ k: 'Reserve action', v: 'sGOV-A frozen at block 23,996,400 (15 Dec 00:00 UTC). No new supply or borrow; withdraw and repay continue. Acting role and evidence ID [NOT RECORDED]', fg: W }] : []).concat([{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Emergency role', v: 'Guardian can freeze or pause a reserve, no timelock' }, { k: 'Depends on', v: 'Pool configurator · price oracle adapter v1.1 · ACL manager · rate strategy RS-3' }, { k: 'Dependencies without an audit', v: k === 'audfail' ? 'Unknown: audit records unavailable' : 'Oracle adapter v1.1 · ACL manager · rate strategy RS-3', fg: W }]).concat(px ? [{ k: 'Reserve token at risk', v: 'sSTK-A has an unknown implementation since 11:36:00 UTC (see its entry)', fg: W }] : []),
+        orc: [{ k: 'Adapter', v: 'Price oracle adapter v1.1 (see its entry)' }] },
+      conf: { name: 'Pool configurator · Aave V3 Core', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000a0be02', st: ['GP-118 pending' + (stale ? ' as of 12:00:00 UTC' : ''), W, ICON.clock],
+        hist: 'The first version read is v3.0.2 at block 23,100,000 (12 Aug 2026). Earlier blocks were not read.', sub: 'Sets reserve parameters such as liquidation thresholds', ver: [gap('21,000,000 – 23,099,999', '24 Oct 2025 – 12 Aug 2026'), ver('v3.0.2', '23,100,000' + end, 'since 12 Aug 2026', 'EX-201', 'b302')],
+        deps: [{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Pending change', v: 'GP-118 · sSTK-A LT 80% → 78% · executable from 16 Dec 18:00 UTC', fg: W }, { k: 'Depends on', v: 'Pool proxy · ACL manager' }],
+        orc: [{ k: 'Oracle', v: 'Not used by this contract', fg: N }] },
+      orc: { name: 'Price oracle adapter · Aave V3 Core', meta: 'Ethereum · replaceable by governance', addr: '0x0000000000000000000000000000000000a0be03', st: od ? ['Oracles differ on sSTK-B', W, ICON.warn] : [(stale ? 'v1.1 as of 12:00:00 UTC' : 'Current v1.1') + (k === 'audfail' ? ' · audit coverage unknown' : ' · no audit covers it'), W, ICON.warn],
+        hist: 'History starts at block 21,000,000 (24 Oct 2025). Earlier blocks were not read.', sub: 'Routes reserve prices to the pool', ver: [ver('v1.0', '21,000,000 – 23,619,999', '24 Oct 2025 – 23 Oct 2026', 'EX-202', 'c100'), ver('v1.1', '23,620,000' + end, 'since 23 Oct 2026', 'EX-202', 'c110')],
+        deps: [{ k: 'Admin', v: 'Governance executor · 48 h timelock' }, { k: 'Depends on', v: 'Reference feed RF-1 · pool oracle for sSTK-B · fallback [NOT SET]' }],
+        orc: [{ k: 'Primary feed', v: 'Reference feed RF-1 · heartbeat [HEARTBEAT]' }, { k: 'Disagreement tolerance', v: '2.00% between primary and pool oracle' }, stale ? { k: 'sSTK-B reading', v: 'Withheld: nothing newer than 12:00:00 UTC', fg: W } : od ? { k: 'sSTK-B now', v: 'Pool oracle 1,163.03 vs reference 1,199.00 · 3.00% apart · both kept, neither picked', fg: W } : { k: 'sSTK-B now', v: '1,198.40 vs 1,199.00 · 0.05% apart' }, { k: 'sUSD-E', v: 'No price since 11:58:00 UTC', fg: W }] },
+      lst: { name: 'sSTK-A token proxy · LS-1', meta: 'Ethereum · upgradeable proxy', addr: '0x0000000000000000000000000000000000c0517a', st: px ? ['Unknown version since 11:36:00', W, ICON.q] : cur('v2.1'),
+        hist: 'History starts at block 22,800,000 (1 Jul 2026). Earlier blocks were not read.', sub: 'Liquid-staking receipt; also an Aave V3 Core collateral reserve', ver: [ver('v2.0', '22,800,000 – 23,399,999', '1 Jul 2026 – 23 Sep 2026', 'EX-204', 'd200'), px ? ver('v2.1', '23,400,000 – 23,999,879', '23 Sep 2026 – 15 Dec 2026', 'EX-204', 'd210') : ver('v2.1', '23,400,000' + end, 'since 23 Sep 2026', 'EX-204', 'd210')].concat(px ? [ver('Unknown', '23,999,880 – now', 'since 15 Dec 2026, 11:36:00 UTC', 'EX-205', 'c9e1', true)] : []),
+        deps: [{ k: 'Admin', v: 'LS-1 multisig 4-of-7 · 24 h timelock on upgrades' }, px ? { k: 'Timelock record', v: 'No queued upgrade found in the records read (EX-205). This may be a reading gap.', fg: W } : { k: 'Timelock record', v: 'Last upgrade queued and executed as recorded' }, { k: 'Depends on', v: 'Staking manager · withdrawal queue · operator registry' }],
+        orc: [{ k: 'Redemption rate', v: 'Exchange-rate function on the token, read at block 24,000,000' }, { k: 'Used by', v: 'Aave V3 Core adapter prices sSTK-A from RF-1, not from this rate' }] },
+      dex: { name: 'DX-1 pool · synthetic DEX', meta: 'Ethereum · immutable', addr: '0x0000000000000000000000000000000000d0e001', st: stale ? ['Immutable · checked 12:00:00 UTC', W, ICON.clock] : ['Immutable · matched', G, ICON.ok],
+        hist: 'Deployed at block 19,700,000 (27 Apr 2025). There is no earlier history.', sub: 'sSTK-A / sUSD-A pool · outside proposed coverage', ver: [ver('v1', '19,700,000' + end, 'since 27 Apr 2025', 'EX-203', 'e100')],
+        deps: [{ k: 'Upgrade rights', v: 'None: the code is immutable' }, { k: 'Privileged role', v: 'DX governance controls the fee switch · terms [NOT SET] · timelock unknown, not read', fg: W }, { k: 'Depends on', v: 'TWAP observation buffer · router v1' }].concat(px ? [{ k: 'Pool token at risk', v: 'sSTK-A has an unknown implementation since 11:36:00 UTC (see its entry)', fg: W }] : []),
+        orc: [{ k: 'Price source', v: 'Internal TWAP over [TWAP WINDOW]' }] },
+      base: { name: 'Pool · Aave V3 on Base', meta: 'Base · unsupported', addr: '0x0000000000000000000000000000000000ba5e01', st: ['Not read · unsupported chain', N, ICON.minus], sub: (k === 'denied' ? 'Excluded' : 'Holds P-03 · excluded') + ' from computation, listed so it is not dropped', ver: [], deps: [], orc: [], unsup: true }
+    };
+    for (const id of Object.keys(C)) {
+      C[id].aud = AU.filter((a) => a.cts.includes(id));
+      if (failed && !C[id].unsup) C[id].st = ['Unavailable · contract read failed', W, ICON.warn];
+    }
+    return C;
+  }
+  // One contract as the detail view shows it, with unavailable parts named instead of left blank.
+  detail(c, k, failed, full) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', unsup = !!c.unsup;
+    const list = (a) => unsup ? [{ k: 'Not read', v: 'Unsupported chain', fg: N }] : failed ? [{ k: 'Unavailable', v: 'Contract read failed', fg: W }] : a.map((x) => Object.assign({ fg: F }, x));
+    return { name: c.name, sub: c.sub + ' · ' + c.meta, addr: full ? c.addr : c.addr.slice(0, 6) + '…' + c.addr.slice(-4), unsup, blocked: failed && !unsup, showVer: !failed && !unsup, hist: c.hist || '', ver: c.ver, deps: list(c.deps), orc: list(c.orc), aud: c.aud,
+      noAud: !c.aud.length, noAudWhy: unsup ? 'None read: unsupported chain.' : k === 'audfail' ? 'Audit records are unavailable: the read at 12:00:18 UTC failed. Coverage is unknown, not absent.' : 'No audit record.' };
+  }
+  // Positions affected by GP-118 and, when the sSTK-A implementation is unknown, by that change too.
+  positions(k, failed, stale) {
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', px = k === 'proxy';
+    const audit = k === 'audfail' ? 'Audit scope for this change: unknown, audit records unavailable.' : 'Audit scope for this change: AU-11 (Nov 2025, 13 months old) reviewed configurator v3.0.2. The new 78% value is not in its recorded scope.';
+    const now = failed ? 'Last recorded as pending. Whether it has changed since is not confirmed: read failed.' : stale ? 'Pending as of 12:00:00 UTC: nothing had changed yet.' : 'Pending: nothing has changed yet.', title = failed ? 'last recorded as pending' : stale ? 'pending as of 12:00:00 UTC' : 'pending, not executed';
+    if (k === 'denied') return { hidden: true, shown: false, gp: [], impl: [], count: '', audit, now, title };
+    const p1 = failed ? { v: 'Unavailable', brief: 'unavailable', why: 'Contract read failed, so the threshold change cannot be confirmed. Not shown as 0', fg: W }
+      : px ? { v: 'Withheld', brief: 'withheld', why: 'Its collateral sSTK-A has had an unknown implementation since 11:36:00 UTC, so no health factor is published', fg: W }
+      : stale ? { v: 'Dated 12:00:00 UTC, not live: HF 1.25 → 1.21875 · less room', brief: 'HF 1.25 → 1.21875, dated 12:00:00 UTC', why: 'EX-104 from 12:00:00 UTC is the newest observation; the live result is withheld', fg: W }
+      : { v: 'HF 1.25 → 1.21875 · less room', brief: 'HF 1.25 → 1.21875', why: 'Observed provisional, EX-104, block 24,000,000, model hf-demo.1', fg: F };
+    return { hidden: false, shown: true, audit, now, title,
+      gp: [Object.assign({ id: 'P-01' }, p1), { id: 'P-02', v: 'Unavailable', brief: 'unavailable', why: failed ? 'Contract read failed. Its sUSD-E debt had no price when last recorded' : 'Uses sSTK-A, but its sUSD-E debt has no price since 11:58:00 UTC', fg: W }, { id: 'P-03', v: 'Outside GP-118 · not computed', brief: 'outside GP-118', why: 'It is in a different pool, on Base; GP-118 changes the Ethereum pool. Not read: unsupported chain', fg: N }],
+      impl: px ? [{ id: 'P-01', v: 'Affected · effect not assessed', why: 'All of its collateral is sSTK-A', fg: W }, { id: 'P-02', v: 'Affected · effect not assessed', why: 'Uses sSTK-A', fg: W }, { id: 'P-03', v: 'Not checked', why: 'On Base, unsupported in research mode', fg: N }] : [],
+      count: failed ? '0 of 3 positions computable while the contract read has failed.' : px ? '0 of 3 positions computable while the sSTK-A implementation is unknown.' : stale ? '0 of 3 positions computable live; P-01 is shown as dated.' : '1 of 3 positions computable.'
+    };
+  }
+  // The record behind the P-01 result, shown only where that result is shown.
+  impactRecord(k, failed, stale) {
+    const show = k !== 'denied' && k !== 'proxy' && !failed;
+    return { show, rows: show ? [['Position', 'P-01 · collateral USD 12,500 · debt USD 8,000'], ['Health factor at 80%', '12,500 × 0.80 ÷ 8,000 = 1.25'], ['Health factor at 78%', '12,500 × 0.78 ÷ 8,000 = 1.21875'], ['Observed', 'Block 24,000,000 · 12:00:00 UTC' + (stale ? ' · dated, not live' : ' · provisional')], ['Model', 'hf-demo.1'], ['Source', 'Synthetic record EX-104']].map((x) => ({ k: x[0], v: x[1] })) : [] };
+  }
+  // p15-shared:end
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x), k = s.rec ? 'observed' : s.scen, tab = s.tab, load = k === 'loading', px = k === 'proxy', od = k === 'oracle';
+    const W = '#FDE68A', F = '#F5F5F5', N = '#A3A3A3', C = '#C4C4C4';
+    const ICON = { ok: 'M5 12 L10 17 L19 7', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', snow: 'M12 2 V22 M3 7 L21 17 M21 7 L3 17', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', q: 'M12 3 A9 9 0 1 0 12.01 3 M9.5 9.5 A2.5 2.5 0 1 1 12 12 V14 M12 17 V17.5' };
+    const pill = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const scens = this.states().map(([key, label]) => Object.assign({ label, pick: () => set(Object.assign(this.preset(key), { say: true })) }, pill(s.scen === key)));
+    const TABS = [['lend', 'Lending', 'Lending pool · Ethereum · proposed coverage'], ['dex', 'DEX', 'DEX pool sSTK-A / sUSD-A · research only'], ['lst', 'Liquid staking', 'Liquid staking · receipt sSTK-A · research only']];
+    const tabStatus = (key) => load ? ['Loading', C] : s.failed ? ['Unavailable · protocol read failed', W] : s.stale ? ['Live values and score withheld', W] : key === 'lend' ? ['No score: ' + this.scoreShort(k, false, false), W] : ['No score: model not approved' + (px ? (key === 'dex' ? ' · sSTK-A implementation unknown' : ' · unknown proxy version') : k === 'conflict' && key === 'dex' ? ' · TVL sources differ' : ''), px || (k === 'conflict' && key === 'dex') ? W : C];
+    const tabs = TABS.map(([key, label, kind]) => { const st = tabStatus(key); return { label, name: this.heads(key).short, kind, status: st[0], sFg: st[1], on: tab === key ? 'true' : 'false', bg: tab === key ? '#1A1A1A' : '#111', bd: tab === key ? '#E5E5E5' : '#262626', pick: () => set({ tab: key, say: true }) }; });
+    const P = this.heads(tab), b = this.bannerOf(tab, s, k, ICON), scoreWhy = this.scoreWhy(tab, k, s.failed, s.stale), D = this.dims(tab);
+    const AUD = this.audits(k, s.failed, s.stale), POS = this.positions(k, s.failed, s.stale), REC = this.impactRecord(k, s.failed, s.stale), INC = this.incidents(tab, k);
+    const RS = [['sUSD-A', '180,000,000', '$180,036,000', '135,000,000', '$135,027,000', '$1.0002', 'reference RF-1', '75.00%'], ['sSTK-A', '40,000', '$48,210,000', '2,000', '$2,410,500', '$1,205.25', 'reference RF-1', '5.00%'],
+      od ? ['sSTK-B', '25,000', '$29,075,750 to $29,975,000', '1,000', '$1,163,030 to $1,199,000', '$1,163.03 or $1,199.00', 'pool oracle or RF-1 · neither picked', '4.00%'] : ['sSTK-B', '25,000', '$29,975,000', '1,000', '$1,199,000', '$1,199.00', 'pool oracle 1,198.40 · 0.05%', '4.00%'],
+      ['sGOV-A', '300,000', '$25,260,000', '20,000', '$1,684,000', '$84.20', 'reference RF-1', '6.67%'], ['sUSD-E', '30,000,000', 'Unpriced', '21,000,000', 'Unpriced', 'Unavailable', 'missing since 11:58:00 UTC', '70.00% by units']];
+    const LQ = this.liquidity(k, s.stale);
+    const reserves = RS.map((r, i) => {
+      const e = r[0] === 'sUSD-E', o = r[0] === 'sSTK-B' && od, fz = r[0] === 'sGOV-A' && k === 'frozen', wh = s.stale && !e;
+      const status = e ? 'Not in USD totals' : wh ? 'Withheld' : o ? 'Oracles differ · 3.00%' : fz ? 'Frozen since block 23,996,400' : r[0] === 'sSTK-A' ? (px ? 'Unknown implementation since block 23,999,880 · GP-118 pending' : 'Active · GP-118 pending') : 'Active';
+      return { code: r[0], av: LQ[i].units, avUsd: LQ[i].usd, avFg: LQ[i].fg, avU: LQ[i].uFg, sup: r[1], bor: r[3], supUsd: wh ? 'Withheld' : r[2], borUsd: wh ? 'Withheld' : r[4], uFg: e || o || s.stale ? W : N,
+        price: wh ? 'Withheld' : r[5], pMeta: wh ? 'nothing newer than 12:00:00' : r[6], pFg: e || o || s.stale ? W : F,
+        util: wh ? 'Withheld' : r[7], status, sFg: e || o || fz || s.stale || (px && r[0] === 'sSTK-A') ? W : F };
+    });
+    const auP = s.auP || 'all', at = '?scenario=' + k + '&contract=';
+    const auRows = AUD.filter((a) => auP === 'all' || a.tab === auP).map((a) => Object.assign({ href: 'P15Contract.dc.html' + at + a.ct + '&from=desk', hrefLabel: 'Open ' + a.ex + ' and the provenance of ' + a.id }, a));
+    const auF = [['all', 'All'], ['lend', 'Aave V3 Core'], ['dex', 'DX-1'], ['lst', 'LS-1']].map(([key, label]) => Object.assign({ label, pick: () => set({ auP: key, say: 'aud' }) }, pill(auP === key)));
+    const auCount = k === 'audfail' ? 'count unknown, records unavailable' : auRows.length + ' of ' + AUD.length + ' shown · ' + (auP === 'all' ? 'all protocols' : this.heads(auP).short);
+    const gpLines = POS.gp.map((g) => ({ v: g.id + ': ' + g.v + '. ' + g.why + '.', fg: g.fg })).concat([{ v: POS.count, fg: C }]);
+    let act = () => {}, actLabel = '', actIsBtn = false;
+    if (s.failed || k === 'audfail') { actIsBtn = true; actLabel = 'Retry'; act = () => this.again({ failed: false, rec: true }); }
+    else if (s.stale) { actIsBtn = true; actLabel = k === 'offline' ? 'Try again' : 'Check again for newer data'; act = () => this.again({ chk: s.chk + 1 }); }
+    const tot = (one, two) => s.stale ? 'Withheld' : od ? two : one;
+    return {
+      say: s.say === 'aud' ? 'Audits: ' + auCount : s.say ? P.name + '. ' + (b.text || 'No score: ' + scoreWhy) : '',
+      ctHref: 'P15Contract.dc.html' + at + this.contractFor(k, tab) + '&from=desk', phHref: 'P15Phone.dc.html?scenario=' + k + '&tab=' + tab,
+      toTop: () => { const h = document.getElementById('pd15'); if (h) h.focus(); },
+      clock: this.clockOf(s), scens, tabs, banner: b.text, bBg: b.bg, bBd: b.bd, bFg: b.fg, bIcon: b.icon, pName: P.name, pShort: P.short, pSub: P.sub, scoreWhy, holdNote: k === 'denied' || load ? '' : ', but P-01 and P-02 hold LS-1’s receipt token sSTK-A through the lending pool',
+      isLoad: load, ready: !load, loadHeads: ['At a glance', 'Facts', 'Governance, admin rights and timelocks', 'Implementation changes', 'Past incidents', 'Audits for this protocol'],
+      glance: this.glance(tab, k, s.failed, s.stale), failed: s.failed, showFacts: !s.failed, facts: this.facts(tab, k, s.stale, 'see “Available now” in the reserves table; you can only withdraw the asset you supplied'), factsCap: this.factsCap(s),
+      isLending: tab === 'lend', notLending: tab !== 'lend', showRes: !s.failed, reserves, resCap: s.stale ? 'units dated 12:00:00 UTC, USD withheld' : 'block 24,000,000 · USD at ' + (od ? 'reference RF-1, except sSTK-B: a range across both oracles' : 'the reference price'),
+      totSup: tot('$283,481,000', '$282,581,750 to $283,481,000'), totBor: tot('$140,320,500', '$140,284,530 to $140,320,500'), totUtil: tot('49.50%', '49.50% to 49.64%'),
+      dimsOn: D.on, dimsOff: D.off, gov: this.gov(tab, k), impl: this.implRows(tab, k, s.failed, s.stale, ICON).map((r) => Object.assign({ href: 'P15Contract.dc.html' + at + r.ct + '&from=desk', openLabel: 'Open record ' + r.ex }, r)), rec104: REC.show, rec104Rows: REC.rows, audits: AUD.filter((a) => a.tab === tab), noAudits: k === 'audfail', hasAudits: k !== 'audfail', incidents: INC, noInc: !INC.length,
+      cmpRows: this.compare(k, s), cmpAsOf: this.compareCap(s), auRows, auF, auCount, gpLines, gpAudit: POS.audit, gpTitle: POS.title, posHidden: POS.hidden, posShown: POS.shown, act, actLabel, actIsBtn,
       lnFg: actIsBtn ? '#F5F5F5' : '#0A0A0A', lnBg: actIsBtn ? 'transparent' : '#00F5FF', lnBd: actIsBtn ? '#3A3A3A' : '#00F5FF'
     };
   }
