@@ -45,7 +45,10 @@ export function d1Meter(budget) {
   const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
   let used = 0;
   const count = (fn) => (...a) => { used++; return fn(...a); };
-  const stmt = (st) => ({
+  // batch() needs the binding's own statements, not the counting wrappers.
+  const inner = new WeakMap();
+  const stmt = (st) => { const w = wrapStmt(st); inner.set(w, st); return w; };
+  const wrapStmt = (st) => ({
     bind: (...a) => stmt(st.bind(...a)),
     run: count((...a) => st.run(...a)),
     all: count((...a) => st.all(...a)),
@@ -59,7 +62,7 @@ export function d1Meter(budget) {
     wrap: (db) => db && new Proxy(db, {
       get(t, k) {
         if (k === "prepare") return (sql) => stmt(t.prepare(sql));
-        if (k === "batch") return count((...a) => t.batch(...a));
+        if (k === "batch") return count((list) => t.batch(list.map((x) => inner.get(x) ?? x)));
         const v = t[k];
         return typeof v === "function" ? v.bind(t) : v;
       },

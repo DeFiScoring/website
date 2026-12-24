@@ -44,6 +44,7 @@ export const REASON = Object.freeze({
   SEND_ERROR: "send_error",
   MAX_ATTEMPTS: "max_attempts",
   OUTCOME_UNKNOWN: "outcome_unknown",       // sent? bookkeeping failed; never auto-resent
+  REJECTED: "rejected",                     // refused for good: no channel, unsafe address, 4xx
   ALREADY_DELIVERED: "already_delivered",
   DIGEST: "digest",
   DIGEST_OVERFLOW: "digest_overflow",   // past digest_max_items: counted in the digest's overflow summary
@@ -195,7 +196,7 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out = new Map();
   const put = (r) => { out.set(r.id, r); byId.set(r.id, r); };
-  const verified = channels.filter((c) => c.verified);
+  const allVerified = channels.filter((c) => c.verified);
   const bypass = SEVERITY[prefs.bypass_severity] ?? Infinity;
   const queued = [];
 
@@ -205,6 +206,8 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   const rateUsed = new Map();
 
   for (const ev of [...events].sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id))) {
+    // A subject rule names its own channels (#227); without a list, all of them.
+    const verified = Array.isArray(ev.channel_ids) ? allVerified.filter((c) => ev.channel_ids.includes(c.id)) : allVerified;
     if (!verified.length) {
       const id = deliveryId(ev.id, null);
       if (!byId.has(id)) put(row(ev, null, id, STATUS.SUPPRESSED, REASON.NO_VERIFIED_CHANNEL, now));
@@ -329,6 +332,10 @@ export function backoffMs(attempt, id, policy = DEFAULT_POLICY) {
  *           finish(ids, patch) → void (may throw: bookkeeping failure) }
  * sender: { send(message) → Promise<void> (throws on failure) }
  *
+ * An error with `outcome: "unknown"` (timeout, connection lost after the
+ * request left) or `outcome: "rejected"` (refused for good) ends the attempt.
+ * Any other error is retried with backoff.
+ *
  * Claim before send: a message whose rows cannot be claimed is not sent. If
  * the send succeeds and `finish` throws, the rows stay `sending`; reconcile()
  * later marks them failed: outcome_unknown and they are never re-sent
@@ -339,11 +346,14 @@ export async function dispatch(messages, { ledger, sender, now, policy = DEFAULT
   const report = [];
   for (const m of messages) {
     if (!(await ledger.claim(m.delivery_ids, now))) { report.push({ message_id: m.id, outcome: "not_claimed" }); continue; }
-    let sent = false, error = null;
-    try { await sender.send(m); sent = true; } catch (e) { error = String(e?.message || e); }
+    let sent = false, error = null, outcome = null;
+    try { await sender.send(m); sent = true; } catch (e) { error = String(e?.message || e); outcome = e?.outcome ?? null; }
     const attempt = Math.max(...m.delivery_ids.map((id) => ledger.get?.(id)?.attempt ?? 0)) + 1;
     let patch;
     if (sent) patch = { status: STATUS.SENT, delivered_at: now, attempt, error: null };
+    // The receiver may have acted on it: never sent again automatically (#757).
+    else if (outcome === "unknown") patch = { status: STATUS.FAILED, reason: REASON.OUTCOME_UNKNOWN, attempt, error };
+    else if (outcome === "rejected") patch = { status: STATUS.FAILED, reason: REASON.REJECTED, attempt, error };
     else if (attempt >= policy.max_attempts) patch = { status: STATUS.FAILED, reason: REASON.MAX_ATTEMPTS, attempt, error };
     else patch = { status: STATUS.RETRY_SCHEDULED, reason: REASON.SEND_ERROR, attempt, error,
       next_at: now + backoffMs(attempt, m.id, policy) };
@@ -416,6 +426,7 @@ const REASON_TEXT = {
   send_error: "send failed, will retry",
   max_attempts: "gave up after the last retry",
   outcome_unknown: "delivery could not be confirmed; not resent automatically",
+  rejected: "the channel refused it",
   already_delivered: "already delivered",
   digest: "sent in a digest",
   digest_overflow: "counted in a digest summary (the digest was capped)",

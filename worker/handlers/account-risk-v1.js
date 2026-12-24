@@ -39,6 +39,8 @@ import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
+import { publishedHistory, watchlistAssets } from "../lib/subject-alert-source.js";
+import { userStatusView } from "../lib/alert-delivery.js";
 import { validatePreferences, D1AlertPreferences } from "../lib/alert-preferences.js";
 
 export const ACCOUNT_RISK_ROUTES = Object.freeze([
@@ -55,6 +57,7 @@ export const ACCOUNT_RISK_ROUTES = Object.freeze([
   { method: "POST", path: "/api/v1/alerts/rules/dry-run", issue: 227 },
   { method: "PUT", path: "/api/v1/alerts/rules/{id}", issue: 227 },
   { method: "DELETE", path: "/api/v1/alerts/rules/{id}", issue: 227 },
+  { method: "GET", path: "/api/v1/alerts/events", issue: 811 },
   { method: "GET", path: "/api/v1/alerts/preferences", issue: 228 },
   { method: "PUT", path: "/api/v1/alerts/preferences", issue: 228 },
 ]);
@@ -99,6 +102,7 @@ export function matchAccountRiskRoute(pathname) {
   if (p === ALERTS + "/rules/dry-run") return { route: "dry_run" };
   m = /^\/api\/v1\/alerts\/rules\/([A-Za-z0-9_-]{1,64})$/.exec(p);
   if (m) return { route: "rule", id: m[1] };
+  if (p === ALERTS + "/events") return { route: "events" };
   if (p === ALERTS + "/preferences") return { route: "preferences" };
   if (p === ALERTS || p.startsWith(ALERTS + "/")) return { route: "alerts_not_found" };
   return null;
@@ -216,9 +220,11 @@ function rulesServiceFor(env, opts) {
       publishedSnapshots: opts.publishedSnapshots ? await opts.publishedSnapshots() : await publishedSnapshotCount(db),
       portfolioSeries: opts.portfolioSeries ? await opts.portfolioSeries() : false,
     }),
-    // Published-history source for dry runs is not wired; with none the
-    // service answers available:false, reason no_history, and no events.
-    history: opts.history || (async () => []),
+    // Past published snapshots; with none the service answers available:false,
+    // reason no_history, and no events.
+    history: opts.history || ((type, id, user) => publishedHistory(db, type, id, user)),
+    // A rule may watch only a list its owner has.
+    ownsSubject: opts.ownsSubject || (async (uid, type, id) => type !== "asset_watchlist" || (await watchlistAssets(db, uid, id)) !== null),
     newId: opts.newRuleId || (() => "sar_" + authNewId().toLowerCase().replace(/[^0-9a-z]/g, "").slice(0, 26)),
     now: opts.now || Date.now,
   });
@@ -258,6 +264,48 @@ async function alertRules(request, env, auth, match, opts) {
     default:
       return json({ error: "not_found" }, 404);
   }
+}
+
+/* ---------- #811 what the rules recorded, and what was sent ---------- */
+
+const EVENTS_MAX = 100;
+
+async function alertEvents(request, env, auth) {
+  if (request.method !== "GET") return methodNotAllowed(["GET"]);
+  const db = env.HEALTH_DB, uid = auth.user.id;
+  const q = new URL(request.url).searchParams;
+  const limit = Math.min(EVENTS_MAX, Math.max(1, Number.parseInt(q.get("limit") ?? "50", 10) || 50));
+  const before = /^(\d{1,15})_([A-Za-z0-9:_-]{1,200})$/.exec(q.get("before") ?? "");
+  if (q.get("before") && !before) return json({ error: "invalid_cursor" }, 400);
+  const at = before ? Number(before[1]) : Number.MAX_SAFE_INTEGER, id = before ? before[2] : "";
+  // Both reads name the owner; an event is reached only through the owner's rule.
+  const { results } = await db.prepare(
+    `SELECT e.id, e.rule_id, e.type, e.at, e.event_json FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
+      WHERE r.user_id = ? AND (e.at < ? OR (e.at = ? AND e.id < ?)) ORDER BY e.at DESC, e.id DESC LIMIT ?`,
+  ).bind(uid, at, at, id, limit + 1).all();
+  const rows = (results || []).slice(0, limit);
+  const sent = rows.length ? (await db.prepare(
+    `SELECT d.event_id, d.channel_id, c.kind, c.label, d.status, d.reason, d.attempt, d.delivered_at, d.until_at FROM subject_alert_deliveries d
+       LEFT JOIN alert_channels c ON c.id = d.channel_id AND c.user_id = d.user_id
+      WHERE d.user_id = ? AND d.event_id IN (SELECT value FROM json_each(?)) ORDER BY d.id`,
+  ).bind(uid, JSON.stringify(rows.map((r) => r.id))).all()).results || [] : [];
+  const last = rows.at(-1);
+  return json({
+    events: rows.map((r) => {
+      const e = JSON.parse(r.event_json);
+      return {
+        id: r.id, rule_id: r.rule_id, type: r.type, at: r.at, content: e.content ?? null,
+        ...(e.since != null ? { since: e.since } : {}), ...(e.previous_value != null ? { previous_value: e.previous_value } : {}),
+        notify: e.notify !== false,
+        // The receiver's own error text can quote its address, so only the reason code is shown.
+        deliveries: sent.filter((d) => d.event_id === r.id).map((d) => ({
+          channel: d.channel_id ? { id: d.channel_id, kind: d.kind, label: d.label ?? null } : null,
+          status: d.status, ...userStatusView(d.status, d.reason), reason: d.reason, attempts: d.attempt, delivered_at: d.delivered_at, until: d.until_at,
+        })),
+      };
+    }),
+    next_before: (results || []).length > limit ? `${last.at}_${last.id}` : null,
+  });
 }
 
 /* ---------- #228 delivery preferences ---------- */
@@ -300,6 +348,13 @@ export async function handleAccountRiskV1(request, env, opts = {}) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
   if (match.route.startsWith("awl")) return assetWatchlists(request, env, auth, match, opts);
+  if (match.route === "events") {
+    try { return await alertEvents(request, env, auth); } catch (e) {
+      const unmigrated = /no such table/i.test(String(e?.message));   // before migration 0071
+      if (unmigrated) return json({ error: "store_unavailable" }, 503);
+      throw e;
+    }
+  }
   if (match.route === "preferences") return preferences(request, env, auth, opts);
   return alertRules(request, env, auth, match, opts);
 }
