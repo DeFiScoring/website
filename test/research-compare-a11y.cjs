@@ -184,7 +184,7 @@ async function edges(browser, base, vp) {
   ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")));
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && /2 assets compared\. All comparability checks passed\./.test(await o.page.evaluate(() => document.querySelector("#research-compare [aria-live]")?.textContent || "")));
+  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && await H.heard(o.page, "research-compare", /2 assets compared\. All comparability checks passed\./));
   await o.ctx.close();
 }
 
