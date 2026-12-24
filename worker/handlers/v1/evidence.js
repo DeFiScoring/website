@@ -303,6 +303,8 @@ export async function evidenceBody(db, got, { id, register, now }) {
       cap_usd: null, cap_status: 'unavailable', rank: null, rank_status: 'unavailable', rank_reason: 'not_in_risk_snapshot',
       links: { capitalization: `/api/v1/assets/${encodeURIComponent(id)}/capitalization`, item: item.url, reconstruct: item.url + '/reconstruct' },
       critical_condition: item.critical_condition,
+      // #184: the markers the published item carries. The export reads them, so they sit in the snapshot part.
+      overrides: item.overrides || [],
     },
     superseded_by,
     evidence_items: await evidenceItemsSection(db, id, item, register, now),

@@ -115,6 +115,13 @@
     // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
     var cc = s.critical_condition;
     rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
+    // #184: so does every override the published item carries, with its reason code and expiry. A cap changes a
+    // severity, so a file that left it out would show a reviewer's floor as the model's own figure.
+    rating.overrides = !Array.isArray(s.overrides) ? { state: "not_reported", items: [] }
+      : { state: s.overrides.length ? "applied" : "none", items: s.overrides.map(function (o) {
+        return { override_id: o.override_id, kind: o.kind, reason_code: o.reason_code, expires_at: o.expires_at,
+          dimension: o.dimension_key || null, min_severity: o.min_severity == null ? null : measure(o.min_severity, SEV, derived("observed")) };
+      }) };
     if (rated) rating.value = measure(g.value, SEV, derived("observed"));
     if (!rated) rating.missing_inputs = missing;
     return {
@@ -177,6 +184,12 @@
     push("rating", "overall", "critical_condition_state", x.rating.critical_condition.state);
     x.rating.critical_condition.codes.forEach(function (c) { push("rating", "overall", "critical_condition_code", c); });
     push("rating", "overall", "critical_condition_text", x.rating.critical_condition.text);
+    push("rating", "overall", "override_state", x.rating.overrides.state);
+    x.rating.overrides.items.forEach(function (o) {
+      ["kind", "reason_code", "expires_at"].forEach(function (k) { push("override", o.override_id, k, o[k]); });
+      if (o.dimension) push("override", o.override_id, "dimension", o.dimension);
+      if (o.min_severity) push("override", o.override_id, "min_severity", o.min_severity);
+    });
     x.rating.reason_codes.forEach(function (c) { push("rating", "overall", "reason_code", c); });
     (x.rating.missing_inputs || []).forEach(function (m) { R.push(row("rating", m.dimension, "missing_input", m.input, "", m.status, m.reason, "", "")); });
     x.dimensions.forEach(function (d) {
