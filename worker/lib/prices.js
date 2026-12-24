@@ -28,8 +28,13 @@ const PRICE_TTL = 60;
 // future-dated is a miss and is fetched again, so a stale entry never reads
 // as current. Keys carry a version so entries written before this change, which
 // have no date, are never read.
-// v3 also drops entries cached before provider timestamps were checked.
-export const PRICE_CACHE_PREFIX = 'px:v3:';
+// v3 also drops entries cached before provider timestamps were checked; v4,
+// entries cached before each price named its tier.
+export const PRICE_CACHE_PREFIX = 'px:v4:';
+
+// The tier that priced an entry (#119). Every entry of a price map names one, so
+// a map merged from two tiers still says where each price came from.
+export const PRICE_SOURCES = Object.freeze({ coingecko: 'coingecko', defillama: 'defillama' });
 
 async function readPriceCache(env, key, now = Date.now()) {
   const entry = await cacheGet(env, PRICE_CACHE_PREFIX + key);
@@ -90,7 +95,7 @@ function cgPriceMap(j, fiatLow, lowerKeys) {
     if (!v || typeof v !== 'object') continue;
     const n = v[fiatLow];
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || !providerTimeFresh(v, 'last_updated_at')) continue;
-    out[lowerKeys ? k.toLowerCase() : k] = v;
+    out[lowerKeys ? k.toLowerCase() : k] = { ...v, source: PRICE_SOURCES.coingecko };
   }
   return out;
 }
@@ -169,7 +174,7 @@ export async function priceNative(chain, env, fiat) {
 // crosswalk (#154) exists, a steward-approved mapping is the only other path
 // from a contract to a provider price id.
 //
-// Returns { [contract]: { [fiat]: number } } with lowercased keys, identical
+// Returns { [contract]: { [fiat]: number, source } } with lowercased keys, identical
 // shape to priceTokens() so callers don't have to branch on which tier won.
 // ----------------------------------------------------------------------------
 
@@ -206,7 +211,7 @@ async function priceByLlama(chain, env, tokens, fiat) {
           v.price < 0 || !providerTimeFresh(v, 'timestamp')) continue;
       const price = v.price * usdToFiat;
       if (!Number.isFinite(price)) continue;
-      out[contract] = { [fiatLow]: price, ...(Object.hasOwn(v, 'timestamp') ? { timestamp: v.timestamp } : {}) };
+      out[contract] = { [fiatLow]: price, source: PRICE_SOURCES.defillama, ...(Object.hasOwn(v, 'timestamp') ? { timestamp: v.timestamp } : {}) };
     }
     return out;
   } catch { return {}; }
@@ -231,7 +236,7 @@ async function nativesByLlama(env, fiatLow, ids) {
           !Number.isFinite(v.price) || v.price < 0 || !providerTimeFresh(v, 'timestamp')) continue;
       const price = v.price * usdToFiat;
       if (!Number.isFinite(price)) continue;
-      out[id] = { [fiatLow]: price, ...(Object.hasOwn(v, 'timestamp') ? { timestamp: v.timestamp } : {}) };
+      out[id] = { [fiatLow]: price, source: PRICE_SOURCES.defillama, ...(Object.hasOwn(v, 'timestamp') ? { timestamp: v.timestamp } : {}) };
     }
     return out;
   } catch { return {}; }

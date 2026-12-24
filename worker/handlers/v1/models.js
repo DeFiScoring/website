@@ -5,8 +5,7 @@
 //   GET /api/v1/models/{id}/transitions      its transitions (roles and reasons, no people)
 //   GET /api/v1/models/changelog?family=     one entry per promoted version, newest first
 // {id} is `<family_id>@<version>`, URL-encoded or not. Returns null for any
-// other path. NOT ROUTED YET: the V1_ROUTES/ORDER entries in
-// worker/handlers/v1/index.js are requested from S03 on #200.
+// other path. Declared in V1_ROUTES (worker/handlers/v1/index.js).
 //
 // Public fields only: roles, never people; no author or reviewer fields, no
 // code revision; shadow evaluations and impact reports are never read here.
@@ -25,6 +24,7 @@ const FAMILY_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export async function handleV1Models(request, env, opts = {}) {
   const url = new URL(request.url);
   if (url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return null;
+  if (url.pathname === PREFIX + '/history') return null;   // handleV1History (#252)
   const now = (opts.now || Date.now)();
   const self = url.pathname + url.search;
   const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });

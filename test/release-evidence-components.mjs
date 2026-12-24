@@ -51,7 +51,7 @@ function prec(commit, runId, minute, outcome = "verified", dep = null) {
   const detailed = JSON.stringify({ type: "pages-deploy-detailed", version: 1, pages_project: "defiscoring", deployment_id: DEP, url: URL,
     environment: "production", deployment_trigger: { metadata: { commit_hash: commit } } });
   const digest = commit.slice(0, 1).repeat(64);
-  const pu = pagesUploadSummary({ revision: commit, digest, outcome: "success", attempt: 1, runId, wranglerOutput: detailed, at: at(minute) });
+  const pu = pagesUploadSummary({ revision: commit, digest, outcome: "success", attempt: 1, runId, wranglerOutput: detailed, at: at(minute), node: "22.23.5" });
   const pv = (ok) => pagesVerifySummary({ revision: commit, deploymentId: DEP, url: URL, attempt: 1, at: at(minute + 2),
     checks: { "immutable-url": "success", "production-alias": ok ? "success" : "failure" } });
   const base = { commit, runId, runAttempt: 1, event: "push", build: "success", digest, at: at(minute + 3) };

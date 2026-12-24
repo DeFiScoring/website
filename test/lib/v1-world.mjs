@@ -21,6 +21,7 @@ import { applyEvent, mintRegistryId } from "../../worker/lib/registry-lifecycle.
 import { createEntity, addRelationship } from "../../worker/lib/registry.js";
 import { recordDecision, evaluate, decisionAt } from "../../worker/lib/inclusion.js";
 import { appendPrice, appendSupply, latestPrice, latestSupply } from "../../worker/lib/observations.js";
+import { registerLegacyModels } from "../../worker/lib/model-registry.js";
 import { selectCohort } from "../../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot } from "../../worker/lib/rank-snapshot.js";
 import { computeCoverage, persistCoverage } from "../../worker/lib/coverage.js";
@@ -101,6 +102,8 @@ async function world() {
   const rq2 = (await submitRequest(db, { subject_id: B, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/b"] }, { now: T })).request_id;
   await stewardAction(db, rq2, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
     apply: { op: "correct", reason: "corrections #158", args: { subjectId: B, nameKind: "ticker", value: "ABD" }, prov: prov(T + 2 * H, "corr") } }, { now: T + 2 * H });
+  // The model registry as #176 registers it: the models already in use.
+  await registerLegacyModels(db, new Date(T - 30 * DAY).toISOString());
   return { db, ranked, withheld, E, B, X, tomb: LC["03-redenomination"].ids.A, deployed: LC["02-contract-migration"].ids.A };
 }
 

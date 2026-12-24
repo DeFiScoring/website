@@ -9,3 +9,4 @@
 - Admissions are read in the shape INT-025 (PR #1307) returns: only state `admitted` enters, and a
   revoked record for the same lesson always wins.
 - Internal tooling only; nothing is deployed or published.
+- Reads the published INT-029 notice. An expired notice is refused as `notice_invalid`.

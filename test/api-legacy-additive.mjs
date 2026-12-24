@@ -21,6 +21,7 @@ import worker from "../worker/index.js";
 import { LEGACY_INVENTORY } from "../worker/lib/quantity.js";
 import { ADDITIVE_KEYS, LEGACY_PROTOCOL_MODEL, walletAdditive, protocolAdditive, serveLegacyProtocol } from "../worker/lib/legacy-additive.js";
 import { parseSubject } from "../worker/lib/subject.js";
+import { createOverride, revokeOverride, currentCondition } from "../worker/lib/overrides.js";
 import { planSeed, applySeed } from "../worker/lib/registry-seed.js";
 import { installStubs, EMPTY_WALLET } from "./fixtures/legacy-api-stubs.mjs";
 
@@ -184,11 +185,11 @@ await attempt("protocol subject", async () => {
   const legacy = (over = {}, status = 200) => new Response(JSON.stringify({ success: true, slug: "synthetic-lend", status: "observed", score: 70, ...over }), { status, headers: { "content-type": "application/json", "x-kept": "1" } });
   const serve = async (res, opts) => { const r = await serveLegacyProtocol(res, opts); return { status: r.status, headers: r.headers, body: await r.json() }; };
 
-  const mapped = await serve(legacy(), { slug: "synthetic-lend", db: counted });
-  const { subject, ...rest } = mapped.body;
+  const mapped = await serve(legacy(), { slug: "synthetic-lend", db: counted, conditionFor: currentCondition });
+  const { subject, critical_condition: _condition, ...rest } = mapped.body;
   const parsed = parseSubject(subject);
-  check("protocol subject: a mapped slug → { subject_type: \"protocol\", subject_id: \"prt_…\" }, with one read",
-    parsed.status === "valid" && subject.subject_type === "protocol" && /^prt_/.test(subject.subject_id) && !oldShape(subject) && reads === 1, { subject, reads });
+  check("protocol subject: a mapped slug → { subject_type: \"protocol\", subject_id: \"prt_…\" }, with two reads (mapping, overrides in force)",
+    parsed.status === "valid" && subject.subject_type === "protocol" && /^prt_/.test(subject.subject_id) && !oldShape(subject) && reads === 2, { subject, reads });
   const without = await serve(legacy());
   check("protocol subject: everything else in the answer is as without it, status and headers included",
     same(rest, without.body) && !("subject" in without.body) && mapped.status === 200 && mapped.headers.get("x-kept") === "1", rest);
@@ -212,6 +213,42 @@ await attempt("protocol subject", async () => {
 
   await db.prepare("UPDATE registry_identifier_mappings SET state = 'closed', valid_to = valid_from + 1, closed_at = recorded_at + 1 WHERE provider_id = 'synthetic-lend' AND state = 'current'").run();
   check("protocol subject: a closed mapping gives no subject", !("subject" in (await serve(legacy(), { slug: "synthetic-lend", db })).body));
+});
+// #525: a critical condition on a reviewed override in force for the protocol, beside the unchanged number.
+await attempt("protocol critical condition", async () => {
+  const seed = async (db, slug) => applySeed(db, planSeed({ protocols: [{ slug, name: "Synthetic", category: "Lending", contracts: [] }] }), { at: 1767225600000, sourceCommit: "fixture" });
+  const db = new D1(path.join(root, "migrations"));
+  await seed(db, "synthetic-lend");
+  const T = (h) => new Date(Date.UTC(2026, 11, 1, h)).toISOString();
+  const legacy = (over = {}, status = 200) => new Response(JSON.stringify({ success: true, slug: "synthetic-lend", status: "observed", score: 70, band: "green", ...over }), { status, headers: { "content-type": "application/json" } });
+  const serve = async (now, over, status, d = db) => (await serveLegacyProtocol(legacy(over, status), { slug: "synthetic-lend", db: d, now, conditionFor: currentCondition })).json();
+  const none = await serve(T(1));
+  check("#525 protocol: none recorded reads 'no critical condition recorded as of <date>', never none or safe",
+    same(none.critical_condition, { state: "none_recorded", codes: [], as_of: T(1), text: "no critical condition recorded as of 2026-12-01" }), none.critical_condition);
+  const o = await createOverride(db, { ...none.subject, kind: "withhold", reason_code: "material_incident", reason_text: "Synthetic incident.", evidence_refs: ["evidence:synthetic"], actor_role: "risk_reviewer", approval_ref: "review-log#synthetic",
+    starts_at: T(2), expires_at: T(10), review_by: T(6), condition_code: "confirmed_exploit", condition_evidence_type: "chain_state", condition_evidence_ref: "evidence:synthetic" }, { max_seconds: 86400, at: T(2), evidence: async () => [] });
+  const at = {}; for (const h of [1, 2, 6, 7, 9, 10]) at[h] = await serve(T(h));
+  const st = (h) => at[h].critical_condition.state;
+  check("#525 protocol: the recorded condition is one added key; score, band and every other key are unchanged",
+    same(at[2].critical_condition.codes, ["confirmed_exploit"]) && same({ ...at[2], critical_condition: 0 }, { ...none, critical_condition: 0 }), at[2]);
+  check("#525 protocol: exact boundaries: active from its start, review_overdue after review-by, gone at expiry",
+    st(1) === "none_recorded" && st(2) === "active" && st(6) === "active" && st(7) === "review_overdue" && st(9) === "review_overdue" && st(10) === "none_recorded", [1, 2, 6, 7, 9, 10].map(st));
+  const down = await serve(T(3), { status: "unavailable", score: null }, 502);
+  check("#525 protocol: an unavailable answer keeps its null score and still names the condition", down.score === null && same(down.critical_condition.codes, ["confirmed_exploit"]), down);
+  const noOverrides = { prepare: (sql) => { if (/risk_overrides/.test(sql)) throw new Error("no such table: risk_overrides"); return db.prepare(sql); } };
+  const unread = await serve(T(3), {}, 200, noOverrides);
+  check("#525 protocol: overrides that cannot be read leave the field out, never 'none recorded'", !("critical_condition" in unread) && same(unread.subject, none.subject) && unread.score === 70, unread);
+  await revokeOverride(db, o.override_id, { actor_role: "risk_reviewer", reason: "synthetic", at: T(4) });
+  check("#525 protocol: a revoked condition stops at the revocation, not before", (await serve(T(3))).critical_condition.state === "active" && (await serve(T(4))).critical_condition.state === "none_recorded");
+
+  // Through the real router: an unmapped slug is unchanged; once mapped the served answer gains the two keys and nothing else moves.
+  const before = (await get("/api/score/aave-v3", 60)).body;
+  await seed(env.HEALTH_DB, "aave-v3");
+  const after = (await get("/api/score/aave-v3", 61)).body;
+  const { subject, critical_condition, ...rest } = after;
+  check("#525 route: GET /api/score/{slug} states the subject and condition only once the slug is mapped; nothing else changes",
+    !("subject" in before) && !("critical_condition" in before) && /^prt_/.test(subject?.subject_id || "") && critical_condition?.state === "none_recorded" && same(rest, before), { before: Object.keys(before), after: Object.keys(after) });
+  check("#525 route: the stored copies hold neither key", [...env.DEFI_CACHE.m.entries()].filter(([k]) => /aave-v3/.test(k)).every(([, v]) => !/critical_condition|"subject"/.test(v)));
 });
 await attempt("non-object body", async () => {
   check("a non-object body is refused", [null, undefined, "x", []].every((b) => thrown(() => protocolAdditive(b)) instanceof TypeError && thrown(() => walletAdditive(b)) instanceof TypeError));

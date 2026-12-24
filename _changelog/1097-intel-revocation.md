@@ -6,3 +6,4 @@
   - **Generations:** a revoked active generation rolls back to a retained one, or fails closed. A revoked generation is never activated or kept.
   - **Notices:** a missing, older, forked or shrunk notice is refused. A release created after the applied notice is refused until a newer notice is applied, so a channel that withholds a notice cannot also deliver newer releases. An expired notice makes the client fail closed as stale.
 - Nothing is published, deployed or provisioned, and no key is stored. The INT-025 admission `revoked` state is not wired yet.
+- The published notice is now read by experience consolidation and promotion through `tools/intel/experience/notice-adapter.mjs`. Before, both refused it.

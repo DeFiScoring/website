@@ -93,6 +93,9 @@ export const SEED_STAGES = [
   // Staff role assignments (0029), so 0031's last-owner guards are created
   // over existing rows (#239, #243).
   { after: 30, file: "populated-0030.sql" },
+  // Risk overrides (0034), so 0048 adds its condition columns to a table that
+  // holds rows (#525).
+  { after: 34, file: "populated-0034.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline

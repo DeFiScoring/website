@@ -294,7 +294,7 @@
         status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
         subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
         rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of,
-        rating: s.rating, model_version: s.model_version, snapshot_as_of: s.as_of,
+        rating: s.rating, critical_condition: s.critical_condition, model_version: s.model_version, snapshot_as_of: s.as_of,
         evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
         dimensions: (s.dimensions || []).map(function (d) {
           return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status, reason: d.reason || null };

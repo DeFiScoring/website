@@ -832,6 +832,13 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets/{id}/capitalization/history` | The asset in each published snapshot revision. |
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. `scope=crosswalk` gives instead, per provider and chain, how many registered deployments are mapped. |
+| `GET /api/v1/models` | Every registered model version: family, version, class, quantity, state, parameter hash, card and effective dates. |
+| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. |
+| `GET /api/v1/models/{id}/transitions` | The state history alone. Roles and reasons, no names. |
+| `GET /api/v1/models/changelog` | Promoted versions of one `family`, newest first. |
+| `GET /api/v1/models/history` | For one `family`: the periods in which each version was active. |
+| `GET /api/v1/coverage/history` | For one `cohort`: one row per snapshot date, with rated, withheld and excluded counts. |
+| `GET /api/v1/revisions` | For one `cohort`: every changed field of its corrected snapshots, with the superseded value. |
 | `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
 | `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One published item. |
@@ -1141,7 +1148,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections
 
 ### Rankings and capitalization
 
-A ranking is read from a published snapshot. The snapshot names its time, tie policy, policy versions and universe in `meta.coverage.snapshot`. This one has a withheld row (conflicting price sources), so the list is `partial`.
+A ranking is read from a published snapshot. The snapshot names its time, tie policy, policy versions and universe in `meta.coverage.snapshot`. This one has a withheld row (conflicting price sources), so the list is `partial`. `ticker`, `display_name` and `class` are the registry's values at the snapshot time, as known when it was published. A missing one is `null` with a reason; a ticker is not an identifier.
 
 ```http
 GET /api/v1/rankings/fungible?limit=1
@@ -1153,6 +1160,10 @@ GET /api/v1/rankings/fungible?limit=1
   "data": [
     {
       "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+      "ticker": "PL0",
+      "display_name": null,
+      "class": null,
+      "null_reasons": { "display_name": "not-recorded", "class": "not-recorded" },
       "rank": 1,
       "rank_status": "ranked",
       "tie": false,
@@ -1364,6 +1375,107 @@ Content-Type: application/json
 ```
 
 A request is recorded only when the answer says `"recorded": true`. If storage is down, the answer is an error and nothing was recorded.
+
+### Model registry
+
+A model's state says how it is used: `draft`, `shadow`, `canary`, `active`, `retired` or `rolled_back`. Only an `active` version produces public scores. The registry lists models; it holds no scores. With nothing registered, the list is empty and `status` is `none-yet`.
+
+```http
+GET /api/v1/models/wallet-credit@2026.11
+```
+
+```json
+// 200
+{
+  "data": {
+    "version_id": "wallet-credit@2026.11",
+    "family_id": "wallet-credit",
+    "version": "2026.11",
+    "quantity": "wallet_creditworthiness",
+    "state": "active",
+    "legacy": true
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/models/wallet-credit@2026.11/transitions
+```
+
+```json
+// 200
+{
+  "data": [{ "from_state": "draft", "to_state": "active", "actor_role": "migration" }],
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/models
+```
+
+```json
+// 200
+{
+  "data": [{ "version_id": "protocol-safety@legacy-2026", "state": "active" }],
+  "status": "populated"
+}
+```
+
+No version has gone through a recorded promotion yet, so the changelog is empty:
+
+```http
+GET /api/v1/models/changelog?family=wallet-credit
+```
+
+```json
+// 200
+{ "data": [], "status": "none-yet" }
+```
+
+### Model and coverage history
+
+These three routes answer from stored records only. Nothing in them is a forecast.
+
+- `models/history` lists a period each time a version became active. A rolled-back version keeps its period. `validation_report` is null on this route.
+- `coverage/history` returns up to 31 snapshot dates, newest page first, oldest date first within a page. A date on which publication failed has status `unknown` and null counts.
+- `revisions` returns up to 5 corrected snapshots. `reason` is null when no reason code was recorded.
+
+Use `limit` for smaller pages and follow `links.next` for older ones. A cohort or family with no records answers `none-yet`.
+
+```http
+GET /api/v1/models/history?family=wallet-credit
+```
+
+```json
+// 200
+{
+  "data": {
+    "history_payload_version": "1",
+    "model_history": [{ "class": "wallet", "version": "2026.11", "status": "active", "effective_to": null }]
+  },
+  "status": "populated"
+}
+```
+
+```http
+GET /api/v1/coverage/history?cohort=fungible
+```
+
+```json
+// 200
+{ "data": { "recording_started": null, "coverage_history": [] }, "status": "none-yet" }
+```
+
+```http
+GET /api/v1/revisions?cohort=fungible
+```
+
+```json
+// 200
+{ "data": { "recording_started": null, "revisions": [] }, "status": "none-yet" }
+```
 
 ### Snapshot reads
 

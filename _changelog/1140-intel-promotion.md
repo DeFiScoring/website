@@ -8,3 +8,5 @@
   to an append-only, hash-chained log; a revocation rolls back to the last eligible generation or
   the baseline.
 - Internal tooling only; nothing is deployed, trained or published.
+- `tools/intel/experience/evidence-adapter.mjs` turns real INT-067, INT-064, INT-066 and INT-040 results into promotion evidence. Revoking a source report now makes its evidence ineligible.
+- An effective promotion looks for INT-064's own status word, `accepted`. It looked for `qualified`, which that contract never uses, so no promotion could have become effective. The contract is still provisional, so none is today.
