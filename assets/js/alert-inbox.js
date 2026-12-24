@@ -86,13 +86,13 @@
   function quiet() {
     if (!st.prefs) return '<section aria-labelledby="ai-q-h" data-section="quiet"><h2 id="ai-q-h">Quiet hours</h2><p>Your quiet hours could not be loaded. They are still in force as you last saved them.</p></section>';
     var p = st.prefs.prefs || {}, zone = p.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", own = Object.keys(p.channels || {}).length;
-    var field = function (id, label, attrs, value) { return '<div class="rs-field"><label for="' + id + '">' + label + '</label><input id="' + id + '" ' + attrs + ' value="' + esc(value || "") + '"><span class="ai-error" id="' + id + '-e"></span></div>'; };
+    var field = function (id, label, attrs, value) { return '<div class="rs-field"><label for="' + id + '">' + label + '</label><input id="' + id + '" ' + attrs + ' value="' + esc(value || "") + '"><span class="aw-err" id="' + id + '-e"></span></div>'; };
     return '<section aria-labelledby="ai-q-h" data-section="quiet"><h2 id="ai-q-h">Quiet hours</h2><p id="ai-q-now">' +
       (p.quiet_start ? "Alerts between " + esc(p.quiet_start) + " and " + esc(p.quiet_end) + " (" + esc(p.timezone) + ") are held and sent together afterwards." : "No quiet hours are set. Alerts are sent as they happen.") +
       (own ? " " + own + " channel" + (own === 1 ? " has its" : "s have their") + " own hours, which stay as they are." : "") + '</p><form id="ai-q" novalidate><div class="rs-filters">' +
       field("ai-start", "From", 'type="time"', p.quiet_start) + field("ai-end", "Until", 'type="time"', p.quiet_end) + field("ai-zone", "Time zone", 'type="text" autocomplete="off" spellcheck="false"', zone) +
       '</div><fieldset class="ai-days"><legend>Days on which quiet hours start</legend>' + DAYS.map(function (d, i) { return '<label><input type="checkbox" name="day" value="' + i + '"' + (!p.days || p.days.indexOf(i) >= 0 ? " checked" : "") + "> " + d + "</label>"; }).join("") +
-      '<span class="ai-error" id="ai-days-e"></span></fieldset><div class="rs-field"><label for="ai-bypass">Send at once even in quiet hours</label><select id="ai-bypass">' +
+      '<span class="aw-err" id="ai-days-e"></span></fieldset><div class="rs-field"><label for="ai-bypass">Send at once even in quiet hours</label><select id="ai-bypass">' +
       [["", "Nothing"], ["critical", "Critical alerts"], ["warning", "Warnings and critical alerts"]].map(function (o) { return '<option value="' + o[0] + '"' + ((p.bypass_severity || "") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
       '</select></div><p><button type="submit" class="rs-btn ai-act">Save quiet hours</button> <button type="button" class="rs-btn rs-btn--ghost ai-act" id="ai-off">Turn quiet hours off</button></p><p id="ai-q-msg" role="status"></p></form></section>';
   }

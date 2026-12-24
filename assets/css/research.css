@@ -391,4 +391,3 @@ html { scroll-padding-top: 88px; }
 .ai-days label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .ai-days input { width: 20px; height: 20px; }
 #ai-q .rs-field input, #ai-q .rs-field select { min-height: 44px; }
-.ai-error { color: #fca5a5; font-size: 13px; }
