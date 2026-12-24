@@ -3213,8 +3213,8 @@
     "pass3/P15Contract"
    ],
    "back": "Journey hub link; P15Contract \"Back to protocol research\"",
-   "empty": "The protocol filter always matches at least one audit; where no audit covers current code the cell says so (e.g. \"None · AU-22 covers v2.1 only\") rather than staying blank",
-   "failure": "Source failed: audit records stay listed as dated documents while live facts are hidden; Unknown proxy: AU-22 shown as not covering the current code",
+   "empty": "The protocol filter always matches at least one audit; where no audit covers current code the cell says so (e.g. \"None · AU-22 reviewed v2.1 only\") rather than staying blank; AU-27 has no recorded scope and reads as unknown",
+   "failure": "Source failed: audit scope, date and age stay listed, and coverage of the current code reads as not confirmed; Unknown proxy: AU-22 shown as not covering the current code; Audits unavailable: coverage unknown, never \"no audit\"",
    "recovery": "Retry on the banner; unknown proxy goes to analyst review [OWNER], with no rating published",
    "unresolved": [],
    "open": [
@@ -3238,7 +3238,7 @@
    ],
    "back": "Tabs or list switch in place; Journey hub",
    "empty": "Unpriced reserve sUSD-E shown apart, \"not in USD totals\", never as 0",
-   "failure": "Source failed: live facts and P-01 impact unavailable, score withheld; Oracles differ: score withheld, both readings kept; Frozen reserve recorded with block and time, not a breach",
+   "failure": "Source failed: live facts and P-01 impact unavailable, score withheld; Oracles differ: score withheld, both readings kept, totals shown as a range; Frozen reserve recorded with block and time, not a breach",
    "recovery": "Retry → recovered 12:00:31; Stale → Check again (still nothing newer)",
    "unresolved": [],
    "open": [
@@ -3310,7 +3310,7 @@
    ],
    "back": "Back to protocol research",
    "empty": "Unsupported Base pool listed with nothing read, so exposure is not dropped",
-   "failure": "Source failed: versions and oracle hidden, audits kept, export disabled with an explanation; phone triage shows \"Unavailable · contract read failed\"",
+   "failure": "Source failed: versions and oracle hidden, audits kept, export disabled with an explanation; the phone list and detail show \"Unavailable · contract read failed\"",
    "recovery": "Retry → recovered",
    "unresolved": [],
    "open": [
@@ -3335,8 +3335,8 @@
    ],
    "back": "Contract list / protocol research",
    "empty": "Immutable DX-1 says no upgrade path",
-   "failure": "Bytecode matches no known version from block 23,999,880 (11:36:00 UTC); version shown as Unknown, never as the previous version; no queued upgrade found in records read",
-   "recovery": "Analyst review [OWNER]; no rating published",
+   "failure": "The change is traced to the lending reserve, DX-1, P-01 and P-02. Bytecode matches no known version from block 23,999,880 (11:36:00 UTC); version shown as Unknown, never as the previous version; no queued upgrade found in records read",
+   "recovery": "Analyst review [OWNER]; no rating and no P-01 result published",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3359,8 +3359,8 @@
     "pass3/P15Contract"
    ],
    "back": "Back to protocol research",
-   "empty": "DEX: timelock not applicable (immutable)",
-   "failure": "P-02 impact unavailable (price missing since 11:58:00 UTC); P-03 not computed (Base); P-01 dated when stale and unavailable when the read fails",
+   "empty": "DEX: upgrades not applicable (immutable); fee-switch timelock unknown, not read",
+   "failure": "P-02 impact unavailable (price missing since 11:58:00 UTC); P-03 not computed (Base); P-01 dated when stale and unavailable when the read fails; Access denied: positions hidden with one message whether or not they exist",
    "recovery": "Impact recalculates when the read returns; local CSV export (simulated)",
    "unresolved": [],
    "open": [
@@ -3530,7 +3530,7 @@
    ],
    "back": "Journey hub link to Main.dc.html",
    "empty": "sUSD-B: sources agree within 0.04%",
-   "failure": "OF-1 no valid answer since 11:58:00: Unavailable, last value historical only; P-02 HF unavailable and cannot be shocked",
+   "failure": "OF-1 no valid answer since 11:58:00: Unavailable, last value historical only; P-02 owes sUSD-E, also priced by OF-1, so its HF is unavailable and it cannot be shocked",
    "recovery": "OF-1 answers at 12:02:30 (Recovered on C16Depeg)",
    "unresolved": [],
    "open": [
@@ -3603,7 +3603,7 @@
    ],
    "back": "Journey hub link to Main.dc.html",
    "empty": "Not applicable: one vault in the fixture",
-   "failure": "Look-through value Unavailable while sUSD-A has no oracle price, whichever stablecoin is selected; ST-2 on Base unsupported and not counted",
+   "failure": "Look-through value Unavailable while sUSD-G has no oracle price, whichever stablecoin is selected; ST-2 on Base unsupported and not counted",
    "recovery": "OF-1 answers (Recovered): look-through becomes computable for 85% once evidence is recorded; no figure is shown",
    "unresolved": [],
    "open": [
@@ -3678,7 +3678,7 @@
    ],
    "back": "F18Desk links back to the dossier at C-017 · 1–15 Dec",
    "empty": "Book South C-022 holds no RWA-TB1: 'none recorded', not a zero read",
-   "failure": "P-02, P-03 and H-3 kept outside the 16,000 denominator",
+   "failure": "P-03, H-3 and the unpriced debt of P-02 kept outside the 17,024.46 denominator",
    "recovery": "Values return when sources answer",
    "unresolved": [],
    "open": [
@@ -3991,7 +3991,7 @@
    ],
    "back": "Back arrow to Main on phone; Journey hub link on desktop",
    "empty": "Book East · C-030 with no holdings: blank totals, not USD 0, with Add holdings",
-   "failure": "OF-3 price unavailable: H-2 Unavailable and a smaller denominator flagged; stale at 12:02 withholds P-01 and H-2",
+   "failure": "OF-3 price unavailable: H-2 Unavailable and a smaller denominator flagged; stale at 12:02 withholds P-01, P-02 and H-2",
    "recovery": "Retry the OF-3 read leads to the recovered state at 12:01:40; stale waits for the next block",
    "unresolved": [],
    "open": [
@@ -4166,7 +4166,7 @@
    ],
    "back": "Same page",
    "empty": "Empty book",
-   "failure": "P-02 unavailable, P-03 excluded (Base), H-3 unmatched, plus stale or unavailable items",
+   "failure": "P-02 debt unpriced, P-03 excluded (Base), H-3 unmatched, plus stale or unavailable items",
    "recovery": "Next step and owner per item",
    "unresolved": [],
    "open": [
