@@ -130,7 +130,7 @@ export function checkPolicy(req, policy) {
   for (const f of req.files) {
     if (typeof f.path !== "string" || !SAFE_PATH.test(f.path) || f.path.split("/").some((s) => s === "" || s === "." || s === "..") || seen.has(f.path)) return "path_invalid";
     seen.add(f.path);
-    if (policy.denied_paths.some((r) => new RegExp(r).test(f.path))) return "path_denied";
+    if (policy.denied_paths.some((r) => new RegExp(r, "i").test(f.path))) return "path_denied";
     if (f.content !== null && typeof f.content !== "string") return "path_invalid";
     bytes += f.content === null ? 0 : Buffer.byteLength(f.content);
   }

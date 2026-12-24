@@ -5,3 +5,4 @@
 - Tests run against an in-memory GitHub that rejects unauthorized writes and protected-branch changes on its own side. No real GitHub write is made, and the identity, branch protection and approver keys are owner actions.
 - Approval and clock times must be real UTC timestamps; anything else is refused.
 - The approval signature (now `intel.pr-approval.v2`) also covers the title and body. The verification record must come from the real sandbox and name the submitter and base commit. Titles cannot mention people or switch CI off. The names of the verifier and approver are compared ignoring case.
+- The list of files a pull request may not touch ignores letter case. `.GitHub/workflows` is the same folder as `.github/workflows` on macOS and Windows.

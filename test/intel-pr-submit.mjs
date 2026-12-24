@@ -100,7 +100,7 @@ const refusedNoWrite = (name, over, reason) => {
   refusedNoWrite("a head outside intel/", { world: w, req: R({ head: "feature/x" }) }, "head_not_allowed");
   refusedNoWrite("head = main", { world: w, req: R({ head: "main" }) }, "head_not_allowed");
   refusedNoWrite("a workflow file", { world: w, req: R({ files: [{ path: ".github/workflows/ci.yml", content: "on: push\n" }] }) }, "path_denied");
-  for (const p of ["CODEOWNERS", "wrangler.jsonc", "migrations/0099_x.sql", "SECRETS.md", "package.json", "test/run.mjs", "tools/intel/contracts/pr-submission.v1.json", "app/.env.local"]) refusedNoWrite(`protected path ${p}`, { world: w, req: R({ files: [{ path: p, content: "x" }] }) }, "path_denied");
+  for (const p of [".GitHub/workflows/ci.yml", "Migrations/0099_x.sql", "CODEOWNERS", "wrangler.jsonc", "migrations/0099_x.sql", "SECRETS.md", "package.json", "test/run.mjs", "tools/intel/contracts/pr-submission.v1.json", "app/.env.local"]) refusedNoWrite(`protected path ${p}`, { world: w, req: R({ files: [{ path: p, content: "x" }] }) }, "path_denied");
   refusedNoWrite("path traversal", { world: w, req: R({ files: [{ path: "src/../.github/workflows/x.yml", content: "x" }] }) }, "path_invalid");
   refusedNoWrite("duplicate path", { world: w, req: R({ files: [{ path: "a.js", content: "1" }, { path: "a.js", content: "2" }] }) }, "path_invalid");
   refusedNoWrite("too many files", { world: w, req: R({ files: Array.from({ length: 51 }, (_, i) => ({ path: `f${i}.js`, content: "x" })) }) }, "too_many_files");
