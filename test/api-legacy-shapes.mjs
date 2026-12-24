@@ -211,16 +211,13 @@ const jobOnly = (dep) => {
   const rest = outsideJobs.replace(/^\s*import\s[^'"]*['"][^'"]+['"];?/gm, "");
   return names.length > 0 && names.every((n) => !new RegExp(`\\b${n}\\b`).test(rest));
 };
-const viaLegacy = [];
-for (const dep of importsOf(indexFile)) {
-  if (assetAbs.has(dep) || dep === V1_ENTRY) continue; // a direct import is checked by its dispatch below
-  if (jobOnly(dep)) continue;
 // The staff console shows model versions and restated snapshots (#244). Its own
 // dispatch is checked below: only under /api/admin/, read-only, off by default.
 const CONSOLE_ENTRY = path.join(root, "worker/handlers/admin/console-read.js");
 const viaLegacy = [];
 for (const dep of importsOf(indexFile)) {
   if (assetAbs.has(dep) || dep === V1_ENTRY || dep === CONSOLE_ENTRY) continue; // a direct import is checked by its dispatch below
+  if (jobOnly(dep)) continue;
   const seen = new Set(), stack = [dep];
   while (stack.length) {
     const f = stack.pop();
