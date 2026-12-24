@@ -30,6 +30,8 @@ export const DISPOSITION_CODES = Object.freeze([
 ]);
 
 const COVERAGE_TYPES = new Set(["coverage_lost", "coverage_restored"]);
+// Events that say nothing about the rating.
+const NOT_A_RATING = new Set([...COVERAGE_TYPES, "override_expired"]);
 const SEVERITY_RANK = { info: 1, warning: 2, critical: 3 };
 
 /* ---------- grouping ---------- */
@@ -62,14 +64,15 @@ export function groupIncidents(events, { window_ms = 30 * 60_000 } = {}) {
 
 function makeIncident(subject, events) {
   const coverageOnly = events.every((e) => COVERAGE_TYPES.has(e.type));
+  const asserted = events.some((e) => !NOT_A_RATING.has(e.type));
   const severity = events.map((e) => e.severity || "info")
     .sort((a, b) => (SEVERITY_RANK[b] || 0) - (SEVERITY_RANK[a] || 0))[0];
   return Object.freeze({
     id: "inc_" + hex(sha256(utf8(`${subject}\u0000${events[0].id}`))).slice(0, 24),
     subject,
-    kind: coverageOnly ? "coverage" : "rating",
+    kind: coverageOnly ? "coverage" : asserted ? "rating" : "override",
     // A coverage incident says data went missing; it never claims the rating moved.
-    rating_change_asserted: !coverageOnly,
+    rating_change_asserted: asserted,
     severity,
     opened_at: events[0].at,
     last_event_at: events[events.length - 1].at,
@@ -109,22 +112,22 @@ export function attribute(before, after, evaluate, { precision = 0 } = {}) {
 
   const q = (x) => Math.round(x * 10 ** precision);           // integer at precision
   const out = (n) => n / 10 ** precision;
-  let e0, e1;
+  const bIn = values(before.lineage.inputs);
+  const aIn = values(after.lineage.inputs);
+  const covered = {};
+  for (const k of Object.keys(aIn)) covered[k] = k in bIn ? bIn[k] : aIn[k];   // after's coverage, before's values
+  let e0, e1, A, B;
   try {
-    e0 = evaluate(before.model_version, values(before.lineage.inputs));
-    e1 = evaluate(after.model_version, values(after.lineage.inputs));
+    e0 = evaluate(before.model_version, bIn);
+    e1 = evaluate(after.model_version, aIn);
+    // Either may have no rating on inputs it was never published with.
+    A = evaluate(after.model_version, bIn);
+    B = evaluate(after.model_version, covered);
   } catch (err) {
     return unavailable(`recorded model could not be re-run: ${err.message}`);
   }
   if (q(e0.rating) !== q(before.rating)) return unavailable("before lineage does not reproduce the recorded rating");
   if (q(e1.rating) !== q(after.rating)) return unavailable("after lineage does not reproduce the recorded rating");
-
-  const bIn = values(before.lineage.inputs);
-  const aIn = values(after.lineage.inputs);
-  const covered = {};
-  for (const k of Object.keys(aIn)) covered[k] = k in bIn ? bIn[k] : aIn[k];   // after's coverage, before's values
-  const A = evaluate(after.model_version, bIn);
-  const B = evaluate(after.model_version, covered);
 
   const R0 = q(before.rating), R1 = q(after.rating), qa = q(A.rating), qb = q(B.rating);
   const dims = [...new Set([...Object.keys(before.dimensions || {}), ...Object.keys(after.dimensions || {})])].sort();

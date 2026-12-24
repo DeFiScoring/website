@@ -45,7 +45,7 @@ export const ITEM_PERMISSION = Object.freeze({
 
 const MAX_BODY = 4 * 1024;
 const REFUSAL_WINDOW_MS = 3600_000;
-const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
+export const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra },
 });
 
@@ -86,26 +86,38 @@ async function one(id, c) {
   return json({ item: rows([item], { sort: "age", limit: 1 }, c).rows[0], history: await c.store.history(id) });
 }
 
-async function act(request, env, id, c) {
-  // A page on another site can only send this type after a preflight, which it does not pass.
-  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return json({ error: "json_required" }, 415);
+/** { body } or { refused: Response }. A page on another site can only send this type after a preflight, which it does not pass. */
+export async function readBody(request, { max = MAX_BODY } = {}) {
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return { refused: json({ error: "json_required" }, 415) };
   const text = await request.text();
-  if (text.length > MAX_BODY) return json({ error: "payload_too_large" }, 413);
+  if (text.length > max) return { refused: json({ error: "payload_too_large" }, 413) };
   let body;
   try { body = JSON.parse(text); } catch { body = null; }
-  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid_json" }, 400);
+  return body && typeof body === "object" && !Array.isArray(body) ? { body } : { refused: json({ error: "invalid_json" }, 400) };
+}
 
-  const user = c.auth.user;
-  if (!c.canRead) {
-    // No review role: the refusal is the same whether or not the item exists.
-    // This log can be neither pruned nor erased with an account, so it gets one
-    // entry an hour for all such callers, without their id. The Worker log has it.
-    console.warn("[review-queue] refused", JSON.stringify({ principal: user.id, action: String(body.type ?? "").slice(0, 20) }));
-    if (!(await c.store.recorded("refused:no_review_role", c.now - REFUSAL_WINDOW_MS))) {
-      await c.store.append("refused:no_review_role", { action: "refused_without_role", actor: null, role: null, at: c.now, refused: "forbidden" });
-    }
-    return json({ error: "forbidden" }, 403);
+/** The version in If-Match, or null. */
+export const ifMatch = (request) => { const m = /^"?(\d{1,15})"?$/.exec(request.headers.get("if-match") || ""); return m ? Number(m[1]) : null; };
+
+/**
+ * An account without a review role tried to act. The log can be neither pruned
+ * nor erased with an account, so it gets one entry an hour for all such
+ * callers, without their id. The Worker log has it.
+ */
+export async function refuseWithoutRole(store, userId, action, now) {
+  console.warn("[review-queue] refused", JSON.stringify({ principal: userId, action: String(action ?? "").slice(0, 20) }));
+  if (!(await store.recorded("refused:no_review_role", now - REFUSAL_WINDOW_MS))) {
+    await store.append("refused:no_review_role", { action: "refused_without_role", actor: null, role: null, at: now, refused: "forbidden" });
   }
+  return json({ error: "forbidden" }, 403);
+}
+
+async function act(request, env, id, c) {
+  const { body, refused } = await readBody(request);
+  if (refused) return refused;
+  const user = c.auth.user;
+  // The refusal is the same whether or not the item exists.
+  if (!c.canRead) return refuseWithoutRole(c.store, user.id, body.type, c.now);
   const item = await c.store.item(id);
   if (!item) return json({ error: "not_found" }, 404);
 
@@ -116,11 +128,11 @@ async function act(request, env, id, c) {
     reason: body.reason == null ? undefined : redactText(body.reason),
     resolved_by: link && /^[a-z_]{1,40}$/.test(link.kind) && /^[A-Za-z0-9_.:-]{1,80}$/.test(link.id) ? { kind: link.kind, id: link.id } : undefined,
   };
-  const match = /^"?(\d{1,15})"?$/.exec(request.headers.get("if-match") || "");
-  if (!match) return json({ error: "if_match_required" }, 428);
+  const version = ifMatch(request);
+  if (version == null) return json({ error: "if_match_required" }, 428);
 
   const entries = [];
-  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: Number(match[1]),
+  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: version,
     authorize: c.authorize, writeAudit: (e) => { entries.push(e); } });
   const refuse = async (status, error, extra = {}) => {
     await c.store.append(`item:${id}`, { ...entries[0], after: undefined, resolution: undefined, refused: error });

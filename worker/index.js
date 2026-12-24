@@ -108,6 +108,7 @@ import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
+import { scanReviewIncidents, enabled as reviewIncidentsEnabled } from "./handlers/review-incidents.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
 import { handleGas } from "./handlers/gas.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
@@ -2085,6 +2086,7 @@ export default {
       track("retention-prune", () => runRetentionPrune(env));
       // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
       track("review-queue", () => runReviewQueueProducers(env));
+      if (reviewIncidentsEnabled(env)) track("review-incidents", () => scanReviewIncidents(env));
       track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));

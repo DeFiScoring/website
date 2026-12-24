@@ -3,10 +3,8 @@
 Module: `worker/lib/incidents.js` (pure). Tests: `test/incidents.mjs`.
 Contract version `1.0.0`.
 
-**Status: state and attribution logic only.** The `incidents`,
-`incident_events` and `incident_dispositions` tables, the `/api/v1/review/*`
-handlers, console UI, report attachment (#234, PR #335) and the authorization
-model (#117 / #239) are not part of this slice.
+Tables: migration 0073. Sources, routes and pages: the last three sections, off
+by default. Attaching a report needs the report store of #234 and has no route.
 
 ## Grouping
 
@@ -116,3 +114,61 @@ above; only `assign` and `attach_report` add fields.
 Disposition codes (provisional; #225 owns the list): `market_movement`,
 `model_revision`, `evidence_loss`, `data_error`, `false_positive`,
 `unresolved`, `escalated`.
+
+## Sources
+
+`worker/lib/review-incident-scan.js`, once a day. Test: `test/review-incidents.mjs`.
+
+| Event | When | Severity (provisional, #225 owns it) |
+|---|---|---|
+| `rating_changed` | Two published snapshots of a cohort rate the subject in different bands | `critical` for two or more bands worse, `warning` for one, `info` for better |
+| `coverage_lost` | Rated before, not rated or not in the snapshot now | `warning` |
+| `coverage_restored` | Rated again, in the band published last | `info`. Joins an incident that is still active. Opens none |
+| `override_expired` | A recorded override ran out in the last seven days, unrevoked | `info` |
+
+- A rating that comes back in **another** band is `rating_changed`, compared with
+  the last published rating, so a move during a data gap is not lost.
+- Only `rating_changed` makes an incident say that a rating changed. Other
+  incidents carry no attribution.
+- Attribution runs the recorded model on the recorded inputs of both snapshots.
+  A rating is its severity on the model's 0 to 100 scale. If the evaluator, the
+  lineage or the publication context is missing, the status is `unavailable`.
+- A change of band edges alone moves no severity, so its difference is 0.
+- The event id comes from its cause, so running twice adds nothing.
+- The first run for a cohort looks at its latest change only.
+- A snapshot that fails its hashes raises nothing and fails the run.
+- **Customers' alert rules and deliveries are not read.** They are private to
+  the account, and what they fire on is these same published records.
+
+## Routes
+
+`worker/handlers/review-incidents.js`.
+
+| Route | |
+|---|---|
+| `GET /api/v1/review/incidents` | Filters: `reviewer-api.md`, "List queries" |
+| `POST /api/v1/review/incidents/acknowledge` | `{ targets: [{ id, if_match }] }`, at most 50. One result each |
+| `GET /api/v1/review/incidents/{id}` | With events, evidence difference and history |
+| `POST /api/v1/review/incidents/{id}/actions` | `acknowledge`, `disposition`, `reopen` or `assign`, with `If-Match` |
+| `POST /api/v1/review/incidents/{id}/attribution/replay` | Recorded in the history |
+| `GET /api/v1/review/history?ref=incident:{id}` | Entries and chain status |
+
+**Who.** A reviewer is an account that may use `disposition.record`: today the
+analyst role. A grant with a scope of `subject_id` or `subject_type` covers only
+those subjects. An incident outside it reads the same as a missing one. The
+permission is held by roles only, so while `AUTHZ_MODE` is `legacy` or `dual`
+everyone gets 403.
+
+**History** is the chain of migration 0053 under `incident:{id}`. A change and
+its entry commit together. The entry has the real role in place of `reviewer`.
+
+**Assignment** follows `self_only`. `assignee: "me"` is the caller.
+
+**Pages:** `/admin/review-incidents/` (list) and `/research/review/incident/`.
+Test: `test/review-incidents-a11y.cjs`.
+
+## To turn it on (owner)
+
+Migrations 0053 and 0073 applied, `AUTHZ_MODE` set to `roles`, and
+`REVIEW_INCIDENTS_ENABLED` set to `"true"`. The daily scan and the routes start
+together. To stop, unset the variable. The records stay.

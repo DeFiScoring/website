@@ -277,7 +277,7 @@ const decision = (w, id, subject, over = {}) => {
 {
   const readers = [];
   (function walk(d) { for (const f of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/review_queue_(items|history)|review-queue-d1/.test(fs.readFileSync(path.join(root, p), "utf8"))) readers.push(p); } })("worker");
-  check("only the staff routes, the operations page and the daily job touch the queue tables", readers.sort().join() === ["worker/handlers/admin/health.js", "worker/handlers/review-queue.js", "worker/lib/review-queue-d1.js", "worker/lib/review-queue-producers.js"].join(), readers);
+  check("only the staff routes, the operations page and the daily jobs touch the queue tables", readers.sort().join() === ["worker/handlers/admin/health.js", "worker/handlers/review-incidents.js", "worker/handlers/review-queue.js", "worker/lib/review-incidents-d1.js", "worker/lib/review-queue-d1.js", "worker/lib/review-queue-producers.js"].join(), readers);
 }
 
 const passed = results.filter(Boolean).length;
