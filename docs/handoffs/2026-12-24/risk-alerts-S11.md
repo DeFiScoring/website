@@ -18,7 +18,7 @@ incidents. This session checked that work and fixed what broke.
 | #1526 | `38b8c9b8` | #1489 | An incident says when a figure was restated or rolled back |
 | #1533 | `c12fc889` | #1476, #1500 | No false all-clear; a retried digest is one message; removed recipients |
 | #1539 (draft) | `f756aa34` | #1515, #1533 | Staff can settle a subject alert whose delivery is not confirmed |
-| #1543 (draft) | `91b1f77b` | #1525, #1539 | Quiet hours hold wallet alerts too |
+| #1543 (draft) | `ac0e8c10` | #1525, #1539 | Quiet hours hold wallet alerts too |
 
 Order: #1476, #1500, #1533, #1515, #1539, #1525, #1543. Then #1489, #1526. #1480 and
 #1532 fit anywhere.
@@ -31,9 +31,9 @@ resolution. No new migration, route or runner line is needed from this session.
 
 - #1533: whole suite on `c12fc889`, 546 of 546 suites, 35,601 checks, exit 0.
 - The other branches: focused suites only. The counts are in each pull request.
-- #1476, #1500, #1480, #1489, #1515 and this session's work, merged on `bb2d4cc4`
-  (without #1543): the whole suite passes, 546 of 546 suites, 35,731 checks, and so do
-  4 browser suites (`alert-inbox-a11y` 48,
+- #1476, #1500, #1480, #1489, #1515 and all of this session's work, merged on
+  `a76ae67c`: the whole suite passes, 546 of 546 suites, 35,763 checks.
+- The same without #1543, on `bb2d4cc4`: 4 browser suites pass (`alert-inbox-a11y` 48,
   `review-queue-a11y` 59, `review-incidents-a11y` 50, `asset-watchlist-a11y` 118).
 - `worker-schema-compat` is 64 of 68 on these branches. #1373 fixes those four.
 - CI had not started on any of the six when this was written.
