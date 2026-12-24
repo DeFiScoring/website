@@ -155,6 +155,10 @@ function requests(w) {
     { ...g("asset-peers-unavailable", `/api/v1/assets/${w.ranked}/peers`), broken: true },
     g("compare", `/api/v1/compare?ids=${w.ranked},${w.withheld},${w.tomb}`),
     { ...g("compare-unavailable", `/api/v1/compare?ids=${w.ranked},${w.withheld}`), broken: true },
+    // #218: registry events and an accepted correction; this world publishes no risk snapshot.
+    g("asset-timeline", `/api/v1/assets/${w.B}/timeline`),
+    g("asset-timeline-tombstoned", `/api/v1/assets/${w.tomb}/timeline`),
+    { ...g("asset-timeline-unavailable", `/api/v1/assets/${w.ranked}/timeline`), broken: true },
     { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
     // Model registry reads (#176, #185).
