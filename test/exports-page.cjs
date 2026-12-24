@@ -137,7 +137,7 @@ const reportSources = {
   world.gone.add(OLDER.snapshot_id);
   await p.selectOption("#ex-status", "corrected"); await p.getByRole("button", { name: "Apply" }).click();
   await p.waitForFunction(() => /Rating was corrected/.test(document.querySelector("#ex-rows")?.innerText || ""));
-  ok("a corrected rating is marked; a link that leaves the site is not shown", await p.locator('#ex-rows a').count() === 0 && /was corrected on/.test(await p.locator("#ex-rows details").first().innerHTML().then((h) => h.replace(/<[^>]+>/g, ""))));
+  ok("a corrected rating is marked; a link that leaves the site is not shown", await p.locator('#ex-rows a').count() === 0 && /was corrected on/.test(await p.locator("#ex-rows details").first().textContent()));
   world.changes[0].changelog_url = "/changelog/#x";
   await p.getByRole("button", { name: "Apply" }).click();
   await p.waitForSelector('#ex-rows a[href="/changelog/#x"]', { state: "attached" });
