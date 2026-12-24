@@ -14,8 +14,7 @@
  *   { ok: false, error: { kind, code, httpStatus, message, retryable, retryAfter }, demo }
  *
  * error.kind (typed; screens switch on it, never on HTTP numbers):
- *   not_found     404 whose body is the API's not_found error (a 404 that is
- *                 not the API's own answer is "http", not a missing subject)
+ *   not_found     404 with the API's not_found error (any other 404 is "http")
  *   invalid       400 invalid_id / invalid_parameter / invalid_cursor / invalid_as_of
  *   rate_limited  429 (retryAfter in seconds when the server sent one)
  *   unavailable   503 / registry_unavailable / any 5xx
@@ -24,8 +23,7 @@
  *   network       fetch rejected (offline, DNS, CORS)
  *   schema        not the v1 envelope, or the accessor's shape check failed:
  *                 never rendered as data
- *   unserved      the route is not served by this deployment yet; no request
- *                 is made (see PENDING below)
+ *   unserved      not served yet, so no request is made (see PENDING)
  *   no_fixture    fixture mode and no fixture is registered for the request
  *   http          any other non-2xx
  *
