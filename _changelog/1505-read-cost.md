@@ -1,4 +1,4 @@
-## Unreleased — Public asset and ranking reads cost far fewer database rows (#157, #114)
+## Unreleased — Public asset and ranking reads cost far fewer database rows (#1505)
 
 - One asset read 2,192 database rows and now reads 17. Each public request
   asked the database's own schema list whether its tables exist, and that list
