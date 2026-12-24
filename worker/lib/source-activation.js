@@ -83,7 +83,12 @@ export function evaluateSource(ctx, { use, now }) {
   }
   if (licence.decision === "withheld") blockers.push(`licence_${licence.reason}`);
   const decisions = Array.isArray(ctx.packet?.decisions) ? ctx.packet.decisions : [];
-  for (const id of REQUIRED_DECISIONS) if (!decisions.some((d) => d?.id === id)) blockers.push(`owner_decision_${id}_missing`);
+  // Exactly one record per required decision: two that both permit are still an ambiguous packet.
+  for (const id of REQUIRED_DECISIONS) {
+    const same = decisions.filter((d) => d?.id === id);
+    if (!same.length) blockers.push(`owner_decision_${id}_missing`);
+    else if (same.length > 1 && same.every((d) => decisionProblem(d, ctx.admission?.slug, now) === null)) blockers.push(`owner_decision_${id}_duplicate`);
+  }
   for (const d of decisions) {
     if (!REQUIRED_DECISIONS.includes(d?.id) && !(d?.required_for ?? []).includes("live_activation")) continue;
     const why = decisionProblem(d, ctx.admission?.slug, now);
