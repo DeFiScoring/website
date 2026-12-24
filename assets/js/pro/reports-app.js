@@ -387,7 +387,8 @@ function isUnsaved() {
 }
 isUnsaved.edits = () => signature() !== state.opened;
 
-// The open report has its own history entry, so Back returns to the library and Forward to the report.
+// A report opened from the library has its own history entry, so Back returns to the library and Forward to the
+// report. One handed over by another page has none: Back returns to that page (#809).
 function enter() { if (!history.state?.report) history.pushState({ report: true }, ""); }
 function leave() { if (history.state?.report) history.back(); else closeDraft(); }
 function restoreUnsaved() {
@@ -402,7 +403,10 @@ window.addEventListener("popstate", (e) => {
   if (state.unsaved) restoreUnsaved();
   else if (state.last && state.lib?.get(state.last)) openDraft(state.last);
 });
-window.addEventListener("beforeunload", (e) => { if (isUnsaved() || state.unsaved) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => {
+  // An untouched report from another page can be made again there, so leaving it needs no question.
+  if (state.unsaved || (isUnsaved() && (isUnsaved.edits() || !state.handed))) e.preventDefault();
+});
 
 function saveDraft() {
   const out = $("#pr-save-status");
@@ -429,7 +433,7 @@ function startDraft(template, handoff) {
   }
   state.includeCommentary = false;
   state.model = null; state.revision = null; state.mode = "current"; state.resumed = false;
-  state.unsaved = null; state.opened = signature(); enter();
+  state.unsaved = null; state.opened = signature(); state.handed = !!handoff; if (!handoff) enter();
   renderComposer();
   if (d.input?.wallet_scope) doPreview(false);
   else renderPreview();
@@ -441,13 +445,14 @@ function openDraft(id) {
   state.draft = d; state.layout = normalizeLayout(d.layout || {});
   state.includeCommentary = false;
   state.model = null; state.revision = null; state.resumed = true;
-  state.unsaved = null; state.opened = signature(); enter();
+  state.unsaved = null; state.opened = signature(); state.handed = false; enter();
   renderComposer(); doPreview(false);
   $("#pr-comp-h")?.focus();
 }
 function closeDraft() {
   if (isUnsaved()) state.unsaved = { draft: state.draft, layout: state.layout, mode: state.mode, audience: state.audience, currency: state.currency, resumed: state.resumed, opened: state.opened };
-  state.draft = null; state.model = null; renderComposer(); renderPreview(); renderLibrary(); $("#pr-lib-h")?.focus(); }
+  state.draft = null; state.model = null; renderComposer(); renderPreview(); renderLibrary(); $("#pr-lib-h")?.focus();
+}
 
 /* ---------------- boot ---------------- */
 
@@ -468,9 +473,13 @@ async function boot() {
   root.addEventListener("click", (e) => {
     const t = e.target.closest("[data-template],[data-open]");
     if (!t) return;
+    // One unsaved report at a time: opening another must not drop it.
+    if (state.unsaved) { $("#pr-continue").focus(); return say("Continue or drop your unsaved report first"); }
     if (t.dataset.template) startDraft(t.dataset.template);
     else openDraft(t.dataset.open);
   });
+  // After a reload no report is open, whatever the history entry said.
+  if (history.state?.report) history.replaceState(null, "");
   // Deep-link hand-off (one read, then cleared).
   let handoff = null;
   try { handoff = JSON.parse(sessionStorage.getItem("defiscoring.pro.handoff") || "null"); sessionStorage.removeItem("defiscoring.pro.handoff"); } catch { handoff = null; }

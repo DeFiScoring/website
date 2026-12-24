@@ -153,6 +153,8 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.fill("#pr-title", "Quarter end"); await page.locator("#pr-title").blur();
     await back();
     ok("Back: returns to the library, not away from the page, and keeps the unsaved report", await inLibrary() && /not saved/.test(await page.locator("#pr-unsaved").innerText()));
+    await press("Blank report");
+    ok("another report cannot replace the unsaved one unasked", await page.evaluate(() => document.activeElement.id) === "pr-continue" && await page.locator("#pr-unsaved").count() === 1);
     await press("Continue");
     ok("Continue brings back the same edits", (await page.inputValue("#pr-title")) === "Quarter end");
     await press("Duplicate");
