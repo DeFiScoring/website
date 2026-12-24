@@ -610,16 +610,41 @@ const runStarted = Date.now();
 // Coverage (INT-009, #1077): only with CI_INTEL_COVERAGE=1 as well. Every
 // suite then writes V8 coverage to a temporary directory, read once at the end.
 const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")) : null;
-for (const [name, desc] of SUITES) {
-  console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
+// Suites run side by side, one per core up to four; TEST_JOBS=1 runs them one
+// at a time, as before. Every suite still runs, in its own process, with its
+// own time limit and the same verdict rules. With several jobs a suite's
+// output is printed as one block when it ends. The results stay in list order.
+//
+// SERIAL suites run alone, after the others: each changes something in the
+// checkout for a moment, or measures time.
+const SERIAL = new Map(Object.entries({
+  "build-isolation": "builds the site many times and breaks builds on purpose",
+  "claims": "builds the site into the checkout",
+  "node-manifest": "makes a read-only directory under test/",
+}));
+const jobs = Math.max(1, Math.floor(Number(process.env.TEST_JOBS)) || Math.min(4, os.availableParallelism()));
+const header = ([name, desc]) => `\n\x1b[1m── ${name}\x1b[0m  ${desc}`;
+async function runOne(index, live) {
+  const [name] = SUITES[index], out = [];
+  if (live) console.log(header(SUITES[index]));
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce", ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}) },
     timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
     collectAssertions: !!ciIntel,
+    ...(live ? {} : { echo: (chunk) => out.push(chunk) }),
   });
-  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
+  if (!live) { console.log(header(SUITES[index])); process.stdout.write(Buffer.concat(out.map((c) => Buffer.from(c)))); }
+  results[index] = { name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r };
 }
+const order = SUITES.map((_, i) => i);
+if (jobs > 1) {
+  // Longest expected first, so that no long suite is left to run by itself at the end.
+  const budget = (i) => limits.get(SUITES[i][0])?.budget_s ?? 0;
+  const queue = order.filter((i) => !SERIAL.has(SUITES[i][0])).sort((a, b) => budget(b) - budget(a) || a - b);
+  await Promise.all(Array.from({ length: jobs }, async () => { while (queue.length) await runOne(queue.shift(), false); }));
+}
+for (const i of order) if (jobs === 1 || SERIAL.has(SUITES[i][0])) await runOne(i, true);
 
 const failed = report(results);
 // Totals for the validation evidence record (#571); written only when asked.
