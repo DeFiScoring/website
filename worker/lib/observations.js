@@ -116,19 +116,37 @@ async function checkSupersedes(db, table, idCol, row) {
   if (differs.length) fail(`${table}: ${row.supersedes} is another series (${differs.join(', ')} differ); a restatement replaces a row of the same series only`);
 }
 
-async function insert(db, table, row) {
+// `ifLatest` = { match: { column: value }, id } makes the append conditional:
+// the row is written only while the newest row matching `match` is still `id`
+// (null: there is none). One statement decides, so two runs that both read
+// "no row yet" cannot both append. Returns null when the row was not written.
+async function insert(db, table, row, ifLatest = null) {
   const idCol = table.startsWith('cap_') ? 'cap_id' : table.startsWith('fdv_') ? 'fdv_id' : 'obs_id';
   await checkSupersedes(db, table, idCol, row);
   const cols = Object.keys(row);
-  await db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
-    .bind(...cols.map((c) => row[c])).run();
-  return row;
+  const marks = cols.map(() => '?').join(', ');
+  const values = cols.map((c) => row[c]);
+  if (!ifLatest) {
+    await db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${marks})`).bind(...values).run();
+    return row;
+  }
+  const by = Object.keys(ifLatest.match);
+  const unknown = by.filter((c) => !cols.includes(c));
+  if (!by.length || unknown.length) fail(`${table}: ifLatest names no column of this row (${unknown.join(', ') || 'empty'})`);
+  const res = await db.prepare(
+    `INSERT INTO ${table} (${cols.join(', ')}) SELECT ${marks} WHERE (SELECT ${idCol} FROM ${table}
+       WHERE ${by.map((c) => `${c} = ?`).join(' AND ')} ORDER BY ingested_at DESC, rowid DESC LIMIT 1) IS ?`,
+  ).bind(...values, ...by.map((c) => ifLatest.match[c]), ifLatest.id ?? null).run();
+  return Number(res?.meta?.changes || 0) > 0 ? row : null;
 }
 
 // ---- append ----------------------------------------------------------------------
 
-/** Append a price observation. Returns { obs_id, clock_skew }. */
-export async function appendPrice(db, o) {
+/**
+ * Append a price observation. Returns { obs_id, clock_skew }, or null when
+ * `ifLatest` is given and another row was appended first (see insert()).
+ */
+export async function appendPrice(db, o, { ifLatest = null } = {}) {
   const s = subjectOf(o);
   const price = exactString('price', o.price);
   if (!/^[A-Z]{3}$/.test(o.quote_currency || '')) fail('quote_currency must be ISO-4217');
@@ -137,12 +155,12 @@ export async function appendPrice(db, o) {
     obs_id: newId('pob_'), subject_type: s.subject_type, subject_id: s.subject_id, ...common(o, 'price', price),
     quote_currency: o.quote_currency, price, source_kind: o.source_kind, aggregation_method: o.aggregation_method ?? null,
   };
-  await insert(db, 'price_observations', row);
+  if (!await insert(db, 'price_observations', row, ifLatest)) return null;
   return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
 }
 
-/** Append a supply observation (base-unit integer string + decimals). */
-export async function appendSupply(db, o) {
+/** Append a supply observation (base-unit integer string + decimals). `ifLatest` as in appendPrice. */
+export async function appendSupply(db, o, { ifLatest = null } = {}) {
   const s = subjectOf(o);
   const amount = exactString('amount_base', o.amount_base, { integer: true });
   if (!SUPPLY_DEFINITIONS.includes(o.definition)) fail(`definition must be one of ${SUPPLY_DEFINITIONS.join(', ')}`);
@@ -156,7 +174,7 @@ export async function appendSupply(db, o) {
     definition: o.definition, amount_base: amount, decimals: o.decimals, units: o.units, attribution: o.attribution,
     methodology_ref: o.methodology_ref, chain_ref: o.chain_ref ?? null, block_ref: o.block_ref ?? null,
   };
-  await insert(db, 'supply_observations', row);
+  if (!await insert(db, 'supply_observations', row, ifLatest)) return null;
   return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
 }
 
