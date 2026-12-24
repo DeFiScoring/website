@@ -155,10 +155,12 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.goto(base + "/account/");
     await removeGoogle.waitFor();
     assert.equal(await page.getByRole("button", { name: "Remove email sign-in" }).isVisible(), false);
-    // Answered as it opens: a click can wait for the question it raised.
-    const asked = page.waitForEvent("dialog").then(d => d.dismiss());
-    await removeGoogle.click();
-    await asked;
+    const asked = page.waitForEvent("dialog");
+    // confirm() stops the page until it is answered, so a click awaited first
+    // can wait for ever when the machine is busy.
+    const clicked = removeGoogle.click();
+    await (await asked).dismiss();
+    await clicked;
     assert.equal(removals, 0);
     page.on("dialog", d => d.accept());
     removeError = "recent_signin_required";

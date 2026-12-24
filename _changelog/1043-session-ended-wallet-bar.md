@@ -42,6 +42,3 @@ fails to answer does not sign anyone out.
 On the Alerts page, "+ Add rule" and "+ Add channel" did nothing, because the
 page loaded its script twice and each click was handled twice. Both forms open
 again.
-
-The welcome dialog lost keyboard focus to the page behind it when the address
-had a `#section` and scripts were slow to load. It keeps focus now.

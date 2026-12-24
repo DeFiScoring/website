@@ -211,15 +211,23 @@
     bd.inert = false;
     bd.classList.add("is-open");
     focusDialogStart();
-    // On an address with a #fragment the browser jumps to it when the page
-    // finishes loading, and that drops focus to <body> behind the dialog.
-    if (document.readyState !== "complete") {
-      window.addEventListener("load", function () {
-        setTimeout(function () {
-          if (isOpen() && !anotherModalOnTop() && document.activeElement === document.body) focusDialogStart();
-        }, 0);
-      }, { once: true });
-    }
+    keepFocusThroughLoad();
+  }
+
+  // The dialog can open while later scripts are still loading (#537). If the
+  // address has a #fragment, the browser only applies it as loading finishes,
+  // and then clears focus when the target cannot take it. Put focus back once,
+  // unless something else has it by then.
+  function keepFocusThroughLoad() {
+    if (!location.hash || document.readyState === "complete") return;
+    window.addEventListener("load", function () {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (!isOpen() || anotherModalOnTop()) return;
+          if (!document.activeElement || document.activeElement === document.body) focusDialogStart();
+        });
+      });
+    }, { once: true });
   }
   function closeModal() {
     var bd = document.getElementById("defi-ob-backdrop");
@@ -604,6 +612,10 @@
     var session = window.DefiAuth && window.DefiAuth.snapshot();
     if (session && session.isSignedIn && !session.primaryWallet) return;
     if (st.status === "complete" || st.status === "skipped") return;
+    // The audit directory and its articles are public reading pages: a first
+    // visit there is not met with a wallet prompt (#108). Someone already part
+    // way through the steps still resumes them.
+    if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();
