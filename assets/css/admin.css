@@ -427,3 +427,10 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-queue__pick { display: inline-grid !important; place-items: center; width: 44px; height: 44px; vertical-align: middle; }
 .ds-queue input[type="checkbox"] { width: 22px; min-height: 22px; height: 22px; accent-color: var(--ds-cyan); }
 .ds-queue [aria-disabled="true"] { opacity: .7; }
+/* Read-only console pages (#244, #241) */
+a.ds-admin__tab { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; text-decoration: none; }
+.ds-admin-read > section { margin: 0 0 24px; }
+.ds-admin-read p, .ds-admin-read dd { overflow-wrap: anywhere; }
+.ds-admin-read__scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ds-admin__table th[scope="row"] { text-align: left; padding: 10px 12px; }
+.ds-admin__table caption { text-align: left; padding: 10px 12px; }
