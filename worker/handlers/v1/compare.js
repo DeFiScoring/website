@@ -30,6 +30,7 @@ export const MAX_COMPARE = 4;
 // Longer lists are refused; 5 to 20 are cut to four, and the rest is named.
 const MAX_IDS = 20;
 const LIST_LIMIT = 500;
+const PEER_COHORTS = Object.freeze(['fungible', 'rwa']);
 // Ratings further apart than this are not compared. It is the one-day age limit
 // of the price and supply inputs (staleness.max_observation_age_s, #162).
 export const MAX_SPREAD_HOURS = 24;
@@ -135,7 +136,10 @@ async function ratingsInForce(ctx) {
 async function peers(ctx, id) {
   if (!isAssetId(id)) return ctx.fail('invalid_id', `'${id.slice(0, 64)}' is not an asset identifier`);
   if (!(await read(ctx, handleV1Directory, `/assets/${id}`))) return ctx.fail('not_found', `no asset with identifier ${id} is recorded at this date`);
-  const [labels, list] = await Promise.all([labelsOf(ctx), read(ctx, handleV1Rankings, '/rankings/fungible', { include: 'all', limit: LIST_LIMIT })]);
+  const [labels, ...lists] = await Promise.all([labelsOf(ctx), ...PEER_COHORTS.map((c) => read(ctx, handleV1Rankings, `/rankings/${c}`, { include: 'all', limit: LIST_LIMIT }))]);
+  // Peers come from the ranking the asset itself is in; real-world assets have their own (#171).
+  const at = Math.max(0, lists.findIndex((l) => l?.data?.some((r) => r.subject.subject_id === id)));
+  const list = lists[at];
   const mine = peerGroupOf(labels.get(id));
   let ratings = null;
   try { ratings = await ratingsInForce(ctx); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
@@ -153,7 +157,7 @@ async function peers(ctx, id) {
     status: mine.group ? 'ok' : 'no_peer_group', reason: mine.reason, peer_group: mine.group,
     // Assets of the published ranking only. Members of the group outside it are counted, not listed.
     peers: listed, members_not_ranked: members - listed.length, others: rows.filter((r) => !inGroup(r)),
-    ranking_snapshot_id: list?.meta?.coverage?.snapshot?.snapshot_id ?? null, ratings_status: ratings ? 'read' : 'unavailable',
+    ranking_cohort: PEER_COHORTS[at], ranking_snapshot_id: list?.meta?.coverage?.snapshot?.snapshot_id ?? null, ratings_status: ratings ? 'read' : 'unavailable',
   };
   return respond(envelope({ data, status: whole && ratings ? 'populated' : 'partial', asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }), { request: ctx.request });
 }
