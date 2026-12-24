@@ -209,6 +209,30 @@ function activationProblems(yml, flagOn) {
     /only from a commit whose[^.]*rehearsal[^.]*green/i.test(doc) && /--expect-off/.test(doc), null);
 }
 
+// ── the field tables in docs/research-journey.md (#216) ─────────────────────
+{
+  const doc = read("docs/research-journey.md");
+  const row = JSON.parse(read("docs/data-contracts/schemas/read-api-v1.schema.json")).$defs.rankingRow;
+  const fields = Object.assign({}, ...[row, ...(row.allOf || [])].flatMap((x) => [x, ...(x.oneOf || [])]).map((x) => x.properties || {}));
+  const rows = doc.split("\n").filter((l) => /\| (served|demo) \|$/.test(l)).map((l) => l.split("|").map((c) => c.trim()));
+  const names = (r) => [...r[1].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const served = rows.filter((r) => r[7] === "served").flatMap(names);
+  check("journey contract: every field called served is in the published ranking row", served.length >= 9 && served.every((f) => f in fields), served.filter((f) => !(f in fields)));
+  const statuses = JSON.parse(read("docs/data-contracts/schemas/read-api-v1.schema.json")).$defs.rankStatus.enum;
+  check("journey contract: rank_status lists the published values", statuses.every((v) => rows.find((r) => names(r)[0] === "rank_status")[5].includes("`" + v + "`")), statuses);
+  const fx = fs.readdirSync(path.join(root, "assets/fixtures/research/assets")).map((f) => JSON.parse(read("assets/fixtures/research/assets/" + f)));
+  const snap = fx.flatMap((d) => Object.values(d.snapshots)).find((x) => x.rating?.value != null && x.dimensions?.length && x.evidence?.length);
+  const from = { rating: snap.rating, dimensions: snap.dimensions[0], evidence: snap.evidence[0] };
+  const missing = rows.filter((r) => r[7] === "demo").flatMap((r) => {
+    let group = null;
+    return names(r).filter((n) => { const m = n.match(/^(\w+)(?:\[\])?\.(\w+)$/); if (m) group = m[1]; return !((m ? m[2] : n.slice(1)) in (from[group] || {})); });
+  });
+  check("journey contract: every field called demo is in the demo fixture", rows.some((r) => r[7] === "demo") && !missing.length, missing);
+  const pending = read("assets/js/api-client.js").match(/var PENDING = \{([\s\S]*?)\n  \};/)[1];
+  const proposed = [...doc.matchAll(/`GET (\/api\/v1\/[^`]+)`/g)].map((m) => m[1]).filter((u) => !u.includes("/rankings/"));
+  check("journey contract: the routes called not served are the client's pending ones", proposed.length === 3 && proposed.every((u) => pending.includes('"' + u + '"')), proposed);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
