@@ -950,6 +950,11 @@ async function dispatch(request, env, peekedAddr) {
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
+    // Staff roles, owner ceremony and recovery (#239, #240, #243): off by default.
+    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/")) {
+      const res = await handleAdminGovernance(request, env, url, { rateLimit: (r) => rateLimit(r, env, "/api/admin/governance", 30, 60) });
+      if (res) return res;
+    }
     if (url.pathname === "/api/admin/users" && request.method === "GET") {
       return handleAdminUsersList(request, env, url);
     }
@@ -995,11 +1000,6 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Both manual and scheduled paths use the same retention helper.
       return handleAdminRetentionRun(request, env, runRetentionPrune);
-    }
-    // Staff roles, owner ceremony and recovery (#239, #240, #243): off by default.
-    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/")) {
-      const res = await handleAdminGovernance(request, env, url, { rateLimit: (r) => rateLimit(r, env, "/api/admin/governance", 30, 60) });
-      if (res) return res;
     }
 
     if (request.method === "POST" && (url.pathname === "/" || url.pathname === "/profile" || url.pathname === "/api/profile")) {
