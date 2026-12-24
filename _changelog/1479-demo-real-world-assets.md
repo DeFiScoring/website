@@ -13,3 +13,5 @@
   page already did. It used to show only the date.
 - With live reads on (they are off), the research pages ask for the two
   real-world asset cohorts and call their value "at issuer NAV".
+- The asset index loads its export code when a reader first exports, not with the
+  page. This keeps the page within its script budget.
