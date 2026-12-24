@@ -324,7 +324,7 @@ const rB = await tick(dbB, reg);
     (await registrySubjects(db, P, { at: NOW - 2 * DAY })).subjects.find((x) => x.subject_id === both).provider_ids["src:feed-b"] === "b-01");
   // Used by a real run: only the mapped subjects are requested and stored.
   const asked = [];
-  const feed = async (req) => { asked.push(req.url); const r = FX.recorded.find((x) => x.url.startsWith("https://feed-a.example") && /price/.test(x.url)); return { status: 200, text: r.text }; };
+  const feed = async (req) => { asked.push(req.url); const r = FX.recorded.find((x) => new URL(x.url).host === "feed-a.example" && /price/.test(x.url)); return { status: 200, text: r.text }; };
   const reg = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { evidence: memStore(), subjects: got.subjects, allowRecorded: true, transport: feed });
   await tick(db, reg);
   check("registry subjects: a run stores prices for those subjects and no other",
