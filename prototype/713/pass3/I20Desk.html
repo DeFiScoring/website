@@ -38,8 +38,20 @@ html{scroll-padding-top:64px}
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { role: null, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', changes: [], ended: {}, unlinked: {}, full: {}, fiat: 'EUR', notif: { alerts: true, digest: false, delivered: true, quiet: true, compact: false }, members: {}, confirm: '', review: false, kept: {}, invEmail: 'analyst-5@example.invalid', invRole: 'Analyst', invMsg: '', invFg: '#C4C4C4', invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], refuse: '', invRefused: false, dl: {}, exp: 'idle', corr: '', delAck: false, delDone: false, siEmail: 'member-017@example.invalid', siUsed: [] };
+    // members, kept and invites are facts of the organization; people holds what each other person did, set or typed, by role
+    this.state = { role: null, people: {}, ...this.fresh(), n: 0, cqN: 12, drN: 7, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', members: {}, kept: {}, invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], siEmail: 'member-017@example.invalid', siUsed: [] };
     Object.assign(this.state, this.siState(this.props.signin));
+  }
+  // everything that belongs to the signed-in person and never shows to another
+  fresh() {
+    return { changes: [], ended: {}, unlinked: {}, full: {}, fiat: 'EUR', notif: { alerts: true, digest: false, delivered: true, quiet: true, compact: false }, confirm: '', review: false, teamMsg: '', invEmail: 'analyst-5@example.invalid', invRole: 'Analyst', invMsg: '', invFg: '#C4C4C4', invRefused: false, refuse: '', dl: {}, exp: 'idle', expAt: '', corr: '', delAck: false, delDone: '', delRef: '' };
+  }
+  // half-finished confirmations and passing messages are dropped on a switch; the rest waits for the person to return
+  signIn(k, from) {
+    if (k === from) return;
+    const st = this.state, mine = {};
+    Object.keys(this.fresh()).forEach(p => { mine[p] = st[p]; });
+    this.setState({ role: k, people: { ...st.people, [from]: { ...mine, confirm: '', refuse: '', teamMsg: '', invMsg: '', invRefused: false } }, ...(st.people[k] || this.fresh()) });
   }
   // the four sign-in states of the chip row and of ?signin=
   siState(k) {
@@ -90,9 +102,10 @@ class Component extends DCLogic {
       },
       siAddPk: () => go('in', { siMsg: 'Passkey added on this device.' }), siSkip: () => go('in', { siMsg: 'No passkey was added. You can sign in with an email code.' })
     };
-    const roles = [['owner', 'Owner 1 · Owner'], ['member', 'Analyst 2 · Member'], ['viewer', 'Client contact 1 · Client viewer']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => this.setState({ role: k, confirm: '', refuse: '' }) }));
+    const roles = [['owner', 'Owner 1 · Owner'], ['member', 'Analyst 2 · Member'], ['viewer', 'Client contact 1 · Client viewer']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => this.signIn(k, role) }));
     const nets = [[false, 'Online'], [true, 'Offline']].map(([k, label]) => ({ label, ...chip(st.offline === k), pick: () => this.setState({ offline: k, refuse: '', ...(st.invRefused ? { invMsg: '', invRefused: false } : {}) }) }));
-    const t = '12:33:' + String(10 + st.changes.length * 3).padStart(2, '0');
+    // one clock for every person, so a later action never carries an earlier time
+    const now = 45190 + st.n * 3, t = [3600, 60, 1].map((d, i) => String(Math.floor(now / d) % (i ? 60 : 24)).padStart(2, '0')).join(':'), n1 = st.n + 1;
     // ref ties a control or receipt to its change, so its state follows the change and not the connection
     const last = (ref) => st.changes.filter(c => c.ref === ref).pop();
     const waits = (ref) => { const c = last(ref); return !!c && c.kind === 'queued'; };
@@ -100,7 +113,7 @@ class Component extends DCLogic {
     const change = (what, scope, ref, after) => {
       const kind = scope === 'device' ? 'local' : (st.offline ? 'queued' : 'synced');
       // a newer choice for the same item replaces the one still waiting
-      this.setState({ changes: st.changes.filter(c => !(ref && c.ref === ref && c.kind === 'queued')).concat([{ what, kind, t, ref }]) }, after);
+      this.setState({ n: n1, changes: st.changes.filter(c => !(ref && c.ref === ref && c.kind === 'queued')).concat([{ what, kind, t, ref }]) }, after);
     };
     const TAG = { local: ['This device only', '#525252', '#C4C4C4'], queued: ['Queued offline', '#6B5A0A', W], synced: ['Synced', '#3A3A3A', '#E5E5E5'] };
     const changes = st.changes.map(c => ({ what: c.what + (c.kind === 'synced' ? ' · ' + c.t + ' UTC' : ''), tag: TAG[c.kind][0], bd: TAG[c.kind][1], fg: TAG[c.kind][2] }));
@@ -110,7 +123,7 @@ class Component extends DCLogic {
     const cur = SEC.find(s => s[0] === st.sec) || SEC[0];
     const hidden = viewer && (st.sec === 'wallets' || st.sec === 'team');
     // sessions
-    const sessions = [['web', 'This browser · desktop', 'Now'], ['phone', 'Phone · passkey', '12:33:05 UTC (returned after expiry)'], ['old', 'Tablet · email code', '9 Dec 2026 08:14 UTC']].map(([k, dev, last]) => ({ dev, last: st.ended[k] ? 'Signed out ' + st.ended[k] + ' UTC' : last, off: k === 'web' || !!st.ended[k], label: k === 'web' ? 'Current session' : (st.ended[k] ? 'Signed out' : 'Sign out this device'), end: () => { if (st.offline) { this.setState({ refuse: 'session' }); return; } this.setState({ ended: { ...st.ended, [k]: t } }); } }));
+    const sessions = [['web', 'This browser · desktop', 'Now'], ['phone', 'Phone · passkey', '12:33:05 UTC (returned after expiry)'], ['old', 'Tablet · email code', '9 Dec 2026 08:14 UTC']].map(([k, dev, last]) => ({ dev, last: st.ended[k] ? 'Signed out ' + st.ended[k] + ' UTC' : last, off: k === 'web' || !!st.ended[k], label: k === 'web' ? 'Current session' : (st.ended[k] ? 'Signed out' : 'Sign out this device'), end: () => { if (st.offline) { this.setState({ refuse: 'session' }); return; } this.setState({ n: n1, ended: { ...st.ended, [k]: t } }); } }));
     // wallets
     const WAL = [['w1', '0x00000000000000000000000000000000000c0017', 'Ethereum · watch only · in proposed coverage (Aave V3 Core)', '#A3A3A3'], ['w2', '0x00000000000000000000000000000000000b0003', 'Base · watch only · unsupported in research mode, kept and listed, not scored', W]];
     const wallets = WAL.filter(w => !st.unlinked[w[0]] || waits(w[0])).map(([k, a, note0, fg0]) => ({ k, a, note: note0 + (waits(k) ? ' · unlink queued on this device, still linked until you sync' : ''), noteFg: waits(k) ? W : fg0 })).map(({ k, a, note, noteFg }) => ({ addr: st.full[k] ? a : a.slice(0, 6) + '…' + a.slice(-6), note, noteFg, exp: st.full[k] ? 'true' : 'false', fullLabel: st.full[k] ? 'Show short value' : 'Show full value', toggle: () => this.setState({ full: { ...st.full, [k]: !st.full[k] } }), noEdit: viewer || waits(k), uLabel: waits(k) ? 'Unlink queued' : 'Unlink', unlink: () => { this.setState({ unlinked: { ...st.unlinked, [k]: true } }); change('Unlink ' + a.slice(0, 6) + '…' + a.slice(-6), 'account', k, focus('lw20')); } }));
@@ -146,31 +159,33 @@ class Component extends DCLogic {
       const active = isActive(name), self = note === 'self', conf = st.confirm === name;
       const reviewed = st.kept[name];
       return { name: name + (self ? ' (you)' : ''), role: active ? r : 'Removed ' + st.members[name] + ' UTC', review: !active ? 'Revoked' : (reviewed ? 'Kept · reviewed ' + reviewed : (st.review ? (self ? 'Owner' : 'Needs a decision') : (note && !self ? note : 'Reviewed 1 Dec 2026'))), revFg: st.review && active && !reviewed && !self ? W : '#C4C4C4',
-        showKeep: st.review && owner && active && !self && !reviewed, keep: () => st.offline ? this.setState({ refuse: 'keep' }) : this.setState({ refuse: '', kept: { ...st.kept, [name]: t + ' UTC' } }),
+        showKeep: st.review && owner && active && !self && !reviewed, keep: () => st.offline ? this.setState({ refuse: 'keep' }) : this.setState({ n: n1, refuse: '', kept: { ...st.kept, [name]: t + ' UTC' } }),
         noRevoke: !owner || self || !active, rvBd: conf ? '#FACC15' : '#3A3A3A', rvLabel: !active ? 'Revoked' : (self ? 'Owner cannot revoke self' : (conf ? 'Confirm: end access now' : 'Revoke membership')),
-        revoke: () => { if (st.offline) { this.setState({ refuse: 'revoke', confirm: '' }); return; } if (!conf) { this.setState({ confirm: name }); return; } this.setState({ members: { ...st.members, [name]: t }, confirm: '', refuse: '', teamMsg: name + ' removed. Their sessions ended; reports they signed keep their name.' }); } };
+        revoke: () => { if (st.offline) { this.setState({ refuse: 'revoke', confirm: '' }); return; } if (!conf) { this.setState({ confirm: name }); return; } this.setState({ n: n1, members: { ...st.members, [name]: t }, confirm: '', refuse: '', teamMsg: name + ' removed. Their sessions ended; reports they signed keep their name.' }); } };
     });
     const invite = () => {
       if (!owner) return;
       if (st.offline) { this.setState({ invMsg: 'Not sent: invites need a connection. Nothing was queued.', invFg: W, invRefused: true }); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.invEmail)) { this.setState({ invMsg: 'Enter a complete address. Nothing was sent.', invFg: W }); return; }
       if (st.invRole !== 'Client viewer' && activeSeat >= 5) { this.setState({ invMsg: 'Not sent: 5 of 5 seats are in use. Revoke a member or change the plan first.', invFg: W }); return; }
-      this.setState({ invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat([st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
+      this.setState({ n: n1, invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat([st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
     };
     // receipts
     const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads ratings for the C-017 aggregate, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
     const pre = { 'CR-203': '12:06:00 UTC' };
     let receipts = [];
+    // a grant for the organization that somebody else withdrew has ended for everyone; who did it, when, and their receipt stay theirs
+    const endedElsewhere = (id) => (id === 'CR-202' || id === 'CR-204') && Object.keys(st.people).some(k => k !== role && st.people[k].changes.some(c => c.ref === id && c.kind === 'synced'));
     RC.forEach(([id, what, detail, meta]) => {
-      const mine = last(id), q = waits(id), w = mine ? mine.t + ' UTC' : pre[id];
+      const mine = last(id), q = waits(id), w = mine ? mine.t + ' UTC' : pre[id], over = endedElsewhere(id) && (!mine || q);
       const show = !(viewer && (id === 'CR-202' || id === 'CR-203'));
       if (!show) return;
-      receipts.push({ rid: 'rc-' + id, canDl: true, id, what, detail, meta, status: q ? 'Active · withdrawal queued' : (w ? 'Withdrawn' : 'Active'), bd: q ? '#6B5A0A' : (w ? '#525252' : '#3A3A3A'), fg: q ? W : (w ? '#C4C4C4' : '#E5E5E5'), canWithdraw: !w, withdraw: () => change('Withdraw ' + what.toLowerCase() + ' (' + id + ')', 'account', id, focus('rc-w-' + id)), dl: () => this.setState({ dl: { ...st.dl, [id]: true } }), dlLabel: st.dl[id] ? 'Saved to this device' : 'Download receipt (JSON)' });
-      if (w) { const n = 'CR-2' + (10 + Number(id.slice(-1))); receipts.push({ rid: 'rc-w-' + id, canDl: !q, id: q ? 'No receipt yet' : n, what: 'Withdrawal of ' + id, detail: q ? 'Not in effect yet. This change is only on this device; the current access continues until it is synced.' : (id === 'CR-203' ? 'G-07 reads stopped at once; nothing new was shared after withdrawal.' : (id === 'CR-201' ? 'New data is no longer stored. Existing records follow the deletion and retention rules under Your data.' : 'Access stops now. Data already sent is listed in ' + id + '.')), meta: q ? 'Made ' + w + ' · the receipt is issued when you sync' : 'Recorded ' + w, status: q ? 'Queued offline' : 'Recorded', bd: q ? '#6B5A0A' : '#3A3A3A', fg: q ? W : '#E5E5E5', canWithdraw: false, withdraw: () => {}, dl: () => this.setState({ dl: { ...st.dl, [n]: true } }), dlLabel: st.dl[n] ? 'Saved to this device' : 'Download receipt (JSON)' }); }
+      receipts.push({ rid: 'rc-' + id, canDl: true, id, what, detail, meta: meta + (over ? ' · ended early, nothing more is shared under it' : ''), status: over ? 'Ended' : q ? 'Active · withdrawal queued' : (w ? 'Withdrawn' : 'Active'), bd: over ? '#525252' : q ? '#6B5A0A' : (w ? '#525252' : '#3A3A3A'), fg: over ? '#C4C4C4' : q ? W : (w ? '#C4C4C4' : '#E5E5E5'), canWithdraw: !w && !over, withdraw: () => change('Withdraw ' + what.toLowerCase() + ' (' + id + ')', 'account', id, focus('rc-w-' + id)), dl: () => this.setState({ dl: { ...st.dl, [id]: true } }), dlLabel: st.dl[id] ? 'Saved to this device' : 'Download receipt (JSON)' });
+      if (w) { const n = 'CR-2' + (10 + Number(id.slice(-1))); receipts.push({ rid: 'rc-w-' + id, canDl: !q, id: q ? 'No receipt yet' : n, what: 'Withdrawal of ' + id, detail: q && over ? 'This grant has already ended. Your own change is still only on this device.' : q ? 'Not in effect yet. This change is only on this device; the current access continues until it is synced.' : (id === 'CR-203' ? 'G-07 reads stopped at once; nothing new was shared after withdrawal.' : (id === 'CR-201' ? 'New data is no longer stored. Existing records follow the deletion and retention rules under Your data.' : 'Access stops now. Data already sent is listed in ' + id + '.')), meta: q ? 'Made ' + w + ' · the receipt is issued when you sync' : 'Recorded ' + w, status: q ? 'Queued offline' : 'Recorded', bd: q ? '#6B5A0A' : '#3A3A3A', fg: q ? W : '#E5E5E5', canWithdraw: false, withdraw: () => {}, dl: () => this.setState({ dl: { ...st.dl, [n]: true } }), dlLabel: st.dl[n] ? 'Saved to this device' : 'Download receipt (JSON)' }); }
     });
     // data
     const exportLabel = { idle: 'Prepare account export', ready: 'Save export to this device', saved: 'Saved' }[st.exp];
-    const exportMsg = { idle: st.offline ? 'Needs a connection to collect synced data.' : '', ready: 'Ready: account-export-2026-12-15.zip · JSON and CSV · digest sha256:4be1…90af', saved: 'Saved locally at ' + t + ' UTC. Nothing was sent elsewhere.' }[st.exp];
+    const exportMsg = { idle: st.offline ? 'Needs a connection to collect synced data.' : '', ready: 'Ready: account-export-2026-12-15.zip · JSON and CSV · digest sha256:4be1…90af', saved: 'Saved locally at ' + st.expAt + ' UTC. Nothing was sent elsewhere.' }[st.exp];
     const exportOff = st.exp === 'saved' || (st.exp === 'idle' && st.offline);
     const cqs = st.changes.filter(c => /^CQ-/.test(c.ref || '')), cq = cqs[cqs.length - 1];
     const badgeProposed = cur[3] === 'proposed';
@@ -182,7 +197,7 @@ class Component extends DCLogic {
       syTitle: st.offline ? 'Offline · ' + queued + ' change' + (queued === 1 ? '' : 's') + ' queued on this device' : (queued ? queued + ' queued change' + (queued === 1 ? '' : 's') + ' ready to sync' : 'Online · account changes sync as you make them'),
       syBg: st.offline ? '#1C1A0C' : '#111', syBd: st.offline ? '#6B5A0A' : '#262626', syFg: st.offline ? W : '#F5F5F5',
       cantSync: st.offline || queued === 0, syncLabel: st.offline ? 'Sync when online' : (queued ? 'Sync ' + queued + ' now' : 'Nothing to sync'),
-      syncNow: () => this.setState({ changes: st.changes.map(c => c.kind === 'queued' ? { ...c, kind: 'synced', t } : c) }),
+      syncNow: () => this.setState({ n: n1, changes: st.changes.map(c => c.kind !== 'queued' ? c : endedElsewhere(c.ref) ? { ...c, kind: 'synced', t, ref: '', what: c.what + ' · not needed, the grant had already ended' } : { ...c, kind: 'synced', t }) }),
       changes, noChanges: changes.length === 0,
       secs, secTitle: cur[1], badge: badgeProposed ? 'Proposed' : 'Existing route · behaviour not verified', badgeFg: badgeProposed ? '#A855F7' : '#C4C4C4', badgeLine: badgeProposed ? 'dashed' : 'solid',
       hidden, sAccount: st.sec === 'account', sWallets: st.sec === 'wallets' && !hidden, sPrefs: st.sec === 'prefs', sTeam: st.sec === 'team' && !hidden, sPrivacy: st.sec === 'privacy', sData: st.sec === 'data',
@@ -196,13 +211,13 @@ class Component extends DCLogic {
       startReview: () => this.setState({ review: !st.review }), reviewLabel: st.review ? 'Finish access review' : 'Start access review', teamMsg: { revoke: 'Not removed: ending access needs a connection. The member still has access and nothing was queued.', keep: 'Not recorded: an access review decision needs a connection. Nothing was queued.' }[st.refuse] || st.teamMsg || (st.review ? 'Decide for each member: keep access or revoke.' : 'Last access review 1 Dec 2026 · next due [REVIEW INTERVAL]'),
       invEmail: st.invEmail, onInv: (e) => this.setState({ invEmail: e.target.value }), invRole: st.invRole, onInvRole: (e) => this.setState({ invRole: e.target.value }), invite, invMsg: st.invMsg, invFg: st.invFg, invites: st.invites,
       receipts,
-      exportLabel, exportMsg, exportOff, exBg: exportOff ? '#262626' : '#00F5FF', exFg: exportOff ? '#C4C4C4' : '#0A0A0A', doExport: () => this.setState({ exp: st.exp === 'idle' ? 'ready' : 'saved' }),
+      exportLabel, exportMsg, exportOff, exBg: exportOff ? '#262626' : '#00F5FF', exFg: exportOff ? '#C4C4C4' : '#0A0A0A', doExport: () => this.setState(st.exp === 'idle' ? { exp: 'ready' } : { exp: 'saved', expAt: t, n: n1 }),
       corr: st.corr, onCorr: (e) => this.setState({ corr: e.target.value }), corrEmpty: st.corr.trim().length === 0, corrMsg: cq ? (cq.kind === 'queued' ? 'Queued on this device as ' + cq.ref + ', not sent yet. It is sent when you are online and sync.' : 'Sent as ' + cq.ref + ' at ' + cq.t + ' UTC. Reply within [SLA HOURS].') : '',
-      sendCorr: () => { if (!st.corr.trim()) return; const n = 'CQ-' + (12 + cqs.length); change('Correction request ' + n, 'account', n); this.setState({ corr: '' }); },
-      delAck: st.delAck, onAck: () => this.setState({ delAck: !st.delAck }), delDone: st.delDone, delOff: !st.delAck || st.delDone || st.offline,
+      sendCorr: () => { if (!st.corr.trim()) return; const n = 'CQ-' + st.cqN; change('Correction request ' + n, 'account', n); this.setState({ corr: '', cqN: st.cqN + 1 }); },
+      delAck: st.delAck, onAck: () => this.setState({ delAck: !st.delAck }), delDone: !!st.delDone, delOff: !st.delAck || !!st.delDone || st.offline,
       delLabel: st.delDone ? 'Deletion requested' : (st.offline ? 'Deletion needs a connection' : 'Request account deletion'),
-      doDelete: () => this.setState({ delDone: true }),
-      delMsg: st.delDone ? 'Request DR-07 received at ' + t + ' UTC. Deletion of the items listed under Deleted completes within [DELETION WINDOW]; it is not immediate. Retained records stay until [RETENTION END]. You will get a receipt when each part completes.' : ''
+      doDelete: () => this.setState({ n: n1, delDone: t, delRef: 'DR-' + String(st.drN).padStart(2, '0'), drN: st.drN + 1 }),
+      delMsg: st.delDone ? 'Request ' + st.delRef + ' received at ' + st.delDone + ' UTC. Deletion of the items listed under Deleted completes within [DELETION WINDOW]; it is not immediate. Retained records stay until [RETENTION END]. You will get a receipt when each part completes.' : ''
     };
   }
 }

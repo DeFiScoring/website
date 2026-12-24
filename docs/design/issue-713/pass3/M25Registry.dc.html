@@ -35,7 +35,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       </div>
       <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · Governance · /admin/models/ · simulated clock 12:02:00 UTC, 15 Dec 2026 · signed in as {{ roleName }}</p>
     </header>
+    <div style="display: contents"><sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
     <p role="note" style="margin: 0; color: #C4C4C4; max-width: 920px">Specimen models only. hf-demo models compute the health factor of Ethereum / Aave V3 Core positions. They do not produce the legacy wallet credit (300–850) or protocol safety (0–100) scales, and they never combine them into a new number.</p>
+    </sc-if></div>
 
     <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end">
       <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
@@ -227,6 +229,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       </div>
     </sc-if>
 
+    <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
     <section aria-labelledby="stt" style="display: flex; flex-direction: column; gap: 8px">
       <h2 id="stt" style="margin: 0; font-size: 20px">State table</h2>
       <div style="overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
@@ -255,6 +258,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <li>Acceptance: Publisher 1 cannot approve PR-14; hf-demo.2b cannot be proposed; registry failure leaves the last confirmed active model serving; the RB-3 record keeps its own proposer_id, and only the other publisher can approve it.</li>
       </ul>
     </section>
+    </sc-if>
   </div>
 </div>
 </x-dc>
@@ -264,11 +268,11 @@ class Component extends DCLogic {
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const denied = st.role === 'support'; // Support gets nothing from the registry, including who proposed what
     const by = st.rb === 'none' ? 'pub1' : st.rbBy; // who proposed the latest change: PR-14, then RB-3
-    const R = [['pub1', 'Publisher 1' + (by === 'pub1' ? ' (proposer)' : '')], ['pub2', 'Publisher 2' + (by === 'pub2' ? ' (proposer)' : '')], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
+    const R = [['pub1', 'Publisher 1' + (by === 'pub1' && !denied ? ' (proposer)' : '')], ['pub2', 'Publisher 2' + (by === 'pub2' && !denied ? ' (proposer)' : '')], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
     const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, msg: '', rbOut: '' }) }));
     const scens = [['normal', 'Normal'], ['fail', 'Registry unavailable']].map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, retried: false }) }));
-    const denied = st.role === 'support';
     const failing = !denied && st.scen === 'fail' && !st.retried;
     const promoted = st.approvedBy2, rolled = st.rb === 'approved';
     const active = promoted && !rolled ? 'hf-demo.2' : 'hf-demo.1';
@@ -337,7 +341,7 @@ class Component extends DCLogic {
       else this.setState({ rb: 'approved', msg: '', rbOut: 'RB-3 approved by ' + pname(role) + '. hf-demo.1 is active again; hf-demo.2 is retired and kept. Logged as AUD-5535.' });
     };
     return {
-      roles, scens, denied, failing, ok: !denied && !failing, retry: () => this.setState({ retried: true }),
+      roles, scens, denied, failing, allowed: !denied, ok: !denied && !failing, retry: () => this.setState({ retried: true }),
       roleName: (R.find(r => r[0] === role) || R[0])[1], hasMsg: !!st.msg, msg: st.msg,
       models, cur: { id: st.model, state: c.state, sFg: fgOf(c.state), lead: c.lead, cohortImpact: isActive1 ? (active === 'hf-demo.1' ? (rolled ? 'This is the active model again after RB-3.' : 'This is the active model.') : 'Retired after PR-14 and kept so EX-104 can be reconstructed.') : c.ci },
       secs, secLineage: st.sec === 'lineage', secSubjects: st.sec === 'subjects', secValidation: st.sec === 'validation', secExceptions: st.sec === 'exceptions', secImpact: st.sec === 'impact',

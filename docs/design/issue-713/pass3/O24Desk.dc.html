@@ -353,9 +353,17 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4700},"clock":{"editor":"enum","options":["normal","stalled","gap","restored"],"default":"gap","label":"Clock"},"role":{"editor":"enum","options":["operator","auditor","none"],"default":"operator","label":"View as"}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { role: null, ck: null, sel: 'eth', find: '', filter: 'all', dlSel: 'DL-01', dlRev: {}, rgRev: {}, msg: '' }; }
+  // Without the role, the browser title and the page label say no more than the page does
+  frame(denied) {
+    const m = document.querySelector('main[aria-label]');
+    if (!this.named) this.named = [document.title, m && m.getAttribute('aria-label')];
+    document.title = denied ? 'Not found' : this.named[0];
+    if (m) m.setAttribute('aria-label', denied ? 'Not found' : this.named[1]);
+  }
   renderVals() {
     const st = this.state, set = (o) => this.setState(o);
     const role = st.role || this.props.role || 'operator';
+    this.frame(role === 'none');
     const ck = st.ck || this.props.clock || 'gap';
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const roles = [['operator', 'Operator 2'], ['auditor', 'Auditor · read-only'], ['none', 'Scoped staff · no operator role']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => { set({ role: k, msg: '' }); setTimeout(() => { const b = document.querySelector('#roles [aria-pressed=true]'); if (b) b.focus(); }, 0); } }));

@@ -288,7 +288,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { sc: this.props.scenario ?? 'current', fixed: false, selA: 'SC-1', nameDraft: null, noteDraft: null, editMsg: '', deleted: null, added: false, edits: {},
+    this.state = { sc: this.props.scenario ?? 'current', fixed: false, saved: {},
       rRole: 'analyst', checks: { 'PoR-11': true, 'TS-3': true }, comments: [{ who: 'Analyst 2', at: '11:40:00', t: 'PoR-11 and CS-14 differ by USD 3,500. Asked custodian CU-2 for a reconciliation; dispute stays open with Reviewer 1.' }], cDraft: '', nextDate: '', rState: 'draft', rMsg: '',
       qa: {} };
   }
@@ -315,6 +315,10 @@ class Component extends DCLogic {
     const bk = rec ? 'rec' : sc;
     const clock = rec ? '12:03:10' : stale ? '12:02:00' : '12:00:18';
     // ---------- A saved comparisons
+    // The list, its deletion and its drafts belong to the account that made them; signed out is Analyst 2's own device.
+    const svKey = denied ? 'm3' : empty ? 'new' : 'a2';
+    const sv = Object.assign({ selA: 'SC-1', nameDraft: null, noteDraft: null, editMsg: '', deleted: null, removed: [], added: false, edits: {} }, st.saved[svKey]);
+    const setSv = (v) => this.setState({ saved: Object.assign({}, st.saved, { [svKey]: Object.assign({}, sv, v) }) });
     const BASE = [
       { id: 'SC-1', name: 'Staking receipts · 15 Dec 12:00', asof: '15 Dec 2026 12:00:00 UTC', note: 'Check the sSTK-B pool oracle gap (3.00%) before the client call.',
         peers: [['sSTK-A', 'USD 1,205.25', 'Observed provisional · block 24,000,000'], ['sSTK-B', 'USD 1,199.00', 'Observed provisional · a pool oracle differs by 3.00%'], ['sSTK-E', 'USD 1,192.60', 'Observed provisional · block 24,000,000']] },
@@ -323,22 +327,23 @@ class Component extends DCLogic {
       { id: 'SC-3', name: 'Vault shares · 30 Nov 2026', asof: '30 Nov 2026 month-end', note: 'sVLT-D supply was corrected; re-read the method note.',
         peers: [['sVLT-A', 'In the index', 'Finalized month-end value'], ['sVLT-B', 'In the index', 'Finalized month-end value'], ['sVLT-D', 'In the index', 'Corrected 2 Dec 2026 · earlier supply retracted']] }
     ];
-    let list = (empty || denied) ? [] : BASE.map(c => Object.assign({}, c, st.edits[c.id] || {}));
-    if (st.added && !empty && !denied) list.push(Object.assign({ id: 'SC-4', name: 'Untitled comparison 4', asof: '15 Dec 2026 12:00:00 UTC', note: '', peers: [['sSTK-A', 'USD 1,205.25', 'Observed provisional · block 24,000,000'], ['sSTK-C', 'USD 1,202.50', 'Observed provisional · supply issuer-reported, so no market cap or rank']] }, st.edits['SC-4'] || {}));
-    if (st.deleted) list = list.filter(c => c.id !== st.deleted);
-    const selC = list.find(c => c.id === st.selA) || list[0] || null;
-    const pending = Object.keys(st.edits).length > 0 || st.added;
+    let list = (empty || denied) ? [] : BASE.map(c => Object.assign({}, c, sv.edits[c.id] || {}));
+    if (sv.added && !denied) list.push(Object.assign({ id: 'SC-4', name: 'Untitled comparison 4', asof: '15 Dec 2026 12:00:00 UTC', note: '', peers: [['sSTK-A', 'USD 1,205.25', 'Observed provisional · block 24,000,000'], ['sSTK-C', 'USD 1,202.50', 'Observed provisional · supply issuer-reported, so no market cap or rank']] }, sv.edits['SC-4'] || {}));
+    // Every deletion lasts; `deleted` is only the latest one, which Undo can bring back.
+    list = list.filter(c => !sv.removed.includes(c.id));
+    const selC = list.find(c => c.id === sv.selA) || list[0] || null;
+    const pending = Object.keys(sv.edits).length > 0 || sv.added;
     let syncLine = 'Proposed signed-in sync · synced 12:00:18 UTC · ' + list.length + ' saved', syncFg = '#A3A3A3';
     if (stale) syncLine = 'Synced 12:00:18 UTC · nothing changed since';
     if (unav) { syncLine = 'Not synced · sync unreachable since 12:00:20 · ' + (pending ? 'your edits are' : 'the list is') + ' kept on this device'; syncFg = '#FACC15'; }
     if (rec) syncLine = 'Synced again 12:00:31 UTC' + (pending ? ' · local edits uploaded' : '');
     if (out) syncLine = 'Signed out · saved on this device only · sign in to sync';
     if (denied) syncLine = 'Member 3 · no saved comparisons on this account';
-    if (empty) syncLine = 'Synced · 0 saved';
+    if (empty) syncLine = 'Synced · ' + list.length + ' saved';
     const isSel = c => selC && c.id === selC.id;
-    const saved = list.map(c => { const on = isSel(c); const local = unav && (st.edits[c.id] || c.id === 'SC-4'); return { id: c.id, name: c.name, asof: c.asof, peerLine: c.peers.length + ' peers: ' + c.peers.map(p => p[0]).join(', '), on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#141414', bd: on ? '#E5E5E5' : '#333333', tag: local ? 'On this device only' : (c.id === 'SC-2' ? 'Has a delisted peer' : c.id === 'SC-3' ? 'Has a correction' : ''), tagFg: local ? '#FACC15' : '#C4C4C4', pick: () => this.setState({ selA: c.id, nameDraft: null, noteDraft: null, editMsg: '' }) }; });
-    const nameDraft = st.nameDraft !== null ? st.nameDraft : (selC ? selC.name : '');
-    const noteDraft = st.noteDraft !== null ? st.noteDraft : (selC ? selC.note : '');
+    const saved = list.map(c => { const on = isSel(c); const local = unav && (sv.edits[c.id] || c.id === 'SC-4'); return { id: c.id, name: c.name, asof: c.asof, peerLine: c.peers.length + ' peers: ' + c.peers.map(p => p[0]).join(', '), on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#141414', bd: on ? '#E5E5E5' : '#333333', tag: local ? 'On this device only' : (c.id === 'SC-2' ? 'Has a delisted peer' : c.id === 'SC-3' ? 'Has a correction' : ''), tagFg: local ? '#FACC15' : '#C4C4C4', pick: () => setSv({ selA: c.id, nameDraft: null, noteDraft: null, editMsg: '' }) }; });
+    const nameDraft = sv.nameDraft !== null ? sv.nameDraft : (selC ? selC.name : '');
+    const noteDraft = sv.noteDraft !== null ? sv.noteDraft : (selC ? selC.note : '');
     const nmT = nameDraft.trim();
     let nmMsg = 'Names are private to you.', nmBad = false;
     if (!nmT) { nmMsg = 'Enter a name.'; nmBad = true; }
@@ -348,7 +353,7 @@ class Component extends DCLogic {
     if (selC && old && selC.id === 'SC-1') selNote = 'Opened at ' + clock + '. This comparison is frozen at 12:00:00 UTC and shown as a dated snapshot, not live. The live index withholds newer values.';
     if (selC && selC.id === 'SC-4') selNote = 'sSTK-C has an issuer-reported supply, so the index shows no market cap or rank for it. Not a true peer on market cap; still comparable on price at the same as-of.';
     const selView = selC ? { id: selC.id, name: selC.name, asof: selC.asof, peers: selC.peers.map(([code, v, s]) => ({ code, v: old && selC.id === 'SC-1' ? v + ' · dated' : v, vFg: v === 'Not computed' ? '#FACC15' : '#F5F5F5', s, sFg: /Delisted|Corrected|issuer|differs/.test(s) ? '#FDE68A' : '#C4C4C4' })) } : { id: '', name: '', asof: '', peers: [] };
-    const canSaveNew = !denied && !st.added;
+    const canSaveNew = !denied && (!sv.added || sv.removed.includes('SC-4'));
     // ---------- B issuer review
     const rBlocked = out || denied || empty;
     const reviewer = st.rRole === 'reviewer';
@@ -414,15 +419,15 @@ class Component extends DCLogic {
     return {
       clock, who: out ? 'signed out' : denied ? 'Member 3' : reviewer ? 'Reviewer 1' : 'Analyst 2',
       scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, rMsg: '' }) }, chip(sc === k))),
-      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '' }, focusBn),
-      syncLine, syncFg, aPrivate: denied, aEmpty: list.length === 0 && !denied, aEmptyText: st.deleted && !empty ? 'Nothing saved.' : 'No saved comparisons yet. Compare 2 to 4 peers in the research index, then save the comparison here with a name and a note.',
+      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: empty && list.length ? 'New account and a new subject RWA-TB2: 1 comparison saved, no documents registered, nothing to cite.' : B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '' }, focusBn),
+      syncLine, syncFg, aPrivate: denied, aEmpty: list.length === 0 && !denied, aEmptyText: sv.removed.length ? 'Nothing saved.' : 'No saved comparisons yet. Compare 2 to 4 peers in the research index, then save the comparison here with a name and a note.',
       saved, canSave: canSaveNew, saveOff: false, saveBg: '#00F5FF', saveHint: 'Adds SC-4 from the index: sSTK-A and sSTK-C at 15 Dec 2026 12:00:00 UTC.' + (out ? ' Saved on this device only.' : ''),
-      saveNew: () => this.setState({ added: true, selA: 'SC-4', nameDraft: null, noteDraft: null, editMsg: 'Saved as SC-4. Give it a name.', deleted: null }),
-      undoDel: !!st.deleted, delMsg: st.deleted ? st.deleted + ' deleted.' : '', undoDelete: () => this.setState({ deleted: null, selA: st.deleted, editMsg: 'Restored.' }),
-      hasSel: !!selC, sel: selView, selNote, nameDraft, noteDraft, onName: e => this.setState({ nameDraft: e.target.value, editMsg: '' }), onNote: e => this.setState({ noteDraft: e.target.value, editMsg: '' }),
+      saveNew: () => setSv({ added: true, removed: sv.removed.filter(x => x !== 'SC-4'), edits: Object.assign({}, sv.edits, { 'SC-4': {} }), selA: 'SC-4', nameDraft: null, noteDraft: null, editMsg: 'Saved as SC-4. Give it a name.', deleted: null }),
+      undoDel: !!sv.deleted && !denied, delMsg: sv.deleted ? sv.deleted + ' deleted.' : '', undoDelete: () => setSv({ deleted: null, removed: sv.removed.filter(x => x !== sv.deleted), selA: sv.deleted, editMsg: 'Restored.' }),
+      hasSel: !!selC, sel: selView, selNote, nameDraft, noteDraft, onName: e => setSv({ nameDraft: e.target.value, editMsg: '' }), onNote: e => setSv({ noteDraft: e.target.value, editMsg: '' }),
       nmMsg, nmFg: nmBad ? '#FACC15' : '#A3A3A3', nmBd: nmBad ? '#6B5A0A' : '#3A3A3A', editOff: nmBad,
-      saveEdits: () => { if (nmBad || !selC) return; this.setState({ edits: Object.assign({}, st.edits, { [selC.id]: { name: nmT, note: noteDraft } }), nameDraft: null, noteDraft: null, editMsg: unav ? 'Saved on this device; it syncs when the service answers.' : out ? 'Saved on this device.' : 'Saved and synced at ' + clock + ' UTC.' }); },
-      editMsg: st.editMsg, delSel: () => { if (selC) this.setState({ deleted: selC.id, selA: '', nameDraft: null, noteDraft: null, editMsg: '' }); },
+      saveEdits: () => { if (nmBad || !selC) return; setSv({ edits: Object.assign({}, sv.edits, { [selC.id]: { name: nmT, note: noteDraft } }), nameDraft: null, noteDraft: null, editMsg: unav ? 'Saved on this device; it syncs when the service answers.' : out ? 'Saved on this device.' : 'Saved and synced at ' + clock + ' UTC.' }); },
+      editMsg: sv.editMsg, delSel: () => { if (selC) setSv({ deleted: selC.id, removed: sv.removed.concat(selC.id), selA: '', nameDraft: null, noteDraft: null, editMsg: '' }); },
       rBlocked, rOpen: !rBlocked, rSignIn: out,
       rHead: '2 · Issuer review' + (rBlocked ? (empty ? ' · RWA-TB2' : '') : ' · RWA-Issuer 7 · review IR-3'), rLast: rBlocked ? '' : 'Last review IR-2 · 10 Dec 2026 · Reviewer 1 · period 1–15 Dec 2026 · Book North · C-017',
       rBlockTitle: out ? 'Sign in to see issuer reviews' : denied ? 'State: ' + { draft: 'Draft', submitted: 'Submitted', signed: 'Signed off', returned: 'Returned' }[st.rState] + ' · state and dates only' : 'No review can start for RWA-TB2 yet',

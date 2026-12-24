@@ -34,9 +34,17 @@ html{scroll-padding-top:64px}
 <script>DC.define("O24Phone", (function () {
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { sc: null, back: null, sel: null, ack: {}, note: '' }; }
+  // Without the role, the browser title and the page label say no more than the page does
+  frame(denied) {
+    const m = document.querySelector('main[aria-label]');
+    if (!this.named) this.named = [document.title, m && m.getAttribute('aria-label')];
+    document.title = denied ? 'Not found' : this.named[0];
+    if (m) m.setAttribute('aria-label', denied ? 'Not found' : this.named[1]);
+  }
   renderVals() {
     const st = this.state, set = (o) => this.setState(o);
     const sc = st.sc || this.props.scenario || 'stalled';
+    this.frame(sc === 'denied');
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const TABS = [['stalled', 'Stalled 12:02'], ['gap', 'Gap 12:04'], ['clear', 'All clear'], ['offline', 'Offline'], ['denied', 'No role'], ['recovered', 'Recovered']];
     // Without the role the scenario names would say what happened, so only a neutral way back is offered.

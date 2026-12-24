@@ -191,10 +191,18 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300},"mode":{"editor":"enum","options":["incident","rehearsal"],"default":"incident","label":"Flow"},"role":{"editor":"enum","options":["operator","reviewer","auditor","none"],"default":"operator","label":"View as"},"progress":{"editor":"enum","options":["start","frozen","staged","closed"],"default":"frozen","label":"Start at"}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { mode: null, role: null, runs: {}, outcome: 'match', view: null, msg: '', rFrom: null, rTo: null }; }
+  // Without the role, the browser title and the page label say no more than the page does
+  frame(denied) {
+    const m = document.querySelector('main[aria-label]');
+    if (!this.named) this.named = [document.title, m && m.getAttribute('aria-label')];
+    document.title = denied ? 'Not found' : this.named[0];
+    if (m) m.setAttribute('aria-label', denied ? 'Not found' : this.named[1]);
+  }
   renderVals() {
     const st = this.state, set = (o) => this.setState(o);
     const mode = st.mode || this.props.mode || 'incident';
     const role = st.role || this.props.role || 'operator';
+    this.frame(role === 'none');
     const R = mode === 'rehearsal';
     const ID = R ? 'RR-08' : 'SI-0412', NET = R ? 'Sepolia (test scope)' : 'Ethereum';
     const LO = R ? 7214001 : 24000001, HI = R ? 7214040 : 24000016, BAD = R ? 7214022 : 24000009, MAX = 100;

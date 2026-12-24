@@ -57,11 +57,11 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <div style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h3 style="margin: 0; font-size: 15px; color: #FDE68A">Current price and conversion cap disagree</h3>
         <dl style="margin: 0; display: grid; grid-template-columns: minmax(150px, 45%) 1fr; gap: 4px 12px; font-size: 14px">
-          <dt style="color: #C4C4C4">Redemption rate (LS-1)</dt><dd style="margin: 0">1.0042 STK-1 · USD 1,205.25 at RF-1</dd>
-          <dt style="color: #C4C4C4">DX-7 market rate</dt><dd style="margin: 0">0.9756 STK-1 · USD 1,170.90 · −2.85%</dd>
+          <dt style="color: #C4C4C4">Redemption rate (LS-1)</dt><dd style="margin: 0">1.0042 STK-1 · USD 1,205.25 at RF-1{{ protoWhen }}</dd>
+          <dt style="color: #C4C4C4">DX-7 market rate</dt><dd style="margin: 0">0.9756 STK-1 · USD 1,170.90 · −2.85%{{ dxWhen }}</dd>
           <dt style="color: #C4C4C4">Adapter cap</dt><dd style="margin: 0">1.0444 STK-1 · +4.00% above the redemption rate</dd>
         </dl>
-        <p style="margin: 0; color: #FDE68A">Flag: the cap is economically questionable. It permits a price no venue shows, and the market already sits 2.85% below the price in use. The adapter reads RF-1, not the redemption rate; the cap only limits what it accepts.</p>
+        <p style="margin: 0; color: #FDE68A">Flag: the cap is economically questionable. It permits a price no venue shows, and {{ dxFlag }} The adapter reads RF-1, not the redemption rate; the cap only limits what it accepts.</p>
       </div>
       <p style="margin: 0; font-size: 14px; color: #A3A3A3">{{ freshNote }}</p>
     </section>
@@ -249,7 +249,7 @@ class Component extends DCLogic {
     const st = this.state;
     const K = ['obs', 'stale', 'recovered', 'oracle', 'depth', 'unsupported', 'denied', 'empty'];
     const NM = ['Observed', 'Stale block', 'Recovered', 'Oracle missing', 'Depth read failed', 'Unsupported venue', 'Save denied', 'No shock selected'];
-    const sc = K[st.sc], stale = sc === 'stale', depthFail = sc === 'depth', denied = sc === 'denied';
+    const sc = K[st.sc], stale = sc === 'stale', rec = sc === 'recovered', depthFail = sc === 'depth', denied = sc === 'denied';
     const f = (n, d) => { const s = n.toFixed(d).split('.'); return s[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (s[1] ? '.' + s[1] : ''); };
     const ic = { info: 'M12 3 A9 9 0 1 0 12.01 3 M12 11 V16 M12 8 V8.5', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17' };
     const B = {
@@ -297,8 +297,10 @@ class Component extends DCLogic {
       canRetry: depthFail, retry: () => this.setState(this.enter(2)),
       pMain: stale ? 'Withheld · stale' : 'USD 1,205.25', pFg: stale ? '#FACC15' : '#F5F5F5',
       pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24, read 12:02:42' : '12:00:00, read 12:00:18'),
+      protoWhen: stale ? ' · dated 12:00:00' : '', dxWhen: stale || rec ? ' · dated 12:00:00, not re-read' : '',
+      dxFlag: stale || rec ? 'at 12:00:00, its last reading, the market sat 2.85% below that price.' : 'the market already sits 2.85% below the price in use.',
       ven, gpNow: stale ? 'P-01 dated 12:00:00, not live: HF 1.25 → 1.21875' : 'P-01 HF 1.25 → 1.21875 · less room', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
-      shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 (0.8500 sSTK-A, debt 600 sUSD-E) is not testable while its debt has no price; P-03 is excluded (Base).',
+      shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 (0.8500 sSTK-A, debt 600 sUSD-E) ' + (rec ? 'is not testable yet: OF-1 priced its debt again at 12:02:30, but the new evidence is not recorded' : 'is not testable while its debt has no price') + '; P-03 is excluded (Base).',
       convs: [[-1, '−2.85%'], [0, 'Off'], [1, '+2.85%']].map(([v, label]) => Object.assign({ label, pick: () => this.setState({ conv: v, saveMsg: '' }) }, chip(st.conv === v))),
       togDep: () => this.setState({ dep: !st.dep, saveMsg: '' }), depOn: dc.on, depFg: dc.fg, depBg: dc.bg, depBd: dc.bd, depState: st.dep ? 'On' : 'Off',
       togHc: () => this.setState({ hcOn: !st.hcOn, saveMsg: '' }), hcOn: hcc.on, hcBFg: hcc.fg, hcBBg: hcc.bg, hcBBd: hcc.bd, hcState: st.hcOn ? 'On' : 'Off',

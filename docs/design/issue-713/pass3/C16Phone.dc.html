@@ -66,7 +66,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       </section>
       <section aria-labelledby="capH" style="background: #141414; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h2 id="capH" style="margin: 0; font-size: 17px; color: #FDE68A">Price and conversion cap disagree</h2>
-        <p style="margin: 0">Redemption rate 1.0042 STK-1 per sSTK-A (USD 1,205.25 at RF-1). DX-7 trades at 0.9756, 2.85% lower (USD 1,170.90).</p>
+        <p style="margin: 0">{{ rateLine }}</p>
         <p style="margin: 0">The price adapter reads RF-1, not the redemption rate, and accepts it up to a conversion cap of 1.0444, 4.00% above that rate. We flag that cap as economically questionable: it would allow a higher price than any venue shows.</p>
       </section>
       <section aria-labelledby="vH" style="display: flex; flex-direction: column; gap: 6px">
@@ -136,14 +136,14 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     <sc-if value="{{ isDepeg }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="iH" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-G under peg · not held by P-01 or P-02</h2>
-        <p style="margin: 0; color: #FDE68A">Market median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: 19 minutes at 12:00:00.</p>
+        <p style="margin: 0; color: #FDE68A">{{ medLine }}</p>
       </section>
       <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Oracle OF-1</span><strong style="color: #FACC15">Unavailable since 11:58:00</strong></li>
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Last OF-1 answer</span><span>0.9930 at 11:57:48 · historical</span></li>
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Onchain redemption</span><strong style="color: #FACC15">Paused since 11:52:00</strong></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Oracle OF-1</span><strong style="color: {{ of1Fg }}">{{ of1 }}</strong></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>{{ of1Prev }}</span><span>0.9930 at 11:57:48 · historical</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Onchain redemption</span><strong style="color: #FACC15">{{ redNow }}</strong></li>
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Issuer IS-2 states</span><span>1.0000 · not verified</span></li>
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Also priced by OF-1</span><span>sUSD-E, the debt of P-02 · Unavailable</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Also priced by OF-1</span><span>sUSD-E, the debt of P-02 · {{ of1E }}</span></li>
       </ul>
       <p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ p02 }}</p>
       <section aria-labelledby="lH" style="display: flex; flex-direction: column; gap: 6px">
@@ -202,7 +202,7 @@ class Component extends DCLogic {
       empty: ['No shock selected. Turn on one or more shocks to see P-01 move from HF 1.25.', 0, 'info']
     }[sc];
     const clock = sc === 'stale' ? '12:02:00' : sc === 'recovered' ? '12:02:42' : '12:01:00';
-    const stale = sc === 'stale';
+    const stale = sc === 'stale', rec = sc === 'recovered', old = stale || rec; // DX-7 has no reading after 12:00:00
 
     const vol = [
       { w: '7 days', t: 'Vol 41% · max drawdown −6.1%', fg: '#F5F5F5' },
@@ -246,16 +246,19 @@ class Component extends DCLogic {
       isRisk: st.tab === 'risk', isShock: st.tab === 'shock', isDepeg: st.tab === 'depeg',
       pMain: stale ? 'Withheld · stale' : 'USD 1,205.25', pFg: stale ? '#FACC15' : '#F5F5F5',
       pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ' · limit 120 s',
+      rateLine: (stale ? 'At 12:00:00, not re-read since: redemption' : 'Redemption') + ' rate 1.0042 STK-1 per sSTK-A (USD 1,205.25 at RF-1). ' + (old ? 'DX-7 traded at 0.9756 at 12:00:00, 2.85% lower (USD 1,170.90)' + (rec ? '; not re-read since.' : '.') : 'DX-7 trades at 0.9756, 2.85% lower (USD 1,170.90).'),
+      medLine: rec ? 'Market median 0.9520 at 12:02:24 (DX-5 0.9530, DX-6 0.9510). Below 0.9900 on two sources since 11:41:00: 21 min 30 s at 12:02:30.' : (stale ? 'Current median withheld. At 12:00:00: market' : 'Market') + ' median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: ' + (stale ? 'at least ' : '') + '19 minutes at 12:00:00.',
+      of1: rec ? '0.9520 at 12:02:30 · answers again' : 'Unavailable since 11:58:00', of1Prev: rec ? 'OF-1 before the gap' : 'Last OF-1 answer', of1E: rec ? '1.0001 at 12:02:30' : 'Unavailable', of1Fg: rec ? '#F5F5F5' : '#FACC15', redNow: old ? 'Paused since 11:52:00 · not re-read after 12:00:00' : 'Paused since 11:52:00',
       vol, ven, gpNow: stale ? 'Effect on P-01, dated 12:00:00 and not live: HF 1.25 → 1.21875.' : 'Effect on P-01: HF 1.25 → 1.21875, less room.', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
       shockBase: (stale ? 'Frozen inputs at block 24,000,000 (historical): ' : 'Inputs EX-104, block 24,000,000: ') + 'collateral USD 12,500, debt USD 8,000, liquidation threshold 80%.',
       tog: [tg('Conversion rate −2.85%', st.conv, 'conv'), tg('STK-1 depeg −5%', st.dep, 'dep'), tg('Liquidity haircut', st.hcOn, 'hcOn')],
       hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcFg: hcOk ? '#C4C4C4' : '#FDE68A', res,
       save: () => this.setState({ saveMsg: denied ? 'Denied: the Viewer role cannot save to Book North. Nothing was saved; the test stays on this screen.' : !parts.length ? 'Nothing to save: no shock is on.' : 'Saved as draft test T-16 in Book North (simulated). No position or order was changed.' }),
       saveMsg: st.saveMsg, saveFg: denied ? '#FDE68A' : '#E5E5E5', saveBg: denied ? '#1C1A0C' : '#141414', saveBd: denied ? '#6B5A0A' : '#333333',
-      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 prices its sUSD-E debt: a test on a missing price would be invented.' : 'P-02 also holds sSTK-A, but it is not in the shock tester while its sUSD-E debt has no price.',
+      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 prices its sUSD-E debt: a test on a missing price would be invented.' : rec ? 'P-02 also holds sSTK-A, but it is not in the shock tester: OF-1 priced its sUSD-E debt again at 12:02:30, and the new evidence is not recorded yet.' : 'P-02 also holds sSTK-A, but it is not in the shock tester while its sUSD-E debt has no price.',
       look: [
-        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-G · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-G has no price.' },
-        { name: 'sSTK-A · staking receipt', text: 'Wraps staked STK-1. 1 sSTK-A redeems for 1.0042 STK-1; DX-7 shows 0.9756.' },
+        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-G · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). ' + (rec ? 'Look-through value still not computed: sUSD-G has a price again at 12:02:30, but sUSD-B was not re-read after 12:00:00.' : 'Look-through value Unavailable while sUSD-G has no price.') },
+        { name: 'sSTK-A · staking receipt', text: 'Wraps staked STK-1. 1 sSTK-A redeems for 1.0042 STK-1; ' + (old ? 'DX-7 showed 0.9756 at 12:00:00, not re-read since.' : 'DX-7 shows 0.9756.') },
         { name: 'bAST-1 · bridged asset', text: 'Backed by deposits held by BRG-1 on Ethereum; the Base side is not read.' }
       ]
     };

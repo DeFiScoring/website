@@ -358,7 +358,7 @@ class Component extends DCLogic {
       if (xs.id === 'R-118 d1') { rResult = 'Reproduced, but superseded: d1 is kept for history and R-118 d2 is current.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
       if (xs.id === 'R-116') rResult += ' Its signature is still unchecked: key KEY-2025-B is not on this phone.';
     }
-    if (xs && xs.recon === 'partial') { rrows = [['P-01 health factor', '1.31', '1.31', 'Match'], ['P-02 oracle input', '1.43', 'Unavailable', 'Input not in the archive · not filled with 0'], ['File digest', xs.dg, 'Not comparable', 'Replay is incomplete']]; rResult = 'Incomplete reproduction: the P-02 oracle input for 14 Dec is not archived. The signed report stays the record; the gap is noted.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
+    if (xs && xs.recon === 'partial') { rrows = [['P-01 collateral price', 'index 1.0000', 'index 1.0000', 'Match'], ['P-01 health factor', '1.31', '1.31', 'Match'], ['P-02 debt price, sUSD-E', 'Observed, block 23,992,800', 'Not in archive', 'Cannot reproduce · not filled with 0'], ['P-02 health factor', '1.43', 'Not computed', 'Cannot reproduce · the sUSD-E price is missing'], ['File digest', xs.dg, 'Not comparable', 'Replay is incomplete']]; rResult = 'Incomplete reproduction: 2 of 4 values reproduced. The 14 Dec price of P-02’s sUSD-E debt is not in the archive, so its health factor was not computed. Nothing is filled in; the signed R-117 remains the record.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
     rrows = rrows.map(([k, a, b, m]) => ({ k, a, b, m, fg: m.indexOf('Match') === 0 || m === 'Equal' ? '#C4C4C4' : W }));
     const libFailed = s.libScen === 'failed';
 

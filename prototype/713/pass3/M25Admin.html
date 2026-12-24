@@ -85,6 +85,13 @@ class Component extends DCLogic {
     const granted = role === 'support' && st.tab === 'subs' && phase === 'granted';
     const acc = m[st.tab] === 'none' && granted ? 'read' : m[st.tab];
     const tabs = T.map(([k, name]) => { const on = st.tab === k; const a = m[k] === 'none' && role === 'support' && k === 'subs' && phase === 'granted' ? 'read' : m[k]; return { name, acc: AL[a], ...chip(on), subFg: on ? '#262626' : (a === 'none' ? '#A3A3A3' : '#C4C4C4'), pick: () => this.go({ tab: k }) }; });
+    // Health is worked out from the current clock: a check past its interval is Not reported, whatever it last said
+    const now = this.clockOf(st);
+    const health = [['Website', 'Up', 43290, 60, '', [['Route', 'Existing route · behaviour not verified']]], ['API', 'Up', 43305, 60, '', []], ['Scheduled jobs', 'Degraded', 43250, 300, '2 of 5 jobs ran late', []], ['Email delivery', 'Up', 42000, 300, '', []]].map(([a, said, t, every, det, more]) => {
+      const late = now - t - every, off = late > 0, s = off ? 'Not reported' : said, od = late < 60 ? late + ' s' : Math.floor(late / 60) + ' min', ev = every === 60 ? 'every 60 s' : 'every 5 min', last = this.hms(t) + ' UTC';
+      return { a, s, b: 'Last check ' + last + ' · ' + ev + (off ? ' · overdue by ' + od : det ? ' · ' + det : ''), f: [['Status', s], ['Last check', last + (off ? ' · last result not used' : '')], ['Interval', 'E' + ev.slice(1)], ...(off ? [['Overdue', od + ' at ' + this.hms(now) + ' UTC']] : det ? [['Detail', det]] : []), ...more] };
+    });
+    const hc = (s) => health.filter(x => x.s === s).length + ' ' + s;
     const D = {
       users: { lead: 'Synthetic member accounts. Contact details are references only.', h1: 'Account', h3: 'Detail', cap: '3 synthetic accounts', e: ['No accounts match', 'Clear the search to see all synthetic accounts.'],
         rows: [
@@ -116,13 +123,8 @@ class Component extends DCLogic {
           { a: 'Evidence records', s: 'Kept, dated', b: 'Historical evidence stays dated; corrections are added, never overwritten', f: [['Rule', '[RETENTION RULE]'], ['Corrections', 'Appended, e.g. EX-103 retracted']] },
           { a: 'Audit log', s: 'Rule not set', b: '[RETENTION RULE] · deletion blocked during an open audit', f: [['Rule', '[RETENTION RULE]'], ['Hold', 'Blocked while audit AU-2 is open']] }
         ] },
-      health: { lead: 'Existing Platform health tab. Application checks only. A check with no report inside its interval is Not reported, never Up.', h1: 'Check', h3: 'Last check and detail', cap: '4 checks · 2 Up · 1 Degraded · 0 Down · 1 Not reported · behaviour not verified', e: ['No checks reported', 'The health service returned an empty list. That is not the same as healthy. Status is unknown until a check reports.'],
-        rows: [
-          { a: 'Website', s: 'Up', b: 'Last check 12:01:30 UTC · every 60 s', f: [['Status', 'Up'], ['Last check', '12:01:30 UTC'], ['Interval', 'Every 60 s'], ['Route', 'Existing route · behaviour not verified']] },
-          { a: 'API', s: 'Up', b: 'Last check 12:01:45 UTC · every 60 s', f: [['Status', 'Up'], ['Last check', '12:01:45 UTC'], ['Interval', 'Every 60 s']] },
-          { a: 'Scheduled jobs', s: 'Degraded', b: 'Last check 12:00:50 UTC · every 5 min · 2 of 5 jobs ran late', f: [['Status', 'Degraded'], ['Last check', '12:00:50 UTC'], ['Interval', 'Every 5 min'], ['Detail', '2 of 5 jobs ran late']] },
-          { a: 'Email delivery', s: 'Not reported', b: 'Last check 11:40:00 UTC · every 5 min · overdue by 17 min', f: [['Status', 'Not reported'], ['Last check', '11:40:00 UTC · last result not used'], ['Interval', 'Every 5 min'], ['Overdue', '17 min at 12:02:00 UTC']] }
-        ] },
+      health: { lead: 'Existing Platform health tab. Application checks only. A check with no report inside its interval is Not reported, never Up.', h1: 'Check', h3: 'Last check and detail', cap: '4 checks · ' + ['Up', 'Degraded', 'Down', 'Not reported'].map(hc).join(' · ') + ' · behaviour not verified', e: ['No checks reported', 'The health service returned an empty list. That is not the same as healthy. Status is unknown until a check reports.'],
+        rows: health },
       audit: { lead: 'Access audit: every view, refusal, reveal and grant. Entries cannot be edited or deleted here.', h1: 'Time · actor', h3: 'Event', cap: (st.log.length + 5) + ' entries · 15 Dec 2026, from 11:00:00 UTC · filtered to access events', e: ['No entries for this filter', 'Widen the time range. An empty result does not mean nothing happened.'],
         rows: [
           ...st.log,

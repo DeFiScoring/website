@@ -22,7 +22,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
   <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end">
       <div>
-        <div style="font-size: 13px; color: #A3A3A3">Research prototype · simulated data · Book North · C-017 · draft d1 · pass 4 · prompt 08</div>
+        <div style="font-size: 13px; color: #A3A3A3">Research prototype · simulated data · {{ bookLine }} · draft d1 · pass 4 · prompt 08</div>
         <h1 style="margin: 4px 0 0 0; font-size: 30px; letter-spacing: -0.02em">Print layout · A4 and Letter</h1>
         <p style="margin: 4px 0 0 0; color: #C4C4C4; max-width: 780px">Both paper sizes drawn to scale (2.4 px per mm) with real margins and the page footer. Print text is drawn about 1.4× larger than true size so it stays legible on screen.</p>
       </div>
@@ -239,7 +239,7 @@ class Component extends DCLogic {
     const outcomes = [['ok', 'Succeeds'], ['fail', 'Fails again']].map(([k, label]) => ({ label, ...btn(s.next === k), pick: () => this.setState({ next: k }) }));
     const history = att.map((a, i) => ({ t: 'Attempt ' + (i + 1) + ' · ' + (a[0] === 'ok' ? 'rendered, 2 + 2 pages' : 'failed · RND-500') + ' · ' + (stale ? '12:02:' : '12:01:') + String(10 + i * 20) + ' UTC (simulated)' }));
     return {
-      scen, pageBtns, pageNo: s.page, pages,
+      bookLine: denied ? 'Book North' : 'Book North · C-017', scen, pageBtns, pageNo: s.page, pages,
       jobStatus, jobText, jobBg: jb[0], jobBd: jb[1], jobFg,
       canChoose: !ok && !exhausted && !empty && !denied, outcomes,
       primary, primLabel, primOff, primNote, primFg: primOff ? '#A3A3A3' : '#0A0A0A', primBg: primOff ? 'transparent' : '#00F5FF', primBd: primOff ? '1px solid #3A3A3A' : '0',

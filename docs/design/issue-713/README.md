@@ -152,6 +152,15 @@ Known limits:
   as untested, and the audit is a static review of the source.
 - Some phone body text is 15 px where the rule is 16 px.
 
+Review of the prompt 12 to 26 boards, 24 Dec 2026 (prompt 15 was reviewed earlier): 79 distinct
+problems, 21 high, 55 medium and 3 low. The 21 high ones are fixed and have cases in
+`test/prototype-713-states.cjs`; most of the medium and low ones are open. Two rules need the owner:
+
+- Whether Member 3 may see reserve and custody figures. `K4DResearchDesk` refuses them;
+  `S17Dossier` and `S17Phone` show them to the same role.
+- Whether P-01 can read as live at block 24,000,012 while the price of its debt asset, sUSD-B, is
+  still dated 12:00:00 UTC (`C16Depeg`, `C16Desk`, `C16Phone`, `W14Desk`).
+
 ## Unresolved product decisions
 
 Options and recommendations for the open items: [owner decisions, 22 Dec 2026](../../decisions/design-owner-decisions-2026-12-22.md).

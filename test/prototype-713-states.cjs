@@ -9,7 +9,8 @@
 // Each case in fixtures/prototype-713-states.json opens a page, presses the named buttons
 // (or a #id, for a row with a long name; "=x" picks x in the State control;
 // {"set": label, "to": value} fills or picks a field) in order, then checks what
-// is and is not on screen. --cases <file> runs another list. Every page must also run without script errors, repeated ids or sideways page scroll.
+// is and is not on screen. --cases <file> runs another list. Every page must
+// also run without script errors, repeated ids or sideways page scroll.
 // Headless Chromium emulation of a design prototype: not a device or
 // screen-reader test, and not backend behaviour.
 "use strict";
