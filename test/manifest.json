@@ -560,6 +560,8 @@
   {"id": "wallet-score-inputs", "file": "test/wallet-score-inputs.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#392", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "watchlist", "file": "test/watchlist.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "designated owner", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "gas-route", "file": "test/gas-route.mjs", "lane": "runner", "prerequisites": [], "owner": "#532", "exit": {"code": 0, "total": "count"}, "budget_s": 10, "timeout_s": 120},
+  {"id": "entry-parity", "file": "test/entry-parity.mjs", "lane": "runner", "prerequisites": [], "owner": "#532", "exit": {"code": 0, "total": "count"}, "budget_s": 10, "timeout_s": 120},
+  {"id": "worker-routes", "file": "test/worker-routes.mjs", "lane": "runner", "prerequisites": [], "owner": "#532", "exit": {"code": 0, "total": "count"}, "budget_s": 10, "timeout_s": 120},
   {"id": "worker-entry-ratchet", "file": "test/worker-entry-ratchet.mjs", "lane": "runner", "prerequisites": [], "owner": "#532", "exit": {"code": 0, "total": "count"}, "budget_s": 10, "timeout_s": 120},
   {"id": "worker-internal-paths", "file": "test/worker-internal-paths.mjs", "lane": "runner", "prerequisites": [], "owner": "#555", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "worker-release-contract", "file": "test/worker-release-contract.mjs", "lane": "workflow-step", "workflows": [".github/workflows/deploy.yml", ".github/workflows/tests.yml"], "prerequisites": ["chromium", "site-build"], "owner": "#467", "exit": {"code": 0, "total": "none"}, "budget_s": 120, "timeout_s": 240},
