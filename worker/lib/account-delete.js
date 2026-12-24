@@ -31,6 +31,12 @@ const ACCOUNT_RISK_DELETES = [
 
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
+const RISK_RUN_DELETES = [
+  ["scenario_runs", "DELETE FROM scenario_runs WHERE user_id = ?"],
+  ["portfolio_exposures", `DELETE FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios})`],
+  ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
+];
+
 // Pro reports (migration 0070, #779 to #782). The member's own books go with
 // everything in them. In another owner's book only the member's access and
 // consents are removed: that owner's approval record keeps an opaque id.
@@ -67,14 +73,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064 and 0070 data atomically before the route revokes
+ * Delete migration 0060, 0064, 0066 and 0070 data atomically before the route revokes
  * the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -118,6 +124,7 @@ export const USER_SCOPED = [
   ["portfolio_membership_removals", "DELETE FROM portfolio_membership_removals WHERE user_id = ?"],
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
+  ...RISK_RUN_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],

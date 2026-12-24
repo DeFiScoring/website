@@ -82,7 +82,7 @@
       "section": "Where data is processed",
       "text": "Reports sent with the in-app \"Report an issue\" form are filed in a public issue tracker on GitHub, together with the path of the page they were sent from and the time. Your wallet address and your browser's user agent are not sent.",
       "confirmations": [
-        { "kind": "code", "ref": "worker/index.js#const built = buildIssue(data", "checked_at": "15bf3b4e" },
+        { "kind": "code", "ref": "worker/handlers/report-issue.js#const built = buildIssue(data", "checked_at": "b9bd38c7" },
         { "kind": "code", "ref": "worker/lib/report-issue.js#const trailer = reportTrailer(data, now);", "checked_at": "15bf3b4e" },
         { "kind": "code", "ref": "worker/lib/report-issue.js#Server-written trailer: page path and time only", "checked_at": "8894387d" },
         { "kind": "test", "ref": "test/report-issue.mjs#router: the issue has no wallet address, User-Agent or query string", "checked_at": "8894387d" },
@@ -224,7 +224,7 @@
       "name": "GitHub",
       "purpose": "Filing reports from the in-app issue form in a public issue tracker",
       "data": "The report title and text, the path of the page it was sent from (no query string or fragment) and the time; no wallet address or user agent (owner decision 2026-12-17, #541); the issue is public",
-      "call_sites": ["worker/index.js#handleReportIssue"],
+      "call_sites": ["worker/handlers/report-issue.js#handleReportIssue"],
       "browser_hosts": [],
       "hosts": ["api.github.com"],
       "privacy_names": [],
@@ -235,7 +235,7 @@
       "name": "Etherscan",
       "purpose": "Wallet transaction history, balances and contract metadata",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#etherscanCall", "worker/index.js#etherscanCall"],
+      "call_sites": ["worker/lib/providers.js#etherscanCall", "worker/lib/etherscan-legacy.js#etherscanCall"],
       "browser_hosts": ["api.etherscan.io"],
       "hosts": ["etherscan.io"],
       "privacy_names": ["Etherscan"],
@@ -305,7 +305,7 @@
       "call_sites": [
         "worker/lib/prices.js#priceTokens", "worker/lib/prices.js#priceNative", "worker/lib/prices.js#priceByLlama",
         "worker/lib/prices.js#nativesByLlama", "worker/lib/prices.js#priceMultipleNatives", "worker/lib/fx.js#getUsdFxRate",
-        "worker/lib/protocols.js#fetchDefillamaTvl", "worker/index.js#getTokenPricesByContract", "worker/index.js#handleProtocolScore"
+        "worker/lib/protocols.js#fetchDefillamaTvl", "worker/handlers/onchain.js#getTokenPricesByContract", "worker/handlers/protocol-score.js#handleProtocolScore"
       ],
       "browser_hosts": ["api.coingecko.com", "api.llama.fi"],
       "hosts": ["api.coingecko.com", "pro-api.coingecko.com", "api.llama.fi", "coins.llama.fi"],
@@ -317,7 +317,7 @@
       "name": "Configured reference feeds",
       "purpose": "Sanctions-list refresh, the protocol catalogue and configured market-data feeds",
       "data": "No user data; the Worker downloads a list, or prices and supply for listed token identifiers",
-      "call_sites": ["worker/lib/sanctions.js#refreshSanctionsList", "worker/index.js#loadProtocolCatalog", "worker/lib/ingest-market-sink.js#fetchTransport"],
+      "call_sites": ["worker/lib/sanctions.js#refreshSanctionsList", "worker/handlers/exposure.js#loadProtocolCatalog", "worker/lib/ingest-market-sink.js#fetchTransport"],
       "browser_hosts": [],
       "hosts": [],
       "privacy_names": [],

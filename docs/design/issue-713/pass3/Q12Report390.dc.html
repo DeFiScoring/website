@@ -27,7 +27,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <span style="flex: none; font-size: 13px; color: {{ badgeFg }}; border: 1px solid {{ badgeFg }}; border-radius: 4px; padding: 2px 8px">{{ badge }}</span>
     </div>
     <div role="group" aria-label="Report actions" style="display: flex; gap: 8px">
-      <button type="button" onClick="{{ togglePreview }}" aria-pressed="{{ previewPressed }}" style="flex: 1; min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">{{ previewLabel }}</button>
+      <button type="button" onClick="{{ togglePreview }}" style="flex: 1; min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">{{ previewLabel }}</button>
       <button type="button" onClick="{{ toggleExport }}" aria-expanded="{{ exportExpanded }}" aria-controls="expmenu" disabled="{{ exportOff }}" style="flex: 1; min-height: 48px; font: inherit; font-weight: 500; color: {{ expFg }}; background: transparent; border: 1px solid {{ expBd }}; border-radius: 6px; cursor: pointer">Export</button>
     </div>
     <sc-if value="{{ exportOpen }}" hint-placeholder-val="{{ false }}">
@@ -121,7 +121,7 @@ class Component extends DCLogic {
     }[sc];
     const csvRows = [['subject', 'status', 'finality', 'value', 'collateral_usd', 'debt_usd', 'evidence_id', 'observed_block', 'observed_at', 'model', 'missing', 'chain', 'protocol', 'read_at', 'stale_after', 'supersedes'],
       ['P-01', stale ? 'stale' : 'observed', 'provisional', stale ? '' : '1.25', '12500', '8000', 'EX-104', '24000000', '2026-12-15T12:00:00Z', 'hf-demo.1', stale ? 'no_newer_observation' : '', 'ethereum', 'aave-v3-core', '2026-12-15T12:00:18Z', '2026-12-15T12:02:00Z', 'EX-103'],
-      ['P-02', 'unavailable', '', '', '', '', 'EX-104', '24000000', '2026-12-15T12:00:00Z', 'hf-demo.1', 'oracle_price_missing', 'ethereum', 'aave-v3-core', '2026-12-15T12:00:18Z', '2026-12-15T12:02:00Z', ''],
+      ['P-02', 'unavailable', '', '', '1024.46', '', 'EX-104', '24000000', '2026-12-15T12:00:00Z', 'hf-demo.1', 'oracle_price_missing', 'ethereum', 'aave-v3-core', '2026-12-15T12:00:18Z', '2026-12-15T12:02:00Z', ''],
       ['P-03', 'unsupported', '', '', '', '', '', '', '', '', 'chain_not_supported', 'base', '', '', '', '']];
     const csv = 'Research prototype - simulated data\n' + csvRows.map(r => r.join(',')).join('\n');
     const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', client: 'C-017', assessed: '1 of 3 positions', positions: csvRows.slice(1).map(r => ({ subject: r[0], status: r[1], finality: r[2] || null, value: r[3] ? Number(r[3]) : null, evidence_id: r[6] || null, observed_block: r[7] ? Number(r[7]) : null, observed_at: r[8] || null, model: r[9] || null, missing: r[10] ? [r[10]] : [], chain: r[11] || null, protocol: r[12] || null, read_at: r[13] || null, stale_after: r[14] || null, supersedes: r[15] || null })) }, null, 2);
@@ -135,7 +135,7 @@ class Component extends DCLogic {
     const canIssue = !denied && !stale && !s.issued;
     return {
       scen, badge: s.issued ? 'Issued · exceptions-only' : (denied ? 'View only' : 'Draft'), badgeFg: '#C4C4C4',
-      previewLabel: s.preview ? 'Back to editing' : 'Preview report', previewPressed: s.preview ? 'true' : 'false', togglePreview: () => this.setState({ preview: !s.preview }),
+      previewLabel: s.preview ? 'Back to editing' : 'Preview report', togglePreview: () => this.setState({ preview: !s.preview }),
       exportExpanded: s.exp && !denied ? 'true' : 'false', exportOpen: s.exp && !denied, exportOff: denied, toggleExport: () => this.setState({ exp: !s.exp }),
       expFg: denied ? '#A3A3A3' : '#F5F5F5', expBd: denied ? '#333333' : '#737373',
       csvHref: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv), jsonHref: 'data:application/json;charset=utf-8,' + encodeURIComponent(json),
