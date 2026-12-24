@@ -102,7 +102,7 @@
   function say(m) { S.announce(view, m); }
 
   function ruleList() {
-    var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2>';
+    var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2><p><a href="/research/alerts/">Alerts these rules raised, and quiet hours</a></p>';
     h += A.quotaLine(ctx.quota, "rules on your plan");
     if (!ctx.rules.length) return h + S.block("empty", { title: "Threshold rules", detail: "No rules yet. Rules you create appear here with their current state." }) + "</section>";
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {

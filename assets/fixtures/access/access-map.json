@@ -98,6 +98,17 @@
    ]
   },
   {
+   "id": "page.alert-inbox",
+   "kind": "page",
+   "route": "/research/alerts/",
+   "issue": "#721",
+   "class": "signed_in",
+   "data": "personal",
+   "refusals": [
+    "sign_in_required"
+   ]
+  },
+  {
    "id": "page.threshold-rule",
    "kind": "page",
    "route": "/research/alerts/rule/",
