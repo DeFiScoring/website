@@ -399,6 +399,18 @@ async function cohortExport(browser, base, vp) {
   const names = await page.$$eval("#rs-export [data-cohort-export]", (bs) => bs.map((b) => b.textContent.replace(/\s+/g, " ").trim()));
   ok(`${vp.name} cohort export: two named controls once the table is shown`, !(await page.$eval("#rs-export", (e) => e.hidden)) &&
     names.join("|") === "Download CSV of this ranking snapshot|Download JSON of this ranking snapshot", names);
+  // The export code is fetched on the first export, not with the page. If that
+  // fails the reader is told, nothing is downloaded, and the next press works.
+  ok(`${vp.name} cohort export: a page view does not load the export code`, !(await page.evaluate(() => !!window.DefiResearchExport)));
+  await ctx.route("**/research-export.js", (r) => r.abort());
+  let early = false;
+  const onEarly = () => { early = true; };
+  page.on("download", onEarly);
+  await page.click("#rs-export [data-cohort-export='csv']");
+  await page.waitForFunction(() => /export code did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: the export code did not load/.test(await liveText(page)) && !early, await liveText(page));
+  page.off("download", onEarly);
+  await ctx.unroute("**/research-export.js");
   await page.focus("#rs-export [data-cohort-export='csv']");
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
   const text = fs.readFileSync(await dl.path(), "utf8");

@@ -365,7 +365,7 @@
     count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
       (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
     count.hidden = false;
-    if ($("rs-export")) $("rs-export").hidden = !window.DefiResearchExport;
+    if ($("rs-export")) $("rs-export").hidden = false;
     S.announce(view, count.textContent);
     if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }
   }
@@ -430,11 +430,11 @@
   if (exportBox) exportBox.addEventListener("click", async function (e) {
     var b = e.target.closest && e.target.closest("[data-cohort-export]");
     if (!b) return;
-    var X = window.DefiResearchExport, fmt = b.getAttribute("data-cohort-export");
-    var q = readQuery();
+    var fmt = b.getAttribute("data-cohort-export"), q = readQuery();
+    var X = await SRC.exporter();
     var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
     var first = await SRC.rankings(base);
-    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export module did not load" : first.message) + "."); return; }
+    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export code did not load. Check your connection and try again" : first.message) + "."); return; }
     var sid = function (a) { return a.snapshot.id || a.snapshot.snapshot_id; };
     var rows = first.rows.slice();
     for (var pg = 2; pg <= first.pages; pg++) {

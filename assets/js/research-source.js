@@ -145,6 +145,12 @@
       document.head.appendChild(el);
     });
   }
+  // The export builder, fetched on the first export so a page view does not
+  // carry it. Null when it does not load; the next press tries again.
+  function exporter() {
+    return (root.DefiResearchExport ? Promise.resolve() : script("/assets/js/research-export.js"))
+      .then(function () { return root.DefiResearchExport || null; }, function () { return null; });
+  }
   function liveSource() {
     if (!liveP) liveP = (async function () {
       if (!root.DefiApi) await script("/assets/js/api-client.js");
@@ -425,5 +431,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

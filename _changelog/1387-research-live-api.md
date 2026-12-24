@@ -21,3 +21,5 @@ data, and the switch to live data stays off.
 - The dashboard welcome dialog keeps keyboard focus when the page is opened at a
   `#section` link and is still loading. Focus used to drop to the page behind.
 - A ticker link no longer stays on "loading" when the lookup fails.
+- The asset index loads its export code when a reader first exports, not with the
+  page. This keeps the page within its script budget.
