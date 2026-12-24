@@ -435,6 +435,8 @@
       ". Its figures do not change, and they are not today's. " + '<a href="' + esc(href) + '">See current data</a></div>' +
       (q.get("scenario") ? '<p data-scenario-not-run>The scenario saved with this view is not run on a pinned run.</p>' : "") +
       concentration(a, labelsOf(a));
+    view.dataset.run = run;
+    view.dataset.asOf = String(d.run.as_of).slice(0, 10);
     say("Pinned portfolio run of " + day(d.run.as_of) + " loaded.");
   }
 
@@ -488,4 +490,5 @@
     rules();
   }
   load();
+  if (id && root.DefiViewsMenu) root.DefiViewsMenu.mount(view, { kind: "portfolio", slot: doc.getElementById("vw-slot") });
 })(typeof window !== "undefined" ? window : globalThis);

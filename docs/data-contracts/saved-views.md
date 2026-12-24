@@ -57,5 +57,5 @@ Table `saved_views`, store `worker/lib/saved-views-d1.js`, handler `worker/handl
 - **Stored data.** The name and the parameters, never result rows. A text search or a subject id in a filter is stored as typed. Account export has a `saved_views` section, and account deletion removes the rows.
 
 ## Not covered here
-- A "save this view" menu on the portfolio page. A pinned portfolio view is saved through the API; the page opens it.
+- A list of stored runs to choose from. The portfolio page pins the run it is showing, so a run has to be opened by its link first.
 - The "what changed" badge for the portfolio and watchlist kinds. It needs snapshots that those screens do not have.

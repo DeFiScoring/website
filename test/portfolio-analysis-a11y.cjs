@@ -58,6 +58,13 @@ function stub(o) {
     st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === "/api/v1/views" && o.views) {
+      if (route.request().method() === "GET") return json(200, { views: o.views, quota: { key: "saved_views.count", used: o.views.length, limit: 5, remaining: 5 - o.views.length, status: "known" } });
+      st.saved = JSON.parse(route.request().postData());
+      const v = { id: "vw_new", retained: true, pinned_snapshot_id: st.saved.pin_mode === "pinned" ? st.saved.params.run : null, pinned_as_of: st.saved.pin_mode === "pinned" ? "2026-05-01" : null, is_default: false, ...st.saved };
+      o.views.push(v);
+      return json(201, v);
+    }
     if (u.pathname === `/api/v1/portfolios/${ID}/concentration` && o.run) return json(o.run.status || 200, o.run.body);
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) st.query = u.search;
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
@@ -106,6 +113,34 @@ async function states(browser, base, vp) {
   ok(`${vp.name} pinned run: says it is not today's, links to current data, and says the scenario was not run`, /not today's/.test(await page.textContent("#pf-body")) &&
     await page.getAttribute("[data-pinned-run] a", "href") === url(ID) + "&scenario=peg_loss" && !!(await page.$("[data-scenario-not-run]")) && /run of 2026-05-01/.test(await live(page)));
   ok(`${vp.name} pinned run: no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await ctx.close();
+
+  const gone = { id: "vw_gone", kind: "portfolio", name: "Old", params: { id: ID, scenario: "peg_loss" }, params_schema_version: 1, pin_mode: "pinned", pinned_as_of: "2026-04-01", pinned_snapshot_id: "lkt_" + "c".repeat(32), retained: false, nearest_retained_as_of: null };
+  const menu = stub({ run: { body: { data } }, views: [gone] });
+  ({ ctx, page } = await open(browser, base, vp, runUrl.replace("&view=vw_fixture", ""), menu));
+  await page.click(".vw-menu summary");
+  await page.waitForSelector("[data-vw-save]");
+  ok(`${vp.name} views menu: offers the run on screen as the pin`, /Pinned to the stored run of 2026-05-01/.test(await page.textContent("[data-vw-save]")) && !(await page.isDisabled('[data-vw-save] input[value="pinned"]')));
+  await page.click('[data-vw-open="vw_gone"]');
+  ok(`${vp.name} views menu: a view whose run is gone offers current data without that run`, /stored run is no longer kept/.test(await page.textContent("[data-vw-notice]")) &&
+    await page.getAttribute("[data-vw-notice] a", "href") === url(ID) + "&scenario=peg_loss&view=vw_gone");
+  await page.fill('[data-vw-save] input[name="name"]', "May");
+  await page.check('[data-vw-save] input[value="pinned"]');
+  await page.click("[data-vw-save] button");
+  await page.waitForSelector('[data-vw-open="vw_new"]');
+  ok(`${vp.name} views menu: saves the run, without a date or depth`, menu.saved.kind === "portfolio" && menu.saved.pin_mode === "pinned" && menu.saved.as_of === null && JSON.stringify(menu.saved.params) === JSON.stringify({ id: ID, scenario: "peg_loss", run: RUN }), menu.saved);
+  await Promise.all([page.waitForURL(/view=vw_new/), page.click('[data-vw-open="vw_new"]')]);
+  await settled(page);
+  ok(`${vp.name} views menu: opening the saved view shows the same run and rows`, new URL(page.url()).searchParams.get("run") === RUN && await page.$$eval('[data-dimension="underlying"] tbody tr[data-value]', (r) => r.length) === rowKeys);
+  await page.waitForSelector("[data-vw-name]");
+  ok(`${vp.name} views menu: names the view once, unmodified`, await page.textContent("[data-vw-name]") === "May" && !(await page.$("[data-vw-modified]")) && !(await page.$('[data-banner="pinned"]')));
+  await ctx.close();
+
+  const cur = stub({ views: [] });
+  ({ ctx, page } = await open(browser, base, vp, url(ID), cur));
+  await page.click(".vw-menu summary");
+  await page.waitForSelector("[data-vw-save]");
+  ok(`${vp.name} views menu: current data cannot be pinned, only saved live`, await page.isDisabled('[data-vw-save] input[value="pinned"]') && /open a stored run first/.test(await page.textContent("[data-vw-save]")));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, runUrl, stub({ run: { body: { data: { ...data, lookthrough_id: "lkt_" + "b".repeat(32) } } } })));

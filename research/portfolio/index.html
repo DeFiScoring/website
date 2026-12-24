@@ -19,6 +19,7 @@ sitemap: false
   {% include research-crumbs.html current="Portfolio exposure" %}
   <h1>Portfolio exposure</h1>
   <p class="rs-lede">Read-only. What your holdings are made of underneath, where they concentrate, and a scenario under stated assumptions. Nothing here moves funds or is advice.</p>
+  <div id="vw-slot" class="vw-slot"></div>
   <div id="pf-body" aria-busy="true"></div>
   <p id="pf-import" hidden><a href="/research/portfolio/import/">Import holdings into this portfolio</a></p>
   <section id="pf-rules" class="pf-rules-wrap" aria-labelledby="pf-rules-h"></section>
@@ -28,4 +29,6 @@ sitemap: false
 <script src="{{ '/assets/js/access-state.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/threshold-rule.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/data-table.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/view-state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/views-menu.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/portfolio-analysis.js' | relative_url }}" defer></script>
