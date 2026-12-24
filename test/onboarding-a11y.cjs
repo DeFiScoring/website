@@ -411,6 +411,19 @@ async function caseDrawer(browser, base, vp) {
   await ctx.close();
 }
 
+// On an address with a #fragment the browser jumps to it once the page has
+// loaded, which drops focus to <body>. A slow last script makes that happen
+// after the dialog has opened.
+async function caseSlowLoadFragment(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  await ctx.route("**/assets/js/risk-badge.js*", async (route) => { await waitOpen(page); await route.continue(); });
+  await page.goto(base + "/dashboard/?chain=base#defi-home-grid", { waitUntil: "load" });
+  await page.waitForTimeout(300);
+  const f = await focusInfo(page);
+  check(`${vp.name}: focus is still in the dialog after a slow load jumps to the #fragment`, f.inside && await isOpen(page), `activeElement=${f.tag}`);
+  await ctx.close();
+}
+
 (async () => {
   if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
     console.error(`No ${path.join(SITE, "dashboard", "index.html")} — build the site first: ${BUILD_HINT}.`);
@@ -430,6 +443,7 @@ async function caseDrawer(browser, base, vp) {
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);
+      await caseSlowLoadFragment(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {

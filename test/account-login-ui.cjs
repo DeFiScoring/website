@@ -155,9 +155,10 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.goto(base + "/account/");
     await removeGoogle.waitFor();
     assert.equal(await page.getByRole("button", { name: "Remove email sign-in" }).isVisible(), false);
-    const asked = page.waitForEvent("dialog");
+    // Answered as it opens: a click can wait for the question it raised.
+    const asked = page.waitForEvent("dialog").then(d => d.dismiss());
     await removeGoogle.click();
-    await (await asked).dismiss();
+    await asked;
     assert.equal(removals, 0);
     page.on("dialog", d => d.accept());
     removeError = "recent_signin_required";

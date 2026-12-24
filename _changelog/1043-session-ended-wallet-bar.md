@@ -33,3 +33,15 @@ answered before `dashboard.js` had loaded. My Score then told a signed-in user,
 or one whose session had ended, to sign in with their wallet. A signed-out
 visitor could keep the wallet saved by the last session in that browser. Both
 now follow the session, whichever loads first.
+
+After signing in again without a reload, from another tab or with Back, the
+overview, My Score, the portfolio and the risk profiler kept saying the session
+had ended. They now reload for the account that is signed in. A server that
+fails to answer does not sign anyone out.
+
+On the Alerts page, "+ Add rule" and "+ Add channel" did nothing, because the
+page loaded its script twice and each click was handled twice. Both forms open
+again.
+
+The welcome dialog lost keyboard focus to the page behind it when the address
+had a `#section` and scripts were slow to load. It keeps focus now.

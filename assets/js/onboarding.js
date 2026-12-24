@@ -211,6 +211,15 @@
     bd.inert = false;
     bd.classList.add("is-open");
     focusDialogStart();
+    // On an address with a #fragment the browser jumps to it when the page
+    // finishes loading, and that drops focus to <body> behind the dialog.
+    if (document.readyState !== "complete") {
+      window.addEventListener("load", function () {
+        setTimeout(function () {
+          if (isOpen() && !anotherModalOnTop() && document.activeElement === document.body) focusDialogStart();
+        }, 0);
+      }, { once: true });
+    }
   }
   function closeModal() {
     var bd = document.getElementById("defi-ob-backdrop");
