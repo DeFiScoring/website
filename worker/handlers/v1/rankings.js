@@ -192,7 +192,47 @@ async function citedObservations(db, rows) {
   return out;
 }
 
-function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
+// #217: the registry's ticker, display name and primary class for each row, so
+// a reader of the ranking can name a subject without one request per row. Same
+// rules as the directory (assets.js namesAt / classify), read at the snapshot's
+// own time with its publication as the knowledge cutoff: a name recorded later
+// does not change an earlier snapshot's body. One statement per table whatever
+// the page size. Null with a reason when nothing is recorded, when the
+// registry tables are absent, or under a source licence.
+const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class']);
+async function displayFields(ctx, h) {
+  const read = async (table, where, order) => {
+    const { results } = await ctx.db.prepare(
+      `SELECT * FROM ${table} WHERE subject_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?)
+          AND ${where}${R.AS_OF_SQL} ORDER BY subject_id, ${order}`,
+    ).bind(h.snapshot_id, ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
+    const by = new Map();
+    for (const r of results) { if (!by.has(r.subject_id)) by.set(r.subject_id, []); by.get(r.subject_id).push(r); }
+    return by;
+  };
+  let names, labels;
+  try {
+    [names, labels] = await Promise.all([
+      read('registry_names', "state <> 'disputed' AND ", 'recorded_at DESC, id DESC'),
+      read('registry_labels', '', 'id'),
+    ]);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e))) throw e;
+    names = labels = null;
+  }
+  return (subjectId) => {
+    const name = (kind) => names?.get(subjectId)?.find((r) => r.name_kind === kind)?.value ?? null;
+    const out = { ticker: name('ticker'), display_name: name('display_name'), class: labels ? classify(labels.get(subjectId) || []).primary : null };
+    const nulls = {};
+    for (const f of DISPLAY_FIELDS) {
+      if (ctx.withheld.has(f)) { out[f] = null; nulls[f] = 'licence'; }
+      else if (out[f] == null) nulls[f] = names ? 'not-recorded' : 'not-available';
+    }
+    return { ...out, null_reasons: nulls };
+  };
+}
+
+function rowOut(r, { tieValues, prevRanks, cohort, cited, display }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   const src = (kind) => {
     const o = inputs[`${kind}_obs_id`] ? cited?.[kind].get(inputs[`${kind}_obs_id`]) : null;
@@ -201,6 +241,7 @@ function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
   return {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
+    ...display(r.subject_id),
     rank: r.rank ?? null,
     rank_status: r.row_status,
     tie: r.rank != null && (tieValues.get(r.cap_value) || 0) > 1,
@@ -314,12 +355,13 @@ async function rankings(ctx, cohort) {
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
   const cited = await citedObservations(ctx.db, page.map((x) => x.r));
+  const display = await displayFields(ctx, h);
   const meta = snapshotMeta(h, prev);
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
   if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited })), status,
+    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited, display })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },

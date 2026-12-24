@@ -70,5 +70,5 @@
   "hash": "sha256 hex of canonicalJson(entry without hash); prev chains to the previous entry, 64 zeros first",
   "rule": "Every decision, allowed or refused, is recorded. No credential value, rationale or item content is logged."
  },
- "reasons": ["allowed", "malformed-request", "not-a-reviewer", "service-identity-denied", "unknown-reviewer", "grant-not-yet-valid", "grant-expired", "grant-revoked", "conflicting-duties", "self-approval", "separation-of-duties", "out-of-scope", "unknown-kind"]
+ "reasons": ["allowed", "malformed-request", "not-a-reviewer", "service-identity-denied", "unknown-reviewer", "grant-not-yet-valid", "grant-expired", "grant-revoked", "conflicting-duties", "self-approval", "separation-of-duties", "out-of-scope", "unknown-kind", "registry-invalid"]
 }

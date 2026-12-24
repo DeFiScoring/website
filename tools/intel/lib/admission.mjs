@@ -146,7 +146,7 @@ export function validateSubmission(s) {
   if (typeof sub.kind !== "string" || !KIND.test(sub.kind) || typeof sub.id !== "string" || !SUBJECT_ID.test(sub.id)) return "invalid-submission";
   if (typeof sub.digest !== "string" || !DIGEST.test(sub.digest) || !DATA_CLASSES.includes(sub.data_class)) return "invalid-submission";
   if (!actorOk(s.submitter)) return "invalid-submission";
-  if (s.evidence !== undefined && s.evidence.length !== 0 && evidenceOk(s.evidence)) return "invalid-submission";
+  if (s.evidence !== undefined && !(Array.isArray(s.evidence) && s.evidence.length === 0) && evidenceOk(s.evidence)) return "invalid-submission";
   if (s.reviewer_must_not_be !== undefined && (!Array.isArray(s.reviewer_must_not_be) || s.reviewer_must_not_be.length > 64 || !s.reviewer_must_not_be.every((x) => typeof x === "string" && IDENT.test(x)))) return "invalid-submission";
   return null;
 }

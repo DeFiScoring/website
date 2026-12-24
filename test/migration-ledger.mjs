@@ -38,6 +38,7 @@ export const REFUSED = new Set([
   "0015_account_identities.sql",  // CREATE UNIQUE INDEX idx_wallet_connections_owner: already exists
   "0028_admin_audit_durable.sql", // ALTER TABLE admin_audit_log ADD COLUMN reason: duplicate column
   "0030_step_up.sql",             // ALTER TABLE admin_audit_log ADD COLUMN step_up_json: duplicate column (#359)
+  "0048_override_conditions.sql", // ALTER TABLE risk_overrides ADD COLUMN condition_code: duplicate column (#525)
   "0038_endpoint_hosting.sql",    // ALTER TABLE provider_endpoints ADD COLUMN hosting: duplicate column
 ]);
 // Files that replay without error AND write rows on an evolved registry.

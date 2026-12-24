@@ -171,6 +171,17 @@ These are measured against the last snapshot in which **that sheet** was importe
 - the manifest's row count equals the parsed count;
 - the parsed count equals accepted plus rejected.
 
+## Identities and duplicates
+
+`linkRegister(store, { plan, manifest, contract })` in `tools/intel/lib/register-crosswalk.mjs` gives every imported row an identity in the INT-022 crosswalk. It writes to the crosswalk store only.
+
+- **Stable.** A row keeps its canonical id across exports. A changed row is a new revision, and an unchanged row adds nothing. A row that disappears keeps its identity and history.
+- **Duplicates.** The importer rejects rows that share an id. Rows with the same content under different ids are both imported, and `duplicates` lists each pair by sheet and row id for a reviewer. Only a reviewer's decision merges them, and a wrong merge can be split (#1166).
+- **Not linked.** `not_linked` lists every blocked sheet and rejected row id with a reason. A row with a blank id cannot be named; the reconciliation report counts it.
+- **Rights.** The `Rights / restrictions` column is text and grants nothing. A row has no usage right until a rights steward records one.
+
+The crosswalk has no table yet, so the caller keeps its event log. See the limitations in `crosswalk.md`.
+
 ## Tests
 
 ```bash
