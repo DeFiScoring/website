@@ -49,9 +49,10 @@ Served now:
 - `subject: { subject_type, subject_id }` on the wallet payload (`GET /api/wallet-score`), since #156. `subject_type` is `wallet` and `subject_id` is the lower-case address. The golden record lists it for the three wallet cases, so `test/api-legacy-shapes.mjs` fails if it is removed or reshaped.
 - `scale: { min, max, direction, bands_ref }` (#174) on both score payloads (#180), and `quantity` (`wallet_creditworthiness`) on the wallet payload. The wallet payload states them whether or not it is scored. On `GET /api/score/{slug}` every score-shaped answer carries them, including partial, stale, abstaining and `unavailable` (502) answers. An invalid slug (400) or an unknown protocol (404) does not.
 - `model: { family_id, version, superseded_by }` on the protocol payload: `protocol-safety`, `legacy-2026`, `superseded_by: null`. The wallet payload keeps its own `model` (a version string), unchanged.
+- `subject: { subject_type, subject_id }` on the protocol payload (#156), when the slug has a current registry mapping (#159). `subject_id` is a `prt_…` registry id, not a slug. A slug without a mapping has no `subject`, so clients must not require it.
+- `critical_condition: { state, codes, as_of, text }` on the protocol payload (#525), beside `subject`. It lists the critical conditions reviewers have recorded that are in force at the time of the answer (`docs/models/critical-conditions.md`). It never changes the score. `state` is `none_recorded`, `active` or `review_overdue`. If the records cannot be read, the key is absent; absence is not "none recorded".
 
 Not served yet:
-- `subject` on the protocol payload. A protocol `subject_id` is a `prt_…` registry id, not a slug. The adapter adds it for a slug with a current registry mapping (#159), in the same `{ subject_type, subject_id }` shape, once the route passes it the slug and the database (requested on #200). A slug without a mapping will have no `subject`, so clients must not require it.
 - These fields on `POST /api/health-score`. Its future waits on #173.
 
 Not served, by decision:
