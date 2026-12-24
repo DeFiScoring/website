@@ -146,7 +146,7 @@ async function answer(res, method) {
   for (const d of Object.keys(DEVIATIONS)) {
     check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
   }
-  check("all 30 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 30,
+  check("all 31 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 31,
     staticPages.filter((p) => p.startsWith("/dashboard/")).length);
 
   // A built page under a prefix the API Worker owns is unreachable unless the
