@@ -44,9 +44,9 @@ reads it through `assets/js/research-live.js` and `api-client.js`, which
 | which snapshot is current | the undated read | The current list can be set back to an earlier snapshot (#170). The page then names the later one and does not call it current. |
 | asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | The timeline comes from `/assets/{id}/timeline` (#218); new evidence is shown with each snapshot, not as an event. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
 | export on asset | `/assets/{id}/evidence?format=json` or `csv` | None. The server applies the licence register. |
-| rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | Methodology changes are not served. |
+| rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | None. |
 | peers, compare | `/assets/{id}/peers`, `/compare` (#219) | An asset with no recorded class, or no single sub-class, has no peer group. Peers are assets of the published ranking only. The verdict and its reasons are the server's. |
-| changelog | not served | "Not served by the read API yet", without a request. |
+| changelog | `/methodology/changes` (#220) | Model versions, withdrawals and reissued ratings. Data-source, coverage and policy changes have no register yet, so none is listed. |
 
 A refusal (401, 403, 429), an outage, a timeout, a cut connection and an
 unreadable body are all "unavailable". "Not found" needs the API's own

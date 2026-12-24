@@ -58,6 +58,7 @@
     "/api/v1/assets/{id}/peers",
     "/api/v1/compare",
     "/api/v1/assets/{id}/timeline",
+    "/api/v1/methodology/changes",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -89,7 +90,6 @@
   // owner ships it and adds it to ROUTES above.
   var PENDING = {
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
-    "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
     "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
     "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
@@ -312,7 +312,7 @@
       revisions: accessor("/api/v1/revisions", [], isRec),
       // Pending routes: answer "unserved" until their owners ship them.
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
-      methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
+      methodologyChanges: accessor("/api/v1/methodology/changes", [], function (d) { return isObj(d) && Array.isArray(d.entries) ? null : "no entry list in the body"; }),
       licences: accessor("/api/v1/licences", [], null),
       dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
       sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),

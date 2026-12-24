@@ -1649,6 +1649,39 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/timeline
 }
 ```
 
+### Methodology changes
+
+What changed in how ratings are made, newest first: model versions put into use or withdrawn, and reissued ratings. Filter with `type`, `model` and `since`. Every entry comes from a stored record; `types_recorded` names the types that have one. A type without records answers an empty list.
+
+```http
+GET /api/v1/methodology/changes?model=wallet-credit
+```
+
+```json
+// 200
+{
+  "data": {
+    "entries": [
+      {
+        "id": "cl-model-1",
+        "at": "2026-10-03T00:00:00.000Z",
+        "date": "2026-10-03",
+        "type": "model",
+        "title": "wallet-credit@2026.11 put into use",
+        "summary": "No change note was recorded for this version.",
+        "effect": null,
+        "model_versions": ["wallet-credit@2026.11"],
+        "asset_ids": [],
+        "snapshot_id": null,
+        "url": "/research/changelog/#cl-model-1"
+      }
+    ],
+    "types_recorded": ["model", "correction"]
+  },
+  "status": "populated"
+}
+```
+
 ### Unknown routes
 
 ```http

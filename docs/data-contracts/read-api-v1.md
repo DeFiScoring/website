@@ -165,6 +165,20 @@ Module `worker/handlers/v1/timeline.js`, `handleV1Timeline(request, env, opts)`.
 - **Not served:** a reviewer's free text, role or approval reference. New evidence is not an event of its own; `evidence_ids` and the evidence route give it for each snapshot.
 - **Failure:** if any record cannot be read, or a stored rating does not match its hash, the answer is a 503, never a shorter history.
 
+## Methodology changes (#220)
+
+Module `worker/handlers/v1/methodology-changes.js`. Read only. Tests: `test/v1-methodology-changes.mjs`.
+
+`GET /api/v1/methodology/changes?since=&type=&model=&limit=&cursor=` answers `entries[]`, newest first: `{ id, at, date, type, title, summary, effect, model_versions, cohorts, transition_id, asset_ids, snapshot_id, url }`. `model` is a family or one version. `limit` is 1 to 200, default 100.
+
+| `type` | Read from |
+|---|---|
+| `model` | A version put into use, with its change note (#176, #185), or withdrawn by a rollback |
+| `correction` | A reissued rating snapshot (#179). `asset_ids` names up to 50 assets whose overall rating changed. |
+| `data-source`, `coverage`, `policy` | Nothing records these yet, so the list is empty. `types_recorded` names the types that are recorded. |
+
+An entry exists only where a record does. A version put into use without a change note says that none was recorded. `test/v1-methodology-changes.mjs` checks that every model version behind a published snapshot has an entry dated on or before that snapshot.
+
 ## Asset evidence (#222)
 
 Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{now, register, licenceRegister})`. It returns `null` for any other path. Tests: `test/v1-evidence.mjs`.

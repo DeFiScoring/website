@@ -1658,6 +1658,14 @@
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
   },
   {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
+  },
+  {
    "route": "/api/v1/coverage",
    "method": "GET",
    "owner_issue": 167,

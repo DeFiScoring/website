@@ -38,7 +38,7 @@ async function open(browser, base, vp, url, { over = () => null, cleared = true 
   return o;
 }
 const settled = (page) => page.waitForFunction(() => {
-  const r = document.querySelector("#rs-results, #ra-body, #rr-body, #rc-body");
+  const r = document.querySelector("#rs-results, #ra-body, #rr-body, #rc-body, #rl-body");
   return r && !r.hasAttribute("aria-busy") && r.innerHTML.trim() !== "" && !document.querySelector('[data-state="loading"]');
 }, null, { timeout: 15000 });
 const text = (page) => page.innerText("[data-defi-view]");
@@ -196,15 +196,7 @@ async function states(browser, base, vp) {
   await sound(o, vp, "asset, licence-withheld");
   await o.ctx.close();
 
-  for (const [name, url, re] of [["retired asset", "/research/asset/?id=" + world.tomb, /identifier is retired/], ["unknown asset", "/research/asset/?id=ast_00000000000000000000000000", /is recorded|No asset/],
-    ["changelog", "/research/changelog/", /not served/]]) {
-    if (name === "changelog") {
-      const p = await H.newPage(browser, base, { width: vp.width, height: vp.height });
-      await p.ctx.addInitScript(() => { window.DEFI_RESEARCH_LIVE = true; });
-      await p.page.goto(base + url); await p.page.waitForSelector('#rl-body [data-state="unavailable"]', { timeout: 8000 }).catch(() => {});
-      ok(`${vp.name} changelog: says it is not served`, re.test(await text(p.page)));
-      await p.ctx.close(); continue;
-    }
+  for (const [name, url, re] of [["retired asset", "/research/asset/?id=" + world.tomb, /identifier is retired/], ["unknown asset", "/research/asset/?id=ast_00000000000000000000000000", /is recorded|No asset/]]) {
     o = await open(browser, base, vp, url);
     ok(`${vp.name} ${name}: explained`, re.test(await text(o.page)), (await text(o.page)).slice(0, 300));
     await sound(o, vp, name);
@@ -237,6 +229,34 @@ async function history(browser, base, vp) {
   await o.ctx.close();
   o = await open(browser, base, vp, "/research/asset/?id=" + past.ids.input, { over: api((p) => /timeline$/.test(p)) });
   ok(`${vp.name} timeline down: said so, the rest of the page stays`, !(await o.page.$(".ra-tl")) && /Timeline/.test(await text(o.page)) && Boolean(await o.page.$("#ra-dims")) && Boolean(await o.page.$('[aria-labelledby="ra-tl-h"] [data-state="unavailable"]')));
+  await o.ctx.close();
+}
+
+// The methodology changelog and the rating record that links to it (#220).
+async function changes(browser, base, vp) {
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  const over = (down) => async (u) => {
+    if (down && /methodology/.test(u.pathname)) return { status: 503 };
+    const r = await handleV1(new Request("https://defiscoring.test" + u.pathname + u.search), { HEALTH_DB: past.db }, { now: () => past.now });
+    return { status: r.status, body: await r.text() };
+  };
+  let o = await open(browser, base, vp, "/research/changelog/", { over: over() }), page = o.page;
+  await sound(o, vp, "changelog");
+  ok(`${vp.name} changelog: lists the recorded model changes, newest first, with the change note`, (await page.$$("[data-entry]")).length === 3 && /withdrawn/.test(await page.innerText("[data-entry]")) && /Redemption becomes required/.test(await text(page)) && /No change note was recorded/.test(await text(page)));
+  await page.focus("#rl-type");
+  await page.selectOption("#rl-type", "policy");
+  await page.waitForFunction(() => !document.querySelector("[data-entry]"), null, { timeout: 8000 }).catch(() => {});
+  ok(`${vp.name} changelog: a type with no record says so and offers all changes`, /No policy change has been recorded/.test(await text(page)) && /type=policy/.test(page.url()) && Boolean(await page.$('#rl-body a[href="/research/changelog/"]')));
+  await o.ctx.close();
+  o = await open(browser, base, vp, `/research/rating/?id=${past.ids.model}&snapshot=${past.snapshots[7]}`, { over: over() });
+  const link = await o.page.$eval('[data-section="changelog"] a[href*="#cl-"]', (a) => a.getAttribute("href")).catch(() => null);
+  ok(`${vp.name} rating record: links to the changes behind its model version`, Boolean(link), (await text(o.page)).slice(-500));
+  await o.page.goto(base + link);
+  await settled(o.page);
+  ok(`${vp.name} changelog: that link lands on its entry and moves focus there`, "#" + (await o.page.evaluate(() => document.activeElement.id)) === new URL(o.page.url()).hash, link);
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/changelog/", { over: over(true) });
+  ok(`${vp.name} changelog down: unavailable with a way to retry, not "no changes"`, /Try again/.test(await text(o.page)) && !/No change has been recorded/.test(await text(o.page)));
   await o.ctx.close();
 }
 
@@ -289,7 +309,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); }
     }));
   } finally {
     await browser.close();
