@@ -94,7 +94,7 @@ Two things stay, both as opaque ids. How long to keep them is an **owner decisio
 1. The approval record in another owner's book still names the id of a reviewer who deleted their account. Recommended: keep it, because the owner relies on that record.
 2. The revocation log stays whole, because a restore needs it to keep access closed (#751). A correction's reason is part of its entry, so a reason must not name a person.
 
-Before a queue consumer is connected for issuance, it must also handle a job that stores a file while its book is being deleted. Today no consumer is connected.
+If a queued job stores a file while its account is being deleted, the consumer finds the job gone and removes the file.
 
 ## Review states (#779)
 
@@ -121,7 +121,20 @@ Each transition checks the role. Two reviewers racing on one version get one acc
 7. Finalize in one D1 batch.
 8. Charge usage once.
 
-Failures are recorded as recoverable job states: render failure, missing object, checksum mismatch, interrupted signing and unavailable renderer. Retries are bounded at 3 attempts. A withdrawal before finalization releases nothing. The signing key belongs to the issuance service alone. Without it, jobs are `unavailable`.
+Failures are recorded as recoverable job states: render failure, storage failure, missing object, checksum mismatch, interrupted signing and unavailable renderer, storage or key. An attempt that finds a service unavailable does not count; otherwise a job has 3 attempts, including attempts that crash. A withdrawal before finalization releases nothing, and the stored file is removed.
+
+**One delivery at a time.** A claim takes a 15-minute lease and a new attempt number. Every later write names that attempt, so a delivery that lost its lease can release nothing. The final write also requires that the review is still approved for the same revision.
+
+**The queue.** `runIssueQueue(batch, env)` in `worker/handlers/reports-v2.js` is the consumer. A message holds only the job id. Each run reads the review, archive consent, role, plan and issuance grant again. Sending the same request again is the retry for a job that is waiting or failed. Without a queue, `POST /v2/reports` answers `503 issuance_unavailable` and creates no job.
+
+`worker/lib/pro/report-store.js` reads and writes the private bucket. Account deletion removes files from it directly.
+
+**Not connected yet:**
+
+- the queue, the bucket and the signing key (`PRO_REPORTS_QUEUE`, `PRO_REPORTS_R2`, `PRO_REPORTS_SIGNING_KEY`, `PRO_REPORTS_SIGNING_KEY_ID`), which only the owner can create;
+- a renderer. The server holds a report's digest, not the report, so nothing can be rendered until the owner decides how the report reaches the server. Until then a job ends as `renderer_unavailable`.
+
+The signing key belongs to the issuance service alone. Without it, jobs are `unavailable`.
 
 Grants for the restricted actions come from server-side records only, never from the request body (`grantsFor` in `worker/handlers/reports-v2.js`):
 

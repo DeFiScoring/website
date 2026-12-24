@@ -104,7 +104,7 @@ export async function retrieve(db, r2, { token, format, if_none_match, now }) {
     return { status: 304, headers: { ...NO_STORE, etag }, body: null };
   }
   if (!g.object_key) return { status: 410, headers: { ...NO_STORE }, body: { error: "not_archived" } };
-  const obj = await r2.get(g.object_key);
+  const obj = await r2?.get(g.object_key);
   if (!obj) return { status: 503, headers: { ...NO_STORE }, body: { error: "object_unavailable" } };
   if (sha256Hex(obj.bytes) !== g.sha256) return { status: 503, headers: { ...NO_STORE }, body: { error: "checksum_mismatch" } };
   await receipt(db, g.grant_id, now, "served");
