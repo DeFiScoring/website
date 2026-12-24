@@ -123,10 +123,10 @@
 
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
-  function cite(assetId, g, name, snapAsOf) {
+  function cite(assetId, g, name, snapAsOf, condition) {
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
-      snapshot_as_of: snapAsOf }, { name: name }) : "";
+      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
   }
   function rating(snap, ans) {
     var g = snap.rating;
@@ -151,7 +151,7 @@
         '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>";
     }
     return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta +
-      '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of) + "</div></section>";
+      '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of, snap.critical_condition) + "</div></section>";
   }
 
   // ---- Drivers ------------------------------------------------------------------
@@ -325,7 +325,7 @@
           var r = x.rating_summary || {};
           return '<li data-peer="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + (asOf ? "&amp;as_of=" + esc(asOf) : "") + '">' + esc(x.name) + "</a> " +
             '<span class="rs-sub" style="display:inline">' + esc(x.symbol) + (x.rank != null ? " · #" + esc(x.rank) + " in cohort" : "") + " · " +
-            "</span> " + cite(x.asset_id, r, x.name, null) + " " +
+            "</span> " + cite(x.asset_id, r, x.name, null, x.critical_condition) + " " +
             '<a class="rs-btn rs-btn--small" href="' + compareHref([a.asset_id, x.asset_id], asOf) + '">Compare<span class="defi-sr-only"> ' + esc(a.name) + " with " + esc(x.name) + "</span></a></li>";
         }).join("") + "</ul>");
         var pick = [a.asset_id].concat(list.slice(0, SRC.MAX_COMPARE - 1).map(function (x) { return x.asset_id; }));

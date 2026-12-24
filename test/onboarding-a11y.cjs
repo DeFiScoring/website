@@ -220,6 +220,28 @@ async function caseAutoOpen(browser, base, vp) {
   await ctx.close();
 }
 
+// Public reading pages (#108): the audit directory and an article never greet a
+// first-time visitor with the wallet dialog; the dashboard after them still does,
+// and a visitor part way through the steps still resumes.
+async function casePublicAudits(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  for (const route of ["/audits/", "/audits/aave-v3-openzeppelin/"]) {
+    await page.goto(base + route);
+    await page.waitForFunction(() => !!window.DefiOnboarding);
+    await page.waitForTimeout(400); // auto-open follows DefiAuth.init()
+    check(`${vp.name}: ${route} opens with no wallet dialog on a first visit`, !(await isOpen(page)));
+  }
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  check(`${vp.name}: the dashboard after it still opens the dialog`, await isOpen(page));
+  await ctx.close();
+  const mid = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 1 } });
+  await mid.page.goto(base + "/audits/");
+  await waitOpen(mid.page);
+  check(`${vp.name}: a visitor part way through resumes on /audits/`, await isOpen(mid.page));
+  await mid.ctx.close();
+}
+
 async function caseOpenerRestore(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
   await page.goto(base + "/dashboard/");
@@ -404,6 +426,7 @@ async function caseDrawer(browser, base, vp) {
     for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
       await caseAutoOpen(browser, base, vp);
+      await casePublicAudits(browser, base, vp);
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);

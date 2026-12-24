@@ -138,8 +138,10 @@ function countItems(items) {
  *     names the last complete date still published before it.
  * `cap_weighted_coverage` is null: snapshots hold no capitalisation, and that
  * measure belongs to #111.
+ * `limit` and `before` (a date, exclusive) read the newest dates of a long
+ * history; items are read only for the dates returned.
  */
-export async function coverageRows(db, { cohort_id, chain }) {
+export async function coverageRows(db, { cohort_id, chain, limit = null, before = null }) {
   const { results: snaps } = await db.prepare(
     'SELECT snapshot_id, as_of, published_at, state, failure_json FROM risk_snapshots WHERE cohort_id = ? ORDER BY as_of, published_at, rowid',
   ).bind(cohort_id).all();
@@ -152,8 +154,12 @@ export async function coverageRows(db, { cohort_id, chain }) {
   }
   const rows = [];
   let lastComplete = null;
-  for (const d of [...byDate.keys()].sort()) {
+  const dates = [...byDate.keys()].sort();
+  const inRange = dates.filter((d) => before == null || d < before);
+  const wanted = new Set(limit == null ? inRange : inRange.slice(-limit));
+  for (const d of dates) {
     const e = byDate.get(d);
+    if (!wanted.has(d)) { if (e.published) lastComplete = d; continue; }
     if (e.published) {
       const { results: items } = await db.prepare('SELECT state, item_json FROM risk_snapshot_items WHERE snapshot_id = ?').bind(e.published.snapshot_id).all();
       const c = countItems(items);
@@ -193,8 +199,9 @@ function fieldsOf(r) {
  *   - explanation is the stored revision_reason.
  *   - reason is the recorded revision kind, or null ("not_recorded") when
  *     none was recorded. A model_rollback names the withdrawn version.
+ * `snapshot_ids` limits the records to those revisions.
  */
-export async function revisionRecords(db, { cohort_id }) {
+export async function revisionRecords(db, { cohort_id, snapshot_ids = null }) {
   const base = `FROM risk_snapshots r JOIN risk_snapshots o ON o.snapshot_id = r.revision_of`;
   const where = `WHERE r.cohort_id = ? AND r.state = 'published' AND r.revision_of IS NOT NULL ORDER BY r.published_at, r.rowid`;
   let revs;
@@ -211,6 +218,7 @@ export async function revisionRecords(db, { cohort_id }) {
       `SELECT r.snapshot_id, r.revision_of, r.revision_reason, r.published_at, o.as_of AS original_as_of ${base} ${where}`,
     ).bind(cohort_id).all());
   }
+  if (snapshot_ids) revs = revs.filter((r) => snapshot_ids.includes(r.snapshot_id));
   const itemsOf = async (id) => {
     const { results } = await db.prepare('SELECT subject_type, subject_id, state, version_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?').bind(id).all();
     return new Map(results.map((r) => [`${r.subject_type}:${r.subject_id}`, fieldsOf(r)]));
@@ -336,6 +344,47 @@ export function historyRouteBody(payload, path) {
   if (!section) throw new HistoryError('unknown_history_route', path);
   return { history_payload_version: payload.history_payload_version, as_of: payload.as_of, recording_started: payload.recording_started,
     records_hash: payload.records_hash, [section]: payload[section] };
+}
+
+/** Most dates, and most revisions, one page of a cohort route reads. A revision
+ * reads two whole snapshots, so its page is small. */
+export const HISTORY_PAGE = Object.freeze({ '/api/v1/coverage/history': 31, '/api/v1/revisions': 5 });
+
+/**
+ * One route's body from stored records, with the cursor of the next (older)
+ * page. The records equal the same section of historyPayload; records_hash
+ * covers recording_started and the records on this page.
+ *   family: every class of the family; cohort: that cohort, on all chains ("*").
+ */
+export async function historyPage(db, { path, family = null, cohort = null, limit = HISTORY_PAGE[path], before = null, as_of }) {
+  const section = HISTORY_ROUTES[path];
+  if (!section) throw new HistoryError('unknown_history_route', path);
+  let records, recording_started, next = null;
+  if (section === 'model_history') {
+    const { results } = await db.prepare('SELECT DISTINCT class_label FROM model_versions WHERE family_id = ? ORDER BY class_label').bind(family).all();
+    records = [];
+    for (const { class_label } of results) records.push(...await modelPeriods(db, { family_id: family, class_label, governanceAt: as_of }));
+    recording_started = records.map((p) => p.effective_from).filter(Boolean).sort()[0] ?? null;
+  } else {
+    const first = await db.prepare('SELECT MIN(as_of) AS at FROM risk_snapshots WHERE cohort_id = ?').bind(cohort).first();
+    recording_started = day(first?.at);
+    if (section === 'coverage_history') {
+      records = await coverageRows(db, { cohort_id: cohort, chain: '*', limit, before });
+      const oldest = records[0]?.snapshot_date;
+      if (oldest && oldest > recording_started) next = oldest;
+    } else {
+      const { results } = await db.prepare(
+        "SELECT snapshot_id FROM risk_snapshots WHERE cohort_id = ? AND state = 'published' AND revision_of IS NOT NULL ORDER BY published_at DESC, rowid DESC",
+      ).bind(cohort).all();
+      const ids = results.map((r) => r.snapshot_id), from = before == null ? 0 : ids.indexOf(before) + 1;
+      if (before != null && from === 0) throw new HistoryError('unknown_before', before);
+      const page = ids.slice(from, from + limit);
+      if (from + page.length < ids.length) next = page.at(-1);
+      records = await revisionRecords(db, { cohort_id: cohort, snapshot_ids: page });
+    }
+  }
+  return { next, body: { history_payload_version: HISTORY_PAYLOAD_VERSION, as_of, recording_started,
+    records_hash: hashOf({ recording_started, [section]: records }), [section]: records } };
 }
 
 // Field → allowed types ('null' allowed where listed). Used by the shape test
