@@ -79,7 +79,7 @@ Rules:
 
 ## 7. The absent-score label
 
-One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
+One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The RWA panels, the protocol scanner and the Pro score display, which said "Not rated" or "No score", now say it too, and `test/quantity.mjs` fails when a script shows another label. The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
 
 ## 8. Version and history
 

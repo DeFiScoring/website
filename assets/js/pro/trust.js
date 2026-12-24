@@ -38,7 +38,7 @@ export function scoreDisplay(score, status) {
   if (status.suppress_current_scores) {
     return { show_value: false, text: "Score paused — data interrupted", dated: score?.as_of ? `Last verified score from ${score.as_of}` : null, surfaces: ["card", "chart", "badge", "embed"] };
   }
-  if (!score || score.value == null) return { show_value: false, text: "No score" };
+  if (!score || score.value == null) return { show_value: false, text: "Not scored" };
   return { show_value: true, text: String(score.value), as_of: score.as_of };
 }
 

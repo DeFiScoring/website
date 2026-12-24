@@ -12,7 +12,7 @@ import { recordArtifact, gateFor, recordGateEvent, classReadiness, ARTIFACTS } f
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
-import { bandFor, REFERENCE_BANDS, BAND_LABELS } from "../worker/lib/asset-bands.js";
+import { bandFor, REFERENCE_BANDS, BAND_LABELS, ABSTENTION_CONTRACT, REASON_CODES } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
@@ -174,6 +174,13 @@ check("shadow outputs appear in no public endpoint and no snapshot item", !lates
   const md = JSON.parse(bodies[`/api/v1/models/${v2e}`]).data;
   check("the parameter document of a version that was never active is withheld, with its hash still shown",
     md.params === null && md.params_withheld === "never_active" && /^[0-9a-f]{64}$/.test(md.params_hash), md);
+  check("#178: the model read lists every abstention code, state and the absent label, for a version whose parameters are withheld too",
+    JSON.stringify(md.abstention_contract) === JSON.stringify(ABSTENTION_CONTRACT) && md.abstention_contract.reasons.length === REASON_CODES.length, md.abstention_contract);
+  {
+    const active = JSON.parse(await (await handleV1Models(new Request(`https://x/api/v1/models/${encodeURIComponent(v1)}`), { HEALTH_DB: db }, { now: () => Date.parse(T(2, 7)) })).text()).data;
+    check("#178: a version that has been active shows direction, horizon, band table and onboarding thresholds with their effective date",
+      active.params.direction === "higher_is_more_risk" && active.params.horizon === "P30D" && active.params.bands.length === 5 && typeof active.params.onboarding.effective_from === "string" && !!active.abstention_contract, active.params);
+  }
   check("the registry shows the shadow version's state and hash only (no evaluations, no impact)", md.state === "shadow" && !("evaluations" in md) && !("impact" in md) && md.transitions.every((t) => t.actor_role === "model_owner"), md);
 }
 check("running shadow publishes nothing new", (await currentSnapshot(db, COHORT, T(2, 7))).snapshot.snapshot_id !== undefined &&
