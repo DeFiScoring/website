@@ -206,8 +206,10 @@ console.log(`INFO  relations run across all class case sets: ${relationCount}`);
   check("unknown inputs: a severity that is not a number is caught",
     ablate(toy, () => ({ ...read(1), dimensions: [{ key: "x", state: "assessed", severity: NaN }] })).findings.some((f) => f.kind === "not_a_number"));
   // Named cases the sweep cannot reach by blanking one field.
-  const [tk, sc, rw, tf, sf, rf] = await Promise.all(["class-protocol-token", "class-stablecoin", "class-rwa"].map((m) => import(`../worker/lib/${m}.js`))
-    .concat(["class-protocol-token/dossiers", "class-stablecoin/dossiers", "class-rwa/dossiers"].map((m) => import(`./fixtures/${m}.mjs`))));
+  const [tk, sc, rw, tf, sf, rf] = await Promise.all([
+    import("../worker/lib/class-protocol-token.js"), import("../worker/lib/class-stablecoin.js"), import("../worker/lib/class-rwa.js"),
+    import("./fixtures/class-protocol-token/dossiers.mjs"), import("./fixtures/class-stablecoin/dossiers.mjs"), import("./fixtures/class-rwa/dossiers.mjs"),
+  ]);
   const token = tk.evaluateProtocolToken(tf.healthy("undated", { incidents: { source: "synthetic_review", reviewed_as_of: tf.daysFrom(-10), items: [{ source: "synthetic_db", remediated: false }] } }), tf.FIXTURE_PARAMS, { as_of: tf.AS_OF });
   check("unknown inputs: an incident without a date is never published as \"No incident recorded\"",
     token.factors.exploit_history.state === "insufficient" && token.factors.exploit_history.reason === "incident_record_incomplete" && !JSON.stringify(token).includes("No incident recorded"), token.factors.exploit_history);
