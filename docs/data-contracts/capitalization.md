@@ -13,7 +13,7 @@ Code: `worker/lib/observations.js`. Storage: `migrations/0027_cap_observations.s
 Nothing about a price or a supply is stored today. This section is new.
 - **Prices.** `worker/lib/prices.js` caches bare spot numbers in KV for 60 seconds. The cache keeps no source time and no source name, and once tiers are merged it no longer says which tier answered.
 - **Provider TVL.** `worker/lib/protocols.js` fetches TVL per protocol. A missing or non-numeric upstream value is `tvlUsd: null` with `missing: ["tvl"]`, so "unknown" and "zero" stay distinct (#580). It is not stored.
-- **Provider market cap.** The same provider's `mcap` is read with `llama.mcap || null` in `worker/index.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
+- **Provider market cap.** The same provider's market cap (`llama.mcap`) is read in `worker/lib/protocol-score.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
 - **D1.** D1 holds user, alert, billing and wallet-score tables. Before this migration there was no price, supply, capitalization or rank column.
 
 ### Rules

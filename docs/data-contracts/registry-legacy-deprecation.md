@@ -9,7 +9,7 @@ No reader is switched by #159. Each switch is its own change, owned by the epic 
 
 | Legacy source | Reader | What it reads | Owner epic | Target milestone |
 |---|---|---|---|---|
-| `_data/protocols.yml` (via Jekyll's `/assets/data/protocols.json`) | `worker/index.js` catalog fetch and KV cache | Protocol slugs, names, categories, contracts | #116 | M2 |
+| `_data/protocols.yml` (via Jekyll's `/assets/data/protocols.json`) | `worker/handlers/exposure.js` catalog fetch and KV cache | Protocol slugs, names, categories, contracts | #116 | M2 |
 | `worker/lib/protocols-data.js` (`PROTOCOLS`) | Worker exposure mapping and protocol scoring | Contract → protocol slug; DefiLlama slugs | #116 | M2 |
 | `worker/lib/chains.js` (`CHAINS`) | Every chain-aware reader; provider vocabularies | Chain strings → chain ids and provider names | #204 (the chain registry, `0017_provider_registry`) | M2 |
 | `worker/lib/defi-protocols.js` (`YIELD_TOKENS`) | `worker/lib/defi.js` re-classification | Yield and receipt token contracts, ticker-named underlyings | #111 | M2 |
