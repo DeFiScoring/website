@@ -189,7 +189,11 @@ def collateral_feature(a):
     if not finite_num(thr):
         return {"state": "parameters_unset"}
     lo, hi = ms(a["window"]["start"]), ms(a["window"]["end"])
-    pts = [p for p in a.get("series") or [] if lo <= ms(p["t"]) <= hi]
+    rows = a.get("series") or []
+    # A row that cannot be read could be the breach (#189), so no minimum is stated.
+    if any(not p.get("t") or not finite_num(p.get("ratio")) or p["ratio"] <= 0 for p in rows):
+        return {"state": "insufficient"}
+    pts = [p for p in rows if lo <= ms(p["t"]) <= hi]
     if not pts:
         return {"state": "insufficient"}
     breaches = sorted((ms(p["t"]), p["t"]) for p in pts if q(p["ratio"]) < q(thr))

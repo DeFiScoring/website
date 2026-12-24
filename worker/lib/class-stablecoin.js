@@ -12,6 +12,8 @@
  * reference currency (#110). Nothing here assumes face value.
  */
 
+import { finite, incompleteRecords, listOf, hasDate, openInterval } from './class-records.js';
+
 export const PEER_GROUPS = Object.freeze(['fiat_backed', 'crypto_collateralized', 'algorithmic']);
 export const PEG_STATES = Object.freeze(['within_tolerance', 'deviating', 'depegged_in_window', 'insufficient_venues', 'stale', 'conflicting', 'reference_mismatch']);
 export const SUBJECT_STATES = Object.freeze(['rated_within_group', 'dimensions_only', 'withheld', 'excluded', 'group_unassigned']);
@@ -61,6 +63,11 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     if (!Number.isFinite(arguments[1][k])) return { state: 'parameters_unset', missing: k };
   }
   if (!reference_currency) return { state: 'reference_mismatch', reason: 'no_registered_reference' };
+  if (!finite(reference_value) || reference_value <= 0) return { state: 'reference_mismatch', reason: 'reference_value_invalid' };
+  // A point without a readable time or a positive price observes nothing. It is counted, so the caller can lower confidence.
+  const given = listOf(points);
+  points = given.filter((p) => p && hasDate(p.t) && finite(p.price) && p.price > 0);
+  const unreadable = given.length - points.length;
   const inWin = points.filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end));
   const wrong = inWin.filter((p) => p.quote !== reference_currency);
   if (wrong.length) return { state: 'reference_mismatch', reason: `quoted_in_${wrong[0].quote}_not_${reference_currency}` };
@@ -97,7 +104,7 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
   }
   // The observation window is part of every peg figure: a deviation only means something over a stated window.
   const win = { start: window.start, end: window.end };
-  const base = { venues, window: win, as_of: ts.length ? spelling.get(ts[ts.length - 1]) : null };
+  const base = { venues, window: win, as_of: ts.length ? spelling.get(ts[ts.length - 1]) : null, ...(unreadable ? { unreadable_points: unreadable } : {}) };
   // Prices that exist but have all aged out of the window are stale, not missing venues (#621):
   // the stale reason must persist as the clock moves on with no new data.
   const earlier = inWin.length ? [] : points.filter((p) => p && !Number.isNaN(ms(p.t)) && ms(p.t) < ms(window.start)).map((p) => p.t).sort((a, b) => ms(a) - ms(b));
@@ -170,7 +177,9 @@ export function reserveEvidence(attestations, { as_of, confidence_age_days, abst
 export function collateralFeature(series, { window, threshold }) {
   if (!Number.isFinite(threshold)) return { state: 'parameters_unset' };
   // Time order, not input order (#621): as_of, source and first_breach must not depend on how rows arrived.
-  const pts = (series || []).filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end))
+  // An unreadable row could be the breach, so the lowest ratio is unknown.
+  if (incompleteRecords(listOf(series), (p) => hasDate(p.t) && finite(p.ratio) && p.ratio > 0)) return { state: 'insufficient', reason: 'collateral_record_incomplete' };
+  const pts = listOf(series).filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end))
     .sort((a, b) => ms(a.t) - ms(b.t) || String(a.source).localeCompare(String(b.source)) || a.ratio - b.ratio);
   if (!pts.length) return { state: 'insufficient' };
   const min = Math.min(...pts.map((p) => p.ratio));
@@ -181,11 +190,13 @@ export function collateralFeature(series, { window, threshold }) {
 /** Paths of thresholds a peer group's parameters leave unset (null or missing). A draft version abstains on any. */
 export function unsetThresholds(P) {
   const need = [['peg', 'window_seconds'], ['peg', 'tolerance'], ['peg', 'min_venues'], ['peg', 'max_venue_spread'], ['peg', 'max_age_seconds'],
-    ['peg', 'full_severity_deviation'], ['peg', 'full_severity_seconds'], ['confidence', 'high_min_venues']];
+    ['peg', 'full_severity_deviation'], ['peg', 'full_severity_seconds'], ['confidence', 'high_min_venues'],
+    ['freeze', 'capability_severity'], ['freeze', 'used_severity']];
+  if (P.oracle) need.push(['oracle', 'severity_per_dependency']);
   if (P.reserve) need.push(['reserve', 'confidence_age_days'], ['reserve', 'abstain_age_days']);
   if (P.collateral) need.push(['collateral', 'threshold'], ['collateral', 'at_threshold_severity'], ['collateral', 'breach_severity']);
   const out = need.filter(([a, b]) => !Number.isFinite(P[a]?.[b])).map((x) => x.join('.'));
-  for (const [a, b] of [['reserve', 'type_severity'], ['redemption', 'access_severity']]) if (a in P && (P[a]?.[b] == null || typeof P[a][b] !== 'object')) out.push(`${a}.${b}`);
+  for (const [a, b] of [['reserve', 'type_severity'], ['redemption', 'access_severity']]) if ((a in P || a === 'redemption') && (P[a]?.[b] == null || typeof P[a][b] !== 'object')) out.push(`${a}.${b}`);
   return out;
 }
 
@@ -206,7 +217,7 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
   if (!g.group) return { group: null, subject_state: 'group_unassigned', reason: g.reason, dimensions: [], features: {} };
   const P = params.groups?.[g.group];
   if (!P) return { group: g.group, subject_state: 'withheld', reason: 'class_model_not_ready', dimensions: [], features: {} };
-  const unset = unsetThresholds(P);
+  const unset = [...unsetThresholds(P), ...(g.group !== 'fiat_backed' && !P.oracle ? ['oracle.severity_per_dependency'] : [])];
   if (unset.length) return { group: g.group, subject_state: 'withheld', reason: 'class_model_not_ready', unset, dimensions: [], features: {} };
   const window = { start: new Date(ms(as_of) - P.peg.window_seconds * 1000).toISOString(), end: as_of };
   const peg = pegFeatures(d.prices || [], { reference_currency: d.labels.reference_currency, reference_value: d.labels.reference_value ?? 1,
@@ -221,7 +232,7 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
   const features = { peg };
   let confidenceLowered = false;
   if (g.group === 'fiat_backed') {
-    const r = reserveEvidence(d.attestations, { as_of, confidence_age_days: P.reserve.confidence_age_days, abstain_age_days: P.reserve.abstain_age_days });
+    const r = reserveEvidence(listOf(d.attestations).filter(Boolean), { as_of, confidence_age_days: P.reserve.confidence_age_days, abstain_age_days: P.reserve.abstain_age_days });
     features.reserve = r;
     confidenceLowered = confidenceLowered || !!r.confidence_lowered;
     // Evidence age is judged by the reserve limits above, so the dimension is dated at evaluation; the attestation date is in features.reserve.
@@ -237,26 +248,36 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
   // Redemption: who may redeem, suspension history in the window.
   const red = d.redemption;
   if (!factOk(red, as_of)) dims.push({ key: 'redemption', state: 'insufficient', ...(red?.as_of && ms(red.as_of) > ms(as_of) ? { reason: 'fact_after_evaluation_time' } : {}) });
-  else {
-    const suspended = (red.suspensions || []).some((s) => ms(s.start) <= ms(window.end) && (!s.end || ms(s.end) >= ms(window.start)));
+  // No suspension list is an unknown history, not an unbroken one; neither is an entry with no start.
+  else if (incompleteRecords(red.suspensions, openInterval) !== 0) {
+    dims.push({ key: 'redemption', state: 'insufficient', as_of: red.as_of, reason: Array.isArray(red.suspensions) ? 'suspension_record_incomplete' : 'suspension_history_unrecorded' });
+  } else {
+    const suspended = red.suspensions.some((s) => ms(s.start) <= ms(window.end) && (!s.end || ms(s.end) >= ms(window.start)));
     features.redemption = { ...red, suspended_in_window: suspended };
     dims.push({ key: 'redemption', state: 'assessed', as_of: red.as_of, severity: suspended ? 100 : clamp(P.redemption.access_severity[red.access] ?? 100) });
   }
   const fr = d.freeze;
   // An absent, unsourced or undated freeze fact is shown as insufficient, never omitted (an omitted capability reads as none).
   if (!factOk(fr, as_of)) dims.push({ key: 'freeze_controls', state: 'insufficient', reason: !fr ? 'freeze_fact_missing' : fr.as_of && ms(fr.as_of) > ms(as_of) ? 'fact_after_evaluation_time' : 'freeze_fact_unsourced_or_undated' });
-  else {
-    const used = (fr.events || []).filter((e) => ms(e.t) >= ms(window.start) && ms(e.t) <= ms(window.end));
+  // Unknown capability is not "cannot freeze", and unrecorded use is not "never used".
+  else if (typeof fr.capability !== 'boolean') dims.push({ key: 'freeze_controls', state: 'insufficient', as_of: fr.as_of, reason: 'freeze_capability_unknown' });
+  else if (fr.capability && incompleteRecords(fr.events, (e) => hasDate(e.t)) !== 0) {
+    dims.push({ key: 'freeze_controls', state: 'insufficient', as_of: fr.as_of, reason: Array.isArray(fr.events) ? 'freeze_event_incomplete' : 'freeze_events_unrecorded' });
+  } else {
+    const used = listOf(fr.events).filter((e) => ms(e.t) >= ms(window.start) && ms(e.t) <= ms(window.end));
     features.freeze = { ...fr, events_in_window: used.length };
     dims.push({ key: 'freeze_controls', state: 'assessed', as_of: fr.as_of,
       severity: !fr.capability ? 0 : used.length ? P.freeze.used_severity : P.freeze.capability_severity });
   }
-  if (g.group !== 'fiat_backed' && factOk(d.oracle, as_of)) {
-    features.oracle = { dependencies: [...(d.oracle.dependencies || [])], source: d.oracle.source, as_of: d.oracle.as_of };
-    dims.push({ key: 'oracle_dependence', state: 'assessed', as_of: d.oracle.as_of, severity: clamp(P.oracle.severity_per_dependency * (d.oracle.dependencies || []).length) });
+  // As for freeze controls: an absent or unusable fact is shown as insufficient, never left out.
+  if (g.group !== 'fiat_backed' && !(factOk(d.oracle, as_of) && Array.isArray(d.oracle.dependencies))) {
+    dims.push({ key: 'oracle_dependence', state: 'insufficient', reason: !d.oracle ? 'oracle_fact_missing' : !factOk(d.oracle, as_of) ? 'oracle_fact_unsourced_or_undated' : 'oracle_dependencies_unrecorded' });
+  } else if (g.group !== 'fiat_backed') {
+    features.oracle = { dependencies: [...d.oracle.dependencies], source: d.oracle.source, as_of: d.oracle.as_of };
+    dims.push({ key: 'oracle_dependence', state: 'assessed', as_of: d.oracle.as_of, severity: clamp(P.oracle.severity_per_dependency * d.oracle.dependencies.length) });
   }
   const venues = peg.venues?.length || 0;
-  const confidence_level = confidenceLowered || pegGaps || venues < P.confidence.high_min_venues ? (venues < P.peg.min_venues ? 'Low confidence' : 'Medium confidence') : 'High confidence';
+  const confidence_level = confidenceLowered || pegGaps || peg.unreadable_points > 0 || venues < P.confidence.high_min_venues ? (venues < P.peg.min_venues ? 'Low confidence' : 'Medium confidence') : 'High confidence';
   return { group: g.group, subject_state: 'assessable', dimensions: dims, confidence_level, features };
 }
 
