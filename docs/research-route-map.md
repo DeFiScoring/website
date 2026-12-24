@@ -25,7 +25,7 @@ issue bodies.
 | `/research/review/verify/` | S13 | public | reviewer-report | reviewer API | not S11 |
 
 Entry: `_config.yml` `research_entry: false`; `_data/nav.yml` carries the
-index item with `flag: research_entry`. It stays off until the owner decides
+Research items with `flag: research_entry`. It stays off until the owner decides
 (S03 applies nav/config). `test/research-journey-a11y.cjs` exits 2 on a build
 with the flag off, which is the expected result, not a failure.
 
@@ -75,4 +75,4 @@ never reads a missing route as "this asset does not exist".
 | `api-client.js` (`DefiApi`) | #538 | **this branch**: envelope check, typed errors, timeout, cancel, explicit fixture mode |
 | shared table module | #535 | not started |
 | tokens | #533 | not started; legacy-literal inventory still to do |
-| search / breadcrumbs | #536 | not started; resolve route available |
+| `subject-search.js`, `_includes/research-crumbs.html` | #536 | search behind `research_entry`; shared breadcrumb on every research page ([navigation-map.md](navigation-map.md)) |

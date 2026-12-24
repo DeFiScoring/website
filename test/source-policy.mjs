@@ -52,6 +52,24 @@ const S = () => [supply("src:chain", "1000000", { attribution: "chain_derived" }
   check("agreement is judged per independence group (best in each)", onlyDerived.verdict === VERDICTS.adequate, onlyDerived);
 }
 
+// ---- 1b. one source, two values, one instant ----------------------------------------------------
+{
+  const both = (rows) => [rows, [...rows].reverse()], sup1 = S(), pr1 = [price("src:venue-a", "1")];
+  const said = (r) => JSON.stringify([r.verdict, r.flags, r.chosen, r.rejected]);
+  const p = [price("src:venue-a", "1.000"), price("src:venue-a", "1.001")];
+  const rp = both(p).map((x) => sel(x, sup1));
+  check("a source with two prices for one instant → conflicting in either row order, both rows rejected", rp.every((r) => r.verdict === VERDICTS.conflicting && !r.computable && r.chosen.price === null
+    && r.rejected.filter((x) => x.reason === "source-contradicts-itself").length === 2) && said(rp[0]) === said(rp[1]), rp[0]);
+  const sup = [supply("src:issuer", "1000"), supply("src:issuer", "9000")];
+  const rs = both(sup).map((x) => sel(pr1, x));
+  check("…and with two circulating supplies for one instant", rs.every((r) => r.verdict === VERDICTS.conflicting && !r.computable && r.chosen.supply === null) && said(rs[0]) === said(rs[1]), rs[0]);
+  const twin = [price("src:venue-a", "1.0"), price("src:venue-a", "1.00")];
+  const rt = both(twin).map((x) => sel(x, S()));
+  check("the same value twice is not a contradiction: the lower observation id is chosen in either order", rt.every((r) => r.computable && r.chosen.price.obs_id === twin[0].obs_id) , rt[0]);
+  const older = sel([price("src:venue-a", "1.000"), price("src:venue-a", "5", { observed_at: T - 6 * MIN }), price("src:venue-a", "6", { observed_at: T - 6 * MIN })], S());
+  check("a contradiction at an earlier instant does not block the latest value", older.computable && older.chosen.price.obs_id !== null, older);
+}
+
 // ---- 2. supply attribution, independence, divergence ---------------------------------------------------
 {
   const same = sel([price("src:agg-b", "2")], [supply("src:agg-b", "500", { attribution: "third_party_computed" })]);

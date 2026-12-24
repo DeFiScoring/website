@@ -9,7 +9,7 @@
  */
 
 import { requirePermission } from "../../lib/admin.js";
-import { verifyAuditStore } from "../../lib/audit.js";
+import { verifyAuditStore, presentAuditRow } from "../../lib/audit.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -40,7 +40,7 @@ export async function handleAdminAuditList(request, env, url) {
      ORDER BY created_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all();
 
-  const entries = (rows.results || []).map((r) => ({ ...r, recorded: r.chain_seq != null }));
+  const entries = (rows.results || []).map((r) => ({ ...presentAuditRow(r), recorded: r.chain_seq != null }));
   const out = { success: true, entries, limit, offset };
   if (url.searchParams.get("verify") === "1") out.chain = await verifyAuditStore(env.HEALTH_DB);
   return json(out);

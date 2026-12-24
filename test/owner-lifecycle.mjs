@@ -143,13 +143,43 @@ check("path re-scope: refused (409)", r.status === 409 && r.json.error === "last
 r = await call(`/api/admin/users/${A.id}`, { cookie: S.cookie, method: "PATCH", body: { suspended: true, reason: "fixture" } });
 check("path suspend user: refused (409)", r.status === 409 && r.json.error === "last_owner", r.json);
 check("path delete account: preflight reports the last owner", await wouldRemoveLastOwner(db, A.id));
+{
+  // The real route: 409, nothing erased, the session still works.
+  await db.prepare("INSERT INTO alert_rules (id,user_id,wallet_address,kind,params_json,channels_json,is_active,cooldown_secs,created_at,updated_at) VALUES ('own-r1',?,?,'price','{}','[\"email\"]',1,60,1,1)").bind(A.id, addrFor(0xd1)).run();
+  const TABLES = [["users", "id"], ["sessions", "user_id"], ["wallet_connections", "user_id"], ["alert_rules", "user_id"], ["role_assignments", "principal_id"]];
+  const held = async (id) => JSON.stringify(await Promise.all(TABLES.map(async ([t, c]) => (await db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE ${c} = ?`).bind(id).first()).n)));
+  const before = await held(A.id);
+  const del = await call("/api/account/delete", { cookie: A.cookie, method: "POST", body: {} });
+  check("path delete account: the last owner is refused (409 last_owner)", del.status === 409 && del.json.error === "last_owner", del.json);
+  check("path delete account: the refusal erased nothing", (await held(A.id)) === before && !/^\[1,0/.test(before), { before, after: await held(A.id) });
+  check("path delete account: the owner is still signed in", (await call("/api/auth/me", { cookie: A.cookie })).status === 200);
+  // A store that cannot say who the owners are refuses as well.
+  const prepare = db.prepare;
+  db.prepare = function (sql) { if (/FROM role_assignments a JOIN users u/.test(sql) && /principal_id = \?/.test(sql)) throw new Error("D1_ERROR: fixture"); return prepare.call(this, sql); };
+  const blind = await call("/api/account/delete", { cookie: A.cookie, method: "POST", body: {} });
+  db.prepare = prepare;
+  check("path delete account: an owner check that fails refuses (503) and erases nothing",
+    blind.status === 503 && blind.json.error === "owner_check_unavailable" && (await held(A.id)) === before, blind.json);
+  await db.prepare("DELETE FROM alert_rules WHERE id = 'own-r1'").run();
+  // Anyone who ever held a role, revoked included: the same clean refusal.
+  const Y = await signIn(0x5b);
+  await db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, status, granted_by, granted_at, reason, revoked_at) VALUES ('own-y', ?, 'auditor', 'revoked', 'fixture', 1, 'fixture', 2)").bind(Y.id).run();
+  const yBefore = await held(Y.id);
+  const kept = await call("/api/account/delete", { cookie: Y.cookie, method: "POST", body: {} });
+  check("path delete account: a former role holder is refused before anything is erased", kept.status === 409 && kept.json.error === "role_records_retained" && (await held(Y.id)) === yBefore, { kept: kept.json, yBefore, after: await held(Y.id) });
+  check("path delete account: a former role holder stays signed in", (await call("/api/auth/me", { cookie: Y.cookie })).status === 200);
+  // Control: an account that is not the last owner is deleted as before.
+  const Z = await signIn(0x5a);
+  const gone = await call("/api/account/delete", { cookie: Z.cookie, method: "POST", body: {} });
+  check("path delete account: any other account is still deleted", gone.status === 200 && gone.json.success && !(await db.prepare("SELECT 1 x FROM users WHERE id = ?").bind(Z.id).first()), gone.json);
+}
 check("path delete account: the user row cannot be deleted",
   /last_owner/.test(await sqlErr(() => db.prepare("DELETE FROM users WHERE id = ?").bind(A.id).run()) || ""));
 check("path delete assignment: refused",
   /last_owner/.test(await sqlErr(() => db.prepare("DELETE FROM role_assignments WHERE id = ?").bind(aId).run()) || ""));
 check("path change role id: refused",
   /last_owner/.test(await sqlErr(() => db.prepare("UPDATE role_assignments SET role_id = 'auditor' WHERE id = ?").bind(aId).run()) || ""));
-check("every API refusal wrote an audit row", (await refusals("last_owner")) === before409 + 5, (await refusals("last_owner")) - before409);
+check("every API refusal wrote an audit row", (await refusals("last_owner")) === before409 + 6, (await refusals("last_owner")) - before409);
 const stillA = await assignmentOf(A);
 check("after all refusals A is still the durable owner and active", stillA && stillA.expires_at == null && stillA.scope_json == null &&
   (await db.prepare("SELECT suspended_at FROM users WHERE id = ?").bind(A.id).first()).suspended_at == null);

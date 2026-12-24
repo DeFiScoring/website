@@ -18,7 +18,7 @@ sitemap: false
 
 <div class="rs-page" data-defi-view id="research-index">
   <header class="rs-head">
-    <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> Research</p>
+    {% include research-crumbs.html current="Research" top=true %}
     <h1>Asset research index</h1>
     <p class="rs-lede">Assets ranked by circulating capitalization within one cohort. Each rating is a risk severity from 0 to 100 where <strong>higher means more risk</strong>, dated, with its own confidence and coverage. Rank is size, not quality. There is no rating across cohorts and no "safest" asset.</p>
   </header>
@@ -58,7 +58,7 @@ sitemap: false
 </div>
 
 <script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
-<script src="{{ '/assets/js/chart-table.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/data-table.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/research-source.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/rating-citation.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/access-state.js' | relative_url }}" defer></script>

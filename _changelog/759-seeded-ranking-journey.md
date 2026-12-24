@@ -16,3 +16,7 @@
   record. The mutation runner flips the new comparison.
 - Same change as the freshness part of draft PR #906, applied hunk for hunk so
   the two merge cleanly.
+
+- The release evidence report can take a ranking journey verdict
+  (`--ranking-journey`). A held, unusable or wrong-revision verdict fails the
+  report even when every route answered 200. No workflow passes one yet.

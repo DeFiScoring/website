@@ -87,6 +87,7 @@ globalThis.fetch = async (input) => {
   if (u.startsWith("https://api.etherscan.io/v2/api")) {
     const q = new URL(u).searchParams;
     const action = q.get("action"), addr = (q.get("address") || "").toLowerCase();
+    if (chainsDown.has(q.get("chainid"))) return J({ error: "down" }, 503);
     const slug = Object.keys(WALLET_FOR).find((s) => WALLET_FOR[s] === addr);
     if (slug) {   // the exposure scan of a wallet: one tx to its protocol's contract, on Ethereum only
       if (action === "txlist" && q.get("chainid") === "1") {
@@ -102,6 +103,7 @@ globalThis.fetch = async (input) => {
   return J({});
 };
 
+const chainsDown = new Set();   // Etherscan chain ids answering 503
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k", PROTOCOL_CATALOG_URL: "https://catalog.test/protocols.json" };
 let ip = 0;
@@ -114,7 +116,7 @@ async function call(req) {
 }
 const api = (slug) => call(new Request("https://defiscoring.com/api/score/" + slug));
 async function exposure(slug) {
-  await env.DEFI_CACHE.delete("exposure:v2:" + WALLET_FOR[slug]);
+  await env.DEFI_CACHE.delete("exposure:v3:" + WALLET_FOR[slug]);
   const r = await call(new Request("https://defiscoring.com/api/exposure", { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet: WALLET_FOR[slug] }) }));
   return { ...r, row: r.body && r.body.exposures ? r.body.exposures.find((e) => e.slug === slug) : null };
@@ -307,6 +309,48 @@ const NUM_RE = /\b\d{1,3}\b/;
     e.body.summary.unscored >= 1 && e.body.summary.by_status.insufficient >= 1 && e.body.summary.high_risk === 0, e.body.summary);
   const b = await badge(a);
   check("name-only · the badge shows no number and no band colour", !/\b\d{1,3}\b/.test(b.text) && !/--(green|amber|red)\b/.test(b.cls) && /Not scored/.test(b.text), b);
+}
+
+// ===== Exposure scan with chains down, and the scanner page (#124) =================================
+const SCANNER = fs.readFileSync(new URL("../assets/js/risk-scanner.js", import.meta.url), "utf8");
+/** What the scanner page shows for one /api/exposure answer: verdict kind and text, and the rows' text. */
+async function scanner(body) {
+  const els = {}, on = {};
+  const el = () => ({ className: "", innerHTML: "", textContent: "", hidden: true, kids: [], appendChild(k) { this.kids.push(k); }, addEventListener() {} });
+  const document = { readyState: "complete", head: el(), createElement: el, getElementById: (id) => (els[id] ??= el()), addEventListener: (t, f) => { on[t] = f; } };
+  const sandbox = { document, fetch: async () => ({ json: async () => body }), DEFI_RISK_WORKER_URL: "" };
+  sandbox.window = sandbox;
+  vm.runInNewContext(SCANNER, sandbox);
+  on["defi:wallet-changed"]({ detail: { wallet: "0x" + "1".repeat(40) } });
+  await new Promise((r) => setTimeout(r, 5));
+  const text = (x) => x.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return { kind: (els["defi-scanner-verdict"].className.match(/verdict--(\w+)/) || [])[1], text: text(els["defi-scanner-verdict"]), rows: els["defi-scanner-rows"]?.kids.map(text) || [] };
+}
+{
+  const NEVER = /safety verified|\ball\b/i;
+  const ok = await exposure("m-stale");
+  check("scan complete · status observed with as_of, source and coverage 1", ok.body.status === "observed" && ok.body.coverage === 1 && !!ok.body.as_of && ok.body.source === "etherscan", ok.body);
+  chainsDown.add("137");
+  const part = await exposure("m-stale"), partUi = await scanner(part.body);
+  check("one chain down · status partial, coverage 2/3, reason stated, the found row kept", part.body.status === "partial" && part.body.reason === "chain_scan_incomplete" &&
+    Math.abs(part.body.coverage - 2 / 3) < 1e-9 && !!part.row, part.body);
+  check("one chain down · the page names the chain and never says all or verified", /Polygon could not be read/.test(partUi.text) && partUi.kind !== "safe" && !NEVER.test(partUi.text), partUi);
+  chainsDown.add("1").add("42161");
+  const down3 = await exposure("m-stale"), downUi = await scanner(down3.body);
+  check("every chain down · status unavailable, no as_of, coverage 0", down3.body.status === "unavailable" && down3.body.reason === "chain_scan_failed" && down3.body.as_of === null && down3.body.coverage === 0, down3.body);
+  check("every chain down · the page says nothing was checked, not 'no interactions'", /nothing was checked/.test(downUi.text) && !/No interactions/.test(downUi.text), downUi);
+  chainsDown.clear();
+  const again = await call(new Request("https://defiscoring.com/api/exposure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet: WALLET_FOR["m-stale"] }) }));
+  check("chains back · the failed scan was not cached: the next scan is complete", again.body.status === "observed" && again.body.cached === false && again.body.exposures.length === 1, again.body);
+  const un = await exposure("m-timeout"), unUi = await scanner(un.body);
+  check("only protocol unscored · the page is not a safe verdict and the row says why", unUi.kind === "info" && /could not score it/.test(unUi.text) && !NEVER.test(unUi.text) && /No score Data unavailable/.test(unUi.rows[0]), unUi);
+  const row = (score) => ({ slug: "x", name: "X", chain_id: 1, score, band: score == null ? null : score < 60 ? "yellow" : "green", high_risk: score != null && score < 60, status: score == null ? "insufficient" : "observed", reason: score == null ? "coverage_below_minimum" : null });
+  const page = (rows) => scanner({ success: true, status: "observed", exposures: rows, summary: { chain_errors: null } });
+  const safe = await page([row(80), row(70)]), mixed = await page([row(80), row(null)]), warn = await page([row(40), row(null)]), none = await page([]);
+  check("every row scored 60 or above, every chain read · the safe verdict", safe.kind === "safe" && /^All 2 /.test(safe.text), safe);
+  check("one scored, one not · no safe verdict; the unscored count is stated", mixed.kind === "info" && /1 of 2 could not be scored/.test(mixed.text) && /Too little data to score/.test(mixed.rows[1]), mixed);
+  check("one below 60, one unscored · a warning that also states the unscored count", warn.kind === "warn" && /1 of 2 could not be scored/.test(warn.text), warn);
+  check("every chain read, nothing found · the page says no interactions and names the chains", none.kind === "info" && /^No interactions .* Ethereum, Polygon and Arbitrum\./.test(none.text), none);
 }
 
 // ===== Vocabulary on every payload ==================================================

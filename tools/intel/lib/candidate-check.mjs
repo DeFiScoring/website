@@ -65,6 +65,9 @@ const CONFUSABLES = new Map(Object.entries({
   "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x",
 }));
 
+/** Ids that differ only in case, spacing or look-alike letters are treated as one person. */
+const samePerson = (a, b) => typeof a === "string" && typeof b === "string" && fold(a).trim() === fold(b).trim();
+
 /** NFKC, invisible characters removed, look-alikes mapped to Latin, whitespace collapsed, lower case. */
 export function fold(text) {
   const t = String(text ?? "").normalize("NFKC").replace(HIDDEN_ALL, "").toLowerCase();
@@ -207,8 +210,9 @@ export async function checkCandidate({ records, admissions = new Map(), evidence
     if (!isObj(a)) block(id, "admission", "provenance", "admission-missing");
     else {
       if (a.state !== "admitted") block(id, "admission", "provenance", `admission-${a.state}`);
-      if (!a.reviewer_id || a.reviewer_id === a.submitter_id) block(id, "self-approval", "provenance", "reviewer-is-submitter");
-      if (a.reviewer_id && a.reviewer_id === a.processor_id) block(id, "self-approval", "provenance", "reviewer-is-processor");
+      if (typeof a.submitter_id !== "string" || !a.submitter_id.trim()) block(id, "self-approval", "provenance", "submitter-unknown");
+      if (typeof a.reviewer_id !== "string" || !a.reviewer_id.trim() || samePerson(a.reviewer_id, a.submitter_id)) block(id, "self-approval", "provenance", "reviewer-is-submitter");
+      if (a.reviewer_id && samePerson(a.reviewer_id, a.processor_id)) block(id, "self-approval", "provenance", "reviewer-is-processor");
       if (a.approved_digest !== digest) block(id, "superseded-digest", "provenance");
     }
 
@@ -259,8 +263,8 @@ export function releaseDecision(result, acks, admissions, records) {
   const adm = new Map(records.map((x) => [x.record.record_id, admissions.get(x.record.provenance?.candidate_id)]));
   const valid = (f, a) => {
     const m = adm.get(f.record_id);
-    return isObj(m) && typeof a.reviewer_id === "string" && a.reviewer_id === m.reviewer_id
-      && a.reviewer_id !== m.submitter_id && a.reviewer_id !== m.processor_id
+    return isObj(m) && typeof a.reviewer_id === "string" && samePerson(a.reviewer_id, m.reviewer_id)
+      && !samePerson(a.reviewer_id, m.submitter_id) && !samePerson(a.reviewer_id, m.processor_id)
       && a.record_id === f.record_id && a.field === f.field && a.code === f.code;
   };
   const list = Array.isArray(acks) ? acks : [];

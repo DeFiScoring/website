@@ -65,7 +65,7 @@ const env = {
   HEALTH_DB: meterD1(rawDb, counts),
   DEFI_CACHE: meterKV(new KV(), counts),
   PROFILE_CACHE: meterKV(new KV(), counts),
-  INGEST_ENABLED: "1",
+  ENVIRONMENT: "production", INGEST_ENABLED: "1",
   INGEST_SOURCES: JSON.stringify([{ source_id: "fixture-prices", adapter: "fixture", partitions: ["spot"] }]),
   RELEASE_SHA: "ops-trace",
 };

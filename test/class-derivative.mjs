@@ -251,6 +251,33 @@ check("card claims no probability, price view or safety", !/probability of (loss
     ev.factors.counterparty.state === "insufficient" && ev.factors.depeg.max_discount === 0.004, ev.factors);
 }
 
+// ── factor provenance (#191): leverage basis, staking and bridge edges, LP valuation ──
+{
+  const at = (id) => FIXTURES.find((f) => f.id === id).position;
+  const ev = (p) => evaluatePosition(p, { edges: EDGES, ratings: RATINGS, P: FIXTURE_PARAMS, as_of: AS_OF });
+  const rec = at("receipt_savings");
+  const stated = ev(rec).factors.leverage, loop = ev({ ...rec, factors: { ...rec.factors, leverage: F.loop } }).factors.leverage;
+  check("#191: leverage names its numerator, denominator and method",
+    stated.basis.numerator === "gross_exposure" && stated.basis.denominator === "equity" && stated.basis.method === "stated"
+    && loop.basis.denominator === "initial_equity" && loop.basis.method === "geometric_loop" && loop.basis.ltv === 0.75 && loop.basis.loops === 3, { stated, loop });
+  const refs = (from) => EDGES.filter((e) => e.from_id === from && ["receipt_of", "bridged_from"].includes(e.kind) && e.state === "current").map((e) => e.id);
+  const sl = ev(at("lst_native")).factors.slashing;
+  check("#191: slashing names the staking edge it is about", JSON.stringify(sl.staking_edges) === JSON.stringify(refs("ast_steth")), sl);
+  const two = ev(at("wrapped_lst_two_hop")).factors.slashing;
+  check("#191: through a wrapper, slashing still names the staking edge, not the wrapping one", JSON.stringify(two.staking_edges) === JSON.stringify(refs("ast_steth")), two);
+  const br = at("bridged_canonical");
+  const named = ev({ ...br, factors: { ...br.factors, bridge: { ...F.bridgeOk, bridge_id: "ent_bridge_1" } } }).factors.bridge;
+  check("#191: a bridged position names its bridge and the bridging edge", named.bridge_id === "ent_bridge_1" && JSON.stringify(named.bridge_edges) === JSON.stringify(refs("ast_weth_l2")), named);
+  check("#191: an unnamed bridge is null, never guessed from the asset", ev(br).factors.bridge.bridge_id === null);
+  const lp = at("lp_two_leg");
+  const pool = (o) => ev({ ...lp, pool: { ...POOL, ...o } });
+  const src = pool({ source: "synthetic_pool_read", as_of: "2026-11-30T00:00:00.000Z" });
+  check("#191: LP legs name the pool read they were valued from", src.valuation.method === "pool_state" && src.valuation.source === "synthetic_pool_read" && src.valuation.as_of === "2026-11-30T00:00:00.000Z" && !src.notes.includes("lp_pool_state_unsourced"), src.valuation);
+  check("#191: an unsourced pool state lowers confidence and says so", pool({}).notes.includes("lp_pool_state_unsourced") && pool({}).confidence_level !== src.confidence_level, pool({}).confidence_level);
+  const late = pool({ source: "synthetic_pool_read", as_of: "2026-12-06T00:00:00.000Z" });
+  check("#191: a pool state observed after the evaluation time is not used", late.subject_state === "unresolved_underlying" && late.reason === "pool_state_after_evaluation_time" && late.weights.length === 0, late);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

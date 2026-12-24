@@ -81,6 +81,7 @@ Inputs: points `{ts, venue, price, currency}`; reference currency and value; win
 6. **Time beyond tolerance** is covered time in which the deviation is > `tolerance` (strictly). At exactly the tolerance a point is within it.
 7. **Episodes.** An episode starts at a usable instant with deviation > tolerance after one within it (or at the first). It ends at the first later usable instant within tolerance (the recovery observation); `recovery_seconds` = recovery − start. **Its unobserved time is the gap time between its start and its recovery**, or between its start and the window end if it never recovers. A recovered episode with unobserved time > 0 has `recovery_bound: "upper"`: the recovery happened no later than the stated time, and may have been earlier.
 8. **State:** `depegged_in_window` if the last episode is unrecovered, else `deviating` if any episode, else `within_tolerance`. `max_deviation` is the largest deviation, rounded to 10 dp. `recovery_seconds` (top level) is the longest recovered episode.
+9. **Window.** Every result from step 4 on, including an abstention, repeats the input window as `window: {start, end}`. The step 1 abstentions do not.
 
 ### RWA (#190): `worker/lib/class-rwa.js`, NAV valuation age only
 
@@ -94,10 +95,13 @@ Inputs: NAV items `{id, document_date, finding: {nav_total, valuation_at?, valua
 4. Disclosed bound = frequency + lag. A frequency ≤ 0 or absent counts as unstated (`frequency_unstated`); a negative or absent lag counts as 0.
 5. **Stale**, checked in this order: age > `abstain_age_days` (`nav_age_past_abstention_limit`), then age > the disclosed bound (`nav_overdue_vs_disclosed_frequency`). At exactly a limit it is not stale. Stale withholds `nav_total`.
 6. **Confidence note** (`confidence_lowered_by_age`) only when not stale and age > `confidence_age_days`.
-7. **State precedence:** conflicting > stale > assessed.
+7. **State precedence:** conflicting > insufficient > stale > assessed.
 8. **Display:** `nav_age_days` is the exact age rounded half up to 2 dp. Rounding is for display only and is never compared with a limit.
 
-Two cases the card does not settle, so the oracle does not test them: a `valuation_at` after as-of (a negative age), and whether a conflicting NAV should still show `nav_total`. They are open questions on #190.
+Owner decisions of 2026-12-23 (#190):
+
+9. A `valuation_at` after as-of is `insufficient` (`nav_valued_after_evaluation_time`): no age is shown and `nav_total` is withheld. Exactly at as-of the age is 0.
+10. A conflicting NAV withholds `nav_total` (`nav_conflicting`). If the NAV is also stale or later-dated, that reason is the one shown.
 
 ### Protocol tokens (#188): `worker/lib/class-protocol-token.js`
 
@@ -110,7 +114,7 @@ Two cases the card does not settle, so the oracle does not test them: a `valuati
 | Function | Definition | Unit |
 |---|---|---|
 | `topShare` | Sum of the n largest finite non-negative shares | fraction |
-| `outageHours` | Per kind (halt, degraded), the length of the **union** of reported intervals clipped to the window. An hour is halted once, however many sources report it. | hours |
+| `outageHours` | Per kind (halt, degraded), the length of the **union** of reported intervals clipped to the window. An hour is halted once, however many sources report it. Time both halted and degraded counts as halted only (owner decision 2026-12-23, #187), so the two never overlap. | hours |
 | `unobservedHours` | Union of observation gaps clipped to the window | hours |
 
 The library differs from this definition of `outageHours` on main. That divergence is registered below.
@@ -130,7 +134,7 @@ The library differs from this definition of `outageHours` on main. That divergen
 | Function | Definition | Unit |
 |---|---|---|
 | `bidDepth` | Collection-scope bids only (item, trait and token bids never count). An `order_id` counts once. Value of selling q items into the best bids, and the average price. If q > fillable items, `insufficient_depth`. | price units; items |
-| `holderConcentration` | Escrow, staking and bridge holders are excluded. Identical whole holder records are counted once irrespective of field order; distinct holder identifiers with equal counts remain distinct. Largest holder's count ÷ counted items. | fraction |
+| `holderConcentration` | Escrow, staking and bridge holders are excluded. Identical whole holder records are counted once irrespective of field order; distinct holder identifiers with equal counts remain distinct. One holder with two different counts, or reported as both excluded and countable, is a conflict and gives no share (owner decision 2026-12-23, #192). Largest holder's count ÷ counted items. | fraction |
 | `washFilter` | Flags: self trade (buyer = seller); reward venue; zero fee at or above the minimum price; circular flow (the same token A → B and later B → A, both legs flagged). Kept = unflagged trades; kept volume = sum of their prices. | count; price units |
 
 ### Synthetic margin and PT leverage (#771): `worker/lib/risk/synthetic-leverage.js`
@@ -164,6 +168,6 @@ S07 removed the stale outage overlap register entry after reproducing #704 on ma
 
 - RWA factors other than NAV age (#190): documentary-evidence rules (legal claim kind, custody, redemption terms, source hierarchy), not arithmetic. `test/class-rwa.mjs` covers them.
 - The stablecoin evaluation (`evaluateStablecoin`) beyond its feature functions: how features become dimension states and scores. `test/class-stablecoin.mjs` covers it.
-- Network profiles (#514): `network-profile.js` inheritance (weakest dependency, withheld parent). It is rule-based and covered by `test/class-network.mjs`.
+- Network profiles (#514) have their own oracle and definitions: [`oracles-network.md`](oracles-network.md).
 - `tracePtLoop` (#771): its edge-walk rules are covered by `test/risk-synthetic-leverage.mjs`.
 - Chain-specific address spelling in `topNShare`, covered by `test/common-dimensions.mjs`.

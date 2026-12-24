@@ -215,6 +215,56 @@ check("a secret-named JSON field holding 0x-hex or <redacted> is not a credentia
   check("containsCredential does not flag a short or already masked /v2/ or /v3/ segment in a text",
     ["/v2/api", "/v3/simple/price", "/v2/<key>", "/v3/<redacted>"].every((p) => !containsCredential(JSON.stringify({ url: `https://node.example.invalid${p}?a=1` }))));
 }
+/* ---------- the same credentials under one or more layers of encoding (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
+  const A = "0x" + "1a".repeat(20);
+  const H = "https://node.example.invalid";
+  const j = (v) => JSON.stringify(v);
+  const each = (t, ch, to) => t.replaceAll(ch, to);
+  const ENC = {
+    "as written": (t) => t,
+    "JSON in JSON": (t) => j({ m: j({ m: t }) }),
+    "JSON in JSON in JSON": (t) => j({ m: j({ m: j({ m: t }) }) }),
+    "nested JSON with escaped slashes": (t) => j({ m: each(j({ m: t }), "/", "\\/") }),
+    "\\u0026 and \\u003d escapes": (t) => each(each(j({ m: t }), "&", "\\u0026"), "=", "\\u003d"),
+    "\\u002F escapes": (t) => each(j({ m: t }), "/", "\\u002F"),
+    "percent-encoding": (t) => `${H}/redirect?to=${encodeURIComponent(t)}`,
+    "double percent-encoding": (t) => `${H}/redirect?to=${encodeURIComponent(encodeURIComponent(t))}`,
+    "HTML entities": (t) => each(each(t, "&", "&amp;"), "/", "&#x2F;"),
+  };
+  const SECRET = {
+    "a path key": `${H}/v2/${K}`,
+    "a path key before a sub-path": `${H}/v3/${K}/getNFTs?owner=${A}`,
+    "a first query parameter": `${H}/api?apikey=${K}`,
+    "a later query parameter": `${H}/api?module=account&apikey=${K}`,
+    "a user:password URL": `https://user:${K}@node.example.invalid/x`,
+    "a secret-named JSON field": j({ api_key: K }),
+    "a secret-named single-quoted field": `{'apiKey': '${K}'}`,
+    "an Authorization field": j({ Authorization: `Basic ${K}` }),
+  };
+  for (const [what, t] of Object.entries(SECRET)) {
+    const missed = Object.entries(ENC).filter(([, f]) => !containsCredential(f(t))).map(([n]) => n);
+    check(`containsCredential detects ${what} under every encoding`, missed.length === 0, missed);
+  }
+  const PLAIN = {
+    "an address after /v2/": `${H}/v2/${A}?a=1&b=2`,
+    "an ordinary URL": `${H}/api?module=account&address=${A}`,
+    "a masked key": `${H}/v2/<key>?x=1`,
+    "an address in a token field": j({ token: A, token_symbol: "USDC" }),
+    "a Windows path and a percentage": "C:\\new\\table is 50%25 full",
+  };
+  for (const [what, t] of Object.entries(PLAIN)) {
+    const flagged = Object.entries(ENC).filter(([, f]) => containsCredential(f(t))).map(([n]) => n);
+    check(`containsCredential does not flag ${what} under any encoding`, flagged.length === 0, flagged);
+  }
+  check("a header after an escaped line break is detected", containsCredential(j({ dump: `GET /x\r\nBearer ${K}` })) && containsCredential(j({ dump: `line\nsk_test_${"a1".repeat(10)}` })));
+  // Bodies can be large. Quadratic matching on 1 MB would take minutes.
+  const t0 = performance.now();
+  for (const unit of ["\\", "%25", "'", "&amp;", "\\u0026", "?a", '"a']) containsCredential(unit.repeat(Math.ceil(1e6 / unit.length)));
+  const ms = performance.now() - t0;
+  check("1 MB of repeated escape characters is scanned in linear time", ms < 10_000, Math.round(ms));
+}
 check("ordinary field names that contain 'key' or 'token' are not flagged",
   !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));
 

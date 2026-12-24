@@ -15,7 +15,7 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="reviewer-report">
-  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Report record</p>
+  {% include research-crumbs.html current="Report record" %}
   <h1>Report record</h1>
   <p class="rs-lede">The report exactly as issued, what it was built from, and a way for anyone to check it.</p>
   <div id="rr-body" aria-busy="true"></div>

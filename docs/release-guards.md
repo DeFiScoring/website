@@ -204,9 +204,11 @@ evidence is:
   `$GITHUB_SHA`, this lockfile, this run, the attempt whose test job passed,
   every runner suite, and only successes. The Pages build checks its own
   record against the build revision before `dist/` is built. The Worker
-  upload receipt names the digest. Not yet done: the deploy candidate runs one
-  of the pull-request browser scripts, not all of them, and the duplicate
-  `npm test` runs are not removed (phase 2).
+  upload receipt names the digest. The deploy's `browser` job calls
+  `tests.yml` with `scope: site`, so every pull-request browser script runs on
+  the commit being deployed, and `build` refuses to start unless each one is
+  in that job's evidence as passed. Not yet done: the duplicate `npm test`
+  runs are not removed (phase 2).
 
 ## 4. Owner actions
 

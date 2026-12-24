@@ -172,6 +172,8 @@ check("shadow outputs appear in no public endpoint and no snapshot item", !lates
   const nonModel = Object.entries(bodies).filter(([u]) => !u.startsWith("/api/v1/models"));
   check("outside the registry listing, no public read names the shadow version", nonModel.every(([, b]) => !b.includes(v2)), nonModel.filter(([, b]) => b.includes(v2)).map(([u]) => u));
   const md = JSON.parse(bodies[`/api/v1/models/${v2e}`]).data;
+  check("the parameter document of a version that was never active is withheld, with its hash still shown",
+    md.params === null && md.params_withheld === "never_active" && /^[0-9a-f]{64}$/.test(md.params_hash), md);
   check("the registry shows the shadow version's state and hash only (no evaluations, no impact)", md.state === "shadow" && !("evaluations" in md) && !("impact" in md) && md.transitions.every((t) => t.actor_role === "model_owner"), md);
 }
 check("running shadow publishes nothing new", (await currentSnapshot(db, COHORT, T(2, 7))).snapshot.snapshot_id !== undefined &&
@@ -257,6 +259,11 @@ check("the promoted version has a public changelog entry linked to its card", cl
 
 // rollback rehearsal
 const rb = await rollback(db, { family_id: FAM, class_label: "stablecoin", actor_role: "model_owner", reason: "rehearsal", at: T(5) });
+{
+  const back = JSON.parse(await (await handleV1Models(new Request(`https://x/api/v1/models/${encodeURIComponent(v1)}`), { HEALTH_DB: db }, { now: () => Date.parse(T(5)) })).text()).data;
+  check("a version restored by rollback is in effect with no end date, and its parameters are public",
+    back.state === "active" && back.effective.from !== null && back.effective.until === null && back.params !== null && !("params_withheld" in back), back.effective);
+}
 check("one rollback restores the previous version", rb.restored_version_id === v1 && db.db.prepare("SELECT state FROM model_versions WHERE version_id = ?").get(v1).state === "active" &&
   (await candidateState(db, v2)) === "rolled_back" && (await classReadiness(db, "stablecoin")).version_id === v1);
 const asOf3b = (await job(asOf3)).snapshot_id;

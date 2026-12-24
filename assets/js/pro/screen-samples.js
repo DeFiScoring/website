@@ -1,15 +1,16 @@
 // assets/js/pro/screen-samples.js
 // Synthetic sample data for the Pro screens (#810-#812, #816-#819). Every
 // value is invented and every screen that uses it says so. The admission list
-// mirrors test/fixtures/pro-admin/admission.json (a FIXTURE, not #785's
-// decision record): no network here is admitted.
+// is the exception: it repeats the decisions in
+// docs/decisions/cloudflare-network-admission.json (#785), where no network
+// is admitted.
 
 export const SAMPLE_NOTICE = "Sample data: a synthetic book, not your accounts. Nothing here is live.";
 export const NOW = "2026-12-10T12:00:00Z";
 
 export const ADMISSION = {
- "_comment": "FIXTURE admission file for #818 contract tests. Not the #785 decision record: every production candidate is pending or denied here, so no control can enable one. Replace with #785's file when it lands.",
- "version": "fixture-1",
+ "_comment": "The networks, order and decisions of docs/decisions/cloudflare-network-admission.json (#785), in this console's words: candidate-only reads pending, blocked reads denied. The two test modes are the console's own fixtures. test/pro-product.mjs fails when they differ.",
+ "version": "admission 2026-12-16.1",
  "production_candidates": 25,
  "test_modes": 2,
  "networks": [
@@ -17,151 +18,151 @@ export const ADMISSION = {
    "network": "ethereum",
    "kind": "cloudflare_managed_rpc",
    "decision": "pending",
-   "reason": "Cloudflare Ethereum Gateway eligibility undecided (#786); fixture mode only"
-  },
-  {
-   "network": "base",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "Cloudflare Ethereum Gateway candidate, not admitted (#785, #786)"
   },
   {
    "network": "arbitrum-one",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "optimism",
+   "network": "base",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "polygon-pos",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "bnb-smart-chain",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "avalanche-c",
+   "network": "solana",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "polygon-pos",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "op-mainnet",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "avalanche-c-chain",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "sui",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "aptos",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "bitcoin",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "cosmos-hub",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "ton",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "tron",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "hyperliquid",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "plasma",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "monad",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "x-layer",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "gnosis",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "linea",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "scroll",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "zksync-era",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "mantle",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "blast",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "celo",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "fantom",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "metis",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "mode",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "zora",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "polygon-zkevm",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "taiko",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "sei-evm",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "berachain",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "sonic",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "unichain",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "ink",
+   "network": "linea",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "scroll",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "stellar",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "xrp-ledger",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "simulator",

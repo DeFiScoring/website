@@ -157,6 +157,14 @@ freshness registry (`worker/lib/freshness.js`, #146), currently 3 days; an
 or unavailable score is `score: null, band: null` with its reason, never a
 default band. `summary.by_status` counts rows per status.
 
+The answer itself also has `status`, `reason`, `as_of`, `source` and `coverage`
+(chains read / chains asked, `worker/lib/exposure-status.js`). One failed chain
+is `partial` (`chain_scan_incomplete`). When every chain fails it is
+`unavailable` (`chain_scan_failed`): the empty list then means "not read", not
+"no interactions". Only a complete scan is cached. The scanner page says a
+wallet's protocols are all at 60 or above only when every chain was read and
+every row has a score.
+
 **Conflicting.** When two or more sources report the same quantity, call
 `reconcile(observations, { tolerance })`:
 
