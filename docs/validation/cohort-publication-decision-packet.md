@@ -41,6 +41,7 @@ Issues: #169, #170, #161, #164, #171, #172, #828, #195, #114. Prepared 2026-12-2
 | Claim | Evidence |
 |---|---|
 | First 25 and first 100 are rebuilt by an oracle that shares no kernel code | `test/cohort-reconstruction.mjs` |
+| Twelve published days, with restatements, are replayed day by day against a second outside calculation, and every public read of the past returns what was public then | `test/rank-history-replay.mjs` |
 | Stale, missing, contradictory, restated, duplicated and future-dated observations each give the declared result | same, one asset per defect, each larger than every ordinary asset |
 | A published snapshot replays to the same hash after later corrections, delistings and merges; the corrected view is a separate revision | same |
 | Each missing or wrong record refuses publication on its own | same, 21 single-fault cases |
