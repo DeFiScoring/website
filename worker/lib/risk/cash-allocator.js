@@ -187,12 +187,46 @@ function orderBills(bills, priority) {
   return [...bills].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || t(a.due_at) - t(b.due_at) || (a.id < b.id ? -1 : 1));
 }
 
+const readable = (v) => v == null || (typeof v === "string" && Number.isFinite(t(v)));
+const amountOf = (v) => { try { const x = Q.of(v); return x.cmp(ZERO) >= 0 ? x : null; } catch { return null; } };
+
+/** Why a source cannot be used as stated, or null. An unknown amount (null, or a low to high range) is allowed. */
+function sourceProblem(s, currency) {
+  if (s.currency != null && s.currency !== currency) return "other_currency";
+  if (![s.available_at, s.bank_credit_at].every(readable)) return "invalid_date";
+  const stated = s.kind === "facility" ? s.limit : s.amount;
+  const [low, high] = stated != null && typeof stated === "object" && !(stated instanceof Q) ? [amountOf(stated.low), amountOf(stated.high)] : [amountOf(stated ?? "0"), amountOf(stated ?? "0")];
+  if (!low || !high || low.cmp(high) > 0 || !amountOf(s.fee ?? "0")) return "invalid_amount";
+  return null;
+}
+
+/**
+ * The input without sources that cannot be read. Such a source pays nothing
+ * and is listed as excluded, so a mistake in it can only raise a shortfall.
+ * A bill that cannot be read has no safe reading: leaving it out would hide
+ * what is owed, so the whole calendar is refused.
+ */
+function checkedInput(input) {
+  const ids = new Set();
+  for (const b of input.bills) {
+    if (typeof b.id !== "string" || !b.id || ids.has(b.id)) throw new TypeError(`bill ${b.id}: every bill needs its own id`);
+    ids.add(b.id);
+    if (!amountOf(b.amount)) throw new TypeError(`bill ${b.id}: the amount must be a decimal of zero or more`);
+    if (!(b.cutoff_at ?? b.due_at) || !readable(b.due_at) || !readable(b.cutoff_at)) throw new TypeError(`bill ${b.id}: a readable due date or cutoff is required`);
+  }
+  const problems = new Map();
+  for (const s of input.sources) { const reason = sourceProblem(s, input.currency); if (reason && !problems.has(s.id)) problems.set(s.id, reason); }
+  // Every listing of the id goes: another listing of it is not a second opinion.
+  return { input: { ...input, sources: input.sources.filter((s) => !problems.has(s.id)) }, unusable: [...problems].map(([id, reason]) => ({ id, reason })) };
+}
+
 /**
  * input: { currency, settlement_tz, sources:[...], bills:[{ id, category, amount, due_at, cutoff_at?, beneficiary_eligible? }] }
  * opts: { scenarios: [], priority: { version, order:[bill ids] } }
  * Returns a per-bill shortfall range: `low` uses optimistic bounds on unknown amounts, `high` pessimistic ones.
  */
-export function allocate(input, { scenarios = [], priority = { version: "priority/due-date", order: [] } } = {}) {
+export function allocate(stated, { scenarios = [], priority = { version: "priority/due-date", order: [] } } = {}) {
+  const { input, unusable } = checkedInput(stated);
   const lo = allocateBound(input, "high", scenarios, priority); // high capacity → low shortfall
   const hi = allocateBound(input, "low", scenarios, priority);
   const bills = hi.bills.map((b, j) => {
@@ -213,7 +247,7 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
   return {
     version: CASH_ALLOCATOR_VERSION, currency: input.currency, settlement_tz: input.settlement_tz ?? "UTC",
     priority_version: priority.version, scenarios: [...scenarios].sort(),
-    bills, excluded_sources: hi.excluded_sources, excluded_bills: hi.excluded_bills,
+    bills, excluded_sources: [...unusable, ...hi.excluded_sources], excluded_bills: hi.excluded_bills,
     remaining: hi.remaining.map((r) => ({ id: r.id, amount: r.amount.toString() })),
     shared_resources: hi.resources,
   };
