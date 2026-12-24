@@ -156,6 +156,22 @@ function failing(db, match) {
   check("interrupted claim: no successful cooldown", (await rule(db)).last_fired_at === null);
 }
 
+// 5b. …and once the lease of a live send is over, that event is given up, not the rule
+{
+  const { db, env } = await world({ channels: ["webhook"] });
+  const at = Date.now() - 11 * 60_000;
+  await db.prepare(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, claimed_at)
+    VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey({ id: "r1", last_fired_at: null }, { id: "ch_webhook" }), at, at).run();
+  const t = transports();
+  const scan = await tick(env, t);
+  const [row] = (await db.prepare("SELECT status, reason, error_message FROM alert_deliveries").all()).results;
+  check("interrupted claim after its lease: still not resent, and marked outcome_unknown", t.sent.webhook === 0 && row.status === "sending" && row.reason === "outcome_unknown", [t.sent, row]);
+  check("interrupted claim after its lease: the cooldown starts", scan.deferred === 0 && (await rule(db)).last_fired_at != null, scan);
+  await db.prepare("UPDATE alert_rules SET last_fired_at = ?, last_value = ? WHERE id = 'r1'").bind(Date.now() - 2 * 3600_000, JSON.stringify({ score: 700 })).run();
+  await tick(env, t);
+  check("…so the next event of that rule is sent, once", t.sent.webhook === 1 && (await deliveries(db)).length === 2, [t.sent, await deliveries(db)]);
+}
+
 // 6. send accepted then the response is lost: outcome unknown, no blind retry
 {
   const { db, env } = await world();
@@ -165,6 +181,8 @@ function failing(db, match) {
   const hook = rows.find((r) => r.channel_id === "ch_webhook");
   check("lost response: the webhook row is 'sending' marked outcome_unknown, not 'failed'", hook?.status === "sending" && /^outcome_unknown:/.test(hook.error_message), rows);
   check("lost response: the other channel is sent and recorded 'sent'", rows.find((r) => r.channel_id === "ch_telegram")?.status === "sent");
+  const why = await db.prepare("SELECT reason FROM alert_deliveries WHERE channel_id = 'ch_webhook'").first();
+  check("lost response: the account's list can say that delivery was not confirmed", why.reason === "outcome_unknown", why);
   const before = t.sent.webhook;
   await tick(env, t);
   check("lost response: no automatic retry of the uncertain send", t.sent.webhook === before, t.sent);
