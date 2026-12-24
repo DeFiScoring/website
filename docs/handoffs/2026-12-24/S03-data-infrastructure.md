@@ -54,9 +54,10 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 ## Coordination (#200)
 
 - **Split with `DFS-20261224-S01`:** Session 01 has merge order, CI, deploys and the register comment. Session 03 has `docs/contract-index.json`, migration slots, the route register and the lines in `test/run.mjs`.
-- **Migration slots:** 0077 is `DFS-20261224-S04R` (#1544). 0078 is `DFS-20261223-S02N` (#243). **The next free slot is 0079.** The first note of the day gave 0077 to S02N by mistake; it was corrected before any file used it.
+- **Migration slots:** 0077 is `DFS-20261224-S04R` (#1544). 0078 and 0079 are `DFS-20261224-S05` (#1570, #1571). 0080 is `DFS-20261223-S02N` (#243), not pushed yet. **The next free slot is 0081.** Two earlier notes that day gave S02N 0077 and then 0078; no pushed file used them.
 - **Migration order:** the eighteen queued files 0046 to 0076 were applied together and pass the ledger, order and schema checks. #1463 goes first.
-- **Runner lines waiting:** `rank-history-replay`, once #1520 is on `main`.
+- **Runner lines waiting for a merge:** `rank-history-replay` (#1520), `corrections-admin` (#1556), `role-name-guards` (#1570), `pit-archive-store` (#1571), `client-work` (#1568), `v1-compare` (#1566), `v1-timeline` (#1572), `v1-methodology-changes` (#1573).
+- **Routes waiting:** the two `/api/admin/corrections` routes in `worker/index.js`, after #1556 and #1400.
 
 ## Test results
 
@@ -90,5 +91,5 @@ The three links left in `published-links` point to pages that do not exist: `/do
 
 1. After each merge, check the issue against `main` and close it with evidence. Ready first: #147 and #746.
 2. Add `evidence_type` to the protocol score response once #1400 is merged.
-3. Register `rank-history-replay` after #1520.
+3. Add the waiting runner lines and routes above as their pull requests merge.
 4. Register each failing suite above once its pull request is on `main` and it passes in a one-commit checkout.
