@@ -9,7 +9,8 @@
  *   /api/v1/assets, /api/v1/assets/{id}, /api/v1/resolve,
  *   /api/v1/assets/{id}/capitalization, /api/v1/assets/{id}/capitalization/history,
  *   /api/v1/assets/{id}/evidence, /api/v1/assets/{id}/corrections,
- *   /api/v1/assets/{id}/peers, /api/v1/compare. Each needs a
+ *   /api/v1/assets/{id}/peers, /api/v1/compare,
+ *   /api/v1/assets/{id}/timeline, /api/v1/methodology/changes. Each needs a
  *   row in assets/fixtures/access/access-map.json (docs/access-classes.md).
  *
  * Rules:
@@ -20,8 +21,7 @@
  *   - Order comes from the API. A cohort is sorted or searched here only once
  *     every row of the snapshot has been read, as the demo source does.
  *
- * Not served today, so said on the page: the timeline and methodology changes
- * (DefiApi.PENDING).
+ * Not served today, so said on the page: the licence register.
  *
  * A rating record belongs to /api/v1/ratings/{snapshot_id}, which is not served
  * either; until it is, the rating page reads the evidence of that snapshot.
@@ -236,12 +236,17 @@
     }
     // Published snapshots named in a "no such snapshot" answer.
     function others(e) { return ((e.details && e.details.snapshots) || []).filter(function (s) { return s && s.snapshot_id && s.as_of; }).map(function (s) { return { snapshot_id: s.snapshot_id, as_of: s.as_of }; }); }
-    function correctionEvents(corr) {
-      var show = function (v) { v = v && typeof v === "object" ? v.value : v; return v == null || v === "" ? "no value" : "“" + v + "”"; };
-      return ((corr.ok && corr.data.entries) || []).filter(function (e) { return e.state === "accepted"; }).map(function (e) {
-        return { id: e.request_id, type: "correction", occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at,
-          summary: "Registry field “" + String(e.field).replace(/_/g, " ") + "” corrected from " + show(e.old_value) + " to " + show(e.new_value) + "." };
-      }).sort(function (x, y) { return x.occurred_at < y.occurred_at ? -1 : x.occurred_at > y.occurred_at ? 1 : 0; });
+    function nextCursor(r) { return r.links.next ? new URLSearchParams(r.links.next.split("?")[1]).get("cursor") : null; }
+    async function history(id) {
+      var events = [], first = null, cursor;
+      for (var n = 0; n < 5; n++) {
+        var r = await api.timeline(id, { limit: 200, cursor: cursor });
+        if (!r.ok) return { events: [], coverage: null, unavailable: why("The history timeline", r.error) };
+        first = first || r.data; events = events.concat(r.data.events);
+        cursor = nextCursor(r);
+        if (!cursor) break;
+      }
+      return { events: events, coverage: first.coverage, older: !!cursor };
     }
 
     // ---- Asset detail ---------------------------------------------------------
@@ -335,8 +340,8 @@
       if (!ID_RE.test(id || "")) return unknown(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
       if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
       var q = { as_of: endOf(asOf) };
-      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), api.corrections(id)]);
-      var rec = got[0], ev = got[2], hist = got[3], corr = got[4];
+      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), history(id)]);
+      var rec = got[0], ev = got[2], hist = got[3], line = got[4];
       if (!rec.ok) {
         if (rec.error.kind === "not_found" || rec.error.kind === "invalid") return unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
         return down("The asset service", rec.error);
@@ -346,8 +351,6 @@
         var ent = await api.entity(a.issuer.entity_id);
         if (ent.ok && (ent.data.display_name || ent.data.legal_name)) a.issuer.name = ent.data.display_name || ent.data.legal_name;
       }
-      // Accepted corrections are served on their own route; the rest is not.
-      var line = { events: correctionEvents(corr), partial: true, corrections_failed: !corr.ok, coverage: null, unavailable: root.DefiApi.PENDING["/api/v1/assets/{id}/timeline"] ? "The history timeline is not served by the read API yet." : null };
       if (a.lifecycle.status === "tombstoned") return { ok: true, demo: false, asset: a, snapshot: null, snapshots: [], latest: true, timeline: line, superseded_by: null };
 
       if (a.classes.indexOf("rwa") >= 0) { var own = await rwaCohort(id, q, [got[1], hist]); got[1] = own[0]; hist = own[1]; }
@@ -372,8 +375,8 @@
     // ---- Rating record (#220) ---------------------------------------------------
     async function rating(id, snapshotId) {
       if (!ID_RE.test(id || "")) return gone(id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
-      var got = await Promise.all([evidence(id, { snapshot: snapshotId }), api.asset(id), api.corrections(id)]);
-      var ev = got[0], n = got[1].ok && got[1].data.status !== "tombstoned" ? named(got[1].data) : { name: shortId(id), symbol: "", classes: [] };
+      var got = await Promise.all([evidence(id, { snapshot: snapshotId }), api.asset(id), api.corrections(id), changelog({})]);
+      var ev = got[0], cl = got[3], n = got[1].ok && got[1].data.status !== "tombstoned" ? named(got[1].data) : { name: shortId(id), symbol: "", classes: [] };
       var a = { asset_id: id, subject_type: "asset", name: n.name, symbol: n.symbol, classes: n.classes };
       if (!ev.ok) {
         if (ev.error.kind === "not_found" || ev.error.kind === "invalid") return gone(snapshotId ? "No rating of " + a.name + " was published in snapshot " + snapshotId + "." : "No rating of " + a.name + " is in force.", { asset: a, snapshots: others(ev.error) });
@@ -384,7 +387,9 @@
       // Corrections to the asset's record that were applied after this rating was published.
       var fixes = got[2].ok ? (got[2].data.entries || []).filter(function (e) { return e.state === "accepted" && e.recorded_at > s.published_at; }).map(function (e) {
         return { id: e.request_id, occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at, summary: "Registry field corrected: " + String(e.field).replace(/_/g, " ") }; }) : [];
-      return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, currency_unknown: !!ev.currency_unknown, corrections_unknown: !got[2].ok, corrections: fixes, changelog: [], changelog_ok: false, changelog_unserved: "The methodology changelog is not served by the read API yet." };
+      return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, currency_unknown: !!ev.currency_unknown, corrections_unknown: !got[2].ok, corrections: fixes, changelog_ok: cl.ok,
+        // A reissue concerns the snapshot it made and the assets it changed, not every rating under its model.
+        changelog: cl.ok ? cl.entries.filter(function (e) { return e.type === "correction" ? e.snapshot_id === s.snapshot_id || (e.asset_ids || []).indexOf(id) >= 0 : (e.model_versions || []).indexOf(s.model_version) >= 0; }) : [] };
     }
 
     // ---- Peers and comparison (#219) ----------------------------------------------
@@ -410,11 +415,25 @@
         }) };
     }
 
+    // ---- Methodology changes (#220) -----------------------------------------------
+    async function changelog(q) {
+      var all = [], cursor;
+      for (var n = 0; n < 5; n++) {
+        var r = await api.methodologyChanges({ limit: 200, cursor: cursor });
+        if (!r.ok) return down("The methodology changelog", r.error);
+        all = all.concat(r.data.entries);
+        cursor = nextCursor(r);
+        if (!cursor) break;
+      }
+      return { ok: true, demo: false, entries: q && q.type ? all.filter(function (e) { return e.type === q.type; }) : all, total: all.length, older: !!cursor,
+        types: ["model", "data-source", "coverage", "policy", "correction"] };
+    }
+
     function unserved(message) { return function () { return Promise.resolve({ ok: false, reason: "unavailable", unserved: true, message: message }); }; }
     return {
       rankings: rankings, asset: asset, bySymbol: bySymbol, rating: rating,
       peers: peers, compare: compare,
-      changelog: unserved("The methodology changelog is not served by the read API yet."),
+      changelog: changelog,
       licences: unserved("The licence register is not served by the read API. Use the API's own export, which applies it."),
     };
   }

@@ -279,7 +279,7 @@
     var gaps = (tl && tl.coverage && tl.coverage.gaps) || [];
     var h = ['<section aria-labelledby="ra-tl-h"><h2 id="ra-tl-h">Timeline</h2>'];
     if (tl && tl.unavailable) {
-      h.push(S.block("unavailable", { title: "Timeline", detail: tl.unavailable + (tl.corrections_failed ? " Corrections to this asset's record could not be loaded either." : events.length ? " The accepted corrections to this asset's record are listed below." : ""),
+      h.push(S.block("unavailable", { title: "Timeline", detail: tl.unavailable,
         rely: "The snapshot above is complete without it." }));
       if (!events.length) return h.join("") + "</section>";
     }
@@ -296,10 +296,11 @@
     // Published order: events come time-ordered from the source; gaps are
     // placed at their start so the interval reads in sequence.
     items.sort(function (x, y) { return x.at < y.at ? -1 : x.at > y.at ? 1 : 0; });
+    if (tl.older) h.push('<p class="rs-sub">Only the latest ' + events.length + " events are shown.</p>");
     h.push('<ol class="ra-tl" aria-label="Events, oldest first">');
     items.forEach(function (it) {
       if (it.gap) {
-        h.push('<li class="ra-tl__gap" data-gap>' + S.badge("unavailable", { text: "Coverage gap" }) + " " + when(it.gap.from) + " to " + when(it.gap.to) +
+        h.push('<li class="ra-tl__gap" data-gap>' + S.badge("unavailable", { text: "Coverage gap" }) + " " + when(it.gap.from) + " to " + (it.gap.to ? when(it.gap.to) : "now") +
           '<span class="rs-sub">' + esc(it.gap.reason) + ". Nothing was observed in this interval; it is not a flat line.</span></li>");
         return;
       }

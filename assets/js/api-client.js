@@ -57,6 +57,8 @@
     "/api/v1/assets/{id}/peers",
     "/api/v1/compare",
     "/api/v1/ratings",
+    "/api/v1/assets/{id}/timeline",
+    "/api/v1/methodology/changes",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -85,9 +87,7 @@
   // { kind: "unserved" } without a request, so no page reads its 404 as "this
   // asset does not exist". Move it to ROUTES when it ships.
   var PENDING = {
-    "/api/v1/assets/{id}/timeline": "asset history timeline (#218, S08)",
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
-    "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
     "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518)",
     "/api/v1/dependencies/shared": "shared dependencies (issue 518)",
@@ -294,6 +294,9 @@
         return isObj(d) && Array.isArray(d.subjects) && isObj(d.comparability) && typeof d.comparability.comparable === "boolean" && Array.isArray(d.comparability.checks) ? null : "no comparison verdict in the body";
       }),
       ratings: accessor("/api/v1/ratings", [], isArr),
+      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.events) && isObj(d.coverage) && Array.isArray(d.coverage.gaps) ? null : "no event list in the body";
+      }),
       coverage: accessor("/api/v1/coverage", [], null),
       resolve: accessor("/api/v1/resolve", [], null),
       excluded: accessor("/api/v1/excluded", [], isArr),
@@ -307,9 +310,8 @@
       coverageHistory: accessor("/api/v1/coverage/history", [], isRec),
       revisions: accessor("/api/v1/revisions", [], isRec),
       // Pending routes: answer "unserved" until their owners ship them.
-      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], null),
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
-      methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
+      methodologyChanges: accessor("/api/v1/methodology/changes", [], function (d) { return isObj(d) && Array.isArray(d.entries) ? null : "no entry list in the body"; }),
       licences: accessor("/api/v1/licences", [], null),
       dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
       sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),

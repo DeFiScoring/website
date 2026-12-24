@@ -1636,6 +1636,72 @@ GET /api/v1/compare?ids=ast_5nq739atpdgetmqt0shkh58pwb,ast_3cy62fav4addjp93b11y6
 }
 ```
 
+### Asset timeline
+
+The dated history of one asset, newest first: ratings, band and model changes, days left out of the ratings, corrections and registry events. Filter with `types`, `from` and `to`; follow `links.next` for more. `attribution` says whether the model, the inputs or missing data moved a rating, and is `null` when that was not recorded. The history names bands and gives no scores.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/timeline
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+    "events": [
+      {
+        "id": "registry:18",
+        "type": "identifier_event",
+        "occurred_at": "2026-10-03T00:00:00.000Z",
+        "recorded_at": "2026-10-03T00:00:01.000Z",
+        "snapshot_id": null,
+        "model_version": null,
+        "summary": "Name or ticker changed.",
+        "attribution": null,
+        "evidence_ids": [],
+        "status": "recorded"
+      }
+    ],
+    "coverage": { "from": null, "to": null, "gaps": [] }
+  },
+  "status": "populated"
+}
+```
+
+### Methodology changes
+
+What changed in how ratings are made, newest first: model versions put into use or withdrawn, and reissued ratings. Filter with `type`, `model` and `since`. Every entry comes from a stored record; `types_recorded` names the types that have one. A type without records answers an empty list.
+
+```http
+GET /api/v1/methodology/changes?model=wallet-credit
+```
+
+```json
+// 200
+{
+  "data": {
+    "entries": [
+      {
+        "id": "cl-model-1",
+        "at": "2026-10-03T00:00:00.000Z",
+        "date": "2026-10-03",
+        "type": "model",
+        "title": "wallet-credit@2026.11 put into use",
+        "summary": "No change note was recorded for this version.",
+        "effect": null,
+        "model_versions": ["wallet-credit@2026.11"],
+        "asset_ids": [],
+        "snapshot_id": null,
+        "url": "/research/changelog/#cl-model-1"
+      }
+    ],
+    "types_recorded": ["model", "correction"]
+  },
+  "status": "populated"
+}
+```
+
 ### Unknown routes
 
 ```http

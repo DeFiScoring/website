@@ -158,6 +158,14 @@ function requests(w) {
     // #217: no risk snapshot in this world, so there is no rating yet.
     g("ratings-none-yet", "/api/v1/ratings"),
     { ...g("ratings-unavailable", "/api/v1/ratings"), broken: true },
+    // #218: registry events and an accepted correction; this world publishes no risk snapshot.
+    g("asset-timeline", `/api/v1/assets/${w.B}/timeline`),
+    g("asset-timeline-tombstoned", `/api/v1/assets/${w.tomb}/timeline`),
+    { ...g("asset-timeline-unavailable", `/api/v1/assets/${w.ranked}/timeline`), broken: true },
+    // #220: this world holds legacy models only, put into use without a change note.
+    g("methodology-changes", "/api/v1/methodology/changes"),
+    g("methodology-changes-empty", "/api/v1/methodology/changes?type=policy"),
+    { ...g("methodology-changes-unavailable", "/api/v1/methodology/changes"), broken: true },
     { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
     // Model registry reads (#176, #185).
