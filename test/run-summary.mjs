@@ -408,10 +408,13 @@ function check(name, cond, detail) {
     symlinkSync(path.join(repo, "test/lib"), path.join(box, "test/lib"));
     // Each suite logs when it starts and ends, and prints in two parts.
     const names = ["a", "b", "c", "bad", "d", "e", ...serial];
-    const body = (n) => `import fs from "node:fs"; const log = (w) => fs.appendFileSync(${JSON.stringify(path.join(box, "log"))}, w + " ${n}\\n");
-      log("start"); console.log("PASS  ${n} one"); await new Promise((r) => setTimeout(r, 400));
-      console.log("${n === "bad" ? "FAIL" : "PASS"}  ${n} two"); console.log("${n === "bad" ? 1 : 2}/2 passed"); log("end"); process.exitCode = ${n === "bad" ? 1 : 0};`;
-    for (const n of names) writeFileSync(path.join(box, "test", `${n}.mjs`), body(n));
+    // One fixed text for all of them: a suite takes its name from its own file.
+    const body = `import fs from "node:fs"; import path from "node:path";
+      const n = path.basename(process.argv[1], ".mjs"), bad = n === "bad";
+      const log = (w) => fs.appendFileSync("log", w + " " + n + "\\n");
+      log("start"); console.log("PASS  " + n + " one"); await new Promise((r) => setTimeout(r, 400));
+      console.log((bad ? "FAIL" : "PASS") + "  " + n + " two"); console.log((bad ? 1 : 2) + "/2 passed"); log("end"); process.exitCode = bad ? 1 : 0;`;
+    for (const n of names) writeFileSync(path.join(box, "test", `${n}.mjs`), body);
     writeFileSync(path.join(box, "test/run.mjs"), src.replace(list[0], `\nconst SUITES = ${JSON.stringify(names.map((n) => [n, "fixture"]))};\n`));
     writeFileSync(path.join(box, "test/manifest.json"), JSON.stringify({ default_timeout_s: 30, entries: names.map((id, i) => ({ id, lane: "runner", budget_s: id === "e" ? 99 : 10, timeout_s: 30 })) }));
     const go = (jobs) => {
