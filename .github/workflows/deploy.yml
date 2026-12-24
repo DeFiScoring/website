@@ -358,7 +358,7 @@ jobs:
         id: schema
         if: steps.head.outputs.superseded == ''
         env:
-          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '24' }}
+          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '168' }}
         run: |
           set +e
           node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --candidate-commit "$GITHUB_SHA" --json "$RUNNER_TEMP/schema.json" --summary
@@ -447,7 +447,7 @@ jobs:
       # (`other-candidate` otherwise).
       - name: D1 schema evidence, re-checked after approval (#550)
         env:
-          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '24' }}
+          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '168' }}
           EXPECT: ${{ needs.candidate.outputs.evidence_sha256 }}
         run: >
           node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --expect-sha256 "$EXPECT"

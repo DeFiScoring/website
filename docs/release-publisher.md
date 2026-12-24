@@ -631,12 +631,15 @@ environment approval and after the artifact is verified, with
 that is not `ready`, nothing is uploaded and the release record ends
 `not-published`. `D1_SCHEMA_READY_THROUGH` is no longer read.
 
-Owner decisions (2026-12-16):
-1. **Evidence source:** a manifest committed through a reviewed pull request.
-   CI holds no database credential.
-2. **Maximum age:** 24 hours. The variable `D1_EVIDENCE_MAX_AGE_HOURS`
-   overrides it. A deploy more than 24 hours after the capture is refused as
-   `stale` until a pull request brings a new capture.
+Owner decisions:
+1. **Evidence source (2026-12-16):** a manifest committed through a reviewed
+   pull request. CI holds no database credential.
+2. **Maximum age (2026-12-24):** 7 days, replacing the 24 hours of 16
+   December. The variable `D1_EVIDENCE_MAX_AGE_HOURS` overrides it. A deploy
+   after that is refused as `stale` until a pull request brings a new capture.
+   The age does not matter for migrations: a release with a migration the
+   manifest does not record is refused at any age. What the limit bounds is how
+   long a change made to the database by hand can go unnoticed.
 
 The candidate job also re-checks that the commit is still `main`'s head, so a
 superseded run never enters `production`. Live run 48618902464 showed why

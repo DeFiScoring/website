@@ -693,8 +693,8 @@ check("deploy.yml: a superseded candidate never enters the production environmen
   /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
 check("deploy.yml: the schema gate reads the reviewed evidence manifest with --require, never a database credential (#550)",
   /release-schema-gate\.mjs --manifest release\/d1-evidence\.json --require/.test(candidate) && !/D1_SCHEMA_READY_THROUGH/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
-check("deploy.yml: the maximum evidence age is the owner's 24 h unless a variable overrides it (#550, owner 2026-12-16)",
-  (wf.match(/D1_EVIDENCE_MAX_AGE_HOURS: \$\{\{ vars\.D1_EVIDENCE_MAX_AGE_HOURS \|\| '24' \}\}/g) || []).length === 2);
+check("deploy.yml: the maximum evidence age is the owner's 7 days unless a variable overrides it (#550, owner 2026-12-24)",
+  (wf.match(/D1_EVIDENCE_MAX_AGE_HOURS: \$\{\{ vars\.D1_EVIDENCE_MAX_AGE_HOURS \|\| '168' \}\}/g) || []).length === 2);
 check("deploy.yml: upload re-checks the same evidence after approval, before anything is uploaded (#550)",
   /--expect-sha256 "\$EXPECT"/.test(upload) && /EXPECT: \$\{\{ needs\.candidate\.outputs\.evidence_sha256 \}\}/.test(upload)
   && upload.indexOf("--expect-sha256") < upload.indexOf("release-record.mjs upload"));
