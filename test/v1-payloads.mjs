@@ -150,6 +150,11 @@ function requests(w) {
     g("coverage", "/api/v1/coverage?cohort=fungible"),
     // #222: this world publishes no risk snapshot, so the evidence read is the typed not-found with the resolver hint.
     g("asset-evidence-unknown", `/api/v1/assets/${w.ranked}/evidence`),
+    // #219: no class is recorded in this world, so there is no peer group and nothing is comparable.
+    g("asset-peers", `/api/v1/assets/${w.ranked}/peers`),
+    { ...g("asset-peers-unavailable", `/api/v1/assets/${w.ranked}/peers`), broken: true },
+    g("compare", `/api/v1/compare?ids=${w.ranked},${w.withheld},${w.tomb}`),
+    { ...g("compare-unavailable", `/api/v1/compare?ids=${w.ranked},${w.withheld}`), broken: true },
     { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
     // Model registry reads (#176, #185).
