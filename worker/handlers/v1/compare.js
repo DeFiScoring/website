@@ -84,7 +84,7 @@ export async function handleV1Compare(request, env, opts = {}) {
 
 /** One of the public reads, in-process, at this request's as-of. Its data, null for its not_found, or a throw. */
 async function read(ctx, handler, path, q = {}) {
-  const u = new URL('https://internal.invalid' + PREFIX + path);
+  const u = new URL(PREFIX + path, ctx.request.url);
   for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
   if (ctx.asOf.explicit) u.searchParams.set('as_of', iso(ctx.asOf.ms));
   const res = await handler(new Request(u), ctx.env, ctx.opts);
