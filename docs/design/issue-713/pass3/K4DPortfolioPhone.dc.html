@@ -230,7 +230,7 @@ class Component extends DCLogic {
       empty: ['empty.csv has a header row and no data rows. Nothing to import; Book North is unchanged.', warn],
       bad: ['holdings.csv is not readable CSV text. Book North is unchanged. Export it as CSV, UTF-8, and choose it again.', warn],
       cols: ['other-columns.csv has no Unit or As of date column. Units and dates are never assumed.', warn],
-      stale: ['12:02:00 · no observation newer than block 24,000,000 and no OF-3 price after 12:00:00 UTC. P-01 and sUSD-B current values are withheld, not 0; amounts are still imported.', warn],
+      stale: ['12:02:00 · no observation newer than block 24,000,000 and no OF-3 price after 12:00:00 UTC. P-01, P-02 and sUSD-B current values are withheld, not 0; amounts are still imported.', warn],
       denied: ['Viewing as Reviewer 1 · read-only on Book North. Adding or importing needs the Manager role (owner Manager 1). The book stays fully visible.', neu]
     };
     const b = B[sc];
@@ -246,11 +246,11 @@ class Component extends DCLogic {
     else if (isNaN(num) || num <= 0) { mMsg = 'Enter a positive number.'; mErr = true; }
     else if (!st.mD) { mMsg = 'Enter the date the amount was true.'; mErr = true; }
     else if (st.mD > '2026-12-15') { mMsg = 'The as-of date cannot be after today, 15 Dec 2026.'; mErr = true; }
-    else if (st.mA === 'wSTK-1' && st.mC === 'W-1') { mMsg = 'Duplicate: W-1 already holds 5.0000 wSTK-1 as P-01 collateral, read onchain. Not added twice.'; mDup = true; }
+    else if (st.mA === 'sSTK-A' && st.mC === 'W-1') { mMsg = 'Duplicate: W-1 already holds 10.3713 sSTK-A as P-01 collateral, read onchain. Not added twice.'; mDup = true; }
     else { const p = PRICE[st.mA]; const withheld = stale && st.mA === 'sUSD-B'; mMsg = f(qty) + ' units of ' + (st.mA === 'other' ? 'an asset not in the registry' : st.mA) + (withheld ? ' · value withheld: no OF-3 price after 12:00:00 UTC' : p ? ' · USD ' + f(qty * p[0]) + ' at ' + p[1] : ' · value Unknown until the asset is matched') + (st.mU === 'k' ? ' (converted from thousand units)' : ''); }
     if (denied) mMsg = 'Read-only: the form is shown so you can see what a manager enters. Nothing can be added from this role.';
     const cantAdd = mErr || mDup || st.manual || denied;
-    const tries = [['Comma decimal', { mN: '5,0000' }], ['Future date', { mD: '2026-12-20', mN: '2000' }], ['Same as P-01', { mA: 'wSTK-1', mC: 'W-1', mN: '5', mD: '2026-12-15' }], ['Valid entry', { mA: 'RWA-TB1', mC: 'CU-2', mN: '2000', mU: 'units', mD: '2026-12-15' }]].map(([label, s]) => ({ label, pick: () => this.setState(s) }));
+    const tries = [['Comma decimal', { mN: '5,0000' }], ['Future date', { mD: '2026-12-20', mN: '2000' }], ['Same as P-01', { mA: 'sSTK-A', mC: 'W-1', mN: '10.3713', mD: '2026-12-15' }], ['Valid entry', { mA: 'RWA-TB1', mC: 'CU-2', mN: '2000', mU: 'units', mD: '2026-12-15' }]].map(([label, s]) => ({ label, pick: () => this.setState(s) }));
     // csv
     const FILES = { fix: ['book-north-holdings.csv · 6 rows', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], empty: ['empty.csv · header only', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], bad: ['holdings.csv · not text', []], cols: ['other-columns.csv', ['Symbol', 'Quantity', 'Notes']] };
     const cols = FILES[fk][1];
@@ -271,10 +271,10 @@ class Component extends DCLogic {
     const R = [
       { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1', kind: st.manual ? 'dup' : 'ok', tag: st.manual ? 'Duplicate' : 'Ready', check: st.manual ? 'Possible duplicate of H-1 (your manual entry: same asset, amount, custodian, date).' : 'Unit k converted to 2,000 units · USD 2,000 at issuer NAV claim.', opts: st.manual ? [['skip', 'Skip (default)'], ['import', 'Import as a separate lot']] : [['import', 'Import'], ['skip', 'Skip']] },
       { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B', kind: stale ? 'stale' : 'ok', tag: stale ? 'Value withheld' : 'Ready', check: stale ? 'Amount kept; value withheld at 12:02:00 (no OF-3 price after 12:00:00 UTC). Shown when a newer price arrives.' : 'W-4 is not watched, so this enters as a manual balance · USD 1,500 at OF-3.', opts: [['import', 'Import'], ['skip', 'Skip']] },
-      { n: 3, raw: 'STK-1, 6.25, units, W-1, 2026-12-15,', norm: '6.25 STK-1', kind: 'overlap', tag: 'Overlap', check: 'Underlying of P-01 collateral (5.0000 wSTK-1 = 6.25 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Always skipped · look-through' },
+      { n: 3, raw: 'STK-1, 10.4149, units, W-1, 2026-12-15,', norm: '10.4149 STK-1', kind: 'overlap', tag: 'Overlap', check: 'Underlying of P-01 collateral (10.3713 sSTK-A = 10.4149 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Always skipped · look-through' },
       { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9', kind: 'unk', tag: 'Unmatched', check: 'ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
       { n: 5, raw: 'RWA-TB1, -50, units, , 2026-12-15, CU-2', norm: 'Invalid', kind: 'bad', tag: 'Invalid', check: 'Negative amount.', fixedAct: 'Not imported' },
-      { n: 6, raw: 'wSTK-1, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', tag: 'Invalid', check: 'Ambiguous decimal separator and a non-ISO date.', fixedAct: 'Not imported' }
+      { n: 6, raw: 'sSTK-A, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', tag: 'Invalid', check: 'Ambiguous decimal separator and a non-ISO date.', fixedAct: 'Not imported' }
     ];
     const rows = R.map(r => ({ n: r.n, raw: r.raw, norm: r.norm, check: r.check, tag: r.tag, fg: r.kind === 'ok' ? '#C4C4C4' : '#FACC15', bd: r.kind === 'ok' ? '#262626' : '#6B5A0A', choose: !!r.opts, fixed: !r.opts, fixedAct: r.fixedAct || '', sid: 'pr-' + r.n, opts: r.opts ? r.opts.map(([v, label]) => ({ v, label, sel: act[r.n] === v })) : [], on: e => setAct(r.n, e.target.value) }));
     const willImport = [1, 2, 4].filter(n => act[n] === 'import' || act[n] === 'unassessed');
@@ -284,8 +284,8 @@ class Component extends DCLogic {
     const imported = st.imported && !st.undone ? st.imported : [];
     // book
     const book = [
-      { id: 'P-01', name: '5.0000 wSTK-1', v: stale ? 'Withheld' : 'USD 12,500', fg: stale ? '#FACC15' : '#F5F5F5', src: stale ? 'Stale: last USD 12,500 at 12:00:00 UTC (history) · no newer block' : 'Onchain · block 24,000,000 · 12:00:00 UTC', val: stale ? null : 12500 },
-      { id: 'P-02', name: '4,000 sUSD-A', v: 'Unavailable', fg: '#FACC15', src: 'Oracle price missing since 11:58:00 UTC', val: null },
+      { id: 'P-01', name: '10.3713 sSTK-A', v: stale ? 'Withheld' : 'USD 12,500', fg: stale ? '#FACC15' : '#F5F5F5', src: stale ? 'Stale: last USD 12,500 at 12:00:00 UTC (history) · no newer block' : 'Onchain · block 24,000,000 · 12:00:00 UTC', val: stale ? null : 12500 },
+      { id: 'P-02', name: '0.8500 sSTK-A', v: stale ? 'Withheld' : 'USD 1,024.46', fg: stale ? '#FACC15' : '#F5F5F5', src: stale ? 'Stale: last USD 1,024.46 at 12:00:00 UTC (history) · its debt, 600 sUSD-E, has no price since 11:58:00 UTC' : 'Collateral only · RF-1 at 12:00:00 UTC · its debt, 600 sUSD-E, has no price since 11:58:00 UTC', val: stale ? null : 1024.46 },
       { id: 'P-03', name: 'Position on Base', v: 'Excluded', fg: '#FACC15', src: 'Base unsupported in research mode · listed, not read', val: null }
     ];
     if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset, v: st.manVal === null ? (st.manWithheld ? 'Withheld' : 'Unknown') : 'USD ' + f(st.manVal), fg: st.manVal === null ? '#FACC15' : '#F5F5F5', src: 'Manual entry · Manager 1 · ' + st.manCust + ' · as of ' + st.manDate, val: st.manVal });
@@ -296,7 +296,7 @@ class Component extends DCLogic {
     });
     const gross = book.filter(x => x.val !== null).reduce((s, x) => s + x.val, 0);
     const unk = book.filter(x => x.val === null);
-    const unkLine = 'Not in this total: ' + unk.map(x => x.id + ' ' + x.v.toLowerCase()).join(', ') + '. Listed apart, never counted as 0.';
+    const unkLine = 'Not in this total: ' + unk.map(x => x.id + ' ' + x.v.toLowerCase()).join(', ') + '. Listed apart, never counted as 0. P-02’s debt has no price, so P-02 has no health factor.';
     const tabDef = [['manual', 'Manual'], ['map', 'Map'], ['review', 'Review'], ['result', 'Result']];
     const tabs = tabDef.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ tab: k }) }, chip(st.tab === k)));
     const tImp = stale ? '12:02:10' : '12:00:50', tUndo = stale ? '12:02:40' : '12:01:30';
@@ -306,7 +306,7 @@ class Component extends DCLogic {
       clock, who: denied ? 'Reviewer 1' : 'Manager 1', n: i + 1, total: SC.length, scName: SC[i][1], prev: () => go(-1), next: () => go(1), tabs,
       bnBg: b[1][0], bnBd: b[1][1], bnFg: b[1][2], bnIcon: b[1][3], banner: b[0],
       denied, askAccess: () => this.setState({ asked: true }), askedMsg: st.asked ? 'Handoff note sent to Manager 1 in the prototype. Nothing changes until Manager 1 adds the holding.' : '', lock,
-      isManual: st.tab === 'manual', assets: [['RWA-TB1', 'RWA-TB1 · synthetic bill note'], ['sUSD-B', 'sUSD-B · synthetic stablecoin'], ['wSTK-1', 'wSTK-1 · synthetic wrapped staking'], ['other', 'Not in the registry']].map(([k, label]) => ({ k, label, sel: st.mA === k })),
+      isManual: st.tab === 'manual', assets: [['RWA-TB1', 'RWA-TB1 · synthetic bill note'], ['sUSD-B', 'sUSD-B · synthetic stablecoin'], ['sSTK-A', 'sSTK-A · synthetic staking receipt'], ['other', 'Not in the registry']].map(([k, label]) => ({ k, label, sel: st.mA === k })),
       onMA: e => this.setState({ mA: e.target.value }), mAmt: st.mN, onMN: e => this.setState({ mN: e.target.value }), mBd: mErr && !denied ? '#6B5A0A' : '#3A3A3A',
       uUnits: st.mU === 'units', uK: st.mU === 'k', onMU: e => this.setState({ mU: e.target.value }), mDate: st.mD, onMD: e => this.setState({ mD: e.target.value }),
       cCU2: st.mC === 'CU-2', cW1: st.mC === 'W-1', onMC: e => this.setState({ mC: e.target.value }),

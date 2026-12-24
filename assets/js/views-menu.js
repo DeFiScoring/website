@@ -69,7 +69,8 @@
       (function wait() {
         var busy = view.querySelector('[aria-busy="true"], [data-state="loading"]');
         if (busy && Date.now() - t0 < 10000) return setTimeout(wait, 50);
-        setTimeout(function () { var lr = view.querySelector("[data-defi-live]"); fn(lr ? lr.textContent.trim() : ""); }, 60);
+        // That message is written on an animation frame, which can be late: wait for a frame, not only a time.
+        requestAnimationFrame(function () { setTimeout(function () { var lr = view.querySelector("[data-defi-live]"); fn(lr ? lr.textContent.trim() : ""); }, 60); });
       })();
     }
 

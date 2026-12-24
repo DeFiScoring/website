@@ -153,7 +153,7 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, public pages offered, no tables`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")) && !!(await page.$('#pf-body a[href="/research/"]')));
-  ok(`${vp.name} signed-out: announced`, /Sign in to see your portfolio/.test(await live(page)));
+  ok(`${vp.name} signed-out: announced`, await H.heard(page, "portfolio-analysis", /Sign in to see your portfolio/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
@@ -169,7 +169,7 @@ async function states(browser, base, vp) {
   const mt = await page.textContent("#pf-body");
   ok(`${vp.name} insufficient inputs: names each missing input`, /exit depth for ast_stab1/.test(mt) && /a value for position pos_addrfail/.test(mt) && (await page.$$("[data-missing] li")).length === 2, mt);
   ok(`${vp.name} insufficient inputs: no figure at all`, !/\$|\d+\.\d+%/.test(mt) && !(await page.$("table")));
-  ok(`${vp.name} insufficient inputs: announced with the count`, /2 inputs missing/.test(await live(page)));
+  ok(`${vp.name} insufficient inputs: announced with the count`, await H.heard(page, "portfolio-analysis", /2 inputs missing/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
@@ -215,7 +215,7 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC \(price_feed_stale\)/.test(chips[0].text) && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
-  ok(`${vp.name} announcement: subtotal and left-out count`, /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./.test(await live(page)), await live(page));
+  ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
   ok(`${vp.name} wide tables scroll inside labelled, focusable regions`, await page.$$eval(".pf-scroll", (l) => l.length >= 7 && l.every((x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && x.getAttribute("aria-label"))));
   ok(`${vp.name} one h1; h2 for each section`, (await page.$$("h1")).length === 1 && (await page.$$eval("#pf-body h2", (l) => l.map((h) => h.id))).join() === "pf-sum-h,pf-unc-h,pf-pos-h,pf-conc-h,pf-scn-h");
@@ -245,7 +245,7 @@ async function partialFailures(browser, base, vp) {
   const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));
   const cell = await r.page.$eval('[data-position="pos_5d95ea6f7304c8e7e15b58a4"] .pf-st', (e) => ({ t: e.textContent, tone: e.dataset.status, color: getComputedStyle(e).color }));
   ok(`${vp.name} unknown status: error state naming it`, cell.tone === "error" && /Unrecognised status “maybe_priced”/.test(cell.t), cell);
-  ok(`${vp.name} unknown status: announced as not shown`, /1 position status could not be shown/.test(await live(r.page)));
+  ok(`${vp.name} unknown status: announced as not shown`, await H.heard(r.page, "portfolio-analysis", /1 position status could not be shown/));
   await r.ctx.close();
 }
 

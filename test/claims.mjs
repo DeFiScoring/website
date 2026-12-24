@@ -23,7 +23,9 @@ function check(name, cond, detail) {
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const pricing = read("pricing/index.html");
 const landing = read("index.html");
-const workerIndex = read("worker/index.js");
+// The entry file with the handlers that were moved out of it (#532), so a
+// feature is still found after its handler moves.
+const workerIndex = ["worker/index.js", ...["profile", "onchain", "protocol-score", "exposure", "contract-review", "health-score", "chatbot", "account-data"].map((n) => `worker/handlers/${n}.js`)].map(read).join("\n");
 const adminLib = read("worker/lib/admin.js");
 
 // --- claims that must stay marked "Planned" until the feature exists --------
