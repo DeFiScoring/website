@@ -264,8 +264,8 @@ check("LEGACY_PROTOCOL_MODEL (legacy-additive.js) names a version registerLegacy
   ids.includes(`${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`) &&
   (await resolveForEvaluation(db, { family_id: LEGACY_PROTOCOL_MODEL.family_id, class_label: "_protocol", subject_type: "protocol" })).version_id === `${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`, LEGACY_PROTOCOL_MODEL);
 const pw = protocol.params.pillar_weights;
-const routerSrc = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
-check("worker/index.js states the registered protocol composite weights", routerSrc.includes(`S = ${pw.trust}*Trust + ${pw.liveness}*Liveness + ${pw.security}*Security`), pw);
+const scoreSrc = fs.readFileSync(path.join(root, "worker/handlers/protocol-score.js"), "utf8");
+check("worker/handlers/protocol-score.js states the registered protocol composite weights", scoreSrc.includes(`S = ${pw.trust}*Trust + ${pw.liveness}*Liveness + ${pw.security}*Security`), pw);
 
 // ── 8. version uniqueness and format ───────────────────────────────────────
 const db3 = new D1(path.join(root, "migrations"));
