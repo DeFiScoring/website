@@ -39,6 +39,8 @@ import { handleV1Corrections } from './corrections.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
+import { handleV1History } from './history.js';
+import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
@@ -61,6 +63,15 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/excluded', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/entities/{id}', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/registry/changes', handler: 'handleV1Directory' },
+  // Model registry reads (#176, #185). changelog is a literal path, not an {id}.
+  { method: 'GET', path: '/api/v1/models', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/changelog', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/{id}', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/{id}/transitions', handler: 'handleV1Models' },
+  // Model history, coverage history and revisions (#252).
+  { method: 'GET', path: '/api/v1/models/history', handler: 'handleV1History' },
+  { method: 'GET', path: '/api/v1/coverage/history', handler: 'handleV1History' },
+  { method: 'GET', path: '/api/v1/revisions', handler: 'handleV1History' },
   // Snapshot reads (#179, owner decision 2026-12-16). They keep the
   // handler's own body shape, not the read envelope; that ruling is S03's.
   { method: 'GET', path: '/api/v1/snapshots/latest', handler: 'handleSnapshots' },
@@ -81,6 +92,8 @@ const ORDER = [
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
   ['handleV1Directory', handleV1Directory],
+  ['handleV1History', handleV1History],   // before handleV1Models: "history" is not a model id
+  ['handleV1Models', handleV1Models],
   ['handleSnapshots', handleSnapshots],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],

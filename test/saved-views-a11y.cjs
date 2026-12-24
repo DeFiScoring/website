@@ -259,6 +259,7 @@ async function listPage(browser, base, vp) {
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  ok(`${vp.name} list: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   await ctx.close();
 
   const brokenPin = clone(F.answer);

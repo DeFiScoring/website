@@ -240,6 +240,118 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // #1043 every other signed-in surface: a 401 or 403 (and a 503) is never an
+  // empty list, a zero, a cached copy or another provider's figures. The 200
+  // control proves the true empty state still shows.
+  {
+    const EMPTY = {
+      "/api/alerts/deliveries": { success: true, deliveries: [] }, "/api/alerts/channels": { success: true, channels: [] },
+      "/api/alerts/rules": { success: true, rules: [] }, ["/api/watchlist/" + WALLET]: { success: true, items: [] },
+      "/api/wallet-score": { success: true, scored: false, score: null, pillars: {} },
+      "/api/portfolio": { success: true, positions: [], total_value_usd: 0, fiat: "USD" },
+    };
+    const CACHED = "cached-elsewhere";
+    const answer = (status, except) => (u, r) => {
+      if (except && except[u.pathname]) return json(r, except[u.pathname], { success: false });
+      if (status !== 200) return json(r, status, { success: false, error: "stubbed" });
+      if (u.pathname.startsWith("/api/votes/")) return json(r, 200, { success: true, total: 0, up: 0, down: 0, score: null, quorum: 25, verified: false });
+      return EMPTY[u.pathname] ? json(r, 200, EMPTY[u.pathname]) : json(r, 404, { success: false });
+    };
+    // Each surface: what it says when truly empty, and what it says on a refusal.
+    const SURFACES = [
+      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alert deliveries yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
+      { route: "/dashboard/", at: "#defi-watchlist", empty: /No items yet/, 401: /session has ended, so your watchlist/, 403: /do not have access to this watchlist/ },
+      { route: "/dashboard/score/", at: "#score-main", empty: /No score yet/, 401: /Session ended — sign in again/, 403: /Score access denied/ },
+      { route: "/dashboard/portfolio/", at: "#port-main", empty: /\$0\.00|No native balances/, 401: /session has ended.*see your balances/i, 403: /do not have access to these balances/ },
+      { route: "/dashboard/risk-profiler/", at: "[data-defi-votes]", empty: /Awaiting quorum \(0\/25\)/i, 401: /session has ended/, 403: /do not have access to these votes/ },
+    ];
+    const jobs = [];
+    for (const sf of SURFACES) for (const status of [200, 401, 403, 503]) jobs.push(async () => {
+      const external = [];
+      const { ctx, page } = await open("/account/privacy/", { me: ME.member, width: 390, height: 844, api: answer(status) });
+      page.on("request", (q) => { if (/\/api\/onchain\/|\/onchain\//.test(q.url())) external.push(q.url()); });
+      await page.evaluate(([w, c]) => localStorage.setItem("defi.watchlist." + w, JSON.stringify([{ item: c, kind: "protocol", label: c }])), [WALLET, CACHED]);
+      await page.goto(base + sf.route);
+      await page.waitForTimeout(1800);
+      const t = await page.locator(sf.at).first().innerText({ timeout: 3000 }).catch(() => "");
+      const name = `#1043 ${sf.route} ${sf.at} ${status}`;
+      if (status === 200) ok(`${name}: the true empty state still shows`, sf.empty.test(t), t.slice(0, 400));
+      else ok(`${name}: never the empty state`, t !== "" && !sf.empty.test(t), t.slice(0, 400));
+      if (status === 401 || status === 403) {
+        ok(`${name}: says why`, sf[status].test(t), t.slice(0, 400));
+        ok(`${name}: no fallback read, no cached copy`, external.length === 0 && !t.includes(CACHED), external);
+      }
+      if (sf.route.endsWith("/score/") && status !== 200) ok(`${name}: no pillar count, total or computed date`, !/pillars read|\/ 100|Computed/.test(t), t.slice(0, 400));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // The portfolio service is down and the fallback is refused.
+      const { ctx, page } = await open("/dashboard/portfolio/", { me: ME.member, api: answer(503, { "/api/onchain/snapshot": 403 }) });
+      const t = await page.locator("#port-main").innerText();
+      ok("#1043 portfolio: a refused fallback read is a refusal, not $0", /do not have access to these balances/.test(t) && !/\$0/.test(t), t.slice(0, 300));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // An edit refused mid-task: said so, and not kept as if it were saved.
+      let status = 200;
+      const { ctx, page } = await open("/dashboard/", { me: ME.member, api: (u, r) => u.pathname.startsWith("/api/watchlist/") && status !== 200 ? json(r, status, { success: false }) : answer(200)(u, r) });
+      status = 401;
+      await page.selectOption("#defi-wl-protocol", { index: 1 });
+      await page.waitForTimeout(500);
+      const t = await page.locator("#defi-watchlist").innerText();
+      ok("#1043 watchlist: a refused save says the change was not saved and takes no more edits",
+        /last change was not saved/.test(t) && !/offline/.test(t) && (await page.locator("#defi-wl-protocol").count()) === 0, t);
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // The rule form reads wallets and channels too.
+      const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: answer(403) });
+      await page.click("#rule-new-btn");
+      await page.waitForTimeout(500);
+      const t = await page.locator("#rule-channels").innerText();
+      ok("#1043 rule form 403: refused channels are not 'add a channel first'", /could not be loaded/.test(t) && !/Add a delivery channel/.test(t), t);
+      await ctx.close();
+      const w = await open("/dashboard/alerts/", { me: ME.member, api: answer(403) });
+      await w.page.unroute("**/*").catch(() => {});
+      await w.page.route("**/api/wallets", (r) => json(r, 403, { success: false }));
+      await w.page.route("**/api/auth/me", (r) => json(r, 200, ME.member));
+      await w.page.evaluate(() => window.DefiAuth.refresh());
+      await w.page.click("#rule-new-btn");
+      await w.page.waitForTimeout(500);
+      const o = await w.page.locator("#rule-wallet").textContent();
+      ok("#1043 rule form 403: a refused wallet list is not 'No linked wallets'", /could not be loaded/.test(o) && !/No linked wallets/.test(o), o);
+      await w.ctx.close();
+    });
+    // The session can answer before dashboard.js has loaded. The page must still
+    // learn which wallet is signed in, or that nobody is.
+    const OTHER = "0x" + "b2".repeat(20);
+    for (const [label, me, status, stored, want, never] of [
+      ["signed in", ME.member, 200, null, /No score yet/, /Sign in with your wallet/],
+      ["ended session", ME.member, 401, null, /Session ended — sign in again/, /Sign in with your wallet/],
+      ["refused", ME.member, 403, null, /Score access denied/, /Sign in with your wallet/],
+      ["signed out, earlier wallet saved", null, 200, OTHER, /Sign in with your wallet/, /No score yet/],
+    ]) jobs.push(async () => {
+      const { ctx, page } = await open("/account/privacy/", { me, api: answer(status) });
+      await page.evaluate((w) => w ? localStorage.setItem("defi.wallet", w) : localStorage.removeItem("defi.wallet"), stored);
+      let session = false, early = null;
+      page.on("response", (r) => { if (r.url().includes("/api/auth/me")) session = true; });
+      await page.route(/\/assets\/js\/dashboard\.js/, async (r) => {
+        for (let i = 0; i < 50 && !session; i++) await new Promise((d) => setTimeout(d, 50));
+        await new Promise((d) => setTimeout(d, 400));
+        early = await page.evaluate(() => window.DefiAuth.snapshot().ready && !window.DefiState);
+        await r.continue();
+      });
+      await page.goto(base + "/dashboard/score/");
+      await page.waitForTimeout(1200);
+      const t = await page.evaluate(() => document.getElementById("defi-main").innerText);
+      ok(`#1043 late dashboard.js, ${label}: the session did answer first`, early === true, early);
+      ok(`#1043 late dashboard.js, ${label}: the page follows the session`, want.test(t) && !never.test(t), t.slice(0, 600));
+      ok(`#1043 late dashboard.js, ${label}: active wallet`, (await page.evaluate(() => window.DefiState.wallet)) === (me ? WALLET : null));
+      await ctx.close();
+    });
+    await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
+  }
+
   await browser.close();
   server.close();
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);

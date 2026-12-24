@@ -35,7 +35,7 @@
     var g = ans.snapshot.rating || {};
     return { subject_type: "asset", asset_id: ans.asset.asset_id, snapshot_id: ans.snapshot.snapshot_id, value: g.value, band: g.band,
       status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version || ans.snapshot.model_version,
-      horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of };
+      horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of, critical_condition: ans.snapshot.critical_condition };
   }
 
   function banners(ans) {
@@ -128,6 +128,7 @@
     var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
     $("rr-title").textContent = name;
     $("rr-crumb").textContent = name;
+    $("rr-crumb").parentNode.setAttribute("data-as-of", day(ans.snapshot.as_of)); // the URL names a snapshot, not a date (#536)
     document.title = name + " (demo) · DeFi Scoring";
     $("rr-banners").innerHTML = banners(ans);
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);

@@ -12,6 +12,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let method = "email";
   let googleOpened = false;
   let googleFails = false;
+  let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
   await context.addInitScript(address => {
     const detail = {
@@ -39,7 +40,18 @@ module.exports = async function accountLoginCases(browser, base) {
           ? reply(200, { success: true, user: { primary_wallet: null }, subscription: { tier: "free" } })
           : reply(401, { success: false });
       case "/api/auth/identities":
-        return reply(200, { success: true, [method]: true });
+        return reply(200, { success: true, [method]: true, ...extra });
+      case "/api/auth/identities/google":
+        assert.equal(req.method(), "DELETE");
+        removals++;
+        if (removeError) return reply(removeError === "recent_signin_required" ? 403 : 500, { success: false, error: removeError });
+        extra = {};
+        return reply(200, { success: true, removed: "google", sessions_ended: 0 });
+      case "/api/auth/sessions/revoke-all":
+        assert.equal(req.method(), "POST");
+        if (revokeFails) return reply(500, { success: false, error: "internal_error" });
+        signedIn = false;
+        return reply(200, { success: true, sessions_ended: 3 });
       case "/api/auth/methods":
         return reply(200, { wallet: true, email: enabled, google: enabled });
       case "/api/wallets":
@@ -91,7 +103,7 @@ module.exports = async function accountLoginCases(browser, base) {
     assert.equal(new URL(page.url()).origin, base);
     assert.ok(await page.getByRole("button", { name: "Link a crypto wallet" }).isVisible());
     assert.ok(await page.getByRole("button", { name: "Link a Google account" }).isVisible());
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByRole("button", { name: "Continue with Google" }).waitFor();
     await page.goto(base + "/account/?next=" + encodeURIComponent("/dashboard/settings/"));
     await page.getByRole("button", { name: "Continue with Google" }).click();
@@ -134,6 +146,44 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.getByRole("button", { name: "Link a Google account" }).click();
     await page.getByText("Linked sign-in methods: Google.").waitFor();
     assert.equal(new URL(page.url()).pathname, "/account/");
+    // #255: the only method has no remove button; with a second one it can be
+    // removed, a refusal is explained, and a dismissed question sends nothing.
+    const removeGoogle = page.getByRole("button", { name: "Remove Google sign-in" });
+    assert.equal(await removeGoogle.isVisible(), false);
+    method = "wallet";
+    extra = { google: true };
+    await page.goto(base + "/account/");
+    await removeGoogle.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Remove email sign-in" }).isVisible(), false);
+    const asked = page.waitForEvent("dialog");
+    // confirm() stops the page until it is answered, so a click awaited first
+    // can wait for ever when the machine is busy.
+    const clicked = removeGoogle.click();
+    await (await asked).dismiss();
+    await clicked;
+    assert.equal(removals, 0);
+    page.on("dialog", d => d.accept());
+    removeError = "recent_signin_required";
+    await removeGoogle.click();
+    await page.getByRole("alert").filter({ hasText: "sign in again, then remove Google" }).waitFor();
+    removeError = "internal_error";
+    await removeGoogle.click();
+    await page.getByRole("alert").filter({ hasText: "could not be removed" }).waitFor();
+    assert.ok(await page.getByText("Linked sign-in methods: crypto wallet, Google.").isVisible());
+    removeError = null;
+    await removeGoogle.click();
+    await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
+    await page.getByText("Google sign-in was removed.").waitFor();
+    assert.equal(await removeGoogle.isVisible(), false);
+    // Sign out on every device: a failure is never shown as signed out.
+    const everywhere = page.getByRole("button", { name: "Sign out on every device" });
+    revokeFails = true;
+    await everywhere.click();
+    await page.getByRole("alert").filter({ hasText: "other devices may still be signed in" }).waitFor();
+    assert.ok(await page.getByRole("heading", { name: "Your account" }).isVisible());
+    revokeFails = false;
+    await everywhere.click();
+    await page.getByRole("heading", { name: "Sign in to your account" }).waitFor();
     signedIn = false;
     enabled = false;
     await page.goto(base + "/account/");

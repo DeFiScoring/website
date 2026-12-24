@@ -241,6 +241,18 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("#190 NAV: 5 minutes past the disclosed bound is overdue and withholds NAV", navDim(overdue).nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && overdue.display.size.nav_total === null, navDim(overdue));
   const abst = ev(withNav("rwa_nav_abstain_5min", 10 + fiveMin, { frequency_days: 30 }));
   check("#190 NAV: 5 minutes past the abstention limit is stale", navDim(abst).nav_stale_reason === "nav_age_past_abstention_limit", navDim(abst));
+  // Owner decisions 2026-12-23 (#190): later-dated and conflicting NAVs support no figure.
+  const later = ev(withNav("rwa_nav_later", 1, { frequency_days: 7, valuation_at: daysBefore(-1) }));
+  check("#190 NAV: valued after the evaluation time is insufficient, with no age and no total", navDim(later).state === "insufficient" && navDim(later).reason === "nav_valued_after_evaluation_time"
+    && later.display.nav_age_days === null && later.display.size.nav_total === null && later.display.nav_total_withheld === "nav_valued_after_evaluation_time" && later.display.size.distributed === 1_000_000, navDim(later));
+  check("#190 NAV: a later-dated valuation is not rated", run(withNav("rwa_nav_later_dec", 1, { frequency_days: 7, valuation_at: daysBefore(-1) })).dec?.state !== "rated");
+  const bad = ev(withNav("rwa_nav_baddate", 1, { frequency_days: 7, valuation_at: "last week" }));
+  check("#190 NAV: a valuation time that is not a date is insufficient, never fresh", navDim(bad).state === "insufficient" && navDim(bad).reason === "nav_valuation_time_invalid" && bad.display.size.nav_total === null, navDim(bad));
+  const second = (id, patch, finding) => complete(id, {}, (l) => { const e = l.find((x) => x.factor === "nav_valuation"); return [...l, { ...e, id: "e_nav_second", finding: { ...e.finding, ...finding }, ...patch }]; });
+  const clash = ev(second("rwa_nav_clash", {}, { frequency_days: 7 }));
+  check("#190 NAV: two different findings on one date conflict and withhold the total", navDim(clash).state === "conflicting" && clash.display.size.nav_total === null && clash.display.nav_total_withheld === "nav_conflicting", navDim(clash));
+  const same = ev(second("rwa_nav_same", {}, {}));
+  check("#190 NAV: two documents that agree still show the total", navDim(same).state === "assessed" && same.display.size.nav_total === 1_150_000 && same.display.nav_total_withheld === null, navDim(same));
   const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
   check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
 }
@@ -312,6 +324,40 @@ check("every reason the module can give for exclusion is in the exclusions artif
   const nav = ev.dimensions.find((d) => d.key === "nav_valuation");
   check("#621: a NAV one minute past its disclosed frequency is stale (age is not rounded before the comparison)",
     nav.state === "stale" && nav.nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && nav.nav_age_days === 1, nav);
+}
+
+// ── evidence fields (#190): priority, instrument, custodian, reviewer, attestation type ──
+{
+  const swap = (factor, fn) => (l) => l.map((e) => (e.factor === factor ? fn(e) : e));
+  const evalWith = (id, over, fn = (l) => l) => evaluateRwa(complete(id, over, fn), FIXTURE_PARAMS, { as_of: AS_OF });
+  const dimOf = (ev, key) => ev.dimensions.find((d) => d.key === key);
+  const base = evalWith("rwa_fields");
+  const legal = dimOf(base, "legal_claim");
+  check("#190: the legal dimension names the priority, the instrument and the structure it read",
+    legal.state === "assessed" && legal.position === "senior_unsecured" && legal.instrument === "fund_share" && legal.structure === "fund_share", legal);
+  const direct = dimOf(evalWith("rwa_direct", {}, swap("legal_claim", (e) => ({ ...e, finding: { ...e.finding, instrument: "direct_claim" } }))), "legal_claim");
+  check("#190: a direct_claim finding on a fund_share subject is conflicting, never assessed",
+    direct.state === "conflicting" && direct.conflict_reason === "instrument_differs_from_structure" && direct.severity === undefined, direct);
+  const noInst = dimOf(evalWith("rwa_noinst", {}, swap("legal_claim", (e) => ({ ...e, finding: { position: "senior_secured" } }))), "legal_claim");
+  check("#190: an unstated instrument is insufficient and is named", noInst.state === "insufficient" && noInst.missing_indicators.includes("instrument"), noInst);
+  const d = complete("rwa_nocust");
+  const noCust = evaluateRwa({ ...d, entities: { ...d.entities, custodians: [] } }, FIXTURE_PARAMS, { as_of: AS_OF });
+  const cust = dimOf(noCust, "issuer_custodian");
+  check("#190: no custodian entity is insufficient, not independence", cust.state === "insufficient" && cust.missing_indicators.includes("custodian") && cust.severity === undefined, cust);
+
+  const unread = evalWith("rwa_norev", {}, swap("settlement", (e) => ({ ...e, reviewers: [] })));
+  check("#190: a finding with no reviewer is not read, and the reason is listed",
+    dimOf(unread, "settlement").state === "insufficient" && unread.ignored_evidence.some((x) => x.factor === "settlement" && x.reason === "no_reviewer"), unread.ignored_evidence);
+  const counter = evalWith("rwa_counter", {}, (l) => { const e = l.find((x) => x.factor === "legal_claim");
+    return [...l, { ...e, id: "e_counter", contradicts: e.id, reviewers: [], document_date: daysBefore(2), finding: { instrument: "fund_share", position: "equity_like" } }]; });
+  check("#190: unreviewed counterevidence is never dropped: the factor stays conflicting",
+    dimOf(counter, "legal_claim").state === "conflicting" && !counter.ignored_evidence.some((x) => x.id === "e_counter"), dimOf(counter, "legal_claim"));
+  const att = (finding) => evalWith("rwa_att", {}, swap("reserve_attestation", (e) => ({ ...e, finding: { ...e.finding, ...finding } })));
+  const shown = (ev) => dimOf(ev, "reserve_attestation").attestation;
+  check("#190: the attestation type is shown as the document states it", shown(att({ type: "attestation" }))?.type === "attestation" && shown(att({ type: "audit" }))?.type === "audit", shown(att({})));
+  check("#190: an unstated attestation type is shown as null, never as an audit", shown(att({ type: undefined }))?.type === null, shown(att({ type: undefined })));
+  check("#190: an unstated reporting period is flagged; a stated one is not",
+    att({ period_end: undefined }).notes.includes("attestation_period_unstated") && !att({ period_end: daysBefore(20) }).notes.includes("attestation_period_unstated"), att({ period_end: daysBefore(20) }).notes);
 }
 
 const failed = results.filter((r) => !r.ok);
