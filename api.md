@@ -1542,6 +1542,80 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
 }
 ```
 
+### Peers and comparison
+
+The peer group of an asset is its recorded class and sub-class. `peers` lists the assets of the published ranking in the same group, `others` the rest. An asset without a recorded class has no peer group, and `reason` says so.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+    "status": "no_peer_group",
+    "reason": "no class is recorded",
+    "peer_group": null,
+    "peers": [],
+    "members_not_ranked": 0,
+    "others": [
+      {
+        "asset_id": "ast_3cy62fav4addjp93b11y6vt57v",
+        "symbol": "PL2",
+        "rank": 2,
+        "peer_group_id": null,
+        "rating_summary": { "status": "not_published", "value": null, "band": null }
+      }
+    ],
+    "ratings_status": "read"
+  },
+  "status": "populated"
+}
+```
+
+A comparison takes two to four asset identifiers in `ids`. Read `comparability.comparable` before you compare the values: it is true only if all four checks pass, and a check that cannot be made has failed. The answer never names a better asset.
+
+```http
+GET /api/v1/compare?ids=ast_5nq739atpdgetmqt0shkh58pwb,ast_3cy62fav4addjp93b11y6vt57v
+```
+
+```json
+// 200
+{
+  "data": {
+    "subjects": [
+      {
+        "status": "ok",
+        "asset_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+        "symbol": "PL0",
+        "peer_group": null,
+        "peer_group_reason": "no class is recorded",
+        "rank": 1,
+        "rank_status": "ranked",
+        "cap_usd": "10500000.000000",
+        "rating": { "status": "not_published", "value": null, "band": null, "as_of": null },
+        "model_version": null,
+        "dimensions": []
+      }
+    ],
+    "trimmed": [],
+    "max": 4,
+    "comparability": {
+      "comparable": false,
+      "as_of_spread_hours": null,
+      "max_spread_hours": 24,
+      "checks": [
+        { "key": "subject_type", "ok": true, "label": "Same subject type", "detail": "All are assets." },
+        { "key": "peer_group", "ok": false, "label": "Same peer group", "detail": "Not true peers: PL0 has no peer group (no class is recorded); PL2 has no peer group (no class is recorded)." }
+      ]
+    }
+  },
+  "status": "partial"
+}
+```
+
 ### Unknown routes
 
 ```http

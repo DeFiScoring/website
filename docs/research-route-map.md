@@ -45,7 +45,8 @@ reads it through `assets/js/research-live.js` and `api-client.js`, which
 | asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | Timeline is not served, except accepted corrections, which come from `/assets/{id}/corrections`. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
 | export on asset | `/assets/{id}/evidence?format=json` or `csv` | None. The server applies the licence register. |
 | rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | Methodology changes are not served. |
-| peers, compare, changelog | not served | "Not served by the read API yet", without a request. |
+| peers, compare | `/assets/{id}/peers`, `/compare` (#219) | An asset with no recorded class, or no single sub-class, has no peer group. Peers are assets of the published ranking only. The verdict and its reasons are the server's. |
+| changelog | not served | "Not served by the read API yet", without a request. |
 
 A refusal (401, 403, 429), an outage, a timeout, a cut connection and an
 unreadable body are all "unavailable". "Not found" needs the API's own
@@ -65,8 +66,8 @@ never reads a missing route as "this asset does not exist".
    cohort passes 5,000 rows.
 2. **Licence grants (#222, #195).** The register clears no source for the API
    channel, so every source value on the asset page is withheld.
-3. **Compare, peers, timeline (#218, #219).** Comparability flags must come
-   from the server. Until a route exists, live mode says so.
+3. **Timeline (#218).** Until a route exists, live mode says so. Compare and
+   peers are served; they need recorded classes and sub-classes to find peers.
 
 ## Shared modules
 

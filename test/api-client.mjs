@@ -208,7 +208,7 @@ const errBody = (code, message = "x") => ({ data: { error: { code, message } }, 
   const f = stubFetch(() => ({ status: 200, body: rk.body }));
   const api = Api.create({ mode: "live", fetch: f });
   const kinds = [
-    await api.timeline("ast_x"), await api.peers("ast_x"), await api.compare({ ids: ["a", "b"] }),
+    await api.timeline("ast_x"),
     await api.rating("snp_x"), await api.methodologyChanges(), await api.licences(),
   ].map((r) => r.error && r.error.kind);
   check("pending routes → unserved without a request", kinds.every((k) => k === "unserved") && f.calls.length === 0, { kinds, calls: f.calls.length });

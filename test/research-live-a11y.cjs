@@ -91,7 +91,9 @@ async function asset(browser, base, vp) {
   await sound(o, vp, "asset");
   const t = await text(page);
   ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
-  ok(`${vp.name} asset: peers and timeline say they are not served, once each`, (t.match(/not served by the read API/g) || []).length === 2, t.match(/not served.{0,20}/g));
+  ok(`${vp.name} asset: only the timeline says it is not served`, (t.match(/not served by the read API/g) || []).length === 1, t.match(/not served.{0,20}/g));
+  const peer = await page.waitForSelector(`[data-section="peers"] [data-peer="${world.stale}"]`, { timeout: 8000 }).then((e) => e.innerText(), () => "");
+  ok(`${vp.name} asset: names its peer group and its one peer, with the peer's rating state`, /Protocol tokens: governance/.test(await text(page)) && /PL2/.test(peer) && !/null|undefined|\bNaN\b/.test(peer) && (await page.$$('[data-section="peers"] [data-peer]')).length === 1, peer);
   const dl = await page.$$eval("a[download]", (as) => as.map((a) => { const s = getComputedStyle(a); return { h: a.getAttribute("href"), c: s.color, b: s.backgroundColor }; }));
   ok(`${vp.name} asset: both downloads are links to this snapshot, with readable text`, dl.length === 2 && dl.every((d) => d.h.endsWith(world.riskSnapshot) && d.c !== d.b), dl);
   const thin = await page.$$eval("#ra-dims-table td, #ra-evidence-table td, #ra-evidence-table th", (c) => c.filter((e) => e.offsetParent && e.getBoundingClientRect().width < 60).length);
@@ -195,7 +197,7 @@ async function states(browser, base, vp) {
   await o.ctx.close();
 
   for (const [name, url, re] of [["retired asset", "/research/asset/?id=" + world.tomb, /identifier is retired/], ["unknown asset", "/research/asset/?id=ast_00000000000000000000000000", /is recorded|No asset/],
-    ["compare", `/research/compare/?ids=${world.rated},${world.stale}`, /Comparison is not served/], ["changelog", "/research/changelog/", /not served/]]) {
+    ["changelog", "/research/changelog/", /not served/]]) {
     if (name === "changelog") {
       const p = await H.newPage(browser, base, { width: vp.width, height: vp.height });
       await p.ctx.addInitScript(() => { window.DEFI_RESEARCH_LIVE = true; });
@@ -210,16 +212,54 @@ async function states(browser, base, vp) {
   }
 }
 
+async function compare(browser, base, vp) {
+  const url = (ids) => "/research/compare/?ids=" + ids.join(",");
+  let o = await open(browser, base, vp, url([world.rated, world.stale])), page = o.page;
+  await page.waitForSelector("#rc-table", { timeout: 8000 }).catch(() => {});
+  await sound(o, vp, "compare");
+  ok(`${vp.name} compare: two peers pass all four checks`, (await page.$$('.rc-checks [data-ok="true"]')).length === 4 && !(await page.$('.rc-checks [data-ok="false"]')), await text(page));
+  // Keyboard: pick an asset outside the group and add it.
+  await page.focus("#rc-pick");
+  ok(`${vp.name} compare: the picker keeps assets outside the group apart, with the reason`, /not a peer: in Stablecoins: fiat backed/.test(await page.textContent("#rc-pick")) && /Not peers of/.test(await page.getAttribute("#rc-pick optgroup:last-child", "label")));
+  await page.selectOption("#rc-pick", world.unrated);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('#rc-banners [data-check="peer_group"]', { timeout: 8000 }).catch(() => {});
+  const t = await text(page);
+  ok(`${vp.name} compare: an asset of another group gives visible warnings and turns off the "Differs" marks`, /Not true peers/.test(t) && /No published rating for/.test(t) && !(await page.$("[data-differs]")), t.slice(0, 600));
+  ok(`${vp.name} compare: the unrated asset has no figure and no blank date`, /No published rating/.test(await page.innerText("#rc-table")) && /Not dated/.test(await page.innerText("#rc-table")) && !/null|undefined|NaN/.test(t));
+  ok(`${vp.name} compare: focus stays on the picker and the address holds all three, in order`, (await page.evaluate(() => document.activeElement.id)) === "rc-pick" && new URL(page.url()).searchParams.get("ids") === [world.rated, world.stale, world.unrated].join(","), page.url());
+  await sound(o, vp, "compare, not peers");
+  await page.goBack();
+  await page.waitForSelector('.rc-checks [data-check="peer_group"][data-ok="true"]', { timeout: 8000 }).catch(() => {});
+  ok(`${vp.name} compare: Back returns to the first two`, (await page.$$("#rc-table thead [data-subject]")).length === 2 || (await page.$$("#rc-table [data-subject]")).length === 2);
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, url([world.rated, world.tomb, "ast_00000000000000000000000000"]));
+  ok(`${vp.name} compare: a retired and an unknown identifier are explained, not tabulated`, Boolean(await o.page.$('[data-subject-problem="tombstoned"]')) && Boolean(await o.page.$('[data-subject-problem="not_found"]')) && !/null|undefined/.test(await text(o.page)), (await text(o.page)).slice(0, 500));
+  await sound(o, vp, "compare, problem assets");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, url([world.rated, world.stale]), { over: (p) => (/\/compare/.test(p) ? { status: 503 } : null) });
+  ok(`${vp.name} compare: with the route down nothing is compared and there is a way to retry`, !(await o.page.$("#rc-table")) && /Try again/.test(await text(o.page)), (await text(o.page)).slice(0, 300));
+  await o.ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/asset/index.html");
   const L = await import("./lib/research-live-world.mjs");
   world = await L.buildLiveWorld(); answer = L.answer;
+  const { assertLabel } = await import("../worker/lib/classification.js");
+  const at = Date.parse("2026-11-10T00:00:00Z");
+  for (const [id, label, subLabel] of [[world.rated, "protocol_token", "governance"], [world.stale, "protocol_token", "governance"], [world.unrated, "stablecoin", "fiat_backed"]]) {
+    await assertLabel(world.db, { subjectId: id, label, subLabel, primary: true, effectiveAt: at }, { sourceRef: "steward", observedAt: at, recordedAt: at + 1000, recordedBy: "steward:fixture", evidenceLocator: "fixture:live-a11y#" + id, evidenceHash: null }, { reason: "compare fixture" });
+  }
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); }
     }));
   } finally {
     await browser.close();
