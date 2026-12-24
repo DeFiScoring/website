@@ -90,3 +90,6 @@ async function check(e) {
 }
 
 load();
+// Another link opened in this tab, or the page brought back by the Back button: ask the server again.
+addEventListener("hashchange", () => location.reload());
+addEventListener("pageshow", (e) => { if (e.persisted) load(); });

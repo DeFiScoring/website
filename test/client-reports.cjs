@@ -270,6 +270,12 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(noKey.page, "Signature not checked");
   ok("a key that is not available says 'not checked', not 'changed' or 'verified'", /not available/.test(await inner(noKey.page, "#sr-result")));
   await noKey.ctx.close();
+  const wrong = await person(null, url1.slice(base.length));
+  await seen(wrong.page, "This is the current version");
+  await wrong.page.evaluate(() => { location.hash = "x".repeat(43); });
+  await seen(wrong.page, "This link does not open a report");
+  ok("another link opened in the same tab replaces the first; a wrong one shows nothing", !(await wrong.page.content()).includes(C1.sha256));
+  await wrong.ctx.close();
   // The stored object was changed behind the server.
   const key = C1.object_key, real = objects.get(key);
   objects.set(key, new TextEncoder().encode("tampered"));
