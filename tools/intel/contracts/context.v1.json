@@ -119,7 +119,7 @@
     "item": "<<ITEM nonce [C#] trust=... record=... source=path:Lx-Ly@commit12 [truncated] [injection-suspect]>> ... <<END ITEM nonce [C#]>>",
     "footer": "<<END CONTEXT nonce>>",
     "nonce": "first 16 hex of sha256(manifest, query, ranked hit ids)",
-    "escaping": "<< and >> become ‹‹ and ››; control and bidi characters removed; a record whose text contains the nonce, before or after escaping, is excluded; a record id with spaces, control characters or angle brackets is a malformed hit"
+    "escaping": "<< and >> become ‹‹ and ››; control, bidi, zero-width, variation-selector and tag characters removed; a record whose text contains the nonce, before or after escaping, is excluded; a record id with spaces, control characters or angle brackets is a malformed hit"
   },
   "invariants": [
     "No item from an unverified or revoked generation.",

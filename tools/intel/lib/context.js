@@ -102,7 +102,10 @@ export const estimateTokens = (s) => Math.ceil(enc.encode(s).length / 3);
 export function escapeItemText(text) {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '') // controls and bidi overrides
+    .replace(/[\u0085\u2028\u2029]/g, ' ') // line breaks a citation's line count would not see
+    // Everything a reader does not see but a model may: controls, bidi overrides, zero-width
+    // characters, variation selectors and the tag block, which can spell a hidden sentence.
+    .replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/<</g, '‹‹').replace(/>>/g, '››');
 }
 
@@ -124,7 +127,7 @@ const PRINTABLE_ID = /^[^\s<>\p{C}]{1,256}$/u;
 
 function validProvenance(p, lineCount) {
   if (!p || typeof p !== 'object') return false;
-  if (typeof p.path !== 'string' || p.path.length > 512 || /^[A-Za-z]:/.test(p.path) || /[\\\s<>\u0000-\u001f]/.test(p.path)
+  if (typeof p.path !== 'string' || p.path.length > 512 || /^[A-Za-z]:/.test(p.path) || /[\\\s<>\u0000-\u001f]/.test(p.path) || escapeItemText(p.path) !== p.path
     || p.path.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return false;
   if (typeof p.commit !== 'string' || !COMMIT.test(p.commit)) return false;
   if (!Number.isSafeInteger(p.line_start) || !Number.isSafeInteger(p.line_end) || p.line_start < 1 || p.line_end < p.line_start) return false;
