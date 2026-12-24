@@ -22,6 +22,14 @@ function check(name, cond, detail) {
 }
 const js = (f) => fs.readFileSync(path.join(root, "assets/js", f), "utf8");
 const w = await buildLiveWorld();
+{ // One ranked asset is deployed on Ethereum, recorded before the snapshot was published.
+  const { addDeployment } = await import("../worker/lib/registry.js");
+  const { mintId } = await import("../worker/lib/registry-lifecycle.js");
+  const at = Date.UTC(2026, 9, 25);
+  const d = await addDeployment(w.db, { id: mintId("deployment"), assetId: w.ranked, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + "d".repeat(40), tokenStandard: "erc20", decimals: 18, validFrom: at },
+    { sourceRef: "steward", observedAt: at, recordedAt: at, recordedBy: "steward:fixture", evidenceLocator: "fixture://live" }, { reason: "fixture", eventKey: "live:deployment" });
+  if (d.status !== "applied") throw new Error(JSON.stringify(d));
+}
 
 // over(path, search) may return a Response, throw, or return null to let the real handler answer.
 // `bare` removes the names #1423 puts on ranking rows, so both forms of the API are covered.
@@ -34,7 +42,7 @@ function load({ over = () => null, cleared = true, preload = true, bare = false 
     const r = (await over(x.pathname, x.searchParams)) || await answer(w, x.pathname + x.search, { cleared });
     if (!bare || !/^\/api\/v1\/rankings\/[a-z]+$/.test(x.pathname) || r.status !== 200) return r;
     const b = await r.json();
-    b.data.forEach((d) => { for (const k of ["ticker", "display_name", "class", "null_reasons"]) delete d[k]; });
+    b.data.forEach((d) => { for (const k of ["ticker", "display_name", "class", "chains", "null_reasons"]) delete d[k]; });
     return json(200, b);
   };
   const scripts = [];
@@ -63,6 +71,14 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: only served routes are asked, with parameters they accept", calls.length === 3 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
   check("index: search and sort work on the whole snapshot", (await S.rankings({ cohort: "fungible", q: a.rows[1].symbol })).total === 1 &&
     (await S.rankings({ cohort: "fungible", sort: "-rank" })).rows[0].rank === Math.max(...w.ranks.map((r) => r.rank || 0)));
+  const on = a.rows.filter((r) => r.chains.includes("eip155:1")), chained = await S.rankings({ cohort: "fungible", chain: "eip155:1" });
+  check("index: the chain filter keeps ranks as published and lists the chains there are", a.chains.includes("eip155:1") && on.length > 0 && chained.total === on.length && chained.unfiltered === a.total &&
+    chained.rows.every((r) => r.rank === a.rows.find((x) => x.asset_id === r.asset_id).rank), [a.chains, chained.total]);
+  const old = await load({ over: async (p, q) => { // rows with names, from an API that does not serve chains yet
+    if (p !== RANK) return null;
+    const b = await (await answer(w, p + "?" + q, { cleared: true })).json(); b.data.forEach((d) => { delete d.chains; }); return json(200, b);
+  } }).S.rankings({ cohort: "fungible", chain: "eip155:1" });
+  check("index: when rows do not state their chains the filter is off and says so, and no asset is hidden", old.ok && old.total === a.total && old.unsupported.includes("chain") && old.notices.some((n) => n.title === "Filters" && /chain/.test(n.detail)), old);
   const none = await S.rankings({ cohort: "nft" });
   check("index: a cohort with no snapshot says so", !none.ok && none.reason === "not-found" && /No ranking has been published/.test(none.message), none);
   const early = await S.rankings({ cohort: "fungible", as_of: "2025-01-01" });

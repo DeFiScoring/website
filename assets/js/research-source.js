@@ -56,6 +56,7 @@
 
   function matches(row, q) {
     if (q.cls && row.classes.indexOf(q.cls) < 0) return false;
+    if (q.chain && (row.chains || []).indexOf(q.chain) < 0) return false;
     if (q.band && (row.rating.band || "none") !== q.band) return false;
     if (q.status && row.rating.status !== q.status) return false;
     if (q.q) {
@@ -115,6 +116,7 @@
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
+      chains: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.chains || []); }, [])),
     });
   }
 
@@ -160,7 +162,7 @@
     });
   }
 
-  // q: { cohort, as_of, cls, band, status, q, sort, page }
+  // q: { cohort, as_of, cls, chain, band, status, q, sort, page }
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
     return live() ? fromLive("rankings", q) : fixtureRankings(q).catch(function (e) {

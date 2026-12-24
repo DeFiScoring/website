@@ -34,6 +34,8 @@ const settled = (page) => page.waitForFunction(() => {
 }, null, { timeout: 10000 });
 const rowIds = (page) => page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => tr.dataset.asset));
 const liveText = (page) => page.evaluate(() => (document.querySelector("#research-index [data-defi-live]") || {}).textContent || "");
+// The page writes its announcement just after the rows, so wait for it; false when it never comes.
+const announced = (page, text) => page.waitForFunction((t) => ((document.querySelector("#research-index [data-defi-live]") || {}).textContent || "").includes(t), text, { timeout: 3000 }).then(() => true, () => false);
 const fits = async (page, vp) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   return { ok: w <= vp.width, w };
@@ -89,6 +91,25 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name}: paging moves focus to the table and updates the URL`,
     (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "rs-table" && /page=2/.test(page.url()));
   ok(`${vp.name}: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function chainFilter(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  await page.focus("#rs-chain");
+  await page.selectOption("#rs-chain", { label: "Demo chain 990002" });
+  await page.focus("#rs-q");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  const ids = await rowIds(page), f = await fits(page, vp);
+  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await announced(page, "3 of 30 assets match") && f.ok, { ids, url: page.url(), f });
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name}: reload keeps the chain filter`, (await rowIds(page)).join() === ids.join() && await page.inputValue("#rs-chain") === "eip155:990002", page.url());
+  await page.goto(base + "/research/?chain=eip155:1");
+  await settled(page);
+  ok(`${vp.name}: a chain in the link that no asset here is on is shown by name, with a way to clear it`, (await rowIds(page)).length === 0 && await page.$eval("#rs-chain", (s) => s.selectedOptions[0].textContent) === "Ethereum" && /clear/i.test(await page.innerText("#rs-results")), await page.innerText("#rs-results"));
   await ctx.close();
 }
 
@@ -178,7 +199,7 @@ async function states(browser, base, vp) {
   await settled(o.page);
   ok(`${vp.name} zero matches: empty state with Clear filters`, /No matches/.test(await o.page.$eval("#rs-results", (el) => el.innerText)) &&
     !!(await o.page.$('#rs-results a:has-text("Clear filters")')));
-  ok(`${vp.name} zero matches announced`, /0 assets match/.test(await liveText(o.page)));
+  ok(`${vp.name} zero matches announced`, await announced(o.page, "0 assets match"), await liveText(o.page));
   await o.page.click('#rs-results a:has-text("Clear filters")');
   await settled(o.page);
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
@@ -451,7 +472,8 @@ async function cohortExport(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await loaded(browser, base, vp);
       await subjectSearch(browser, base, vp);
-      await keyboardAndDeepLink(browser, base, vp);
+      await chainFilter(browser, base, vp);
+    await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);

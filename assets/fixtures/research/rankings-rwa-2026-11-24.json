@@ -34,6 +34,9 @@
    "classes": [
     "rwa"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "2677200000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 1,
@@ -60,6 +63,9 @@
    "symbol": "TWC",
    "classes": [
     "rwa"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "2134000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -88,6 +94,9 @@
    "classes": [
     "defi-token",
     "rwa"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "766300000",
    "cap_as_of": "2026-11-24T00:00:00Z",

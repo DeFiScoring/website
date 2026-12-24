@@ -158,6 +158,9 @@ a = await SRC.rankings({ q: "kel" });
 check("search by ticker finds both KEL assets", a.total === 2);
 a = await SRC.rankings({ q: fung[0].asset_id.slice(0, 12) });
 check("search by identifier prefix", a.total === 1 && a.rows[0].asset_id === fung[0].asset_id);
+a = await SRC.rankings({ chain: "eip155:990002" });
+check("chain filter: only assets on that chain, with the rank they have in the whole list", a.total === 3 && a.rows.every((r) => r.chains.join() === "eip155:990002") && a.rows.every((r) => r.rank > 1) && a.chains.length === 2, a);
+check("chain filter: a chain no asset is on matches nothing", (await SRC.rankings({ chain: "eip155:1" })).total === 0);
 a = await SRC.rankings({ cls: "rwa" });
 check("class filter includes multi-class assets", a.rows.some((r) => r.symbol === "TBL26") && a.rows.every((r) => r.classes.includes("rwa")));
 a = await SRC.rankings({ band: "none" });
@@ -190,6 +193,12 @@ check("research-index.js never sorts or filters rows itself", !/rows\.(sort|filt
 check("research-index.js reads data only through DefiResearchSource", !/fetch\(/.test(code) && code.includes("SRC.rankings("));
 check("research page is noindex and out of the sitemap while data is demo",
   /^noindex: true$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")) && /^sitemap: false$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")));
+
+{
+  const { CHAINS } = await import("../worker/lib/chains.js");
+  const list = (Array.isArray(CHAINS) ? CHAINS : Object.values(CHAINS)).filter((c) => c.chainId), src = /var CHAIN = (\{[\s\S]*?\});/.exec(page)[1], names = JSON.parse(src);
+  check("chain names in the filter are the ones the rest of the product uses", list.length >= 11 && list.every((c) => names["eip155:" + c.chainId] === c.name), list.filter((c) => names["eip155:" + c.chainId] !== c.name).map((c) => c.name));
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");
 suiteResult(checked - failed, failed);

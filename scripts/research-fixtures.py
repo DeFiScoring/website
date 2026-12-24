@@ -22,6 +22,9 @@ def aid(prefix, seed):
 MODEL="asset-2026.12-demo"
 # name, symbol, classes, cap (string or None), severity|None, band, confidence, coverage, status, reason, extra
 BANDS=[(80,"severe"),(60,"high"),(40,"elevated"),(20,"moderate"),(0,"low")]
+# Three assets sit on a second demo chain, so the chain filter has two options.
+SECOND_CHAIN={"Meridian Dollar","Orrery","Kelvin Labs"}
+def chain_of(name): return 990002 if name in SECOND_CHAIN else 990001
 def band(v):
     for f,b in BANDS:
         if v>=f: return b
@@ -83,7 +86,7 @@ def build(as_of, snap, spec, overrides, model=MODEL):
     rows=[]
     for (name,sym,cls,cap,sev,conf,cov) in spec:
         a=aid("ast", name)
-        r={"asset_id":a,"name":name,"symbol":sym,"classes":cls,"cap_usd":cap,"cap_as_of":as_of,
+        r={"asset_id":a,"name":name,"symbol":sym,"classes":cls,"chains":[f"eip155:{chain_of(name)}"],"cap_usd":cap,"cap_as_of":as_of,
            "rank":None,"rank_status":"ranked","rank_reason":None,
            "rating":{"value":sev,"band":band(sev) if sev is not None else None,"direction":"higher_is_more_risk",
                      "horizon":"P30D","model_version":model,"snapshot_id":snap,"as_of":as_of,
@@ -330,7 +333,7 @@ for r in rows+rwa:
     if key=="MIN": tl=[]
     tl.sort(key=lambda e:(e["occurred_at"],e["id"]))
     asset={"asset_id":r["asset_id"],"name":r["name"],"symbol":r["symbol"],"classes":r["classes"],"subject_type":"asset",
-           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":"eip155:990001/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":"Demo chain 990001"}],
+           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":f"eip155:{chain_of(r['name'])}/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":f"Demo chain {chain_of(r['name'])}"}],
            "issuer":{"entity_id":aid("ent",r["name"]),"name":r["name"]+" Demo Issuer"} if "rwa" in r["classes"] or "stablecoin" in r["classes"] else None,
            "relationships":[],"lifecycle":{"status":"active"}}
     if key=="Kelvin Bridged AUR":

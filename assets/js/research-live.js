@@ -118,7 +118,7 @@
     function selfNamed(r) { return "display_name" in r || "ticker" in r; }
     function named(item) {
       var id = item.id || item.subject.subject_id;
-      return { name: item.display_name || item.ticker || shortId(id), symbol: item.ticker || "", classes: item.class ? [item.class] : [] };
+      return { name: item.display_name || item.ticker || shortId(id), symbol: item.ticker || "", classes: item.class ? [item.class] : [], chains: item.chains || null };
     }
 
     // ---- Index --------------------------------------------------------------
@@ -130,7 +130,7 @@
       var id = r.subject.subject_id, n = selfNamed(r) ? named(r) : names[id] || { name: shortId(id), symbol: "", classes: [] };
       var cap = valueOf(r) || {};
       return {
-        asset_id: id, name: n.name, symbol: n.symbol, classes: n.classes, rank: r.rank,
+        asset_id: id, name: n.name, symbol: n.symbol, classes: n.classes, chains: r.chains || n.chains || null, rank: r.rank,
         rank_status: r.rank == null ? r.rank_status : r.tie ? "tied" : "ranked",
         rank_reason: r.rank == null ? words(r.reason || cap.reason) || "No reason recorded" : null,
         cap_usd: plain(cap.value), cap_status: cap.value == null ? "unavailable" : "observed", cap_as_of: cap.value == null ? null : inputDate(r) || snapAt,
@@ -180,7 +180,10 @@
         rely: "Ranks and capitalizations are as published. Open an asset for its rating record." }];
       // A shared link can carry a filter this list cannot apply. Say so: the
       // reader must not take the whole list for the filtered one.
-      var ignored = [q.band && "risk band", q.status && "rating status"].filter(Boolean);
+      // A row whose chains are not served cannot be matched, so a filter over
+      // them would hide assets without saying so.
+      var chained = rows.every(function (r) { return r.chains; });
+      var ignored = [q.band && "risk band", q.status && "rating status", q.chain && !chained && "chain"].filter(Boolean);
       if (ignored.length) notices.push({ title: "Filters", detail: "This link asks for one " + ignored.join(" and one ") + ". That filter was not applied, so every asset is listed.", rely: "The cohort, date, class and search in the link were applied." });
       if (/severity$/.test(q.sort || "")) notices.push({ title: "Sort", detail: "This link sorts by risk severity. That order was not applied, so the list is in rank order.", rely: "Ranks are as published." });
       if (measure === AT_NAV) notices.push({ title: "Value at issuer NAV", detail: "These assets are ordered by supply × the net asset value per token that the issuer reports. That is not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens. Each value shows its date." });
@@ -190,9 +193,9 @@
         rely: "Those assets are shown by identifier, and a search finds them only by identifier." });
 
       var tie = snap.tie_policy || {};
-      var page = kit.page(rows, Object.assign({}, q, { band: null, status: null, sort: /severity$/.test(q.sort || "") ? "rank" : q.sort }), true);
+      var page = kit.page(rows, Object.assign({}, q, { band: null, status: null, chain: chained ? q.chain : null, sort: /severity$/.test(q.sort || "") ? "rank" : q.sort }), true);
       return Object.assign(page, {
-        ok: true, demo: false, status: rk.status, notices: notices, unsupported: ["band", "status", "severity"],
+        ok: true, demo: false, status: rk.status, notices: notices, unsupported: ["band", "status", "severity"].concat(chained ? [] : ["chain"]),
         snapshot: {
           id: snap.snapshot_id, cohort: snap.cohort, as_of: snap.snapshot_at, published_at: snap.published_at, demo: false, current: isCurrent && !q.as_of, model_version: null,
           universe_count: c.ranked, universe_note: c.wording || "",
@@ -202,6 +205,7 @@
         },
         latest: isCurrent, current: current, newer_than_current: isCurrent && dates[0] > shown ? dates[0] : null, measure: measure, snapshots: dates, requested_as_of: q.as_of && q.as_of !== shown ? q.as_of : null,
         cohorts: COHORTS, classes: uniq(rows.reduce(function (a, r) { return a.concat(r.classes); }, [])).sort(),
+        chains: uniq(rows.reduce(function (a, r) { return a.concat(r.chains || []); }, [])).sort(),
       });
     }
 

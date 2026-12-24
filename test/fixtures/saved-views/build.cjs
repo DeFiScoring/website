@@ -16,7 +16,7 @@ function build(fixDir) {
   const views = [
     v({ id: "vw_low", kind: "index", name: "Low risk by name", params: { band: "low", sort: "name" } }),
     v({ id: "vw_pinned", kind: "index", name: "Moderate, 24 Nov", params: { band: "moderate" }, pin_mode: "pinned", pinned_as_of: "2026-11-24", pinned_snapshot_id: "ds-demo-2026-11-24" }),
-    v({ id: "vw_old", kind: "index", name: "Old severity view", params_schema_version: 1, params: { rating_band: "elevated", sort: "severity_desc", chain: "ethereum" } }),
+    v({ id: "vw_old", kind: "index", name: "Old severity view", params_schema_version: 1, params: { rating_band: "elevated", sort: "severity_desc", network: "ethereum" } }),
     v({ id: "vw_gone", kind: "index", name: "October snapshot", params: { band: "high" }, pin_mode: "pinned", pinned_as_of: "2026-10-01", pinned_snapshot_id: "ds-demo-2026-10-01",
       retained: false, nearest_retained_as_of: "2026-11-24" }),
     v({ id: "vw_cmp", kind: "compare", name: "Top three", params_schema_version: 1, params: { ids: ids } }),

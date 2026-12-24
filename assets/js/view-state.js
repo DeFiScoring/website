@@ -39,9 +39,10 @@
     index: {
       path: "/research/", version: 2,
       keys: {
-        cohort: { values: ["fungible", "nft"], default: "fungible" },
+        cohort: { values: ["fungible", "nft", "rwa", "rwa-distributed", "rwa-represented"], default: "fungible" },
         as_of: { pattern: DATE, pin: true },
-        class: { pattern: /^[a-z_]{2,32}$/ },
+        class: { pattern: /^[a-z_-]{2,32}$/ },
+        chain: { pattern: /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/ },
         band: { values: ["low", "moderate", "elevated", "high", "severe", "none"] },
         status: { values: ["rated", "partially_assessed", "withheld", "pending_review"] },
         q: { max: 80 },
