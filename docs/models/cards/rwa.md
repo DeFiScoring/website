@@ -47,7 +47,7 @@ Reading the dated, reviewed documents behind each factor of a tokenized fund, no
 - `structure_not_researched`: tokenized equity and real estate, until researched (`subject_excluded`).
 - `structure_unknown`: any other structure label (`subject_excluded`).
 - `routed_to_stablecoin_model`: stablecoins filed under RWA, which go to #189 (`subject_model_mismatch`).
-- `issuer_unidentified`: no issuer entity id; the subject stays unassigned and is not rated (`required_dimension_insufficient`).
+- `issuer_unidentified`: no issuer entity id; the subject stays unassigned and is not rated (`subject_excluded`).
 
 ## Known limitations and failure modes
 The model is only as current as its last review. Between reviews, a change in the documents is not seen until counterevidence is filed. Reviewer findings are judgements recorded against documents; the second-reviewer rule covers material findings only. An on-chain NAV feed and a published report can disagree; both are recorded and the higher-ranked source is used. Secondary-market liquidity is not yet a dimension; items show "primary redemption only" until the trade-size ladder is wired. Severity mappings are fixture values until baseline measurement (#118/#247). Importing `assets/data/rwa-provenance.json` as curated-review evidence (#184) is not part of this slice.

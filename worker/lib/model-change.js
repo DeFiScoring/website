@@ -10,7 +10,7 @@
  * people; role and step-up enforcement is #117.
  */
 import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPublicReason } from './model-registry.js';
-import { gateMissing, gateFor } from './class-gate.js';
+import { gateMissing, gateFor, contextWithExclusion } from './class-gate.js';
 import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStatus, evaluationCoverage } from './snapshot.js';
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { activationMissing, governanceCutover } from './model-monitoring.js';
@@ -110,9 +110,11 @@ export async function runShadow(db, { version_id, cycles, subjects, contextFor, 
     for (const s of subjects) {
       const ctx = await contextFor(s);
       const features = await featuresAsOf(db, s, as_of);
-      const common = { features, evaluator: ev, subject: s, ctx, class_label: cand.class_label, as_of, gate_passed: true, state: 'active' };
-      const a = decideFor({ ...common, params: active.params });
-      const c = decideFor({ ...common, params: cand.params });
+      const common = { features, evaluator: ev, subject: s, class_label: cand.class_label, as_of, gate_passed: true, state: 'active' };
+      // Each version applies its own stored exclusions, as publication does (#186): a shadow run that rated a subject
+      // the candidate excludes would report an impact nobody will see.
+      const a = decideFor({ ...common, params: active.params, ctx: await contextWithExclusion(db, active.version_id, ctx) });
+      const c = decideFor({ ...common, params: cand.params, ctx: await contextWithExclusion(db, version_id, ctx) });
       await recordEvaluation(db, {
         subject_type: s.subject_type, subject_id: s.subject_id, version_id, params_hash: cand.params_hash, as_of,
         status: evaluationStatus(c.decision),

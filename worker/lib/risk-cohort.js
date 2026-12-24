@@ -25,6 +25,7 @@ import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
+import { exclusionFacts } from './class-gate.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 import { withholdingBasis, withholdingReason } from './snapshot.js';
 
@@ -203,12 +204,14 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
  * counted; sources is the number of distinct sources counted. `history_days`
  * is not derived from evidence yet and must be supplied; null never passes the
  * onboarding threshold. The record travels with the context for the packet.
+ * `evaluation` is the class module's result for the subject: it says whether an
+ * exclusion on the card applies (#186). Without it the subject is excluded.
  */
-export function coverageContext(record, { class_label, history_days = null }) {
+export function coverageContext(record, { class_label, history_days = null, evaluation = null }) {
   const states = Object.values(record?.factors || {});
   const present = states.filter((x) => x === 'present').length;
   return { class: class_label, coverage: states.length ? present / states.length : 0, sources: (record?.counted_sources || []).length, history_days,
-    coverage_record: record || null };
+    facts: exclusionFacts(evaluation), coverage_record: record || null };
 }
 
 /**
