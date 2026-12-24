@@ -6,7 +6,7 @@ It replaces the issue statuses in the [2026-12-23 handoff](../2026-12-23/model-r
 
 ## Pull requests
 
-All are based on `main` and add no migration.
+All are based on `main`. Only the last two add a migration.
 
 | PR | Issues | What it does |
 |---|---|---|
@@ -22,14 +22,18 @@ All are based on `main` and add no migration.
 | #1555 | #253 | Peer comparison protocol: terms before collection, two raters, approval bound to the table |
 | #1559 | #824, #250 | Cut-off and market-shock tests on the real models |
 | #1565 | #252 | Public history and validation pages |
+| #1570 | #185 | Migration 0078: the database refuses a decision whose actor is not a role name. Needs #1463 first |
+| #1571 | #245 | Migration 0079: point-in-time archive of snapshot inputs, with a publication gate. Needs #1463 and #1570 first |
 
 **Conflicts between them.** Merged together on `main`, two pairs conflict, each on one import line. Keep both imports.
 - #1547 and #1551 in `worker/lib/model-registry.js`
 - #1547 and #1553 in `worker/lib/model-change.js`
 
+**#1571** conflicts with #1393 in `worker/lib/snapshot.js`. Keep both sides; 16 suites pass on that merge.
+
 **With #1368:** #1547 also conflicts in `test/model-monitoring.mjs`. Activate through `promote()`, drop the direct activation, and accept `/validation_missing|no current independent validation/`. Session 05 makes that edit when the second one is due.
 
-**Checks.** With all twelve merged and the imports kept, 109 of 111 model, validation and site suites pass.
+**Checks.** With the first twelve merged and the imports kept, 109 of 111 model, validation and site suites pass.
 - `claims-register` fails on `main` too; #1407 fixes it.
 - `risk-pro-prototype` fails only where `node_modules` is a symlink, as in this checkout.
 
@@ -51,9 +55,9 @@ The browser suites ran only on their own branches.
 | #182 | Blocked | Owner licenses one source (#195) and sets its freshness budget (#146); then a collector can be built |
 | #183 | Blocked | #182, then a person reconstructs the snapshot independently |
 | #184 | #1552 | #1393, and the ruling on where source documentation is stored (Session 03) |
-| #185 | #1547 | Guardrail limits. The database still accepts an actor that is not a role; that needs a migration through #200 |
+| #185 | #1547, #1570 | Guardrail limits, after a baseline |
 | #186 | #1553 | No production job calls the class modules yet; Session 06 adds the match rule to the protocol exclusions; a person reviews each class |
-| #245 | #1541 | A durable archive table and publish gate (migration through #200); licensed data |
+| #245 | #1541, #1571 | A licensed source (#195). The owner opens the archive before the first real publication |
 | #246 | #1554 | Four of six gates have no producer (Session 01); the owner names the waiver role |
 | #248, #251 | #1541 | Archived real data and minimum event counts |
 | #249 | #1541 | Two reviewers agree the outcome definitions; an event ledger table |
