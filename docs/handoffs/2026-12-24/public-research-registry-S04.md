@@ -1,6 +1,6 @@
 # Handoff: public research, asset registry and interface (`DFS-20261224-S04`)
 
-Written 2026-12-24 against `main` at `aed0ebd7`. Nothing here was merged, deployed or switched on by this
+Written 2026-12-24, updated 10:30 UTC against `main` at `bb2d4cc4` (#1456 is merged). Nothing here was merged, deployed or switched on by this
 session. All evidence is local and synthetic. Browser results come from emulated engines, not from
 devices, assistive technology or people.
 
@@ -11,30 +11,29 @@ All are open. Those marked "after" contain the named one.
 | PR | Head | Issue | What | Order |
 |---|---|---|---|---|
 | #1453 | `47033ae2` | closes #533 | Palette B, approved by the owner | take first |
-| #1456 | `2bded406` | #94, #139 | Focus in the welcome dialog; browser race test | early |
-| #1505 | `0f800384` | #157, #166, #114 | Public reads stop scanning the schema; one asset 2,195 → 20 rows | early |
-| #1466 | `ee907a75` | #161, #165, #171 | One rank per asset, real-world assets apart | free |
-| #1471 | `cfe20bb6` | #164 | A wrapped token counts only when its original does | free |
-| #1496 | `44434dbd` | #161, #167, #169, #170 | The ranking rules as a page | after #1471 |
-| #1501 | `12778181` | #172 | NFT rows show executed sales and standing bids | after #1496 |
-| #1502 | `b6bfc78c` | #171 | Two real-world asset cohorts at issuer NAV | after #1501 |
-| #1495 | `31622645` | #167 | Coverage stored with each published snapshot | free |
-| #1503 | `05abba98` | closes #162 | Ingestion subjects from the registry, cost record per run | free |
-| #1506 | `1b7efedd` | #154 | Crosswalk reconciliation job, off | free |
-| #1507 | `81830543` | #153 | Inclusion decision job, off | after #1506 |
-| #1508 | `7cc10307` | #170 | `RANKING_CURRENT_SNAPSHOTS` rolls a ranking back | free |
-| #1374 | `81a63cf2` | #156 | Protocol score states its registry subject | free |
-| #1387 | `f59393a9` | #217 | Research pages read the API as served | free |
+| #1505 | `18e54379` | #157, #166, #114 | Public reads stop scanning the schema; one asset 2,195 → 20 rows | early |
+| #1466 | `41706dc3` | #161, #165, #171 | One rank per asset, real-world assets apart | free |
+| #1471 | `6c806a92` | #164 | A wrapped token counts only when its original does | free |
+| #1496 | `eed0e8fa` | #161, #167, #169, #170 | The ranking rules as a page | after #1471 |
+| #1501 | `32fecc4c` | #172 | NFT rows show executed sales and standing bids | after #1496 |
+| #1502 | `db7bd5bc` | #171 | Two real-world asset cohorts at issuer NAV | after #1501 |
+| #1495 | `cd1e5d3f` | #167 | Coverage stored with each published snapshot | free |
+| #1503 | `1294fc5e` | closes #162 | Ingestion subjects from the registry, cost record per run | free |
+| #1506 | `326fb5ae` | #154 | Crosswalk reconciliation job, off | free |
+| #1507 | `a780ee5f` | #153 | Inclusion decision job, off | after #1506 |
+| #1508 | `17c72098` | #170 | `RANKING_CURRENT_SNAPSHOTS` rolls a ranking back | free |
+| #1374 | `b937d16e` | #156 | Protocol score states its registry subject | free |
+| #1387 | `6e44fe7b` | #217 | Research pages read the API as served | free |
 | #1412 | `9423d226` | #139, #217 | Tablet and narrow layouts, touch targets | free |
-| #1479 | `13e4cadc` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
-| #1512 | `f881e22b` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
+| #1479 | `b397eb5d` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
+| #1512 | `947b33b4` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
 | #1420 | `c950b91c` | #140 | Focused footer links stay on screen in Firefox | free |
-| #1392 | `df9affa8` | #820 | Trust page says what is known | free |
-| #1497 | `1f1605ea` | #220 | Watched wallets: scale, date and method | free |
-| #1499 | `19a936c4` | #216 | Journey contract with testable rules | free |
-| #1498 | `176282a6` | #716, #717, #718, #722, #728 | Prototype pass 5 fixes | free |
-| #1510 | `c3b382b7` | #718 | Prototype route map and address state | after #1498 |
-| #1511 | `86b2d40f` | #741 | Design register lists entries with missing states | free |
+| #1392 | `071bc33f` | #820 | Trust page says what is known | free |
+| #1497 | `6eaa898a` | #220 | Watched wallets: scale, date and method | free |
+| #1499 | `02b969a7` | #216 | Journey contract with testable rules | free |
+| #1498 | `89728d40` | #716, #717, #718, #722, #728 | Prototype pass 5 fixes | free |
+| #1510 | `e06f9973` | #718 | Prototype route map and address state | after #1498 |
+| #1511 | `d4fabbce` | #741 | Design register lists entries with missing states | free |
 
 Closed without merging: #1405 (now in #1387), #1425 (now in #1392) and #1443 (now in #1412). Merged
 earlier: #1421, #1423, #1424, #1426 and #1427.
@@ -57,30 +56,23 @@ This session holds no migration slot.
 
 ## Tests
 
-`main` at `aed0ebd7` merged locally with every head in the table above, then `npm test`: **544 of 546
-suites, 35,818 of 35,820 checks.** The two failures are not from these changes:
+`main` at `bb2d4cc4` merged locally with every head in the table above, then:
 
-- `release-evidence` 440/441, the fixed date described below.
-- `risk-pro-prototype` fails one check (63/64) only in a linked checkout with a symlinked
-  `node_modules`. It passes in a normal clone.
-- On the same combined tree, in Chromium with the research pages switched on: `research-index-a11y`
-  169/169, `research-live-a11y` 475/475, `research-asset-a11y` 186/186, `research-compare-a11y` 165/165,
-  `research-axe-a11y` 50/50, `saved-views-a11y` 135/135.
-- `research-index-a11y` passes 173/173 in Firefox on the #1512 branch. In WebKit it passes only sometimes: the
-  test reads an announcement too early, which #1517 fixes.
-- Each pull request lists its own focused results.
-- **CI is red on every branch from 2026-12-24 00:40:52 UTC** because `test/release-evidence.mjs` holds
-  a fixed date. #1513 fixes it and needs the owner to merge it first. Checked here: with that change
-  the suite passes 441/441 on `main`; without it, 440/441. #1392 failed on this alone. After the
-  merge, re-run failed jobs once; branches need no push.
-- **CI at 09:17 UTC on 24 December:** #1412, #1420, #1453 and #1456 are green. Every other open branch
-  fails on the expired date. Two had a further fault of their own: #1479 and #1512 put the asset index
-  over its script budget. Both are fixed and pushed. #1503's browser job hit the test race that #1456 fixes.
-- The combined run above predates that fix. After it, the combined tree is within the index's budget.
+- `npm test`: **545 of 546 suites, 35,819 of 35,820 checks.** The one failure is `risk-pro-prototype`
+  63/64, which fails only in a checkout with a symlinked `node_modules`.
+- In emulated Chromium with the research pages switched on, all passing: `research-index-a11y` 173,
+  `research-live-a11y` 475, `research-asset-a11y` 186, `research-compare-a11y` 165, `research-export-a11y`
+  45, `research-rating-a11y` 117, `research-journey-a11y` 63, `research-axe-a11y` 50, `saved-views-a11y`
+  135, `asset-watchlist-a11y` 115, `navigation-a11y` 158, `onboarding-a11y` 103.
+- `perf-baseline`: the asset index is within its budget. Two other pages (home, asset detail) go over
+  only in the container used here; both passed in CI on #1479 and #1512.
+
+**CI:** the heads above contain the expired-date fix (#1513). Their runs started about 10:30 UTC. A re-run of
+an older run tests the old `main`, so it cannot turn green. #1412, #1420 and #1453 were already green.
 
 ## Issues
 
-**Closed on the evidence of `main`:** #159, #160, #168.
+**Closed on the evidence of `main`:** #159, #160, #168, #137 (the owner accepted `aria-expanded` without a real screen reader test).
 
 **Close when the pull request is on `main`:**
 
@@ -115,8 +107,8 @@ suites, 35,818 of 35,820 checks.** The two failures are not from these changes:
 2. `research_entry`: when the research pages become visible (#136, #217).
 3. Copy review of the inclusion policy, corrections, API and ranking-rules pages (#153, #157, #166, #167).
 4. The public read limit (#157, #166).
-5. Whether `aria-expanded` is accepted for the chart tables (#137, seven of eight met).
-6. The ten report areas (#536).
+5. (Settled: #137 is accepted and closed.)
+6. The ten report area names (#536). The owner said they will send them.
 7. Real-world assets: the "represented" boundary, the NAV source and its age limit (#171).
 8. NFT floor budget and gates (#172).
 9. `/trust/` text and its footer link (#541, #741, #820).
@@ -127,5 +119,5 @@ participants (#216, #717, #718, #722), an independent recomputation of the first
 
 ## Next action
 
-Get #1513 merged. Refresh `main`. If the owner has ended the merge hold, ask the integrator to take #1453, #1456 and
-#1505 first. Verify #533 on `main`, then close it. Otherwise fix any red check on the heads above.
+The owner ended the merge hold on 2026-12-24. The integrator merges in its planned order, #1453 first of these.
+Verify #533 on `main`, then close it. Fix any red check on the heads above.
