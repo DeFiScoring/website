@@ -75,7 +75,9 @@ async function world({ bound = true } = {}) {
   for (const [t, rows] of Object.entries(copy)) for (const row of rows) w.run(`INSERT INTO ${t} (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => "?").join()})`, ...Object.values(row));
   check("the old copy alone brings the access back", await w.call("GET", "/api/keys", "ses_usr_a_2") === 200 && w.all("SELECT * FROM api_keys WHERE id = ? AND revoked_at IS NULL", key).length === 1);
   const back = await listRevocationsSince(w.env.REVOCATION_LEDGER, since), did = await reapplyAfterRestore(w.db, back.entries);
-  check("the ledger takes it away again: session, key, wallet and identity", back.ok && did.revoked === 5 && await w.call("GET", "/api/keys", "ses_usr_a_2") === 401 && await w.call("GET", "/api/keys", "ses_w3") === 401 && !w.all("SELECT * FROM api_keys WHERE id = ? AND revoked_at IS NULL", key).length && !w.all("SELECT * FROM account_identities").length && !w.all("SELECT * FROM wallet_connections WHERE wallet_address = ?", W(3)).length, [back, did]);
+  // Unlinking the wallet ends its session. Both carry nearly the same time, so the wallet can be applied first: its session is then already gone.
+  const gone = did.by_kind.session.absent;
+  check("the ledger takes it away again: session, key, wallet and identity", back.ok && gone <= 1 && did.revoked + gone === 5 && did.absent === gone && await w.call("GET", "/api/keys", "ses_usr_a_2") === 401 && await w.call("GET", "/api/keys", "ses_w3") === 401 && !w.all("SELECT * FROM api_keys WHERE id = ? AND revoked_at IS NULL", key).length && !w.all("SELECT * FROM account_identities").length && !w.all("SELECT * FROM wallet_connections WHERE wallet_address = ?", W(3)).length, [back, did]);
   check("nobody else loses anything", await w.call("GET", "/api/keys", "ses_usr_b_1") === 200 && w.all("SELECT * FROM api_keys WHERE id = ? AND revoked_at IS NULL", other).length === 1);
 }
 
