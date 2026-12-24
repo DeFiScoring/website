@@ -8,7 +8,8 @@
  * Reads: /api/v1/rankings/{cohort}, /api/v1/rankings/{cohort}/snapshots,
  *   /api/v1/assets, /api/v1/assets/{id}, /api/v1/resolve,
  *   /api/v1/assets/{id}/capitalization, /api/v1/assets/{id}/capitalization/history,
- *   /api/v1/assets/{id}/evidence, /api/v1/assets/{id}/corrections. Each needs a
+ *   /api/v1/assets/{id}/evidence, /api/v1/assets/{id}/corrections,
+ *   /api/v1/assets/{id}/peers, /api/v1/compare. Each needs a
  *   row in assets/fixtures/access/access-map.json (docs/access-classes.md).
  *
  * Rules:
@@ -20,7 +21,7 @@
  *     every row of the snapshot has been read, as the demo source does.
  *
  * Not served today, so said on the page: ratings in the ranking list, the
- * timeline, peers, comparison, methodology changes (DefiApi.PENDING).
+ * timeline, methodology changes (DefiApi.PENDING).
  *
  * A rating record belongs to /api/v1/ratings/{snapshot_id}, which is not served
  * either; until it is, the rating page reads the evidence of that snapshot.
@@ -56,6 +57,7 @@
     "inclusion-policy": "Excluded by the inclusion policy",
     "inclusion-pending": "Inclusion decision pending",
     tombstoned: "Asset merged, migrated or removed",
+    "not-a-capitalization": "This collection has an indicative value, not a capitalization",
     "not-in-this-snapshot": "Not in this ranking snapshot",
     "not-in-a-published-snapshot": "Not in a published ranking snapshot",
   };
@@ -351,11 +353,33 @@
       return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, currency_unknown: !!ev.currency_unknown, corrections_unknown: !got[2].ok, corrections: fixes, changelog: [], changelog_ok: false, changelog_unserved: "The methodology changelog is not served by the read API yet." };
     }
 
+    // ---- Peers and comparison (#219) ----------------------------------------------
+    // The groups, the checks and the verdict are the API's. Only names are filled in.
+    function label(x) { return Object.assign({}, x, { name: x.name || x.symbol || shortId(x.asset_id), symbol: x.symbol || "" }); }
+    async function peers(id, asOf) {
+      var r = await api.peers(id, { as_of: endOf(asOf) });
+      if (!r.ok) return r.error.kind === "not_found" ? gone("No asset with identifier " + id + " was recorded at this date.") : down("The peer service", r.error);
+      var d = r.data;
+      return { ok: true, status: d.status, peer_group: d.peer_group && Object.assign({}, d.peer_group, { definition: String(d.peer_group.definition).replace(/\.$/, "") }),
+        peers: d.peers.map(label), others: d.others.map(label), members_not_ranked: d.members_not_ranked || 0, partial: r.status === "partial" };
+    }
+    async function compare(ids, asOf) {
+      if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
+      var r = await api.compare({ ids: ids.join(","), as_of: endOf(asOf) });
+      if (!r.ok) return down("The comparison service", r.error);
+      var d = r.data;
+      return { ok: true, demo: false, as_of: asOf || null, trimmed: d.trimmed || [], max: d.max, comparability: d.comparability,
+        subjects: d.subjects.map(function (x) {
+          if (x.status === "tombstoned") return Object.assign(label(x), { lifecycle: Object.assign({}, x.lifecycle, { reason: "It was " + String(x.lifecycle.reason || x.lifecycle.status).replace(/[-_]/g, " ") }) });
+          if (x.status !== "ok") return x;
+          return Object.assign(label(x), { cap_usd: plain(x.cap_usd), cap_note: x.cap_usd == null ? words(x.cap_reason) : null, rank_reason: x.rank == null ? words(x.rank_reason) : null });
+        }) };
+    }
+
     function unserved(message) { return function () { return Promise.resolve({ ok: false, reason: "unavailable", unserved: true, message: message }); }; }
     return {
       rankings: rankings, asset: asset, bySymbol: bySymbol, rating: rating,
-      peers: unserved("Peer groups are not served by the read API yet."),
-      compare: unserved("Comparison is not served by the read API yet, so nothing is compared here."),
+      peers: peers, compare: compare,
       changelog: unserved("The methodology changelog is not served by the read API yet."),
       licences: unserved("The licence register is not served by the read API. Use the API's own export, which applies it."),
     };

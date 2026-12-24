@@ -199,7 +199,7 @@ const RANK = "/api/v1/rankings/fungible";
   const no = await S.rating(w.rated, "0".repeat(64));
   check("rating: an unknown snapshot is not-found, and the published ones are offered", !no.ok && no.reason === "not-found" && no.snapshots.length === 1 && no.snapshots[0].snapshot_id === w.riskSnapshot, no);
   const before = calls.length;
-  for (const [n, p] of [["peers", S.peers(w.rated)], ["compare", S.compare([w.rated, w.stale])], ["licences", S.licences()], ["changelog", S.changelog({})]]) {
+  for (const [n, p] of [["licences", S.licences()], ["changelog", S.changelog({})]]) {
     const x = await p;
     check(`${n}: says it is not served, without a request`, !x.ok && x.reason === "unavailable" && x.unserved === true && /not served/.test(x.message), x);
   }

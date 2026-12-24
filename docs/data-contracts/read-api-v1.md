@@ -127,6 +127,24 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 
 Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
 
+## Peers and comparison (#219)
+
+Module `worker/handlers/v1/compare.js`, `handleV1Compare(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-compare.mjs`.
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/assets/{id}/peers` | The asset's peer group with its published definition, the peers in it, and every other asset of the published `fungible` ranking in `others`. |
+| `GET /api/v1/compare?ids=` | Two to four assets side by side, with a `comparability` verdict. |
+
+Both take `?as_of=`.
+
+- **Peer group:** the same primary class and the same sub-class of the published vocabulary (`worker/lib/classification.js`), at the date asked for. An asset with no recorded class, no sub-class where its class has them, or more than one, has `status: "no_peer_group"` and a `reason`. Disputed labels do not count.
+- **Peers:** `peers` and `others` hold only assets of the published ranking. `members_not_ranked` counts the rest of the group. If ratings cannot be read, `rating_summary` is `null`, `ratings_status` is `unavailable` and the envelope status is `partial`. The status is also `partial` when there is no ranking or it exceeds 500 rows.
+- **Compared values** come from the directory, capitalization and evidence reads of each asset, called in-process, so they equal that asset's own answers and follow the same licence rules.
+- **Subjects:** `status` is `ok`, `not_found` or `tombstoned`. A repeated identifier counts once. Identifiers past the fourth are named in `trimmed`; more than 20 is a 400. An unrated asset has a `rating` with `status: "not_published"` and a null value.
+- **`comparability.checks`:** `subject_type` (all must be assets), `peer_group`, `model_version` and `as_of_spread` (rating dates at most 24 hours apart). `comparable` is true only if all four pass. A check that cannot be made, for example because an asset has no rating, has failed. With fewer than two assets to show, `checks` is empty and `comparable` is false. The answer never names a better asset.
+- **Failure:** if any underlying read fails, the comparison answers 503. It never gives a verdict on part of the assets.
+
 ## Asset evidence (#222)
 
 Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{now, register, licenceRegister})`. It returns `null` for any other path. Tests: `test/v1-evidence.mjs`.
