@@ -26,6 +26,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -99,17 +100,17 @@ class Component extends DCLogic {
     const A = '1 of 3 positions assessed';
     const BODY = {
       'Executive summary': 'P-01 health factor 1.25. P-02 could not be assessed (price missing). P-03 on Base unsupported. ' + A + '.',
-      'Exposure': 'Known debt $8,000.00 (' + A + ') · eligible collateral $12,500.00 (' + A + ') · P-02 unknown, not zero · P-03 excluded.',
+      'Exposure': 'Known debt $8,000.00 (' + A + ') · eligible collateral $12,500.00 (' + A + ') · P-02 not assessed (its sUSD-E debt has no price), not zero · P-03 excluded.',
       'Stress': 'P-01 at −15%: HF 1.0625, $500.00 above threshold (' + A + '). At −20%: at threshold. At −25%: 0.9375. Illustrative, no fees or interest.',
       'Alerts': 'INC-7 review open: stressed HF 1.0625 < 1.10.',
-      'Coverage exceptions': 'P-02 oracle price missing since 11:58:00 UTC. P-03 on Base unsupported in research mode.',
+      'Coverage exceptions': 'P-02: its sUSD-E debt has had no price since 11:58:00 UTC. P-03 on Base unsupported in research mode.',
       'Analyst note': s.note.trim() || '[No note written]',
       'Methodology': 'hf-demo.1 specimen model. Health factor = weighted collateral ÷ debt.',
       'Evidence appendix': 'EX-104 · block 24,000,000 · 12:00:00 UTC · read 12:00:18 UTC · ' + (s.shortAddr ? 'contract 0xA11C…DE01' : 'contract 0xA11CE00000000000000000000000000000C0DE01') + ' (synthetic).'
     };
     const preview = s.order.filter(inc).map((x) => ({ name: x, body: BODY[x] }));
     const client = s.hideClient ? 'Client [redacted]' : 'Book North · C-017';
-    const rows = [['P-01', 'Ethereum Aave V3 Core', 'finalized', '12500.00', '8000.00', '1.25', ''], ['P-02', 'Ethereum Aave V3 Core', 'unavailable', '', '', '', 'oracle price missing since 11:58:00 UTC'], ['P-03', 'Base', 'unsupported', '', '', '', 'network not supported in research mode']];
+    const rows = [['P-01', 'Ethereum Aave V3 Core', 'finalized', '12500.00', '8000.00', '1.25', ''], ['P-02', 'Ethereum Aave V3 Core', 'unavailable', '1024.46', '', '', 'sUSD-E debt price missing since 11:58:00 UTC'], ['P-03', 'Base', 'unsupported', '', '', '', 'network not supported in research mode']];
     const csv = ['report_id,client,as_of_utc,evidence,position,network,status,collateral_usd,debt_usd,health_factor,assessed,note'].concat(rows.map((r) => ['DRAFT-1', s.hideClient ? '[redacted]' : 'C-017', '2026-12-17T12:00:00Z', 'EX-104', r[0], r[1], r[2], r[3], r[4], r[5], '1 of 3', r[6]].join(','))).join('\n');
     const json = JSON.stringify({ report_id: 'DRAFT-1', kind: s.kind === 'client' ? 'client_issue_draft' : 'personal', simulated: true, client: s.hideClient ? null : 'C-017', as_of: '2026-12-17T12:00:00Z', evidence: { id: 'EX-104', block: 24000000, block_time: '12:00:00Z', read_time: '12:00:18Z', model: 'hf-demo.1' }, assessed: { count: 1, of: 3, note: 'count of positions, not share of value' }, totals: { known_debt_usd: '8000.00', eligible_collateral_usd: '12500.00', assessed: '1 of 3' }, positions: rows.map((r) => ({ id: r[0], network: r[1], status: r[2], collateral_usd: r[3] || null, debt_usd: r[4] || null, health_factor: r[5] || null, reason: r[6] || null })), sections: s.order.filter(inc), complete_assessment: false }, null, 2);
     const flow = [

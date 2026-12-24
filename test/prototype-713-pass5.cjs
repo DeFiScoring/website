@@ -108,8 +108,8 @@ function serve() {
   await p.getByRole('button', { name: '−15%', exact: true }).click(); t = await txt(); ok('P04: −15% margin is $500.00', /Margin above threshold\s*\$500\.00/.test(t), '');
   await p.getByRole('button', { name: '−20.01%' }).click(); t = await txt(); ok('P04: −20.01% rounds to 1.00 but is labelled below', /Rounds to 1\.00 at two decimals, but it is below 1/.test(t) && /Below threshold/.test(t), '');
   await p.fill('#debt', '0'); t = await txt(); ok('P04: zero debt → no HF', /No debt: the health factor is not defined/.test(t), '');
-  await p.fill('#debt', '8000'); await p.getByRole('checkbox', { name: 'wstETH price missing' }).check(); t = await txt(); ok('P04: missing price withholds HF', /Withheld: wstETH price missing/.test(t) && !/1\.0625/.test(t.split('Report draft')[0].split('Result')[1] || ''), '');
-  await p.getByRole('checkbox', { name: 'wstETH price missing' }).uncheck(); await p.getByRole('checkbox', { name: /Two collateral legs/ }).check(); t = await txt(); ok('P04: multi-leg hides the single crossing', /No single crossing price/.test(t) && !/crosses at/.test(t), '');
+  await p.fill('#debt', '8000'); await p.getByRole('checkbox', { name: 'sSTK-A price missing' }).check(); t = await txt(); ok('P04: missing price withholds HF', /Withheld: sSTK-A price missing/.test(t) && !/1\.0625/.test(t.split('Report draft')[0].split('Result')[1] || ''), '');
+  await p.getByRole('checkbox', { name: 'sSTK-A price missing' }).uncheck(); await p.getByRole('checkbox', { name: /Two collateral legs/ }).check(); t = await txt(); ok('P04: multi-leg hides the single crossing', /No single crossing price/.test(t) && !/crosses at/.test(t), '');
   await p.getByRole('checkbox', { name: /Two collateral legs/ }).uncheck(); await p.getByRole('button', { name: '−15%', exact: true }).click(); await p.getByRole('button', { name: 'Pin this comparison' }).click();
   await p.getByRole('button', { name: 'Reset inputs' }).click(); t = await txt(); ok('P04: reset does not rewrite the pin', /after: HF 1\.0625/.test(t) && /price -15%/.test(t), t.match(/Pinned 1[^\n]*\n[^\n]*/)?.[0]);
   // P05 duplicate, reassign, retract
