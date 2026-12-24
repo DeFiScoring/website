@@ -40,6 +40,7 @@
     pending = Promise.resolve().then(function () {
       pending = null;
       renderAll();
+      keepQuery();
       var cbs = callbacks; callbacks = [];
       cbs.forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
     });
@@ -74,8 +75,8 @@
   // artboards; point them at the generated pages, as the build does for literal links.
   var canvases = {}, thisPass = "";
   function fixHref(h) {
-    var m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(h);
-    if (m) return m[1] + ".html" + (m[2] || "");
+    var m = /^([A-Za-z0-9_]+)\.dc\.html(\?[^#]*)?(#.*)?$/.exec(h);
+    if (m) return m[1] + ".html" + (m[2] || "") + (m[3] || "");
     m = /^https:\/\/claude\.ai\/artifact\/([A-Za-z0-9]+)(?:#artboard-([A-Za-z0-9_-]+))?$/.exec(h);
     if (m && canvases[m[1]]) {
       var file = (m[2] || "Main") + ".html";
@@ -197,6 +198,27 @@
     while (root.childNodes.length > out.length) root.removeChild(root.lastChild);
     var m = mounts; mounts = [];
     m.forEach(function (inst) { try { inst.componentDidMount(); } catch (e) { console.error(e); } });
+    scrollStops();
+  }
+
+  // A scroll area is a tab stop only while it has something to scroll, in either direction.
+  function scrollStops() {
+    document.querySelectorAll(".p713-wide, #dc-root [role=region]").forEach(function (el) {
+      var cs = getComputedStyle(el), x = /auto|scroll/.test(cs.overflowX), y = /auto|scroll/.test(cs.overflowY);
+      if (!x && !y) return; // not a scroll area: leave its tabindex alone
+      if ((x && el.scrollWidth > el.clientWidth + 1) || (y && el.scrollHeight > el.clientHeight + 1)) el.setAttribute("tabindex", "0"); else el.removeAttribute("tabindex");
+    });
+  }
+
+  // A board with pageQuery() names its own state; keep it in the address so that
+  // browser Back returns to the same tab and state instead of the first one.
+  function keepQuery() {
+    var top = instances.root;
+    if (!top || typeof top.pageQuery !== "function") return;
+    try {
+      var q = "?" + top.pageQuery();
+      if (q !== location.search) history.replaceState(history.state, "", q + location.hash);
+    } catch (e) { /* no address to write to (sandboxed frame) */ }
   }
 
   function textLike(el) {
@@ -235,6 +257,9 @@
       q.forEach(function (v, k) { if (k in (defs[name] || {}).defaults) rootProps[k] = v; });
       ["click", "input", "change"].forEach(function (t) { root.addEventListener(t, dispatch); });
       renderAll();
+      window.addEventListener("resize", scrollStops);
+      window.addEventListener("load", scrollStops);
+      root.addEventListener("toggle", scrollStops, true);
     },
   };
 })();

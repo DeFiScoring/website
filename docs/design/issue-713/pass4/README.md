@@ -11,7 +11,7 @@ board it extends. The same fixture is used throughout:
 - Book North, client C-017.
 - P-01: collateral 12,500 USD, debt 8,000 USD, threshold 80%, LTV 64%, HF 1.25.
 - Illustrative collateral drops: −15% gives HF 1.0625, −20% gives 1.00, −25% gives 0.9375.
-- P-02 has a missing oracle price. P-03 on Base is unsupported.
+- P-02's debt, 600 sUSD-E, has no oracle price; its collateral is 0.8500 sSTK-A. P-03 on Base is unsupported.
 - Evidence EX-104: block 24,000,000, 12:00:00 UTC, observed 12:00:18. Model hf-demo.1.
 
 Values the owner has not decided appear as placeholders: `[NOT SET]`, `[RESET DATE]`. On 18 Dec 2026 the owner chose to keep
@@ -281,12 +281,12 @@ unchanged, with one step per screen:
 
 - Every valued row keeps its amount, its percent of known value and its date. A sweep invariant checks
   each row.
-- After rows 1, 2 and 4 are imported, the book matches `pass3/F18Phone`: gross known USD 16,000;
-  P-01 78.1%, RWA-TB1 12.5%, sUSD-B 9.4%; ZZZ-9 "Value unknown".
+- After rows 1, 2 and 4 are imported, the book matches `pass3/F18Phone`: gross known USD 17,024.46;
+  P-01 73.4%, P-02 6.0%, RWA-TB1 11.7%, sUSD-B 8.8%; ZZZ-9 "Value unknown".
 
 **Acceptance box 1:** "Map a local CSV, inspect duplicates and invalid units, confirm then undo. No
 upload or irreversible write" is now designed on phone and desktop and emulated. The sweep invariant
-clicks file → map → review → skip row 2 → confirm → import (USD 14,500) → undo (USD 12,500).
+clicks file → map → review → skip row 2 → confirm → import (USD 15,524.46) → undo (USD 13,524.46).
 
 **S06-3 (decided 18 Dec 2026):** saving confirmed rows that can be undone satisfies "no irreversible
 write". Confirmed rows go to a proposed `POST /v2/books/{id}/imports`, reversible with `DELETE`.

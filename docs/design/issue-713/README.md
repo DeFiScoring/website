@@ -36,7 +36,8 @@ acceptance tests).
 
 `Coverage3` maps all 203 checklist entries across the canvases: 199 are designed on phone and
 desktop, none on one viewport only, 4 in part, and none is a gap. The register counts 0 entries with
-no phone frame and 0 entries with no desktop frame. The 4 in part cannot be closed by a frame: U078
+no phone frame and 0 entries with no desktop frame. The 4 in part cannot be
+closed by a frame: U078
 waits for owner decisions on plan entitlements, and U093, U094 and U095 need keyboard, device and
 screen reader runs by people. A link walk shows every phone screen can be reached from its own pass's
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
@@ -164,7 +165,10 @@ Options and recommendations for the open items: [owner decisions, 22 Dec 2026](.
 ## Shared fixture
 
 Book North, client C-017. P-01: collateral USD 12,500, debt 8,000, liquidation threshold 80%,
-LTV 64%, health factor 1.25. Illustrative drops: −15% → 1.0625, −20% → 1.00, −25% → 0.9375.
-P-02 has a missing oracle price; P-03 on Base is excluded. Evidence EX-104, block 24,000,000,
+LTV 64%, health factor 1.25. The collateral is 10.3713 sSTK-A (rounded) at USD 1,205.25 from
+reference feed RF-1; LS-1 issues it and each redeems for 1.0042 STK-1. Illustrative drops: −15% → 1.0625, −20% → 1.00, −25% → 0.9375.
+P-02 holds 0.8500 sSTK-A (USD 1,024.46) and owes 600 sUSD-E. Feed OF-1 has given no sUSD-E price since
+11:58:00 UTC, so P-02 has no health factor; its collateral still counts in gross exposure. P-03 on Base is excluded. The coin that
+loses its peg on the prompt 16 boards is sUSD-G; sUSD-A holds its peg (USD 1.0002). Evidence EX-104, block 24,000,000,
 12:00:00 UTC, model hf-demo.1. Values the owner has to decide appear as placeholders such as
 `[NOT SET]`, `[TEST PRICE]` and `[RETENTION RULE]`.
