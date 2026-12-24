@@ -4,6 +4,7 @@
  "rules": {
   "migration_allocation": "Ask on #200 before using a slot. The first request in that thread keeps a contested slot; a later one moves to the next free number. A slot on main is never renumbered or removed, because production may have applied it (migrations are applied by hand with npm run migrate:remote).",
   "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
+  "worker_routes": "Every route of worker/index.js and the one module that answers it is in docs/worker-routes.json, checked by test/worker-routes.mjs (#532). A new route, or a handler that moves, updates its row there.",
   "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
   "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
   "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one. The change that puts a file in migrations/ sets its entry to main and records the sha256: a file whose entry is still planned (migration-not-promoted) or main without a sha256 (migration-no-checksum) fails the check, because nothing would hold its bytes (#560). The checksums are in the same tree as the migrations, so the checker also compares migrations/ with a trusted base commit (--base or CONTRACT_INDEX_BASE): a file the base has keeps its bytes, name and slot, and only additions pass. tests.yml fetches a pull request's base commit and passes it to npm test; an empty CONTRACT_INDEX_BASE (a push) is no base.",
@@ -564,6 +565,14 @@
    "owner_issue": 721,
    "note": "claimed by DFS-20261223-S02N on #200 (issuecomment-8014091531); when an account acknowledged an alert; additive, unused while ACCOUNT_RISK_API_ENABLED is unset",
    "sha256": "dc7464fe9e69b5f37822bac1814a8b34913db80bdb2574147bba65933eded0dd"
+  },
+  {
+   "slot": "0066",
+   "file": "0066_portfolio_risk_runs.sql",
+   "status": "main",
+   "owner_issue": 230,
+   "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
+   "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
   }
  ],
  "tables": [
@@ -1551,6 +1560,24 @@
    "owner_issue": 721,
    "migration": "0075",
    "status": "implemented"
+  },
+  {
+   "name": "portfolio_lookthrough_runs",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_exposures",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "scenario_runs",
+   "owner_issue": 231,
+   "migration": "0066",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1944,6 +1971,41 @@
    "owner_issue": 233,
    "status": "planned",
    "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/lookthrough",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/concentration",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/templates",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "public; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/run",
+   "method": "POST",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in, paid from pro; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/runs/{id}",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
   },
   {
    "route": "/api/admin/universe/changes",

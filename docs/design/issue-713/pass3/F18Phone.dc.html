@@ -127,7 +127,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
             <div style="display: flex; justify-content: space-between; gap: 8px"><span style="color: #C4C4C4">{{ r.k }}</span><strong style="text-align: right">{{ r.v }}</strong></div>
           </sc-for>
         </div>
-        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Debt (USD 8,000) and the 80% threshold stay fixed; no fees or interest. P-02, P-03 and H-3 cannot be shocked: their values are not known.</p>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Debt (USD 8,000) and the 80% threshold stay fixed; no fees or interest. The sSTK-A shock also moves P-02’s collateral, but P-02 has no health factor while its debt has no price. P-03 and H-3 cannot be shocked: their values are not known.</p>
         <a href="F18Desk.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Edit shocks on desktop</a>
       </section>
     </sc-if>
@@ -154,36 +154,38 @@ class Component extends DCLogic {
     const warn = ['#1C1A0C', '#6B5A0A', '#FDE68A', 'M12 3 L22 20 L2 20 Z M12 10 L12 14 M12 17 L12 17.5'];
     const neu = ['#141414', '#333333', '#E5E5E5', 'M12 3 A9 9 0 1 0 12.01 3 M12 11 L12 16 M12 8 L12 8.5'];
     const B = {
-      normal: ['Known values only: 3 of 6 items have a value. 1 of 3 lending positions is computable. One limit is breached on known values.', neu],
-      stale: ['12:02:00 · no observation newer than block 24,000,000. P-01 and H-2 current values are withheld, so limits are not evaluated now.', warn],
+      normal: ['Known values only: 4 of 6 items have a value. 1 of 3 lending positions is computable. One limit is breached on known values.', neu],
+      stale: ['12:02:00 · no observation newer than block 24,000,000. P-01, P-02 and H-2 current values are withheld, so limits are not evaluated now.', warn],
       unavail: ['Price feed OF-3 failed at 12:01:00. H-2 (sUSD-B) is Unavailable, not 0, and the known denominator shrinks.', warn],
       rec: ['Recovered at 12:01:40: OF-3 answered. H-2 is valued again at USD 1,500.', neu],
       denied: ['Viewer role: you can read exposure, limits and scenarios. Editing limits and policy needs the Manager role.', neu],
       empty: ['Book East · C-030 is a new synthetic book with no holdings.', neu]
     };
     const b = B[rec ? 'rec' : sc];
+    const P2 = 1024.46; // 0.8500 sSTK-A × USD 1,205.25; its debt, 600 sUSD-E, has no price
     const items = [
-      { id: 'P-01', name: 'P-01 · wSTK-1 collateral', amt: '5.0000 wSTK-1', val: stale ? null : 12500, asset: 'wSTK-1 → STK-1', market: 'Aave V3 Core', issuer: 'SI-3', cust: 'Self-custody W-1', oracle: 'OF-2', bridge: 'No bridge', date: 'Block 24,000,000 · 15 Dec 12:00:00 UTC', why: 'Stale: last USD 12,500 at 12:00:00 UTC (history)' },
+      { id: 'P-01', name: 'P-01 · sSTK-A collateral', amt: '10.3713 sSTK-A', val: stale ? null : 12500, asset: 'sSTK-A → STK-1', market: 'Aave V3 Core', issuer: 'LS-1', cust: 'Self-custody W-1', oracle: 'RF-1', bridge: 'No bridge', date: 'Block 24,000,000 · 15 Dec 12:00:00 UTC', why: 'Stale: last USD 12,500 at 12:00:00 UTC (history)' },
+      { id: 'P-02', name: 'P-02 · sSTK-A collateral', amt: '0.8500 sSTK-A', val: stale ? null : P2, asset: 'sSTK-A → STK-1', market: 'Aave V3 Core', issuer: 'LS-1', cust: 'Self-custody W-2', oracle: 'RF-1', bridge: 'No bridge', date: 'Block 24,000,000 · 15 Dec 12:00:00 UTC', why: 'Stale: last USD 1,024.46 at 12:00:00 UTC (history)' },
       { id: 'H-1', name: 'H-1 · RWA-TB1', amt: '2,000 RWA-TB1', val: 2000, asset: 'RWA-TB1', market: 'Issuer subscription', issuer: 'RWA-Issuer 7', cust: 'CU-2', oracle: 'OF-R1 · issuer NAV', bridge: 'No bridge', date: 'Issuer NAV claim 1.0000 · 15 Dec 2026' },
       { id: 'H-2', name: 'H-2 · sUSD-B', amt: '1,500 sUSD-B', val: (stale || unav) ? null : 1500, asset: 'sUSD-B', market: 'Wallet balance', issuer: 'IS-B', cust: 'Self-custody W-4', oracle: 'OF-3', bridge: 'No bridge', date: 'Watched address W-4 · block 24,000,000', why: stale ? 'Stale: last USD 1,500 at 12:00:00 UTC (history)' : 'Unavailable: OF-3 price read failed 12:01:00 UTC' }
     ];
     const unkFixed = [
-      { name: 'P-02 · sUSD-A collateral', tag: 'Unavailable', amt: '4,000 sUSD-A · debt USD 2,400', why: 'Oracle price missing since 11:58:00 UTC. Not 0.' },
       { name: 'P-03 · on Base', tag: 'Excluded', amt: 'Not read', why: 'Base is unsupported in research mode. Listed, not dropped.' },
       { name: 'H-3 · ZZZ-9', tag: 'Unknown', amt: '500 ZZZ-9', why: 'Unmatched asset from CSV import IMP-1 · unassessed' }
     ];
     const known = items.filter(x => x.val !== null);
     const gross = known.reduce((a, x) => a + x.val, 0);
     const p01 = items[0].val !== null;
-    const net = gross - (p01 ? 8000 : 0);
+    const p2debt = { name: 'P-02 · debt', tag: 'Unavailable', amt: '600 sUSD-E owed', why: 'Oracle price missing since 11:58:00 UTC, so P-02 has no health factor. Not 0.' };
+    const net = gross - (p01 ? 8000 + P2 : 0);
     const unk = items.filter(x => x.val === null).map(x => ({ name: x.name, tag: stale ? 'Stale' : 'Unavailable', amt: x.amt, why: x.why })).concat(unkFixed);
     const totals = [
       { k: 'Gross exposure, known', v: 'USD ' + f(gross), fg: '#F5F5F5' },
-      { k: 'Debt, known', v: 'USD ' + f((p01 ? 8000 : 0) + 2400), fg: '#F5F5F5' },
+      { k: 'Debt, known', v: p01 ? 'USD 8,000' : 'None known now', fg: '#F5F5F5' },
       { k: 'Net, where both sides known', v: 'USD ' + f(net), fg: '#F5F5F5' },
-      { k: 'Unknown or excluded', v: unk.length + ' items', fg: '#FACC15' }
+      { k: 'Unknown or excluded', v: unk.length + ' items, 1 debt', fg: '#FACC15' }
     ];
-    const totNote = p01 ? 'Debt includes P-02 (USD 2,400), whose collateral value is unknown, so P-02 has no net figure.' : 'P-01 debt is not counted while its collateral value is withheld; P-02 debt USD 2,400 is shown with unknown collateral.';
+    const totNote = p01 ? 'P-02 adds USD 1,024.46 of collateral, but its debt (600 sUSD-E) has no price. That debt is not in known debt, and P-02 is left out of net.' : 'P-01 debt is not counted while its collateral value is withheld; P-02’s debt (600 sUSD-E) has no price.';
     const G = [['asset', 'Asset (look-through)'], ['market', 'Market'], ['issuer', 'Issuer'], ['cust', 'Custodian'], ['oracle', 'Oracle'], ['bridge', 'Bridge']];
     const gk = G.find(g => g[0] === st.grp) ? st.grp : 'asset';
     const agg = {};
@@ -192,30 +194,31 @@ class Component extends DCLogic {
     const rows = Object.values(agg).sort((a, z) => z.v - a.v).map(a => ({ name: a.name, share: (a.v / gross * 100).toFixed(1) + '% of known', usd: 'USD ' + f(a.v), amt: a.ids.map(id => byId[id].amt).join(' + '), date: a.ids.map(id => byId[id].date).join(' · ') }));
     const sh = v => (v / gross * 100).toFixed(1) + '%';
     const L = (name, owner, status, kind) => ({ name, owner, status, when: stale ? 'not evaluated at 12:02:00' : rec ? '12:01:40 UTC' : unav ? '12:01:20 UTC' : '12:00:18 UTC', fg: kind === 'breach' ? '#F87171' : kind === 'warn' ? '#FACC15' : '#C4C4C4', bd: kind === 'breach' ? '#7F1D1D' : kind === 'warn' ? '#6B5A0A' : '#262626' });
+    const lst = 12500 + P2;
     const limits = stale ? [
       L('Single oracle ≤ 60%', 'Risk lead 1', 'Not evaluated · P-01 value withheld (stale)', 'warn'),
       L('Single issuer ≤ 80%', 'Manager 1', 'Not evaluated · stale inputs', 'warn'),
       L('RWA share ≤ 20%', 'Manager 1', 'Not evaluated · stale inputs', 'warn'),
       L('Position HF ≥ 1.10', 'Risk lead 1', 'P-01 withheld; last 1.25 at 12:00:00 · P-02 Unavailable', 'warn')
     ] : [
-      L('Single oracle ≤ 60%', 'Risk lead 1', 'Breached now · OF-2 ' + sh(12500) + ' of known gross', 'breach'),
-      L('Single issuer ≤ 80%', 'Manager 1', 'Within · SI-3 ' + sh(12500) + ' · ' + (80 - 12500 / gross * 100).toFixed(1) + ' points of room', 'warn'),
+      L('Single oracle ≤ 60%', 'Risk lead 1', 'Breached now · RF-1 ' + sh(lst) + ' of known gross', 'breach'),
+      L('Single issuer ≤ 80%', 'Manager 1', 'Within · LS-1 ' + sh(lst) + ' · ' + (80 - lst / gross * 100).toFixed(1) + ' points of room', 'warn'),
       L('RWA share ≤ 20%', 'Manager 1', 'Within · RWA-TB1 ' + sh(2000), 'ok'),
-      L('Position HF ≥ 1.10', 'Risk lead 1', 'P-01 1.25 within · P-02 not evaluable (price missing)', 'warn')
+      L('Position HF ≥ 1.10', 'Risk lead 1', 'P-01 1.25 within · P-02 not evaluable (its debt has no price)', 'warn')
     ];
-    if (unav) limits[1] = L('Single issuer ≤ 80%', 'Manager 1', 'Over 80% on known values only · SI-3 ' + sh(12500) + ' · H-2 is unavailable, so this may not be a real breach', 'warn');
-    const S = { 'SB-1': [15, 0, 'SB-1 · wSTK-1 −15%'], 'SB-2': [20, 2, 'SB-2 · wSTK-1 −20%, RWA-TB1 −2%'], 'SB-3': [25, 0, 'SB-3 · wSTK-1 −25%'] };
+    if (unav) limits[1] = L('Single issuer ≤ 80%', 'Manager 1', 'Over 80% on known values only · LS-1 ' + sh(lst) + ' · H-2 is unavailable, so this may not be a real breach', 'warn');
+    const S = { 'SB-1': [15, 0, 'SB-1 · sSTK-A −15%'], 'SB-2': [20, 2, 'SB-2 · sSTK-A −20%, RWA-TB1 −2%'], 'SB-3': [25, 0, 'SB-3 · sSTK-A −25%'] };
     const sbk = S[st.sb] ? st.sb : 'SB-1';
     const [a, r] = S[sbk];
     const coll = 12500 * (1 - a / 100), hf = coll * 0.8 / 8000, rwa = 2000 * (1 - r / 100);
-    const g0 = 12500 + 2000 + (unav ? 0 : 1500);
-    const g2 = coll + rwa + (unav ? 0 : 1500);
+    const p2c = P2 * (1 - a / 100), g0 = lst + 2000 + (unav ? 0 : 1500);
+    const g2 = coll + p2c + rwa + (unav ? 0 : 1500);
     const dir = Math.abs(hf - 1) < 1e-9 ? 'at 1.00, no room left in this test' : hf < 1 ? 'below 1.00 in this test' : 'less room';
     const sres = [
       { k: stale ? 'P-01 collateral · 12:00:00 history' : 'P-01 collateral', v: 'USD 12,500 → ' + f(coll) },
       { k: 'P-01 HF', v: '1.25 → ' + (Math.abs(hf - 1) < 1e-9 ? '1.00' : hf.toFixed(4).replace(/0+$/, '')) + ' · ' + dir },
       { k: stale ? 'Known gross · 12:00:00 history' : 'Known gross', v: 'USD ' + f(g0) + ' → ' + f(g2) },
-      { k: 'OF-2 share', v: (coll / g2 * 100).toFixed(1) + '% of known' }
+      { k: 'RF-1 share', v: ((coll + p2c) / g2 * 100).toFixed(1) + '% of known' }
     ];
     const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const T = [['exp', 'Exposure'], ['lim', 'Limits'], ['sc', 'Scenarios']];
@@ -227,7 +230,7 @@ class Component extends DCLogic {
       isEmpty: empty, toNorth: () => this.setState({ sc: 'normal' }),
       showExp: !empty && st.tab === 'exp', showLim: !empty && st.tab === 'lim', showSc: !empty && st.tab === 'sc',
       totals, totNote, groups: G.map(([k, label]) => ({ k, label, sel: k === gk })), onGroup: e => this.setState({ grp: e.target.value }),
-      rows, unk, unkCount: unk.length + ' items',
+      rows, unk: unk.concat([p2debt]), unkCount: unk.length + ' items, 1 debt',
       limits, cantEdit: denied, editFg: denied ? '#A3A3A3' : '#F5F5F5', editLabel: denied ? 'Edit limits · needs Manager role' : 'Propose a limit change', editLim: () => this.setState({ edit: true }),
       editMsg: st.edit ? 'Draft IP-v4 opened on desktop for Manager 1. Nothing changes until Reviewer 1 approves.' : '',
       sbs: Object.entries(S).map(([k, v]) => Object.assign({ label: v[2], pick: () => this.setState({ sb: k }) }, chip(k === sbk))), sres
