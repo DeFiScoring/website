@@ -118,3 +118,20 @@ stay readable, and published rank snapshots are never rewritten.
 - 1.0.0 (2026-12-01): first published version. Corrected before it was first
   served: a class outside the #151 vocabulary had been treated as assigned.
   It is now `unranked` with the new code `class-unsupported`.
+
+## How the evidence is read (for maintainers)
+
+`runInclusionEvaluation()` (`worker/handlers/evaluate-inclusion.js`) evaluates every catalogued fungible asset from stored rows and records a decision only where it changed. It is off (`INCLUSION_JOB_ENABLED`) and calls no provider.
+
+| Fact | Read from |
+|---|---|
+| Identity | `ambiguous` when an open mapping conflict names the asset (#154), `resolved` when it has a published deployment, else `unresolved` |
+| Independent sources | Distinct independence groups among registered sources that reported a price. Age is judged separately, so an outage never makes a real asset look like a clone |
+| Attributable supply | A supply from a registered source, of any definition except maximum supply |
+| Age of the data | The newest price or supply |
+| Duplicate | Exactly one evidenced, undisputed `wraps`, `receipt_of` or `bridged_from` record names the original (#164) |
+| Licence | Every source of the price, or every source of the supply, has a licence class that may not be published (#161) |
+| Under review | An open correction that disputes the record (#158) |
+
+- Without a source register the job does nothing, so a missing register never makes an asset look unsourced. An input that cannot be read stops the run for the same reason.
+- NFT collections are not evaluated yet. They stay `pending` (#172).
