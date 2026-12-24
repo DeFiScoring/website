@@ -439,6 +439,19 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   check("schema: registry_control_facets is unchanged (four #151 facets)", /facet IN \('issuer_control','freeze','upgrade','custody'\)/.test(facetsCols));
 }
 
+// ── one source, one time, two answers; abbreviated commits ──────────────────
+{
+  const as_of = "2026-12-01T00:00:00Z";
+  const a = obs(), b = obs({ value: 0 }), later = obs({ value: 60, observed_at: "2026-11-10T00:00:00Z", recorded_at: "2026-11-11T00:00:00Z" });
+  const both = [controlState([a, b], { as_of }), controlState([b, a], { as_of })];
+  check("a source that gives two values for the same time is conflicting, in either order", both.every((s) => s.state === "conflicting" && s.reason === "source_disagrees_with_itself"), both);
+  check("the same reading recorded twice is one reading", controlState([a, { ...a }], { as_of }).state === "value");
+  check("a later reading from that source settles it", [[a, b, later], [later, b, a], [a, later, b]].every((l) => controlState(l, { as_of }).value === 60));
+  const dep = deployment({ implementation_commit: "1a2b3c4d5e6f7a8b" });
+  check("an abbreviated audited commit is the same commit, also after a dated implementation change", correspondence(audit(), dep).state === "matches", correspondence(audit(), dep));
+  check("fewer than seven characters never match", correspondence(audit({ audited_commit: "1a2b3c" }), dep).state === "changed-since");
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
