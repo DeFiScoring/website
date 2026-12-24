@@ -64,6 +64,7 @@ groups:
     icon: shield-alert
     items:
       - { id: risk,      label: Risk Profiler,    path: /dashboard/risk-profiler/, icon: target,         match: risk }
+      - { id: stress-lab, label: Stress lab,      path: /dashboard/stress-lab/, icon: activity,        flag: stress_lab,  match: stress-lab }
       - { id: chatbot,   label: AI Risk Advisor,  path: /dashboard/risk-chatbot/,  icon: brain,          match: chatbot }
       - { id: scanner,   label: Wallet Scanner,   path: /dashboard/scanner/,       icon: scan-line,      match: scanner }
       - { id: approvals, label: Token Approvals,  path: /dashboard/approvals/,     icon: alert-triangle, match: approvals }

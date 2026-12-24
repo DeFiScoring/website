@@ -22,6 +22,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -56,7 +57,7 @@ class Component extends DCLogic {
     const D = [
       ['asset', 'RWA asset risk', 'rwa-asset-score', [['No overall score: 2 of 7 inputs are disputed or expired. Factors are listed one by one.', '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject', '#FACC15']]],
       ['assistant', 'RWA assistant', 'rwa-chatbot', [['Explains register documents and cites them by ID. It does not give a legal view or advice.', '#C4C4C4'], ['Example answer cites PoR-11 and CS-14 for the reserve dispute.', '#C4C4C4']]],
-      ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', [['Book North holds H-1: 2,000 RWA-TB1 · USD 2,000 at the issuer NAV claim of 1.0000 · as of 15 Dec 2026.', '#F5F5F5'], ['12.5% of known gross exposure (USD 16,000). Unknown values are listed separately.', '#C4C4C4']]],
+      ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', [['Book North holds H-1: 2,000 RWA-TB1 · USD 2,000 at the issuer NAV claim of 1.0000 · as of 15 Dec 2026.', '#F5F5F5'], ['11.7% of known gross exposure (USD 17,024.46). Unknown values are listed separately.', '#C4C4C4']]],
       ['issuer', 'Issuer diligence', 'issuer-due-diligence', [['RWA-Issuer 7 · synthetic · jurisdiction J-A (synthetic).', '#F5F5F5'], ['Management claims are kept apart from what the chain shows.', '#C4C4C4']]],
       ['custody', 'Custody and proof of reserves', 'custody-por', [['Onchain supply 1,000,000 RWA-TB1 at block 24,000,000 · verified onchain.', '#F5F5F5'], ['Reserves: issuer claims USD 1,002,000 (100.2%); custodian statement USD 998,500 (99.85%). Disputed.', '#FACC15']]],
       ['legal', 'Legal and regulatory evidence', 'legal-compliance', [['LO-1 legal opinion · scope: redemption enforceability in J-A · dated 2 Jun 2026.', '#F5F5F5'], ['No legal verdict is shown. The opinion is a document, not a conclusion by DeFi Scoring.', '#C4C4C4']]],
