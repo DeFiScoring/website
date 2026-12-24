@@ -11,3 +11,5 @@
   96.2% where its rows add up to 98.1%.
 - The comparison page labels an old market cap "Stale", as the index and the asset
   page already did. It used to show only the date.
+- With live reads on (they are off), the research pages ask for the two
+  real-world asset cohorts and call their value "at issuer NAV".

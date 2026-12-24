@@ -112,14 +112,14 @@ async function states(browser, base, vp) {
     await sound(o, vp, "index " + name);
     await o.ctx.close();
   }
-  let o = await open(browser, base, vp, "/research/?cohort=rwa");
-  ok(`${vp.name} index with no published ranking: says so, not an outage`, /No ranking has been published for Real-world assets/.test(await text(o.page)) && !(await V(o.page, '#rs-results [data-state="unavailable"]')));
+  let o = await open(browser, base, vp, "/research/?cohort=nft");
+  ok(`${vp.name} index with no published ranking: says so, not an outage`, /No ranking has been published for NFT collections \(indicative value\)/.test(await text(o.page)) && !(await V(o.page, '#rs-results [data-state="unavailable"]')));
   await sound(o, vp, "index, empty");
   await o.ctx.close();
 
   // The empty cohort is not a dead end: another one can be picked.
-  o = await open(browser, base, vp, "/research/?cohort=rwa");
-  ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa","nft"]' && await o.page.inputValue("#rs-cohort") === "rwa");
+  o = await open(browser, base, vp, "/research/?cohort=nft");
+  ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa-distributed","rwa-represented","nft"]' && await o.page.inputValue("#rs-cohort") === "nft");
   await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
   ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
   await o.ctx.close();

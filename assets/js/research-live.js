@@ -37,10 +37,17 @@
   // Reads are capped: a cohort or directory larger than this is refused or
   // left unnamed, never shown as if it were complete.
   var RANK_LIMIT = 500, MAX_RANK_READS = 10, NAME_LIMIT = 200, MAX_NAME_READS = 10;
-  // The nft cohort is ranked by an indicative value, not a capitalization
-  // (#172). Its answer carries `measure`, so the pages never call it a cap.
-  var COHORTS = [{ id: "fungible", label: "Fungible tokens" }, { id: "rwa", label: "Real-world assets" }, { id: "nft", label: "NFT collections (indicative value)" }];
+  // The nft cohort is ranked by an indicative value (#172) and the two
+  // real-world asset cohorts by value at issuer NAV (#171), not by a
+  // capitalization. Their answers carry `measure`, so no page calls it a cap.
+  var RWA_COHORTS = ["rwa-distributed", "rwa-represented"];
+  var COHORTS = [{ id: "fungible", label: "Fungible tokens" }, { id: RWA_COHORTS[0], label: "Real-world assets, distributed" }, { id: RWA_COHORTS[1], label: "Real-world assets, represented" }, { id: "nft", label: "NFT collections (indicative value)" }];
   var INDICATIVE = { key: "indicative_value", label: "Indicative value (USD)", short: "Indicative value", noun: "indicative value", note: "Indicative (floor × eligible supply), not market cap" };
+  var AT_NAV = { key: "rwa_nav_value", label: "Value at issuer NAV (USD)", short: "Value at issuer NAV", noun: "value at issuer NAV", note: "Supply × issuer NAV per token, not market cap" };
+  var MEASURES = [INDICATIVE, AT_NAV];
+  // The answer names its own measure: which of these keys does it carry?
+  function measureOf(d) { return d.circulating_market_cap ? null : MEASURES.filter(function (m) { return d[m.key]; })[0] || null; }
+  function valueOf(d) { var m = measureOf(d); return (m ? d[m.key] : d.circulating_market_cap) || null; }
   var RANK_REASON = {
     "stale-input": "A price or supply reading is out of date",
     "conflicting-sources": "Sources disagree beyond tolerance",
@@ -121,7 +128,7 @@
     }
     function row(r, names, snapAt) {
       var id = r.subject.subject_id, n = selfNamed(r) ? named(r) : names[id] || { name: shortId(id), symbol: "", classes: [] };
-      var cap = r.circulating_market_cap || r[INDICATIVE.key] || {};
+      var cap = valueOf(r) || {};
       return {
         asset_id: id, name: n.name, symbol: n.symbol, classes: n.classes, rank: r.rank,
         rank_status: r.rank == null ? r.rank_status : r.tie ? "tied" : "ranked",
@@ -168,7 +175,7 @@
 
       var now = q.as_of ? (got[2].ok && (got[2].meta.coverage || {}).snapshot) || null : snap;
       var current = now ? day(now.snapshot_at) : dates[0], isCurrent = now ? now.snapshot_id === snap.snapshot_id : shown === dates[0];
-      var measure = snap.cohort === "nft" ? INDICATIVE : null;
+      var measure = snap.cohort === "nft" ? INDICATIVE : RWA_COHORTS.indexOf(snap.cohort) >= 0 ? AT_NAV : null;
       var notices = [{ title: "Ratings", detail: "The ranking list does not carry risk ratings, so severity cannot be filtered or sorted here.",
         rely: "Ranks and capitalizations are as published. Open an asset for its rating record." }];
       // A shared link can carry a filter this list cannot apply. Say so: the
@@ -176,7 +183,8 @@
       var ignored = [q.band && "risk band", q.status && "rating status"].filter(Boolean);
       if (ignored.length) notices.push({ title: "Filters", detail: "This link asks for one " + ignored.join(" and one ") + ". That filter was not applied, so every asset is listed.", rely: "The cohort, date, class and search in the link were applied." });
       if (/severity$/.test(q.sort || "")) notices.push({ title: "Sort", detail: "This link sorts by risk severity. That order was not applied, so the list is in rank order.", rely: "Ranks are as published." });
-      if (measure) notices.push({ title: "Indicative value", detail: "NFT collections are ordered by floor price × eligible supply. That is an indicative value, not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens or real-world assets." });
+      if (measure === AT_NAV) notices.push({ title: "Value at issuer NAV", detail: "These assets are ordered by supply × the net asset value per token that the issuer reports. That is not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens. Each value shows its date." });
+      if (measure === INDICATIVE) notices.push({ title: "Indicative value", detail: "NFT collections are ordered by floor price × eligible supply. That is an indicative value, not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens or real-world assets." });
       if (rk.status === "partial") notices.push({ title: "Ranking", detail: "Part of this cohort is ranked.", missing: c.withheld + " of " + c.catalogued + " assets have no published rank", rely: "They stay listed with the reason." });
       if (unnamed) notices.push({ title: "Names", missing: dir.ok ? unnamed + " assets have no directory record at this date" : why("The asset directory", dir.error),
         rely: "Those assets are shown by identifier, and a search finds them only by identifier." });
@@ -287,13 +295,24 @@
     function capOf(cap) {
       var none = function (reason) { return { rank: null, rank_status: "unavailable", rank_reason: reason, cap_usd: null, cap_status: "unavailable", cap_as_of: null }; };
       if (!cap.ok) return none(cap.error.kind === "not_found" ? "Not in a published ranking snapshot" : why("The capitalization service", cap.error));
-      var d = cap.data, m = d.circulating_market_cap;
-      var measure = m ? null : INDICATIVE;
-      m = m || d[INDICATIVE.key];
+      var d = cap.data, measure = measureOf(d), m = valueOf(d);
       if (!m) return none("No capitalization is recorded");
       var at = [d.price && d.price.observed_at, d.supply && d.supply.observed_at].filter(Boolean).sort()[0] || d.effective_at;
       return { rank: d.rank, rank_status: d.rank == null ? d.rank_status : "ranked", rank_reason: d.rank == null ? words(d.reason || m.reason) : null, rank_as_of: d.effective_at,
         cap_usd: plain(m.value), cap_status: m.value == null ? "unavailable" : "observed", cap_as_of: m.value == null ? null : at, measure: measure };
+    }
+
+    // A real-world asset is ranked in the cohort of its tokenization type, not
+    // among tokens (#171). The record does not name the type, so both are read
+    // and the one that lists the asset is used; neither → the first answer.
+    async function rwaCohort(id, q, first) {
+      var caps = await Promise.all(RWA_COHORTS.map(function (c) { return api.capitalization(id, Object.assign({}, q, { cohort: c })); }));
+      for (var i = 0; i < caps.length; i++) {
+        if (caps[i].ok && caps[i].data.rank_status && caps[i].data.rank_status !== "not-catalogued") {
+          return [caps[i], await api.capitalizationHistory(id, { limit: 500, cohort: RWA_COHORTS[i] })];
+        }
+      }
+      return caps.filter(function (c) { return !c.ok && c.error.kind !== "not_found"; }).map(function (c) { return [c, first[1]]; })[0] || first;
     }
 
     async function asset(id, asOf) {
@@ -315,6 +334,7 @@
       var line = { events: correctionEvents(corr), partial: true, corrections_failed: !corr.ok, coverage: null, unavailable: root.DefiApi.PENDING["/api/v1/assets/{id}/timeline"] ? "The history timeline is not served by the read API yet." : null };
       if (a.lifecycle.status === "tombstoned") return { ok: true, demo: false, asset: a, snapshot: null, snapshots: [], latest: true, timeline: line, superseded_by: null };
 
+      if (a.classes.indexOf("rwa") >= 0) { var own = await rwaCohort(id, q, [got[1], hist]); got[1] = own[0]; hist = own[1]; }
       var cap = capOf(got[1]), snap, downloads = null;
       if (ev.ok) {
         snap = Object.assign(published(ev.data.snapshot), cap);

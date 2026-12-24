@@ -63,11 +63,11 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: only served routes are asked, with parameters they accept", calls.length === 3 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
   check("index: search and sort work on the whole snapshot", (await S.rankings({ cohort: "fungible", q: a.rows[1].symbol })).total === 1 &&
     (await S.rankings({ cohort: "fungible", sort: "-rank" })).rows[0].rank === Math.max(...w.ranks.map((r) => r.rank || 0)));
-  const none = await S.rankings({ cohort: "rwa" });
+  const none = await S.rankings({ cohort: "nft" });
   check("index: a cohort with no snapshot says so", !none.ok && none.reason === "not-found" && /No ranking has been published/.test(none.message), none);
   const early = await S.rankings({ cohort: "fungible", as_of: "2025-01-01" });
   check("index: a date before the first snapshot is not-found and offers the dates that exist", !early.ok && early.reason === "not-found" && early.snapshots.length > 0, early);
-  check("index: with nothing published the reader is still offered every cohort", ["fungible", "rwa", "nft"].every((c) => none.cohorts.some((x) => x.id === c)), none);
+  check("index: with nothing published the reader is still offered every cohort", ["fungible", "rwa-distributed", "rwa-represented", "nft"].every((c) => none.cohorts.some((x) => x.id === c)), none);
   check("index: from the current list an asset opens as it is now, from a dated one at that date", a.snapshot.current === true && (await S.rankings({ cohort: "fungible", as_of: "2026-11-03" })).snapshot.current === false);
   const quiet = await S.rankings({ cohort: "fungible", sort: "name" });
   check("index: a link with filters that cannot be applied says which, and only then", !quiet.notices.some((n) => /^(Filters|Sort)$/.test(n.title)));
@@ -118,6 +118,26 @@ const RANK = "/api/v1/rankings/fungible";
   const head = X.cohortCSV(n).split("\r\n")[0], row = JSON.parse(X.cohortJSON(n)).rows[0];
   check("export, NFT: no column is called a capitalization", !/cap_/.test(head) && /indicative_value_usd/.test(head) && !Object.keys(row).some((k) => /^cap_/.test(k)) && row.indicative_value_usd !== "", head);
   check("export, tokens: columns are unchanged", /cap_usd.*cap_unit.*cap_as_of/.test(X.cohortCSV(await S.rankings({ cohort: "fungible" })).split("\r\n")[0]));
+}
+// Real-world assets: value at issuer NAV, in the cohort of the asset's type (#171).
+{
+  const RW = "/api/v1/rankings/rwa-represented", CAP = `/api/v1/assets/${w.rated}/capitalization`;
+  const nav = (d) => { d.rwa_nav_value = { ...d.circulating_market_cap, measure: "supply-at-nav" }; delete d.circulating_market_cap; };
+  const nowhere = async () => { const b = await (await answer(w, CAP)).json(); nav(b.data); Object.assign(b.data, { rank: null, rank_status: "not-catalogued", rwa_nav_value: { value: null, unit: "USD", reason: "not-in-this-snapshot", cap_status: null } }); return json(200, b); };
+  const world = (listed) => load({ over: async (p) => {
+    if (p === RW) { const b = await (await answer(w, RANK + "?include=all")).json(); b.meta.coverage.snapshot.cohort = "rwa-represented"; b.data.forEach(nav); return json(200, b); }
+    if (p === `/api/v1/assets/${w.rated}`) { const b = await (await answer(w, p)).json(); b.data.class = "rwa"; return json(200, b); }
+    if (p.startsWith(CAP) && !p.endsWith("/history")) { const b = await (await answer(w, CAP)).json(); nav(b.data); return listed ? json(200, b) : nowhere(); }
+    return null;
+  } });
+  const x = world(true), n = await x.S.rankings({ cohort: "rwa-represented" });
+  check("index, real-world assets: valued at issuer NAV, and never called a market cap", n.ok && n.measure.key === "rwa_nav_value" && /not market cap/.test(n.measure.note) && Number(n.rows[0].cap_usd) > 0 && n.notices.some((y) => y.title === "Value at issuer NAV") && !n.notices.some((y) => y.title === "Indicative value"), n);
+  const one = await x.S.asset(w.rated);
+  check("asset, real-world: read from its own cohorts, with the NAV label", one.snapshot.measure?.key === "rwa_nav_value" && Number(one.snapshot.cap_usd) > 0 && ["rwa-distributed", "rwa-represented"].every((c) => x.calls.some((u) => u.includes("/capitalization?") && u.includes("cohort=" + c))), x.calls);
+  const off = await world(false).S.asset(w.rated);
+  check("asset, real-world, in neither cohort: no figure and a reason", off.ok && off.snapshot.cap_usd === null && !!off.snapshot.rank_reason, off.snapshot);
+  const plainCalls = load({}); await plainCalls.S.asset(w.rated);
+  check("asset, any other class: the real-world cohorts are not read", !plainCalls.calls.some((u) => u.includes("cohort=rwa")), plainCalls.calls);
 }
 // A list longer than one read, walked by cursor.
 {
