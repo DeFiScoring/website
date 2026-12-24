@@ -218,4 +218,4 @@ are not part of this slice.
 
 ## Page
 
-`/dashboard/exports/` (`assets/js/exports-app.js`) uses only the routes above. It is not linked while `REPORT_RECORDS_ENABLED` is off, and says so when opened. It shows a changelog link only when the path stays on this site, and "Status not checked" when no source could answer. Test: `test/exports-page.cjs` (Chromium against the real dispatcher).
+`/dashboard/exports/` (`assets/js/pro/exports-app.js`) uses only the routes above. It is not linked while `REPORT_RECORDS_ENABLED` is off, and says so when opened. It shows a changelog link only when the path stays on this site, and "Status not checked" when no source could answer. Test: `test/exports-page.cjs` (Chromium against the real dispatcher).

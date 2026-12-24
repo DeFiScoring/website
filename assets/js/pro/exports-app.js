@@ -1,4 +1,4 @@
-// assets/js/exports-app.js
+// assets/js/pro/exports-app.js
 // ----------------------------------------------------------------------------
 // Export history (/dashboard/exports/, #234) over /api/v1/reports: list,
 // filter, download again, rebuild and compare, delete, and a public check of a
@@ -7,7 +7,7 @@
 // Contract: docs/data-contracts/report-record.md
 // ----------------------------------------------------------------------------
 
-import { esc } from "./pro/export.js";
+import { esc } from "./export.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const say = (t) => { const l = $("#ex-live"); l.textContent = ""; setTimeout(() => (l.textContent = t), 30); };
