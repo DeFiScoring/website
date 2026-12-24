@@ -549,11 +549,11 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
     const COVERAGE_PAGES = ["index.html", "methodology/index.html", "dashboard/score/index.html"];
     const staleOut = COVERAGE_PAGES.filter((f) => STALE.test(site.text(f)));
     check("generated: no scored-coverage page claims the stale three-chain coverage", staleOut.length === 0, staleOut);
-    const exposureChains = Object.keys(JSON.parse(((read("worker/index.js").match(/^const CHAIN_IDS = (\{[^}]*\})/m) || [])[1] || "{}")
+    const exposureChains = Object.keys(JSON.parse(((read("worker/lib/etherscan-legacy.js").match(/^export const CHAIN_IDS = (\{[^}]*\})/m) || [])[1] || "{}")
       .replace(/(\w+):/g, '"$1":')));
     const scannerText = site.text("dashboard/scanner/index.html");
     const scannerClaims = [...scannerText.matchAll(/across Ethereum,\s*Arbitrum,?\s*and\s*Polygon|on Ethereum,\s*Arbitrum,?\s*and\s*Polygon/gi)].length;
-    check("generated: the exposure scanner's chain list is the one /api/exposure scans (CHAIN_IDS in worker/index.js)",
+    check("generated: the exposure scanner's chain list is the one /api/exposure scans (CHAIN_IDS in worker/lib/etherscan-legacy.js)",
       exposureChains.join() === "ethereum,arbitrum,polygon" ? scannerClaims > 0 : scannerClaims === 0, { exposureChains, scannerClaims });
 
     const unrendered = pages.filter((f) => /\{\{-?\s*(site|page|include|layout|content)\b|\{%-?\s*(if|for|include|assign|capture|unless)\b/.test(site.read(f)));
