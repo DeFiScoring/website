@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
+import { makeValidator } from "./lib/schema-lite.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEED = {
@@ -46,6 +47,8 @@ if (missing.length) {
 
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const { D1 } = await import("./d1.mjs");
+const { nftRow, nftEvidence } = await imp("worker/lib/cohort-transforms.js");
+const validate = makeValidator(JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/schemas/read-api-v1.schema.json"), "utf8")));
 const { applyEvent, mintRegistryId } = await imp("worker/lib/registry-lifecycle.js");
 const { addRelationship } = await imp("worker/lib/registry.js");
 const { appendPrice, appendSupply } = await imp("worker/lib/observations.js");
@@ -270,6 +273,43 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   check("integrated", "API (#172): the ranked NFT row carries indicative_value, measure 'indicative' and its label",
     nr && nr.indicative_value?.value != null && nr.indicative_value.measure === "indicative" && /not market cap/.test(nr.indicative_value.label), nr);
   check("integrated", "API (#172): snapshot meta names the NFT measure and label", r2.body.meta.coverage?.snapshot?.measure === "indicative_value" && /not market cap/.test(r2.body.meta.coverage.snapshot.label), r2.body.meta);
+  // #172 A3: sales and bid depth beside the value, or why each is missing.
+  const PARTS = ["executed_sales", "bid_depth"];
+  check("integrated", "API (#172): a snapshot that stored no sales or bids says so on each part, with no figure",
+    PARTS.every((f) => nr[f]?.status === "unavailable" && nr[f].reason === "not-recorded" && Object.keys(nr[f]).length === 4), nr);
+  const seen = { id: col, contract: "0x" + "c1".repeat(20), identity: "resolved" };
+  const obs = (sales, bids) => [
+    { subject_id: col, kind: "floor", amount: "3", currency: "USD", observed_at: T2 - H, source: "market-a" },
+    { subject_id: col, kind: "eligible", base: "5000", observed_at: T2 - H, source: "chain" },
+    { subject_id: col, kind: "sales", window: "P7D", observed_at: T2 - H, source: "market-a", ...sales },
+    { subject_id: col, kind: "bids", observed_at: T2 - H, source: "market-b", ...bids },
+  ];
+  const evidence = (sales, bids) => nftEvidence(nftRow(seen, obs(sales, bids), { asOf: T2, floorBudgetMs: 3 * DAY }));
+  const full = evidence({ count: "4", volume: { amount: "10", currency: "USD" } }, { levels: [{ price: "3", quantity: "2" }, { price: "2.8", quantity: "5" }] });
+  const T3 = T2 + H;
+  await publish(db, "nft", T3, [{ ...fresh, inputs: { nft: full } }], { maxAge: 3 * DAY });
+  const r3 = await api(db, "/api/v1/rankings/nft");
+  const e3 = rowOf(r3.body, col);
+  check("integrated", "API (#172): the row carries sales and bid depth with source and time",
+    e3.executed_sales.count === "4" && e3.executed_sales.window === "P7D" && e3.executed_sales.volume.value === "10" && e3.bid_depth.absorbable_floor_sales === "2"
+      && PARTS.every((f) => e3[f].source_id && e3[f].observed_at === iso(T2 - H)), e3);
+  check("integrated", "API (#172): sales and bids do not change the indicative value (3 × 5000)", e3.indicative_value.value === "15000.000000" && nr.indicative_value.value === "15000.000000", e3.indicative_value);
+  const d3 = (await api(db, `/api/v1/assets/${col}/capitalization`)).body.data;
+  check("integrated", "API (#172): the collection detail serves the same two parts", PARTS.every((f) => JSON.stringify(d3[f]) === JSON.stringify(e3[f])), d3);
+  check("integrated", "API (#172): an older snapshot keeps the parts it was published with",
+    rowOf((await api(db, `/api/v1/rankings/nft?snapshot=${encodeURIComponent(r2.body.meta.coverage.snapshot.snapshot_id)}`)).body, col).bid_depth.reason === "not-recorded");
+  const read = JSON.parse(await (await handleV1Rankings(new Request("https://defiscoring.test/api/v1/rankings/nft"), { HEALTH_DB: db }, { now: () => NOW, withheldFields: PARTS })).text()).data.find((x) => x.subject.subject_id === col);
+  check("integrated", "API (#172): under a licence each part is withheld, with no figure and no zero status",
+    PARTS.every((f) => read[f].status === "withheld" && read[f].reason === "licence" && Object.keys(read[f]).length === 4), read);
+  const zero = evidence({ count: "0", volume: null }, { levels: [] });
+  check("integrated", "evidence (#172): an observed zero is kept as zero, not as missing",
+    zero.executed_sales.status === "observed-zero" && zero.executed_sales.count === "0" && zero.bid_depth.status === "observed-zero" && zero.bid_depth.absorbable_floor_sales === "0", zero);
+  const old = nftEvidence(nftRow(seen, obs({ count: "4" }, {}).map((o) => (["sales", "bids"].includes(o.kind) ? { ...o, observed_at: T2 - 9 * DAY } : o)), { asOf: T2, floorBudgetMs: 3 * DAY }));
+  check("integrated", "evidence (#172): an old part is stale with its date and no figure", PARTS.every((f) => old[f].status === "stale" && old[f].observed_at && !("count" in old[f]) && !("levels" in old[f])), old);
+  for (const [k, x] of Object.entries({ rankingRow: [nr, e3, read, { ...e3, ...zero }, { ...e3, ...old }], capitalizationDetail: [d3] })) {
+    const errs = x.flatMap((v) => validate(k, v));
+    check("integrated", `schema (#172): every form of the two parts is valid in ${k}`, errs.length === 0, errs);
+  }
   const cd = await api(db, `/api/v1/assets/${col}/capitalization`);
   check("integrated", "API (#172): collection capitalization detail uses indicative_value, never the cap key",
     cd?.status === 200 && cd.body.data.indicative_value?.measure === "indicative" && !cd.text.includes("circulating_market_cap"), cd?.body);
@@ -280,6 +320,7 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   const wb = JSON.parse(await wd.text());
   check("integrated", "API (#172): licence withholding by name applies to indicative_value", wb.data.indicative_value.value === null && wb.data.indicative_value.reason === "licence", wb.data);
   const fx = await api(db, "/api/v1/rankings/fungible");
+  check("integrated", "API (#172): no fungible row carries NFT sales or bids", !/executed_sales|bid_depth/.test(fx.text));
   check("integrated", "API (#172): the fungible cohort still uses circulating_market_cap with no indicative label",
     fx.status === 200 && !fx.text.includes("indicative_value"), fx.body?.meta);
   let recErr = null;

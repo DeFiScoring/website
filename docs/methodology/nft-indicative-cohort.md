@@ -29,6 +29,12 @@ Eligible supply is stored as the supply definition `nft_eligible`, with its sour
 - **Bid depth:** the value and quantity of executable bids at stated levels (fractions of the floor), plus how many floor-priced sales the book could absorb. A book with more floor bids than eligible items is flagged, not capped.
 - A sales or bid part that is missing, stale, in another unit or malformed makes the row `partial`, and names the missing part.
 
+## Where the parts are served
+
+Each row of `GET /api/v1/rankings/nft` and each collection's capitalization detail carry `executed_sales` and `bid_depth` beside `indicative_value`. The floor and the eligible supply are the detail's `price` and `supply`. A snapshot stores the sales and bids it was published with (`inputs.nft`, built by `nftEvidence()` in `worker/lib/cohort-transforms.js`), so they never change for that snapshot.
+
+A part that is missing has a `status` and a `reason` and no figure. `not-recorded` means that the snapshot stored nothing for it. Under a licence restriction the status is `withheld`, so that a zero is not given away.
+
 ## Inclusion and exclusion
 
 Collections enter only through the inclusion policy (#153), with identity resolved to a contract. Each excluded collection is listed with its reason. It also shows its review state: `unreviewed` when nobody has reviewed it by the snapshot, or when the review has no date. Excluded collections sit outside the denominator. Rows that are withheld or excluded are counted in the coverage remainder by reason (#167).
