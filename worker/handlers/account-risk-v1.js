@@ -350,7 +350,8 @@ export async function handleAccountRiskV1(request, env, opts = {}) {
   if (match.route.startsWith("awl")) return assetWatchlists(request, env, auth, match, opts);
   if (match.route === "events") {
     try { return await alertEvents(request, env, auth); } catch (e) {
-      if (/no such table/i.test(String(e?.message))) return json({ error: "store_unavailable" }, 503);   // before migration 0071
+      const unmigrated = /no such table/i.test(String(e?.message));   // before migration 0071
+      if (unmigrated) return json({ error: "store_unavailable" }, 503);
       throw e;
     }
   }
