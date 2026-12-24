@@ -59,6 +59,8 @@ export function scrubErrorText(text) {
   });
 }
 
+const LISTED = ["id", "rule_id", "channel_id", "user_id", "fired_at", "status", "reason", "claimed_at", "message_id", "delivered_at", "primary_wallet", "channel_kind"];
+
 export async function handleAdminAlertDeliveries(request, env, url) {
   const auth = await requirePermission(request, env, "alerts.read");
   if (auth instanceof Response) return auth;
@@ -75,7 +77,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
   if (subject && !(await hasSubjectAlerts(env.HEALTH_DB))) return json({ success: false, error: "subject_alerts_not_installed" }, 503);
   binds.push(limit, offset);
   const rows = await env.HEALTH_DB.prepare(
-    // d.*: a database without migration 0040 has fewer columns. The alert content is dropped below.
+    // d.*: a database without migration 0040 has fewer columns. Only LISTED fields are answered, never the alert content.
     `SELECT d.*,
             u.primary_wallet, c.kind AS channel_kind, c.destination
      FROM ${subject ? "subject_alert_deliveries" : "alert_deliveries"} d
@@ -85,8 +87,8 @@ export async function handleAdminAlertDeliveries(request, env, url) {
      ORDER BY d.fired_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all();
 
-  const deliveries = (rows.results || []).map(({ payload_json, row_json, ...r }) => ({
-    ...r,
+  const deliveries = (rows.results || []).map((r) => ({
+    ...Object.fromEntries(LISTED.map((k) => [k, r[k] ?? null])),
     destination: maskDestination(r.channel_kind, r.destination),
     error_message: scrubErrorText(r.error_message),
     can_reconcile: uncertain(r),
