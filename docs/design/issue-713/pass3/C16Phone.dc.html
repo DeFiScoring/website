@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>wSTK-1 · asset risk and combined shocks</title>
+<title>sSTK-A · asset risk and combined shocks</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -22,7 +22,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5 L8 12 L15 19"></path></svg>
     </a>
     <div style="flex: 1; min-width: 0">
-      <h1 style="margin: 0; font-size: 19px">wSTK-1 · collateral of <span style="white-space: nowrap">P-01</span></h1>
+      <h1 style="margin: 0; font-size: 19px">sSTK-A · collateral of <span style="white-space: nowrap">P-01 and P-02</span></h1>
       <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · {{ clock }} UTC · read-only</div>
     </div>
     <a href="C16Desk.dc.html" style="flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 14px">Desktop</a>
@@ -61,16 +61,16 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <h2 id="pH" style="margin: 0; font-size: 17px">Price used by Aave V3 Core</h2>
         <div style="font-size: 28px; font-weight: 700; color: {{ pFg }}">{{ pMain }}</div>
         <p style="margin: 0; color: #C4C4C4">{{ pSub }}</p>
-        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Synthetic wrapped staking token · issuer SI-3 · oracle OF-2</p>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Synthetic liquid-staking receipt · issuer LS-1 · oracle RF-1</p>
         <p style="margin: 0; font-size: 14px; color: #A3A3A3">{{ freshNote }}</p>
       </section>
       <section aria-labelledby="capH" style="background: #141414; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
         <h2 id="capH" style="margin: 0; font-size: 17px; color: #FDE68A">Price and conversion cap disagree</h2>
-        <p style="margin: 0">Protocol rate 1.2500 STK-1 per wSTK-1 (USD 2,500.00). DX-1 trades at 1.214375, 2.85% lower (USD 2,428.75).</p>
-        <p style="margin: 0">The price adapter caps the rate at 1.3000, 4.00% above the rate it uses now. We flag that cap as economically questionable: it would allow a higher price than any venue shows.</p>
+        <p style="margin: 0">Redemption rate 1.0042 STK-1 per sSTK-A (USD 1,205.25 at RF-1). DX-7 trades at 0.9756, 2.85% lower (USD 1,170.90).</p>
+        <p style="margin: 0">The price adapter reads RF-1, not the redemption rate, and accepts it up to a conversion cap of 1.0444, 4.00% above that rate. We flag that cap as economically questionable: it would allow a higher price than any venue shows.</p>
       </section>
       <section aria-labelledby="vH" style="display: flex; flex-direction: column; gap: 6px">
-        <h2 id="vH" style="margin: 0; font-size: 17px">Volatility and drawdown · wSTK-1 in USD</h2>
+        <h2 id="vH" style="margin: 0; font-size: 17px">Volatility and drawdown · sSTK-A in USD</h2>
         <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
           <sc-for list="{{ vol }}" as="v" hint-placeholder-count="4">
             <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 12px; display: flex; justify-content: space-between; gap: 8px"><strong>{{ v.w }}</strong><span style="text-align: right; color: {{ v.fg }}">{{ v.t }}</span></li>
@@ -97,10 +97,10 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           <li style="display: flex; justify-content: space-between; gap: 8px"><span>Max LTV for new borrowing</span><strong>75.00%</strong></li>
           <li style="display: flex; justify-content: space-between; gap: 8px"><span>Liquidation threshold</span><strong>80.00%</strong></li>
           <li style="display: flex; justify-content: space-between; gap: 8px"><span>Liquidation bonus</span><strong>5.00%</strong></li>
-          <li style="display: flex; justify-content: space-between; gap: 8px"><span>Supply cap used</span><strong>31,200 of 40,000 · 78%</strong></li>
+          <li style="display: flex; justify-content: space-between; gap: 8px"><span>Supply cap used</span><strong>40,000 of 50,000 · 80%</strong></li>
           <li style="display: flex; justify-content: space-between; gap: 8px"><span>Largest holder · top 10</span><strong>26.0% · 64.5%</strong></li>
         </ul>
-        <p style="margin: 0; font-size: 14px; color: #C4C4C4">Last parameter change 4 Nov 2026: liquidation threshold 82.50% → 80.00%, less room for existing borrowers. Synthetic values.</p>
+        <p style="margin: 0; font-size: 14px; color: #C4C4C4">Last parameter change 4 Nov 2026: liquidation threshold 82.50% → 80.00%, less room for existing borrowers. Pending: GP-118 would lower it to 78.00%, executable from 16 Dec 18:00 UTC. {{ gpNow }} Synthetic values.</p>
       </section>
     </sc-if>
 
@@ -135,7 +135,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
     <sc-if value="{{ isDepeg }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="iH" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-A under peg · collateral of P-02</h2>
+        <h2 id="iH" style="margin: 0; font-size: 17px; color: #FDE68A">sUSD-G under peg · not held by P-01 or P-02</h2>
         <p style="margin: 0; color: #FDE68A">Market median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: 19 minutes at 12:00:00.</p>
       </section>
       <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
@@ -143,7 +143,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Last OF-1 answer</span><span>0.9930 at 11:57:48 · historical</span></li>
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Onchain redemption</span><strong style="color: #FACC15">Paused since 11:52:00</strong></li>
         <li style="display: flex; justify-content: space-between; gap: 8px"><span>Issuer IS-2 states</span><span>1.0000 · not verified</span></li>
-        <li style="display: flex; justify-content: space-between; gap: 8px"><span>P-02 collateral</span><span>6,000.00 sUSD-A · value Unavailable</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 8px"><span>Also priced by OF-1</span><span>sUSD-E, the debt of P-02 · Unavailable</span></li>
       </ul>
       <p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ p02 }}</p>
       <section aria-labelledby="lH" style="display: flex; flex-direction: column; gap: 6px">
@@ -192,10 +192,10 @@ class Component extends DCLogic {
     const f = (n, d) => { const s = n.toFixed(d).split('.'); return s[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (s[1] ? '.' + s[1] : ''); };
     const ic = { info: 'M12 3 A9 9 0 1 0 12.01 3 M12 11 V16 M12 8 V8.5', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17' };
     const B = {
-      obs: ['OF-2 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. P-01 HF 1.25.', 0, 'info'],
+      obs: ['RF-1 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. P-01 HF 1.25.', 0, 'info'],
       stale: ['12:02:00 · no observation newer than 12:00:00. Live price and HF are withheld. Shocks below run on the frozen 12:00:00 inputs and are historical.', 1, 'warn'],
-      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 2,500.00 and HF 1.25, unchanged.', 0, 'check'],
-      oracle: ['P-02 cannot be shocked: OF-1 has given no valid sUSD-A price since 11:58:00. Its HF is unavailable, not zero.', 1, 'warn'],
+      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25 and HF 1.25, unchanged.', 0, 'check'],
+      oracle: ['P-02 cannot be shocked: it owes sUSD-E, and OF-1 has given no valid sUSD-E price since 11:58:00. Its HF is unavailable, not zero.', 1, 'warn'],
       depth: ['DX-2 depth read failed at 12:01:00. Its sizes show Unavailable and there is no default haircut until it answers.', 1, 'warn'],
       unsupported: ['OB-3 is an offchain venue and DX-4 is on Base: both unsupported, listed and not counted in depth.', 0, 'minus'],
       denied: ['Viewer role: you can run tests here, but saving to Book North needs the Analyst role.', 1, 'warn'],
@@ -212,8 +212,9 @@ class Component extends DCLogic {
     ];
     const depthFail = sc === 'depth';
     const ven = [
-      { name: 'DX-1 · wSTK-1/STK-1', status: 'Supported', sFg: '#C4C4C4', depth: '0.2% / 1.6% / 5.9% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
-      depthFail ? { name: 'DX-2 · wSTK-1/sUSD-B', status: 'Read failed', sFg: '#FACC15', depth: 'Unavailable at every size · not counted as 0%', fg: '#FDE68A', bd: '#6B5A0A' } : { name: 'DX-2 · wSTK-1/sUSD-B', status: 'Supported', sFg: '#C4C4C4', depth: '0.4% / 2.4% / 8.7% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
+      { name: 'DX-7 · sSTK-A/STK-1', status: 'Supported', sFg: '#C4C4C4', depth: '0.2% / 1.6% / 5.9% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
+      depthFail ? { name: 'DX-2 · sSTK-A/sUSD-B', status: 'Read failed', sFg: '#FACC15', depth: 'Unavailable at every size · not counted as 0%', fg: '#FDE68A', bd: '#6B5A0A' } : { name: 'DX-2 · sSTK-A/sUSD-B', status: 'Supported', sFg: '#C4C4C4', depth: '0.4% / 2.4% / 8.7% / Unavailable at 250k', fg: '#F5F5F5', bd: '#262626' },
+      { name: 'DX-1 · sSTK-A/sUSD-A', status: 'Excluded', sFg: '#C4C4C4', depth: 'Not counted: research only, model dex-demo.0 is not approved', fg: '#C4C4C4', bd: '#262626' },
       { name: 'OB-3 · offchain order book', status: 'Unsupported', sFg: '#C4C4C4', depth: 'Not read and not counted', fg: '#C4C4C4', bd: sc === 'unsupported' ? '#A3A3A3' : '#262626' },
       { name: 'DX-4 · on Base', status: 'Excluded · Base', sFg: '#C4C4C4', depth: 'Listed separately; not in totals', fg: '#C4C4C4', bd: sc === 'unsupported' ? '#A3A3A3' : '#262626' }
     ];
@@ -233,28 +234,28 @@ class Component extends DCLogic {
     if (parts.length > 1) res.push(row('Together: ' + parts.length + ' shocks', parts, true));
     if (!parts.length) res.push({ label: 'No shock applied', hf: 'HF 1.25 · unchanged', detail: 'Turn on a shock above.', bs: 'solid', bd: '#262626' });
     const tg = (label, on, key) => ({ label, state: on ? 'On' : 'Off', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ [key]: !on, saveMsg: '' }) });
-    const hcNote = String(st.hc).trim() === '' ? (depthFail ? 'No default: DX-2 depth is unavailable. Enter a haircut to test it.' : 'Enter a haircut to test it.') : !hcOk ? 'Enter a number from 0 to 50.' : depthFail ? 'Your value. No default is offered while DX-2 depth is unavailable.' : hcVal === 2.4 ? 'Default 2.4%: worse of DX-1 and DX-2 for a USD 12,500 sale.' : 'Your value. The default would be 2.4%, the worse of DX-1 and DX-2 for a USD 12,500 sale.';
+    const hcNote = String(st.hc).trim() === '' ? (depthFail ? 'No default: DX-2 depth is unavailable. Enter a haircut to test it.' : 'Enter a haircut to test it.') : !hcOk ? 'Enter a number from 0 to 50.' : depthFail ? 'Your value. No default is offered while DX-2 depth is unavailable.' : hcVal === 2.4 ? 'Default 2.4%: worse of DX-7 and DX-2 for a USD 12,500 sale.' : 'Your value. The default would be 2.4%, the worse of DX-7 and DX-2 for a USD 12,500 sale.';
     const denied = sc === 'denied';
 
     const go = (i) => this.setState(this.enter((i + K.length) % K.length));
     return {
-      clock, roleLabel: denied ? 'Viewer role · Book North' : 'Analyst view · Book North', freshNote: stale ? 'Oracle OF-2: last update 12:00:00, past the 120 s limit at 12:02:00. Issuer SI-3 rate: last published 08:00:00 UTC (block 23,998,800); reserve report [NOT SET].' : 'Oracle OF-2: updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ', limit 120 s. Issuer SI-3 rate: last published 08:00:00 UTC (block 23,998,800); reserve report [NOT SET].', n: st.sc + 1, scName: NM[st.sc], prev: () => go(st.sc - 1), next: () => go(st.sc + 1),
+      clock, roleLabel: denied ? 'Viewer role · Book North' : 'Analyst view · Book North', freshNote: stale ? 'Oracle RF-1: last update 12:00:00, past the 120 s limit at 12:02:00. LS-1 redemption rate: read from the token at block 24,000,000; reserve report [NOT SET].' : 'Oracle RF-1: updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ', limit 120 s. LS-1 redemption rate: read from the token at block ' + (sc === 'recovered' ? '24,000,012' : '24,000,000') + '; reserve report [NOT SET].', n: st.sc + 1, scName: NM[st.sc], prev: () => go(st.sc - 1), next: () => go(st.sc + 1),
       tabs: [['risk', 'Risk'], ['shock', 'Shocks'], ['depeg', 'Depeg']].map(([k, label]) => { const on = st.tab === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ tab: k }) }; }),
       banner: B[0], bnIcon: ic[B[2]], bnBg: B[1] ? '#1C1A0C' : '#141414', bnBd: B[1] ? '#6B5A0A' : '#333333', bnFg: B[1] ? '#FDE68A' : '#E5E5E5',
       canRetry: depthFail, retry: () => this.setState(Object.assign(this.enter(2), { tab: 'risk' })),
       isRisk: st.tab === 'risk', isShock: st.tab === 'shock', isDepeg: st.tab === 'depeg',
-      pMain: stale ? 'Withheld · stale' : 'USD 2,500.00', pFg: stale ? '#FACC15' : '#F5F5F5',
-      pSub: stale ? 'Last observed USD 2,500.00 at 12:00:00, kept as dated history.' : 'Rate 1.2500 × STK-1 USD 2,000.00 · OF-2 updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ' · limit 120 s',
-      vol, ven, ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
+      pMain: stale ? 'Withheld · stale' : 'USD 1,205.25', pFg: stale ? '#FACC15' : '#F5F5F5',
+      pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ' · limit 120 s',
+      vol, ven, gpNow: stale ? 'Effect on P-01, dated 12:00:00 and not live: HF 1.25 → 1.21875.' : 'Effect on P-01: HF 1.25 → 1.21875, less room.', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
       shockBase: (stale ? 'Frozen inputs at block 24,000,000 (historical): ' : 'Inputs EX-104, block 24,000,000: ') + 'collateral USD 12,500, debt USD 8,000, liquidation threshold 80%.',
       tog: [tg('Conversion rate −2.85%', st.conv, 'conv'), tg('STK-1 depeg −5%', st.dep, 'dep'), tg('Liquidity haircut', st.hcOn, 'hcOn')],
       hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcFg: hcOk ? '#C4C4C4' : '#FDE68A', res,
       save: () => this.setState({ saveMsg: denied ? 'Denied: the Viewer role cannot save to Book North. Nothing was saved; the test stays on this screen.' : !parts.length ? 'Nothing to save: no shock is on.' : 'Saved as draft test T-16 in Book North (simulated). No position or order was changed.' }),
       saveMsg: st.saveMsg, saveFg: denied ? '#FDE68A' : '#E5E5E5', saveBg: denied ? '#1C1A0C' : '#141414', saveBd: denied ? '#6B5A0A' : '#333333',
-      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 answers: a test on a missing price would be invented.' : 'P-02 is not in the shock tester while its oracle price is missing.',
+      p02: sc === 'oracle' ? 'Shocks on P-02 are switched off until OF-1 prices its sUSD-E debt: a test on a missing price would be invented.' : 'P-02 also holds sSTK-A, but it is not in the shock tester while its sUSD-E debt has no price.',
       look: [
-        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-A · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-A has no price.' },
-        { name: 'wSTK-1 · wrapped staking token', text: '1 wSTK-1 = 1.2500 STK-1 by protocol rate; DX-1 shows 1.214375.' },
+        { name: 'vSH-1 · vault share (VLT-1)', text: '60% sUSD-G · 25% sUSD-B · 15% strategy ST-2 on Base (unsupported, reported, not counted). Look-through value Unavailable while sUSD-G has no price.' },
+        { name: 'sSTK-A · staking receipt', text: 'Wraps staked STK-1. 1 sSTK-A redeems for 1.0042 STK-1; DX-7 shows 0.9756.' },
         { name: 'bAST-1 · bridged asset', text: 'Backed by deposits held by BRG-1 on Ethereum; the Base side is not read.' }
       ]
     };

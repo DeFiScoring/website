@@ -135,6 +135,20 @@ export const SECTIONS = {
     read: async (db, u) => (await all(db, "SELECT id, kind, name, params_json, params_schema_version, pin_mode, pinned_as_of, pinned_snapshot_id, is_default, last_opened_at, created_at, updated_at FROM saved_views WHERE user_id = ? ORDER BY created_at, id", u))
       .map(({ params_json, is_default, ...r }) => ({ ...r, params: parse(params_json), is_default: is_default === 1 })),
   },
+  // Stored look-through and scenario runs (#230, #231, migration 0066).
+  portfolio_risk_runs: {
+    tables: ["portfolio_lookthrough_runs", "portfolio_exposures", "scenario_runs"],
+    read: async (db, u) => {
+      const owned = "SELECT id FROM portfolios WHERE user_id = ?";
+      const runs = await all(db, `SELECT id, portfolio_id, lookthrough_id, contract_version, as_of, registry_version, price_snapshot_id, currency, max_depth, totals_json, created_at FROM portfolio_lookthrough_runs WHERE portfolio_id IN (${owned}) ORDER BY as_of, id`, u);
+      const legs = await all(db, `SELECT run_id, leg_index, position_id, source_id, chain, path, underlying_id, direct, value, status, reason FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id IN (${owned})) ORDER BY run_id, leg_index`, u);
+      const scenarios = await all(db, "SELECT portfolio_id, lookthrough_run_id, run_json, created_at FROM scenario_runs WHERE user_id = ? ORDER BY created_at, id", u);
+      return [
+        ...runs.map(({ totals_json, ...r }) => ({ type: "lookthrough", ...r, totals: parse(totals_json), exposures: legs.filter((l) => l.run_id === r.id).map(({ run_id, direct, ...l }) => ({ ...l, direct: direct === 1 })) })),
+        ...scenarios.map(({ run_json, ...r }) => ({ type: "scenario", ...r, run: parse(run_json) })),
+      ];
+    },
+  },
   // Kept outside the portfolio rows so a restored book can be reconciled
   // (#844); it outlives a deleted portfolio, so it is its own section.
   // Shared observations (#848, migration 0059): what each book subscribes to
