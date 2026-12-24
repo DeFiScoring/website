@@ -1,4 +1,4 @@
-## Unreleased — A public page says how capitalization is ranked (#161, #167, #169, #170)
+## Unreleased — A public page says how capitalization is ranked (#1496)
 
 - **How capitalization is ranked** (`/methodology/capitalization/`) says which
   prices and supplies are used, when no figure is shown, how the first 25 assets
