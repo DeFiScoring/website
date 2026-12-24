@@ -401,6 +401,9 @@ jobs:
       - name: Design network admission test modes (browser, #739)
         run: node test/prototype-713-o24-test-modes.cjs
 
+      - name: Design P15 protocol research boards (browser, #730)
+        run: node test/prototype-713-p15.cjs
+
       - name: Design P26 methodology and recovery boards (browser, #741)
         run: node test/prototype-713-t26.cjs
 
