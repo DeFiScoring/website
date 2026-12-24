@@ -428,6 +428,8 @@ const REASON_TEXT = {
   outcome_unknown: "delivery could not be confirmed; not resent automatically",
   rejected: "the channel refused it",
   already_delivered: "already delivered",
+  confirmed_delivered: "confirmed by our support team",
+  confirmed_not_delivered: "did not arrive",
   digest: "sent in a digest",
   digest_overflow: "counted in a digest summary (the digest was capped)",
   grouped: "sent with related alerts",
