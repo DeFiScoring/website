@@ -11,7 +11,7 @@
 import { SCENARIO_DISCLAIMER } from "../scenarios.js";
 import { Q } from "./liquidation-journal.js";
 
-export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/3";
+export const SYNTHETIC_LEVERAGE_VERSION = "synthetic-leverage/4";
 const q = Q.of, ZERO = q(0);
 
 /**
@@ -47,9 +47,20 @@ export function billShortfall({ ceiling, bill }) {
 
 /**
  * Buffer under a retention change at fixed price. No execution is inferred.
- * A contingent rebate stays out until its receipt is reconciled.
+ * A contingent rebate stays out until its receipt is reconciled. A rebate with
+ * an id counts once; one id with two different rows is refused.
  */
 export function retentionBuffer({ notional, retention_rate, remaining_margin, rebates = [] }) {
+  const rows = new Map(), anonymous = [];
+  for (const r of rebates) {
+    if (r.id == null) { anonymous.push(r); continue; }
+    const p = rows.get(r.id);
+    if (p && (q(p.amount).cmp(r.amount) !== 0 || !p.reconciled_receipt !== !r.reconciled_receipt)) {
+      return { state: "conflicting_rebate", rebate_id: r.id, required: null, buffer: null, rebate_unavailable: null, execution_inferred: false };
+    }
+    if (!p) rows.set(r.id, r);
+  }
+  rebates = [...rows.values(), ...anonymous];
   const usable = rebates.filter((r) => r.reconciled_receipt).reduce((a, r) => a.add(r.amount), ZERO);
   const pending = rebates.filter((r) => !r.reconciled_receipt).reduce((a, r) => a.add(r.amount), ZERO);
   const need = q(notional).mul(retention_rate);
@@ -64,8 +75,17 @@ export function retentionBuffer({ notional, retention_rate, remaining_margin, re
  * Funding accrues on the short leg's notional. Funding owed comes out of margin; funding
  * owed beyond the margin is reported as `funding_uncovered`. Funding receivable is a
  * contingent credit, like a rebate: it is reported, never added to available margin.
+ * A missing, negative or non-numeric input gives `state: "invalid_input"` and no figure.
  */
 export function stressMatched({ underlying_qty, long_qty, short_qty, price, funding_rate_per_day, days, margin, custodian_claim, release_delay_days, settlement_due_days }) {
+  const invalid = [];
+  for (const [k, v] of Object.entries({ long_qty: long_qty ?? underlying_qty, short_qty: short_qty ?? underlying_qty, price, margin, custodian_claim })) {
+    if (v == null || q(v).cmp(0) < 0) invalid.push(k);
+  }
+  if (funding_rate_per_day == null) invalid.push("funding_rate_per_day");
+  // Days are compared as numbers; text would compare "10" before "9".
+  for (const [k, v] of Object.entries({ days, release_delay_days, settlement_due_days })) if (!Number.isFinite(v) || v < 0) invalid.push(k);
+  if (invalid.length) return { state: "invalid_input", fields: invalid, gross_exposure: null, net_directional: null, margin_after_funding: null, custodian: null, default_forecast: null, disclaimer: SCENARIO_DISCLAIMER };
   const longQ = q(long_qty ?? underlying_qty), shortQ = q(short_qty ?? underlying_qty);
   const longN = longQ.mul(price), shortN = shortQ.mul(price);
   const funding = shortN.mul(funding_rate_per_day).mul(days);

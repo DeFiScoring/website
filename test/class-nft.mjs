@@ -264,6 +264,15 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
 {
   const whale = FIXTURES.find((f) => f.id === "one_holder").dossier.holders.balances;
   check("#621: an identical holder row delivered twice counts once", holderConcentration([whale[0], ...whale]).top_share === holderConcentration(whale).top_share);
+  // Owner decision 2026-12-23 (#192): one holder with two counts withholds the figure.
+  const base = healthy("col_two_counts");
+  const [b0] = base.holders.balances.filter((b) => b.kind === "eoa");
+  const withRow = (row) => run({ ...base, holders: { ...base.holders, balances: [...base.holders.balances, row] } });
+  const split = withRow({ ...b0, count: b0.count + 1 });
+  check("#192: one holder with two counts is conflicting, gives no share and is not rated", split.ev.factors.ownership_concentration.state === "conflicting" && split.ev.factors.ownership_concentration.reason === "holder_counts_disagree"
+    && !("top_share" in split.ev.factors.ownership_concentration) && split.dec?.state !== "rated" && split.dec?.reasons.includes("sources_in_conflict"), [split.ev.factors.ownership_concentration, split.dec?.reasons]);
+  const agree = withRow({ ...b0, source: "second_source" });
+  check("#192: a second source with the same count changes nothing", JSON.stringify(agree.ev.factors.ownership_concentration) === JSON.stringify(run(base).ev.factors.ownership_concentration), agree.ev.factors.ownership_concentration);
   const h = healthy("col_late");
   const late = (f) => ({ ...f, as_of: "2026-12-02T00:00:00.000Z" });
   const ev = evaluateNftCollection({ ...h, sales: late(h.sales), holders: late(h.holders), bids: late(h.bids), metadata: late(h.metadata) }, FIXTURE_PARAMS, { as_of: AS_OF });
