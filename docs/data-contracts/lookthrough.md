@@ -86,7 +86,7 @@ Results carry canonical ids, position ids and source ids only. `raw_ref`,
 into a result. A test asserts that the fixture address, holder references and
 label never appear in any output.
 
-## Gross and net (decision for this contract)
+## Gross and net (owner decision, 2026-12-23)
 
 A look-through leg's `value` is **net**. For a lending position that is
 collateral minus debt: the position is one leg, with its `lending` fields
@@ -99,7 +99,7 @@ figures. `grossNetExposure()` in `worker/lib/portfolio-measures.js` computes
 them and reconciles net to the look-through valued total exactly. A leg whose
 value is not collateral minus debt withholds the figure. No gross field is
 added to legs, so `lookthrough_id` and contract `1.0.0` are unchanged.
-Owner confirmation is pending (requested in the S10 handoff for #230). Showing gross
+The owner confirmed net for totals and concentration (#230). Showing gross
 concentration as a separate view would be a new contract version.
 
 ## Read API (`worker/lib/lookthrough-read.js`, not routed)
@@ -151,23 +151,23 @@ explicitly sets `historical`. A future one is clamped to now.
 Errors: `400 invalid_parameter` (field `depth` or `by`), `400 invalid_as_of`,
 and `404 not_found` for a portfolio that is missing or belongs to someone else.
 
-## Stored runs (proposed tables)
+## Stored runs (migration 0066)
 
-`test/fixtures/portfolio-d1/proposed-portfolios.sql` is a proposal, not a
-migration; it applies after 0041. It defines `portfolio_lookthrough_runs` (one
-row per portfolio, `lookthrough_id` and `as_of`) and `portfolio_exposures` (one
-row per leg). `D1PortfolioStore` methods:
+`migrations/0066_portfolio_risk_runs.sql` defines `portfolio_lookthrough_runs`
+(one row per portfolio, `lookthrough_id`, `as_of`, currency and relationship
+graph) and `portfolio_exposures` (one row per leg). The routes are in
+[portfolio-risk-v1.md](portfolio-risk-v1.md). `D1PortfolioStore` methods:
 
 - `saveLookthroughRun(user, portfolio, {rows, graph, price_snapshot_id, as_of,
-  max_depth})` computes and stores the run. The run id is derived, so saving
+  currency, max_depth})` computes and stores the run. The run id is derived, so saving
   again writes nothing.
 - `loadLookthroughRun` returns the stored legs in `lookThrough()` shape.
 - `latestLookthroughRun(…, {as_of})` returns the latest run at or before
   `as_of`, for historical reads.
 - A relationship dated after the run's `as_of` is not followed
   (`graphKnownBy`): its share is opaque, on save and on recompute.
-- `recomputeLookthroughRun(…, {graph})` recomputes from the stored inputs and
-  reports `identical`.
+- `recomputeLookthroughRun` recomputes from the stored inputs and relationships
+  and reports `identical`. Pass `graph` to compare with a registry instead.
 
 Rules:
 

@@ -549,6 +549,14 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
+  },
+  {
+   "slot": "0066",
+   "file": "0066_portfolio_risk_runs.sql",
+   "status": "main",
+   "owner_issue": 230,
+   "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
+   "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
   }
  ],
  "tables": [
@@ -1506,6 +1514,24 @@
    "owner_issue": 233,
    "migration": "0064",
    "status": "implemented"
+  },
+  {
+   "name": "portfolio_lookthrough_runs",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_exposures",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "scenario_runs",
+   "owner_issue": 231,
+   "migration": "0066",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1885,6 +1911,41 @@
    "owner_issue": 233,
    "status": "planned",
    "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/lookthrough",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/concentration",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/templates",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "public; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/run",
+   "method": "POST",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in, paid from pro; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/runs/{id}",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
   },
   {
    "route": "/api/admin/universe/changes",
