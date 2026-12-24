@@ -44,23 +44,54 @@ desktop, system. `Main` is the hub.
 
 ## Route map (from P02)
 
-| Path | Tab path | Minimum role | Flag |
-|---|---|---|---|
-| `/dashboard/` | Overview | Member | — |
-| `/dashboard/watchlist/` | Positions › Watched | Member | — |
-| `/dashboard/portfolio/` | Positions › Heatmap | Member | — |
-| `/dashboard/alerts/` | Alerts | Member | — |
-| `/dashboard/reports/` | Reports | Pro | `pro_reports` |
-| `/dashboard/audit-toolkit/` | Reports › Local toolkit | Member | — |
-| `/research/` | More › Research › Asset index | Visitor | **[RESEARCH FLAG NOT SET]** |
-| `/dashboard/score/` | More › Research › Wallet scoring | Member | — |
-| `/dashboard/rwa-*/` (10 modules) | More › Research › RWA › … | Member | — |
-| `/methodology/` | More › Methodology | Visitor | — |
-| `/pricing/` | More › Plans | Visitor | — |
-| `/dashboard/settings/` | More › Settings (Connections) | Member | — |
+It lists every destination in the product's sidebar (`_data/nav.yml`); the test compares the two.
+
+| Path | Proposed entry | Minimum role | Flag | Back |
+|---|---|---|---|---|
+| `/dashboard/` | Overview | Member | — | top level |
+| `/dashboard/watchlist/` | Positions › Watched | Member | — | Positions |
+| `/dashboard/portfolio/` | Positions › Heatmap | Member | — | Positions |
+| `/dashboard/flows/` | Positions › Flows | Member | `pro_shell` | Positions |
+| `/dashboard/alerts/` | Alerts | Member | — | top level |
+| `/dashboard/inbox/` | Alerts › Risk inbox | Member | `pro_shell` | Alerts |
+| `/dashboard/reports/` | Reports | Pro | `pro_reports` | top level |
+| `/dashboard/workspace/` | Reports › Workspace | Member | `pro_shell` | Reports |
+| `/dashboard/dossiers/` | Reports › Dossiers | Member | `pro_shell` | Reports |
+| `/research/review/verify/` | Reports › Verify a report | Visitor | `research_entry` | Reports |
+| `/research/` | More › Research › Asset index | Visitor | `research_entry` | More › Research |
+| `/research/changelog/` | More › Research › Changelog | Visitor | `research_entry` | More › Research |
+| `/research/watchlists/` | More › Research › Asset watchlists | Member | `research_entry` | More › Research |
+| `/research/views/` | More › Research › Saved views | Member | `research_entry` | More › Research |
+| `/dashboard/score/` | More › Research › Wallet scoring | Member | — | More › Research |
+| `/dashboard/audits/` | More › Research › Audit directory | Member | — | More › Research |
+| `/dashboard/risk-profiler/` | More › Research › Risk tools › Risk Profiler | Member | — | More › Research |
+| `/dashboard/risk-chatbot/` | More › Research › Risk tools › AI Risk Advisor | Member | — | More › Research |
+| `/dashboard/scanner/` | More › Research › Risk tools › Wallet Scanner | Member | — | More › Research |
+| `/dashboard/approvals/` | More › Research › Risk tools › Token Approvals | Member | — | More › Research |
+| `/dashboard/rwa-asset-score/` | More › Research › RWA › RWA Asset Risk Score | Member | — | More › Research |
+| `/dashboard/rwa-chatbot/` | More › Research › RWA › AI RWA Advisor | Member | — | More › Research |
+| `/dashboard/portfolio-rwa-exposure/` | More › Research › RWA › Portfolio RWA Exposure | Member | — | More › Research |
+| `/dashboard/issuer-due-diligence/` | More › Research › RWA › Issuer Due Diligence | Member | — | More › Research |
+| `/dashboard/custody-por/` | More › Research › RWA › Custody & PoR | Member | — | More › Research |
+| `/dashboard/legal-compliance/` | More › Research › RWA › Legal & Regulatory | Member | — | More › Research |
+| `/dashboard/liquidity-redemption/` | More › Research › RWA › Liquidity & Redemption | Member | — | More › Research |
+| `/dashboard/oracle-integrity/` | More › Research › RWA › Oracle & Data Integrity | Member | — | More › Research |
+| `/dashboard/yield-risk-adjusted/` | More › Research › RWA › Yield & Risk-Adjusted | Member | — | More › Research |
+| `/dashboard/audit-toolkit/` | More › Research › RWA › Audit & Export Toolkit | Member | — | More › Research |
+| `/methodology/` | More › Methodology | Visitor | — | More |
+| `/pricing/` | More › Plans | Visitor | — | More |
+| `/dashboard/settings/` | More › Settings and Connections | Member | — | More |
+| `/account/` | More › Settings › Account | Member | — | More › Settings |
+| `/account/privacy/` | More › Settings › Privacy | Member | — | More › Settings |
+| `/dashboard/usage/` | More › Settings › Usage and AI costs | Member | `pro_shell` | More › Settings |
+| `/dashboard/report-issue/` | More › Report an issue | Member | — | More |
 
 Deep link shape: `/app/positions?book=C-017&view=<filter>&sort=<sort>[&state=<state>]`.
 Back from any record returns to the list with filters and focus kept.
+
+The P02 pages keep the same choices in their own address (`?view=`, `?sort=`, `?scenario=`, `?welcome=`,
+`?start=dismissed`), so Back, reload and a copied link reopen the same screen. An unknown value opens the
+default view. A typed address or search is never put in the address.
 
 ## State table (every board)
 

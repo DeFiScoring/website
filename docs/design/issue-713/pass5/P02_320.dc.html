@@ -14,11 +14,11 @@
 body{margin:0;background:#0A0A0A}
 </style>
 </helmet>
-<dc-import name="P02" vw="320" vh="568" scenario="{{ scenario }}" welcome="{{ welcome }}" hint-size="320px,568px"></dc-import>
+<dc-import name="P02" vw="320" vh="568" scenario="{{ scenario }}" welcome="{{ welcome }}" view="{{ view }}" sort="{{ sort }}" start="{{ start }}" hint-size="320px,568px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"welcome":{"editor":"enum","options":["inline","sheet"],"default":"inline"},"$preview":{"width":320,"height":568}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"welcome":{"editor":"enum","options":["inline","sheet"],"default":"inline"},"view":{"editor":"enum","options":["review","gaps","all"],"default":"review"},"sort":{"editor":"enum","options":["buffer","debt","change","owner"],"default":"buffer"},"start":{"editor":"enum","options":["open","dismissed"],"default":"open"},"$preview":{"width":320,"height":568}}'>
 class Component extends DCLogic {
-  renderVals() { return { scenario: this.props.scenario ?? 'default', welcome: this.props.welcome ?? "inline" }; }
+  renderVals() { return { scenario: this.props.scenario ?? 'default', welcome: this.props.welcome ?? "inline", view: this.props.view ?? 'review', sort: this.props.sort ?? 'buffer', start: this.props.start ?? 'open' }; }
 }
 </script>
 </body>
