@@ -312,7 +312,7 @@
       subjects.push({
         status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
         subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
-        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of, measure: s.measure || null,
+        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of, cap_status: s.cap_status, measure: s.measure || null,
         rating: s.rating, critical_condition: s.critical_condition, model_version: s.model_version, snapshot_as_of: s.as_of,
         evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
         dimensions: (s.dimensions || []).map(function (d) {

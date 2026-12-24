@@ -9,3 +9,5 @@
   ranks or values as different.
 - Coverage figures are now computed from the listed rows. The demo index said
   96.2% where its rows add up to 98.1%.
+- The comparison page labels an old market cap "Stale", as the index and the asset
+  page already did. It used to show only the date.

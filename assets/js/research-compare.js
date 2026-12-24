@@ -86,7 +86,7 @@
       return x.rank == null ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[x.rank_reason] || x.rank_reason || "") + "</span>"
         : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : "") + by(x); }) });
     R.push({ label: one ? (m ? m.short : "Circulating cap") : "Published value", unit: one ? "USD" : "USD, different measures", key: one ? function (x) { return x.cap_usd; } : null, cells: ok.map(function (x) {
-      return x.cap_usd == null ? NONE() : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>" + by(x); }) });
+      return x.cap_usd == null ? NONE() : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>" + (x.cap_status === "stale" ? S.badge("stale") : "") + by(x); }) });
     R.push({ label: "Overall risk severity", unit: "0–100, higher = more risk", key: function (x) { return x.rating.value; }, cells: ok.map(ratingCell) });
     dimKeys.forEach(function (k) {
       var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
