@@ -34,8 +34,6 @@ const settled = (page) => page.waitForFunction(() => {
 }, null, { timeout: 10000 });
 const rowIds = (page) => page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => tr.dataset.asset));
 const liveText = (page) => page.evaluate(() => (document.querySelector("#research-index [data-defi-live]") || {}).textContent || "");
-// The page writes its announcement just after the rows, so wait for it; false when it never comes.
-const announced = (page, text) => page.waitForFunction((t) => ((document.querySelector("#research-index [data-defi-live]") || {}).textContent || "").includes(t), text, { timeout: 3000 }).then(() => true, () => false);
 const fits = async (page, vp) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   return { ok: w <= vp.width, w };
@@ -72,7 +70,7 @@ async function loaded(browser, base, vp) {
     kel[0].asset !== kel[1].asset, kel.map((c) => c.asset));
   const stale = cells.find((c) => /Tallow Market/.test(c.asset));
   ok(`${vp.name}: stale cap is labelled Stale with its date`, stale && /Stale/.test(stale.capText) && /2026-11-27/.test(stale.capText), stale);
-  ok(`${vp.name}: result count announced in the live region`, /30 assets, showing 1–25 \(page 1 of 2\)/.test(await liveText(page)), await liveText(page));
+  ok(`${vp.name}: result count announced in the live region`, await H.heard(page, "research-index", /30 assets, showing 1–25 \(page 1 of 2\)/), await liveText(page));
   const f = await fits(page, vp);
   ok(`${vp.name}: no horizontal page scroll`, f.ok, f.w);
   if (vp.width < 760) {
@@ -103,7 +101,7 @@ async function chainFilter(browser, base, vp) {
   await page.keyboard.press("Enter");
   await settled(page);
   const ids = await rowIds(page), f = await fits(page, vp);
-  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await announced(page, "3 of 30 assets match") && f.ok, { ids, url: page.url(), f });
+  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
   await page.reload();
   await settled(page);
   ok(`${vp.name}: reload keeps the chain filter`, (await rowIds(page)).join() === ids.join() && await page.inputValue("#rs-chain") === "eip155:990002", page.url());
@@ -124,7 +122,7 @@ async function keyboardAndDeepLink(browser, base, vp) {
   await page.keyboard.press("Enter");
   await settled(page);
   ok(`${vp.name}: filter by keyboard narrows the rows and announces the count`,
-    /of 30 assets/.test(await liveText(page)) && (await rowIds(page)).length < 30, await liveText(page));
+    await H.heard(page, "research-index", /of 30 assets/) && (await rowIds(page)).length < 30, await liveText(page));
   // Sort by severity from the header button.
   if (vp.width >= 760) {
     await page.focus('#rs-table th[data-key="severity"] .rs-sort');
@@ -136,7 +134,7 @@ async function keyboardAndDeepLink(browser, base, vp) {
       sortState.length === 1 && sortState[0] === "ascending" && (await page.getAttribute('#rs-table th[data-key="severity"]', "aria-sort")) === "ascending", sortState);
     ok(`${vp.name}: focus stays on the sort control after re-render`,
       await page.evaluate(() => document.activeElement.closest("th") && document.activeElement.closest("th").dataset.key === "severity"));
-    ok(`${vp.name}: sort announced`, /Sorted by Risk severity, ascending/.test(await liveText(page)), await liveText(page));
+    ok(`${vp.name}: sort announced`, await H.heard(page, "research-index", /Sorted by Risk severity, ascending/), await liveText(page));
   }
   const url = page.url();
   const before = await rowIds(page);
@@ -159,7 +157,7 @@ async function keyboardAndDeepLink(browser, base, vp) {
   const banner = await d.page.$eval("#rs-banners", (el) => el.innerText);
   ok(`${vp.name}: historical snapshot deep link shows its banner and date`, /Historical snapshot/.test(banner) && /2026-11-24/.test(banner), banner);
   ok(`${vp.name}: historical view does not call itself the latest`, !(await d.page.$eval("#rs-results", (el) => /most recent/i.test(el.innerText))));
-  ok(`${vp.name}: deep link restores page 2 of the descending sort`, /page 2 of 2/.test(await liveText(d.page)) && (await d.page.inputValue("#rs-asof")) === "2026-11-24");
+  ok(`${vp.name}: deep link restores page 2 of the descending sort`, await H.heard(d.page, "research-index", /page 2 of 2/) && (await d.page.inputValue("#rs-asof")) === "2026-11-24");
   await d.ctx.close();
 }
 
@@ -199,7 +197,7 @@ async function states(browser, base, vp) {
   await settled(o.page);
   ok(`${vp.name} zero matches: empty state with Clear filters`, /No matches/.test(await o.page.$eval("#rs-results", (el) => el.innerText)) &&
     !!(await o.page.$('#rs-results a:has-text("Clear filters")')));
-  ok(`${vp.name} zero matches announced`, await announced(o.page, "0 assets match"), await liveText(o.page));
+  ok(`${vp.name} zero matches announced`, await H.heard(o.page, "research-index", /0 assets match/));
   await o.page.click('#rs-results a:has-text("Clear filters")');
   await settled(o.page);
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
@@ -296,7 +294,7 @@ async function compareTray(browser, base, vp) {
   // announce() clears the live region and sets the message on the next frame;
   // the tray link above is already in the DOM by then, so wait for the message.
   await page.waitForFunction(() => /2 of 4 selected/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
-  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && /2 of 4 selected/.test(await liveText(page)), await liveText(page));
+  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && await H.heard(page, "research-index", /2 of 4 selected/), await liveText(page));
   // Page 2 and back: the selection survives; MIN (page 2) can be picked too.
   await page.click('#rs-pager a[data-page="2"]');
   await page.waitForFunction(() => /page 2 of/.test(document.getElementById("rs-count").textContent));
@@ -456,7 +454,7 @@ async function cohortExport(browser, base, vp) {
     dl.suggestedFilename() === "ranking_fungible_ds-demo-2026-12-01.csv" && lines.length === FIX.rows.length + 1 &&
     lines.slice(1).every((l) => l.startsWith('"ds-demo-2026-12-01","fungible","2026-12-01T00:00:00Z"')), [dl.suggestedFilename(), lines.length]);
   await page.waitForFunction(() => /Exported 30 rows of snapshot 2026-12-01 as CSV/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
-  ok(`${vp.name} cohort export: completion announced`, /Exported 30 rows of snapshot 2026-12-01 as CSV\./.test(await liveText(page)), await liveText(page));
+  ok(`${vp.name} cohort export: completion announced`, await H.heard(page, "research-index", /Exported 30 rows of snapshot 2026-12-01 as CSV\./), await liveText(page));
   const [dj] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.click("#rs-export [data-cohort-export='json']")]);
   const j = JSON.parse(fs.readFileSync(await dj.path(), "utf8"));
   const shown = await rowIds(page);
@@ -469,7 +467,7 @@ async function cohortExport(browser, base, vp) {
   page.once("download", () => { downloaded = true; });
   await page.click("#rs-export [data-cohort-export='csv']");
   await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
-  ok(`${vp.name} cohort export: failure announced, nothing downloaded`, /Export failed/.test(await liveText(page)) && !downloaded, await liveText(page));
+  ok(`${vp.name} cohort export: failure announced, nothing downloaded`, await H.heard(page, "research-index", /Export failed/) && !downloaded, await liveText(page));
   ok(`${vp.name} cohort export: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }

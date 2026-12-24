@@ -33,7 +33,6 @@ const settled = (page, id) => page.waitForFunction((b) => {
   const el = document.getElementById(b);
   return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
 }, id, { timeout: 10000 });
-const live = (page, view) => page.evaluate((v) => (document.querySelector("#" + v + " [data-defi-live]") || {}).textContent || "", view);
 const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollWidth <= w, vp.width);
 
 async function open(browser, base, vp, url, body, route) {
@@ -65,7 +64,7 @@ async function ratingPages(browser, base, vp) {
   const cl = await page.$$eval('[data-section="changelog"] li a', (a) => a.map((x) => x.getAttribute("href")));
   ok(`${vp.name} KEL current: related changelog entries link to their anchors`, cl.length >= 2 && cl.every((h) => /^\/research\/changelog\/#cl-/.test(h)), cl);
   ok(`${vp.name} KEL current: link to drivers and evidence for this snapshot`, /as_of=2026-12-01/.test(await page.getAttribute("[data-detail]", "href")));
-  ok(`${vp.name} KEL current: load announced`, /loaded/.test(await live(page, "research-rating")));
+  ok(`${vp.name} KEL current: load announced`, await H.heard(page, "research-rating", /loaded/));
   ok(`${vp.name} KEL current: no horizontal scroll, no console errors`, (await fits(page, vp)) && !errors.length, errors);
   await ctx.close();
 
@@ -77,7 +76,7 @@ async function ratingPages(browser, base, vp) {
   // N20: a later correction (2026-12-03, amending the 2026-12-01 snapshot) never reaches back into this pinned record.
   ok(`${vp.name} KEL superseded: the later correction is not shown on the older record`, !(await page.$('[data-banner="corrected"]')) &&
     (await page.$$('[data-section="corrections"] li')).length === 0 && !/14% to 11%/.test(await page.$eval("#research-rating", (v) => v.innerText)));
-  ok(`${vp.name} KEL superseded: announced as superseded`, /superseded/.test(await live(page, "research-rating")));
+  ok(`${vp.name} KEL superseded: announced as superseded`, await H.heard(page, "research-rating", /superseded/));
   // Keyboard: Tab reaches the forward link and Enter follows it.
   let reached = false;
   for (let i = 0; i < 30 && !reached; i++) { await page.keyboard.press("Tab"); reached = await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute("data-forward")); }
@@ -111,14 +110,14 @@ async function ratingPages(browser, base, vp) {
   const nf = await page.$$eval("#rr-body li a", (a) => a.map((x) => x.getAttribute("href")));
   ok(`${vp.name} not found: empty state, title says so, lists the 2 published ratings`, (await page.textContent("#rr-title")) === "Rating not found" &&
     !!(await page.$('#rr-body [data-state="empty"]')) && nf.length === 2 && nf.every((h) => h.includes(AUR)), nf);
-  ok(`${vp.name} not found: announced`, /not found/.test(await live(page, "research-rating")));
+  ok(`${vp.name} not found: announced`, await H.heard(page, "research-rating", /not found/));
   await ctx.close();
 
   // Unavailable: the fixture fails.
   ({ ctx, page, errors } = await open(browser, base, vp, rr(AUR, "ds-demo-2026-12-01"), "rr-body",
     { glob: "**/assets/fixtures/research/assets/*.json", handler: (r) => r.fulfill({ status: 503, body: "{}" }) }));
   ok(`${vp.name} unavailable: unavailable block with a retry link, announced`, !!(await page.$('#rr-body [data-state="unavailable"] a')) &&
-    /unavailable/.test(await live(page, "research-rating")));
+    await H.heard(page, "research-rating", /unavailable/));
   await ctx.close();
 }
 
@@ -140,7 +139,7 @@ async function changelogPages(browser, base, vp) {
   const f = await page.$$eval("[data-entry]", (l) => l.map((x) => x.dataset.type));
   ok(`${vp.name} changelog ?type=correction: filtered list, URL updated, focus kept on the filter`, f.length === 1 && f[0] === "correction" &&
     (await page.evaluate(() => document.activeElement.id)) === "rl-type", f);
-  ok(`${vp.name} changelog filter: count announced`, /1 changes shown/.test(await live(page, "research-changelog")));
+  ok(`${vp.name} changelog filter: count announced`, await H.heard(page, "research-changelog", /1 changes shown/));
   await page.goBack();
   await settled(page, "rl-body");
   ok(`${vp.name} changelog: Back restores all entries`, (await page.$$eval("[data-entry]", (l) => l.length)) === CL.length);
@@ -161,7 +160,7 @@ async function changelogPages(browser, base, vp) {
   // Unavailable.
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/changelog/", "rl-body",
     { glob: "**/changelog.json", handler: (r) => r.fulfill({ status: 500, body: "{}" }) }));
-  ok(`${vp.name} changelog unavailable: block with retry, announced`, !!(await page.$('#rl-body [data-state="unavailable"] a')) && /unavailable/.test(await live(page, "research-changelog")));
+  ok(`${vp.name} changelog unavailable: block with retry, announced`, !!(await page.$('#rl-body [data-state="unavailable"] a')) && await H.heard(page, "research-changelog", /unavailable/));
   await ctx.close();
 
   // Empty: no entries at all.
