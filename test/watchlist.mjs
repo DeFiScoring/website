@@ -137,7 +137,7 @@ function makeCall(env, jar) {
     over.status === 402 && over.json.error === "watchlist_limit_reached" &&
     over.json.limit === 5 && over.json.upgrade_url === "/pricing/", over.json);
 
-  const again = await callA("POST", "/api/watched-wallets", { wallet: "0x0000000000000000000000000000000000000060" });
+  const again = await callA("POST", "/api/watched-wallets", { wallet: "0x" + "60".padStart(40, "0") });
   check("a wallet already watched is named as such, also at the cap",
     again.status === 409 && again.json.error === "already_watching", again.json);
 
