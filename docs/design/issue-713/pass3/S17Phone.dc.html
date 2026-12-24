@@ -67,7 +67,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
 
     <sc-if value="{{ isDenied }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="denH" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
-        <h2 id="denH" style="margin: 0; font-size: 17px">Legal documents need the Analyst role</h2>
+        <h2 id="denH" style="margin: 0; font-size: 17px">Legal, reserve and custody documents need the Analyst role</h2>
         <p style="margin: 0; color: #C4C4C4">You are viewing as Member 3. The register still lists the document IDs and dates; their contents stay hidden.</p>
         <button type="button" onClick="{{ askAccess }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">{{ askLabel }}</button>
       </section>
@@ -183,9 +183,10 @@ class Component extends DCLogic {
     if (sc === 'unavail' && st.fixed) b = B.recovered;
     const unav = sc === 'unavail' && !st.fixed, rec = sc === 'recovered' || (sc === 'unavail' && st.fixed), old = sc === 'stale' || rec;
     const clock = sc === 'stale' ? '12:02:00' : rec ? '12:03:10' : '12:00:18';
+    const denied = sc === 'denied';
     const D = [
-      ['asset', 'RWA asset risk', 'rwa-asset-score', [['No overall score: 2 of 7 inputs are disputed or expired. Factors are listed one by one.', '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject', '#FACC15']]],
-      ['assistant', 'RWA assistant', 'rwa-chatbot', [['Explains register documents and cites them by ID. It does not give a legal view or advice.', '#C4C4C4'], [unav ? 'CS-14 is Unavailable since 11:40:00 UTC, so an answer about reserves gives no custodian figure and no coverage.' : 'Example answer cites PoR-11 and CS-14 for the reserve dispute.' + (old ? ' It dates the supply 12:00:00 UTC and gives no current coverage.' : ''), '#C4C4C4']]],
+      ['asset', 'RWA asset risk', 'rwa-asset-score', [[denied ? 'No overall score. Reserve and custody inputs need the Analyst role.' : 'No overall score: 2 of 7 inputs are disputed or expired. Factors are listed one by one.', '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject', '#FACC15']]],
+      ['assistant', 'RWA assistant', 'rwa-chatbot', [['Explains register documents and cites them by ID. It does not give a legal view or advice.', '#C4C4C4'], [denied ? 'Reserve and custody document contents need the Analyst role, so the assistant does not answer about them for Member 3.' : unav ? 'CS-14 is Unavailable since 11:40:00 UTC, so an answer about reserves gives no custodian figure and no coverage.' : 'Example answer cites PoR-11 and CS-14 for the reserve dispute.' + (old ? ' It dates the supply 12:00:00 UTC and gives no current coverage.' : ''), '#C4C4C4']]],
       ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', [['Book North holds H-1: 2,000 RWA-TB1 · USD 2,000 at the issuer NAV claim of 1.0000 · as of 15 Dec 2026.', '#F5F5F5'], ['11.7% of known gross exposure (USD 17,024.46' + (old ? ' · dated 12:00:00 UTC, not re-read' : '') + '). Unknown values are listed separately.', '#C4C4C4']]],
       ['issuer', 'Issuer diligence', 'issuer-due-diligence', [['RWA-Issuer 7 · synthetic · jurisdiction J-A (synthetic).', '#F5F5F5'], ['Management claims are kept apart from what the chain shows.', '#C4C4C4']]],
       ['custody', 'Custody and proof of reserves', 'custody-por', [['Onchain supply 1,000,000 RWA-TB1 at block 24,000,000 · verified onchain.', '#F5F5F5'], ['Reserves: issuer claims USD 1,002,000 (100.2%); custodian statement USD 998,500 (99.85%). Disputed.', '#FACC15']]],
@@ -201,6 +202,7 @@ class Component extends DCLogic {
     if (cur[0] === 'custody' && unav) destLines = [{ t: 'Onchain supply 1,000,000 RWA-TB1 at block 24,000,000 · verified onchain.', fg: '#F5F5F5' }, { t: 'Custodian figure: Unavailable · statement not readable since 11:40:00 UTC. Coverage not computed.', fg: '#FACC15' }];
     if (cur[0] === 'legal' && sc === 'expired') destLines = [{ t: 'LO-1 expired 1 Dec 2026. No current legal document for J-A.', fg: '#FACC15' }, { t: 'No conclusion is shown until a dated, in-scope document is registered and reviewed.', fg: '#C4C4C4' }];
     if (cur[0] === 'legal' && sc === 'denied') destLines = [{ t: 'Restricted: LO-1 contents need the Analyst role. Its ID, dates and expiry stay listed in the register below.', fg: '#C4C4C4' }];
+    if (cur[0] === 'custody' && denied) destLines = [{ t: 'Restricted: reserve and custody document contents need the Analyst role. IDs, dates and expiry stay listed in the register below, and the token supply is public onchain.', fg: '#C4C4C4' }];
     if (cur[0] === 'custody' && old) destLines = [{ t: 'Current onchain supply withheld at ' + clock + ': no newer read than block 24,000,000.', fg: '#FACC15' }, { t: 'History: 1,000,000 RWA-TB1 at 12:00:00 UTC.' + (rec ? '' : ' Reserve documents are unchanged and still disputed.'), fg: '#C4C4C4' }].concat(rec ? [{ t: 'Reserves: issuer claims USD 1,002,000; custodian statement CS-14, read again at 12:03:10, shows USD 998,500. Disputed. No current coverage while the supply is withheld.', fg: '#FACC15' }] : []);
     const subj = sc === 'empty' ? 'RWA-TB2' : 'RWA-TB1';
     const link = '/dashboard/' + cur[2] + '/?subject=' + subj + '&client=C-017&period=2026-12-01..2026-12-15';
@@ -211,13 +213,14 @@ class Component extends DCLogic {
       { id: 'TS-3', type: 'Redemption terms', src: 'RWA-Issuer 7 (claim)', jur: 'J-A', dated: '1 Sep 2026', exp: 'none stated', st: 'In date', rev: 'Analyst 2 · 2 Sep 2026' }
     ];
     if (sc !== 'expired') docs[2].exp = '1 Mar 2027';
-    if (sc === 'denied') docs.forEach(d => { if (d.id === 'LO-1') { d.type = 'Legal document · contents restricted'; d.src = 'Restricted'; } });
-    docs.forEach(d => { d.stFg = d.st === 'In date' ? '#C4C4C4' : '#FACC15'; });
+    if (sc === 'denied') docs.forEach(d => { if (d.id === 'LO-1') { d.type = 'Legal document · contents restricted'; d.src = 'Restricted'; } if (d.id === 'PoR-11' || d.id === 'CS-14') { d.type = (d.id === 'CS-14' ? 'Custody' : 'Reserve') + ' document'; d.src = 'Contents restricted'; d.st = 'Restricted'; d.rev = d.rev.split(' · ')[1]; } });
+    docs.forEach(d => { d.stFg = d.st === 'In date' || d.st === 'Restricted' ? '#C4C4C4' : '#FACC15'; });
     const facts = [
       old ? { kind: 'Stale · last read block 24,000,000 at 12:00:00 UTC', t: 'Current supply withheld; 1,000,000 at 12:00:00 UTC is dated history', src: 'No newer observation at ' + clock + ' UTC', bd: '#6B5A0A', kFg: '#FACC15' } : { kind: 'Verified onchain · block 24,000,000', t: 'Supply 1,000,000 RWA-TB1; 4 mints and 2 burns in the period', src: 'Read from the token contract, observed 12:00:18 UTC', bd: '#262626', kFg: '#C4C4C4' },
       { kind: 'Issuer claim · not verified', t: 'Reserves USD 1,002,000 held as short-term bills', src: 'PoR-11 · RWA-Issuer 7 · 30 Nov 2026', bd: '#333333', kFg: '#A3A3A3' },
       { kind: 'Custodian statement', t: unav ? 'Unavailable · could not be read since 11:40:00 UTC' : 'Cash and bills USD 998,500 at 14 Dec 2026', src: 'CS-14 · Custodian CU-2', bd: '#333333', kFg: '#A3A3A3' }
     ];
+    if (denied) facts.splice(1, 2, { kind: 'Restricted', t: 'Reserve claim and custody statement need the Analyst role', src: 'PoR-11 · 30 Nov 2026 and CS-14 · 14 Dec 2026', bd: '#333333', kFg: '#A3A3A3' });
     const A = n => st.full ? '0x' + n.padStart(40, '0') : '0x0000…' + n;
     const nftDepth = old ? 'Listings depth: withheld at ' + clock + ', no listings read after 12:00:00 UTC' : unav ? 'Listings depth: shown on desktop; this outage affects custodian CU-2 only' : 'Listings depth: 2 of 4 listings within 10% of the lowest ask USD 820 (a listing, not a value) · observed 12:00:00 UTC';
     const nftProv = [['14 Jan 2026', 'Mint', A('a001') + ' → ' + A('b0412'), '—'], ['3 Mar 2026', 'Left Ethereum · unverified', A('b0412') + ' → unknown holder', 'Unknown'], ['9 Apr 2026', 'Returned · unverified', 'unknown holder → ' + A('d0412'), '—'], ['2 Nov 2026', 'Sale', A('d0412') + ' → ' + A('e0412'), 'USD 1,150']].map(([d, e, ft, p]) => ({ d, e, ft, p, fg: /unverified/.test(e) ? '#FACC15' : '#F5F5F5' }));

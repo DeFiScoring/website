@@ -154,11 +154,11 @@ Known limits:
 
 Review of the prompt 12 to 26 boards, 24 Dec 2026 (prompt 15 was reviewed earlier): 79 distinct
 problems, 21 high, 55 medium and 3 low. The 21 high ones are fixed and have cases in
-`test/prototype-713-states.cjs`; most of the medium and low ones are open. Two rules need the owner:
+`test/prototype-713-states.cjs`; most of the medium and low ones are open.
 
-- Whether Member 3 may see reserve and custody figures. `K4DResearchDesk` refuses them;
-  `S17Dossier` and `S17Phone` show them to the same role.
-- Whether P-01 can read as live at block 24,000,012 while the price of its debt asset, sUSD-B, is
+- Decided by the owner, 24 Dec 2026: Member 3 does not see reserve and custody figures. Document IDs
+  and dates stay listed (`K4DResearchDesk`, `S17Dossier`, `S17Phone`).
+- Open for the owner: whether P-01 can read as live at block 24,000,012 while the price of its debt asset, sUSD-B, is
   still dated 12:00:00 UTC (`C16Depeg`, `C16Desk`, `C16Phone`, `W14Desk`).
 
 ## Unresolved product decisions
