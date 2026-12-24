@@ -270,7 +270,7 @@ const GUARDS = [
   { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
   { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0035) saw a lost CAS
   { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
-  // Owner recovery (#243): triggers in owner_recovery_requests (migration 0077).
+  // Owner recovery (#243): triggers in owner_recovery_requests (migration 0080).
   { re: /\brecovery_not_ready\b/, code: "recovery_not_ready", status: 409 },
   { re: /\brecovery_closed\b/, code: "recovery_closed", status: 409 },
   { re: /\brecovery_binding_immutable\b/, code: "recovery_binding_immutable", status: 409 },

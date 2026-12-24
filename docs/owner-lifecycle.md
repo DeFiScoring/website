@@ -4,7 +4,7 @@ Version 5 (2026-12-24). History at the end.
 
 Code: `worker/lib/owner.js`, `worker/handlers/admin/owner.js`, `worker/lib/roles.js` (revocation).
 Schema: `migrations/0031_owner_lifecycle.sql`; recovery in
-`migrations/0077_owner_recovery.sql`. Tests: `test/owner-lifecycle.mjs`, `test/restore-guards.mjs`.
+`migrations/0080_owner_recovery.sql`. Tests: `test/owner-lifecycle.mjs`, `test/restore-guards.mjs`.
 Rehearsal runbook: `docs/rehearsals/2026-12-15-owner-lifecycle.md`.
 Builds on roles (#239), step-up (#242) and durable audit (#236).
 
@@ -86,12 +86,12 @@ For a lost key, a compromised key or an unavailable owner. Code: `requestRecover
 `cancelRecovery` and `completeRecovery` in `worker/lib/owner.js`. The handlers are in
 `worker/handlers/admin/owner.js`; their routes are off by default.
 
-**It cannot run anywhere yet.** The waiting period is missing, and migration 0077 has to be applied:
+**It cannot run anywhere yet.** The waiting period is missing, and migration 0080 has to be applied:
 
 | Recorded unknown | Configuration | While unset |
 | --- | --- | --- |
 | Waiting period (`RECOVERY_WAITING_PERIOD`), an owner decision | `OWNER_RECOVERY_WAIT_MS`, in whole ms | Request, verify and complete answer **503 `recovery_waiting_period_unset`**. Cancel still works. |
-| Request table | migration 0077, applied by hand | Every step answers **503 `recovery_store_unavailable`**. |
+| Request table | migration 0080, applied by hand | Every step answers **503 `recovery_store_unavailable`**. |
 
 Steps:
 1. **Request.** The beneficiary signs in with the new key and sends `{kind, subject_owner_id, record_ref, reason}`.
@@ -128,7 +128,7 @@ Steps:
 5. **Cancel.** Any active owner can cancel an open request, at any time. This includes the subject: a subject who
    still holds their key can stop a recovery they did not ask for.
 
-**Database guards** (migration 0077):
+**Database guards** (migration 0080):
 - one open request per environment;
 - the binding columns are immutable;
 - `verified` needs a verifier, a time and the accepted method;
@@ -159,7 +159,7 @@ ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `REC
 
 ## Not in this slice
 
-- **Running recovery anywhere.** It needs the waiting period (owner), migration 0077 applied, and a way to send the
+- **Running recovery anywhere.** It needs the waiting period (owner), migration 0080 applied, and a way to send the
   notices.
 - **Break-glass.** It is not built; see the owner decisions above.
 - **Identity-link requirement** for "verified" owners. This needs #238; "unlink identity" becomes a guarded path
@@ -175,7 +175,7 @@ ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `REC
 
 ## History
 
-- Version 5 (2026-12-24): the request table is migration 0077; people read their notices; routes, off by default.
+- Version 5 (2026-12-24): the request table is migration 0080; people read their notices; routes, off by default.
 - Version 3 (2026-12-15): the recovery audit actions are `ACTIONS` rows, and the recovery triggers are audit guards
   (409).
 - Version 2 (2026-12-15): recovery with the waiting period as a recorded unknown, the proposed request table,

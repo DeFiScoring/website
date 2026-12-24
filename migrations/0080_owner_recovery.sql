@@ -1,4 +1,4 @@
--- 0077_owner_recovery.sql — owner recovery requests and notices (#243).
+-- 0080_owner_recovery.sql — owner recovery requests and notices (#243).
 -- ---------------------------------------------------------------------------
 -- Additive, and enables nothing: recovery also needs a waiting period, which
 -- has no default. Until OWNER_RECOVERY_WAIT_MS is set, every step but cancel

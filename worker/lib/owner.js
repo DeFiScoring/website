@@ -18,7 +18,7 @@
 // Recovery (lost key, compromised key, unavailable owner) is below. It is
 // built and tested but cannot run anywhere yet: the waiting period is an owner
 // decision with no default, and recovery refuses every step but cancel while
-// it is unset. The request table is migration 0077.
+// it is unset. The request table is migration 0080.
 // ----------------------------------------------------------------------------
 
 import { sha256 } from "@noble/hashes/sha2.js";

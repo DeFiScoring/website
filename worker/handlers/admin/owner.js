@@ -6,7 +6,7 @@
  *
  * Recovery (#243). Every step answers 503 recovery_waiting_period_unset until
  * the owner sets OWNER_RECOVERY_WAIT_MS, and 503 recovery_store_unavailable
- * until migration 0077 is applied:
+ * until migration 0080 is applied:
  *   GET  /api/admin/owner/recovery                 (signed in)         the notices addressed to the caller
  *   POST /api/admin/owner/recovery                 (beneficiary)       { kind, subject_owner_id, record_ref, reason }
  *   POST /api/admin/owner/recovery/{id}/verify     recovery.execute    { record_ref, method, reason }

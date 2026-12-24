@@ -9,7 +9,7 @@
 // Every key is generated here; nothing is enrolled outside this database.
 //
 // Recovery (lost key, compromised key, unavailable owner) runs on the
-// request table (migration 0077) with a fixture waiting period. The real period is an owner decision; unset,
+// request table (migration 0080) with a fixture waiting period. The real period is an owner decision; unset,
 // every recovery step is refused.
 import { readFileSync } from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
@@ -257,9 +257,9 @@ const N = await signIn(0xd8);
 check("waiting period is a recorded unknown with no default", RECOVERY_WAITING_PERIOD.status === "unknown" && recoveryWaitMs({}) === null &&
   ["0", "-1", "x", "1.5", " "].every((v) => recoveryWaitMs({ OWNER_RECOVERY_WAIT_MS: v }) === null));
 db.db.exec("DROP TABLE owner_recovery_notices; DROP TABLE owner_recovery_requests;");
-check("no request table (migration 0077 not applied): recovery is unavailable",
+check("no request table (migration 0080 not applied): recovery is unavailable",
   (await ownerErr(() => requestRecovery(env, { user: N, kind: "lost_key", subjectOwnerId: survivor.id, recordRef: REF, reason: "lost key" }))) === "recovery_store_unavailable");
-db.db.exec(readFileSync("./migrations/0077_owner_recovery.sql", "utf8"));
+db.db.exec(readFileSync("./migrations/0080_owner_recovery.sql", "utf8"));
 const V = await signIn(0xd7);
 r = await grant(survivorAuth, V, "owner");
 check("a second durable owner (verifier) is granted", r.status === 201, r.json);

@@ -550,12 +550,12 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
-   "slot": "0077",
-   "file": "0077_owner_recovery.sql",
+   "slot": "0080",
+   "file": "0080_owner_recovery.sql",
    "status": "main",
    "owner_issue": 243,
-   "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8030620556); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
-   "sha256": "96a5593590dcbb74322c24e4977b57e88c2ada540b65dc99addcddeb56f83957"
+   "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8032275680); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
+   "sha256": "e8a0a5270471363f65d3cba148a2efede9106aa9d14cc4f9dbf6f83ddbf4ce05"
   }
  ],
  "tables": [
@@ -1517,13 +1517,13 @@
   {
    "name": "owner_recovery_notices",
    "owner_issue": 243,
-   "migration": "0077",
+   "migration": "0080",
    "status": "implemented"
   },
   {
    "name": "owner_recovery_requests",
    "owner_issue": 243,
-   "migration": "0077",
+   "migration": "0080",
    "status": "implemented"
   }
  ],
