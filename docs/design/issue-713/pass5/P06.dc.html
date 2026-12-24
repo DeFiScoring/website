@@ -103,8 +103,8 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             </sc-if>
             <h3 style="margin: 0; font-size: 16px; font-weight: 600">Shared dependencies · counted once</h3>
             <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
-              <li>Oracle O-1 (ETH/USD, synthetic) prices P-01 and P-02 collateral. Known exposure on O-1: $12,500.00 (P-01). P-02 adds an unknown amount; it is not counted twice and not counted as zero.</li>
-              <li>USDC debt: P-01 $8,000.00. P-02 debt unknown.</li>
+              <li>Reference feed RF-1 (sSTK-A/USD, synthetic) prices P-01 and P-02 collateral. Exposure on RF-1: $13,524.46, from $12,500.00 (P-01) and $1,024.46 (P-02).</li>
+              <li>USDC debt: P-01 $8,000.00. P-02 owes 600 sUSD-E, which has had no price since 11:58:00 UTC; it is not counted as zero.</li>
               <li>P-03 on Base: not assessed, no dependencies drawn.</li>
             </ul>
           </section>
@@ -116,7 +116,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <tbody><sc-for list="{{ ev }}" as="e" hint-placeholder-count="10"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500; color: #A3A3B2; white-space: nowrap">{{ e.k }}</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; word-break: break-all">{{ e.v }}</td></tr></sc-for></tbody>
             </table></div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-              <button type="button" aria-pressed="{{ fullOn }}" onClick="{{ toggleFull }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">{{ fullLabel }}</button>
+              <button type="button" aria-expanded="{{ fullOn }}" onClick="{{ toggleFull }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">{{ fullLabel }}</button>
               <button type="button" onClick="{{ copy }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Copy table as text</button>
             </div>
             <p role="status" style="margin: 0; font-size: 14px; color: #A3A3B2">{{ copyMsg }}</p>
@@ -187,7 +187,7 @@ class Component extends DCLogic {
   renderVals() {
     const b = this.baseVals('P06', {
       empty: { what: 'No evidence record matches this position.', rely: 'No record is not a pass. The score stays withheld.' },
-      partial: { what: 'Evidence exists for P-01 only. P-02 has no price after 11:58:00 UTC; P-03 is unsupported.', rely: 'Composites that need P-02 or P-03 show Insufficient coverage.' }
+      partial: { what: 'P-01 is fully assessed. P-02 has a collateral value, but its sUSD-E debt has had no price since 11:58:00 UTC; P-03 is unsupported.', rely: 'Composites that need P-02 or P-03 show Insufficient coverage.' }
     });
     const s = this.state;
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
@@ -198,19 +198,19 @@ class Component extends DCLogic {
     if (s.tab === 'wallet') {
       pageTitle = 'Wallet 0x7a3d…91f2'; scaleName = 'Strict pilot · wallet result'; scoreText = 'Insufficient coverage';
       scoreNote = 'Required inputs are missing, so no wallet composite is shown. Nothing is filled in to replace it.';
-      factors = [F('P-01 position', true, 'observed'), F('P-02 collateral price', false, 'missing since 11:58:00 UTC'), F('P-03 network', null, 'Base unsupported'), F('Borrow history', true, 'observed')];
+      factors = [F('P-01 position', true, 'observed'), F('P-02 debt price (sUSD-E)', false, 'missing since 11:58:00 UTC'), F('P-03 network', null, 'Base unsupported'), F('Borrow history', true, 'observed')];
     } else if (s.tab === 'market') {
       pageTitle = 'Aave V3 Core · Ethereum'; scaleName = 'Protocol safety (legacy scale 0–100, higher is better)';
       scoreText = s.gov ? 'Insufficient coverage' : '71 / 100';
       scoreNote = s.gov ? 'Mandatory governance evidence is missing: no timelock delay record observed since 2026-12-01. The aggregate is suppressed.' : 'As of 12:00:00 UTC · hf-demo.1 specimen inputs · simulated value.';
       factors = [F('Contract upgrades', true, 'observed'), F('Governance timelock', !s.gov, s.gov ? 'missing · mandatory' : 'observed'), F('Oracle configuration', true, 'observed'), F('Liquidity depth', true, 'observed')];
     } else {
-      pageTitle = 'Collateral · wstETH'; scaleName = 'Collateral exposure in Book North'; scoreText = '$12,500.00 known';
-      scoreNote = 'P-01 only. P-02 holds wstETH too, value unknown (price missing). No composite score is shown for collateral in the pilot.';
-      factors = [F('Price source O-1', true, 'shared by P-01 and P-02'), F('P-02 price', false, 'missing since 11:58:00 UTC'), F('Stablecoin debt (USDC)', true, '$8,000.00 on P-01'), F('P-03 on Base', null, 'not assessed')];
+      pageTitle = 'Collateral · sSTK-A'; scaleName = 'Collateral exposure in Book North'; scoreText = '$13,524.46 known';
+      scoreNote = 'P-01 $12,500.00 and P-02 $1,024.46. P-02 still has no health factor, because its sUSD-E debt has no price. No composite score is shown for collateral in the pilot.';
+      factors = [F('Price source RF-1', true, 'shared by P-01 and P-02'), F('P-02 debt price (sUSD-E)', false, 'missing since 11:58:00 UTC'), F('Stablecoin debt (USDC)', true, '$8,000.00 on P-01'), F('P-03 on Base', null, 'not assessed')];
     }
     const full = s.full;
-    const E = [['Status', '✓ Finalized (was observed · provisional)'], ['Block', '24,000,000'], ['Block hash', full ? '0x9c1e5b7a3d2f408e6c1b9a7d5e3f2c104b6a8d9e7f1c3b5a2d4e6f8a0c1b4a7b' : '0x9c1e…4a7b'], ['Block time', '12:00:00 UTC'], ['Read time', '12:00:18 UTC'], ['Contract', full ? '0xA11CE00000000000000000000000000000C0DE01 (synthetic)' : '0xA11C…DE01 (synthetic)'], ['Input source', 'Oracle O-1 · ETH/USD (synthetic)'], ['Model', 'hf-demo.1 (specimen)'], ['Content digest', full ? 'sha256:5f2e8a1c7b3d9e0f4a6c2b8d1e7f3a5c9b0d2e4f6a8c1b3d5e7f9a0c2b4d9d10' : 'sha256:5f2e…9d10'], ['Corrections', 'EX-103 retracted 12:03:10 UTC (block replaced) → EX-104']];
+    const E = [['Status', '✓ Finalized (was observed · provisional)'], ['Block', '24,000,000'], ['Block hash', full ? '0x9c1e5b7a3d2f408e6c1b9a7d5e3f2c104b6a8d9e7f1c3b5a2d4e6f8a0c1b4a7b' : '0x9c1e…4a7b'], ['Block time', '12:00:00 UTC'], ['Read time', '12:00:18 UTC'], ['Contract', full ? '0xA11CE00000000000000000000000000000C0DE01 (synthetic)' : '0xA11C…DE01 (synthetic)'], ['Input source', 'Reference feed RF-1 · sSTK-A/USD (synthetic)'], ['Model', 'hf-demo.1 (specimen)'], ['Content digest', full ? 'sha256:5f2e8a1c7b3d9e0f4a6c2b8d1e7f3a5c9b0d2e4f6a8c1b3d5e7f9a0c2b4d9d10' : 'sha256:5f2e…9d10'], ['Corrections', 'EX-103 retracted 12:03:10 UTC (block replaced) → EX-104']];
     return Object.assign(b, {
       tabs, cmp, pageTitle, scaleName, scoreText, scoreNote, factors,
       isWallet: s.tab === 'wallet', isMarket: s.tab === 'market',
