@@ -50,6 +50,8 @@ the register resolves them against those folders.
 says why) and 44 were missing. The 44 are now drawn, and `Coverage3` records all 228. The new states
 open from a board's own state control, from `?scenario=…` or by pressing the button named in
 `test/fixtures/prototype-713-states.json`; `test/prototype-713-states.cjs` checks them in CI.
+After an edit to `Coverage3`, also run `node scripts/validation/ui-release-gate.mjs --write`, which
+builds the release gate map from it.
 `pass4/A07` also stops showing Book North's report and figures under Book Ridge after a switch.
 
 ### Closing the remaining frames (19 Dec 2026)
