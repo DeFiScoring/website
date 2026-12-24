@@ -14,6 +14,7 @@ result only.
   Jump to a board with `#artboard-<ID>`, for example `#artboard-P04_320`.
 - **Prototype pages:** `prototype/713/pass5/<ID>.html` (built by `scripts/build-prototype-713.mjs`).
   Every page has a **State** select, and `?scenario=<state>` opens it in that state.
+  The boards here were changed on 24 December 2026 (P00, P01, P02, P06); the Claude Design canvas still holds the earlier version.
 - **Screenshots:** `evidence/` (390 × 844, 320 × 568, 1440 × 900, plus key states).
 - **Tests:** `node scripts/build-prototype-713.mjs && node test/prototype-713-pass5.cjs`.
 

@@ -23,6 +23,7 @@
 // than 44×44 CSS px, and text under 16px on phone frames.
 //
 //   node test/prototype-713-a11y.cjs            run; exit 1 on any FAIL
+//   P713_PASSES="pass5" node test/prototype-713-a11y.cjs   run some passes only
 //   node test/prototype-713-a11y.cjs --write    also write the evidence files
 //                                               docs/design/issue-713/qa/emulation.{json,md}
 //
@@ -40,6 +41,7 @@ const ROOT = path.resolve(__dirname, "..");
 const PROTO = path.join(ROOT, "prototype/713");
 const QA = path.join(ROOT, "docs/design/issue-713/qa");
 const WRITE = process.argv.includes("--write");
+if (WRITE && process.env.P713_PASSES) throw new Error("--write records every pass: unset P713_PASSES");
 
 const PROFILES = [
   { name: "320", width: 320, height: 568 },
@@ -52,7 +54,7 @@ const PROFILES = [
 ];
 
 const pages = [];
-for (const pass of ["pass1", "pass2", "pass3"])
+for (const pass of (process.env.P713_PASSES || "pass1 pass2 pass3 pass4 pass5").split(" "))
   for (const f of fs.readdirSync(path.join(PROTO, pass)).sort()) if (f.endsWith(".html")) pages.push(`${pass}/${f}`);
 
 // The scenario values a board's code compares its scenario prop against.

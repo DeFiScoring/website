@@ -178,6 +178,8 @@ html{scroll-padding-top:64px}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
 </style>`;
 
+const styles = (helmet) => helmet.match(/<style\b[\s\S]*?<\/style>/g) || [];
+
 function page({ pass, name, b, meta, deps }) {
   // reflow: the board sizes itself (max-width) instead of being drawn at a fixed width.
   // Phone frames reflow to the viewport (320 CSS px check); a desktop or tablet
@@ -185,6 +187,11 @@ function page({ pass, name, b, meta, deps }) {
   const fixed = meta.expand !== "fill" && !meta.reflow;
   const wide = !fixed || meta.w > 430;
   const defs = deps.map((d) => `<script>DC.define(${json(d.name)}, (function () {\n${script(d.b.code, d.name)}\nreturn Component;\n})(), ${json(d.b.tree)}, ${json(d.b.defaults)});</script>`).join("\n");
+  // A board that only frames another one also needs the styles that board declares
+  // (focus ring, hover, reduced motion). The framing board's own rules come last.
+  const own = new Set(styles(b.helmet));
+  const depStyles = [...new Set(deps.flatMap((d) => styles(d.b.helmet)))].filter((x) => !own.has(x));
+  const helmet = [...depStyles, b.helmet].filter(Boolean).join("\n");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -192,7 +199,7 @@ function page({ pass, name, b, meta, deps }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${esc(b.title || name)} · #713 prototype</title>
-${b.helmet}
+${helmet}
 ${BAR}
 </head>
 <body>
