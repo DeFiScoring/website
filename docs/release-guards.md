@@ -180,8 +180,7 @@ evidence is:
   environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
   that one step and refuse any other secret in attest.yml.
 - Every third-party action is pinned to a 40-hex SHA with its version in a
-  comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
-  pinned by the S03 patch.
+  comment. (`ruby/setup-ruby` left the workflows with Jekyll, #79.)
 - No workflow grants a write permission, and none runs on
   `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
   read-only observer of "Deploy to Cloudflare" on `main`: no event field in a

@@ -7,9 +7,9 @@
 //   - default build (_site, flags off): no bar, sidebar has no Reports item.
 //
 // Locally:
-//   bundle exec jekyll build
+//   node scripts/build-site.mjs --target worker --out _site
 //   printf 'pro_shell: true\npro_reports: true\n' > /tmp/pro-flags.yml
-//   bundle exec jekyll build --config _config.yml,/tmp/pro-flags.yml -d /tmp/site-pro
+//   node scripts/build-site.mjs --target worker --config _config.yml,/tmp/pro-flags.yml --out /tmp/site-pro
 //   PRO_SHELL_SITE=/tmp/site-pro node test/pro-shell.cjs
 "use strict";
 const fs = require("node:fs");
