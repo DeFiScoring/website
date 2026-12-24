@@ -133,7 +133,7 @@ export async function handleAdminAlertReconcile(request, env, deliveryId) {
       after: { status, event_id: row.event_id, source: subject ? "subject" : "wallet", alerts: ids.length }, reason: readReason(request, body),
     }, [
       // delivered_at stays empty: when it arrived is not known. row_json is the stored copy of a row (alert-store-d1.js).
-      db.prepare(`UPDATE ${table} SET status = ?, reason = ?, error_message = NULL,
+      db.prepare(`${subject ? "UPDATE subject_alert_deliveries" : "UPDATE alert_deliveries"} SET status = ?, reason = ?, error_message = NULL,
           row_json = CASE WHEN row_json IS NULL THEN NULL ELSE json_set(row_json, '$.status', ?, '$.reason', ?) END
         WHERE id IN (SELECT value FROM json_each(?)) AND (status = 'sending' OR (status = 'failed' AND reason = 'outcome_unknown'))`).bind(status, reason, status, reason, JSON.stringify(ids)),
       db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = ?").bind(ids.length),
