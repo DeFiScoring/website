@@ -1,12 +1,8 @@
 // Account erasure (#255). The explicit delete list for POST /api/account/delete.
 //
-// handleAccountDelete (worker/index.js) states that "the outcome does not
-// depend on whether foreign-key enforcement is on". With foreign keys off, its
-// own list leaves rows behind: watched wallets, API keys and their usage,
-// portfolios with their sources, positions and import runs, staff notes, and
-// the per-rule alert state (events, observations, rule state). Production D1
-// enforces foreign keys, so ON DELETE CASCADE removes them there today; this
-// module makes the list complete so the handler no longer relies on it.
+// The outcome does not depend on whether foreign-key enforcement is on.
+// Production D1 enforces foreign keys, so ON DELETE CASCADE would remove most
+// child rows there; the list is complete so nothing relies on it.
 //
 // Rules:
 // - Children before parents, so the order is valid with foreign keys on.
@@ -18,8 +14,7 @@
 //   fails when a new table is in neither.
 //
 // The handler keeps authentication, the response shape and the cookie; it
-// calls accountWallets() and eraseAccount(). That wiring is a worker/index.js
-// change requested from session 03 (#200).
+// calls accountWallets(), eraseAccountRiskData() and eraseAccount().
 
 const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
 const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
@@ -34,14 +29,20 @@ const ACCOUNT_RISK_DELETES = [
 
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
+const RISK_RUN_DELETES = [
+  ["scenario_runs", "DELETE FROM scenario_runs WHERE user_id = ?"],
+  ["portfolio_exposures", `DELETE FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios})`],
+  ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
+];
+
 /**
- * Delete migration 0060 and 0064 data atomically before the route revokes the
+ * Delete migration 0060, 0064 and 0066 data atomically before the route revokes the
  * session. Each migration is checked on its own, so an installation that has
- * one and still awaits the other can delete accounts.
+ * some and still awaits the others can delete accounts.
  */
 export async function eraseAccountRiskData(db, userId) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -83,6 +84,7 @@ export const USER_SCOPED = [
   ["portfolio_membership_removals", "DELETE FROM portfolio_membership_removals WHERE user_id = ?"],
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
+  ...RISK_RUN_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
@@ -109,11 +111,11 @@ export const RETAINED = {
   users: "deleted last, by eraseAccount itself",
 };
 
-/** Every wallet the account has proved it owns: linked wallets and the primary. */
+/** Every wallet the account has proved it owns: linked wallets and the primary. Throws when they cannot be read. */
 export async function accountWallets(db, user) {
   const { results } = await db
     .prepare("SELECT wallet_address FROM wallet_connections WHERE user_id = ?")
-    .bind(user.id).all().catch(() => ({ results: [] }));
+    .bind(user.id).all();
   const wallets = (results || []).map((r) => r.wallet_address).filter(Boolean);
   if (user.primary_wallet && !wallets.includes(user.primary_wallet)) wallets.push(user.primary_wallet);
   return wallets;
@@ -136,7 +138,12 @@ export async function eraseAccount(db, { userId, wallets = [], intelSalt = null 
   const deleted = {};
   const errors = {};
   const skipped = [];
+  // A table whose migration has not been applied holds nothing to erase. If
+  // the schema cannot be read every statement runs and reports for itself.
+  const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+    .then((r) => new Set(r.results.map((t) => t.name))).catch(() => null);
   const run = async (label, sql, binds) => {
+    if (tables && !tables.has(label)) return;
     try {
       const r = await db.prepare(sql).bind(...binds).run();
       deleted[label] = (deleted[label] || 0) + ((r && r.meta && r.meta.changes) || 0);

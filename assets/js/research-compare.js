@@ -32,12 +32,7 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 10) : ""; }
-  function groupDigits(dec) {
-    var s = String(dec), parts = s.split("."), int = parts[0], out = "";
-    while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
-  }
-  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  var fmt = window.DefiTable.fmt; // the one formatter per quantity (#535)
 
   function readQuery() {
     var p = new URLSearchParams(location.search);
@@ -61,14 +56,14 @@
   var NONE = function (text) { return S.badge("unavailable", { text: text || "No value" }); };
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
-  function cite(assetId, g, name, snapAsOf) {
+  function cite(assetId, g, name, snapAsOf, condition) {
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
-      snapshot_as_of: snapAsOf }, { name: name }) : "";
+      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
   }
   function ratingCell(x, asOf) {
     var g = x.rating || {};
-    var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of);
+    var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of, x.critical_condition);
     var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
     if (g.value == null) {
       return S.badge(g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient",
@@ -87,7 +82,7 @@
       return x.rank == null ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[x.rank_reason] || x.rank_reason || "") + "</span>"
         : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : ""); }) });
     R.push({ label: "Circulating cap", unit: "USD", key: function (x) { return x.cap_usd; }, cells: ok.map(function (x) {
-      return x.cap_usd == null ? NONE() : '<span class="num">$' + esc(groupDigits(x.cap_usd)) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
+      return x.cap_usd == null ? NONE() : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
     R.push({ label: "Overall risk severity", unit: "0–100, higher = more risk", key: function (x) { return x.rating.value; }, cells: ok.map(ratingCell) });
     dimKeys.forEach(function (k) {
       var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
@@ -100,13 +95,18 @@
       }) });
     });
     R.push({ label: "Confidence", key: function (x) { return x.rating.confidence; }, cells: ok.map(function (x) { return esc(x.rating.confidence || "n/a"); }) });
-    R.push({ label: "Coverage", unit: "of required inputs", key: function (x) { return x.rating.coverage; }, cells: ok.map(function (x) { return esc(pct(x.rating.coverage) || "n/a"); }) });
+    R.push({ label: "Coverage", unit: "of required inputs", key: function (x) { return x.rating.coverage; }, cells: ok.map(function (x) { return esc(fmt(x.rating.coverage, "percent") || "n/a"); }) });
     R.push({ label: "Newest evidence", unit: "days before the snapshot", key: function (x) { return x.evidence_age_days; }, cells: ok.map(function (x) {
       return x.evidence_observed_at == null ? NONE("No evidence") : '<span class="num">' + esc(x.evidence_age_days) + " days</span>" + '<span class="rs-sub">observed ' + esc(day(x.evidence_observed_at)) + "</span>"; }) });
     R.push({ label: "Model version", key: function (x) { return x.model_version; }, cells: ok.map(function (x) { return '<span class="rs-id">' + esc(x.model_version) + "</span>"; }) });
     R.push({ label: "Rating as of", key: function (x) { return day(x.rating.as_of); }, cells: ok.map(function (x) {
       return '<time datetime="' + esc(x.rating.as_of) + '">' + esc(String(x.rating.as_of).slice(0, 16).replace("T", " ")) + " UTC</time>"; }) });
     return R;
+  }
+  function differs(r, ok) {
+    if (!r.key) return false;
+    var vals = ok.map(function (x) { var v = r.key(x); return v == null ? "∅" : String(v); });
+    return vals.some(function (v) { return v !== vals[0]; });
   }
   function dimOf(x, k) { return (x.dimensions || []).filter(function (d) { return d.key === k; })[0]; }
 
@@ -198,26 +198,23 @@
       var dimKeys = ok[0].dimensions.map(function (d) { return d.key; }).filter(function (k) { return ok.every(function (x) { return dimOf(x, k); }); });
       var R = rows(ok, dimKeys);
       var mark = verdict.comparable && ok.length >= 2;
-      h.push('<div class="rc-wrap" tabindex="0" role="region" aria-labelledby="rc-cap"><table class="rc-table" id="rc-table"><caption id="rc-cap">' + ok.length + " asset" + (ok.length === 1 ? "" : "s") +
-        " side by side" + (q.as_of ? " as published on or before " + esc(q.as_of) : ", most recent snapshots") +
-        (mark ? ". Rows whose values differ are marked “Differs”." : ok.length >= 2 ? ". Differences are not marked because a comparability check failed." : ".") + "</caption>" +
-        '<thead><tr><th scope="col">Measure</th>' + ok.map(function (x) {
-          return '<th scope="col" data-subject="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + '">' + esc(x.name) + "</a>" +
-            '<span class="rs-sub">' + esc(x.symbol) + ' · <span class="rs-id">' + esc(x.asset_id.slice(0, 8)) + "…</span></span>" +
-            (window.DefiWatch ? window.DefiWatch.html({ asset_id: x.asset_id, name: x.name }) : "") +
-            '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button></th>";
-        }).join("") + "</tr></thead><tbody>");
-      R.forEach(function (r) {
-        var differs = false;
-        if (mark && r.key) {
-          var vals = ok.map(function (x) { var v = r.key(x); return v == null ? "∅" : String(v); });
-          differs = vals.some(function (v) { return v !== vals[0]; });
-        }
-        h.push('<tr' + (r.dim ? ' data-dim="' + esc(r.dim) + '"' : "") + (differs ? " data-differs" : "") + '><th scope="row">' + esc(r.label) +
-          (r.unit ? '<span class="rs-sub">' + esc(r.unit) + "</span>" : "") + (differs ? '<span class="rc-differs">Differs</span>' : "") + "</th>" +
-          r.cells.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>");
-      });
-      h.push("</tbody></table></div>");
+      // Transposed, through the shared table (#535): a row per measure, a column per asset.
+      h.push(window.DefiTable.html({
+        id: "rc-table", className: "rc-table", plain: true, region: { className: "rc-wrap" }, complete: true,
+        caption: { text: ok.length + " asset" + (ok.length === 1 ? "" : "s") + " side by side" + (q.as_of ? " as published on or before " + q.as_of : ", most recent snapshots") +
+          (mark ? ". Rows whose values differ are marked “Differs”." : ok.length >= 2 ? ". Differences are not marked because a comparability check failed." : ".") },
+        rows: R.map(function (r) { return Object.assign({ differs: mark && differs(r, ok) }, r); }),
+        rowAttrs: function (r) { return Object.assign({}, r.dim ? { "data-dim": r.dim } : null, r.differs ? { "data-differs": "" } : null); },
+        columns: [{ key: "measure", label: "Measure", rowHeader: true, cell: function (r) {
+          return esc(r.label) + (r.unit ? '<span class="rs-sub">' + esc(r.unit) + "</span>" : "") + (r.differs ? '<span class="rc-differs">Differs</span>' : "");
+        } }].concat(ok.map(function (x, i) {
+          return { key: x.asset_id, label: x.name, headAttrs: { "data-subject": x.asset_id }, cell: function (r) { return r.cells[i]; },
+            head: '<a href="/research/asset/?id=' + esc(x.asset_id) + (q.as_of ? "&amp;as_of=" + esc(q.as_of) : "") + '">' + esc(x.name) + "</a>" +
+              '<span class="rs-sub">' + esc(x.symbol) + ' · <span class="rs-id">' + esc(x.asset_id.slice(0, 8)) + "…</span></span>" +
+              (window.DefiWatch ? window.DefiWatch.html({ asset_id: x.asset_id, name: x.name }) : "") +
+              '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button>" };
+        })),
+      }));
       h.push('<p class="rs-sub">Link to this comparison: <a href="' + esc(hrefFor(shown, q.as_of)) + '" data-share>' + esc(location.origin + hrefFor(shown, q.as_of)) + "</a></p>");
     }
     body.innerHTML = h.join("");

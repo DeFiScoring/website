@@ -29,3 +29,11 @@ Follow-up: lane admission inside the job loops.
   - Off unless a caller passes it. The cron dispatcher is unchanged.
 - New helpers in `worker/lib/workload-isolation.js`: `opId`, `admitCall` and `settleCall`.
 - `test/lane-admission-jobs.mjs`: 27 checks on the D1 shim. Five mutations, all killed.
+
+Follow-up: ingestion needs the environment named.
+
+- `runScheduledIngest` refuses unless `ENVIRONMENT` is exactly `production`, or
+  `INGEST_ALLOW_NON_PRODUCTION=1` on an isolated database. Before, a deployment
+  that did not set `ENVIRONMENT` could ingest once `INGEST_ENABLED` was on.
+- Ingestion is off in production, so nothing changes there today. Turning it on
+  now takes both settings.

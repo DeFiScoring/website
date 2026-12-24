@@ -22,7 +22,9 @@
 // their paths get this dispatcher's typed 404, as before they existed. The
 // variable goes on once migration 0060 is applied (owner / session 03).
 // Saved views (#233, handleSavedViews, SAVED_VIEW_ROUTES) work the same way,
-// behind SAVED_VIEWS_API_ENABLED and migration 0064.
+// behind SAVED_VIEWS_API_ENABLED and migration 0064. So do look-through,
+// concentration and scenarios (#230, #231, handlePortfolioRiskV1,
+// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to
@@ -39,10 +41,13 @@ import { handleV1Corrections } from './corrections.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
+import { handleV1History } from './history.js';
+import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
+import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -61,6 +66,15 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/excluded', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/entities/{id}', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/registry/changes', handler: 'handleV1Directory' },
+  // Model registry reads (#176, #185). changelog is a literal path, not an {id}.
+  { method: 'GET', path: '/api/v1/models', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/changelog', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/{id}', handler: 'handleV1Models' },
+  { method: 'GET', path: '/api/v1/models/{id}/transitions', handler: 'handleV1Models' },
+  // Model history, coverage history and revisions (#252).
+  { method: 'GET', path: '/api/v1/models/history', handler: 'handleV1History' },
+  { method: 'GET', path: '/api/v1/coverage/history', handler: 'handleV1History' },
+  { method: 'GET', path: '/api/v1/revisions', handler: 'handleV1History' },
   // Snapshot reads (#179, owner decision 2026-12-16). They keep the
   // handler's own body shape, not the read envelope; that ruling is S03's.
   { method: 'GET', path: '/api/v1/snapshots/latest', handler: 'handleSnapshots' },
@@ -72,8 +86,9 @@ export const V1_ROUTES = Object.freeze([
 // treat every entry as public and served. The signed-in routes (#226–#228) are
 // declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
 // ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
-// SAVED_VIEWS_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES };
+// SAVED_VIEWS_API_ENABLED. Portfolio risk (#230, #231) is in
+// PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -81,10 +96,13 @@ const ORDER = [
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
   ['handleV1Directory', handleV1Directory],
+  ['handleV1History', handleV1History],   // before handleV1Models: "history" is not a model id
+  ['handleV1Models', handleV1Models],
   ['handleSnapshots', handleSnapshots],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
+  ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

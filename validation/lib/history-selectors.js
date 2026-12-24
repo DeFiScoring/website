@@ -20,6 +20,8 @@
 import { canonicalJson, contentHash } from "./canonical.js";
 
 export const RECEIPT_FORMAT = "history-receipt/1";
+/** replay() output. /2: `contradiction` holds one rule result per history. */
+export const REPLAY_FORMAT = "history-replay/2";
 export const HISTORIES = Object.freeze(["as_operated", "as_available", "restated"]);
 export const UPSTREAM_STATES = Object.freeze(["evidenced", "unresolved", "contradicted"]);
 export const DEPENDENCY_KINDS = Object.freeze(["transport", "collector", "venue", "issuer", "contract", "transform"]);
@@ -120,15 +122,29 @@ export function receiptFromObservation(obs, opts = {}) {
   };
 }
 
-/** Duplicate delivery of the same digest is one receipt (the earliest id wins). */
-export function dedupeDeliveries(receipts) {
+/**
+ * Duplicate delivery of the same digest is one receipt: the first id for which
+ * eligible(receipt) holds, else the first id. A history passes its own cutoff
+ * test, so a delivery it could not have seen never stands in for one it saw.
+ */
+export function dedupeDeliveries(receipts, eligible = () => true) {
   const byDigest = new Map(), duplicates = [];
-  for (const r of [...receipts].sort((a, b) => cmp(a.id, b.id))) {
+  const order = receipts.map((r) => ({ r, late: eligible(r) ? 0 : 1 })).sort((a, b) => a.late - b.late || cmp(a.r.id, b.r.id));
+  for (const { r } of order) {
     if (byDigest.has(r.digest)) duplicates.push({ id: r.id, duplicate_of: byDigest.get(r.digest).id });
     else byDigest.set(r.digest, r);
   }
   return { kept: [...byDigest.values()], duplicates };
 }
+
+/* ---------- what each history could know ---------- */
+
+// Whether a receipt was known by a history's own cutoff. Used for duplicates
+// and for the contradiction rule, so neither can use later evidence.
+const knownAsOperated = (cutoff) => (r) => le(r.acquired_at, cutoff) && le(r.admitted_at, cutoff);
+const knownAsAvailable = (cutoff, observer) => (r) => !(r.identity?.mapped_at && !le(r.identity.mapped_at, cutoff))
+  && (r.access || []).some((a) => a.observer === observer && le(a.at, cutoff) && le(a.recorded_at, cutoff));
+const knownAtReview = (cutoff) => (r) => le(r.admitted_at, cutoff);
 
 /* ---------- the three selectors ---------- */
 
@@ -141,7 +157,7 @@ export function dedupeDeliveries(receipts) {
 export function asOperated(receipts, { cutoff, serviceManifests }) {
   const manifest = manifestAt(serviceManifests, cutoff);
   const excluded = [];
-  const usable = dedupeDeliveries(receipts).kept.filter((r) => {
+  const usable = dedupeDeliveries(receipts, knownAsOperated(cutoff)).kept.filter((r) => {
     if (r.revision_of) return false;                                   // corrections are restatements, not operations
     if (!manifest || !manifest.selects.includes(r.manifest)) { excluded.push({ id: r.id, reason: "not_in_service_manifest" }); return false; }
     if (!le(r.effective_at, cutoff)) return false;
@@ -160,7 +176,7 @@ export function asOperated(receipts, { cutoff, serviceManifests }) {
  */
 export function asAvailable(receipts, { cutoff, observer }) {
   const excluded = [];
-  const usable = dedupeDeliveries(receipts).kept.filter((r) => {
+  const usable = dedupeDeliveries(receipts, knownAsAvailable(cutoff, observer)).kept.filter((r) => {
     if (r.revision_of) return false;
     if (!le(r.effective_at, cutoff)) return false;
     if (r.identity && r.identity.mapped_at && !le(r.identity.mapped_at, cutoff)) { excluded.push({ id: r.id, reason: "identity_mapped_after_cutoff" }); return false; }
@@ -178,7 +194,7 @@ export function asAvailable(receipts, { cutoff, observer }) {
  * A different, later effective state is never a correction of it.
  */
 export function restated(receipts, { decisionCutoff, reviewCutoff }) {
-  const kept = dedupeDeliveries(receipts).kept;
+  const kept = dedupeDeliveries(receipts, knownAtReview(reviewCutoff)).kept;
   const originals = kept.filter((r) => !r.revision_of && le(r.effective_at, decisionCutoff) && le(r.admitted_at, reviewCutoff));
   const states = latestStates(originals);
   const excluded = [];
@@ -315,17 +331,24 @@ export function dependenciesAt(edges, at) {
 /* ---------- replay and denominators ---------- */
 
 /**
- * Replay all three histories over one fixture and report the denominators:
+ * Replay all three histories over one fixture and report the denominators.
+ * The contradiction rule runs once per history, over the receipts that history
+ * could know by its own cutoff: evidence that arrives later must not withhold
+ * an earlier decision's input. The denominators count
  * unknown availability, unresolved dependencies and decision reversals.
  * decision(row) → string; a reversal is a restated decision that differs from
  * the as-operated decision for the same subject and metric.
  */
 export function replay(fixture, decision) {
   const { receipts, service_manifests, cutoffs, observer, dependencies = [] } = fixture;
-  const rule = applyContradictionRule(receipts);
-  const op = withhold(asOperated(receipts, { cutoff: cutoffs.decision, serviceManifests: service_manifests }), rule);
-  const av = withhold(asAvailable(receipts, { cutoff: cutoffs.decision, observer }), rule);
-  const rs = withhold(restated(receipts, { decisionCutoff: cutoffs.decision, reviewCutoff: cutoffs.review }), rule);
+  const rules = {
+    as_operated: applyContradictionRule(receipts.filter(knownAsOperated(cutoffs.decision))),
+    as_available: applyContradictionRule(receipts.filter(knownAsAvailable(cutoffs.decision, observer))),
+    restated: applyContradictionRule(receipts.filter(knownAtReview(cutoffs.review))),
+  };
+  const op = withhold(asOperated(receipts, { cutoff: cutoffs.decision, serviceManifests: service_manifests }), rules.as_operated);
+  const av = withhold(asAvailable(receipts, { cutoff: cutoffs.decision, observer }), rules.as_available);
+  const rs = withhold(restated(receipts, { decisionCutoff: cutoffs.decision, reviewCutoff: cutoffs.review }), rules.restated);
   const key = (r) => `${r.subject}|${r.metric}|${r.kind}`;
   const opDec = new Map(op.rows.map((r) => [key(r), decision(r)]));
   const reversals = rs.rows.filter((r) => opDec.has(key(r)) && opDec.get(key(r)) !== decision(r))
@@ -340,8 +363,10 @@ export function replay(fixture, decision) {
     contradicted_dependencies: deps.filter((d) => d.state === "contradicted").length,
     decision_reversals: reversals.length,
   };
-  denominators.withheld_claims = rule.withheld.length;
-  const body = { format: RECEIPT_FORMAT, histories: { as_operated: op, as_available: av, restated: rs }, contradiction: rule, dependencies: deps, reversals, denominators };
+  // Distinct claims withheld in any history, and the count for each.
+  denominators.withheld_claims = new Set(HISTORIES.flatMap((h) => rules[h].withheld.map((w) => w.claim))).size;
+  denominators.withheld_by_history = Object.fromEntries(HISTORIES.map((h) => [h, rules[h].withheld.length]));
+  const body = { format: RECEIPT_FORMAT, replay_format: REPLAY_FORMAT, histories: { as_operated: op, as_available: av, restated: rs }, contradiction: rules, dependencies: deps, reversals, denominators };
   return { ...body, replay_hash: contentHash(body) };
 }
 

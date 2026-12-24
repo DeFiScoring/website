@@ -67,4 +67,4 @@ A timed tabletop with people has **not** been run. Whether a responder can do th
 
 - **E7/6** (the rendered research page, phone and desktop frames, keyboard, reflow, recovery) is not run. The journey reads the API only. A broken page with a healthy API is classified by `classifyRoute()` but is not produced here.
 - The journey runs locally on `node:sqlite` with the repository migrations. It has not run in workerd, a preview or against a deployment.
-- Wiring the verdict into `scripts/release-evidence.mjs` and the release report is not done. The verdict shape is ready for it, but that file belongs to the release-evidence owners (S03 and S20).
+- No workflow runs the journey. `scripts/release-evidence.mjs report --ranking-journey <verdict.json>` reads a verdict, adds it to the report and exits 1 on a hold, an unusable file or another revision. Running the journey against an isolated candidate needs that environment (#80).

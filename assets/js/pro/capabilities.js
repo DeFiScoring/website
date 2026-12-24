@@ -68,7 +68,7 @@ export const PLAN_CATALOG = Object.freeze({
 });
 
 export const DEFAULT_FLAGS = Object.freeze({
-  report_sync: false, client_books: false, report_issuance: false, report_sharing: false,
+  report_sync: false, client_books: false, report_issuance: false, report_sharing: false, consent_center: false,
 });
 
 /**

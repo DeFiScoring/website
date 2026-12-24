@@ -6,5 +6,6 @@
   - Identity (INT-022) and usage-rights (INT-023) gates are injected and deny by default.
   - Every command, applied or refused, goes into a hash-chained audit log that verifies and replays.
 - `tools/intel/contracts/admission-state.v1.json` is the versioned contract (`intel.admission-state.v1`), and `docs/intel/admission.md` documents it.
-- `test/intel-admission.mjs` has 75 checks, offline, with synthetic identities. It is in the manifest's deferred lane.
+- `test/intel-admission.mjs` has 76 checks, offline, with synthetic identities. It is in the manifest's deferred lane.
 - Internal tooling only: no production file changes, and nothing is provisioned or deployed.
+- A submission whose `evidence` is not a list is refused as `invalid-submission` and logged, instead of throwing.

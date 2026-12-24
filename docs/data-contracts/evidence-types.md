@@ -23,7 +23,7 @@ Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `inge
 - Times are ISO-8601.
 - `status` is a #119 data-status word (`STATUS_VERSION` 1).
 - `locator` is the request identity **without credentials**, built by `safeLocator(method, url)`. It masks path keys, drops secret query parameters and sorts the rest. A path segment after `/v2/` or `/v3/` is masked as `<key>` unless it is an address (`0x` and 40 hex digits). An address is a subject, so two wallets keep two identities.
-- `containsCredential` refuses the same path keys anywhere in a text, whatever character follows them: inside JSON (also with `\/` slashes), before a query string or in a sentence (#1352). It has the same address exception.
+- `containsCredential` refuses the same path keys anywhere in a text, whatever character follows them: inside JSON (also with `\/` slashes), before a query string or in a sentence (#1352). It has the same address exception. It also checks up to four decoded layers of the text (JSON escapes such as `\u0026`, nested JSON, percent-encoding and HTML entities), so an encoded credential is refused as well.
 - `containsCredential` also refuses JWTs, Stripe and GitHub token shapes, and a JSON field whose **name ends in** a secret word (`api_key`, `apikey`, `access_token`, `client_secret`, `secret_key`, `private_key`, `password`, `passwd`) and whose value is not `0x`-hex or `<redacted>`. The match is on the field name, not on a substring of the value: `password_hint` or `token_symbol` is not a secret field.
 - `raw_ref` points to the immutable raw object (#196). It is `null` until that store exists, which gives a warning.
 - `licence_id` comes from the source register (#195). The value `"unregistered"` is allowed until the register exists, with a warning.
@@ -68,12 +68,12 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
-| `worker/index.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
-| `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
-| `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
-| `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
+| `worker/lib/etherscan-legacy.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
+| `worker/handlers/onchain.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
+| `worker/handlers/protocol-score.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
+| `worker/handlers/exposure.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
 | `worker/handlers/gas.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
-| `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
+| `worker/handlers/report-issue.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
 | `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
 | `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |
 | `worker/lib/email.js#getAccessToken` | non_evidence | — | email provider auth |

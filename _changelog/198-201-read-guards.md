@@ -8,3 +8,8 @@
   for any other.
 - The source monitor refuses any probe that is not a read (GET/HEAD, or POST
   JSON-RPC with only read methods) before sending a request.
+- `GET /api/protocols` no longer keeps a failed DeFiLlama read for an hour. A
+  failed protocol is read again after one minute, on its own, and the catalog
+  names the protocols affected in `enrichment_failed`. Their figures stay
+  `null`. A complete catalog is unchanged.
+- Removed an unused copy of the catalog reader.

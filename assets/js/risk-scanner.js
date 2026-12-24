@@ -79,6 +79,39 @@
     el.innerHTML = '<span class="defi-scanner__verdict-dot"></span><span>' + text + '</span>';
   }
 
+  // Why a protocol has no score (#124). An unknown code gets the general line.
+  const REASONS = {
+    coverage_below_minimum: "Too little data to score",
+    protocol_not_found: "Not found at the data source",
+  };
+  const reasonText = (e) => REASONS[e.reason] || (e.status === "insufficient" ? "Not enough data to score" : "Data unavailable");
+
+  const list = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+
+  // The verdict says "all" only when every chain answered and every row has a score.
+  function verdictFor(data) {
+    const rows = data.exposures || [];
+    const failed = Object.keys((data.summary && data.summary.chain_errors) || {});
+    const ids = Object.keys(CHAIN_NAMES);
+    const read = list(ids.filter((id) => !failed.includes(id)).map((id) => CHAIN_NAMES[id]));
+    const missing = list(failed.map((id) => CHAIN_NAMES[id] || "chain " + id));
+    if (data.status === "unavailable" || ids.every((id) => failed.includes(id))) {
+      return ["info", "We couldn't read this wallet's transactions, so nothing was checked. Try again in a few minutes."];
+    }
+    const gap = failed.length ? " " + missing + " could not be read, so this result is incomplete." : "";
+    const high = rows.filter((e) => e.high_risk === true).length;
+    const unscored = rows.filter((e) => typeof e.score !== "number").length;
+    const noScore = unscored ? " " + unscored + " of " + rows.length + " could not be scored." : "";
+    if (high) return ["warn", high + " of " + rows.length + " catalogued protocols are below the 60 risk threshold. Review the table below." + noScore + gap];
+    if (!rows.length) {
+      return ["info", "No interactions with catalogued protocols detected on " + read + "." + gap +
+        " If you use protocols not in our catalog, they won't appear here yet."];
+    }
+    if (unscored === rows.length) return ["info", "We found " + rows.length + " catalogued protocol" + (rows.length === 1 ? "" : "s") + " but could not score " + (rows.length === 1 ? "it" : "any of them") + "." + gap];
+    if (unscored || gap) return ["info", "The protocols we could score are at 60 or above." + noScore + gap];
+    return ["safe", rows.length === 1 ? "The one catalogued protocol we found scores 60 or above." : "All " + rows.length + " catalogued protocols we found score 60 or above."];
+  }
+
   function renderRows(exposures) {
     const wrap = $("defi-scanner-rows");
     if (!wrap) return;
@@ -95,7 +128,8 @@
           '<span class="defi-scanner__proto-cat">' + escapeHtml(e.category || "uncategorized") + '</span></div>' +
         '<div class="defi-scanner__chain">' + escapeHtml(CHAIN_NAMES[e.chain_id] || ("chain " + e.chain_id)) + '</div>' +
         '<div class="defi-scanner__score">' + (typeof e.score === "number" ? e.score : "—") + '</div>' +
-        '<div><span class="defi-scanner__status defi-scanner__status--' + band + '">' + statusLabel + '</span></div>';
+        '<div><span class="defi-scanner__status defi-scanner__status--' + band + '">' + statusLabel + '</span>' +
+          (band === "unknown" ? '<span class="defi-scanner__proto-cat">' + escapeHtml(reasonText(e)) + '</span>' : "") + '</div>';
       wrap.appendChild(row);
     });
     $("defi-scanner-results").hidden = !exposures.length;
@@ -120,15 +154,7 @@
       if (!data.success) throw new Error(data.error || "scan failed");
       setNotice(null);
       const exposures = data.exposures || [];
-      const high = exposures.filter((e) => e.high_risk === true);
-      if (!exposures.length) {
-        setVerdict("info", "No interactions with catalogued protocols detected on Ethereum / Arbitrum / Polygon. " +
-          "If you use protocols not in our catalog, they won't appear here yet.");
-      } else if (high.length) {
-        setVerdict("warn", high.length + " of " + exposures.length + " catalogued protocols are below the 60 risk threshold. Review the table below.");
-      } else {
-        setVerdict("safe", "Safety verified — all " + exposures.length + " catalogued protocols you've touched score 60 or above.");
-      }
+      setVerdict(...verdictFor(data));
       renderRows(exposures);
     } catch (e) {
       setNotice("Scan failed: " + e.message, true);

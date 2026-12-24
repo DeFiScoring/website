@@ -194,19 +194,32 @@ export const OUTAGE_MODES = Object.freeze({
   conflicting: (v) => ({ status: "conflicting", value: null, as_of: v.as_of, source: v.source, reason: "sources_disagree" }),
 });
 
+// Values that claim to be observed but hold no usable number (#250; S28-F04,
+// S28-F10). They are not provider failures: they reach a model from a caller
+// that built its input outside an admitted archive. A model must treat them as
+// a gap, with a reason, never as zero and never as a NaN rating.
+export const IMPOSSIBLE_OBSERVATIONS = Object.freeze({
+  observed_null: (v) => ({ ...v, status: "observed", value: null }),
+  observed_absent: (v) => { const { value, ...rest } = v; return { ...rest, status: "observed" }; },
+  observed_nan: (v) => ({ ...v, status: "observed", value: NaN }),
+  observed_infinite: (v) => ({ ...v, status: "observed", value: Infinity }),
+});
+
 /**
  * For every input x every mode: the output must not be "rated" as if nothing
  * happened, must not equal the rating computed from a zero-substituted input,
  * and must carry a reason naming the input. "partial" inputs may still rate,
- * but only with status "partial".
+ * but only with status "partial". `table` holds the modes: OUTAGE_MODES by
+ * default, or IMPOSSIBLE_OBSERVATIONS. A severity that is not a finite number
+ * or null always fails.
  */
-export function checkOutageFamily(model, inputs, ctx = {}, { modes = Object.keys(OUTAGE_MODES) } = {}) {
+export function checkOutageFamily(model, inputs, ctx = {}, { table = OUTAGE_MODES, modes = Object.keys(table) } = {}) {
   const failures = [];
   const cells = [];
   for (const name of Object.keys(inputs)) {
     const zero = model({ ...inputs, [name]: { ...inputs[name], status: "observed", value: 0 } }, ctx);
     for (const mode of modes) {
-      const o = model({ ...inputs, [name]: OUTAGE_MODES[mode](inputs[name]) }, ctx);
+      const o = model({ ...inputs, [name]: table[mode](inputs[name]) }, ctx);
       const reasonNamesInput = (o.reasons || []).some((r) => r.includes(name));
       const cell = { input: name, mode, status: o.status, severity: o.severity, reason: reasonNamesInput };
       cells.push(cell);
@@ -214,6 +227,7 @@ export function checkOutageFamily(model, inputs, ctx = {}, { modes = Object.keys
       if (o.status !== "abstained" && zero.severity != null && o.severity === zero.severity && zero.severity !== model(inputs, ctx).severity) {
         failures.push({ ...cell, kind: "zero_substituted" });
       }
+      if (o.severity != null && !Number.isFinite(o.severity)) failures.push({ ...cell, kind: "non_finite_severity" });
       if (!reasonNamesInput) failures.push({ ...cell, kind: "no_reason_code" });
     }
   }
@@ -225,16 +239,25 @@ export function checkOutageFamily(model, inputs, ctx = {}, { modes = Object.keys
 /**
  * Clock-controlled: evaluate at each `now` and check that an input is
  * quarantined exactly when its age exceeds its budget (age == budget is still
- * fresh), that quarantined inputs are listed, that coverage never rises as the
+ * fresh). A value whose time is missing, unreadable or in the future has no
+ * known age, so it is quarantined at every step, never treated as fresh.
+ * Also checks that quarantined inputs are listed, that coverage never rises as the
  * clock advances, and that the model abstains once coverage < floor.
  */
 export function checkStaleQuarantine(model, inputs, budgets, clock, { coverage_floor }) {
   const failures = [];
   const steps = [];
+  const aged = (k, now) => {
+    if (budgets[k] == null) return false;
+    const { as_of, value } = inputs[k];
+    if (as_of == null) return value != null;   // a gap has no time and is not stale
+    const age = Date.parse(now) - Date.parse(as_of);
+    return !(age >= 0 && age <= budgets[k]);   // NaN and negative ages included
+  };
   let prevCoverage = Infinity;
   for (const now of clock) {
     const o = model(inputs, { now });
-    const expected = Object.keys(inputs).filter((k) => budgets[k] != null && inputs[k].as_of && Date.parse(now) - Date.parse(inputs[k].as_of) > budgets[k]).sort();
+    const expected = Object.keys(inputs).filter((k) => aged(k, now)).sort();
     const listed = [...(o.quarantined || [])].sort();
     steps.push({ now, status: o.status, coverage: o.coverage, quarantined: listed });
     if (JSON.stringify(expected) !== JSON.stringify(listed)) failures.push({ now, kind: "quarantine_mismatch", expected, listed });

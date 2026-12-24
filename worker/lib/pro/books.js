@@ -9,7 +9,7 @@
 //   openReview(db, { book_id, revision_digest, manifest_digest, author, now })
 //   transition(db, { review_id, to, actor, reason, expected_version, now }) → one winner per version
 //   invalidateOnChange(db, { book_id, old_digest, actor, now })   an edit/correction voids approval
-//   recordConsent / revokeConsent / activeConsent
+//   recordConsent / revokeConsent / activeConsent / listConsents
 //   inbox(db, { user_id, now })
 //   clientSwitchPurge(state)                                       client-side purge list
 // ----------------------------------------------------------------------------
@@ -157,9 +157,13 @@ export const CONSENT_TEXT = Object.freeze({
   archive: "Keep approved issued copies of reports in private storage for retrieval and verification.",
 });
 
+/** These name one book in their wording, so they are never given for the whole account. */
+export const BOOK_ONLY_CONSENTS = Object.freeze(["client_share", "ai"]);
+export const consentDigest = (scope) => digestOf({ scope, text: CONSENT_TEXT[scope] });
+
 export async function recordConsent(db, { receipt_id, user_id, book_id = null, scope, now }) {
   if (!CONSENT_TEXT[scope]) return { ok: false, reason: "unknown_scope" };
-  const text_digest = digestOf({ scope, text: CONSENT_TEXT[scope] });
+  const text_digest = consentDigest(scope);
   await db.prepare(`INSERT INTO pro_consent_receipts (receipt_id, user_id, book_id, scope, text_digest, granted_at) VALUES (?,?,?,?,?,?)`)
     .bind(receipt_id, user_id, book_id, scope, text_digest, now).run();
   return { ok: true, receipt: { receipt_id, scope, book_id, granted_at: now, text: CONSENT_TEXT[scope], text_digest } };
@@ -187,6 +191,12 @@ export async function revokeConsent(db, { user_id, scope, book_id = null, now })
   ]);
   return { ok: true, revoked: ids.reduce((n, _, i) => n + (res[2 * i]?.meta?.changes || 0), 0), grants_revoked: grants.length };
 }
+/** The member's own receipts, newest first, withdrawn ones included. */
+export async function listConsents(db, { user_id }) {
+  return (await db.prepare(`SELECT receipt_id, scope, book_id, text_digest, granted_at, revoked_at FROM pro_consent_receipts WHERE user_id = ? ORDER BY granted_at DESC, receipt_id`)
+    .bind(user_id).all()).results;
+}
+/** Exact match: a receipt for one book does not cover the account, or the reverse. */
 export async function activeConsent(db, { user_id, scope, book_id = null }) {
   const r = await db.prepare(`SELECT receipt_id FROM pro_consent_receipts WHERE user_id = ? AND scope = ? AND (book_id IS ? OR book_id = ?) AND revoked_at IS NULL LIMIT 1`)
     .bind(user_id, scope, book_id, book_id).first();

@@ -97,6 +97,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - A `confirmed` rollback target does not make the serving release verified. A release that failed verification is `attention` whether or not an earlier release passed.
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
+- **`report --ranking-journey <verdict.json>`** (#759) adds the verdict of the seeded ranking journey. A hold, an unusable file or a verdict about another revision than the one served ends the report with exit 1. Without the option the row reads "not run". See `docs/ops/semantic-release-hold.md`.
 - **`scripts/release-evidence.mjs schedule`** (#573): the schedule check on its own, for a trigger other than the schedule it watches. It lists the attestation workflow's runs (the same REST call as the report) and nothing else: no production read, no artifact download, so `actions: read` is enough. It prints one summary row and the schedule findings above (`schedule-overdue`, `schedule-gap`, `schedule-unknown`, `schedule-not-observed`), writes them with `--out`, and exits 1 when one named by `--fail-on` is present and not `info`:
 
   ```

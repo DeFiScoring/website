@@ -1,5 +1,5 @@
 {
-  "$comment": "Comparative evaluation, promotion and rollback (INT-072, DeFiScoring/website#1140). Internal engineering-intelligence tooling only. tools/intel/experience/promotion.mjs implements the contract and test/intel-promotion.mjs checks it. Effective promotion requires the installed INT-064 policy to be qualified.",
+  "$comment": "Comparative evaluation, promotion and rollback (INT-072, DeFiScoring/website#1140). Internal engineering-intelligence tooling only. tools/intel/experience/promotion.mjs implements the contract and test/intel-promotion.mjs checks it. Effective promotion requires the installed INT-064 policy to be accepted (its own status word for an approved contract). tools/intel/experience/evidence-adapter.mjs turns the producers' reports into the evidence parts; test/intel-promotion-evidence.mjs checks it.",
   "contract": "intel.promotion",
   "contract_version": "1",
   "status": "provisional",
@@ -37,7 +37,7 @@
       "from": "INT-064",
       "issue": 1132,
       "status": "landed",
-      "use": "at least one mandatory gate and every mandatory gate passed; effective promotion requires qualification.v1.json and the evidence to declare qualified; evidence max_age_days 90 (PR #1185)"
+      "use": "at least one mandatory gate and every mandatory gate passed; effective promotion requires qualification.v1.json to be accepted, and the evidence to declare contract_status qualified, which the adapter writes only for an accepted contract; evidence max_age_days 90 (PR #1185)"
     },
     {
       "interface": "intel.negative-tests.v1",
@@ -58,7 +58,7 @@
       "from": "INT-029",
       "issue": 1097,
       "status": "provisional",
-      "use": "{ schema, sequence, issued_at, revoked[] } over lesson, source, generation, protocol and evidence digests; unbuilt (S10 claim, no PR)"
+      "use": "the signed notice payload, mapped by notice-adapter.mjs to { schema, sequence, issued_at, expires_at, revoked[] } over lesson, source, generation, protocol and evidence ids and digests; an expired notice blocks a decision"
     }
   ],
   "candidate_kinds": [
@@ -94,6 +94,7 @@
     "open",
     "pending"
   ],
+  "evidence_sources": "a decision and its log entry carry the source_digest of each producer report; revoking a report makes its evidence evidence_revoked",
   "decision_digest": "sha256 over canonical { schema, candidate_digest, candidate_label, baseline_digest, evidence_digests, notice_sequence, notice_digest }; notice_digest covers the sequence and sorted unique revoked IDs",
   "approval": "{ decision_digest, approver, role: owner, approved_at, expires_at }; the approver differs (case and surrounding space ignored) from the builder, the evaluator and the requester",
   "log_rule": "append-only; each entry carries seq, prev (the previous hash), the log mode, effective and hash over its JSON-normalised canonical form; promote() runs decide() itself; an effective log accepts only effective decisions; a promotion's baseline_digest must equal the entry in force; truncation of trailing entries or a whole-chain rewrite is detected only against a head (length, hash) recorded outside the log",

@@ -15,7 +15,7 @@ import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, conse
 import { DELETION_SCENARIOS } from "../assets/js/pro/screen-samples.js";
 import { memoryStorage } from "../assets/js/pro/library.js";
 import { comparisonRows, reportButton, billingState, requestOnce, seatState, aiUsage } from "../assets/js/pro/plans.js";
-import { PLAN_FIXTURES } from "../assets/js/pro/screen-samples.js";
+import { PLAN_FIXTURES, ADMISSION } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
@@ -322,20 +322,51 @@ check("#817 no paid operation starts from a disabled capability", reportButton({
 const admission = JSON.parse(fs.readFileSync(new URL("./fixtures/pro-admin/admission.json", import.meta.url), "utf8"));
 const cat = sourceCatalog(admission);
 check("#818 25 production candidates and two test modes agree with the admission file", cat.length === 27 && cat.filter((c) => ["cloudflare_managed_rpc", "blocked_candidate"].includes(c.kind)).length === admission.production_candidates && cat.filter((c) => ["simulated_node", "test_chain"].includes(c.kind)).length === admission.test_modes && cat.every((c, i) => c.decision === admission.networks[i].decision));
+{
+  // The decision record is the source (#785); the console only rewords it.
+  const record = JSON.parse(fs.readFileSync(new URL("../docs/decisions/cloudflare-network-admission.json", import.meta.url), "utf8"));
+  const WORD = { "candidate-only": "pending", blocked: "denied", admitted: "admitted" };
+  const want = record.production.map((p) => [p.slug, WORD[p.decision]]);
+  const got = cat.filter((c) => c.decision !== "test_only").map((c) => [c.network, c.decision]);
+  check("#818 the 25 candidates and their decisions are the ones in the #785 decision record", want.length === 25 && JSON.stringify(got) === JSON.stringify(want), { got, want });
+  check("#818 the screen shows the same list as the tested file", JSON.stringify(ADMISSION) === JSON.stringify(admission));
+}
 check("#818 production controls off; no network can be enabled", CONTROLS_LIVE === false && cat.every((c) => c.enable_allowed === false));
 const state = { admission, requests: new Map(), audit: [] };
 const op = { id: "op1", role: "operator", elevated_until: "2026-12-10T13:00:00Z" };
 const rv = { id: "rv1", role: "reviewer" };
 check("#818 cannot enable a denied network or route around policy", requestControl(state, { id: "1", action: "enable", network: "base", actor: op, now: NOW }).status === "denied" && requestControl(state, { id: "2", action: "replay", network: "base", actor: op, reviewer: rv, blocks: 10, now: NOW }).reason === "network_not_admitted");
 check("#818 denied role and expired elevation", requestControl(state, { id: "3", action: "freeze", network: "ethereum", actor: { id: "v", role: "ops_viewer" }, now: NOW }).reason === "role_not_permitted" && requestControl(state, { id: "4", action: "freeze", network: "ethereum", actor: { ...op, elevated_until: "2026-12-10T11:00:00Z" }, reviewer: rv, now: NOW }).reason === "elevation_expired");
+for (const [name, until] of [["expired five hours ago in another time zone", "2026-12-10T17:00:00+10:00"], ["the word never", "never"], ["missing", undefined], ["exactly now", NOW]]) {
+  check(`#818 elevation ${name} is refused`, requestControl(state, { id: "e-" + name, action: "freeze", network: "ethereum", actor: { ...op, elevated_until: until }, reviewer: rv, now: NOW }).reason === "elevation_expired");
+}
+check("#818 a current elevation written in another time zone is accepted", requestControl(state, { id: "e-ok", action: "freeze", network: "ethereum", actor: { ...op, elevated_until: "2026-12-10T08:00:00-05:00" }, reviewer: rv, now: NOW }).status === "accepted_fixture_only");
 const rep = requestControl(state, { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW });
 check("#818 bounded replay on a test mode, fixture-only; duplicate request returns the same result", rep.status === "accepted_fixture_only" && requestControl(state, { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW }).duplicate && requestControl(state, { id: "6", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 50000, now: NOW }).reason === "replay_unbounded");
+{
+  // Same id, different request: never answered with request 5's approval.
+  const base5 = { id: "5", action: "replay", network: "simulator", actor: op, reviewer: rv, blocks: 500, now: NOW };
+  const rows = state.audit.length;
+  const reused = [
+    ["another actor", { actor: { ...op, id: "op2" } }], ["an actor with no role", { actor: { id: "v", role: "ops_viewer" } }],
+    ["a different range", { blocks: 9000 }], ["another reviewer", { reviewer: { ...rv, id: "rv2" } }], ["a phone", { from_mobile: true }],
+  ].map(([name, change]) => [name, requestControl(state, { ...base5, ...change })]);
+  for (const [name, r] of reused) check(`#818 a used request id from ${name} is refused, not answered as a duplicate`, r.status === "denied" && r.reason === "request_id_reused" && !r.duplicate, r);
+  check("#818 every reused id leaves its own audit row", state.audit.length === rows + reused.length);
+  check("#818 the first request's result is kept", requestControl(state, base5).duplicate === true && requestControl(state, base5).status === "accepted_fixture_only");
+}
 check("#818 mobile acknowledgment separate from reviewed high-impact actions", requestControl(state, { id: "7", action: "acknowledge", network: "ethereum", actor: op, now: NOW, from_mobile: true }).status === "acknowledged" && requestControl(state, { id: "8", action: "freeze", network: "ethereum", actor: op, reviewer: rv, now: NOW, from_mobile: true }).status === "denied");
 check("#818 self-review refused", requestControl(state, { id: "9", action: "freeze", network: "ethereum", actor: op, reviewer: { id: "op1", role: "reviewer" }, now: NOW }).reason === "independent_review_required");
 const inc = incidentClosure({ id: "inc1", kind: "fork", network: "simulator", opened_at: NOW, closed_at: LATER(), operator_ref: "audit:op:1", reviewer_ref: "audit:rv:1",
   affected: [{ generation: "gen-1", original: "a".repeat(64), replacement: "b".repeat(64) }] });
 check("#818 fork incident to closure: affected generations, both checksums, audit refs", inc.closable && inc.affected_reports[0].original_sha256 && inc.affected_reports[0].replacement_sha256 && inc.audit_refs.reviewer);
 check("#818 stale-source incident not closable until replaced and reviewed", !incidentClosure({ id: "i2", kind: "stale_source", affected: [{ generation: "g", original: "c".repeat(64) }], operator_ref: "x" }).closable);
+{
+  const whole = { id: "i3", kind: "fork", operator_ref: "audit:op:1", reviewer_ref: "audit:rv:1", affected: [{ generation: "g", original: "a".repeat(64), replacement: "b".repeat(64) }] };
+  check("#818 control: a complete incident closes", incidentClosure(whole).closable === true);
+  for (const [name, change] of [["nothing affected", { affected: [] }], ["a replacement identical to the original", { affected: [{ generation: "g", original: "a".repeat(64), replacement: "a".repeat(64) }] }],
+    ["no operator on record", { operator_ref: null }], ["one person as operator and reviewer", { reviewer_ref: "audit:op:1" }]]) check(`#818 incident with ${name} is not closable`, incidentClosure({ ...whole, ...change }).closable === false);
+}
 check("#818 audit has no credential or raw input", !JSON.stringify(state.audit).match(/secret|token|key|0x[0-9a-f]{40}/i));
 
 /* ============ #819 role-specific administration ============ */

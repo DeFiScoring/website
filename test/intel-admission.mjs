@@ -364,6 +364,15 @@ for (const status of ["pending", "unknown"]) {
   check("integration: after a rag revocation the same subject can no longer be approved", !after.ok && after.reason === "rights-not-permitted");
 }
 
+// ── Malformed evidence is refused and logged, never thrown (regression) ──────
+{
+  const bad = [null, "", "x", 0, false, {}, { length: 0 }, [null], [[]]].map((evidence) => {
+    const adm = A.createAdmission();
+    try { const r = A.apply(adm, { command: "submit", at: T(0), actor: PROC, submission: submission({ evidence }) }, OK_DEPS); return r.ok === false && r.reason === "invalid-submission" && adm.log.length === 1 && A.verifyAudit(adm.log).ok; } catch { return false; }
+  });
+  check("submit: evidence that is not a list of evidence is invalid-submission, and the refusal is logged", bad.every(Boolean), bad);
+}
+
 // ── Isolation and documentation ──────────────────────────────────────────────
 {
   const src = fs.readFileSync(path.join(root, "tools/intel/lib/admission.mjs"), "utf8");

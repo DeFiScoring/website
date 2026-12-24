@@ -7,8 +7,8 @@
  *
  * Not wired: no route uses it. Its tables are migration
  * 0041_portfolios.sql (slot allocated by session 03 on #200). Stored
- * look-through runs (#230) use two PROPOSED tables,
- * test/fixtures/portfolio-d1/proposed-portfolios.sql (slot requested on #200).
+ * look-through runs (#230) and scenario runs (#231) use
+ * 0066_portfolio_risk_runs.sql.
  *
  * Rules (each pinned by test/portfolio-store-d1.mjs):
  *   - Owner-scoped. Every call takes the signed-in user id. Another user's
@@ -36,7 +36,7 @@
 
 import { parseImportFile, validateImport, mergeConfirmedLots, exportCsv } from "./portfolio-import.js";
 import { readAddressSource, resolveWalletRef } from "./portfolio-sources.js";
-import { lookThrough, LOOKTHROUGH_CONTRACT_VERSION, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
+import { lookThrough, graphKnownBy, LOOKTHROUGH_CONTRACT_VERSION, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
 import { canonicalJson } from "./scenarios.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
@@ -282,29 +282,33 @@ export class D1PortfolioStore {
    * stores the run and its legs. Idempotent per (portfolio, lookthrough_id, as_of).
    * Returns { ok, run_id, lookthrough_id, already_stored, result }.
    */
-  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, as_of, max_depth = DEFAULT_MAX_DEPTH } = {}) {
+  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, currency = "USD", as_of, max_depth = DEFAULT_MAX_DEPTH } = {}) {
     if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
     if (!Array.isArray(rows)) return fail("invalid_request", 400, { field: "rows" });
     if (!graph || typeof graph.graph !== "object") return fail("insufficient_inputs", 422, { missing: [{ input: "registry" }] });
     if (typeof as_of !== "string" || !Number.isFinite(Date.parse(as_of))) return fail("invalid_request", 400, { field: "as_of" });
     if (!Number.isInteger(max_depth) || max_depth < 1) return fail("invalid_request", 400, { field: "max_depth" });
+    if (!/^[A-Z]{3}$/.test(currency)) return fail("invalid_request", 400, { field: "currency" });
+    as_of = new Date(as_of).toISOString();   // one text form, so stored times sort as times
     const stored = rows.map(lookthroughInputRow).sort((a, b) => (a.position_id < b.position_id ? -1 : a.position_id > b.position_id ? 1 : 0));
     const inputs = { registry_version: graph.registry_version ?? null, price_snapshot_id };
-    let result;
-    try { result = lookThrough(stored, graph.graph, { maxDepth: max_depth, inputs }); }
-    catch (e) {
+    let result, known;
+    try {
+      known = reachedGraph(graphKnownBy(graph.graph, Date.parse(as_of)).graph, stored);
+      result = lookThrough(stored, known, { maxDepth: max_depth, inputs });
+    } catch (e) {
       console.error("[portfolio-store] look-through refused:", e?.message || e);
       return fail("invalid_row", 400);
     }
-    const runId = "lkr_" + hexOf(`${portfolioId}\u0000${result.lookthrough_id}\u0000${as_of}`).slice(0, 26);
+    const runId = "lkr_" + hexOf(`${portfolioId}\u0000${result.lookthrough_id}\u0000${as_of}\u0000${currency}\u0000${canonicalJson(known)}`).slice(0, 26);
     const now = this.clock();
     const storedJson = canonicalJson(stored);
     const stmts = [
       this.db.prepare(`INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, registry_version,
-          price_snapshot_id, max_depth, positions_sha256, input_positions_json, edges_json, guards_json, duplicates_json, totals_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .bind(runId, portfolioId, result.lookthrough_id, LOOKTHROUGH_CONTRACT_VERSION, as_of, inputs.registry_version, price_snapshot_id,
-          max_depth, hexOf(storedJson), storedJson, JSON.stringify(result.edges), JSON.stringify(result.guards),
+          price_snapshot_id, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(runId, portfolioId, result.lookthrough_id, LOOKTHROUGH_CONTRACT_VERSION, as_of, inputs.registry_version, price_snapshot_id, currency,
+          max_depth, hexOf(storedJson), storedJson, canonicalJson(known), JSON.stringify(result.edges), JSON.stringify(result.guards),
           JSON.stringify(result.duplicates), JSON.stringify(result.totals), now),
       ...result.legs.map((l, i) => this.db.prepare(`INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, chain, path,
           underlying_id, direct, value, status, reason, bridges_json, lineage_json, extra_json)
@@ -335,7 +339,7 @@ export class D1PortfolioStore {
     });
     return {
       ok: true,
-      run: { run_id: run.id, portfolio_id: run.portfolio_id, as_of: run.as_of, max_depth: run.max_depth,
+      run: { run_id: run.id, portfolio_id: run.portfolio_id, as_of: run.as_of, currency: run.currency, max_depth: run.max_depth,
         contract_version: run.contract_version, positions_sha256: run.positions_sha256, created_at: run.created_at },
       result: {
         contract_version: run.contract_version, legs,
@@ -344,29 +348,34 @@ export class D1PortfolioStore {
         inputs: { registry_version: run.registry_version, price_snapshot_id: run.price_snapshot_id },
         lookthrough_id: run.lookthrough_id,
       },
+      graph: JSON.parse(run.graph_json),
+      input_positions: JSON.parse(run.input_positions_json),
     };
   }
 
   /** The latest run at or before as_of (ISO), or null. Owner-scoped. */
   async latestLookthroughRun(userId, portfolioId, { as_of } = {}) {
     if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    if (as_of != null && !Number.isFinite(Date.parse(as_of))) return fail("invalid_request", 400, { field: "as_of" });
+    as_of = as_of == null ? null : new Date(as_of).toISOString();
     const row = await this.db.prepare(`SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND (? IS NULL OR as_of <= ?)
-      ORDER BY as_of DESC, id DESC LIMIT 1`).bind(portfolioId, as_of ?? null, as_of ?? null).first();
+      ORDER BY as_of DESC, created_at DESC, id DESC LIMIT 1`).bind(portfolioId, as_of, as_of).first();
     return row ? this.loadLookthroughRun(userId, row.id) : { ok: true, run: null, result: null };
   }
 
   /**
-   * Recompute a stored run from its stored inputs. graph(registry_version)
-   * → { registry_version, graph } | null. Returns { ok, identical,
+   * Recompute a stored run from its stored inputs. Without `graph` the
+   * stored relationships are used; graph(registry_version) →
+   * { registry_version, graph } | null compares with a registry instead. Returns { ok, identical,
    * lookthrough_id, stored_lookthrough_id, differing_legs }.
    */
   async recomputeLookthroughRun(userId, runId, { graph } = {}) {
     const run = await this.db.prepare(`SELECT r.* FROM portfolio_lookthrough_runs r JOIN portfolios p ON p.id = r.portfolio_id
       WHERE r.id = ? AND p.user_id = ?`).bind(runId, userId).first();
     if (!run) return NOT_FOUND;
-    const g = typeof graph === "function" ? await graph(run.registry_version) : null;
+    const g = typeof graph === "function" ? await graph(run.registry_version) : { graph: JSON.parse(run.graph_json) };
     if (!g) return fail("insufficient_inputs", 422, { missing: [{ input: "registry", id: run.registry_version }] });
-    const again = lookThrough(JSON.parse(run.input_positions_json), g.graph, {
+    const again = lookThrough(JSON.parse(run.input_positions_json), graphKnownBy(g.graph, Date.parse(run.as_of)).graph, {
       maxDepth: run.max_depth, inputs: { registry_version: run.registry_version, price_snapshot_id: run.price_snapshot_id },
     });
     const stored = await this.loadLookthroughRun(userId, runId);
@@ -377,6 +386,31 @@ export class D1PortfolioStore {
       ok: true, run_id: runId, identical: differing === 0 && again.lookthrough_id === run.lookthrough_id,
       lookthrough_id: again.lookthrough_id, stored_lookthrough_id: run.lookthrough_id, differing_legs: differing,
     };
+  }
+
+  /* ---------- scenario runs (#231) ---------- */
+
+  /** Store a finished run document. The run id is derived from its inputs, so a repeat writes nothing. */
+  async saveScenarioRun(userId, portfolioId, lookthroughRunId, run) {
+    const res = await this.db.prepare(`INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM portfolio_lookthrough_runs r JOIN portfolios p ON p.id = r.portfolio_id
+        WHERE r.id = ? AND p.id = ? AND p.user_id = ?) ON CONFLICT(user_id, id) DO NOTHING`)
+      .bind(run.run_id, userId, portfolioId, lookthroughRunId, run.contract_version, JSON.stringify(run), this.clock(),
+        lookthroughRunId, portfolioId, userId).run();
+    return { ok: true, already_stored: res.meta.changes === 0 };
+  }
+
+  /** One stored scenario run. Owner-scoped. */
+  async loadScenarioRun(userId, id) {
+    const row = await this.db.prepare("SELECT lookthrough_run_id, run_json, created_at FROM scenario_runs WHERE user_id = ? AND id = ?").bind(userId, id).first();
+    return row ? { ok: true, run: JSON.parse(row.run_json), lookthrough_run_id: row.lookthrough_run_id, created_at: row.created_at } : NOT_FOUND;
+  }
+
+  /** True when the portfolio no longer holds what the run's stored inputs hold. */
+  async positionsChangedSince(userId, portfolioId, input) {
+    const key = (p) => canonicalJson([p.position_id, p.asset_id ?? null, p.chain ?? null, p.quantity ?? null, p.read ?? "ok"]);
+    const now = ((await this.listPositions(userId, portfolioId)) ?? []).map(key).sort();
+    return canonicalJson(now) !== canonicalJson(input.map(key).sort());
   }
 
   /**
@@ -409,6 +443,22 @@ function lookthroughInputRow(p) {
   if (p.lending) r.lending = { ...p.lending };
   return r;
 }
+// The relationship nodes reachable from these positions, with the issuer,
+// custodian and bridge names they use. Only the fields the reads need.
+function reachedGraph(graph, rows) {
+  const out = {}, todo = rows.map((r) => r.asset_id).filter(Boolean);
+  const label = (id) => { if (id && !out[id] && graph[id]) out[id] = pickNode(graph[id]); };
+  while (todo.length) {
+    const id = todo.pop();
+    if (Object.hasOwn(out, id) || !Object.hasOwn(graph, id)) continue;
+    out[id] = pickNode(graph[id]);
+    for (const e of out[id].to || []) if (e?.asset_id) todo.push(e.asset_id);
+  }
+  for (const n of Object.values(out)) { label(n.issuer_id); label(n.custodian_id); for (const e of n.to || []) label(e.bridge_id); }
+  return out;
+}
+const NODE_FIELDS = ["relation", "to", "issuer_id", "custodian_id", "class", "pegged", "label"];
+const pickNode = (n) => Object.fromEntries(NODE_FIELDS.filter((k) => n[k] !== undefined).map((k) => [k, n[k]]));
 function hexOf(s) { return Array.from(sha256(new TextEncoder().encode(s)), (b) => b.toString(16).padStart(2, "0")).join(""); }
 
 function publicResult(r) {

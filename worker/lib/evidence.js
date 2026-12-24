@@ -107,10 +107,42 @@ const CREDENTIAL_PATTERNS = [
   // A secret-named JSON field with a literal value. 0x-hex (addresses,
   // hashes) and an already redacted value are not credentials.
   /"[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*"(?!0x[0-9a-fA-F]*")(?!<redacted>")[^"]{6,}"/i,
+  // The same field in single quotes, e.g. a printed object in an error text.
+  /'[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)'\s*:\s*'(?!0x[0-9a-fA-F]*')(?!<redacted>')[^']{6,}'/i,
+  // An Authorization header kept as a JSON field.
+  /["']authorization["']\s*:\s*["'](?:basic|digest|token|apikey|key)\s+(?!<redacted>)[^"'\s]{6,}/i,
 ];
 
+// A body can carry the same URL or field encoded: "\u0026" for "&" (the
+// default of some JSON encoders), "\/" and "\"" in nested JSON, "%2F" in a
+// URL passed as a parameter, or "&#x2F;" in HTML (#1352). One pass undoes one
+// layer. An escaped line break or tab becomes a space, so a word after it still
+// starts a word. Only printable ASCII is decoded; the rest stays as written. The
+// lookbehind keeps a long run of backslashes linear.
+const ENCODED = /(?<!\\)\\+(?:u00([0-9a-f]{2})|x([0-9a-f]{2})|(["'/])|([nrt]))|%([0-9a-f]{2})|&(?:#x0*([0-9a-f]{2})|#0*(\d{2,3})|(amp|quot|apos));/gi;
+const NAMED = { amp: "&", quot: '"', apos: "'" };
+function decodeLayer(s) {
+  return s.replace(ENCODED, (m, u, x, ch, ws, pct, hex, dec, name) => {
+    if (ch) return ch;
+    if (ws) return " ";
+    if (name) return NAMED[name.toLowerCase()];
+    const code = dec ? Number(dec) : parseInt(u ?? x ?? pct ?? hex, 16);
+    return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+  });
+}
+const MAX_LAYERS = 4;
+
+// True when the text holds a credential as written or under up to MAX_LAYERS
+// layers of encoding. Decoding only adds matches: every layer is checked.
 export function containsCredential(s) {
-  return typeof s === "string" && CREDENTIAL_PATTERNS.some((re) => re.test(s));
+  if (typeof s !== "string") return false;
+  for (let layer = 0, text = s; ; layer++) {
+    if (CREDENTIAL_PATTERNS.some((re) => re.test(text))) return true;
+    if (layer === MAX_LAYERS) return false;
+    const next = decodeLayer(text);
+    if (next === text) return false;
+    text = next;
+  }
 }
 
 // Request identity without credentials: method, host, path with key-like
@@ -220,12 +252,12 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },
-  "worker/index.js#etherscanCall": { type: "chain_state", by: "as providers.js#etherscanCall" },
-  "worker/index.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
-  "worker/index.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
-  "worker/index.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
+  "worker/lib/etherscan-legacy.js#etherscanCall": { type: "chain_state", by: "as providers.js#etherscanCall" },
+  "worker/handlers/onchain.js#getTokenPricesByContract": { type: "market_feed", sub_kind: "spot_price" },
+  "worker/handlers/protocol-score.js#handleProtocolScore": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
+  "worker/handlers/exposure.js#loadProtocolCatalog": { type: "curated_research", sub_kind: "catalog_entry" },
   "worker/handlers/gas.js#fetchGasPriceGwei": { type: "chain_state", sub_kind: "gas_price" },
-  "worker/index.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
+  "worker/handlers/report-issue.js#handleReportIssue": { type: "non_evidence", note: "GitHub issue creation" },
   "worker/handlers/auth-google.js#googleSubject": { type: "non_evidence", note: "Google OAuth signing keys" },
   "worker/handlers/auth-google.js#handleGoogleCallback": { type: "non_evidence", note: "Google OAuth token exchange" },
   "worker/lib/email.js#getAccessToken": { type: "non_evidence", note: "email provider auth" },

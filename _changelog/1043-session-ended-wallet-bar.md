@@ -13,5 +13,23 @@
   sign-in code, say) is not an ended session, except one from
   `/api/auth/me`. Other failures (404, 5xx) are not either. A later `/api/auth/me` that
   answers signed in clears the state.
-- Still open under #1043: the overview reports an ended session as "our
-  sources did not answer".
+Found by answering 401, 403 and 503 on every signed-in page. The overview
+score was fixed in #1234; these surfaces still read as empty:
+
+- **Alerts:** delivery history, and the wallet and channel choices in the rule form.
+- **Overview:** the protocol watchlist. A refusal said the backend was offline
+  and showed this browser's cached copy. It now says why, shows no cached copy
+  and takes no edits. A refused save says the change was not saved.
+- **My Score:** the headline said nothing had been read on-chain for the wallet.
+- **Portfolio:** when every balance read failed, the total was $0.00. It is now
+  blank with the reason, and a refused fallback read is shown as a refusal.
+- **Risk profiler:** failed community votes showed as "0/25".
+
+The community votes script now loads only on the risk profiler, the one page
+that shows the widget.
+
+A dashboard page could miss the signed-in wallet when the session check
+answered before `dashboard.js` had loaded. My Score then told a signed-in user,
+or one whose session had ended, to sign in with their wallet. A signed-out
+visitor could keep the wallet saved by the last session in that browser. Both
+now follow the session, whichever loads first.

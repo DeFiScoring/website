@@ -87,7 +87,7 @@
     "resolution": {
       "type": "object", "required": ["by", "resolution", "subject_id", "candidates"],
       "properties": {
-        "by": { "type": "string", "enum": ["contract", "provider", "ticker"] },
+        "by": { "type": "string", "enum": ["contract", "provider", "ticker", "name", "address"] },
         "resolution": { "type": "string", "enum": ["resolved", "resolved-historical", "ambiguous", "tombstoned", "not-found"] },
         "subject_id": { "type": ["string", "null"] },
         "candidates": { "type": "array" }
@@ -130,10 +130,14 @@
         { "$ref": "#/$defs/capOrIndicative" },
         {
           "type": "object", "additionalProperties": false,
-          "required": ["subject", "canonical_path", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
+          "required": ["subject", "canonical_path", "ticker", "display_name", "class", "null_reasons", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
           "properties": {
             "subject": { "$ref": "#/$defs/subject" },
             "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
+            "ticker": { "type": ["string", "null"] },
+            "display_name": { "type": ["string", "null"] },
+            "class": { "type": ["string", "null"] },
+            "null_reasons": { "$ref": "#/$defs/null_reasons" },
             "rank": { "type": ["integer", "null"] },
             "rank_status": { "$ref": "#/$defs/rankStatus" },
             "tie": { "type": "boolean" },

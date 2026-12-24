@@ -140,12 +140,18 @@ add("outage_hours", "one-report", { ...W, incidents: [halt] });
 add("outage_hours", "duplicate-report", { ...W, incidents: [halt, { ...halt }] });
 add("outage_hours", "overlapping-reports", { ...W, incidents: [halt, { kind: "halt", start: iso(T0 + D + 2 * H), end: iso(T0 + D + 6 * H) }] });
 add("outage_hours", "boundary-clipped-to-window", { ...W, incidents: [{ kind: "degraded", start: iso(T0 - 2 * H), end: iso(T0 + 3 * H) }] });
+const deg = (a, b) => ({ kind: "degraded", start: iso(T0 + D + a * H), end: iso(T0 + D + b * H) });
+add("outage_hours", "halt-inside-degraded-counts-as-halt-only", { ...W, incidents: [halt, deg(-2, 6)] });
+add("outage_hours", "degraded-inside-halt-adds-nothing", { ...W, incidents: [halt, deg(1, 3)] });
+add("outage_hours", "degraded-partly-overlaps-halt", { ...W, incidents: [deg(2, 9), halt] });
+add("outage_hours", "boundary-degraded-starts-as-halt-ends", { ...W, incidents: [halt, deg(4, 7)] });
+add("outage_hours", "neg-unknown-kind-ignored", { ...W, incidents: [halt, { ...deg(5, 6), kind: "maintenance" }] });
 add("unobserved_hours", "boundary-gap-touching-window-edges", { ...W, gaps: [{ start: iso(T0 - 5 * H), end: iso(T0) }, { start: iso(T0 + 30 * D), end: iso(T0 + 31 * D) }] });
 add("unobserved_hours", "overlap-counted-once", { ...W, gaps: [{ start: iso(T0), end: iso(T0 + 5 * H) }, { start: iso(T0 + 3 * H), end: iso(T0 + 8 * H) }] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const sh = []; for (let k = 0; k < ri(1, 10); k++) sh.push(r2(rnd()));
   add("native_top_share", `random-${i}`, { shares: sh, n: ri(1, 5) });
-  // Disjoint reports per kind here; overlaps are fixed cases above.
+  // Disjoint within a kind; the two kinds overlap at random.
   const inc = []; for (const kind of ["halt", "degraded"]) { let t = T0 - 2 * D; for (let k = 0; k < ri(0, 4); k++) { t += ri(1, 200) * H; const e = t + ri(1, 48) * H; inc.push({ kind, start: iso(t), end: iso(e) }); t = e; } }
   add("outage_hours", `random-${i}`, { ...W, incidents: inc });
   const gaps = []; for (let k = 0; k < ri(0, 6); k++) { const s = T0 + ri(-48, 700) * H; gaps.push({ start: iso(s), end: iso(s + ri(1, 72) * H) }); }
@@ -204,6 +210,11 @@ add("bid_depth", "collection-bids-only", { levels: lv, quantities: [1, 5, 18, 19
 add("bid_depth", "neg-no-bids", { levels: [], quantities: [1, 2, 3] });
 add("nft_holder_concentration", "escrow-excluded", { balances: [{ holder: "test-holder-a", count: 40, kind: "eoa" }, { holder: "test-holder-b", count: 30 }, { holder: "test-escrow", count: 500, kind: "escrow" }, { holder: "test-staking", count: 30, kind: "staking" }] });
 add("nft_holder_concentration", "neg-only-excluded", { balances: [{ holder: "test-bridge", count: 10, kind: "bridge" }] });
+add("nft_holder_concentration", "neg-one-holder-two-counts", { balances: [{ holder: "test-holder-a", count: 10 }, { holder: "test-holder-a", count: 12 }, { holder: "test-holder-b", count: 10 }] });
+add("nft_holder_concentration", "neg-one-holder-zero-and-nonzero", { balances: [{ holder: "test-holder-a", count: 0 }, { holder: "test-holder-a", count: 12 }, { holder: "test-holder-b", count: 10 }] });
+add("nft_holder_concentration", "neg-excluded-holder-two-counts", { balances: [{ holder: "test-escrow", count: 10, kind: "escrow" }, { holder: "test-escrow", count: 12, kind: "escrow" }, { holder: "test-holder-b", count: 10 }] });
+add("nft_holder_concentration", "neg-holder-both-excluded-and-countable", { balances: [{ holder: "test-holder-a", count: 10, kind: "escrow" }, { holder: "test-holder-a", count: 10, kind: "eoa" }, { holder: "test-holder-b", count: 10 }] });
+add("nft_holder_concentration", "second-source-same-count-once", { balances: [{ holder: "test-holder-a", count: 10, source: "s1" }, { holder: "test-holder-a", count: 10, source: "s2" }, { holder: "test-holder-b", count: 10 }] });
 add("nft_holder_concentration", "equal-count-distinct-holders", { balances: [{ holder: "test-holder-a", count: 10 }, { holder: "test-holder-b", count: 10 }] });
 add("nft_holder_concentration", "identical-redelivery-collapses", { balances: [{ holder: "test-holder-a", count: 10 }, { count: 10, holder: "test-holder-a" }, { holder: "test-holder-b", count: 10 }, { holder: "test-escrow", count: 50, kind: "escrow" }, { kind: "escrow", count: 50, holder: "test-escrow" }] });
 const trades = [
@@ -219,7 +230,7 @@ add("wash_filter", "boundary-zero-fee-at-min-price", { trades: [{ ...trades[3], 
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const l = []; for (let k = 0; k < ri(0, 8); k++) l.push({ price: r2(0.1 + rnd() * 5), quantity: ri(1, 6), ...(rnd() < 0.2 ? { token_id: String(ri(1, 9)) } : {}), ...(rnd() < 0.3 ? { order_id: `o${ri(1, 4)}` } : {}) });
   add("bid_depth", `random-${i}`, { levels: l, quantities: [1, ri(2, 10), ri(11, 30)] });
-  const b = []; for (let k = 0; k < ri(1, 10); k++) b.push({ holder: `test-holder-${k}`, count: ri(0, 50), ...(rnd() < 0.3 ? { kind: pick(["escrow", "staking", "bridge", "eoa"]) } : {}) });
+  const b = []; for (let k = 0; k < ri(1, 10); k++) b.push({ holder: `test-holder-${rnd() < 0.08 ? 0 : k}`, count: ri(0, 50), ...(rnd() < 0.3 ? { kind: pick(["escrow", "staking", "bridge", "eoa"]) } : {}) });
   add("nft_holder_concentration", `random-${i}`, { balances: b });
   const tr = []; const ppl = ["a", "b", "c", "d"];
   for (let k = 0; k < ri(1, 10); k++) { const buyer = pick(ppl); tr.push({ t: iso(T0 + ri(0, 20) * H), token_id: String(ri(1, 4)), price: ri(1, 120), buyer, seller: rnd() < 0.1 ? buyer : pick(ppl), venue: pick(["v1", "v2", "rewards"]), fee: pick([0, 0.1, 0.5]) }); }
@@ -301,6 +312,10 @@ add("nav_age", "valuation-time-defaults-to-document-date", { ...NAV, items: [nav
 add("nav_age", "latest-document-wins", { ...NAV, items: [navItem("e_a", 12, { frequency_days: 30, valuation_at: RD(12) }), navItem("e_b", 2, { frequency_days: 30, valuation_at: RD(2) })] });
 add("nav_age", "neg-same-day-different-findings", { ...NAV, items: [navItem("e_a", 2, { frequency_days: 30, valuation_at: RD(2) }), navItem("e_b", 2, { frequency_days: 30, valuation_at: RD(3) })] });
 add("nav_age", "neg-future-document-ignored", { ...NAV, items: [navItem("e_a", -1, { frequency_days: 30, valuation_at: RD(1) }), navItem("e_b", 6, { frequency_days: 30, valuation_at: RD(6) })] });
+add("nav_age", "neg-valued-after-evaluation-time", { ...NAV, items: [navItem("e_nav", 1, { frequency_days: 7, valuation_at: RD(-1) })] });
+add("nav_age", "boundary-valued-at-evaluation-time", { ...NAV, items: [navItem("e_nav", 0, { frequency_days: 7, valuation_at: RD(0) })] });
+add("nav_age", "boundary-valued-one-ms-after", { ...NAV, items: [navItem("e_nav", 0, { frequency_days: 7, valuation_at: RD(-1 / D) })] });
+add("nav_age", "neg-conflicting-and-later-dated", { ...NAV, items: [navItem("e_a", 1, { frequency_days: 7, valuation_at: RD(-1) }), navItem("e_b", 1, { frequency_days: 7, valuation_at: RD(1) })] });
 add("nav_age", "neg-undocumented", { ...NAV, items: [] });
 add("nav_age", "neg-negative-lag-ignored", { ...NAV, items: [navItem("e_nav", 1.5, { frequency_days: 1, publication_lag_days: -1, valuation_at: RD(1.5) })] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
@@ -309,7 +324,7 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
     const docAge = rnd() < 0.25 && ages.length ? ages[0] : ri(0, 20 * 24) / 24;
     ages.push(docAge);
     const f = {};
-    if (rnd() < 0.8) f.valuation_at = RD(docAge + ri(0, 72) / 24);
+    if (rnd() < 0.8) f.valuation_at = RD(docAge + ri(-24, 72) / 24);
     const fr = pick([undefined, 1, 7, 30, 0, -1]); if (fr !== undefined) f.frequency_days = fr;
     const lg = pick([undefined, 0, 1, 2.5, -1]); if (lg !== undefined) f.publication_lag_days = lg;
     items.push(navItem(`e_${k}`, docAge, f));

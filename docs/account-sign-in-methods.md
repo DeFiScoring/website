@@ -1,6 +1,6 @@
 # Account sign-in methods: unlink, sign out everywhere, deletion
 
-Version 1 · #255 · tested by `test/account-matrix.mjs`
+Version 2 · #255 · tested by `test/account-matrix.mjs`
 
 An account can have up to three sign-in methods: a wallet (SIWE), Google
 (OIDC) and a verified email address. This page records how a method is
@@ -12,14 +12,15 @@ records the recovery and collision flows that are designed but not built.
 | Piece | Code | Route | Status |
 |---|---|---|---|
 | Remove a wallet | `handleWalletUnlink` (`worker/handlers/wallets.js`) | `DELETE /api/wallets/{address}` | live on `main` |
-| Remove email or Google | `handleIdentityUnlink` (`worker/handlers/account-session.js`) | proposed `DELETE /api/auth/identities/{provider}` | handler and tests only; route requested from session 03 (#200) |
-| Sign out everywhere | `handleSignOutAll` (`worker/handlers/account-session.js`) | proposed `POST /api/auth/sessions/revoke-all` | handler and tests only; route requested from session 03 (#200) |
-| Complete delete list | `eraseAccount` (`worker/lib/account-delete.js`) | `POST /api/account/delete` | helper and tests only; the handler change is requested from session 03 (#200) |
+| Remove email or Google | `handleIdentityUnlink` (`worker/handlers/account-session.js`) | `DELETE /api/auth/identities/{provider}` | route and account page |
+| Sign out everywhere | `handleSignOutAll` (`worker/handlers/account-session.js`) | `POST /api/auth/sessions/revoke-all` | route and account page |
+| Complete delete list | `eraseAccount` (`worker/lib/account-delete.js`) | `POST /api/account/delete` | live |
 | Recover a lost method | none | none | designed below, not built; not advertised in the UI |
 | Identity-collision recovery | none | none | designed below, not built; not advertised in the UI |
 
-Nothing in the account page offers unlink of email or Google, sign out
-everywhere, or recovery until its route is live.
+The account page offers removal of email or Google only while another method
+is linked, and says when a recent sign-in is needed. It does not offer
+recovery, which is not built.
 
 ## Removing email or Google
 
@@ -97,6 +98,8 @@ decisions before the UI mentions them.
 
 ## History
 
+- Version 2 (2026-12-23, S02): the unlink and sign out everywhere routes, and
+  their controls on the account page.
 - Version 1 (2026-12-15, S09): unlink of email and Google, sign out
   everywhere and the complete delete list, as handlers and helpers with
   tests; recovery and collision flows recorded as design only.
