@@ -26,6 +26,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -105,7 +106,7 @@ class Component extends DCLogic {
     const cohNote = st.cand === 'hf-demo.2b' ? 'No abstentions is a failure here: positions with a missing price got a number.' : 'Abstained means no result: the oracle price was missing. Abstentions are counted, never shown as 0.';
 
     // exceptions
-    const excs = [['ME-1', 'Missing oracle price → abstain, show Unavailable, never 0', 'P-02 · 12 of 240 in VC-1', 'Enforced', '#E5E5E5'], ['ME-2', 'Unsupported chain → exclude, keep as a separate line', 'P-03 on Base · 31 positions', 'Enforced', '#E5E5E5'], ['ME-3', 'Retracted evidence → mark corrected, link the replacement', 'EX-103 → EX-104 at 12:00:40', 'Enforced', '#E5E5E5'], ['ME-4', 'Stale input past the freshness limit → suppress the live result', 'EX-104 at 12:02:00', 'Enforced', '#E5E5E5'], ['OV-4', 'Withhold results for synthetic stablecoin sUSD-A during peg review · Analyst 2, approved by Publisher 2', 'positions using sUSD-A', 'Expired 11 Dec 2026', '#A3A3A3']].map(([id, rule, to, s, fg]) => ({ id, rule, to, st: s, fg }));
+    const excs = [['ME-1', 'Missing oracle price → abstain, show Unavailable, never 0', 'P-02 · 12 of 240 in VC-1', 'Enforced', '#E5E5E5'], ['ME-2', 'Unsupported chain → exclude, keep as a separate line', 'P-03 on Base · 31 positions', 'Enforced', '#E5E5E5'], ['ME-3', 'Retracted evidence → mark corrected, link the replacement', 'EX-103 → EX-104 at 12:00:40', 'Enforced', '#E5E5E5'], ['ME-4', 'Stale input past the freshness limit → suppress the live result', 'EX-104 at 12:02:00', 'Enforced', '#E5E5E5'], ['OV-4', 'Withhold results for synthetic stablecoin sUSD-G during peg review · Analyst 2, approved by Publisher 2', 'positions using sUSD-G', 'Expired 11 Dec 2026', '#A3A3A3']].map(([id, rule, to, s, fg]) => ({ id, rule, to, st: s, fg }));
 
     // rollback
     const other = st.rbBy === 'pub1' ? 'pub2' : 'pub1';
