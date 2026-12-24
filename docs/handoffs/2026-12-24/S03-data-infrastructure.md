@@ -69,7 +69,20 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 
 CI on the five pull requests opened today was still queued when this was written.
 
-These suites are on `main` but fail there, so they are not registered: `agent-security`, `claims-register`, `e2e-portfolios`, `e2e-evidence-reports`, `mcp-hosts`, `mcp-portfolio`, `portfolio-usage-residual`, `published-links`, `intel-negative-knowledge`, `intel-model-validation`. `worker-schema-compat` and `shim-semantics` also fail there; #1373 fixes both.
+Twelve suites are on `main` but fail there and are not registered, so nothing reports it. Each was run again on the pull request that fixes it:
+
+| Suite | Fixed by | Result there |
+|---|---|---|
+| `agent-security`, `portfolio-usage-residual` | #1478 | 87 of 87, 82 of 82 |
+| `claims-register` | #1407 | 45 of 45 |
+| `e2e-evidence-reports` | #1490 | 77 of 77 |
+| `e2e-portfolios` | #1473 | 92 of 92 |
+| `intel-negative-knowledge`, `intel-model-validation` | #1418 | 103 of 103, 348 of 348 |
+| `mcp-hosts`, `mcp-portfolio` | #1438 | 57 of 57, 56 of 56 |
+| `published-links` | #1496 in part | 30 of 33 |
+| `shim-semantics`, `worker-schema-compat` | #1373 | tested earlier |
+
+The three links left in `published-links` point to pages that do not exist: `/docs/data-contracts/lookthrough/#concentration`, `/docs/api/v2/#deprecation` and `/research/review/queue/`. No user gets the first two today, because their modules have no route. They must be published or changed before those routes open. The v2 page would commit to 180 days of notice before a field is removed, so the owner decides that text.
 
 **Known limit of the credential check:** an unquoted number in a key field is not detected.
 
@@ -78,4 +91,4 @@ These suites are on `main` but fail there, so they are not registered: `agent-se
 1. After each merge, check the issue against `main` and close it with evidence. Ready first: #147 and #746.
 2. Add `evidence_type` to the protocol score response once #1400 is merged.
 3. Register `rank-history-replay` after #1520.
-4. Find an owner for each failing suite above.
+4. Register each failing suite above once its pull request is on `main` and it passes in a one-commit checkout.
