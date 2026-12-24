@@ -211,10 +211,23 @@ check("gate events and artifacts are append-only", evUpd && artDel);
 // exclusion, the stored artifact gives its reason code, and the publication job
 // withholds the subject. A subject the module does not exclude is not withheld for it.
 {
-  const fx = (c, f) => import(`./fixtures/class-${c}/${f}.mjs`);
-  const [der, nat, nft, tok, rwa, stb] = await Promise.all([fx("derivative", "positions"), fx("native", "networks"), fx("nft", "collections"), fx("protocol-token", "dossiers"), fx("rwa", "dossiers"), fx("stablecoin", "dossiers")]);
-  const mod = (c) => import(`../worker/lib/class-${c}.js`);
-  const [mDer, mNat, mNft, mTok, mRwa, mStb] = await Promise.all(["derivative", "native", "nft", "protocol-token", "rwa", "stablecoin"].map(mod));
+  // Literal specifiers, so test/intel-code-graph.mjs can follow them.
+  const [der, nat, nft, tok, rwa, stb] = await Promise.all([
+    import("./fixtures/class-derivative/positions.mjs"),
+    import("./fixtures/class-native/networks.mjs"),
+    import("./fixtures/class-nft/collections.mjs"),
+    import("./fixtures/class-protocol-token/dossiers.mjs"),
+    import("./fixtures/class-rwa/dossiers.mjs"),
+    import("./fixtures/class-stablecoin/dossiers.mjs"),
+  ]);
+  const [mDer, mNat, mNft, mTok, mRwa, mStb] = await Promise.all([
+    import("../worker/lib/class-derivative.js"),
+    import("../worker/lib/class-native.js"),
+    import("../worker/lib/class-nft.js"),
+    import("../worker/lib/class-protocol-token.js"),
+    import("../worker/lib/class-rwa.js"),
+    import("../worker/lib/class-stablecoin.js"),
+  ]);
   const byReason = (F, get) => Object.fromEntries(F.filter((f) => f.expect?.reason).map((f) => [f.expect.reason, get(f)]));
   const stbDossier = (g) => { const f = stb.negativesFor(g)[0].dossier; const { excluded_structure: _x, ...rest } = f; return rest; };
   const stable = (g) => ({ run: (d) => mStb.evaluateStablecoin(d, stb.FIXTURE_PARAMS, { as_of: stb.AS_OF, hybrid_rules: {} }), clean: stbDossier(g),
