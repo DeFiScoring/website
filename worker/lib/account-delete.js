@@ -100,6 +100,8 @@ export const USER_SCOPED = [
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
   ...ALERT_ACK_DELETES,
   ...SUBJECT_ALERT_DELETES,
+  // After the four tables whose deletes queue here (migration 0076): the deletion itself is what a restore re-applies.
+  ["revocation_outbox", "DELETE FROM revocation_outbox WHERE user_id = ?"],
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
 ];

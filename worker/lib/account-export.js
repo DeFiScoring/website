@@ -26,6 +26,7 @@ const parse = (v) => {
 export const NOT_EXPORTED = {
   users: "the profile is exported from the session's user record",
   sessions: "session records are credentials, not account data",
+  revocation_outbox: "ended sessions and links on their way to the revocation ledger; credentials and link ids, not account data",
   admin_notes: "staff notes; inclusion is a separate owner decision (#255)",
   wallet_proof_challenges: "one-use proof-of-control challenges are nonces, like sessions; each verified outcome is exported under wallet_proofs and the membership history (#846)",
 };

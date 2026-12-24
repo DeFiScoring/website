@@ -121,6 +121,7 @@ import { accountDeletionRefusal } from "./lib/owner.js";
 // shared-secret POST /api/account/retention/run is retired (docs/admin-audit.md):
 // use the audited POST /api/admin/retention/run.
 import { handleAdminStepUpChallenge, handleAdminStepUpVerify, handleAdminStepUpCancel } from "./handlers/admin/step-up.js";
+import { flushRevocations } from "./lib/revocation-outbox.js";
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
 import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/admin/alerts.js";
@@ -2106,6 +2107,7 @@ export default {
     }
     if (event.cron === "*/15 * * * *") {
       track("rescore", () => runScheduledRescore(env, ctx));
+      if (env.REVOCATION_LEDGER) track("revocation-ledger", () => flushRevocations(env)); // off until the owner binds the bucket (#751)
       return;
     }
     // Asset ingestion (#144): its own trigger, budget, job_runs rows and
