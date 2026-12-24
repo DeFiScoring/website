@@ -1,6 +1,6 @@
 // Look-through read shapes (#230) as /api/v1 envelopes, and stored
-// look-through runs on the D1 shim with the PROPOSED tables
-// (test/fixtures/portfolio-d1/proposed-portfolios.sql).
+// look-through runs on the D1 shim
+// (migrations/0066_portfolio_risk_runs.sql).
 //
 // Fixtures follow #230's list, all invented: a direct holding plus its
 // wrapper; two tokens with one issuer; a bridged representation on a second
@@ -10,7 +10,6 @@
 // unavailable relationship, an all-direct portfolio, an empty one.
 //
 // Standalone: node --import ./test/lib/net-guard.mjs test/lookthrough-read.mjs
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { lookThrough } from "../worker/lib/lookthrough.js";
@@ -196,14 +195,12 @@ const conc = (by, result = LT, graph = GRAPH, o = {}) =>
   check("flags are words of the published vocabulary, in its order", fl.every((f, i) => FLAGS.includes(f) && (i === 0 || FLAGS.indexOf(fl[i - 1]) < FLAGS.indexOf(f))), fl);
 }
 
-/* ---------- stored runs (proposed tables) ---------- */
+/* ---------- stored runs (migration 0066) ---------- */
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSED = readFileSync(new URL("./fixtures/portfolio-d1/proposed-portfolios.sql", import.meta.url), "utf8");
 let seed = 0;
 const random = () => { const b = new Uint8Array(16); seed++; for (let i = 0; i < 16; i++) b[i] = (seed * 41 + i * 7) & 255; return b; };
 function fresh() {
   const db = new D1(MIGRATIONS);
-  db.db.exec(PROPOSED);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
     ('usr_a', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_b', '0x00000000000000000000000000000000000000b2', 1, 1)`);
   return { db, store: new D1PortfolioStore(db, { clock: () => 1_780_000_000_000, random }) };
@@ -259,10 +256,9 @@ const count = (db, t, where = "1") => db.db.prepare(`SELECT COUNT(*) n FROM ${t}
   check("deleting the user removes their runs and exposures", count(db, "portfolio_lookthrough_runs") === 0 && count(db, "portfolio_exposures") === 0);
 }
 {
-  const files = [...loadDir(MIGRATIONS), { name: "9999_proposed-portfolios.sql", sql: PROPOSED }];
-  const r = checkPopulatedUpgrade(files);
-  const mine = r.steps.find((s) => s.name === "9999_proposed-portfolios.sql");
-  check("populated upgrade: the proposal applies after every migration on main with no lost row or changed probe", mine?.ok && !r.errors.length, { mine, errors: r.errors });
+  const r = checkPopulatedUpgrade(loadDir(MIGRATIONS));
+  const mine = r.steps.find((s) => s.name === "0066_portfolio_risk_runs.sql");
+  check("populated upgrade: 0066 applies after every earlier migration with no lost row or changed probe", mine?.ok && !r.errors.length, { mine, errors: r.errors });
 }
 
 const failedChecks = results.filter((r) => !r.ok);

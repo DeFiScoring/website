@@ -25,6 +25,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -63,7 +64,7 @@ class Component extends DCLogic {
     const go = (sec) => this.setState({ sec, msg: '', confirmRevoke: false });
 
     // prototype state chips
-    const M = [['ok', 'Normal'], ['loading', 'Loading'], ['error', 'Error'], ['offline', st.online ? 'Go offline' : 'Back online'], ['role', viewer ? 'As owner' : 'As client viewer']];
+    const M = [['ok', 'Normal'], ['loading', 'Loading'], ['error', 'Error'], ['offline', 'Offline'], ['role', 'Client viewer']];
     const modes = M.map(([k, label]) => {
       const on = (k === 'ok' && st.mode === 'ok' && st.online && !viewer) || (k === 'loading' && st.mode === 'loading') || (k === 'error' && st.mode === 'error') || (k === 'offline' && !st.online) || (k === 'role' && viewer);
       return { label, ...chip(on), pick: () => {
