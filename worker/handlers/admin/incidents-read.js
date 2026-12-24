@@ -36,6 +36,8 @@ export const READ_ACTION = "audit.read";
 export const GROUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 // An audit row and the transition it records are written in one batch; this is slack for clocks, not a policy.
 const AUDIT_MATCH_MS = 60 * 1000;
+// The audit log only grows; the other tables hold a row per operator decision. Older rows stay in /api/admin/audit.
+export const AUDIT_ROWS_MAX = 2000;
 
 const TRIGGERS = new Set(["endpoint.quarantine", "endpoint.guard_quarantine", "endpoint.verification_failed", "endpoint.roll_back",
   "model.rolled_back", "model.guardrail_halt", "snapshot.restated"]);
@@ -48,10 +50,15 @@ const all = async (db, sql) => (await db.prepare(sql).all()).results || [];
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t));
 const parse = (s) => { if (s == null) return null; try { return JSON.parse(s); } catch { return null; } };
 
-export async function incidentsReadModel(db, { window_ms = GROUP_WINDOW_MS } = {}) {
+export async function incidentsReadModel(db, { window_ms = GROUP_WINDOW_MS, audit_max = AUDIT_ROWS_MAX } = {}) {
   const endpoints = new Map((await all(db, "SELECT id, chain_id, provider_id FROM provider_endpoints")).map((r) => [r.id, r]));
   const versions = new Map((await all(db, "SELECT version_id, family_id, class_label FROM model_versions")).map((r) => [r.version_id, r]));
-  const audit = await all(db, "SELECT id, actor_id, actor_role, action, target_type, target_id, before_json, after_json, reason, outcome, created_at FROM admin_audit_log ORDER BY created_at, id");
+  const audit = await all(db, "SELECT id, actor_id, actor_role, action, target_type, target_id, before_json, after_json, reason, outcome, created_at FROM admin_audit_log ORDER BY created_at DESC, id DESC LIMIT " + (audit_max + 1));
+  const truncated = audit.length > audit_max;
+  if (truncated) audit.length = audit_max;
+  audit.reverse();
+  // A step older than the rows read cannot be said to lack its audit row.
+  const auditFrom = truncated ? audit[0].created_at + AUDIT_MATCH_MS : -Infinity;
   const eps = await all(db, "SELECT id, endpoint_id, from_state, to_state, from_bps, to_bps, actor_id, kind, reason, evidence_ref, created_at FROM endpoint_transitions ORDER BY created_at, id");
   const mts = await all(db, "SELECT transition_id, version_id, from_state, to_state, actor_role, reason, at FROM model_transitions ORDER BY transition_id");
   const promos = await all(db, "SELECT promotion_id, version_id, previous_version_id, changelog_json, actor_role, at FROM model_promotions ORDER BY promotion_id");
@@ -106,6 +113,7 @@ export async function incidentsReadModel(db, { window_ms = GROUP_WINDOW_MS } = {
   const gap = (id, what) => { if (!gaps.has(id)) gaps.set(id, []); gaps.get(id).push(what); };
   const nodeAudits = audit.filter((a) => a.action === "node.transition");
   for (const t of eps) {
+    if (t.created_at < auditFrom) continue;
     if (String(t.actor_id).startsWith("system:")) continue; // automatic guard transitions are recorded in endpoint_transitions only
     const kind = t.kind;
     const hit = nodeAudits.some((a) => a.target_id === t.endpoint_id && Math.abs(a.created_at - t.created_at) <= AUDIT_MATCH_MS
@@ -154,7 +162,7 @@ export async function incidentsReadModel(db, { window_ms = GROUP_WINDOW_MS } = {
   const inIncident = new Set(incidents.flatMap((i) => i.event_ids));
   return {
     status: events.length ? "populated" : "empty",
-    sources: { read: ["admin_audit_log", "endpoint_transitions", "model_transitions", "model_promotions", "model_rollbacks", "model_guardrail_events", "rank_snapshots"], missing: ["release_records (#107)"] },
+    sources: { read: ["admin_audit_log", "endpoint_transitions", "model_transitions", "model_promotions", "model_rollbacks", "model_guardrail_events", "rank_snapshots"], missing: ["release_records (#107)"], audit_rows_from: truncated ? new Date(audit[0].created_at).toISOString() : null },
     group_window_ms: window_ms,
     incidents,
     timeline: events.map(({ at, ...e }) => ({ ...e, incident_id: inIncident.has(e.id) ? incidents.find((i) => i.event_ids.includes(e.id)).id : null, missing: gaps.get(e.id) || [] })),

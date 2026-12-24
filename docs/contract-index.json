@@ -1886,6 +1886,41 @@
    "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
   },
   {
+   "route": "/api/admin/incidents",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, audit.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/models",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, model.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes/{id}",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/universe",
+   "method": "GET",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
    "route": "/api/admin/universe/changes",
    "method": "POST",
    "owner_issue": 241,

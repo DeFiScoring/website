@@ -1,0 +1,31 @@
+---
+layout: null
+permalink: /admin/universe/
+sitemap: false
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Universe and sources · Admin · DeFi Scoring</title>
+  <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+</head>
+<body class="ds-admin">
+  <a class="ds-admin__skip" href="#read-root">Skip to content</a>
+  <header class="ds-admin__topbar">
+    <div class="ds-admin__brand">
+      <span class="ds-admin__brand-mark">DS</span>
+      <h1 class="ds-admin__brand-text">Admin · Universe and sources</h1>
+    </div>
+    <nav class="ds-admin__tabs" aria-label="Console"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a>
+      <a class="ds-admin__tab" href="{{ '/admin/nodes/' | relative_url }}">Nodes</a>
+      <a class="ds-admin__tab" href="{{ '/admin/models/' | relative_url }}">Models</a>
+      <a class="ds-admin__tab" href="{{ '/admin/incidents/' | relative_url }}">Incidents</a>
+      <a class="ds-admin__tab is-active" href="{{ '/admin/universe/' | relative_url }}" aria-current="page">Universe</a></nav>
+  </header>
+  <main class="ds-admin__main" id="read-root" data-view="universe" tabindex="-1" aria-live="polite"><p>Loading…</p></main>
+  <script type="module" src="{{ '/assets/js/admin-console-read.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+</body>
+</html>
