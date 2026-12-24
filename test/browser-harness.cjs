@@ -174,5 +174,10 @@ function counter() {
 const horizontalOverflow = (page) => page.evaluate(() =>
   document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+// The announcement a view makes. state.js clears the view's live region and writes it on the next
+// animation frame, so it can arrive just after the content: wait for it. False if it never comes.
+const heard = (page, view, re, timeout = 3000) => page.waitForFunction(([v, src]) =>
+  new RegExp(src).test((document.querySelector(`#${v} [data-defi-live]`) || {}).textContent || ""), [view, re.source], { timeout }).then(() => true, () => false);
+
 module.exports = {
-  captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, emptySortBars, counter, horizontalOverflow };
+  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, emptySortBars, counter, horizontalOverflow };
