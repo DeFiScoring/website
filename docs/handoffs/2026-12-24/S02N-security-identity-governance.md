@@ -1,0 +1,110 @@
+# S02N handoff: security, identity and governance
+
+Session `DFS-20261223-S02N`, 2026-12-24. Checked against `main` at `aed0ebd7`.
+It continues `docs/handoffs/2026-12-23/S02-security-identity-governance.md`
+(#1444). The session merged, deployed and approved nothing, and closed no
+issue. Everything new is off by default or waits for an owner setting. Open
+findings about current access control are not listed here; they go through
+private vulnerability reporting.
+
+## Pull requests
+
+Branches start with `claude/wizardly-albattani-44tkze-s02n-`.
+
+| PR | Head | Branch | Issue | What it adds | Migration |
+|---|---|---|---|---|---|
+| #1475 | `52de2656` | `1043-recovery` | #1043 | Pages recover after signing in again; the Alerts forms open; the welcome dialog keeps focus | none |
+| #1476 | `4048f8af` | `subject-alerts` | #227, #228, #811 | Alert rules on assets, watchlists and portfolios: durable claim, grouping, escalation, correction | 0071 |
+| #1500 | `46d99f64` | `alert-inbox` | #721, #228, #811 | Alert inbox, acknowledgement, quiet hours. **Stacked on #1476** | 0075 |
+| #1480 | `85676783` | `review-queue` | #235 | Research review queue routes and page | none |
+| #1489 | `34bd8caa` | `incidents` | #232 | Reviewer incidents, and takeover from someone who lost access. **Stacked on #1480** | 0073 |
+| #1494 | `8dae396f` | `console-history` | #244, #241 | Routes and pages for the read-only console | none |
+| #1504 | `3766454f` | `console-step-up` | #242 | Confirm a console change with a wallet signature | none |
+| #1509 | `66e046ec` | `revocation-writer` | #751, #531 | Queues each revocation for the R2 ledger | 0076 |
+| #1515 | `c4d747dc` | `alert-reconcile` | #757 | A stopped scan no longer silences a rule; staff record whether an unconfirmed alert arrived | none |
+
+**Merge order.** #1513 first (another session's; see below). Then #1475, #1476,
+#1500, #1480, #1489, #1494, #1504, #1509, #1515. Only the two stacks need their order.
+Apply each migration before the deploy that uses it. 0077 was the next free slot
+on 2026-12-24.
+
+**`main` is red without #1513.** `release-evidence` has failed on every branch
+since 2026-12-24 00:40:52 UTC, when a fixed date in the test passed its 14-day
+limit. With #1513 it passes 441 of 441.
+
+**Integrator requests** are on #200 (comments 8014588589 and 8015440052). The
+new suites are `deferred` in `test/manifest.json` until `test/run.mjs` names them.
+
+## Tests, as run in this session
+
+Node suites: `DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/<name>.mjs`.
+Browser suites: `SITE_OUT=<new folder> node scripts/build-site.mjs`, then
+`SITE_DIR=<that folder> node test/<name>.cjs`.
+
+| PR | Focused suites | Full `npm test` |
+|---|---|---|
+| #1475 | `s38-ui-fixes` 138/138, `onboarding-a11y` 91/91 | 442 of 443 suites, before `52de2656` |
+| #1476 | `subject-alert-scan` 86/86 | 441 of 443 suites; `error-exposure` is fixed and passes |
+| #1500 | `subject-alert-scan` 99/99, `alert-inbox-a11y` 48/48, `account-matrix` 328/328 | 439 of 443 suites |
+| #1480 | `review-queue-routes` 66/66, `review-queue-a11y` 59/59 | 543 of 546 suites; its two real failures are fixed and pass |
+| #1489 | `review-queue-routes` 83/83, `review-incidents` 92/92, `admin-authz` 835/835 | 545 of 546 suites |
+| #1494 | `admin-console-read` 28/28, `admin-audit` 127/127, `roles` 178/178 | 541 of 546 suites; its two real failures are fixed and pass |
+| #1504 | `admin-step-up-a11y` 42/42, `admin-authz` 854/854, `step-up` 91/91 | 542 of 546 suites |
+| #1509 | `revocation-outbox` 18/18, `migrations-order`, `restore-rehearsal` 52/52, `workerd-runtime` 88/88 | not run |
+| #1515 | `alert-claim-cron` 49/49, `admin-audit` 140/140, `admin-authz` 876/876, `admin-session` 47/47 | 542 of 546 suites |
+
+`release-evidence` is one of the failures in the runs of #1500, #1504 and #1515.
+Failures that belong to the container, not to the changes: `risk-pro-prototype`
+(linked `node_modules`), `browser-env` and `crypto-known-answers` (older
+installed packages). `worker-schema-compat` fails three checks with and without
+these changes.
+
+## Where each issue stands
+
+| Issue | State | What is missing | Who |
+|---|---|---|---|
+| #1043 | #1397 and #1459 merged; #1475 open | Merge #1475, check the pages on `main`, then close | Integrator |
+| #106, #117 | Open epics | Their children | Several |
+| #127 | Partly | Private advisory decisions; delete the unused secret | Owner |
+| #225 | Journey design | Not changed by this session | Design, reviewer |
+| #227, #228, #811 | #1476, #1500 | Merge; switch on; a delivery channel approved for real recipients | Integrator, owner |
+| #721 | #1500 | Merge; tests with people and assistive technology | Integrator, owner |
+| #232, #235 | #1489, #1480 | Merge; the decisions below | Integrator, owner |
+| #236 | Partly | How to store an absent wallet: decision packet in its comment 8014581628 | Owner |
+| #237 | Partly | Private owner record; the check in CI | Owner, integrator |
+| #239 | Code met | Cut-over: `AUTHZ_MODE` and the role mapping | Owner |
+| #240 | Partly | Cells for role, credential and node routes that are not routed; identity links need #238 | #200, owner |
+| #242 | #1504 | Merge; `STEP_UP_ENFORCE` and freshness; a second method (#238) | Integrator, owner |
+| #244 | #1494 | Merge; see "For the next engineer" | Integrator |
+| #255 | Partly | Recovery period, staging check | Owner |
+| #719 | Design boards merged (#993) | "What changed since you last looked" in the product; FX source | Engineering, owner |
+| #735, #810 | Prototype met | Participants, devices, screen readers | Owner |
+| #745 | Rules met, nothing calls them | #1438 changes the same handlers; #544 and #545 | Owner, then engineering |
+| #751 | #1509 | Merge; create and bind the ledger bucket; holds and deadlines | Owner |
+| #757 | #906 merged; #1515 open | Merge; the design frames of the last criterion | Integrator, design |
+| #816 | Fixtures met; storage in #1467 | Connect the workspace screens | Engineering |
+| #818, #819, #822 | Fixtures met or reference only | Source admission; finance role; tenant model, region, reviewer | Owner |
+
+## Decisions for the owner
+
+1. Is an analyst also a reviewer, and may a reviewer assign work to someone else? Today: only to themselves (#232, #235).
+2. Which incident severities exist, and which permission does each queue item need (#232, #235)?
+3. When do roles replace the admin flag: `AUTHZ_MODE` (#239)?
+4. How long is a wallet confirmation valid, for which actions, and what do staff without a wallet use (#242, #238)?
+5. How long does account recovery wait (#255)?
+6. Create the bucket `defiscoring-revocation-ledger` (#751). Until it is bound, end every session after a restore.
+7. Which purposes are allowed for identity links (#544, #545)?
+8. Who validates models (#1368)?
+
+Nothing was guessed. Unset values stay unset and the code refuses.
+
+## For the next engineer
+
+1. Watch CI on the nine pull requests and fix what fails.
+2. When a route first records a model review, it must compare the signed-in
+   people, not only the roles. `reviewChange` in `worker/lib/model-change.js`
+   compares roles, so one person with two roles would pass. No route calls it today.
+3. After #1438 merges, call `decide()` from `worker/lib/purpose-policy.js` in the
+   read, report, partner and assistant handlers, and run its fixture through each.
+4. When the ledger bucket is bound, add the job to `JOB_CATALOG`
+   (`docs/architecture/recovery.md`, "R2 revocation ledger binding").
