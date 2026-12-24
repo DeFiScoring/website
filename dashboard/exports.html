@@ -1,0 +1,26 @@
+---
+layout: dashboard
+title: Saved exports – DeFi Scoring
+permalink: /dashboard/exports/
+dashboard_section: exports
+dashboard_title: Saved exports
+dashboard_subtitle: Reports you saved, whether they are still current, and a check that each can be made again.
+description: "Your saved reports: download, check and delete."
+sitemap: false
+noindex: true
+---
+<!-- Export history (#234). Reads /api/v1/reports, which is off until
+     REPORT_RECORDS_ENABLED is "true"; the page says so while it is. Not linked yet. -->
+{% include dashboard/pro-styles.html %}
+<style>
+  #ex-rows summary{min-height:44px;padding:11px 0;box-sizing:border-box;cursor:pointer;color:#7fe7ff}
+  #ex-rows summary:focus-visible,#ex-root a:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  @media (max-width:760px){#ex-rows .pr-stack{font-size:14px}}
+</style>
+<div id="ex-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="ex-root">
+  <section class="pr-card" id="ex-list" aria-labelledby="ex-h"><p class="pr-muted">Loading saved exports…</p></section>
+  <section class="pr-card" id="ex-check" aria-labelledby="ex-check-h"></section>
+</div>
+<noscript><p>Saved exports need JavaScript. Nothing was changed.</p></noscript>
+<script type="module" src="{{ '/assets/js/exports-app.js' | relative_url }}"></script>
