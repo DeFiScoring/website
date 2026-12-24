@@ -1,8 +1,9 @@
 # Handoff: public research, asset registry and interface (`DFS-20261224-S04`)
 
-Written 2026-12-24, updated 10:30 UTC against `main` at `bb2d4cc4` (#1456 is merged). Nothing here was merged, deployed or switched on by this
-session. All evidence is local and synthetic. Browser results come from emulated engines, not from
-devices, assistive technology or people.
+Written 2026-12-24, updated 12:30 UTC against `main` at `a76ae67c`. From #200 comment 8030009149 on, this
+session signs as `DFS-20261224-S04R` and also holds the asset registry and ranking issues. Nothing here was
+merged, deployed or switched on by this session. All evidence is local and synthetic. Browser results come
+from emulated engines, not from devices, assistive technology or people.
 
 ## Pull requests
 
@@ -31,9 +32,12 @@ All are open. Those marked "after" contain the named one.
 | #1392 | `071bc33f` | #820 | Trust page says what is known | free |
 | #1497 | `6eaa898a` | #220 | Watched wallets: scale, date and method | free |
 | #1499 | `02b969a7` | #216 | Journey contract with testable rules | free |
-| #1498 | `89728d40` | #716, #717, #718, #722, #728 | Prototype pass 5 fixes | free |
-| #1510 | `e06f9973` | #718 | Prototype route map and address state | after #1498 |
-| #1511 | `d4fabbce` | #741 | Design register lists entries with missing states | free |
+| #1498 | `d1efaeaa` | #716, #717, #718, #722, #728 | Prototype pass 5 fixes | free |
+| #1510 | `19a6819e` | #718 | Prototype route map and address state | after #1498 |
+| #1520 | `e9c5fc59` | #165, #166 | A twelve-day ranking history replayed against a separate calculation; two faults fixed | free |
+| #1544 | `43f547bb` | #169 | Rank snapshots cite the selection version (migration 0077) | free |
+| #1556 | `1cc90f3a` | #158 | Steward route for corrections; a decision and its registry change are one batch | free |
+| #1511 | `c4f87917` | #741 | Design register lists entries with missing states | free |
 
 Closed without merging: #1405 (now in #1387), #1425 (now in #1392) and #1443 (now in #1412). Merged
 earlier: #1421, #1423, #1424, #1426 and #1427.
@@ -52,14 +56,24 @@ earlier: #1421, #1423, #1424, #1426 and #1427.
 5. #1502 and #1512 both change `test/fixtures/v1-payloads/rankings.json`. Take either side, then run
    `node test/v1-payloads.mjs --update`.
 
-This session holds no migration slot.
+6. #1520 and #1556: runner lines for `rank-history-replay` and `corrections-admin`. #1556 also needs two
+   routes in `worker/index.js`; the lines are in its #200 comment.
+7. #1511 with any change to the #713 boards: rerun `node scripts/prototype-713-coverage.mjs`.
+
+This session holds migration slot **0077** (#1544), confirmed by the slot owner. It must be applied before
+the Worker that writes the column.
 
 ## Tests
 
-`main` at `bb2d4cc4` merged locally with every head in the table above, then:
+`main` at `a76ae67c` merged locally with every head in the table above, then:
 
-- `npm test`: **545 of 546 suites, 35,819 of 35,820 checks.** The one failure is `risk-pro-prototype`
-  63/64, which fails only in a checkout with a symlinked `node_modules`.
+- `npm test`: **544 of 546 suites, 35,844 of 35,846 checks.** `risk-pro-prototype` 63/64 fails only in a
+  checkout with a symlinked `node_modules`. `prototype-713` failed because `coverage.json` was out of date
+  after #1455; it is regenerated in #1511, and the suite passes there.
+- Run separately, because they have no runner line yet: `corrections-admin` 84, `rank-history-replay` 52,
+  `cohort-reconstruction` 112.
+- The browser results in the next line are from the earlier base, `bb2d4cc4`. After #1455, only the
+  prototype pages were run again: `prototype-713-a11y` 4,804 and `prototype-713-pass5` 150.
 - In emulated Chromium with the research pages switched on, all passing: `research-index-a11y` 173,
   `research-live-a11y` 475, `research-asset-a11y` 186, `research-compare-a11y` 165, `research-export-a11y`
   45, `research-rating-a11y` 117, `research-journey-a11y` 63, `research-axe-a11y` 50, `saved-views-a11y`
@@ -67,7 +81,7 @@ This session holds no migration slot.
 - `perf-baseline`: the asset index is within its budget. Two other pages (home, asset detail) go over
   only in the container used here; both passed in CI on #1479 and #1512.
 
-**CI:** the heads above contain the expired-date fix (#1513). Their runs started about 10:30 UTC. A re-run of
+**CI:** the heads above contain the expired-date fix (#1513). Runs were still queued at 11:30 UTC. A re-run of
 an older run tests the old `main`, so it cannot turn green. #1412, #1420 and #1453 were already green.
 
 ## Issues
@@ -81,7 +95,7 @@ an older run tests the old `main`, so it cannot turn green. #1412, #1420 and #14
 | #533 | #1453 |
 | #162 | #1503 |
 | #154 | #1506 and its scheduled line |
-| #165 | #1466. Check first that a capitalization rounding to 0.000000 should still rank |
+| #165 | #1466 and #1520, then check again on `main`. A capitalization that rounds to 0.000000 still ranks; `test/cap-math.mjs` pins that on purpose |
 | #828 | Its three checks pass. The owner's decision D9 on wording comes first |
 
 **Engineering left**
@@ -89,15 +103,20 @@ an older run tests the old `main`, so it cannot turn green. #1412, #1420 and #14
 | Issue | What |
 |---|---|
 | #153 | NFT collections stay `pending`: they need their own evidence rules (#172) |
-| #158 | A steward route for corrections, after #117 |
+| #158 | #1556 and its two route lines, then the owner's switches below. Class and supply corrections have no lifecycle operation |
 | #166 | The read-limit line in the router, once the limit is chosen |
-| #169 | The snapshot header does not cite the selection version. It needs a nullable `selection_version` column on `rank_snapshots` (0077 was the next free slot), the same column in the frozen-snapshot trigger and the hashed header, and one line in `cohort-assembly.js`, which the registry session holds |
+| #169 | #1544. What is left is not code: licensed data, a recomputation by another person, and the owner's go |
+| #164 | #1471 and #1488 |
+| #161, #167, #170, #171, #172 | Their pull requests above; then only the owner decisions below |
 | #535 | `portfolio-analysis.js` still has its own money and percent formatting. Session 02 holds that file |
 | #140 | Three engines in CI after #1420, then the support statement |
 | #217 to #220 | Override events in the fixtures; the incident page's rating label; timeline, peers, compare and methodology-change routes are not served |
 | #741 | 57 of 203 design entries lack a recorded way back, empty, failure or recovery state |
 | #820 | Server-side health of price feeds and scoring; hiding current scores when a feed stops |
 | #809 | A caller for the sample portfolio; linked frames (#833) |
+
+**Already closed:** #150, #151, #152, #155, #163. **#149** is complete except for the #705 approvals.
+**#156** needs review of #1374. **#157** needs #1505, then decisions 3 and 4.
 
 **Epics #108, #110 and #111 stay open.** Their child gates are not met.
 
@@ -113,6 +132,8 @@ an older run tests the old `main`, so it cannot turn green. #1412, #1420 and #14
 8. NFT floor budget and gates (#172).
 9. `/trust/` text and its footer link (#541, #741, #820).
 10. The outstanding #705 approvals (#149).
+11. When admin routes move from the admin flag to roles, and the step-up time limit (#158, #117).
+12. The wording for ranking instability (#828, #1466, #1488).
 
 **Needs people or outside evidence:** real devices and assistive technology (#140), walkthroughs with
 participants (#216, #717, #718, #722), an independent recomputation of the first 25 (#169).
