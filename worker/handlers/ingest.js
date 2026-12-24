@@ -223,7 +223,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n;
+        let n = 0;
         try {
           ({ written: n } = await w.sink.write(env, {
             source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
@@ -232,18 +232,26 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
           }));
         } catch (e) {
-          // Storage failed after a good page: the source is not at fault, so no
-          // backoff; the checkpoint stays put and the page is read again.
-          console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
-          r.reason = "sink_failed"; r.state = "sink_failed";
-          break;
+          // The evidence store refused the body itself (a credential in it, for
+          // example). Reading the page again at once gives the same answer, so
+          // it backs off like a failed source, and nothing is published.
+          if (typeof e?.refused === "string") page = { ...page, status: "unavailable", reason: e.refused };
+          else {
+            // Storage failed after a good page: the source is not at fault, so no
+            // backoff; the checkpoint stays put and the page is read again.
+            console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
+            r.reason = "sink_failed"; r.state = "sink_failed";
+            break;
+          }
         }
         written += n; r.written += n;
         const pagePartial = page.status === "partial" || (st.cycle_partial && st.cursor);
         // Rows the source returned this cycle (received, not newly written:
         // a replayed page writes nothing but is still not empty).
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
-        if (page.nextCursor == null) {
+        if (page.status === "unavailable") {
+          next = failureState(st, page, now, policy);
+        } else if (page.nextCursor == null) {
           const empty = !pagePartial && cycleRows === 0;
           // A partial cycle is not promoted: its rows are stored, but the
           // partition's complete as-of stays at the last complete cycle, so

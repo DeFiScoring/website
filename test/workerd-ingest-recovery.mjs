@@ -11,7 +11,8 @@
  *   2. a run stopped by its budget resumes after a cold restart, without
  *      asking the source again for a page it already stored;
  *   3. two runs overlap;
- *   4. more partitions than the budget covers, then an outage of every
+ *   4. a response that echoes a key;
+ *   5. more partitions than the budget covers, then an outage of every
  *      source: no partition starves and recovery sends no burst.
  *
  * After every run, also a failed one, each stored row must cite evidence that
@@ -26,7 +27,8 @@ import * as H from "../scripts/workerd-harness.mjs";
 import { runScheduledIngest } from "../worker/handlers/ingest.js";
 import { jsonFeedAdapter } from "../worker/lib/sources/json-feed.js";
 import { marketRegistrations } from "../worker/lib/ingest-market-sink.js";
-import { createR2EvidenceBucket, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
+import { createR2EvidenceBucket, createD1EvidenceManifest, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
+import { evidenceCoverage } from "../worker/lib/raw-evidence.js";
 
 let pass = 0, total = 0;
 const check = (name, ok, detail) => { total++; if (ok) pass++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `  →  ${JSON.stringify(detail)?.slice(0, 900)}`}`); };
@@ -56,12 +58,12 @@ const DATASETS = ["price", "supply:circulating"];
 const subjectId = (i) => `ast_${String(i + 1).padStart(26, "0")}`;
 const subjectsFor = (ids) => Array.from({ length: N }, (_, i) => ({ subject_type: "asset", subject_id: subjectId(i), provider_ids: Object.fromEntries(ids.map((s) => [s, `s-${i + 1}`])) }));
 const source = (id, datasets = DATASETS) => jsonFeedAdapter({ source_id: id, base_url: `https://${id.replace(/[^a-z0-9]/g, "-")}.example/v1`, batch_size: 2, recorded: true, datasets });
-function transport({ down = () => false } = {}) {
+function transport({ down = () => false, extra = null } = {}) {
   const t = async (req) => {
     t.calls.push(req.url);
     if (down()) return { status: 503, text: "" };
     const u = new URL(req.url), ids = u.searchParams.get("ids").split(","), price = u.pathname.endsWith("/price");
-    return { status: 200, text: JSON.stringify({ data: ids.map((id) => { const n = Number(id.slice(2)); return price ? { id, price: `${n}.25`, currency: "usd", ts: OBS } : { id, amount: `${n}000000000000000007`, decimals: 18, definition: "circulating", ts: OBS }; }) }) };
+    return { status: 200, text: JSON.stringify({ feed: u.host, ...(extra?.() ?? {}), data: ids.map((id) => { const n = Number(id.slice(2)); return price ? { id, price: `${n}.25`, currency: "usd", ts: OBS } : { id, amount: `${n}000000000000000007`, decimals: 18, definition: "circulating", ts: OBS }; }) }) };
   };
   t.calls = [];
   return t;
@@ -81,8 +83,9 @@ function faulty(rt, { at = 0, after = false } = {}) {
   const RAW = Symbol("raw");
   const wrap = (st, sql) => ({ [RAW]: st, bind: (...a) => wrap(st.bind(...a), sql), first: (...a) => hit("first", () => st.first(...a)), all: () => hit("all", () => st.all()), run: () => hit("run", () => st.run()) });
   const db = { prepare: (sql) => wrap(rt.db.prepare(sql), sql), batch: (list) => hit("batch", () => rt.db.batch(list.map((x) => x[RAW]))) };
-  const bucket = createR2EvidenceBucket(rt.r2);
-  return { db, evidence: { put: (k, v) => hit("r2.put", () => bucket.put(k, v)) }, s };
+  const r2 = createR2EvidenceBucket(rt.r2);
+  const bucket = { ...r2, put: (...a) => hit("r2.put", () => r2.put(...a)), head: (k) => hit("r2.head", () => r2.head(k)) };
+  return { db, evidence: { bucket, manifest: createD1EvidenceManifest(db) }, s };
 }
 
 const tick = async (st, srcs, tr, now, env = {}) => quiet(async () => {
@@ -90,7 +93,7 @@ const tick = async (st, srcs, tr, now, env = {}) => quiet(async () => {
   try { return await runScheduledIngest({ HEALTH_DB: st.db, ENVIRONMENT: "production", INGEST_ENABLED: "1", INGEST_MAX_PAGES: "100", ...env }, {}, { ...reg, now, backfill: false }); }
   catch (e) { return { outcome: "threw", error: e.message }; }
 });
-const strip = (rows, id) => rows.map(({ obs_id, ingested_at, ...r }) => JSON.stringify(r).replaceAll(id, "SRC").replace(/[0-9a-f]{64}/g, "HASH")).sort();
+const strip = (rows, id) => rows.map(({ obs_id, ingested_at, ...r }) => JSON.stringify(r).replaceAll(id, "SRC").replace(/([0-9a-f]{2}\/)?[0-9a-f]{64}/g, "HASH")).sort();
 async function rowsOf(rt, id) {
   const p = (await rt.db.prepare("SELECT * FROM price_observations WHERE source_id = ?").bind(id).all()).results, s = (await rt.db.prepare("SELECT * FROM supply_observations WHERE source_id = ?").bind(id).all()).results;
   return { rows: [...p, ...s], norm: JSON.stringify([strip(p, id), strip(s, id)]) };
@@ -180,7 +183,24 @@ try {
     check("two runs without a source time store each observation once", nrows.length === N && nrows.every((r) => r.reason === "source-time-missing"), nrows.length);
   }
 
-  /* ---------- 4. saturation, an outage of every source, recovery ---------- */
+  /* ---------- 4. the release check, and a response that carries a key ---------- */
+  {
+    const cov = await evidenceCoverage(rt.db);
+    check("every price and supply row so far has an evidence manifest row (#196)", cov.state === "complete" && cov.rows > 100, cov);
+    let leak = true; const KEY = ["SYNTHETIC", "echoed", "KEY0123456789"].join("-");
+    const id = "src:echo", src = [source(id, ["price"])], tr = transport({ extra: () => (leak ? { request: `https://feed.example/v1?api_key=${KEY}` } : {}) });
+    const r = await tick(faulty(rt), src, tr, NOW), st = await states(rt, id);
+    check("a response that echoes a key is not stored: no row, and the partition backs off with the reason",
+      r.outcome === "failed" && (await rowsOf(rt, id)).rows.length === 0 && st[0]?.state === "unavailable" && st[0]?.error === "evidence_credential_in_body" && st[0]?.next_attempt_at > NOW, [r, st]);
+    const stored = (await rt.db.prepare("SELECT COUNT(*) n FROM evidence_objects WHERE source_id = ?").bind(id).first()).n, calls = tr.calls.length;
+    await tick(faulty(rt), src, tr, NOW + 1000);
+    check("…nothing reached the evidence store, and the source is not asked again before its time", stored === 0 && tr.calls.length === calls, [stored, tr.calls.length, calls]);
+    leak = false;
+    await tick(faulty(rt), src, tr, NOW + 3600e3);
+    check("…once the response is clean the partition recovers", (await rowsOf(rt, id)).rows.length === N && (await states(rt, id))[0].state === "fresh", await states(rt, id));
+  }
+
+  /* ---------- 5. saturation, an outage of every source, recovery ---------- */
   {
     const ids = Array.from({ length: 12 }, (_, i) => `src:load-${String(i).padStart(2, "0")}`), src = ids.map((s) => source(s, ["price"]));
     let down = false; const tr = transport({ down: () => down });

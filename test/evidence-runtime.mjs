@@ -313,6 +313,37 @@ function evidenceBucketIsolation(cfg) {
     JSON.stringify(state) === JSON.stringify([OBJECT_STATE.EXPIRED, OBJECT_STATE.STORED].sort()), { sql: state });
 }
 
+// ---- the release check of #196: every market row has a manifest row ----
+{
+  const { evidenceCoverage, storeRawResponse, evidenceUsable } = await import("../worker/lib/raw-evidence.js");
+  const { appendPrice } = await import("../worker/lib/observations.js");
+  const { callSource } = await import("../worker/lib/sources/contract.js");
+  const db = new D1("./migrations"), store = evidenceStoreFromEnv({ HEALTH_DB: db, [EVIDENCE_BUCKET_BINDING]: new R2Bucket() });
+  const empty = await evidenceCoverage(db);
+  check("coverage: no market rows is no_rows, not complete", empty.state === "no_rows" && empty.rows === 0, empty);
+  const src = { source_id: "src:test-feed", licence_id: "licence:test", licence_class: "synthetic" };
+  const body = (text) => callSource(async () => ({ status: 200, text }), { url: "https://feed.example/v1/price?ids=a" });
+  const row = (subject, hash, key) => appendPrice(db, { subject: { subject_type: "asset", subject_id: subject }, price: "1.5", quote_currency: "USD", source_id: src.source_id, licence_id: src.licence_id, observed_at: 1000, ingested_at: 2000,
+    status: "observed", evidence_locator: `evidence://${key}`, evidence_hash: hash });
+  const good = await body('{"a":1}'), key = await storeRawResponse(store, src, { sub_kind: "spot_price", res: good, now: 2000 });
+  await row("asset:a", good.hash, key);
+  const full = await evidenceCoverage(db);
+  check("coverage: a row whose body went through the store is covered", full.state === "complete" && full.rows === 1, full);
+  const plain = await body('{"b":1}');
+  await row("asset:b", plain.hash, await storeRawResponse({ put: async () => {} }, src, { sub_kind: "spot_price", res: plain, now: 2000 }));
+  await row("asset:c", null, "market/none");
+  const gap = await evidenceCoverage(db);
+  check("coverage: a row without a manifest row, or without a hash, makes it incomplete", gap.state === "incomplete" && gap.tables.price_observations.without_manifest === 2 && gap.tables.supply_observations.rows === 0, gap);
+  const err = async (f) => { try { await f(); return null; } catch (e) { return e; } };
+  const KEY = ["SYNTHETIC", "echoed", "KEY0123456789"].join("-");
+  const leaked = await body(JSON.stringify({ request: `https://feed.example/v1?api_key=${KEY}` })), no = await err(() => storeRawResponse(store, src, { sub_kind: "spot_price", res: leaked, now: 2000 }));
+  check("a body with a key is refused with a reason that does not repeat it", no?.refused === "evidence_credential_in_body" && !String(no.message).includes(KEY), no && no.message);
+  const broken = { bucket: { ...store.bucket, put: async () => { throw new Error("R2 down"); } }, manifest: store.manifest };
+  const down = await err(() => storeRawResponse(broken, src, { sub_kind: "spot_price", res: plain, now: 2000 }));
+  check("a storage failure is an error to retry, not a refusal", down && down.refused === undefined && /bucket_write_failed/.test(down.message), down && down.message);
+  check("half a store is not usable", !evidenceUsable({ bucket: store.bucket }) && !evidenceUsable({ manifest: store.manifest }) && !evidenceUsable(null) && evidenceUsable(store));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
 if (failed.length) process.exit(1);

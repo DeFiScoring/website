@@ -26,11 +26,14 @@ adapter's `batch_size`:
    through the injected transport, with one timeout. It returns either the
    body with its SHA-256, or a typed failure. Adapters never call `fetch()`
    themselves, so the #194 call-site inventory is unchanged.
-2. **Evidence.** The raw body is stored at `market/<source_id>/<sha256>.json`
-   before any row is written. Each row then carries
-   `evidence_locator = evidence://market/...` and `evidence_hash`. Without an
-   evidence store (#114/#196) the run fails as `evidence_unavailable`: nothing
-   is requested and no row is written.
+2. **Evidence.** The raw body goes through the evidence store of #196 before
+   any row is written: `opts.evidence` is what `evidenceStoreFromEnv(env)`
+   returns. The store checks the body for credentials and records a manifest
+   row. Each row then carries `evidence_locator = evidence://<object key>` and
+   `evidence_hash`. Without a store the run fails as `evidence_unavailable`:
+   nothing is requested and no row is written. A body the store refuses, for
+   example `evidence_credential_in_body`, backs off like a failed source.
+   Recorded fixtures may pass a plain `{ put }`, which has no manifest.
 3. **Parse.** The adapter turns the body into one record or outcome per
    subject. Numbers are read as their exact source text (`parseExactJson`),
    never through a float.

@@ -27,6 +27,7 @@
 // this module.
 // ----------------------------------------------------------------------------
 
+import { storeRawResponse, evidenceUsable, EvidenceRefused } from "../lib/raw-evidence.js";
 import { withJobRun, readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { freshness } from "../lib/freshness.js";
 import { validateEnvelope } from "../lib/evidence.js";
@@ -101,7 +102,7 @@ export async function runMarketIngest(env, opts = {}) {
     }
 
     // #196: an observation without its stored evidence is unavailable, so none is fetched.
-    if (typeof opts.evidence?.put !== "function") {
+    if (!evidenceUsable(opts.evidence)) {
       for (const src of enabled) sources[src.source_id] = { state: "unavailable", reason: "evidence_unavailable" };
       return { outcome: "failed", errorClass: "evidence_unavailable", attempted: 0, succeeded: 0, failed: 0, subrequests: 0, sources, metrics: m, partitions, outcomes };
     }
@@ -228,8 +229,14 @@ async function ingestBatch(ctx, src, dataset, batch) {
   }
 
   // Raw evidence first: no row is written without the body it came from.
-  const rawKey = `market/${src.source_id}/${res.hash}.json`;
-  await opts.evidence.put(rawKey, res.text);
+  let rawKey;
+  try {
+    rawKey = await storeRawResponse(opts.evidence, src, { sub_kind: dataset === "price" ? "spot_price" : "supply", res, now: now() });
+  } catch (e) {
+    if (!(e instanceof EvidenceRefused)) throw e;
+    for (const s of mapped) mark(s, e.refused);
+    return { completed: 0, failure: e.refused };
+  }
   m.raw_stored++;
 
   let completed = 0;
