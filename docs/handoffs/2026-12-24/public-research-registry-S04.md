@@ -24,10 +24,10 @@ All are open. Those marked "after" contain the named one.
 | #1507 | `a780ee5f` | #153 | Inclusion decision job, off | after #1506 |
 | #1508 | `17c72098` | #170 | `RANKING_CURRENT_SNAPSHOTS` rolls a ranking back | free |
 | #1374 | `b937d16e` | #156 | Protocol score states its registry subject | free |
-| #1387 | `6e44fe7b` | #217 | Research pages read the API as served | free |
+| #1387 | `1374adf1` | #217 | Research pages read the API as served | free |
 | #1412 | `9423d226` | #139, #217 | Tablet and narrow layouts, touch targets | free |
-| #1479 | `b397eb5d` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
-| #1512 | `947b33b4` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
+| #1479 | `16b59e17` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
+| #1512 | `a98f7490` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
 | #1420 | `c950b91c` | #140 | Focused footer links stay on screen in Firefox | free |
 | #1392 | `071bc33f` | #820 | Trust page says what is known | free |
 | #1497 | `6eaa898a` | #220 | Watched wallets: scale, date and method | free |
@@ -70,6 +70,9 @@ the Worker that writes the column.
 - `npm test`: **544 of 546 suites, 35,844 of 35,846 checks.** `risk-pro-prototype` 63/64 fails only in a
   checkout with a symlinked `node_modules`. `prototype-713` failed because `coverage.json` was out of date
   after #1455; it is regenerated in #1511, and the suite passes there.
+- After that run, #1387, #1479 and #1512 got one more change: the asset index fetches its export code on
+  the first export. CI had found the page 10 bytes over its script budget on #1387. Their own unit and
+  browser suites pass; `npm test` was not repeated on the combined tree.
 - Run separately, because they have no runner line yet: `corrections-admin` 84, `rank-history-replay` 52,
   `cohort-reconstruction` 112.
 - The browser results in the next line are from the earlier base, `bb2d4cc4`. After #1455, only the
