@@ -14,6 +14,7 @@
 // Headless Chromium emulation of a design prototype: not a device or
 // screen-reader test, and not backend behaviour.
 "use strict";
+const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const H = require("./browser-harness.cjs");
@@ -22,7 +23,8 @@ const { chromium } = require("playwright");
 const ri = process.argv.indexOf("--root");
 const ROOT = ri > 0 ? path.resolve(process.argv[ri + 1]) : path.resolve(__dirname, "..");
 const ci = process.argv.indexOf("--cases");
-const CASES = require(ci > 0 ? path.resolve(process.argv[ci + 1]) : "./fixtures/prototype-713-states.json");
+const ALL = require("./fixtures/prototype-713-states.json");
+const CASES = ci > 0 ? JSON.parse(fs.readFileSync(process.argv[ci + 1], "utf8")) : ALL;
 const flat = (s) => s.replace(/\s+/g, " ").trim();
 
 (async () => {
