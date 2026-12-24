@@ -11,6 +11,7 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 | DeFiScoring/website#1548 | #144, #197, #758 | Overlapping ingestion runs store an observation once; recovery exercise on local D1 and R2 | nothing |
 | DeFiScoring/website#1557 | #196, #162 | Market ingestion writes through the evidence store, with a coverage count for the release check | #1548 |
 | DeFiScoring/website#1558 | #194, #198 | `evidence_type` beside `source` in responses; a failed cache read is told apart from a miss | nothing |
+| DeFiScoring/website#1577 | #194 | `evidence_type` in the protocol score response | #1558 |
 | DeFiScoring/website#1382 | #754 | A withdrawn model's rating is not served as current; ten cases recorded from the real routes | nothing |
 | DeFiScoring/website#1388 | #146, #148, #201, #529, #753 | Missed runs, queue depth and stored-data ages on the admin health page | nothing |
 | DeFiScoring/website#1394 | #147, #197 | Reorganised blocks and late or rejected records in ingestion | nothing |
@@ -18,7 +19,7 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 | DeFiScoring/website#1491 | #746 | Histories rebuilt from evidence receipts | nothing |
 | DeFiScoring/website#1384, #1386, #1390, #1396, #1457, #1492 | node qualification | See #1457 for their order and the owner's decisions | #1457 last |
 
-#1548, #1394 and #1469 each add one line at the same place in `test/manifest.json`: keep every line. All sixteen pull requests merge together with no other conflict, and the full suite passes on the result.
+#1548, #1394 and #1469 each add one line at the same place in `test/manifest.json`: keep every line. The sixteen pull requests other than #1577 merge together with no other conflict, and the full suite passes on the result.
 
 ## Issue status
 
@@ -33,7 +34,7 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 | #147 | #1394 | #1394 merged | Integrator |
 | #148 | #1388 | Seven days of deployed runs | Owner deploys |
 | #193 | On `main`, record still `proposed` | Acceptance of the data-plane record | Owner |
-| #194 | Every criterion met on `main`; response labels in #1558 | The label on the protocol score response, after #1400 | Session 03 |
+| #194 | Every criterion met on `main`; response labels in #1558 and #1577 | Both merged | Integrator |
 | #196 | On `main`; #1528, #1557 | A production bucket; the coverage count run on real rows | Owner |
 | #197 | #1394, #1548 | The published cutoff for late data; one real source | Owner |
 | #198 | Read outcomes in #1558 | Which record is authoritative for the served cohort, and the stale budget | Owner |
@@ -43,7 +44,7 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 | #203 | Harness on `main` | An isolated environment (#80) and the expected monthly reads | Owner |
 | #529 | On `main` | Permission to open the import route | Owner |
 | #531 | On `main` | An isolated environment, a revocation bucket, the recovery targets, and one real restore | Owner |
-| #532 | #1400 takes `worker/index.js` from 2,909 lines to 1,071 | #1400 merged, then a check against the criteria | Session 02 |
+| #532 | Closed, verified on `main` at `405a5ad1` | Nothing | |
 | #746 | #1491 | #1491 merged | Integrator |
 | #753 | #1388 | Design frames; real telemetry | Design; owner |
 | #754 | #1382 | Design frames; the maximum age of a rating | Design; owner |
@@ -54,10 +55,10 @@ Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This
 ## Coordination (#200)
 
 - **Split with `DFS-20261224-S01`:** Session 01 has merge order, CI, deploys and the register comment. Session 03 has `docs/contract-index.json`, migration slots, the route register and the lines in `test/run.mjs`.
-- **Migration slots:** 0077 is `DFS-20261224-S04R` (#1544). 0078 and 0079 are `DFS-20261224-S05` (#1570, #1571). 0080 is `DFS-20261223-S02N` (#243), not pushed yet. **The next free slot is 0081.** Two earlier notes that day gave S02N 0077 and then 0078; no pushed file used them.
+- **Migration slots:** 0077 is `DFS-20261224-S04R` (#1544). 0078 and 0079 are `DFS-20261224-S05` (#1570, #1571). 0080 and 0081 are `DFS-20261223-S02N` (#1576, #238). **The next free slot is 0082.** Two earlier notes that day gave S02N 0077 and then 0078; no pushed file used them.
 - **Migration order:** the eighteen queued files 0046 to 0076 were applied together and pass the ledger, order and schema checks. #1463 goes first.
 - **Runner lines waiting for a merge:** `rank-history-replay` (#1520), `corrections-admin` (#1556), `role-name-guards` (#1570), `pit-archive-store` (#1571), `client-work` (#1568), `v1-compare` (#1566), `v1-timeline` (#1572), `v1-methodology-changes` (#1573).
-- **Routes waiting:** the two `/api/admin/corrections` routes in `worker/index.js`, after #1556 and #1400.
+- **Routes waiting:** the two `/api/admin/corrections` routes in `worker/index.js`, after #1556.
 
 ## Test results
 
@@ -81,7 +82,7 @@ Twelve suites are on `main` but fail there and are not registered, so nothing re
 | `intel-negative-knowledge`, `intel-model-validation` | #1418 | 103 of 103, 348 of 348 |
 | `mcp-hosts`, `mcp-portfolio` | #1438 | 57 of 57, 56 of 56 |
 | `published-links` | #1496 in part | 30 of 33 |
-| `shim-semantics`, `worker-schema-compat` | #1373 | tested earlier |
+| `shim-semantics`, `worker-schema-compat` | #1373, now on `main` and registered | 29 of 29, 68 of 68 |
 
 The three links left in `published-links` point to pages that do not exist: `/docs/data-contracts/lookthrough/#concentration`, `/docs/api/v2/#deprecation` and `/research/review/queue/`. No user gets the first two today, because their modules have no route. They must be published or changed before those routes open. The v2 page would commit to 180 days of notice before a field is removed, so the owner decides that text.
 
@@ -89,7 +90,7 @@ The three links left in `published-links` point to pages that do not exist: `/do
 
 ## Next tasks
 
-1. After each merge, check the issue against `main` and close it with evidence. Ready first: #147 and #746.
-2. Add `evidence_type` to the protocol score response once #1400 is merged.
+1. After each merge, check the issue against `main` and close it with evidence. Ready first: #147, #194 and #746.
+2. Close #194 once #1558 and #1577 are on `main`.
 3. Add the waiting runner lines and routes above as their pull requests merge.
 4. Register each failing suite above once its pull request is on `main` and it passes in a one-commit checkout.
