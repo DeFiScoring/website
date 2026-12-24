@@ -8,14 +8,14 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"2b5444bd6849cf1c68fd7b5788f979be\""
+    "etag": "\"5edbba13a172f4e7ba0d0b2218546f88\""
   },
   "body": {
     "data": {
       "history_payload_version": "1",
       "as_of": "2026-11-04T00:00:00.000Z",
       "recording_started": "2026-10-03",
-      "records_hash": "77e6a49e73fa19a3d7a919e0a970afd5e349e8a531ffe5ab3f7000637cd1f97a",
+      "records_hash": "bba3da87313c43e9fbcfb923fdf88febab942e714e49c2f70846021223d31ba6",
       "model_history": [
         {
           "subject_type": "wallet",
@@ -41,6 +41,49 @@
             "governance_status": "not_recorded"
           }
         }
+      ],
+      "versions_without_period": [],
+      "documented_history": [
+        {
+          "subject_type": "wallet",
+          "class": "wallet",
+          "version": "2026.11",
+          "status": "active",
+          "effective_from": null,
+          "effective_to": null,
+          "effective_date_status": "not_recorded",
+          "summary": "Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar."
+        },
+        {
+          "subject_type": "wallet",
+          "class": "wallet",
+          "version": "2026.10",
+          "status": "retired",
+          "effective_from": null,
+          "effective_to": null,
+          "effective_date_status": "not_recorded",
+          "summary": "liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed."
+        },
+        {
+          "subject_type": "wallet",
+          "class": "wallet",
+          "version": "2026.09",
+          "status": "retired",
+          "effective_from": null,
+          "effective_to": null,
+          "effective_date_status": "not_recorded",
+          "summary": "account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark."
+        },
+        {
+          "subject_type": "wallet",
+          "class": "wallet",
+          "version": "2026.08",
+          "status": "retired",
+          "effective_from": null,
+          "effective_to": null,
+          "effective_date_status": "not_recorded",
+          "summary": "the first versioned model: five pillars as documented on this page."
+        }
       ]
     },
     "meta": {
@@ -62,6 +105,18 @@
   "shape": {
     "data": {
       "as_of": "string",
+      "documented_history": [
+        {
+          "class": "string",
+          "effective_date_status": "string",
+          "effective_from": "null",
+          "effective_to": "null",
+          "status": "string",
+          "subject_type": "string",
+          "summary": "string",
+          "version": "string"
+        }
+      ],
       "history_payload_version": "string",
       "model_history": [
         {
@@ -92,7 +147,10 @@
         }
       ],
       "recording_started": "string",
-      "records_hash": "string"
+      "records_hash": "string",
+      "versions_without_period": [
+        "empty"
+      ]
     },
     "links": {
       "next": "null",
