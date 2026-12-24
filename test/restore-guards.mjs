@@ -148,12 +148,10 @@ check("guarded: the retired reference cannot be raised again", raised === "inval
   check("refuses audit_chain_invalid when a credential audit row was edited", !rb.ok && rb.refused === "audit_chain_invalid" && rb.problems.some((p) => p.kind === "edited"), rb);
 }
 // ---- owner recovery (#243): a restore keeps a recovery's revocation and never reopens a request ----
-// Proposed request table (test/fixtures/owner/proposed-owner-recovery.sql);
-// fixture waiting period and step-up window; synthetic keys made here.
+// Request table: migration 0077; fixture waiting period and step-up window; synthetic keys made here.
 {
-  const RECOVERY_SQL = readFileSync("./test/fixtures/owner/proposed-owner-recovery.sql", "utf8");
   const WAIT = 60_000;
-  const mk = () => { const e = { ...mkEnv(), OWNER_RECOVERY_WAIT_MS: String(WAIT), STEP_UP_FRESHNESS_MS: "300000" }; e.HEALTH_DB.db.exec(RECOVERY_SQL); return e; };
+  const mk = () => { return { ...mkEnv(), OWNER_RECOVERY_WAIT_MS: String(WAIT), STEP_UP_FRESHNESS_MS: "300000" }; };
   const rv = mk(); const rdb = rv.HEALTH_DB;
   const key = (n) => new Uint8Array(32).fill(n);
   const addr = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key(n), false).slice(1))).toString("hex").slice(-40);
@@ -234,6 +232,7 @@ check("guarded: the retired reference cannot be raised again", raised === "inval
     !lout.ok && lout.recovery.needs_owner_decision.length === 1 && lout.recovery.needs_owner_decision[0].refused === "last_owner" &&
     !!(await lone.HEALTH_DB.prepare("SELECT 1 FROM role_assignments WHERE id = 'ra_o1' AND status = 'active'").first()), lout.recovery);
   check("… the subject's sessions are still ended", (await lone.HEALTH_DB.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = 'u_o1'").first()).n === 0);
+  e2.HEALTH_DB.db.exec("DROP TABLE owner_recovery_notices; DROP TABLE owner_recovery_requests;");   // as before migration 0077
   const noStore = await runRestoreGuards(e2, { now: tick() });
   check("without the recovery table the recovery guard is skipped", noStore.recovery.skipped === "no_recovery_store" && noStore.ok, noStore.recovery);
 }

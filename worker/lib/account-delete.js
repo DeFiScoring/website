@@ -87,6 +87,7 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+  ["owner_recovery_notices", "DELETE FROM owner_recovery_notices WHERE principal_id = ?"],
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
 ];

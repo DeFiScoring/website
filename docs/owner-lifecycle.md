@@ -1,10 +1,10 @@
 # Owner lifecycle (#243)
 
-Version 4 (2026-12-23). History at the end.
+Version 5 (2026-12-24). History at the end.
 
 Code: `worker/lib/owner.js`, `worker/handlers/admin/owner.js`, `worker/lib/roles.js` (revocation).
-Schema: `migrations/0031_owner_lifecycle.sql`; recovery table proposed in
-`test/fixtures/owner/proposed-owner-recovery.sql`. Tests: `test/owner-lifecycle.mjs`, `test/restore-guards.mjs`.
+Schema: `migrations/0031_owner_lifecycle.sql`; recovery in
+`migrations/0077_owner_recovery.sql`. Tests: `test/owner-lifecycle.mjs`, `test/restore-guards.mjs`.
 Rehearsal runbook: `docs/rehearsals/2026-12-15-owner-lifecycle.md`.
 Builds on roles (#239), step-up (#242) and durable audit (#236).
 
@@ -83,15 +83,15 @@ for #115/#210.
 ## Recovery
 
 For a lost key, a compromised key or an unavailable owner. Code: `requestRecovery`, `verifyRecovery`,
-`cancelRecovery` and `completeRecovery` in `worker/lib/owner.js`. Unrouted handlers are in
-`worker/handlers/admin/owner.js`.
+`cancelRecovery` and `completeRecovery` in `worker/lib/owner.js`. The handlers are in
+`worker/handlers/admin/owner.js`; their routes are off by default.
 
-**It cannot run anywhere yet.** Two things are missing:
+**It cannot run anywhere yet.** The waiting period is missing, and migration 0077 has to be applied:
 
 | Recorded unknown | Configuration | While unset |
 | --- | --- | --- |
 | Waiting period (`RECOVERY_WAITING_PERIOD`), an owner decision | `OWNER_RECOVERY_WAIT_MS`, in whole ms | Request, verify and complete answer **503 `recovery_waiting_period_unset`**. Cancel still works. |
-| Request table | migration slot requested on #200 | Every step answers **503 `recovery_store_unavailable`**. |
+| Request table | migration 0077, applied by hand | Every step answers **503 `recovery_store_unavailable`**. |
 
 Steps:
 1. **Request.** The beneficiary signs in with the new key and sends `{kind, subject_owner_id, record_ref, reason}`.
@@ -104,7 +104,8 @@ Steps:
      is not suspended.
    - The notice text is fixed. It gives the environment, request id, kind, request time and earliest completion
      time, and says that the notice cannot approve anything. It never carries a wallet, a record reference, a
-     grant, a nonce or a signature. Delivery of the notices is wiring that is still to come.
+     grant, a nonce or a signature. Each person reads theirs at
+     `GET /api/admin/owner/recovery`. Nothing sends them by email or message yet.
 2. **Verify.** A principal with `recovery.execute` checks the beneficiary against the private record out of band.
    This principal is never the beneficiary or the subject. They send `{record_ref, method: "private_record_check",
    reason}`.
@@ -127,7 +128,7 @@ Steps:
 5. **Cancel.** Any active owner can cancel an open request, at any time. This includes the subject: a subject who
    still holds their key can stop a recovery they did not ask for.
 
-**Database guards** (proposed SQL):
+**Database guards** (migration 0077):
 - one open request per environment;
 - the binding columns are immutable;
 - `verified` needs a verifier, a time and the accepted method;
@@ -158,8 +159,8 @@ ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `REC
 
 ## Not in this slice
 
-- **Running recovery anywhere.** It needs the waiting period (owner), the request-table migration slot (S03), the
-  recovery audit actions (owner of `audit.js`), and notice delivery (S03).
+- **Running recovery anywhere.** It needs the waiting period (owner), migration 0077 applied, and a way to send the
+  notices.
 - **Break-glass.** It is not built; see the owner decisions above.
 - **Identity-link requirement** for "verified" owners. This needs #238; "unlink identity" becomes a guarded path
   once identity links are modelled.
@@ -174,6 +175,7 @@ ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `REC
 
 ## History
 
+- Version 5 (2026-12-24): the request table is migration 0077; people read their notices; routes, off by default.
 - Version 3 (2026-12-15): the recovery audit actions are `ACTIONS` rows, and the recovery triggers are audit guards
   (409).
 - Version 2 (2026-12-15): recovery with the waiting period as a recorded unknown, the proposed request table,

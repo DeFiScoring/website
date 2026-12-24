@@ -473,7 +473,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     }
     for (const r of GOVERNANCE_ROUTES.filter((x) => MATRIX.owner.includes(x.action))) {
       const res = await send(r, owner, "no_such_id");
-      const want = r.action === "recovery.execute" ? 503 : r.path.includes("{id}") ? (r.path.endsWith("revoke-all") ? 409 : 404) : r.method === "GET" ? 200 : 409;
+      const want = r.action === "recovery.execute" ? (r.path.endsWith("/cancel") ? 404 : 503) : r.path.includes("{id}") ? (r.path.endsWith("revoke-all") ? 409 : 404) : r.method === "GET" ? 200 : 409;
       check(`governance · owner × ${r.method} ${r.path} (nothing to act on) → ${want}`, res.status === want, [res.status, res.text.slice(0, 160)]);
       gov.cells++;
     }
@@ -578,7 +578,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     r = await send(first, "GET", "/api/admin/roles");
     check("life · … and is signed out", r.status === 401, r.status);
     r = await send(second, "POST", "/api/admin/owner/recovery", { kind: "lost_key", subject_owner_id: first.id, record_ref: "fixture-ref", reason: "life: recovery" });
-    check("life · recovery stays shut: no request table yet, and no waiting period decided", r.status === 503 && r.json.error === "recovery_store_unavailable", r);
+    check("life · recovery stays shut while its waiting period is undecided", r.status === 503 && r.json.error === "recovery_waiting_period_unset", r);
     const list = await send(second, "GET", "/api/admin/audit?limit=500&verify=1");
     const wrote = await count("SELECT COUNT(*) c FROM admin_audit_log WHERE outcome = 'succeeded' AND step_up_json IS NOT NULL");
     check("life · the six changes each have one succeeded row with its confirmation, and the audit chain verifies",

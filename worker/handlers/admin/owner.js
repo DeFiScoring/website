@@ -6,7 +6,8 @@
  *
  * Recovery (#243). Every step answers 503 recovery_waiting_period_unset until
  * the owner sets OWNER_RECOVERY_WAIT_MS, and 503 recovery_store_unavailable
- * until the request table's migration lands:
+ * until migration 0077 is applied:
+ *   GET  /api/admin/owner/recovery                 (signed in)         the notices addressed to the caller
  *   POST /api/admin/owner/recovery                 (beneficiary)       { kind, subject_owner_id, record_ref, reason }
  *   POST /api/admin/owner/recovery/{id}/verify     recovery.execute    { record_ref, method, reason }
  *   POST /api/admin/owner/recovery/{id}/cancel     recovery.execute    { reason }   (any active owner)
@@ -17,7 +18,7 @@
  */
 
 import { requirePermission, requirePrincipal, readStepUpGrant } from "../../lib/admin.js";
-import { ownerStatus, bootstrapOwner, OwnerError, requestRecovery, verifyRecovery, cancelRecovery, completeRecovery } from "../../lib/owner.js";
+import { ownerStatus, bootstrapOwner, OwnerError, recoveryNotices, requestRecovery, verifyRecovery, cancelRecovery, completeRecovery } from "../../lib/owner.js";
 import { revokeAllRoles, RoleError } from "../../lib/roles.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
@@ -58,6 +59,12 @@ export async function handleAdminRoleRevokeAll(request, env, principalId) {
     actor: auth.user, actorPrincipal: auth.principal, request, mode: auth.mode, principalId, reason: body.reason,
     stepUpGrant: readStepUpGrant(request, body),
   })) }));
+}
+
+export async function handleAdminRecoveryNotices(request, env) {
+  const auth = await requirePrincipal(request, env);
+  if (auth instanceof Response) return auth;
+  return guarded(async () => json({ success: true, notices: await recoveryNotices(env, auth.user.id) }));
 }
 
 export async function handleAdminRecoveryRequest(request, env) {

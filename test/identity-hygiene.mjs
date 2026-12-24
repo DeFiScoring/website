@@ -119,7 +119,7 @@ export const GOVERNED = [
   "docs/CONTRIBUTING.md", "SECURITY.md", "threat_model.md",
   "docs/identity-hygiene.md", "docs/owner-lifecycle.md", "docs/step-up.md", "docs/architecture/verified-identity.md",
   "docs/process/pull-request-template.md", "docs/process/issue-template-config.yml",
-  "test/fixtures/owner/proposed-owner-recovery.sql",
+  "migrations/0077_owner_recovery.sql",
   "worker/lib/owner.js", "worker/lib/identity-link.js", "worker/lib/step-up.js",
   ...(fs.existsSync("docs/rehearsals") ? fs.readdirSync("docs/rehearsals").filter((f) => f.endsWith(".md")).map((f) => "docs/rehearsals/" + f) : []),
 ];

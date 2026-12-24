@@ -12,7 +12,7 @@ suites.
 ## Run against fixtures: 2026-12-15
 
 - **Commit:** `0ef3cdb0` on `claude/nice-lamport-y3bjdl-s09-c`, offline, in the node:sqlite D1 shim over the real
-  migrations plus `test/fixtures/owner/proposed-owner-recovery.sql`.
+  migrations plus the proposed request table, which is migration 0077 since 2026-12-24.
 - **Commands:**
   - `node --no-warnings --import ./test/lib/net-guard.mjs test/owner-lifecycle.mjs`: **104/104 passed**
   - `node --no-warnings --import ./test/lib/net-guard.mjs test/restore-guards.mjs`: **31/31 passed**

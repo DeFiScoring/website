@@ -1,9 +1,8 @@
--- proposed-owner-recovery.sql — owner recovery requests (#243). PROPOSED, not a migration.
+-- 0077_owner_recovery.sql — owner recovery requests and notices (#243).
 -- ---------------------------------------------------------------------------
--- A migration slot is requested from S03 on #200. Until it lands, the worker
--- finds no table and every recovery step answers 503
--- recovery_store_unavailable. Tests apply this file on top of the real
--- migrations (test/owner-lifecycle.mjs, test/restore-guards.mjs).
+-- Additive, and enables nothing: recovery also needs a waiting period, which
+-- has no default. Until OWNER_RECOVERY_WAIT_MS is set, every step but cancel
+-- answers 503 recovery_waiting_period_unset.
 --
 -- One open request per environment. A request moves requested → verified →
 -- completed, or to cancelled from either open state. Completed and cancelled

@@ -16,10 +16,9 @@
 // independent writes (account deletion), so they can refuse before the first.
 //
 // Recovery (lost key, compromised key, unavailable owner) is below. It is
-// built and tested but cannot run anywhere yet, for two reasons. The waiting
-// period is an owner decision with no default, and recovery refuses every
-// step while it is unset. The request table is proposed SQL, not a
-// migration (test/fixtures/owner/proposed-owner-recovery.sql).
+// built and tested but cannot run anywhere yet: the waiting period is an owner
+// decision with no default, and recovery refuses every step but cancel while
+// it is unset. The request table is migration 0077.
 // ----------------------------------------------------------------------------
 
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -82,6 +81,8 @@ export async function accountDeletionRefusal(env, { user, request, now = Date.no
     // the row of anyone who ever held a role, revoked ones included. Whether
     // those records may be erased is an owner decision (#243).
     else if (await db.prepare("SELECT 1 AS x FROM role_assignments WHERE principal_id = ?1 UNION ALL SELECT 1 FROM owner_bootstrap WHERE principal_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
+    // A recovery request names its beneficiary and is never deleted, even when it was cancelled.
+    else if (await storeReady(db) && await db.prepare("SELECT 1 AS x FROM owner_recovery_requests WHERE beneficiary_id = ?1 OR subject_owner_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
     else return null;
   } catch {
     return { status: 503, body: { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." } };
@@ -92,7 +93,7 @@ export async function accountDeletionRefusal(env, { user, request, now = Date.no
   }), []).catch(() => {});   // the refusal stands whether or not it could be recorded
   return { status: 409, body: { success: false, error: code, message: code === "last_owner"
     ? "This account is the only owner, so nothing was deleted. Add another owner first."
-    : "This account has held an administrator role, and its role records cannot be erased here. Nothing was deleted. Contact support to request deletion." } };
+    : "This account has held or asked for an administrator role, and its role records cannot be erased here. Nothing was deleted. Contact support to request deletion." } };
 }
 
 /** Is `user` the nominee, and may the ceremony run here now? */
@@ -354,6 +355,16 @@ export async function requestRecovery(env, { user, kind, subjectOwnerId, recordR
     throw e;
   }
   return { request_id: id, status: "requested", earliest_completion_at: earliest, notified: recipients.length };
+}
+
+/** The recovery notices addressed to this person, newest first. Works while the waiting period is unset. */
+export async function recoveryNotices(env, principalId) {
+  const db = env.HEALTH_DB;
+  if (!(await storeReady(db))) throw new OwnerError("recovery_store_unavailable", 503);
+  return (await db.prepare(
+    `SELECT n.request_id, r.status, n.body, n.created_at FROM owner_recovery_notices n
+       JOIN ${RECOVERY_TABLE} r ON r.id = n.request_id WHERE n.principal_id = ? ORDER BY n.created_at DESC, n.id LIMIT 50`
+  ).bind(String(principalId)).all()).results || [];
 }
 
 /** A second person records the private-record check. Never an email message. */
