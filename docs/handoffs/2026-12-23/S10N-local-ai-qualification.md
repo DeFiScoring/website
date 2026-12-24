@@ -1,6 +1,6 @@
 # DFS-20261223-S10N: local AI, engineering intelligence and specialist qualification
 
-**Base:** `main` @ `89ee1cf5`, then `35c95247`. **Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8012315480). **Branches:** `claude/serene-ptolemy-ptkoz0` (#1414) and `claude/inspiring-turing-x5jzab` (#1418), continued without rewriting history.
+**Base:** `main` @ `89ee1cf5`, then `aed0ebd7`. **Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8012315480). **Branches:** `claude/serene-ptolemy-ptkoz0` (#1414) and `claude/inspiring-turing-x5jzab` (#1418), continued without rewriting history.
 
 Nothing is qualified, admitted, merged or deployed. No model was downloaded or run. All data is synthetic.
 
@@ -13,11 +13,14 @@ Nothing is qualified, admitted, merged or deployed. No model was downloaded or r
 | #1271 | Merged on 2026-12-23 as `35c95247`. #1414 has that merge and its fixes on top | Done |
 | #1274, #1275, #1282, #1325 | Nothing left to land once the two above merge | Close after that |
 
-Either can land first. They conflict only in `test/manifest.json`: keep every entry of both. Against #1367, also keep its `runner` lanes for `intel-curriculum`, `intel-longitudinal-eval`, `intel-research-gaps` and `intel-negative-suite`. #1386 edits the same invariant entries as #1418: for `PM-11` to `PM-13`, take "no known divergences" from #1386 and the PM-13 statement and generator from #1418. That merge was tried: 229/229, 58 of 58 mutants detected.
+Either can land first. They conflict only in `test/manifest.json`: keep every entry of both. #1386 edits the same invariant entries as #1418: for `PM-11` to `PM-13`, take "no known divergences" from #1386 and the PM-13 statement and generator from #1418. That merge was tried: 229/229, 58 of 58 mutants detected.
 
-After `main` moved to `35c95247`, the same tree plus the faster runner of #1468: **`npm test` 546 of 546 suites, 35,656 checks**, and the 14 deferred `intel-*` suites pass too.
+Checked on `main` at `aed0ebd7`, where #1271, #1367 and #1413 have merged:
 
-Before that, on `89ee1cf5`: `main` + #1414 + #1418 + #1367 + #1413, merged in a scratch tree: **78 suites run, 0 failed**. That is every `intel-*` suite plus `changelog`, `contract-index` and `test-manifest`. On `main` alone, `intel-model-validation` (289/293) and `intel-negative-knowledge` (95/100) fail; #1418 fixes both.
+- #1414 + #1418 in a scratch tree: **78 of 78** suites pass. That is every `intel-*` suite plus `changelog`, `contract-index` and `test-manifest`.
+- `npm test` on each branch alone, before its last small commit: 546 of 546 suites (35,773 checks on #1414, 35,768 on #1418).
+- `intel-sandbox` as an unprivileged user: 296/296, the same as root.
+- On `main` alone, `intel-model-validation` (289/293) and `intel-negative-knowledge` (95/100) fail. In a shallow clone, `intel-repair-replay` (76/77) does too. #1418 fixes all three. They are `deferred`, so CI does not show it.
 
 ## Issues
 
@@ -45,7 +48,7 @@ Every issue has two acceptance criteria. The second is the same for all: test co
 | #1117 | #1414, #1418 | Mock runtimes pass the contract; no remote fallback without approval | `intel-runtime` 149/149 | remote |
 | #1118 | #1414 | Safe budgets for synthetic hosts; unknown hardware is refused | `intel-hardware` 96/96 | hardware |
 | #1119 | #1414 | Unapproved or revoked models cannot be selected; no downloads | `intel-model-registry` 138/138 | licences |
-| #1120 | #1418, #1414 | Budget and provenance hold; revoked and quarantined records are excluded | `intel-context` 152/152 | — |
+| #1120 | #1418, #1414 | Budget and provenance hold; revoked and quarantined records are excluded | `intel-context` 161/161 | — |
 | #1121 | #1414 | Overload and unsupported tasks fail safely | `intel-routing` 99/99 | — |
 | #1122 | #1414 | The harness works with mocks; no model result is reported | `intel-bench` 145/145 | model, held-out |
 | #1123 | #1414 | Correct citations; abstains without evidence | `intel-repository-comprehension` 47/47 | release |
@@ -54,7 +57,7 @@ Every issue has two acceptance criteria. The second is the same for all: test co
 | #1127 | #1414 | Synthetic regressions found; unauthorized actions denied | `intel-secure-coding-specialist` 48/48 | — |
 | #1129 | #1414 | Escape, network and secret canaries fail closed | `intel-sandbox` 296/296 | docker |
 | #1132 | #1414 | Missing or failing gates prevent promotion | `intel-qualification` 94/94 | levels |
-| #1133 | #1414 | Unauthorized writes and protected-branch changes are rejected (mock GitHub) | `intel-pr-submit` 105/105 | identity |
+| #1133 | #1414 | Unauthorized writes and protected-branch changes are rejected (mock GitHub) | `intel-pr-submit` 107/107 | identity |
 | #1134 | #1414 | Mandatory negative tests pass before qualification | `intel-negative-suite` 33/33 | — |
 | #1135 | #1414 | Changed cohorts are told apart from improvement | `intel-longitudinal-eval` 88/88 | levels, held-out |
 | #1136 | #1414 | Known synthetic gaps surface without invented evidence | `intel-research-gaps` 63/63 | — |
@@ -89,6 +92,7 @@ Three review agents of this session, working without its notes, tried to break t
 - **Pull request approval (#1133):** the title and body were not covered by the signature, and a hand-made verification record was accepted.
 - **Promotion (#1132):** an assessment made under another contract could be used, and one run counted as three windows.
 - **Accounting fixtures (#1113):** lending pools could lose value without an owner, or raise the share price on a write-off.
+- **Context (#1120):** text written in invisible Unicode characters reached the prompt.
 - **Data leakage report (#1116):** the gate accepted data collected after the run.
 
 ## Known limits

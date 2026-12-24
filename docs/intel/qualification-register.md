@@ -46,7 +46,7 @@ Every row is implemented and tested with synthetic data, offline. None may read 
 
 ## Evidence
 
-Run offline on 2026-12-23, on Node 22.24, by the session that made the change. The tree was `main` at `89ee1cf5` with pull requests #1414, #1418, #1367 and #1413 merged in.
+Run offline on 2026-12-24, on Node 22.24, by the session that made the change. The tree was `main` at `aed0ebd7` with pull requests #1414 and #1418 merged in.
 
 | Capability | Suite | Passed |
 |---|---|---|
@@ -61,7 +61,7 @@ Run offline on 2026-12-23, on Node 22.24, by the session that made the change. T
 | INT-059 | `test/intel-secure-coding-specialist.mjs` | 48/48 |
 | INT-061 | `test/intel-sandbox.mjs` | 296/296 |
 | INT-064 | `test/intel-qualification.mjs` | 94/94 |
-| INT-065 | `test/intel-pr-submit.mjs` | 105/105 |
+| INT-065 | `test/intel-pr-submit.mjs` | 107/107 |
 | INT-066 | `test/intel-negative-suite.mjs` | 33/33 |
 | INT-067 | `test/intel-longitudinal-eval.mjs` | 88/88 |
 | INT-068 | `test/intel-research-gaps.mjs` | 63/63 |
