@@ -189,7 +189,7 @@ Owner steps (not run):
 
 1. `npx wrangler r2 bucket create defiscoring-revocation-ledger`.
 2. Optionally, add a bucket lock rule on the `revocations/` prefix, so objects cannot be deleted or overwritten on the platform side as well as by the module's create-only write: `npx wrangler r2 bucket lock add defiscoring-revocation-ledger --name revocations-indefinite --prefix revocations/ --retention-indefinite`. A bucket with lock rules cannot be emptied until the rules are removed. Retention is the owner's decision.
-3. Add the binding above to `wrangler.jsonc` in its own pull request. The revocation handlers then write entries through `appendRevocation(env.REVOCATION_LEDGER, …)`; that wiring is separate work.
+3. Add the binding above to `wrangler.jsonc` in its own pull request. The `revocation-ledger` job then starts recording by itself (see "Writer" below); apply migration 0076 first. Add `"revocation-ledger": { cron: "*/15 * * * *", interval_ms: 15 * MIN, owner_issue: "#751" }` to `JOB_CATALOG` (`worker/lib/job-lag.js`) in the same pull request, so that the Health page warns when the job stops or fails. It is left out until then, because a job that is off would show as a gap in the job baseline (#148).
 
 ## Revocation ledger in R2
 
@@ -202,7 +202,9 @@ Decision by the owner, 2026-12-16 (#531, #751): production keeps the record of r
 - **Failures.** A bucket failure returns `write_failed`. The caller must surface it; it is never dropped silently.
 - **Read on restore.** `listRevocationsSince` re-hashes every object against its key. A missing, unreadable, altered or invalid object, a malformed key, or a key whose time is not the entry's is reported as a problem (key and reason only) and is not returned as an entry.
 - **Re-apply.** `reapplyAfterRestore` is idempotent and returns counts (`revoked`, `already_revoked`, `absent`, per kind). With the production tables (migrations 0006, 0013 and 0015), sessions, wallet connections and identities are deleted, and API keys get `revoked_at` in ms.
-- **Binding.** The R2 bucket is **owner-provisioned**. This change makes no wrangler change and registers no binding. Writing entries from the revocation handlers waits for that binding.
+- **Binding.** The R2 bucket is **owner-provisioned**. There is no wrangler change and no binding.
+- **Writer.** Triggers (migration 0076) put each revocation in `revocation_outbox` in the same write that revokes, whichever handler did it. The `revocation-ledger` job (every 15 minutes, `worker/lib/revocation-outbox.js`) writes the entry to R2 and removes the row only when the ledger holds exactly that entry. A failing bucket never blocks a sign-out: the row stays, the run is recorded as failed, and the next run tries again. Until the bucket is bound nothing is queued and the job does not run.
+- **Limits of the writer.** Revocations made before the first run with the bucket, or in the minutes before a restore and not yet copied, are not in the ledger. After a restore, end every session anyway. The triggers do not know who revoked, so `actor_role` is `unrecorded`; the audit log has it. Suspensions, role changes and account deletions are not ledger kinds; see `restore-guard.js` and the corrective ledger.
 - **Rehearsal.** `node scripts/restore-rehearsal.mjs --revocations r2` runs the R2 form offline. The fixture's revocations are appended to an in-memory R2 fake (`test/lib/replay.mjs`), then read back, verified and re-applied. Deletions and billing still come from the fixture's corrective ledger. The checks hold the database to the fixture's full ledger, so a missing, partial or tampered R2 ledger fails them. The R2 form adds the check `revocation_ledger_verified`. Test: `test/revocation-ledger.mjs`.
 
 ## Coordinated restore (added 2026-12-16)
