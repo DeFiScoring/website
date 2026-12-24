@@ -67,11 +67,16 @@
   function wallet() { return window.DefiState && window.DefiState.wallet; }
   function workerUrl() { return (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, ""); }
 
+  function httpError(status) { const e = new Error("HTTP " + status); e.status = status; return e; }
+  // A refusal (401, 403) is not an outage (#1043): the copy cached in this
+  // browser is not shown in its place, and no edit is taken.
+  function refused(e) { return e.status === 401 || e.status === 403; }
+
   // ── Storage ──────────────────────────────────────────────────────────────
   async function loadRemote(addr) {
     const url = workerUrl();
     const res = await fetch(url + "/api/watchlist/" + addr);
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!res.ok) throw httpError(res.status);
     const j = await res.json();
     if (!j.success) throw new Error(j.error || "unknown error");
     return j.items || [];
@@ -83,7 +88,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items }),
     });
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!res.ok) throw httpError(res.status);
     const j = await res.json();
     if (!j.success) throw new Error(j.error || "unknown error");
     return true;
@@ -97,7 +102,8 @@
   }
 
   // ── State ────────────────────────────────────────────────────────────────
-  let mode = "unknown"; // "remote" | "local"
+  let mode = "unknown"; // "remote" | "local" | "refused"
+  let refusal = null;   // { status, unsaved } while mode is "refused"
   let items = [];
   let mounted = false;
 
@@ -107,6 +113,7 @@
       items = await loadRemote(addr);
       mode = "remote";
     } catch (e) {
+      if (refused(e)) { items = []; mode = "refused"; refusal = { status: e.status, unsaved: false }; return; }
       console.info("[watchlist] using local storage:", e.message);
       items = loadLocal(addr);
       mode = "local";
@@ -115,10 +122,16 @@
   async function persist() {
     const addr = wallet();
     if (!addr) return;
+    if (mode === "refused") return;
     saveLocal(addr, items); // always cache locally
     if (mode === "remote") {
       try { await saveRemote(addr, items); }
       catch (e) {
+        if (refused(e)) {
+          items = []; mode = "refused"; refusal = { status: e.status, unsaved: true };
+          renderInto(document.getElementById("defi-watchlist"));
+          return;
+        }
         console.warn("[watchlist] remote save failed, demoting to local:", e.message);
         mode = "local";
         renderInto(document.getElementById("defi-watchlist"));
@@ -131,6 +144,12 @@
     const addr = wallet();
     if (!addr) return '<div class="defi-wl__banner defi-wl__banner--warn">Connect a wallet to start a watchlist.</div>';
     if (mode === "remote") return '<div class="defi-wl__banner defi-wl__banner--ok">Synced to your account · ' + items.length + ' item' + (items.length === 1 ? '' : 's') + '</div>';
+    if (mode === "refused") {
+      const change = refusal.unsaved ? " Your last change was not saved." : " Nothing was deleted.";
+      return '<div class="defi-wl__banner defi-wl__banner--warn" role="status">' + (refusal.status === 401
+        ? "Your session has ended, so your watchlist could not be loaded." + change + " Sign in again to see it."
+        : "You do not have access to this watchlist." + change) + '</div>';
+    }
     if (mode === "local")  return '<div class="defi-wl__banner defi-wl__banner--warn">Syncing locally only — DeFi Scoring backend offline. Items live in this browser until the server is reachable again.</div>';
     return '';
   }
@@ -155,13 +174,16 @@
     injectStyle();
     const addr = wallet();
     const protocolOptions = POPULAR_PROTOCOLS.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join("");
-    const itemsHtml = items.length
+    const editable = addr && mode !== "refused";
+    const itemsHtml = mode === "refused" ? "" : items.length
       ? '<ul class="defi-wl__items">' + items.map(itemRow).join("") + '</ul>'
+      : mode === "local"
+      ? '<div class="defi-wl__empty">Your saved watchlist could not be loaded. This is not an empty list.</div>'
       : '<div class="defi-wl__empty">No items yet — add a protocol or paste a token contract.</div>';
     host.innerHTML = `
       <div class="defi-wl">
         ${banner()}
-        ${addr ? `
+        ${editable ? `
           <div class="defi-wl__add">
             <select class="defi-wl__select" id="defi-wl-protocol" aria-label="Protocol">
               <option value="">Add protocol…</option>
@@ -173,7 +195,7 @@
         ` : ''}
         ${itemsHtml}
       </div>`;
-    if (!addr) return;
+    if (!editable) return;
 
     host.querySelector("#defi-wl-protocol").addEventListener("change", async (e) => {
       const slug = e.target.value;

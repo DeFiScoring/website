@@ -56,7 +56,7 @@ Each factor group is one dimension, mapped to the #177 common keys. The factor s
 - First-party data is planned (`concentration` is in `first_party_planned`). Until it exists, external data gives `later_first_party`.
 
 **liveness** (#177 `operational_dependencies`). Halt hours, and weighted degraded hours, within the window, clipped to it. With none recorded, the output is the dated statement "No halt or degraded period recorded in the N-day window to <date>." First-party data is planned (`liveness`), so external data lowers confidence. A review older than its maximum age is `stale`.
-- Halts and degraded periods are facts about the network (`network_halt`, `network_degraded`). A gap in our own observation (`observation_gaps`) is `observation_dropout`: it adds no severity, lowers confidence, and is stated in the no-halt sentence ("in the H observed hours (G hours unobserved)"). Overlapping gaps count once. A window with no observation at all is `insufficient` (`liveness_unobserved`), never "no halt recorded".
+- Halts and degraded periods are facts about the network (`network_halt`, `network_degraded`). A gap in our own observation (`observation_gaps`) is `observation_dropout`: it adds no severity, lowers confidence, and is stated in the no-halt sentence ("in the H observed hours (G hours unobserved)"). Overlapping gaps count once. Time both halted and degraded counts as halted only. A window with no observation at all is `insufficient` (`liveness_unobserved`), never "no halt recorded".
 
 **custody** (#177 `governance`). A protocol-level freeze or admin capability. "None" is recorded as observed, with a source and date, never assumed. A capability that has not been observed is `insufficient`.
 
@@ -122,3 +122,4 @@ Implementation check, not validation: `topShare`, `outageHours` and `unobservedH
 ## Change history
 - 0.1.0-draft (2026-12-10): first slice. Five factor groups, later-first-party confidence, observed custody, ladder liquidity with capitalization never read, cohort status and gate artifacts. Thresholds null. No reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
+- 2026-12-23 (0.1.0-draft, owner decision, #187): time both halted and degraded counts as halted only. Thresholds stay null; no output was published.

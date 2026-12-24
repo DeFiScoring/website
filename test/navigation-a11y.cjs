@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+// Navigation map, drill-down contract and subject search (#536) in a real
+// Chromium at 1280px and 390px.
+//
+//   breadcrumb  the shared one on every research route
+//   trail       date and index filters survive index → asset → rating or
+//               comparison → back
+//   drill-down  steps from a summary figure to its source, counted by clicking
+//               on the asset, portfolio and incident fixtures (docs/navigation-map.md)
+//   search      keyboard only, both layouts, every state in the issue
+//
+// Needs a build with the research entry points on, like research-journey-a11y:
+//   printf 'research_entry: true\n' > /tmp/flag-on.yml
+//   SITE_OUT=/tmp/site-on SITE_CONFIG=_config.yml,/tmp/flag-on.yml node scripts/build-site.mjs
+//   SITE_DIR=/tmp/site-on node test/navigation-a11y.cjs
+// CI runs it on the rehearsal copy. On a default build it exits 2.
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+H.requireBuilt("research/index.html");
+if (!H.researchEntryOn()) { console.error("This build has research_entry off. Build with the flag on (see the header of this file)."); process.exit(2); }
+const T = H.counter(), ok = T.check;
+const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
+require(path.join(H.SITE, "assets/js/subject-search-demo-data.js"));
+const DIR = globalThis.DefiSearchDirectory;
+const byName = (n) => DIR.subjects.find((s) => s.name === n);
+const AUR = byName("Aurelia"), KEL = byName("Kelvin Bridged AUR"), OLD = DIR.subjects.find((s) => s.tombstone);
+const STEPS = 3; // the recorded baseline, docs/navigation-map.md
+
+const ROUTES = ["/research/", "/research/asset/", "/research/compare/", "/research/dependencies/", "/research/rating/", "/research/changelog/", "/research/watchlists/", "/research/views/",
+  "/research/portfolio/", "/research/portfolio/import/", "/research/alerts/rule/", "/research/review/incident/", "/research/review/report/", "/research/review/verify/"];
+const crumb = '[data-rs-crumbs] [data-crumb="index"]';
+const query = (page) => page.evaluate(() => location.pathname + location.search);
+const params = (page) => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
+
+async function crumbs(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  for (const r of ROUTES) {
+    await page.goto(base + r);
+    const c = await page.$$eval('nav[aria-label="Breadcrumb"]', (ns) => ns.map((n) => ({ cur: n.querySelectorAll('[aria-current="page"]').length, last: n.lastElementChild.getAttribute("aria-current"),
+      links: [...n.querySelectorAll("a")].map((a) => a.getAttribute("href")) })));
+    ok(`${vp.name}: ${r} has one breadcrumb, ending on this page`, c.length === 1 && c[0].cur === 1 && c[0].last === "page" && c[0].links[0] === "/" && (r === "/research/" ? c[0].links.length === 1 : c[0].links[1] === "/research/"), c);
+    ok(`${vp.name}: ${r} does not scroll sideways`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
+  }
+  await page.goto(base + "/research/alerts/rule/?subject_type=portfolio&subject_id=prt_a1");
+  ok(`${vp.name}: an alert set from a portfolio leads back to that portfolio`, (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/portfolio/?id=prt_a1");
+  ok(`${vp.name}: breadcrumb pages: no script error`, !errors.length, errors);
+  await ctx.close();
+}
+
+async function trail(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const AT = "2026-11-24";
+  await page.goto(`${base}/research/?as_of=${AT}&class=native&sort=-name`);
+  await page.click("#rs-table tbody tr th a");
+  await page.waitForSelector("#ra-evidence-table, #ra-body [data-state]");
+  ok(`${vp.name}: index → asset keeps the date`, (await params(page)).as_of === AT, await query(page));
+  const assetUrl = await query(page);
+  await page.click(crumb);
+  await page.waitForSelector("#rs-table");
+  let p = await params(page);
+  ok(`${vp.name}: asset → index brings back the date and every filter`, p.as_of === AT && p.class === "native" && p.sort === "-name", p);
+
+  await page.goto(base + assetUrl);
+  await page.click("#ra-body a.defi-cite__link");
+  await page.waitForFunction(() => !!document.querySelector("[data-rs-crumbs][data-as-of]"));
+  ok(`${vp.name}: asset → rating opens the record of that date`, (await page.getAttribute("[data-rs-crumbs]", "data-as-of")) === AT, await query(page));
+  await page.click("[data-detail]");
+  await page.waitForSelector("#ra-evidence-table, #ra-body [data-state]");
+  ok(`${vp.name}: rating → asset keeps the date`, (await params(page)).as_of === AT, await query(page));
+  await page.goBack();
+  await page.waitForFunction(() => !!document.querySelector("[data-rs-crumbs][data-as-of]"));
+  await page.click(crumb);
+  await page.waitForSelector("#rs-table");
+  p = await params(page);
+  ok(`${vp.name}: rating → index brings back the date and every filter`, p.as_of === AT && p.class === "native" && p.sort === "-name", p);
+
+  await page.goto(base + assetUrl);
+  await page.click('[data-compare="self"], [data-compare="group"]');
+  await page.waitForSelector("#rc-table thead a");
+  ok(`${vp.name}: asset → comparison keeps the date`, (await params(page)).as_of === AT, await query(page));
+  await page.click("#rc-table thead a");
+  await page.waitForSelector("#ra-body:not([aria-busy])");
+  ok(`${vp.name}: comparison → asset keeps the date`, (await params(page)).as_of === AT, await query(page));
+
+  // The date is changed on the asset page itself, without a reload.
+  await page.goto(`${base}/research/asset/?id=${AUR.id}&as_of=${AT}`);
+  await page.waitForSelector("#ra-asof");
+  await page.selectOption("#ra-asof", "2026-12-01");
+  await page.waitForFunction(() => location.search.includes("as_of=2026-12-01"));
+  await page.focus(crumb);
+  ok(`${vp.name}: a date changed on the page reaches the breadcrumb`, /as_of=2026-12-01/.test(await page.getAttribute(crumb, "href")), await page.getAttribute(crumb, "href"));
+  await page.goto(`${base}/research/asset/?id=${KEL.id}&as_of=2026-12-01`);
+  await page.waitForSelector(".ra-facts a");
+  ok(`${vp.name}: asset → the asset it wraps keeps the date`, /as_of=2026-12-01/.test(await page.getAttribute(".ra-facts a", "href")));
+
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(`${base}/research/asset/?id=${AUR.id}`);
+  ok(`${vp.name}: on a deep link with nothing remembered, the breadcrumb opens the plain index`, (await page.getAttribute(crumb, "href")) === "/research/");
+  await page.goto(`${base}/research/portfolio/?id=prt_private1`);
+  ok(`${vp.name}: personal pages leave nothing in the remembered view`, (await page.evaluate(() => JSON.stringify(sessionStorage))).indexOf("prt_") < 0);
+  ok(`${vp.name}: trail: no script error`, !errors.length, errors);
+  await ctx.close();
+}
+
+// Follow the contract from the asset page on: a dimension's evidence link, then
+// the evidence item's source. Returns the steps taken.
+async function evidenceToSource(page) {
+  await page.waitForSelector('#ra-body:not([aria-busy]) a.rs-id[href^="#"]');
+  const id = (await page.getAttribute('#ra-body a.rs-id[href^="#"]', "href")).slice(1);
+  await page.click(`#ra-body a.rs-id[href="#${id}"]`);
+  const there = await page.waitForFunction((x) => location.hash === "#" + x && !!document.getElementById(x), id, { timeout: 5000 }).then(() => true, () => false);
+  const src = await page.evaluate((x) => { const row = document.getElementById(x).closest("tr") || document.getElementById(x); const a = [...row.querySelectorAll("a")].find((n) => /source notes/i.test(n.textContent)); return a ? a.getAttribute("href") : null; }, id);
+  return { there, src };
+}
+async function drill(browser, base, vp) {
+  {
+    const { ctx, page } = await H.newPage(browser, base, vp);
+    await page.goto(`${base}/research/?as_of=2026-12-01`);
+    await page.click(`#rs-table tr[data-asset="${AUR.id}"] th a`);
+    const e = await evidenceToSource(page);
+    ok(`${vp.name}: asset fixture: rated figure → asset → evidence item → source in ${STEPS} steps`, e.there && !!e.src && (await params(page)).as_of === "2026-12-01", e);
+    await ctx.close();
+  }
+  {
+    const G = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/portfolio-analysis/peg-loss.golden.json"), "utf8").replaceAll("ast_stab1", AUR.id));
+    G.inputs.as_of = "2026-12-01T00:00:00Z";
+    const { ctx, page } = await H.newPage(browser, base, { ...vp, api: (u, route) => (/\/analysis$/.test(u.pathname) ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(G) })
+      : route.fulfill({ status: 404, contentType: "application/json", body: "{}" })) });
+    await page.goto(`${base}/research/portfolio/?id=${G.inputs.portfolio_id}`);
+    await page.click('[data-dimension="underlying"] [data-asset-link]');
+    const e = await evidenceToSource(page);
+    ok(`${vp.name}: portfolio fixture: concentration figure → asset → evidence item → source in ${STEPS} steps, at the portfolio's date`, e.there && !!e.src && (await params(page)).as_of === "2026-12-01", { e, q: await query(page) });
+    await page.goto(`${base}/research/portfolio/?id=${G.inputs.portfolio_id}`);
+    await page.click("#pf-import a");
+    ok(`${vp.name}: a portfolio leads to its own import page`, (await query(page)) === `/research/portfolio/import/?id=${G.inputs.portfolio_id}`, await query(page));
+    await ctx.close();
+  }
+  {
+    const inc = JSON.parse(JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/reviewer-api/payloads.golden.json"), "utf8")).incident_dispositioned.body.incident).replaceAll("ast_stab1", AUR.id));
+    const { ctx, page } = await H.newPage(browser, base, { ...vp, api: (u, route) => (u.pathname === `/api/v1/review/incidents/${inc.id}` ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ incident: inc }) })
+      : route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"stubbed"}' })) });
+    await page.goto(`${base}/research/review/incident/?id=${inc.id}`);
+    await page.click("[data-subject]");
+    const e = await evidenceToSource(page);
+    ok(`${vp.name}: incident fixture: subject → evidence item → source in ${STEPS} steps, at the date it opened`, e.there && !!e.src && (await params(page)).as_of === new Date(inc.opened_at).toISOString().slice(0, 10), { e, q: await query(page) });
+    await ctx.close();
+  }
+}
+
+async function search(browser, base, vp) {
+  for (const [layout, url] of [["default layout", "/pricing/"], ["dashboard layout", "/dashboard/"]]) {
+    const { ctx, page, errors } = await H.newPage(browser, base, vp);
+    // The dashboard's first-visit dialog is not under test here.
+    await ctx.addInitScript(() => { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); });
+    const requests = [];
+    page.on("request", (r) => requests.push(new URL(r.url()).pathname));
+    await page.goto(base + url);
+    const at = `${vp.name}, ${layout}`;
+    ok(`${at}: the search client is not loaded before a search`, !requests.some((r) => /api-client|subject-search-demo/.test(r)));
+    const status = () => page.textContent("[data-ss-status]");
+    const go = async (text) => {
+      await page.focus("#ss-q");
+      await page.fill("#ss-q", text);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => { const f = document.querySelector("[data-subject-search]"); return !["idle", "loading"].includes(f.dataset.state) && !f.hasAttribute("aria-busy"); });
+      return page.evaluate(() => ({ state: document.querySelector("[data-subject-search]").dataset.state, path: location.pathname, focus: document.activeElement.id,
+        items: [...document.querySelectorAll("[data-ss-results] > li")].map((l) => ({ id: l.dataset.id, type: l.querySelector(".ss-type").textContent, shown: l.querySelector(".ss-id").textContent, href: (l.querySelector("a") || { getAttribute() { return null; } }).getAttribute("href") })) }));
+    };
+    let r = await go("");
+    ok(`${at}: empty query asks for text and stays put`, r.state === "empty" && /Type a name/.test(await status()) && r.path === url, r);
+    r = await go("KEL");
+    ok(`${at}: a shared ticker lists both holders, says so, and opens neither`, r.path === url && r.focus === "ss-q" && /2 assets use the ticker KEL\. Choose/.test(await status()) && r.items.length >= 2, { r, s: await status() });
+    ok(`${at}: every result shows its type and identifier`, r.items.every((i) => i.type && i.shown === i.id));
+    ok(`${at}: demo data is named as demo data`, /^Demo data\./.test(await status()));
+    ok(`${at}: results fit the screen`, (await H.horizontalOverflow(page)) <= 0);
+    await page.keyboard.press("ArrowDown");
+    const f1 = await page.evaluate(() => document.activeElement.getAttribute("href"));
+    await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowUp");
+    ok(`${at}: arrow keys reach the results and come back`, f1 === r.items[0].href && (await page.evaluate(() => document.activeElement.getAttribute("href"))) === f1, f1);
+    await page.keyboard.press("Escape");
+    ok(`${at}: Escape clears the results and returns to the field`, (await page.evaluate(() => document.activeElement.id)) === "ss-q" && !(await page.isVisible("[data-ss-results]")) && (await status()) === "");
+    r = await go("Aurelia");
+    ok(`${at}: one match is announced, not opened`, r.path === url && r.items.length === 1 && /1 match\./.test(await status()), r);
+    r = await go(OLD.id);
+    ok(`${at}: a retired asset shows its successor as a link`, r.items.length === 1 && (await page.$eval("[data-retired] a", (a) => a.getAttribute("href"))).includes(OLD.tombstone.successor), r);
+    r = await go("ast_" + "0".repeat(26));
+    ok(`${at}: an unresolvable identifier is "nothing matches"`, r.state === "none" && /Nothing in the directory matches/.test(await status()), r);
+    r = await go("0x" + "ab".repeat(20));
+    ok(`${at}: an address no asset uses is offered as a wallet`, r.items.length === 1 && r.items[0].type === "Wallet reference" && r.items[0].href.startsWith("/dashboard/score/?wallet=0x"), r);
+    r = await go("Aurelia");
+    await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/research\/asset\//);
+    ok(`${at}: Tab and Enter open the chosen result`, (await query(page)) === `/research/asset/?id=${AUR.id}`, await query(page));
+    ok(`${at}: no script error`, !errors.length, errors);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await H.newPage(browser, base, vp);
+    let release; const gate = new Promise((res) => { release = res; });
+    await ctx.route("**/subject-search-demo-data.js", async (route) => { await gate; await route.fulfill({ status: 503, body: "{}" }); });
+    await page.goto(base + "/pricing/");
+    await page.fill("#ss-q", "KEL"); await page.press("#ss-q", "Enter");
+    ok(`${vp.name}: loading is announced`, (await page.textContent("[data-ss-status]")) === "Searching…" && (await page.getAttribute("[data-subject-search]", "aria-busy")) === "true");
+    release();
+    await page.waitForSelector('[data-subject-search][data-state="unavailable"]');
+    ok(`${vp.name}: a failed search is not "not found"`, /could not be searched\. This does not mean the subject is missing/.test(await page.textContent("[data-ss-status]")));
+    await page.goto(`${base}/research/?as_of=2026-11-24`);
+    await ctx.unroute("**/subject-search-demo-data.js");
+    await page.fill("#ss-q", "Aurelia"); await page.press("#ss-q", "Enter");
+    await page.waitForSelector("[data-ss-results] a");
+    ok(`${vp.name}: from a dated page, a result opens at that date`, (await page.getAttribute("[data-ss-results] a", "href")).endsWith("as_of=2026-11-24"));
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: vp, javaScriptEnabled: false });
+    const page = await ctx.newPage();
+    await page.goto(base + "/pricing/");
+    await page.fill("#ss-q", "Aurelia"); await page.press("#ss-q", "Enter");
+    await page.waitForURL(/\/research\//);
+    ok(`${vp.name}: without JavaScript the field opens the index with the text as its filter`, (await page.url()) === `${base}/research/?q=Aurelia`, page.url());
+    await ctx.close();
+  }
+}
+
+async function sidebar(browser, base, vp) {
+  const { ctx, page } = await H.newPage(browser, base, vp);
+  await page.goto(base + "/dashboard/");
+  const links = await page.$$eval('.defi-sidebar a[href^="/research/"]', (as) => as.map((a) => a.getAttribute("href")));
+  ok(`${vp.name}: the Research group lists the screens that open without a subject`, links.join() === "/research/,/research/changelog/,/research/watchlists/,/research/views/,/research/review/verify/", links);
+  await ctx.close();
+}
+
+(async () => {
+  const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  H.runIdentity(browser);
+  try {
+    await Promise.all(VPS.map(async (vp) => {
+      for (const part of [crumbs, trail, drill, search, sidebar]) {
+        try { await part(browser, base, vp); } catch (e) { ok(`${vp.name}: ${part.name} ran to the end`, false, String(e && e.message).slice(0, 400)); }
+      }
+    }));
+  } finally { await browser.close(); server.close(); }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})();

@@ -5,7 +5,7 @@ import { guard, seal, open, rotate, restoreSnapshot, exitManifest, offboard, CHA
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
-  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 300)));
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 300)));
 }
 const now = "2026-12-15T00:00:00Z";
 const key = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -26,6 +26,13 @@ const userA = (channel, extra = {}) => ({ user_id: "u_a", tenant_id: "ten_A", ro
   }
   const stale = guard(store, userA("admin", { roles: ["tenant_admin"], access_review_valid_until: "2026-12-01T00:00:00Z" }), { now });
   check("admin without a current access review is refused", stale.read("rpt_a1").status === 403);
+  const listed = stale.list(), counted = stale.count();
+  check("admin without a current access review cannot list or count either", listed.status === 403 && counted.status === 403 && !/rpt_|book_|items|"count"/.test(JSON.stringify([listed, counted])), [listed, counted]);
+  const orphans = new Map([["rpt_x", { id: "rpt_x", kind: "report", file_name: "x.pdf" }], ["rpt_n", { id: "rpt_n", tenant_id: null, kind: "report" }]]);
+  for (const tenant_id of [undefined, null]) {
+    const g = guard(orphans, { ...userA("api"), tenant_id }, { now });
+    check(`a principal with tenant ${tenant_id} matches no record, not even one without a tenant`, g.read("rpt_x").status === 404 && g.read("rpt_n").status === 404 && g.count().body.count === 0);
+  }
   const audit = [];
   guard(store, userA("api"), { now, audit }).read("rpt_b1");
   check("a denied cross-tenant attempt is audited without the target id", audit[0].outcome === "denied" && audit[0].target === "redacted");
@@ -46,6 +53,9 @@ const userA = (channel, extra = {}) => ({ user_id: "u_a", tenant_id: "ten_A", ro
   const restored = restoreSnapshot(older, [{ id: "rpt_a1", kind: "deleted" }, { id: "book_a1", kind: "restricted" }]);
   check("a deletion restriction survives restoring an older snapshot", restored.get("rpt_a1").deleted && restored.get("rpt_a1").envelope === null && guard(restored, userA("api"), { now }).read("rpt_a1").status === 404);
   check("restricted material stays inaccessible after restore; permitted evidence is restored", guard(restored, userA("ui"), { now }).read("book_a1").status === 404 && guard(restored, userA("ui"), { now }).read("rpt_a2").status === 404 && restored.get("rpt_b1").tenant_id === "ten_B");
+  const odd = restoreSnapshot(older, [{ id: "rpt_a1", kind: "legal_hold_v2" }, { id: "book_a1", kind: "deleted" }, { id: "book_a1", kind: "restricted" }]);
+  check("an unknown restriction kind restricts the record instead of being ignored", guard(odd, userA("api"), { now }).read("rpt_a1").status === 404);
+  check("a later restriction never brings a deleted record's content back", odd.get("book_a1").deleted === true && odd.get("book_a1").envelope === null);
   const m = await exitManifest(restored, "ten_A", { requested_at: now });
   check("portable exit manifest lists only permitted records with digests and excludes restricted/deleted with reasons", m.included.length === 0 && m.excluded.length === 3);
   check("…exclusions carry reasons but no ids", m.excluded.length === 3 && m.excluded.every((e) => !/rpt_|book_/.test(e.ref)));

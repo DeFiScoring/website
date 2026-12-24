@@ -68,7 +68,8 @@ export async function scheduledMarketIngest(env, opts = {}) {
  *   subjects: [{ subject_type, subject_id, provider_ids: { [source_id]: id } }]
  *            or listSubjects(env) → same (the registry's eligible list, #153/#154)
  *   transport(req, { signal })       → { status, text, headers? }
- *   evidence: { put(key, text) }     raw-response store (#114/#196); absent → hash only
+ *   evidence: { put(key, text) }     raw-response store (#114/#196); required: without it
+ *                                    nothing is requested or written (evidence_unavailable)
  *   budgets, now(), allowRecorded, timeoutMs
  * }
  * Throws only on programming errors or a failing evidence store (rows are
@@ -83,7 +84,7 @@ export async function runMarketIngest(env, opts = {}) {
 
   return withJobRun(env, JOB, async (run) => {
     const subjects = await subjectList(env, opts);
-    const m = { subrequests: 0, rows_read: 0, rows_written: 0, wall_ms: 0, raw_stored: 0, raw_pending: 0 };
+    const m = { subrequests: 0, rows_read: 0, rows_written: 0, wall_ms: 0, raw_stored: 0 };
     const outcomes = {};            // subject_id → { "<source>|<dataset>": outcome }
     const sources = {};             // source_id → { state, reason }
     const partitions = [];
@@ -97,6 +98,12 @@ export async function runMarketIngest(env, opts = {}) {
     }
     if (!enabled.length || !subjects.length) {
       return { outcome: "skipped", detail: !enabled.length ? "no-enabled-source" : "no-subjects", sources, metrics: m, partitions, outcomes };
+    }
+
+    // #196: an observation without its stored evidence is unavailable, so none is fetched.
+    if (typeof opts.evidence?.put !== "function") {
+      for (const src of enabled) sources[src.source_id] = { state: "unavailable", reason: "evidence_unavailable" };
+      return { outcome: "failed", errorClass: "evidence_unavailable", attempted: 0, succeeded: 0, failed: 0, subrequests: 0, sources, metrics: m, partitions, outcomes };
     }
 
     const ctx = { db, env, run, now, opts, budgets, m, outcomes, started };
@@ -222,8 +229,8 @@ async function ingestBatch(ctx, src, dataset, batch) {
 
   // Raw evidence first: no row is written without the body it came from.
   const rawKey = `market/${src.source_id}/${res.hash}.json`;
-  if (opts.evidence && typeof opts.evidence.put === "function") { await opts.evidence.put(rawKey, res.text); m.raw_stored++; }
-  else m.raw_pending++;
+  await opts.evidence.put(rawKey, res.text);
+  m.raw_stored++;
 
   let completed = 0;
   for (const s of batch) {
@@ -303,7 +310,7 @@ export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) 
     source_id: src.source_id, licence_id: src.licence_id || "unregistered",
     observed_at: new Date(observed_at).toISOString(), ingested_at: new Date(ingested_at).toISOString(),
     unit: kind === "price" ? rec.unit : "base-unit", locator: res.locator,
-    raw_ref: ctx.opts.evidence ? rawKey : null, status, subject_id: subject.subject_id, value,
+    raw_ref: rawKey, status, subject_id: subject.subject_id, value,
     ...(definition ? { definition } : {}),
   };
   if (validateEnvelope(envelope).result === "rejected") return "malformed";

@@ -15,7 +15,8 @@
 // time and metadata. The adapter closes the race: put() sends the
 // conditional header If-None-Match: * (onlyIf accepts a Headers object), R2
 // refuses the write when the key exists (put() returns null), and the
-// refusal is reported as success (the bytes are there).
+// adapter reports created: false. The store then hashes the bytes that are
+// there before it records them (#755): a key is a name, not a proof.
 // The header form is the one Cloudflare documents as create-only
 // (r2/api/s3/conditional-operations); the Workers API reference does not
 // document "*" as a value of R2Conditional.etagDoesNotMatch. workerd treats

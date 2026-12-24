@@ -99,6 +99,7 @@ async function rated(browser, base, vp) {
   ok(`${vp.name} AUR: timeline filter hides a type and keeps focus`, (await page.$$('.ra-tl li[data-type="model_version_changed"]')).length === 0 &&
     (await page.evaluate(() => document.activeElement.value)) === "model_version_changed");
   ok(`${vp.name} AUR: no page errors`, errors.length === 0, errors);
+  ok(`${vp.name} AUR: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   await ctx.close();
 }
 

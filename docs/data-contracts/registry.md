@@ -323,6 +323,8 @@ Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open que
 
 ### Coverage summary
 
+Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
+
 `coverageSummary(db, { asOf, knownAt })` uses the bitemporal as-of rule of `registry.js`. For each provider that has a ledger row or a mapping by then, it counts every registry deployment valid at `asOf`:
 - **mapped:** a non-disputed mapping to the deployment or to its asset;
 - **disputed:** only disputed mappings;

@@ -333,7 +333,10 @@
     var stamp = el("score-stamp");
     if (head) {
       if (!data.scored || data.score == null) {
-        head.textContent = "No score yet — nothing has been read on-chain for this wallet.";
+        head.textContent = data.reason === "session_ended" ? "Session ended — sign in again to see your score."
+          : data.reason === "access_denied" ? "Score access denied."
+          : data.unavailable ? "Score unavailable — our sources did not answer. This is not a zero."
+          : "No score yet — nothing has been read on-chain for this wallet.";
       } else {
         // #523: the Excellent floor comes from the shared band table
         // (score-bands.js), never a typed 720.
@@ -347,6 +350,7 @@
       var bits = [];
       var when = dateText(data.updated_at);
       // #220: a shown score always states its date; an unknown one says so.
+      if (data.unavailable) { stamp.textContent = ""; return; } // nothing was computed
       if (when) bits.push("Computed " + when);
       else if (data.scored !== false && data.score != null) bits.push("Computed: date unavailable");
       if (data.model) bits.push("model " + data.model);

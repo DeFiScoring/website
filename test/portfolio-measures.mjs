@@ -78,7 +78,32 @@ check("exit: assessed share excludes it (1500.5 / 3500.5)", D.cmp(noDepth.assess
 check("exit: unpriced legs are not rows", !ex.rows.some((r) => r.position_id === "pos_unpriced"));
 check("exit: participation is a stated assumption, and out-of-range values are refused",
   ex.assumptions[0].key === "participation" && exitCapacity(LEGS, DEPTH, { participation: "0" }).status === "invalid_request" && exitCapacity(LEGS, DEPTH, { participation: "1.5" }).status === "invalid_request");
+check("exit: legs in one underlying are pooled (1500.5 / 100 → 16 periods, not 10 and 6 side by side)",
+  ex.by_underlying.find((p) => p.underlying_id === STABLE).periods_to_exit === "16" && ex.by_underlying.find((p) => p.underlying_id === OTHER).periods_to_exit === "67", ex.by_underlying);
+check("exit: an exact multiple takes no extra period; one unit more does",
+  ["1000", "1000.01"].map((v) => exitCapacity([{ ...LEGS[0], value: v }], DEPTH, { participation: "0.1" }).by_underlying[0].periods_to_exit).join() === "10,11");
+{
+  const debt = exitCapacity([...LEGS, { position_id: "pos_debt", underlying_id: OTHER, value: "-900", status: "observed" }], DEPTH, { participation: "0.1" });
+  check("exit: a net-negative leg is not sellable and does not change the shares", JSON.stringify(debt) === JSON.stringify(ex), debt);
+  check("exit: no sellable leg → not_assessed, not computed", exitCapacity([], DEPTH, { participation: "0.1" }).status === "not_assessed");
+  check("exit: a depth that is not a decimal string is not evidence", exitCapacity([LEGS[0]], { [STABLE]: { usd_per_period: "n/a" } }, { participation: "0.1" }).rows[0].reason === "depth_not_positive");
+  // Splitting one holding into n positions must not change what can be sold.
+  const split = (n) => exitLadder(Array.from({ length: n }, (_, i) => ({ ...LEGS[0], position_id: "p" + i, value: D.div("1000", String(n), 6) })), { [STABLE]: { rungs: { "10": "3000" } } }, { ladder: ["10"], participation: "0.1" }).by_size[0].exitable_one_period;
+  check("exit: splitting a holding into 1, 2, 5 or 10 positions leaves the exitable value at 300", [1, 2, 5, 10].every((n) => D.cmp(split(n), "300") === 0), [1, 2, 5, 10].map(split));
+}
 
+{
+  // Independent reference (scripts/oracle/capacity_oracle.py), frozen.
+  const cases = JSON.parse(fs.readFileSync(new URL("./fixtures/shared-capacity-oracle.json", import.meta.url), "utf8")).exit;
+  const off = cases.filter((c) => {
+    const legs = c.legs.map(([position_id, underlying_id, value]) => ({ position_id, underlying_id, value, status: "observed" }));
+    const all = exitCapacity(legs, Object.fromEntries(Object.entries(c.depth).map(([a, d]) => [a, { usd_per_period: d }])), { participation: c.participation });
+    const lad = exitLadder(legs, Object.fromEntries(Object.entries(c.depth).map(([a, d]) => [a, { rungs: { "10": d } }])), { ladder: ["10"], participation: c.participation });
+    return JSON.stringify(Object.fromEntries(all.by_underlying.map((p) => [p.underlying_id, p.periods_to_exit]))) !== JSON.stringify(c.periods)
+      || D.cmp(lad.by_size[0].exitable_one_period, c.exitable_one_period) !== 0;
+  });
+  check(`exit: pooled periods and exitable value agree exactly with the reference on ${cases.length} portfolios`, !off.length, off[0]);
+}
 
 // ── exit capacity on a size ladder ──────────────────────────────────────────
 const LADDER = ["1000000", "10000", "100000"];
@@ -96,8 +121,8 @@ check("ladder: share exitable in one period exact (0.1, 0.04, 0.01; wrapped 100/
 check("ladder: the leg without depth is not_assessed at every size, never 0 or infinite",
   lr.pos_other.status === "not_assessed" && lr.pos_other.rungs.every((x) => x.status === "not_assessed" && !("periods_to_exit" in x)) && lad.status === "partial");
 const s10k = lad.by_size[0];
-check("ladder: per size, assessed share excludes the no-depth leg (1500.5 / 3500.5) and exitable value is 200",
-  s10k.assessed_share === D.div("1500.5", "3500.5", 12) && D.cmp(s10k.exitable_one_period, "200") === 0 && s10k.not_assessed === 1, s10k);
+check("ladder: per size, assessed share excludes the no-depth leg (1500.5 / 3500.5) and exitable value is 100, because both legs share one depth",
+  s10k.assessed_share === D.div("1500.5", "3500.5", 12) && D.cmp(s10k.exitable_one_period, "100") === 0 && s10k.not_assessed === 1, s10k);
 check("ladder: a leg exitable in full in one period has share 1 and 1 period",
   (() => { const r = exitLadder([LEGS[0]], { [STABLE]: { rungs: { "10": "100000" } } }, { ladder: ["10"], participation: "0.1" }); return r.rows[0].rungs[0].share_exitable_one_period === "1" && r.rows[0].rungs[0].periods_to_exit === "1" && r.status === "computed"; })());
 check("ladder: a missing size is not_assessed for that size only (leg partial)",

@@ -1,0 +1,130 @@
+// Independent oracle for network profiles (#514). Every case runs through
+// worker/lib/network-profile.js and scripts/oracle/network_oracle.py, a
+// separate Python implementation of docs/models/oracles-network.md. Synthetic
+// networks only. Implementation evidence, not validation against outcomes.
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { evaluateNetwork, inheritNetworkDependency, resolveFact, FACTORS } from "../worker/lib/network-profile.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SEED = Number(process.env.ORACLE_SEED || 20261223), N = Number(process.env.ORACLE_RANDOM || 600);
+let passed = 0, failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; console.log("PASS  " + name); }
+  else { failed++; console.log("FAIL  " + name + (detail !== undefined ? "  →  " + JSON.stringify(detail).slice(0, 900) : "")); }
+}
+function mulberry32(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rnd = mulberry32(SEED), pick = (xs) => xs[Math.floor(rnd() * xs.length)], chance = (p) => rnd() < p;
+const shuffle = (xs) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+const AS_OF = "2026-12-01T00:00:00.000Z", T = Date.parse(AS_OF), DAY = 86400e3, MAX_AGE = 30;
+const at = (days) => new Date(T - days * DAY).toISOString();
+const ob = (factor, value, source = "doc-a", days = 1, over = {}) => ({ factor, value, source, as_of: at(days), ...over });
+// A value, the same value with its keys in another order, and values that differ from it only inside.
+const V = [{ holder: "multisig", delay: { seconds: 0, bypass: ["council"] } }, { delay: { bypass: ["council"], seconds: 0 }, holder: "multisig" },
+  { holder: "multisig", delay: { seconds: 172800, bypass: ["council"] } }, { holder: "multisig", delay: { seconds: 0, bypass: [] } }, 0, 1, "1", false, true, ["a", "b"], ["b", "a"]];
+const full = (value = 1) => FACTORS.map((f) => ob(f.key, value));
+const base = (over = {}) => ({ chain: "base", mechanism: "pos", parent: null, observations: full(), ...over });
+const child = (over = {}) => ({ chain: "child", mechanism: "settles_elsewhere", parent: "base", observations: full(), ...over });
+const without = (key, ...more) => [...full().filter((o) => o.factor !== key), ...more];
+
+const cases = [];
+const add = (id, networks, over = {}) => cases.push({ id, networks, start: networks[0].chain, as_of: AS_OF, max_age_days: MAX_AGE, max_depth: 4, ...over });
+const up = (...obs) => [child({ observations: without("upgrade_control", ...obs) }), base()];
+add("complete", [child(), base()]);
+add("nested-disagreement", up(ob("upgrade_control", V[0]), ob("upgrade_control", V[2], "doc-b")));
+add("nested-list-disagreement", up(ob("upgrade_control", V[0]), ob("upgrade_control", V[3], "doc-b")));
+add("nested-key-order", up(ob("upgrade_control", V[0]), ob("upgrade_control", V[1], "doc-b")));
+add("one-source-two-values", up(ob("upgrade_control", 1), ob("upgrade_control", 2)));
+add("one-source-two-values-reversed", up(ob("upgrade_control", 2), ob("upgrade_control", 1)));
+add("own-older-value-replaced", up(ob("upgrade_control", 1, "doc-a", 9), ob("upgrade_control", 2, "doc-a", 3)));
+add("types-differ", up(ob("upgrade_control", 1), ob("upgrade_control", "1", "doc-b")));
+add("missing", up());
+add("null-value", up(ob("upgrade_control", null)));
+add("no-source", up(ob("upgrade_control", 1, "")));
+add("no-date", up(ob("upgrade_control", 1, "doc-a", 1, { as_of: "undated" })));
+add("future", up(ob("upgrade_control", 1, "doc-a", -1)));
+add("dated-at-as-of", up(ob("upgrade_control", 1, "doc-a", 0)));
+add("age-at-limit", up(ob("upgrade_control", 1, "doc-a", MAX_AGE)));
+add("age-past-limit", up(ob("upgrade_control", 1, "doc-a", MAX_AGE + 1 / 86400)));
+add("one-fresh-of-two", up(ob("upgrade_control", 1, "doc-a", 90), ob("upgrade_control", 1, "doc-b", 2)));
+add("first-party", [base({ observations: without("client_diversity", ob("client_diversity", 1, "node", 1, { first_party: true })) })]);
+add("repeat-first-party", [base({ observations: without("client_diversity", ob("client_diversity", 1), ob("client_diversity", 1, "doc-a", 1, { first_party: true })) })]);
+add("repeat-first-party-reversed", [base({ observations: without("client_diversity", ob("client_diversity", 1, "doc-a", 1, { first_party: true }), ob("client_diversity", 1)) })]);
+add("parent-withheld", [child(), base({ observations: without("finality") })]);
+add("parent-missing", [child()]);
+add("parent-unknown", [child({ parent: null }), base()]);
+add("unclassified", [base({ mechanism: "dag" })]);
+add("no-age-budget", [child(), base()], { max_age_days: null });
+add("proof-of-work", [base({ mechanism: "pow" })]);
+add("cycle", [child({ parent: "b" }), child({ chain: "b", parent: "child" })]);
+add("self-parent", [child({ parent: "child" })]);
+const ladder = (n) => [...Array.from({ length: n - 1 }, (_, i) => child({ chain: `l${i}`, parent: i === n - 2 ? "base" : `l${i + 1}` })), base()];
+add("depth-at-limit", ladder(4));
+add("depth-past-limit", ladder(5));
+add("cycle-longer-than-limit", Array.from({ length: 5 }, (_, i) => child({ chain: `c${i}`, parent: `c${(i + 1) % 5}` })));
+add("cycle-at-limit", Array.from({ length: 4 }, (_, i) => child({ chain: `c${i}`, parent: `c${(i + 1) % 4}` })));
+const FIXED = cases.length;
+for (let i = 0; i < N; i++) {
+  const names = ["n0", "n1", "n2", "n3", "n4"].slice(0, 1 + Math.floor(rnd() * 5));
+  const messy = chance(0.6);
+  const nets = names.map((chain, k) => {
+    const mechanism = chance(0.03) ? "dag" : k === names.length - 1 && chance(0.8) ? pick(["pos", "pow"]) : pick(["settles_elsewhere", "settles_elsewhere", "settles_elsewhere", "pos"]);
+    const parent = mechanism !== "settles_elsewhere" ? null : chance(0.03) ? null : chance(0.85) ? names[k + 1] ?? pick(names) : pick([...names, "nowhere"]);
+    const observations = full(pick(V)).flatMap((o) => {
+      if (!messy || chance(0.93)) return [o];
+      return Array.from({ length: Math.floor(rnd() * 4) }, () => ob(o.factor, chance(0.6) ? o.value : pick(V), pick(["doc-a", "doc-b"]), pick([-1, 0, 1, 1, 2, 29, 30, 31]), chance(0.2) ? { first_party: true } : {}));
+    });
+    return { chain, mechanism, parent, observations: shuffle(observations) };
+  });
+  add(`random-${i}`, nets, { max_depth: pick([1, 2, 4, 4, 4]) });
+}
+
+const matrix = JSON.parse(readFileSync(path.join(ROOT, "docs/models/classes/network/matrix.json"), "utf8"));
+const py = spawnSync("python3", ["-I", path.join(ROOT, "scripts/oracle/network_oracle.py")], { input: JSON.stringify({ matrix, cases }), encoding: "utf8", maxBuffer: 1 << 28 });
+check("the oracle runs (python3, standard library only)", py.status === 0, py.stderr);
+const oracle = new Map((py.status === 0 ? JSON.parse(py.stdout) : []).map((o) => [o.id, o]));
+
+function library(c, order = (x) => x) {
+  const profiles = Object.fromEntries(c.networks.map((n) => [n.chain, evaluateNetwork(n, order(n.observations), { as_of: c.as_of, params: c.max_age_days === null ? undefined : { max_age_days: c.max_age_days } })]));
+  const dep = inheritNetworkDependency(c.start, profiles, { max_depth: c.max_depth });
+  return { dependency: dep.state, profiles: Object.fromEntries(Object.entries(profiles).map(([k, p]) => [k, { profile_state: p.profile_state,
+    dimensions: Object.fromEntries(p.dimensions.map((d) => [d.key, d.state])), factors: Object.fromEntries(p.dimensions.flatMap((d) => d.factors).map((f) => [f.key, f.state])) }])) };
+}
+const sorted = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const lib = new Map(cases.map((c) => [c.id, library(c)]));
+const errors = [...oracle.values()].filter((o) => o.error);
+check("no oracle error, and one answer per case", errors.length === 0 && oracle.size === cases.length, errors.slice(0, 3));
+for (const part of ["factors", "dimensions", "profile_state", "dependency"]) {
+  const of = (r) => (part === "dependency" ? r?.dependency : Object.fromEntries(Object.entries(r?.profiles || {}).map(([k, p]) => [k, p[part]])));
+  const bad = cases.filter((c) => sorted(of(lib.get(c.id))) !== sorted(of(oracle.get(c.id))));
+  check(`${part}: the library equals the oracle on ${cases.length - bad.length}/${cases.length} (${FIXED} fixed, ${N} random, seed ${SEED})`, bad.length === 0, bad.slice(0, 2).map((c) => ({ id: c.id, library: of(lib.get(c.id)), oracle: of(oracle.get(c.id)) })));
+}
+const moved = cases.filter((c) => JSON.stringify(library(c, shuffle)) !== JSON.stringify(library(c, (x) => [...x].reverse())));
+check("no result depends on the order of the observations", moved.length === 0, moved.slice(0, 2).map((c) => c.id));
+
+// The cases reach every outcome, so agreement is not agreement on one state.
+const seen = (f) => new Set([...oracle.values()].flatMap(f));
+const need = (name, got, want) => check(`the cases reach every ${name}`, want.every((w) => got.has(w)), [...got]);
+need("factor state", seen((o) => Object.values(o.profiles).flatMap((p) => Object.values(p.factors))), ["assessed", "not_applicable", "insufficient", "stale", "conflicting", "later_first_party"]);
+need("dependency state", seen((o) => [o.dependency]), ["assessed", "insufficient", "unresolved_loop", "unresolved_depth"]);
+
+// Named expectations, written by hand.
+const up1 = (id) => lib.get(id).profiles.child.factors.upgrade_control;
+check("a delay that differs only inside the value is conflicting, and withholds the deployment's dependency", up1("nested-disagreement") === "conflicting" && up1("nested-list-disagreement") === "conflicting" && lib.get("nested-disagreement").dependency === "insufficient");
+check("the same value with its nested keys in another order agrees", up1("nested-key-order") === "assessed" && lib.get("nested-key-order").dependency === "assessed");
+check("one source with two values for one date is conflicting, in either order", up1("one-source-two-values") === "conflicting" && up1("one-source-two-values-reversed") === "conflicting");
+check("a source's newer value replaces its older one", up1("own-older-value-replaced") === "assessed");
+check("a withheld or missing parent gives insufficient, never a favourable state", ["parent-withheld", "parent-missing"].every((id) => lib.get(id).dependency === "insufficient"));
+check("depth: the limit is allowed, one more is not; a cycle within the limit is a loop", lib.get("depth-at-limit").dependency === "assessed" && lib.get("depth-past-limit").dependency === "unresolved_depth" && lib.get("cycle-at-limit").dependency === "unresolved_loop" && lib.get("cycle-longer-than-limit").dependency === "unresolved_depth" && lib.get("cycle").dependency === "unresolved_loop");
+
+// The research draft in the same file reads facts by the same rule.
+const draft = (...obs) => resolveFact(obs, { as_of: AS_OF, max_age_days: MAX_AGE });
+const own = [draft(ob("x", 1), ob("x", 2)), draft(ob("x", 2), ob("x", 1))];
+check("draft: one source with two values for one date is conflicting with no value, in either order", own.every((r) => r.state === "conflicting" && r.value === null && r.reason === "source_disagrees_with_itself") && JSON.stringify(own[0]) === JSON.stringify(own[1]), own);
+check("draft: nested differences conflict, nested key order does not, a newer value replaces an older one", draft(ob("x", V[0]), ob("x", V[2], "doc-b")).state === "conflicting" && draft(ob("x", V[0]), ob("x", V[1], "doc-b")).state === "assessed" && draft(ob("x", 1, "doc-a", 5), ob("x", 2)).value === 2);
+
+console.log(`\n${passed}/${passed + failed} passed`);
+if (failed) process.exit(1);

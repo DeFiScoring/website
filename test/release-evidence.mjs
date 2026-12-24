@@ -1081,6 +1081,9 @@ check("CLI report: offline, exit 0, writes evidence.json with the rate-limited r
 
 // The CLI's own GitHub and site paths, offline: a preloaded fetch stub
 // answers api.github.com and the site from a fixture map.
+// The command line reads the real clock, and 14 quiet days change its answer: the last Pages build
+// stays 5 days old whenever this runs. (With a fixed date this suite failed from 2026-12-24 00:40:52 UTC.)
+const daysAgo = (days, minutes = 0) => new Date(Date.now() - days * 864e5 - minutes * 6e4).toISOString().replace(/\.\d+Z$/, "Z");
 const routes = {
   "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&per_page=50": { status: 200, json: { workflow_runs: [
     { id: 1, run_attempt: 1, head_sha: M, event: "push", conclusion: "success", created_at: "2026-12-09T10:00:00Z" },
@@ -1091,8 +1094,8 @@ const routes = {
   "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100": { status: 200, json: { workflow_runs: [] } },
   "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100": { status: 200, json: { workflow_runs: prOnly } },
   "/repos/o/n/actions/workflows?per_page=100": { status: 200, json: { workflows: [{ id: 77, path: "dynamic/pages/pages-build-deployment" }] } },
-  "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:00Z" }] } },
-  "/repos/o/n/actions/workflows/77/runs?per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:52Z", conclusion: "success", head_sha: M }] } },
+  "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: daysAgo(5, 1) }] } },
+  "/repos/o/n/actions/workflows/77/runs?per_page=100": { status: 200, json: { workflow_runs: [{ created_at: daysAgo(5), conclusion: "success", head_sha: M }] } },
   "SITE/release.json": { status: 200, json: { sha: M }, headers: { "x-github-request-id": "AB:CD" } },
   "SITE/health": { status: 200, json: { ok: true, release: M } },
   "SITE/": { status: 200, body: "<html>", headers: { "content-type": "text/html" } },

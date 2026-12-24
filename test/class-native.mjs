@@ -297,6 +297,14 @@ check("card claims no probability, price view or safety", !/probability of (loss
   const halt = { kind: "halt", start: daysFrom(-30), end: new Date(Date.parse(daysFrom(-30)) + 18 * H).toISOString() };
   check("#621: a redelivered or overlapping halt report counts once",
     outageHours([halt, halt, { ...halt, end: new Date(Date.parse(halt.start) + 6 * H).toISOString() }], { from: T - 90 * 86400000, to: T }).halt_hours === 18);
+  // Owner decision 2026-12-23 (#187): an hour both halted and degraded is halted only.
+  const slow = { kind: "degraded", start: new Date(Date.parse(halt.start) - 6 * H).toISOString(), end: new Date(Date.parse(halt.start) + 24 * H).toISOString() };
+  const both = outageHours([slow, halt], { from: T - 90 * 86400000, to: T });
+  check("#187: a halt inside a degraded period counts as halted only", both.halt_hours === 18 && both.degraded_hours === 12, both);
+  const q = pos("ast_native_overlap");
+  const hid = { ...slow, start: halt.start, end: halt.end };
+  const sev = (incidents) => { const e = evaluateNative({ ...q, liveness: { ...q.liveness, incidents } }, FIXTURE_PARAMS, { as_of: AS_OF }); return [e.dimensions.find((d) => d.key === "liveness").severity, e.factors.liveness.reason_codes]; };
+  check("#187: a degraded report wholly inside a halt changes neither severity nor reasons", JSON.stringify(sev([halt, hid])) === JSON.stringify(sev([halt])), [sev([halt, hid]), sev([halt])]);
   const late = (f) => ({ ...f, as_of: daysFrom(1) });
   const p = pos("ast_native_late");
   const ev = evaluateNative({ ...p, custody: late(p.custody), consensus: late(p.consensus), liquidity: late(p.liquidity), liveness: { ...p.liveness, reviewed_as_of: daysFrom(1) } }, FIXTURE_PARAMS, { as_of: AS_OF });

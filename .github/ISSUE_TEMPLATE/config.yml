@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/DeFiScoring/website/security/advisories/new
+    about: Suspected vulnerabilities and findings about current access control go here, never in a public issue.
+  - name: Identity hygiene rule
+    url: https://github.com/DeFiScoring/website/blob/main/docs/CONTRIBUTING.md#identity-hygiene-237
+    about: Name people by role only ("the designated owner"). No names, emails, real wallet addresses, credentials or internal hostnames.

@@ -28,7 +28,7 @@
       workerBase() + "/api/onchain/snapshot?wallet=" + encodeURIComponent(address),
       { credentials: "omit" }
     );
-    if (!res.ok) throw new Error("snapshot " + res.status);
+    if (!res.ok) { const e = new Error("snapshot " + res.status); e.status = res.status; throw e; }
     const j = await res.json();
     if (!j.success) throw new Error(j.error || "snapshot failed");
     return j;
@@ -53,6 +53,8 @@
 
     const [snap, history] = await Promise.all([
       getSnapshotFromWorker(address).catch((e) => {
+        // A refusal is the caller's to show, never an empty wallet (#1043).
+        if (e.status === 401 || e.status === 403) throw e;
         console.warn("snapshot unavailable:", e.message);
         return { snapshots: [], positions: [], partial: true };
       }),

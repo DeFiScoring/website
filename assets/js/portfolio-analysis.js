@@ -139,12 +139,21 @@
       return e.relation.replace(/_/g, " ") + ": " + name(L, e.from) + " → " + name(L, e.to);
     }).join("; ");
   }
+  // An underlying with a canonical id opens its asset page at the portfolio's
+  // date, so a concentration figure leads to its evidence (#536).
+  function assetLink(a, id, text) {
+    if (!/^ast_[0-9a-z]{26}$/.test(id || "")) return esc(text);
+    var d = String((a.inputs || {}).as_of || "").slice(0, 10);
+    return '<a href="/research/asset/?id=' + id + (/^\d{4}-\d{2}-\d{2}$/.test(d) ? "&amp;as_of=" + d : "") + '" data-asset-link>' + esc(text) + "</a>";
+  }
   function pathText(path, L) { return (path || []).map(function (x) { return name(L, x); }).join(" → "); }
 
   /* ---------- render ---------- */
-  function scroll(label, inner) {
-    return '<div class="pf-scroll" role="region" tabindex="0" aria-label="' + esc(label) + '">' + inner + "</div>";
+  // Through the shared table (#535): complete lists in the analysis's own order, not sortable.
+  function table(label, spec) {
+    return root.DefiTable.html(Object.assign({ className: "pf-table", plain: true, complete: true, region: { className: "pf-scroll", label: label } }, spec));
   }
+  function num(key, label, cell) { return { key: key, label: label, className: "pf-num", cell: cell }; }
 
   function summary(a) {
     var t = a.totals || {}, ccy = (a.inputs || {}).base_currency;
@@ -190,25 +199,24 @@
     var legs = (a.lookthrough && a.lookthrough.legs) || [], ccy = (a.inputs || {}).base_currency;
     var h = '<section aria-labelledby="pf-pos-h" data-section="positions"><h2 id="pf-pos-h">Positions</h2>' +
       "<p>Each holding is traced to the asset underneath. A wrapped or bridged holding is counted once, under that asset.</p>";
-    var t = '<table class="pf-table"><caption>Positions, looked through to their underlying asset</caption><thead><tr>' +
-      '<th scope="col">Position</th><th scope="col">Chain</th><th scope="col">Underlying</th><th scope="col">Route</th>' +
-      '<th scope="col" class="pf-num">Value</th><th scope="col">Status</th></tr></thead><tbody>';
-    legs.forEach(function (l) {
-      var s = statusView(l.status);
-      var val = l.value == null ? '<span class="pf-none">no value</span>' : esc(money(l.value, ccy));
-      t += '<tr data-position="' + esc(l.position_id) + '" data-leg-status="' + esc(l.status) + '">' +
-        '<th scope="row">' + esc(positionName(a, l.position_id)) + '<span class="pf-src">' + esc(l.source_id) + "</span></th>" +
-        "<td>" + esc(l.chain) + "</td><td>" + esc(name(L, l.underlying_id)) + "</td>" +
-        "<td>" + esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>") + "</td>" +
-        '<td class="pf-num">' + val + "</td>" +
-        '<td><span class="pf-st" data-status="' + esc(s.tone) + '"' + (s.error ? ' data-status-error="' + esc(l.status) + '"' : "") + ">" + esc(s.text) + "</span></td></tr>";
-    });
-    t += "</tbody></table>";
+    var t = table("Positions table", { id: "pf-positions", caption: { text: "Positions, looked through to their underlying asset" }, rows: legs, empty: "No positions.",
+      rowAttrs: function (l) { return { "data-position": l.position_id, "data-leg-status": l.status }; },
+      columns: [
+        { key: "position", label: "Position", rowHeader: true, cell: function (l) { return esc(positionName(a, l.position_id)) + '<span class="pf-src">' + esc(l.source_id) + "</span>"; } },
+        { key: "chain", label: "Chain", cell: function (l) { return esc(l.chain); } },
+        { key: "underlying", label: "Underlying", cell: function (l) { return assetLink(a, l.underlying_id, name(L, l.underlying_id)); } },
+        { key: "route", label: "Route", cell: function (l) { return esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>"); } },
+        num("value", "Value", function (l) { return l.value == null ? '<span class="pf-none">no value</span>' : esc(money(l.value, ccy)); }),
+        { key: "status", label: "Status", cell: function (l) {
+          var s = statusView(l.status);
+          return '<span class="pf-st" data-status="' + esc(s.tone) + '"' + (s.error ? ' data-status-error="' + esc(l.status) + '"' : "") + ">" + esc(s.text) + "</span>";
+        } },
+      ] });
     var notes = lookthroughNotes(a, L);
     ((a.lookthrough && a.lookthrough.duplicates) || []).forEach(function (d) {
       notes += "<li>" + esc(positionName(a, d.position_id)) + " from " + esc(d.source_id) + " duplicates " + esc(positionName(a, d.duplicate_of)) + "; counted once.</li>";
     });
-    return h + scroll("Positions table", t) + (notes ? '<ul class="pf-unc" data-lookthrough-notes>' + notes + "</ul>" : "") + "</section>";
+    return h + t + (notes ? '<ul class="pf-unc" data-lookthrough-notes>' + notes + "</ul>" : "") + "</section>";
   }
 
   // The #230 look-through states, each as one plain sentence with a data-note hook.
@@ -248,24 +256,28 @@
     keys.forEach(function (k) {
       var d = c[k], id = "pf-c-" + esc(k), den = d.denominator || {};
       h += '<div class="pf-dim" data-dimension="' + esc(k) + '"><h3 id="' + id + '">' + esc(DIMENSION[k] || "By " + k) + "</h3>";
-      var t = '<table class="pf-table" aria-labelledby="' + id + '"><thead><tr><th scope="col">' + esc((DIMENSION[k] || k).replace(/^By /, "").replace(/^./, function (x) { return x.toUpperCase(); })) +
-        '</th><th scope="col" class="pf-num">Value</th><th scope="col" class="pf-num">Share of priced</th><th scope="col" class="pf-num">Positions</th></tr></thead><tbody>';
-      (d.rows || []).forEach(function (r) {
-        var lab = r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key);
-        t += '<tr data-row="' + esc(r.key) + '" data-value="' + esc(r.value) + '"' + (r.metric_id ? ' data-metric-id="' + esc(r.metric_id) + '"' : "") + '><th scope="row">' + esc(lab) +
-          '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(lab) + "</span></summary><ul>" +
-          (r.paths || []).map(function (p) {
-            var i = p.indexOf(":"), pid = p.slice(0, i), route = p.slice(i + 1).split(">");
-            return "<li>" + esc(positionName(a, pid)) + ": " + esc(pathText(route, L)) + "</li>";
-          }).join("") + "</ul></details></th>" +
-          '<td class="pf-num">' + esc(money(r.value, ccy)) + '</td><td class="pf-num">' + esc(pct(r.share_of_valued)) + '</td><td class="pf-num">' + esc(r.positions) + "</td></tr>";
-      });
-      t += '<tr data-row="opaque" data-value="' + esc(den.opaque) + '"><th scope="row">Cannot look through</th><td class="pf-num">' + esc(money(den.opaque, ccy)) +
-        '</td><td class="pf-num">not in shares</td><td class="pf-num">–</td></tr></tbody>';
-      t += '<tfoot><tr><td colspan="4" data-denominator>Denominator: priced ' + esc(money(den.valued, ccy)) + ". Left out: " +
-        esc([plural(den.unpriced || 0, "unpriced", "unpriced"), plural(den.unknown || 0, "unrecognised", "unrecognised"),
-          plural(den.unavailable || 0, "failed read", "failed reads"), plural(den.duplicates || 0, "duplicate", "duplicates")].join(", ")) + ".</td></tr></tfoot></table>";
-      h += scroll(DIMENSION[k] || k, t);
+      var label = function (r) { return r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key); };
+      h += table(DIMENSION[k] || k, { id: "pf-t-" + k, labelledBy: id,
+        rows: (d.rows || []).concat([{ key: "opaque", value: den.opaque, opaque: true }]),
+        rowKey: function (r) { return r.key; },
+        rowAttrs: function (r) { return Object.assign({ "data-value": r.value }, r.metric_id ? { "data-metric-id": r.metric_id } : null); },
+        columns: [
+          { key: "key", label: (DIMENSION[k] || k).replace(/^By /, "").replace(/^./, function (x) { return x.toUpperCase(); }), rowHeader: true, cell: function (r) {
+            if (r.opaque) return "Cannot look through";
+            var lab = label(r);
+            return (k === "underlying" ? assetLink(a, r.key, lab) : esc(lab)) + '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(lab) + "</span></summary><ul>" +
+              (r.paths || []).map(function (p) {
+                var i = p.indexOf(":"), pid = p.slice(0, i), route = p.slice(i + 1).split(">");
+                return "<li>" + esc(positionName(a, pid)) + ": " + esc(pathText(route, L)) + "</li>";
+              }).join("") + "</ul></details>";
+          } },
+          num("value", "Value", function (r) { return esc(money(r.value, ccy)); }),
+          num("share", "Share of priced", function (r) { return r.opaque ? "not in shares" : esc(pct(r.share_of_valued)); }),
+          num("positions", "Positions", function (r) { return r.opaque ? "–" : esc(r.positions); }),
+        ],
+        foot: [{ attrs: { "data-denominator": "" }, note: "Denominator: priced " + esc(money(den.valued, ccy)) + ". Left out: " +
+          esc([plural(den.unpriced || 0, "unpriced", "unpriced"), plural(den.unknown || 0, "unrecognised", "unrecognised"),
+            plural(den.unavailable || 0, "failed read", "failed reads"), plural(den.duplicates || 0, "duplicate", "duplicates")].join(", ")) + "." }] });
       h += d.index
         ? '<p class="pf-index" data-index="' + esc(d.index.value) + '">Concentration index (' + esc(d.index.name) + "): " + esc(round(d.index.value, 3)) +
           ". " + esc(d.index.formula.replace(/^./, function (x) { return x.toUpperCase(); })) + ". Excluded share: " + esc(pct(d.index.excluded_share)) + ".</p>"
@@ -290,28 +302,29 @@
     var st = { computed: "Computed for every affected position.", partial: "Partial: " + plural((s.excluded || []).length, "position was", "positions were") + " left out (listed below).", not_applicable: "Not applicable: nothing in this portfolio is affected." }[s.status];
     h += '<p data-scenario-status="' + esc(s.status) + '">' + esc(st || "Unrecognised scenario status “" + s.status + "”") +
       " Horizon: " + esc(s.horizon ? s.horizon.value + " " + s.horizon.unit : "not stated") + ". As of " + esc(day(s.as_of)) + ".</p>";
-    var at = '<table class="pf-table"><caption>Assumptions</caption><thead><tr><th scope="col">Assumption</th><th scope="col">Value</th><th scope="col">Range</th><th scope="col">Source</th></tr></thead><tbody>';
-    (s.assumptions || []).forEach(function (x) {
-      var v = x.key === "asset_id" ? name(L, x.value) : x.value + (x.unit ? " (" + x.unit + ")" : "");
-      at += '<tr data-assumption="' + esc(x.key) + '"><th scope="row">' + esc(x.key.replace(/_/g, " ")) + "</th><td>" + esc(v) + "</td><td>" +
-        esc(x.low != null ? x.low + " to " + x.high : "fixed") + "</td><td" + (/provisional/.test(x.source || "") ? ' data-provisional' : "") + ">" + esc(x.source) + "</td></tr>";
-    });
-    h += scroll("Assumptions", at + "</tbody></table>");
-    var rt = '<table class="pf-table"><caption>Results</caption><thead><tr><th scope="col">Result</th><th scope="col" class="pf-num">Value</th><th scope="col">Range and basis</th></tr></thead><tbody>';
-    (s.results || []).forEach(function (r) {
-      // A share over a zero total has no value (scenarios contract 2.0.0, #567):
-      // say so, never show 0%. One undefined bound is named in place of a number.
-      var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
-      var range = r.status === "range_not_available"
-        ? '<span data-range="none">Range not available: ' + esc(r.reason || "no reason given") + "</span>"
-        : r.status === "not_defined"
-        ? '<span data-range="none">Not defined: ' + esc(r.reason || "no reason given") + "</span>"
-        : '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>" +
-          ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason || "a bound is not defined") + ")</span>" : "");
-      rt += '<tr data-metric="' + esc(r.metric) + '"><th scope="row">' + esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")) + '</th><td class="pf-num">' +
-        esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)) + "</td><td>" + range + "</td></tr>";
-    });
-    h += scroll("Scenario results", rt + "</tbody></table>");
+    h += table("Assumptions", { id: "pf-assumptions", caption: { text: "Assumptions" }, rows: s.assumptions || [], empty: "No assumptions stated.",
+      rowAttrs: function (x) { return { "data-assumption": x.key }; },
+      columns: [
+        { key: "key", label: "Assumption", rowHeader: true, cell: function (x) { return esc(x.key.replace(/_/g, " ")); } },
+        { key: "value", label: "Value", cell: function (x) { return esc(x.key === "asset_id" ? name(L, x.value) : x.value + (x.unit ? " (" + x.unit + ")" : "")); } },
+        { key: "range", label: "Range", cell: function (x) { return esc(x.low != null ? x.low + " to " + x.high : "fixed"); } },
+        { key: "source", label: "Source", attrs: function (x) { return /provisional/.test(x.source || "") ? { "data-provisional": "" } : null; }, cell: function (x) { return esc(x.source); } },
+      ] });
+    h += table("Scenario results", { id: "pf-results", caption: { text: "Results" }, rows: s.results || [], empty: "No results.",
+      rowAttrs: function (r) { return { "data-metric": r.metric }; },
+      columns: [
+        { key: "metric", label: "Result", rowHeader: true, cell: function (r) { return esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")); } },
+        num("value", "Value", function (r) { return esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)); }),
+        { key: "range", label: "Range and basis", cell: function (r) {
+          // A share over a zero total has no value (scenarios contract 2.0.0, #567):
+          // say so, never show 0%. One undefined bound is named in place of a number.
+          var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
+          if (r.status === "range_not_available") return '<span data-range="none">Range not available: ' + esc(r.reason || "no reason given") + "</span>";
+          if (r.status === "not_defined") return '<span data-range="none">Not defined: ' + esc(r.reason || "no reason given") + "</span>";
+          return '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>" +
+            ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason || "a bound is not defined") + ")</span>" : "");
+        } },
+      ] });
     if ((s.excluded || []).length) {
       h += '<h3>Left out of the scenario</h3><ul class="pf-unc" data-scenario-excluded>' + s.excluded.map(function (x) {
         return "<li>" + esc(positionName(a, x.position_id)) + ": " + esc(statusView(x.status).text) + (x.reason === "no_value" ? " (no value to shock)" : x.reason ? " (" + x.reason.replace(/_/g, " ") + ")" : "") + "</li>";
@@ -360,6 +373,8 @@
   var q = new URLSearchParams(root.location.search);
   var id = /^prt_[A-Za-z0-9_-]{1,64}$/.test(q.get("id") || "") ? q.get("id") : "";
   function say(m) { S.announce(view, m); }
+  var imp = doc.getElementById("pf-import");
+  if (imp && id) { imp.querySelector("a").href = "/research/portfolio/import/?id=" + encodeURIComponent(id); imp.hidden = false; }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, ""); }
 
   async function get(path) {
