@@ -47,7 +47,14 @@ Code: `worker/lib/cohort-expansion.js` (`EXPANSION_VERSION = '1.0.0'`). Fixture:
 
 ## Rollback
 
-The public "current" read can be pinned to the last snapshot that met its gates. It is configured per cohort as `currentSnapshotId` for `handleV1Rankings` (#166). Rolling back changes only that alias: every published snapshot, and its byte-identical snapshot-addressed response, stays as it was.
+The public "current" read can be pinned to the last snapshot that met its gates. It is the Worker variable `RANKING_CURRENT_SNAPSHOTS` (#166), a JSON object from cohort to snapshot id:
+
+```json
+{ "fungible": "<snapshot_id>" }
+```
+
+Unset, the newest snapshot is served. A value the Worker cannot read, or an unknown cohort name, answers 503 on every ranking read instead of serving the newest snapshot, which would undo the rollback in silence. A snapshot id that is not published answers "no ranking published". Setting the variable is an operator action (a deployment).
+ Rolling back changes only that alias: every published snapshot, and its byte-identical snapshot-addressed response, stays as it was.
 
 ## Non-EVM assets
 
