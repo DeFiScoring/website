@@ -11,7 +11,7 @@
   "deployments": [
    {
     "deployment_id": "dep_a1yh55k12dnxyswj5d35xx6wkr",
-    "natural_key": "eip155:990001/erc20:0x1313e1bbd28da59733eed5a20cca58f82ac9d25c",
+    "natural_key": "eip155:990001/erc20:0x3030303030303030303030303030303030303030",
     "chain": "Demo chain 990001"
    }
   ],
