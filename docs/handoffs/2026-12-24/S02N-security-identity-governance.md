@@ -35,6 +35,16 @@ limit. With #1513 it passes 441 of 441.
 **Integrator requests** are on #200 (comments 8014588589 and 8015440052). The
 new suites are `deferred` in `test/manifest.json` until `test/run.mjs` names them.
 
+**All together.** Branch `claude/wizardly-albattani-44tkze-s02n-combined`
+(`cf76dcea`, no pull request) merges #1513 and the nine above into `main` at
+`aed0ebd7`. Its full `npm test` passed 543 of 546 suites; the other three fail
+because of the container (see below). The six browser suites and five deferred
+suites passed too. Use it to copy the conflict resolutions: keep both sides in
+`docs/contract-index.json`, `worker/index.js`, `assets/css/admin.css` and
+`worker/lib/account-delete.js`, and merge by hand in `test/admin-audit.mjs`,
+`test/site-build.mjs`, `test/api-legacy-shapes.mjs` and
+`assets/js/dashboard-alerts.js`.
+
 ## Tests, as run in this session
 
 Node suites: `DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/<name>.mjs`.
