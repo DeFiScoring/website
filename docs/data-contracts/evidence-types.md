@@ -68,12 +68,12 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
-| `worker/index.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
-| `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
-| `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
-| `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
+| `worker/lib/etherscan-legacy.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
+| `worker/handlers/onchain.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
+| `worker/handlers/protocol-score.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
+| `worker/handlers/exposure.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
 | `worker/handlers/gas.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
-| `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
+| `worker/handlers/report-issue.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
 | `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
 | `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |
 | `worker/lib/email.js#getAccessToken` | non_evidence | — | email provider auth |
