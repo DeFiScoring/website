@@ -211,6 +211,23 @@
     bd.inert = false;
     bd.classList.add("is-open");
     focusDialogStart();
+    keepFocusThroughLoad();
+  }
+
+  // The dialog can open while later scripts are still loading (#537). If the
+  // address has a #fragment, the browser only applies it as loading finishes,
+  // and then clears focus when the target cannot take it. Put focus back once,
+  // unless something else has it by then.
+  function keepFocusThroughLoad() {
+    if (!location.hash || document.readyState === "complete") return;
+    window.addEventListener("load", function () {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (!isOpen() || anotherModalOnTop()) return;
+          if (!document.activeElement || document.activeElement === document.body) focusDialogStart();
+        });
+      });
+    }, { once: true });
   }
   function closeModal() {
     var bd = document.getElementById("defi-ob-backdrop");
