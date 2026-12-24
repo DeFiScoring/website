@@ -202,7 +202,8 @@ const TRANSITIONS = {
  *
  *   self_only     a reviewer may assign an unassigned incident to themselves
  *                 and clear their own assignment. Nobody assigns anyone else,
- *                 and nobody takes over or clears another reviewer's incident.
+ *                 and nobody takes over or clears another reviewer's incident
+ *                 while that reviewer may still act on it.
  *   any_reviewer  a reviewer may assign any eligible reviewer, take over, or
  *                 clear. Eligibility is injected (ctx.isAssignable); without
  *                 it every named assignee is refused (fail closed).
@@ -220,7 +221,8 @@ const fail = (http, error, extra = {}) => ({ ok: false, http, error, ...extra })
  *       | { type: "assign", assignee: user_id | null, reason? }
  *       | { type: "attach_report", report: { id, content_hash, incident_id } }
  * ctx:    { session { user_id, role, revoked?, expires_at }, now, if_match, writeAudit(record),
- *           assign_policy?, isAssignable?(user_id, incident) → bool }
+ *           assign_policy?, isAssignable?(user_id, incident) → bool,
+ *           assignee_lapsed? }   true when the assignee may no longer act (holder-access.js)
  *
  * Order: session (401/403, fail closed) → action (400) → version (409
  * stale_version) → transition (409 invalid_transition) → validation (422) →
@@ -252,6 +254,7 @@ export function applyAction(incident, action, ctx) {
     if (bad) return bad;
     return commit(incident, action, s, ctx, incident.status, reason, {
       before: { assignee: incident.assignee ?? null }, after: { assignee: action.assignee },
+      extra: incident.assignee && incident.assignee !== s.user_id && ctx.assignee_lapsed === true ? { takeover: "holder_without_access" } : {},
       patch: { assignee: action.assignee },
     });
   }
@@ -281,7 +284,7 @@ function checkAssign(incident, action, s, ctx) {
   if (to === current) return fail(422, "no_change", { assignee: current });
   if (policy === "self_only") {
     // Only your own name, and only on an incident nobody else holds.
-    if (current !== null && current !== s.user_id) return fail(409, "assigned_to_other", { assignee: current });
+    if (current !== null && current !== s.user_id && ctx.assignee_lapsed !== true) return fail(409, "assigned_to_other", { assignee: current });
     if (to !== null && to !== s.user_id) return fail(403, "assign_not_permitted", { policy });
     return null;
   }

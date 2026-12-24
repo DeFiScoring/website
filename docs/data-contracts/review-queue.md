@@ -47,6 +47,11 @@ authorize, writeAudit })` checks, in order:
    holder.
 5. Wrong state → `409 invalid_transition`, with the holder.
 6. An item claimed by someone else → `409 claimed_by_other`, with the holder.
+   One exception: when the holder may no longer act on it (suspended, deleted,
+   or without the permission), someone who may can `claim` it. The entry keeps
+   the former holder and has `takeover: "holder_without_access"`. The route
+   reads the holder's access for each request (`worker/lib/holder-access.js`)
+   and answers 503 when it cannot.
 7. `resolve` needs `resolved_by {kind, id}`, a link to the record in the owning
    workflow (`422 resolution_link_required`). The queue stores the link, never
    the decision. `dismiss` needs a reason (`422 reason_required`).

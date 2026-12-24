@@ -18,6 +18,7 @@ import { requirePrincipal } from "../lib/admin.js";
 import { authorize } from "../lib/permissions.js";
 import { redactText, REASON_MAX } from "../lib/audit.js";
 import { transition } from "../lib/review-queue.js";
+import { holderAccess } from "../lib/holder-access.js";
 import { parseItemQuery, listItems } from "../lib/reviewer-list.js";
 import { D1ReviewQueue, resolutionProblem } from "../lib/review-queue-d1.js";
 
@@ -59,7 +60,7 @@ export async function handleReviewQueue(request, env, opts = {}) {
   const now = (opts.now || Date.now)();
   const store = new D1ReviewQueue(env.HEALTH_DB);
   const may = (permission) => authorize(auth.principal, permission, {}, { mode: auth.mode, now }).allow;
-  const caller = { store, now, auth, canRead: may(READ_PERMISSION), authorize: (_role, _action, type) => Object.hasOwn(ITEM_PERMISSION, type) && may(ITEM_PERMISSION[type]) };
+  const caller = { store, now, auth, holderLapsed: holderAccess(env.HEALTH_DB, { mode: auth.mode, now }), canRead: may(READ_PERMISSION), authorize: (_role, _action, type) => Object.hasOwn(ITEM_PERMISSION, type) && may(ITEM_PERMISSION[type]) };
   try {
     if (actions) return request.method === "POST" ? await act(request, env, id, caller) : json({ error: "method_not_allowed" }, 405, { allow: "POST" });
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
@@ -71,19 +72,27 @@ export async function handleReviewQueue(request, env, opts = {}) {
   }
 }
 
-const rows = (items, query, c) => listItems(items, query, { role: c.auth.user.role, user_id: c.auth.user.id, authorize: c.authorize, now: c.now });
+/** The ids of the items whose holder may no longer act on them. */
+async function lapsedHolders(items, c) {
+  const lapsed = new Set();
+  for (const i of items) {
+    if (i.state === "claimed" && i.holder !== c.auth.user.id && Object.hasOwn(ITEM_PERMISSION, i.type) && await c.holderLapsed(i.holder, ITEM_PERMISSION[i.type])) lapsed.add(i.id);
+  }
+  return lapsed;
+}
+const rows = async (items, query, c) => listItems(items, query, { role: c.auth.user.role, user_id: c.auth.user.id, authorize: c.authorize, now: c.now, lapsed: await lapsedHolders(items, c) });
 
 async function list(params, c) {
   const q = parseItemQuery(params);
   if (!q.ok) return json({ error: q.error, field: q.field }, 400);
-  const out = rows(await c.store.items(q.query.state), q.query, c);
+  const out = await rows(await c.store.items(q.query.state), q.query, c);
   return json({ items: out.rows, next_cursor: out.next_cursor, matched: out.matched });
 }
 
 async function one(id, c) {
   const item = await c.store.item(id);
   if (!item) return json({ error: "not_found" }, 404);
-  return json({ item: rows([item], { sort: "age", limit: 1 }, c).rows[0], history: await c.store.history(id) });
+  return json({ item: (await rows([item], { sort: "age", limit: 1 }, c)).rows[0], history: await c.store.history(id) });
 }
 
 /** { body } or { refused: Response }. A page on another site can only send this type after a preflight, which it does not pass. */
@@ -132,7 +141,7 @@ async function act(request, env, id, c) {
   if (version == null) return json({ error: "if_match_required" }, 428);
 
   const entries = [];
-  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: version,
+  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: version, holder_lapsed: (await lapsedHolders([item], c)).has(id),
     authorize: c.authorize, writeAudit: (e) => { entries.push(e); } });
   const refuse = async (status, error, extra = {}) => {
     await c.store.append(`item:${id}`, { ...entries[0], after: undefined, resolution: undefined, refused: error });
@@ -147,5 +156,5 @@ async function act(request, env, id, c) {
     const cur = await c.store.item(id);
     return refuse(409, "stale_version", { current_version: cur.version, state: cur.state, holder: cur.holder });
   }
-  return json({ item: rows([out.item], { sort: "age", limit: 1 }, c).rows[0] });
+  return json({ item: (await rows([out.item], { sort: "age", limit: 1 }, c)).rows[0] });
 }

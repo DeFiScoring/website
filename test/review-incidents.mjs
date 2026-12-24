@@ -301,6 +301,18 @@ const untouched = async (w) => (await w.all()).every((i) => i.version === 1 && i
   check("taking an incident: shown in the list filter", r.status === 200 && (await w.call("ben", "GET", "/api/v1/review/incidents?assignee=ana")).body.matched === 1);
   r = await w.act("ben", w.a.id, 5, { type: "assign", assignee: null });
   check("nobody clears another reviewer's assignment", r.status === 409 && r.body.error === "assigned_to_other", r);
+  const run = (s) => w.db.db.exec(s);
+  run("UPDATE role_assignments SET scope_json = '{\"subjects\":[\"ast_other\"]}' WHERE principal_id = 'ana'");
+  const scoped = await w.act("ben", w.a.id, 99, { type: "assign", assignee: "ben" });
+  run("UPDATE role_assignments SET scope_json = NULL WHERE principal_id = 'ana'; UPDATE users SET suspended_at = 1 WHERE id = 'ana'");
+  check("a stale version is refused first, also for a reviewer who lost the subject", scoped.status === 409 && scoped.body.error === "stale_version", scoped);
+  r = await w.act("ben", w.a.id, 5, { type: "assign", assignee: "cat" });
+  check("the assignee is suspended: still nobody is assigned by someone else", r.status === 403 && r.body.error === "assign_not_permitted", r);
+  r = await w.act("ben", w.a.id, 5, { type: "assign", assignee: "ben" });
+  const took = (await w.log(w.a.id)).at(-1);
+  check("but another reviewer can take the incident over, and the record says why", r.status === 200 && r.body.incident.assignee === "ben" && JSON.stringify(took).includes("holder_without_access") && JSON.stringify(took).includes('"ana"'), [r, took]);
+  run("UPDATE users SET suspended_at = NULL WHERE id = 'ana'");
+  check("back at work, the former assignee cannot take it back from its new one", (await act({ type: "assign", assignee: "ana" }, 6)).body.error === "assigned_to_other");
 
   const h = await w.call("ben", "GET", "/api/v1/review/history?ref=incident:" + w.a.id);
   check("history: every entry in order, chain verified", h.status === 200 && h.body.chain.ok && h.body.entries.length === (await w.log(w.a.id)).length && h.body.entries.every((e, i, l) => !i || e.seq > l[i - 1].seq), h.body.chain);

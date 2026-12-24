@@ -87,6 +87,7 @@ function row(i) {
     el("th", { scope: "row", id: `item-${i.id}`, tabindex: "-1" }, el("strong", { text: TYPES[i.type] || i.type }), el("br"), i.subject_id),
     cell("Why", i.reason),
     cell("State", STATES[i.state] || i.state, i.state === "claimed" ? ` by ${mine ? "you" : i.holder}` : "",
+      i.state === "claimed" && acts.claim?.allowed ? el("div", { class: "ds-queue__note", text: "The holder no longer has access. Claim to take it over." }) : null,
       i.resolution ? el("div", { class: "ds-queue__note", text: i.resolution.kind === "dismissed" ? i.resolution.reason : `${KINDS[i.resolution.kind] || i.resolution.kind}: ${i.resolution.id}` }) : null),
     cell("Waiting", age(i.age_ms)),
     cell("Due", when(i.due_at), i.permissions?.overdue ? el("span", { class: "ds-queue__late", text: " Overdue" }) : null),

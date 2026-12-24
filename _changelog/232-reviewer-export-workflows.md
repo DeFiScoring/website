@@ -16,3 +16,4 @@
   now with its events, its evidence before and after, and assignment.
 - Off until `REVIEW_INCIDENTS_ENABLED` is `"true"`, migration
   `0073_review_incidents.sql` is applied and roles are in force.
+- Work held by someone who was suspended or lost their role no longer stays locked: another reviewer with the right role can take it over, and the record says why.

@@ -27,6 +27,7 @@ import { D1IncidentStore } from "../lib/review-incidents-d1.js";
 import { ReviewHistory } from "../lib/review-queue-d1.js";
 import { evaluatorFor, scanReviewIncidents as scan } from "../lib/review-incident-scan.js";
 import { SNAPSHOT_EVALUATORS } from "../lib/risk-cohort.js";
+import { holderAccess } from "../lib/holder-access.js";
 import { json, readBody, ifMatch, refuseWithoutRole } from "./review-queue.js";
 
 export const REVIEW_INCIDENT_ROUTES = Object.freeze([
@@ -89,7 +90,9 @@ export async function handleReviewIncidents(request, env, opts = {}) {
       if (version == null) return json({ error: "if_match_required" }, 428);
       const action = actionOf(body, now, auth.user.id);
       if (action.error) return json({ error: action.error, ...(action.max ? { max: action.max } : {}) }, 422);
-      return await done(await incidentAction(store, { incident_id: id, action, now, if_match: version, session: session([incident]) }));
+      const held = action.type === "assign" && incident.assignee && incident.assignee !== auth.user.id;
+      const assignee_lapsed = held && await holderAccess(env.HEALTH_DB, { mode: auth.mode, now })(incident.assignee, PERMISSION, { subject_id: incident.subject, subject_type: incident.subject_type });
+      return await done(await incidentAction(store, { incident_id: id, action, assignee_lapsed, now, if_match: version, session: session([incident]) }));
     }
     if (!reviewer) return json({ error: "forbidden" }, 403);
     if (history) {
