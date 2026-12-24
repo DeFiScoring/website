@@ -70,10 +70,13 @@ await label(w.unrated, "stablecoin", "fiat_backed");
 }
 
 {
-  // The asset's own ranking is used: here the general list is served as the real-world one, and the general one is empty.
-  const rows = w.db.db.prepare("SELECT cohort_id FROM rank_snapshots LIMIT 1").get().cohort_id;
-  const swap = { prepare: (sql) => { const st = w.db.prepare(sql); return { ...st, bind: (...a) => w.db.prepare(sql).bind(...(/rank_snapshot/.test(sql) ? a.map((x) => (x === rows ? "none" : x === rows.replace("fungible", "rwa") ? rows : x)) : a)), all: (...a) => st.all(...a), first: (...a) => st.first(...a) }; }, batch: (b) => w.db.batch(b) };
-  const r = await (await handleV1(new Request(`https://x.test/api/v1/assets/${w.rated}/peers`), { HEALTH_DB: swap }, { now: () => NOW })).json();
+  // The asset's own ranking is used: here the one published ranking is served under the real-world name.
+  const other = { ...w.db, batch: (b) => w.db.batch(b), prepare: (sql) => {
+    const st = w.db.prepare(sql), out = (r) => (r && r.cohort_id === "fungible" ? { ...r, cohort_id: "rwa" } : r);
+    const wrap = (x) => ({ bind: (...a) => wrap(x.bind(...a.map((v) => (v === "rwa" ? "fungible" : v)))), first: async (...a) => out(await x.first(...a)), all: async () => { const r = await x.all(); return { ...r, results: r.results.map(out) }; } });
+    return /rank_snapshot/.test(sql) ? wrap(st) : st;
+  } };
+  const r = await (await handleV1(new Request(`https://x.test/api/v1/assets/${w.rated}/peers`), { HEALTH_DB: other }, { now: () => NOW })).json();
   check("peers: come from the ranking the asset is in", r.data.ranking_cohort === "rwa" && r.data.peers.map((x) => x.asset_id).join() === w.stale && (await get(`/api/v1/assets/${w.rated}/peers`)).data.ranking_cohort === "fungible", r.data);
 }
 
