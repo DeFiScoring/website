@@ -177,7 +177,7 @@ async function assetWatchlists(request, env, auth, match, opts) {
   switch (match.route) {
     case "awl":
       if (method === "GET") {
-        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit), 
+        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit),
           // A page that only asks which lists exist (the Watch control) is not a visit to the lists.
           new URL(request.url).searchParams.get("visit") === "0" ? store.lastVisit(user.id) : store.recordVisit(user.id)]);
         return json({ ok: true, lists: await withRatings(db, lists, { now: (opts.now || Date.now)(), lastVisitAt: visit.last_visit_at }), quota, last_visit_at: visit.last_visit_at });
