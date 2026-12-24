@@ -323,7 +323,7 @@ function evidenceBucketIsolation(cfg) {
   check("coverage: no market rows is no_rows, not complete", empty.state === "no_rows" && empty.rows === 0, empty);
   const src = { source_id: "src:test-feed", licence_id: "licence:test", licence_class: "synthetic" };
   const body = (text) => callSource(async () => ({ status: 200, text }), { url: "https://feed.example/v1/price?ids=a" });
-  const row = (subject, hash, key) => appendPrice(db, { subject: { subject_type: "asset", subject_id: subject }, price: "1.5", quote_currency: "USD", source_id: src.source_id, licence_id: src.licence_id, observed_at: 1000, ingested_at: 2000,
+  const row = (subject, hash, key) => appendPrice(db, { subject: { subject_type: "asset", subject_id: subject }, price: "1.5", quote_currency: "USD", source_kind: "aggregator", source_id: src.source_id, licence_id: src.licence_id, observed_at: 1000, ingested_at: 2000,
     status: "observed", evidence_locator: `evidence://${key}`, evidence_hash: hash });
   const good = await body('{"a":1}'), key = await storeRawResponse(store, src, { sub_kind: "spot_price", res: good, now: 2000 });
   await row("asset:a", good.hash, key);
