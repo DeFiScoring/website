@@ -130,5 +130,7 @@
 {"name": "Phone scenario book links back to Position", "page": "pass3/F18Phone", "query": "", "width": 390, "steps": ["Scenarios"], "has": ["Back to Position", "Scenario book · illustrative"], "not": []},
 {"name": "Phone empty book links back to Position", "page": "pass3/F18Phone", "query": "scenario=empty", "width": 320, "steps": [], "has": ["Back to Position", "No holdings in Book East yet"], "not": []},
 {"name": "Desktop scenario book links back to Position", "page": "pass3/F18Desk", "query": "", "width": 1440, "steps": [], "has": ["Back to Position", "Leaving this page discards unsaved shocks."], "not": []},
-{"name": "Desktop empty book links back to Position", "page": "pass3/F18Desk", "query": "scenario=empty", "width": 1440, "steps": [], "has": ["Back to Position", "Book East · C-030 has no holdings"], "not": []}
+{"name": "Desktop empty book links back to Position", "page": "pass3/F18Desk", "query": "scenario=empty", "width": 1440, "steps": [], "has": ["Back to Position", "Book East · C-030 has no holdings"], "not": []},
+{"name": "Book Harbor keeps its chosen template after a visit to Book North", "page": "pass5/P08", "query": "scenario=noexceptions", "width": 390, "steps": ["Use Position review", "=default", "=noexceptions"], "has": ["Book Harbor", "Position review · draft"], "not": ["No coverage exceptions", "Exceptions-only packet · draft"]},
+{"name": "Book Harbor keeps its chosen template after a visit to Book North", "page": "pass5/P08_1440", "query": "scenario=noexceptions", "width": 1440, "steps": ["Use Position review", "=default", "=noexceptions"], "has": ["Book Harbor", "Position review · draft"], "not": ["No coverage exceptions", "Exceptions-only packet · draft"]}
 ]

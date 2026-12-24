@@ -15,4 +15,4 @@
   and its "Cancel · issue nothing" button now appears in the preview.
 - The desktop workspace's position buttons keep one name when selected and show
   a tick.
-- `test/prototype-713-states.cjs` runs 132 checks of these states in CI.
+- `test/prototype-713-states.cjs` runs 134 checks of these states in CI.

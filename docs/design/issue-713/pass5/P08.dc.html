@@ -203,7 +203,7 @@ class Component extends DCLogic {
     if (from !== to) {
       const keep = {}; Object.keys(this.fresh()).forEach((k) => { keep[k] = s[k]; });
       p.books = Object.assign({}, s.books, { [from]: keep });
-      Object.assign(p, s.books[to] || this.fresh(), to === 'harbor' ? this.packet() : {});
+      Object.assign(p, s.books[to] || Object.assign(this.fresh(), to === 'harbor' ? this.packet() : {}));
     }
     // Leaving the No sections state puts back the sections that were on before it was picked.
     if (s.sc === 'nosections' && v !== s.sc && to === 'north') Object.assign(p, s.before || { tpl: 'position', inc: { 'Alerts': false } });

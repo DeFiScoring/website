@@ -7,7 +7,7 @@
 //   node scripts/build-prototype-713.mjs && node test/prototype-713-states.cjs [--root <dir with prototype/713>]
 //
 // Each case in fixtures/prototype-713-states.json opens a page, presses the named buttons
-// (or a #id, for a row with a long name) in order, then checks what is and is not on screen. Every page must also run
+// (or a #id, for a row with a long name; "=x" picks x in the State control) in order, then checks what is and is not on screen. Every page must also run
 // without script errors, repeated ids or sideways page scroll.
 // Headless Chromium emulation of a design prototype: not a device or
 // screen-reader test, and not backend behaviour.
@@ -37,6 +37,7 @@ const flat = (s) => s.replace(/\s+/g, " ").trim();
       await page.setViewportSize({ width: t.width, height: t.width >= 1000 ? 900 : t.width === 320 ? 568 : 844 });
       await page.goto(pathToFileURL(path.join(ROOT, "prototype/713", t.page + ".html")).href + (t.query ? "?" + t.query : ""), { waitUntil: "load" });
       for (const s of t.steps) {
+        if (s[0] === "=") { await page.getByLabel("Research state shown").selectOption(s.slice(1)); continue; }
         const named = s[0] === "#" ? page.locator(s) : page.getByRole("button", { name: s, exact: true }).or(page.getByRole("radio", { name: s, exact: true })).or(page.getByRole("tab", { name: s, exact: true })).first();
         await named.click();
       }
