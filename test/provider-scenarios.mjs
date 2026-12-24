@@ -208,11 +208,21 @@ const CASES = [
       if (r.provider === "coingecko" && r.url.pathname.endsWith("/search")) return { coins: [] };
       return llamaPrice(2.5)(r, b);
     } },
-    ok: (g) => hasSource(g.v) },
+    ok: (g) => hasSource(g.v) && g.v[T].source === "coingecko" && g.v[T2].source === "defillama" },
   { id: "natives-merged-map-names-tier", kind: "conflicting-tier",
     read: (c, env) => prices.priceMultipleNatives(env, "USD", ["ethereum", "matic-network"]),
     opts: { transform: (r, b) => (r.provider === "coingecko" ? { ethereum: { usd: 1.25 } } : llamaPrice(2.5)(r, b)) },
-    ok: (g) => hasSource(g.v) },
+    ok: (g) => hasSource(g.v) && g.v.ethereum.source === "coingecko" && g.v["matic-network"].source === "defillama" },
+  // A provider cannot name its own tier: the source is ours.
+  { id: "provider-supplied-source-is-overwritten", kind: "conflicting-tier",
+    read: (c, env) => prices.priceMultipleNatives(env, "USD", ["ethereum", "matic-network"]),
+    opts: { transform: (r, b) => (r.provider === "coingecko" ? { ethereum: { usd: 1.25, source: "forged" } }
+      : (llamaPrice(2.5)(r, b), Object.values(b.coins || {}).forEach((x) => { x.source = "forged"; }), b)) },
+    ok: (g) => g.v?.ethereum?.source === "coingecko" && g.v?.["matic-network"]?.source === "defillama" },
+  // Only for test/known-failures.mjs, which checks how this suite treats a
+  // registered, changed, expired or retired allowance. It needs a case that
+  // always fails; no real one is left. Off in every normal run.
+  ...(process.env.KNOWN_FAILURES_SELFTEST === "1" ? [{ id: "selftest-always-fails", kind: "conflicting-tier", read: "priceNative", opts: {}, ok: () => false }] : []),
 ];
 
 // Today's gaps are registered in test/known-failures.json (#568) with the

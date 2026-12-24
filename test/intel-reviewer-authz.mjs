@@ -223,6 +223,30 @@ check("malformed: unknown command, bad time, bad actor id and missing item are m
   check("isolation: reviewer-authz.mjs imports nothing from worker/ and does no I/O", !/from\s+["'][^"']*worker\//.test(src) && !/node:(fs|net|http|child_process)/.test(src) && !/fetch\(/.test(src));
 }
 
+// ── The gate refuses an invalid registry (regression) ────────────────────────
+{
+  const ctx = { command: "approve", at: NOW, actor: { role: "reviewer", id: "eng-1" }, item: item(), digest: dg("c1") };
+  const gateFor = (registry, audit = R.createAuthzAudit()) => ({ audit, gate: R.reviewerGate(C, registry, { identities: IDS, environment: ENV, credentialFor: () => CRED, audit }) });
+  check("gate: control, a valid registry allows the reviewer", gateFor(REG).gate(ctx).allow === true);
+  const bad = {
+    "a duplicate id, where the first grant would win": { version: 1, grants: [grant("eng-1", ["engineering-reviewer"]), grant("ENG-1", ["engineering-reviewer"], { revoked_at: "2026-12-10T00:00:00Z" })] },
+    "a self-grant": { version: 1, grants: [grant("eng-1", ["engineering-reviewer"], { granted_by: "eng-1" })] },
+    "a grant longer than the limit": { version: 1, grants: [grant("eng-1", ["engineering-reviewer"], { expires_at: "2028-01-01T00:00:00Z" })] },
+    "an unreadable revoked_at": { version: 1, grants: [grant("eng-1", ["engineering-reviewer"], { revoked_at: "yesterday" })] },
+    "no registry": null,
+  };
+  for (const [name, reg] of Object.entries(bad)) {
+    const { gate, audit } = gateFor(reg);
+    const d = gate(ctx);
+    check(`gate: ${name} refuses every decision, and it is recorded`, !d.allow && d.reason === "registry-invalid" && audit.log.length === 1 && audit.log[0].allow === false && audit.log[0].reason === "registry-invalid" && R.verifyAuthzAudit(audit.log).ok, d);
+  }
+  const live = JSON.parse(JSON.stringify(REG));
+  const { gate } = gateFor(live);
+  gate(ctx);
+  live.grants[0].revoked_at = "2026-12-19T00:00:00Z";
+  check("gate: a grant revoked after the gate was built is refused at once", gate(ctx).reason === "grant-revoked");
+}
+
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} intel-reviewer-authz checks passed`);
 process.exit(nfail ? 1 : 0);
