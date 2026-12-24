@@ -64,13 +64,23 @@ export function assessLadder(disclosures, { as_of, max_age_days } = {}) {
   // Latest disclosure date; two sources disagreeing on a tier at that date conflict, in any order.
   const latestAt = Math.max(...visible.flatMap((d) => d.tiers.map((t) => ms(t.evidence.as_of))));
   const at = visible.map((d) => ({ ...d, tiers: d.tiers.filter((t) => ms(t.evidence.as_of) === latestAt) })).filter((d) => d.tiers.length);
+  const badAmount = (x) => !D.isDecimal(x) || D.cmp(x, "0") < 0;
+  const unusable = at.flatMap((d) => d.tiers.filter((t) => badAmount(t.amount)).map((t) => t.tier));
+  if (unusable.length) return { state: "insufficient", reason: "tier_amount_invalid", tiers: unusable, tiers_version: LADDER_TIERS_VERSION };
+  // A reported total whose own evidence is dated after the evaluation time is invisible too.
+  const totals = at.map((d) => d.reported_reserves).filter((r) => r && r.amount != null && !(ms(r.evidence?.as_of) > T));
+  if (totals.some((r) => badAmount(r.amount))) return { state: "insufficient", reason: "reported_reserves_invalid", tiers_version: LADDER_TIERS_VERSION };
   const byTier = new Map();
   for (const d of at) for (const t of d.tiers) {
     if (!byTier.has(t.tier)) byTier.set(t.tier, new Map());
-    byTier.get(t.tier).set(D.normalize(t.amount), t);
+    // Equal amounts agree; the lowest evidence id stands for them, whatever the order.
+    const seen = byTier.get(t.tier), key = D.normalize(t.amount);
+    if (!seen.has(key) || t.evidence.id < seen.get(key).evidence.id) seen.set(key, t);
   }
   const conflicts = [...byTier].filter(([, vals]) => vals.size > 1).map(([tier, vals]) => ({ tier, amounts: [...vals.keys()].sort() }));
   if (conflicts.length) return { state: "conflicting", conflicts: conflicts.sort((a, b) => (a.tier < b.tier ? -1 : 1)), tiers_version: LADDER_TIERS_VERSION };
+  const reportedAmounts = [...new Set(totals.map((r) => D.normalize(r.amount)))].sort();
+  if (reportedAmounts.length > 1) return { state: "conflicting", conflicts: [{ tier: null, field: "reported_reserves", amounts: reportedAmounts }], tiers_version: LADDER_TIERS_VERSION };
   const tiers = TIER_KEYS.filter((k) => byTier.has(k)).map((k) => {
     const t = [...byTier.get(k).values()][0];
     return { tier: k, amount: D.normalize(t.amount), evidence: { ...t.evidence } };
@@ -79,7 +89,7 @@ export function assessLadder(disclosures, { as_of, max_age_days } = {}) {
   const evidence_as_of = new Date(latestAt).toISOString();
   if (age > max_age_days) return { state: "stale", reason: "attestation_past_evidence_limit", evidence_as_of, age_days: +age.toFixed(3), tiers, tiers_version: LADDER_TIERS_VERSION };
   const sum = D.sum(tiers.map((t) => t.amount));
-  const reported = at.map((d) => d.reported_reserves).find((r) => r && r.amount != null);
+  const reported = totals[0];
   const base = { tiers, tiers_sum: sum, evidence_as_of, tiers_version: LADDER_TIERS_VERSION };
   if (reported && D.cmp(sum, reported.amount) < 0) {
     return { ...base, state: "partial", reported_reserves: D.normalize(reported.amount), gap: D.sub(reported.amount, sum), gap_reason: "tiers_sum_below_reported_reserves" };
@@ -93,6 +103,38 @@ function param(request, key) {
   return given === undefined ? { value: p.default, source: p.source } : { value: given, source: "request" };
 }
 const asRange = (v) => (typeof v === "string" ? { value: v } : v);
+const isFraction = (x) => D.isDecimal(x) && D.cmp(x, "0") >= 0 && D.cmp(x, "1") <= 0;
+const isWhole = (x, low, high = Number.MAX_SAFE_INTEGER) => (typeof x === "number" || typeof x === "string") && /^\d+$/.test(String(x)) && Number(x) >= low && Number(x) <= high;
+
+/** The first parameter outside its stated bounds, or null. A request value is never clamped or ignored. */
+function invalidParameter(given = {}) {
+  const known = REDEMPTION_RUN_TEMPLATE.parameters;
+  const extra = Object.keys(given).find((k) => !known.some((p) => p.key === k));
+  if (extra) return { field: extra, reason: "unknown parameter" };
+  if (given.demand_fraction !== undefined) {
+    const d = asRange(given.demand_fraction);
+    if (!isFraction(d?.value)) return { field: "demand_fraction", reason: "must be a decimal string from 0 to 1" };
+    if ((d.low == null) !== (d.high == null)) return { field: "demand_fraction", reason: "a range needs both low and high" };
+    if (d.low != null && !(isFraction(d.low) && isFraction(d.high) && D.cmp(d.low, d.value) <= 0 && D.cmp(d.value, d.high) <= 0)) return { field: "demand_fraction", reason: "a range must satisfy 0 <= low <= value <= high <= 1" };
+  }
+  if (given.horizon_periods !== undefined) {
+    const [low, high] = known.find((p) => p.key === "horizon_periods").bounds.map(Number);
+    const h = given.horizon_periods;
+    if (!isWhole(h !== null && typeof h === "object" ? h.value : h, low, high)) return { field: "horizon_periods", reason: `must be a whole number from ${low} to ${high}` };
+  }
+  for (const [key, ok, reason] of [["haircuts", isFraction, "must be a decimal string from 0 to 1"], ["settlement_delay", (x) => isWhole(x, 0), "must be a whole number of periods, 0 or more"]]) {
+    if (given[key] === undefined) continue;
+    if (given[key] === null || typeof given[key] !== "object" || Array.isArray(given[key])) return { field: key, reason: "must be an object keyed by tier" };
+    for (const [tier, x] of Object.entries(given[key])) {
+      if (!TIER_KEYS.includes(tier)) return { field: `${key}.${tier}`, reason: "tier is not in the definitions" };
+      if (!ok(x)) return { field: `${key}.${tier}`, reason };
+    }
+  }
+  if (given.gate_from_period != null && !isWhole(given.gate_from_period, 1)) return { field: "gate_from_period", reason: "must be a whole number, 1 or more" };
+  const un = given.custodian_unavailable;
+  if (un != null && !(Array.isArray(un) && un.every((t) => TIER_KEYS.includes(t)))) return { field: "custodian_unavailable", reason: "must list tiers in the definitions" };
+  return null;
+}
 
 function simulate({ supply, demand, horizon, ladder, haircuts, delays, gateFrom, unavailable }) {
   // Liquid value of each tier = amount × (1 − haircut); drawn shortest tier first.
@@ -134,10 +176,15 @@ export function runRedemption(request, ladder) {
   if (!["assessed", "partial"].includes(ladder?.state)) return { ...head, state: "withheld", reason: `ladder_${ladder?.state ?? "missing"}`, ladder_reason: ladder?.reason ?? null };
   if (!D.isDecimal(String(request.supply ?? "")) || D.cmp(request.supply, "0") <= 0) return { ...head, state: "invalid_request", reason: "supply must be a positive decimal string" };
 
+  if (!Number.isFinite(ms(request.as_of))) return { ...head, state: "invalid_request", field: "as_of", reason: "as_of must be a date-time" };
+  if (ms(ladder.evidence_as_of) > ms(request.as_of)) return { ...head, state: "withheld", reason: "ladder_evidence_after_as_of", ladder_reason: null };
+  const invalid = invalidParameter(request.parameters ?? undefined);
+  if (invalid) return { ...head, state: "invalid_request", ...invalid };
+
   const demandP = param(request, "demand_fraction"), horizonP = param(request, "horizon_periods");
   const hcP = param(request, "haircuts"), delP = param(request, "settlement_delay");
   const gateP = param(request, "gate_from_period"), unP = param(request, "custodian_unavailable");
-  const demand = asRange(demandP.value), horizon = Number(asRange(horizonP.value).value);
+  const demand = asRange(demandP.value), horizon = Number(horizonP.value?.value ?? horizonP.value);
   const haircuts = { ...REDEMPTION_RUN_TEMPLATE.parameters.find((x) => x.key === "haircuts").default, ...(request.parameters?.haircuts || {}) };
   const delays = { ...REDEMPTION_RUN_TEMPLATE.parameters.find((x) => x.key === "settlement_delay").default, ...(request.parameters?.settlement_delay || {}) };
   const srcOf = (key, tier) => (request.parameters?.[key]?.[tier] !== undefined ? "request" : PROVISIONAL);
@@ -145,12 +192,12 @@ export function runRedemption(request, ladder) {
     { key: "demand_fraction", ...demand, unit: "fraction of outstanding supply per period", source: demandP.source },
     { key: "horizon_periods", value: String(horizon), unit: `periods of ${t.period}`, source: horizonP.source },
     ...ladder.tiers.map((x) => ({ key: `haircut.${x.tier}`, value: haircuts[x.tier], unit: "fraction", source: srcOf("haircuts", x.tier) })),
-    ...ladder.tiers.map((x) => ({ key: `settlement_delay.${x.tier}`, value: delays[x.tier], unit: "periods", source: srcOf("settlement_delay", x.tier) })),
+    ...ladder.tiers.map((x) => ({ key: `settlement_delay.${x.tier}`, value: String(delays[x.tier]), unit: "periods", source: srcOf("settlement_delay", x.tier) })),
     { key: "gate_from_period", value: gateP.value == null ? null : String(gateP.value), source: gateP.source },
     { key: "custodian_unavailable", value: [...(unP.value || [])], source: unP.source },
     ...ladder.tiers.map((x) => ({ key: `tier_amount.${x.tier}`, value: x.amount, unit: "USD", source: `evidence item ${x.evidence.id}` })),
   ];
-  const common = { supply: request.supply, horizon, ladder, haircuts, delays, gateFrom: gateP.value == null ? null : Number(gateP.value), unavailable: unP.value || [] };
+  const common = { supply: request.supply, horizon, ladder, haircuts, delays: Object.fromEntries(Object.entries(delays).map(([k, v]) => [k, String(v)])), gateFrom: gateP.value == null ? null : Number(gateP.value), unavailable: unP.value || [] };
   const central = simulate({ ...common, demand: demand.value });
   const hasRange = demand.low != null && demand.high != null;
   const lowRun = hasRange ? simulate({ ...common, demand: demand.low }) : null;

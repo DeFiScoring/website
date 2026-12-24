@@ -3,6 +3,7 @@
  * `node test/reserve-ladder.mjs`.
  */
 import fs from "node:fs";
+import * as D from "../worker/lib/decimal.js";
 import { assessLadder, runRedemption, describeRun, REDEMPTION_RUN_TEMPLATE, LADDER_TIERS } from "../worker/lib/reserve-ladder.js";
 
 const results = [];
@@ -92,6 +93,44 @@ check("the disclaimer is on every run; not_modelled lists the four exclusions", 
 const retired = [{ ...REDEMPTION_RUN_TEMPLATE, status: "retired" }];
 check("a past run stays readable after the template is retired", describeRun(r2, retired).readable && describeRun(r2, retired).template_status === "retired" && describeRun(r2, []).template_status === "retired_or_unknown");
 check("tier definitions are versioned with stated time-to-cash", LADDER_TIERS.length === 4 && r2.template.tiers_version === "reserve-ladder-tiers@1");
+
+// ── boundaries ──────────────────────────────────────────────────────────────
+for (const [name, parameters, field] of [
+  ["negative demand", { demand_fraction: "-0.1" }, "demand_fraction"], ["demand above the supply", { demand_fraction: "1.01" }, "demand_fraction"],
+  ["a reversed range", { demand_fraction: { value: "0.1", low: "0.2", high: "0.05" } }, "demand_fraction"], ["half a range", { demand_fraction: { value: "0.1", low: "0.05" } }, "demand_fraction"],
+  ["a haircut above 1", { haircuts: { t0_same_day: "1.01" } }, "haircuts.t0_same_day"], ["a negative haircut", { haircuts: { t0_same_day: "-0.1" } }, "haircuts.t0_same_day"],
+  ["a haircut on a misspelt tier", { haircuts: { t0_sameday: "0.5" } }, "haircuts.t0_sameday"], ["a negative delay", { settlement_delay: { t1_week: "-1" } }, "settlement_delay.t1_week"],
+  ["a horizon of 0", { horizon_periods: "0" }, "horizon_periods"], ["a horizon of 91", { horizon_periods: "91" }, "horizon_periods"], ["a horizon that is not a number", { horizon_periods: "soon" }, "horizon_periods"],
+  ["a fractional horizon", { horizon_periods: "1.5" }, "horizon_periods"], ["a gate at period 0", { gate_from_period: 0 }, "gate_from_period"], ["a gate that is not a number", { gate_from_period: "x" }, "gate_from_period"],
+  ["an outage on an unknown tier", { custodian_unavailable: ["t9"] }, "custodian_unavailable"], ["a misspelt parameter", { demand_fracton: "0.9" }, "demand_fracton"],
+]) {
+  const r = runRedemption(req(parameters), all0);
+  check(`${name} → invalid_request naming ${field}, no periods`, r.state === "invalid_request" && r.field === field && !r.periods && !r.run_id, r);
+}
+{
+  const edge = runRedemption(req({ demand_fraction: "1", horizon_periods: "1", haircuts: { t0_same_day: "0" } }), all0);
+  check("equality: demand of the whole supply against equal reserves is met with no shortfall", edge.periods[0].unmet === "0" && edge.first_shortfall_period.value === null, edge.periods);
+  check("equality: a haircut of 1 leaves nothing; horizons 1 and 90 run", runRedemption(req({ haircuts: { t0_same_day: "1" } }), all0).reserve_coverage.value === "0" && runRedemption(req({ horizon_periods: "90" }), all0).periods.length === 90);
+  check("cutoff: a ladder with evidence after the run's as-of time is withheld", runRedemption({ ...req({}), as_of: "2026-11-14T23:59:59Z" }, all0).reason === "ladder_evidence_after_as_of" && runRedemption({ ...req({}), as_of: "2026-11-15T00:00:00Z" }, all0).state === "complete");
+  check("ladder: a negative or non-decimal amount is insufficient, not an error", ["-1", "n/a"].every((x) => assessLadder([disc([["t0_same_day", x]])], OPTS).reason === "tier_amount_invalid"));
+  const two = (a, b) => assessLadder([disc([["t0_same_day", "95"]], a, "s1"), disc([["t0_same_day", "95"]], b, "s2")], OPTS);
+  check("ladder: two reported totals at one date conflict, in either order", two("100", "90").state === "conflicting" && JSON.stringify(two("100", "90")) === JSON.stringify(two("90", "100")), two("100", "90"));
+  const agree = [disc([["t0_same_day", "95"]], "95", "s1"), disc([["t0_same_day", "95.0"]], "95", "s2")];
+  check("ladder: agreeing sources give one ladder, whatever the order", JSON.stringify(assessLadder(agree, OPTS)) === JSON.stringify(assessLadder([...agree].reverse(), OPTS)));
+}
+
+{
+  // Independent reference (scripts/oracle/capacity_oracle.py), frozen.
+  const cases = JSON.parse(fs.readFileSync(new URL("./fixtures/shared-capacity-oracle.json", import.meta.url), "utf8")).redemption;
+  const off = cases.filter((c) => {
+    const r = runRedemption({ subject: SUBJ, as_of: AS_OF, supply: c.supply, parameters: c.parameters }, assessLadder([disc(Object.entries(c.tiers))], OPTS));
+    const last = r.periods?.at(-1).remaining_liquid ?? {};
+    return !r.periods || r.first_shortfall_period.value !== c.first_shortfall || r.periods.length !== c.met_unmet.length
+      || r.periods.some((p, i) => D.cmp(p.met, c.met_unmet[i][0]) !== 0 || D.cmp(p.unmet, c.met_unmet[i][1]) !== 0)
+      || Object.entries(c.remaining).some(([t, x]) => D.cmp(last[t], x) !== 0);
+  });
+  check(`run: met, unmet, first shortfall and remaining tiers agree exactly with the reference on ${cases.length} runs`, !off.length, off[0]);
+}
 
 // ── copy ────────────────────────────────────────────────────────────────────
 const outText = JSON.stringify([r1, r2, r3, r4, r5, r6]).split(r1.disclaimer).join("");
