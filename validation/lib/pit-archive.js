@@ -241,6 +241,25 @@ export function buildArchive(entries) {
   return Object.freeze(archive);
 }
 
+// The last view computed per archive. A ranking reads every subject at one
+// decision time, and rebuilding the same view for each made that quadratic.
+// Only a frozen archive is remembered, so a view can never be out of date.
+const lastView = new WeakMap();
+function latestKnown(archive, t) {
+  const seen = lastView.get(archive);
+  if (seen && seen.t === t) return seen.entries;
+  const latest = new Map();
+  for (const e of archive.entries) {
+    if (e.ingested_at > t) continue;
+    const k = keyOf(e);
+    const cur = latest.get(k);
+    if (!cur || e.ingested_at >= cur.ingested_at) latest.set(k, e);
+  }
+  const entries = [...latest.values()];
+  if (Object.isFrozen(archive) && Object.isFrozen(archive.entries)) lastView.set(archive, { t, entries });
+  return entries;
+}
+
 /**
  * The read guard. Every as-of read goes through this; with `onRead` the
  * walk-forward harness (#248) records which entries a fold touched.
@@ -251,14 +270,7 @@ export function knownAt(archive, T, { onRead = null } = {}) {
     // Nothing was archived yet. Not an empty world: an explicit "before archive".
     return { before_archive: true, entries: [] };
   }
-  const latest = new Map();
-  for (const e of archive.entries) {
-    if (e.ingested_at > t) continue;
-    const k = keyOf(e);
-    const cur = latest.get(k);
-    if (!cur || e.ingested_at >= cur.ingested_at) latest.set(k, e);
-  }
-  const entries = [...latest.values()];
+  const entries = latestKnown(archive, t).slice();
   if (onRead) for (const e of entries) onRead(e, t);
   // Entries carry only backward links (version, supersedes), so an as-of
   // view cannot learn that a later restatement exists.

@@ -42,6 +42,23 @@ check("fixture: 30 subjects in the starting universe", cohortAsOf(archive, UNIVE
 check("fixture: first archive date is the first ingestion date", archive.first_archive_date === START, archive.first_archive_date);
 check("fixture: generation is deterministic", canonicalJson(generateDeliveries().deliveries) === canonicalJson(deliveries));
 
+// --- the remembered view (knownAt keeps the last one per archive) --------------
+{
+  const times = [10, 40, 10, 25, 59].map(eod);
+  const hashes = (a, t) => knownAt(a, t).entries.map((e) => e.content_hash).join();
+  check("as-of reads in any order equal a read on a fresh archive", times.every((t) => hashes(archive, t) === hashes(build(deliveries), t)));
+  const before = hashes(archive, times[0]);
+  knownAt(archive, times[0]).entries.length = 0;
+  check("changing a returned view does not change the next read", hashes(archive, times[0]) === before && before.length > 0);
+  let reads = 0;
+  knownAt(archive, times[0], { onRead: () => { reads += 1; } });
+  check("a remembered view still reports every read to the guard", reads === before.split(",").length, reads);
+  const open = { ...archive, entries: archive.entries.slice(0, 50) };
+  const n = knownAt(open, times[4]).entries.length;
+  open.entries.push(archive.entries[50]);
+  check("an archive that can still change is never remembered", knownAt(open, times[4]).entries.length === n + 1);
+}
+
 // --- delisted membership -----------------------------------------------------
 const c15 = cohortAsOf(archive, UNIVERSE, dayDate(15));
 const c25 = cohortAsOf(archive, UNIVERSE, dayDate(25));

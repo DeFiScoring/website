@@ -6,3 +6,4 @@
 - A value carried over from an earlier day is marked stale unless the reader stated how old it may be.
 - Outcome definitions are pinned by hash, and every rate states its data range.
 - Offline tooling and synthetic data only. No published number changes.
+- The comparison suite runs in less than half the time: an archive view is built once per decision time instead of once per asset.
