@@ -1,0 +1,81 @@
+# Session 03 handoff: data infrastructure and integration (2026-12-24)
+
+Session `DFS-20261224-S03`. Base `main` at `a76ae67c`. Synthetic data only. This session merged and deployed nothing, and changed no production setting.
+
+## Open pull requests, in merge order
+
+| PR | Issues | What it does | Needs first |
+|---|---|---|---|
+| DeFiScoring/website#1528 | #1352, #196 | Finds credentials the check on `main` still misses: after `#`, in header pairs, and percent-encoded | nothing |
+| DeFiScoring/website#1537 | #200 | One command that lists slot, route and runner-line conflicts between open pull requests; registers ten suites that never ran | nothing |
+| DeFiScoring/website#1548 | #144, #197, #758 | Overlapping ingestion runs store an observation once; recovery exercise on local D1 and R2 | nothing |
+| DeFiScoring/website#1557 | #196, #162 | Market ingestion writes through the evidence store, with a coverage count for the release check | #1548 |
+| DeFiScoring/website#1558 | #194, #198 | `evidence_type` beside `source` in responses; a failed cache read is told apart from a miss | nothing |
+| DeFiScoring/website#1382 | #754 | A withdrawn model's rating is not served as current; ten cases recorded from the real routes | nothing |
+| DeFiScoring/website#1388 | #146, #148, #201, #529, #753 | Missed runs, queue depth and stored-data ages on the admin health page | nothing |
+| DeFiScoring/website#1394 | #147, #197 | Reorganised blocks and late or rejected records in ingestion | nothing |
+| DeFiScoring/website#1469 | #755 | Fence for a restored database | nothing |
+| DeFiScoring/website#1491 | #746 | Histories rebuilt from evidence receipts | nothing |
+| DeFiScoring/website#1384, #1386, #1390, #1396, #1457, #1492 | node qualification | See #1457 for their order and the owner's decisions | #1457 last |
+
+#1548, #1394 and #1469 each add one line at the same place in `test/manifest.json`: keep every line. All sixteen pull requests merge together with no other conflict, and the full suite passes on the result.
+
+## Issue status
+
+| Issue | State | What blocks closing | Who acts |
+|---|---|---|---|
+| #142, #145, #199 | Closed, verified on `main` | Nothing | |
+| #1352 | Closed; #1528 widens it | #1528 merged | Integrator |
+| #109, #114 | Parent epics | Their child issues | |
+| #124 | On `main` | Which checks CI must require, and the tolerances | Owner |
+| #144 | Every criterion met on `main`; #1548 fixes an overlap defect | #1548 merged. Agree to move "scans read stored observations" to its own issue | Owner |
+| #146 | On `main`; #1388 | Approval of the freshness budgets | Owner |
+| #147 | #1394 | #1394 merged | Integrator |
+| #148 | #1388 | Seven days of deployed runs | Owner deploys |
+| #193 | On `main`, record still `proposed` | Acceptance of the data-plane record | Owner |
+| #194 | Every criterion met on `main`; response labels in #1558 | The label on the protocol score response, after #1400 | Session 03 |
+| #196 | On `main`; #1528, #1557 | A production bucket; the coverage count run on real rows | Owner |
+| #197 | #1394, #1548 | The published cutoff for late data; one real source | Owner |
+| #198 | Read outcomes in #1558 | Which record is authoritative for the served cohort, and the stale budget | Owner |
+| #200 | Open while sessions work in parallel | | Session 03 |
+| #201 | #1388 | Trigger, credentials and notice channel | Owner |
+| #202 | Open by design | Reviews at M1, M2 and M3 | Owner |
+| #203 | Harness on `main` | An isolated environment (#80) and the expected monthly reads | Owner |
+| #529 | On `main` | Permission to open the import route | Owner |
+| #531 | On `main` | An isolated environment, a revocation bucket, the recovery targets, and one real restore | Owner |
+| #532 | #1400 takes `worker/index.js` from 2,909 lines to 1,071 | #1400 merged, then a check against the criteria | Session 02 |
+| #746 | #1491 | #1491 merged | Integrator |
+| #753 | #1388 | Design frames; real telemetry | Design; owner |
+| #754 | #1382 | Design frames; the maximum age of a rating | Design; owner |
+| #755 | #1469 | Binding the control object, wiring it to publication, a remote restore | Owner |
+| #758 | On `main` | Policy values; measured load | Owner |
+| #759 | On `main` | A tabletop exercise with people; design frames | Owner; design |
+
+## Coordination (#200)
+
+- **Split with `DFS-20261224-S01`:** Session 01 has merge order, CI, deploys and the register comment. Session 03 has `docs/contract-index.json`, migration slots, the route register and the lines in `test/run.mjs`.
+- **Migration slots:** 0077 is `DFS-20261224-S04R` (#1544). 0078 is `DFS-20261223-S02N` (#243). **The next free slot is 0079.** The first note of the day gave 0077 to S02N by mistake; it was corrected before any file used it.
+- **Migration order:** the eighteen queued files 0046 to 0076 were applied together and pass the ledger, order and schema checks. #1463 goes first.
+- **Runner lines waiting:** `rank-history-replay`, once #1520 is on `main`.
+
+## Test results
+
+| What was tested | Result |
+|---|---|
+| All sixteen pull requests merged on `a76ae67c`, full suite | 557 of 557 suites, 36,753 checks |
+| The same tree, `workerd-ingest-recovery` and `workerd-recovery-fence` (listed as `deferred`, so run by hand) | 19 of 19 and 59 of 59 |
+| #1528, #1537, #1548 and #1558 each alone, full suite | every suite passed |
+| #1557 alone, full suite | 545 of 546; the failure was its changelog note, since fixed and covered by the combined run |
+
+CI on the five pull requests opened today was still queued when this was written.
+
+These suites are on `main` but fail there, so they are not registered: `agent-security`, `claims-register`, `e2e-portfolios`, `e2e-evidence-reports`, `mcp-hosts`, `mcp-portfolio`, `portfolio-usage-residual`, `published-links`, `intel-negative-knowledge`, `intel-model-validation`. `worker-schema-compat` and `shim-semantics` also fail there; #1373 fixes both.
+
+**Known limit of the credential check:** an unquoted number in a key field is not detected.
+
+## Next tasks
+
+1. After each merge, check the issue against `main` and close it with evidence. Ready first: #147 and #746.
+2. Add `evidence_type` to the protocol score response once #1400 is merged.
+3. Register `rank-history-replay` after #1520.
+4. Find an owner for each failing suite above.
