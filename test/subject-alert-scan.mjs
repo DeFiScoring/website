@@ -536,6 +536,8 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   const [r1, r2] = await Promise.all([w.api("POST", url(breach.id)), w.api("POST", url(breach.id))]);
   const again = await w.api("POST", url(breach.id));
   check("acknowledged once: a repeat gives the first time", r1.status === 200 && r1.text === r2.text && again.text === r1.text && w.one("SELECT COUNT(*) AS n FROM subject_alert_acks").n === 1 && (await get())[0].acknowledged_at === r1.body.acknowledged_at, [r1, r2, again]);
+  const late = await w.api("POST", url(breach.id), undefined, "ses_b");
+  check("once acknowledged it still answers another account like a missing one", late.status === 404 && late.text === none.text, late);
   let kept = false; try { w.db.db.exec("UPDATE subject_alert_acks SET at = 1"); } catch { kept = true; }
   check("the time cannot be changed afterwards", kept);
 
