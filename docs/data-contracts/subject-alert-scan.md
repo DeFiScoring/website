@@ -9,7 +9,7 @@ wallet rules of `/api/alerts/rules` keep their own scan in `worker/handlers/cron
 Nothing runs unless `SUBJECT_ALERTS_ENABLED` is exactly `"true"`. The variable
 is not set in any environment. To turn it on, the owner:
 
-1. applies migrations 0060 and 0071;
+1. applies migrations 0060, 0071 and 0075;
 2. sets `ACCOUNT_RISK_API_ENABLED` (rules can be created) and `SUBJECT_ALERTS_ENABLED`;
 3. adds `subject-alert-scan` to `JOB_CATALOG` in `worker/lib/job-lag.js`, so that a stopped job is reported.
 
@@ -68,14 +68,34 @@ the replay seed by the daily job.
 
 `GET /api/v1/alerts/events?limit=&before=` (signed in, behind
 `ACCOUNT_RISK_API_ENABLED`) lists the caller's events, newest first, each with
-its deliveries. It shows reason codes, not the receiver's own error text, and
+its deliveries. It shows a reason code and its text, not the receiver's own error text, and
 never an address. The account export has `subject_alert_events` and
 `subject_alert_deliveries`, and account deletion removes all four tables.
+
+## Acknowledging, and following a correction (#721)
+
+`POST /api/v1/alerts/events/{id}/acknowledge` stores the time in
+`subject_alert_acks` (migration 0075), once. A repeat answers with the first
+time. Another account's alert is 404, like a missing one.
+
+Each event has `acknowledged_at` and `corrected_by`: the later events that
+revise it. The other direction is `content.correction.corrects_event_id`.
+Four times stay apart: figure observed (`content.as_of`), detected (`at`),
+sent (`deliveries[].delivered_at`) and acknowledged.
+
+An alert belongs to one account, so there is nobody to reassign it to. That
+needs teams.
+
+## Page
+
+`/research/alerts/` shows the alerts, the rules that cannot be checked now, and
+quiet hours (`/api/v1/alerts/preferences`). It is not in the navigation while
+the service is off. Test: `test/alert-inbox-a11y.cjs`.
 
 ## Not in this slice
 
 - Portfolio rules: no dated portfolio series is recorded yet.
 - Evaluation at the moment of publication. The scan picks a new snapshot up within 5 minutes.
-- Screens for events and delivery preferences.
-- Acknowledgement and assignment of an alert by a team (#721).
+- Assignment of an alert to another person (#721).
+- Quiet hours of a single channel: the page keeps them and cannot edit them.
 - The rate ceiling counts these alerts only, not wallet alerts on the same channel.

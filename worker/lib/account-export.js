@@ -135,6 +135,11 @@ export const SECTIONS = {
     read: (db, u) => all(db,
       "SELECT id, event_id, rule_id, channel_id, fired_at, status, reason, attempt, delivered_at FROM subject_alert_deliveries WHERE user_id = ? ORDER BY fired_at, id", u),
   },
+  // When an alert was acknowledged (#721, migration 0075).
+  subject_alert_acks: {
+    tables: ["subject_alert_acks"],
+    read: (db, u) => all(db, "SELECT event_id, at FROM subject_alert_acks WHERE user_id = ? ORDER BY at, event_id", u),
+  },
   // Quiet period and per-channel overrides (#228, migration 0060).
   alert_preferences: {
     tables: ["alert_preferences"],
