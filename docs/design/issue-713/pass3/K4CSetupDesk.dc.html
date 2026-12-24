@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,select:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;padding:8px 10px;vertical-align:top;text-align:left}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -75,7 +75,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
             <div style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; color: #FDE68A; display: flex; flex-direction: column; gap: 8px">
               <span>Consent expired on 2 Dec 2026. Monitoring is paused, and the mandate cannot be edited while the client is out of consent. Earlier reports stay in the library with their dates.</span>
               <sc-if value="{{ canRenew }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ renew }}" disabled="{{ renewOff }}" style="align-self: flex-start; min-height: 44px; font: inherit; border-radius: 6px; cursor: pointer; padding: 0 14px; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">{{ renewLabel }}</button></sc-if>
-              <sc-if value="{{ renewNote }}" hint-placeholder-val="{{ false }}"><span>{{ renewNote }}</span></sc-if>
+              <sc-if value="{{ renewNote }}" hint-placeholder-val="{{ false }}"><span id="k4crn" tabindex="-1" role="status">{{ renewNote }}</span></sc-if>
             </div>
           </sc-if>
           <sc-if value="{{ readOnly }}" hint-placeholder-val="{{ false }}">
@@ -426,7 +426,7 @@ class Component extends DCLogic {
     return {
       who: actor, roles, mscens, books,
       book: { name: b.name, id: b.id, cur: theirs ? 'when loaded, ' + cur.ver : 'in force, ' + cur.ver, expired: b.expired, ver: theirs ? cur.ver + ' was in force when this page loaded · ' + theirs.v.ver + ' saved since, reload to compare' : cur.ver + ' in force' + pendText(s.book) }, pending,
-      renew: () => { if (!viewer) this.setState({ renewed: actor + ' at ' + (clock === START ? '12:10:01' : now), clk }); }, canRenew: !viewer, renewNote: viewer ? (s.renewed ? 'Renewal request CRQ-020 was sent by ' + s.renewed + ' UTC.' : 'No renewal has been requested. An analyst or reviewer can ask the client.') : '', renewOff: !!s.renewed, renewLabel: s.renewed ? 'Renewal request CRQ-020 sent by ' + s.renewed + ' UTC' : 'Request renewed consent from the client',
+      renew: () => { if (!viewer) this.setState({ renewed: actor + ' at ' + (clock === START ? '12:10:01' : now), clk }, focus('k4crn')); }, canRenew: !viewer, renewNote: s.renewed ? 'Renewal request CRQ-020 was sent by ' + s.renewed + ' UTC. It waits for the client.' : viewer ? 'No renewal has been requested. An analyst or reviewer can ask the client.' : '', renewOff: !!s.renewed, renewLabel: s.renewed ? 'Renewal requested' : 'Request renewed consent from the client',
       readOnly: viewer && !b.expired, editable, fields, diff,
       save: () => doSave(false), saveOff: !changed.length || s.msg === 'fail' || !!theirs, saveBg: changed.length && s.msg !== 'fail' && !theirs ? '#00F5FF' : '#262626', saveFg: changed.length && s.msg !== 'fail' && !theirs ? '#0A0A0A' : '#C4C4C4',
       saveLabel: theirs ? 'Reload before saving' : !changed.length ? 'No edits to save' : (widen ? 'Save ' + nextVer + ' and ask the client' : 'Save ' + nextVer), noEdits: !changed.length, discard: () => this.setState({ ...reread(), edit: {}, msg: theirs ? 'dropped' : '', loaded: theirs ? { ver: theirs.v.ver, keys: [], was: theirs.was, ch: theirs.v.ch } : null }, focus(theirs ? 'k4cmsg' : 'k4cbook')),

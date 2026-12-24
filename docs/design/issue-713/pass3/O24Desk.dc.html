@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,p:focus-visible,h3:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -24,7 +24,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
       <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: triage and acknowledge</a></sc-if>
-      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Desktop: reviewed incident and recovery</a></sc-if>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="{{ incHref }}" style="min-height: 44px; display: inline-flex; align-items: center">Desktop: reviewed incident and recovery</a></sc-if>
     </nav>
     <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
       <header style="display: flex; flex-direction: column; gap: 6px">
@@ -78,9 +78,6 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       <sc-if value="{{ auditor }}" hint-placeholder-val="{{ false }}">
         <p role="note" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">Auditor view: read-only. Review buttons are off and say why; every record below shows who did what and when.</p>
       </sc-if>
-      <sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}">
-        <p role="status" style="margin: 0; color: #E5E5E5">{{ msg }}</p>
-      </sc-if>
 
       <section aria-labelledby="adm" style="display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end">
@@ -129,7 +126,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 
           <section aria-labelledby="dn" style="flex: 1 1 420px; min-width: 0; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-              <h3 id="dn" style="margin: 0; font-size: 20px">{{ dName }}</h3>
+              <h3 id="dn" tabindex="-1" style="margin: 0; font-size: 20px">{{ dName }}</h3>
               <span style="font-size: 13px; border: 1px solid {{ dTagBd }}; color: {{ dTagFg }}; border-radius: 4px; padding: 1px 8px">{{ dTag }}</span>
             </div>
             <p style="margin: 0; color: #C4C4C4">{{ dLead }}</p>
@@ -188,7 +185,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
           <div style="flex: 1 1 600px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
             <h3 style="margin: 0; font-size: 16px">Finality and head lag · 12:00 to 12:05 UTC</h3>
-            <svg viewBox="0 0 620 190" width="100%" role="img" aria-label="Head lag in seconds from 12:00 to 12:05 UTC. Lag is 18 seconds at 12:00:18, then grows steadily because no new block arrives, crossing the 120 second freshness limit at 12:02:00 when live results are suppressed, and reaching 210 seconds at 12:03:30 when the source resumes. Lag falls to 6 seconds and stays near 12 seconds to 12:05.">
+            <svg viewBox="0 0 620 190" width="100%" role="img" aria-label="{{ chartAlt }}">
               <line x1="40" y1="150" x2="540" y2="150" stroke="#3A3A3A" stroke-width="1"></line>
               <line x1="40" y1="117.5" x2="540" y2="117.5" stroke="#222" stroke-width="1"></line>
               <line x1="40" y1="52.5" x2="540" y2="52.5" stroke="#222" stroke-width="1"></line>
@@ -206,13 +203,17 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
               <text x="340" y="170" fill="#A3A3A3" font-size="11" text-anchor="middle">12:03</text>
               <text x="440" y="170" fill="#A3A3A3" font-size="11" text-anchor="middle">12:04</text>
               <text x="540" y="170" fill="#A3A3A3" font-size="11" text-anchor="middle">12:05</text>
-              <line x1="240" y1="20" x2="240" y2="150" stroke="#737373" stroke-width="1" stroke-dasharray="2 3"></line>
-              <text x="236" y="34" fill="#C4C4C4" font-size="11" text-anchor="end">12:02:00 suppressed</text>
-              <line x1="390" y1="20" x2="390" y2="150" stroke="#737373" stroke-width="1" stroke-dasharray="2 3"></line>
-              <text x="384" y="30" fill="#C4C4C4" font-size="11" text-anchor="end">12:03:30 resumed</text>
-              <polyline points="70,140.25 390,36.25 390,146.75 540,143.5" fill="none" stroke="#E5E5E5" stroke-width="2" stroke-linejoin="round"></polyline>
+              <sc-if value="{{ supp }}" hint-placeholder-val="{{ true }}">
+                <line x1="240" y1="20" x2="240" y2="150" stroke="#737373" stroke-width="1" stroke-dasharray="2 3"></line>
+                <text x="236" y="34" fill="#C4C4C4" font-size="11" text-anchor="end">12:02:00 suppressed</text>
+              </sc-if>
+              <sc-if value="{{ resumed }}" hint-placeholder-val="{{ true }}">
+                <line x1="390" y1="20" x2="390" y2="150" stroke="#737373" stroke-width="1" stroke-dasharray="2 3"></line>
+                <text x="384" y="30" fill="#C4C4C4" font-size="11" text-anchor="end">12:03:30 resumed</text>
+                <circle cx="390" cy="36.25" r="4" fill="#E5E5E5" stroke="#111111" stroke-width="2"></circle>
+              </sc-if>
+              <polyline points="{{ lagPts }}" fill="none" stroke="#E5E5E5" stroke-width="2" stroke-linejoin="round"></polyline>
               <circle cx="70" cy="140.25" r="4" fill="#E5E5E5" stroke="#111111" stroke-width="2"></circle>
-              <circle cx="390" cy="36.25" r="4" fill="#E5E5E5" stroke="#111111" stroke-width="2"></circle>
               <sc-if value="{{ hasCursor }}" hint-placeholder-val="{{ true }}">
                 <line x1="{{ curX }}" y1="14" x2="{{ curX }}" y2="156" stroke="#00F5FF" stroke-width="1.5"></line>
               </sc-if>
@@ -223,10 +224,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
               <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Head lag chart values as a table</caption>
               <thead><tr><th scope="col" style="width: 22%; color: #A3A3A3">Time UTC</th><th scope="col" style="width: 26%; color: #A3A3A3">Latest head</th><th scope="col" style="width: 16%; color: #A3A3A3">Head lag</th><th scope="col" style="width: 36%; color: #A3A3A3">Effect</th></tr></thead>
               <tbody>
-                <tr><th scope="row" style="font-weight: 500">12:00:18</th><td>24,000,000</td><td>18 s</td><td>EX-104 provisional</td></tr>
-                <tr><th scope="row" style="font-weight: 500">12:02:00</th><td>24,000,000</td><td>120 s</td><td>Live results suppressed</td></tr>
-                <tr><th scope="row" style="font-weight: 500">12:03:30</th><td>24,000,017</td><td>6 s</td><td>Resumed; 16 blocks missing</td></tr>
-                <tr><th scope="row" style="font-weight: 500">12:05:00</th><td>24,000,024</td><td>12 s</td><td>Still frozen by SI-0412</td></tr>
+                <sc-for list="{{ lagRows }}" as="l" hint-placeholder-count="4">
+                  <tr><th scope="row" style="font-weight: 500">{{ l.t }}</th><td>{{ l.head }}</td><td>{{ l.lag }}</td><td>{{ l.fx }}</td></tr>
+                </sc-for>
               </tbody>
             </table>
           </div>
@@ -236,13 +236,13 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
               <h3 id="mr" style="margin: 0; font-size: 16px">Missing ranges and backfill</h3>
               <p style="margin: 0; color: {{ missFg }}">{{ missText }}</p>
               <p style="margin: 0; color: #C4C4C4">{{ backfillText }}</p>
-              <a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Open the reviewed replay in incident SI-0412</a>
+              <sc-if value="{{ hasReplay }}" hint-placeholder-val="{{ true }}"><a href="{{ incHref }}" style="min-height: 44px; display: inline-flex; align-items: center">{{ replayLink }}</a></sc-if>
             </section>
             <section aria-labelledby="inc" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
               <h3 id="inc" style="margin: 0; font-size: 16px">Source incident</h3>
               <p style="margin: 0">{{ incText }}</p>
               <p style="margin: 0; font-size: 14px; color: #A3A3A3">Opening an incident, freezing, replay and staged restoration happen only in the reviewed desktop flow, each with a second person.</p>
-              <a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Go to the incident flow</a>
+              <a href="{{ incHref }}" style="min-height: 44px; display: inline-flex; align-items: center">Go to the incident flow</a>
             </section>
           </div>
         </div>
@@ -257,12 +257,13 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
             </sc-for>
           </dl>
           <button type="button" onClick="{{ reviewRg }}" disabled="{{ rgOff }}" style="min-height: 44px; font: inherit; background: transparent; color: {{ rgBtnFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ rgLabel }}</button>
+          <sc-if value="{{ hasRgMsg }}" hint-placeholder-val="{{ false }}"><p id="rgm" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5">{{ msg }}</p></sc-if>
           <p style="margin: 0; font-size: 14px; color: #A3A3A3">{{ rgNote }}</p>
         </section>
 
         <section aria-labelledby="dlq" style="flex: 1 1 560px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
           <h2 id="dlq" style="margin: 0; font-size: 18px">Dead-letter triage · 6 rejected messages</h2>
-          <p style="margin: 0; color: #C4C4C4">Rejected messages are held unchanged and never published. Reviewing records a decision; requeue or discard happens only in the reviewed flow.</p>
+          <p style="margin: 0; color: #C4C4C4">Rejected messages are held unchanged and never published. Reviewing records that a person checked them.</p>
           <div style="display: flex; flex-wrap: wrap; gap: 6px">
             <sc-for list="{{ dls }}" as="g" hint-placeholder-count="3">
               <button type="button" onClick="{{ g.pick }}" aria-pressed="{{ g.on }}" style="flex: 1 1 150px; min-height: 56px; text-align: left; font: inherit; border-radius: 6px; padding: 6px 10px; cursor: pointer; color: #F5F5F5; background: {{ g.bg }}; border: 1px solid {{ g.bd }}; display: flex; flex-direction: column"><span style="font-weight: 600">{{ g.id }} · {{ g.count }}</span><span style="font-size: 13px; color: #A3A3A3">{{ g.state }}</span></button>
@@ -275,8 +276,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           </dl>
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
             <button type="button" onClick="{{ reviewDl }}" disabled="{{ dlOff }}" style="min-height: 44px; font: inherit; background: transparent; color: {{ dlBtnFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ dlLabel }}</button>
-            <a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Requeue through the reviewed flow</a>
           </div>
+          <sc-if value="{{ hasDlMsg }}" hint-placeholder-val="{{ false }}"><p id="dlm" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5">{{ msg }}</p></sc-if>
+          <p style="margin: 0; font-size: 14px; color: #A3A3A3">Requeue and discard are not designed yet. Until they are, every rejected message stays held.</p>
         </section>
       </div>
 
@@ -299,7 +301,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
               <tr><th scope="row" style="font-weight: 500">RR-08</th><td>Sepolia</td><td>Ready to rehearse · replay 7,214,001 to 7,214,040 from snapshot S-1130 · never published</td></tr>
             </tbody>
           </table>
-          <a href="O24Incident.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Rehearse RR-08 in the reviewed flow</a>
+          <a href="O24Incident.dc.html?mode=rehearsal&progress=start" style="min-height: 44px; display: inline-flex; align-items: center">Rehearse RR-08 in the reviewed flow</a>
         </section>
         <section aria-labelledby="pol" style="flex: 1 1 400px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
           <h2 id="pol" style="margin: 0; font-size: 18px">Source policy · research mode</h2>
@@ -352,7 +354,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4700},"clock":{"editor":"enum","options":["normal","stalled","gap","restored"],"default":"gap","label":"Clock"},"role":{"editor":"enum","options":["operator","auditor","none"],"default":"operator","label":"View as"}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { role: null, ck: null, sel: 'eth', find: '', filter: 'all', dlSel: 'DL-01', dlRev: {}, rgRev: {}, msg: '' }; }
+  constructor(p) { super(p); this.state = { role: null, ck: null, sel: 'eth', find: '', filter: 'all', dlSel: 'DL-01', dlRev: {}, rgRev: null, msg: '', msgAt: '' }; }
   // Without the role, the browser title and the page label say no more than the page does
   frame(denied) {
     const m = document.querySelector('main[aria-label]');
@@ -371,9 +373,17 @@ class Component extends DCLogic {
       normal: { t: '12:00:20', head: '24,000,000', fin: '23,999,936', lag: '20 s', lagSub: 'Within the 120 s freshness limit', warn: 0, miss: 'None known. Coverage is continuous from 23,600,000 to the head.', missW: 0, queue: '2 s', queueSub: 'Oldest message waiting', pub: 'Live', pubSub: 'EX-104 provisional until finalized', inc: 'No incident open.', cur: 73.3, rg: 'Detected 12:00:18 · EX-103 is being retracted; EX-104 replaces it', bf: 'No backfill needed.' },
       stalled: { t: '12:02:00', head: '24,000,000', fin: '23,999,936', lag: '120 s', lagSub: 'At the freshness limit · no block since 12:00:18', warn: 1, miss: 'Not yet known. Nothing is arriving, so a gap cannot be measured yet. This is not the same as no gap.', missW: 1, queue: 'Empty', queueSub: 'Since 12:00:19 · nothing arriving', pub: 'Suppressed', pubSub: 'Since 12:02:00 · freshness rule', inc: 'No incident open yet. Alert AL-1 was raised at 12:02:00. An operator can open an incident in the reviewed flow.', cur: 240, rg: 'EX-103 retracted 12:00:40 and superseded by EX-104', bf: 'Nothing to backfill until the source resumes.' },
       gap: { t: '12:04:00', head: '24,000,019', fin: '23,999,955', lag: '12 s', lagSub: 'Resumed 12:03:30 from 24,000,017', warn: 0, miss: '24,000,001 to 24,000,016 · 16 blocks never ingested. Results that need these blocks stay unpublished.', missW: 1, queue: '4 s', queueSub: 'Oldest message waiting', pub: 'Frozen', pubSub: 'By SI-0412 since 12:03:10 · two people', inc: 'SI-0412 open since 12:02:20 · publication frozen since 12:03:10 (Operator 2 requested, Reviewer 1 approved) · replay not yet requested.', cur: 440, rg: 'EX-103 retracted 12:00:40 and superseded by EX-104', bf: 'Backfill needs a bounded replay of 24,000,001 to 24,000,016 (16 of at most 100 blocks), approved by a second person.' },
-      restored: { t: '12:21:40', head: '24,000,108', fin: '24,000,044', lag: '4 s', lagSub: 'Within the 120 s freshness limit', warn: 0, miss: 'None. 24,000,001 to 24,000,016 backfilled at 12:07:20; reconstructed checksum matched at 12:07:25.', missW: 0, queue: '2 s', queueSub: 'Oldest message waiting', pub: 'Live again', pubSub: 'Stage C at 12:21:40 · EX-104 now finalized', inc: 'SI-0412 restored in three stages (shadow 12:10, reviewers 12:15, public 12:21:40). Closing at 12:30.', cur: 0, rg: 'EX-103 retracted 12:00:40 and superseded by EX-104', bf: 'Backfill done: 16 blocks written at 12:07:20 by replay RP-1, approved by Reviewer 1.' }
+      restored: { t: '12:21:40', head: '24,000,108', fin: '24,000,044', lag: '4 s', lagSub: 'Within the 120 s freshness limit', warn: 0, miss: 'None. 24,000,001 to 24,000,016 backfilled at 12:07:20; reconstructed checksum matched at 12:07:25.', missW: 0, queue: '2 s', queueSub: 'Oldest message waiting', pub: 'Live again', pubSub: 'Stage C at 12:21:40 · EX-104 now finalized', inc: 'SI-0412 restored in three stages (shadow 12:10, reviewers 12:15, public 12:21:40). Not closed yet.', cur: 0, rg: 'EX-103 retracted 12:00:40 and superseded by EX-104', bf: 'Backfill done: 16 blocks written at 12:07:20 by replay RP-1, approved by Reviewer 1.' }
     };
     const c = C[ck];
+    const focusOn = (id) => () => { const h = document.getElementById(id); if (h) h.focus(); };
+    // The chart, its table and the incident link show nothing later than the simulated clock
+    const LAG = [['12:00:18', '24,000,000', '18 s', 'EX-104 provisional'], ['12:02:00', '24,000,000', '120 s', 'Live results suppressed'], ['12:03:30', '24,000,017', '6 s', 'Resumed; 16 blocks missing'], ['12:04:00', '24,000,019', '12 s', 'Frozen by SI-0412'], ['12:05:00', '24,000,024', '12 s', 'Still frozen by SI-0412']];
+    const lagRows = LAG.filter(l => l[0] <= c.t).map(([t, head, lag, fx]) => ({ t, head, lag, fx }));
+    const supp = c.t >= '12:02:00', resumed = c.t >= '12:03:30';
+    const lagPts = { normal: '70,140.25 73.3,139.2', stalled: '70,140.25 240,85', gap: '70,140.25 390,36.25 390,146.75 440,143.5', restored: '70,140.25 390,36.25 390,146.75 440,143.5 540,143.5' }[ck];
+    const chartAlt = 'Head lag in seconds from 12:00 UTC to ' + (resumed && ck !== 'gap' ? '12:05' : c.t) + ' UTC. Lag is 18 seconds at 12:00:18' + (!supp ? ' and 20 seconds at 12:00:20.' : ', then grows steadily because no new block arrives, reaching the 120 second freshness limit at 12:02:00 when live results are suppressed' + (!resumed ? '.' : ', and 210 seconds at 12:03:30 when the source resumes. Lag then falls to 6 seconds and is 12 seconds at ' + (ck === 'gap' ? '12:04.' : '12:04 and 12:05.')));
+    const incHref = 'O24Incident.dc.html?progress=' + { normal: 'start', stalled: 'start', gap: 'frozen', restored: 'restored' }[ck];
     const clocks = [['normal', 'Normal 12:00:20'], ['stalled', 'Stalled 12:02:00'], ['gap', 'Gap 12:04:00'], ['restored', 'Restored 12:21:40']].map(([k, label]) => ({ label, ...chip(ck === k), pick: () => set({ ck: k, msg: '' }) }));
     const NAMES = ['Ethereum', 'Arbitrum One', 'Base', 'BNB Smart Chain', 'Solana', 'Polygon PoS', 'OP Mainnet', 'Avalanche C-Chain', 'Sui', 'Aptos', 'Bitcoin', 'Cosmos Hub', 'TON', 'TRON', 'Hyperliquid', 'Plasma', 'Monad', 'X Layer', 'Gnosis', 'Mantle', 'Unichain', 'Linea', 'Scroll', 'Stellar', 'XRP Ledger'];
     const nets = NAMES.map((name, i) => ({ key: i === 0 ? 'eth' : 'n' + i, name, kind: i === 0 ? 'eth' : 'blk' }));
@@ -401,7 +411,7 @@ class Component extends DCLogic {
       dLead = 'Admitted by documented gate GATE-ETH-01, signed 2 of 2 by Operator 1 and Reviewer 1 on 1 Dec 2026: rights reviewed, 6 of 6 read-only tests, chain ID verified, signed configuration, rehearsal RR-07 passed.';
       dFields = [F('Publication', c.pub + ' · ' + c.pubSub, c.pub !== 'Live' && c.pub !== 'Live again'), F('Data path', 'Native · read directly from Ethereum'),
         F('Sources', 'src-eth-a · publication rights under licence FX-L-01. src-eth-ref · verification only under FX-L-02. Credentials are held outside this console and never shown.'),
-        F('Expected chain ID', '1 · both sources answer 1'), F('Configuration', 'Revision 14 · signed by Operator 2 and Reviewer 1 · ' + 'sha256:9b1d' + 'a0'.repeat(28) + '44f2'),
+        F('Expected chain ID', '1 · both sources answer 1'), F('Configuration', 'Revision 14 · signed by Operator 2 and Reviewer 1 · ' + 'sha256:e614' + 'c5'.repeat(28) + '0e14'),
         F('Peer status', 'Not applicable · managed RPC sources have no peer list'), F('Current head', c.head), F('Finalized', c.fin + ' · about 64 blocks behind the head'),
         F('Missing ranges', c.miss, c.missW), F('Queue age', c.queue + ' · ' + c.queueSub, c.warn), F('Rejected messages', '6 in the dead-letter queue · see triage below'),
         F('Reorganizations', 'RG-1 · depth 1 at 24,000,000'), F('Historical coverage', 'From block 23,600,000 to the finalized height, apart from missing ranges listed above')];
@@ -430,13 +440,15 @@ class Component extends DCLogic {
     const addSec = (t, d) => { const [h, m, x] = t.split(':').map(Number); const v = h * 3600 + m * 60 + x + d; const p = (n) => String(n).padStart(2, '0'); return p(Math.floor(v / 3600)) + ':' + p(Math.floor(v % 3600 / 60)) + ':' + p(v % 60); };
     const aud = role === 'auditor';
     const preRev = ck === 'restored';
-    const rgAt = (st.rgRev[ck] || '') || (preRev ? '12:14:30' : '');
+    // One review per item, kept with the clock it was made at: it shows then and at every later clock, never at an earlier one
+    const seen = (v) => (v && v.clock <= c.t ? v.at : '');
+    const rgAt = seen(st.rgRev) || (preRev ? '12:14:30' : '');
     const DL = {
       'DL-01': ['1 message', 'Chain ID mismatch', [['Reason', 'Chain ID 11155111 on the production queue; expected 1'], ['Probable cause', 'A Sepolia test message routed to the Ethereum queue'], ['Received', '11:40:10 UTC'], ['Published from it', 'None']]],
       'DL-02': ['3 messages', 'Old configuration', [['Reason', 'Signed with configuration revision 13; current is 14'], ['Probable cause', 'A worker still on the previous revision'], ['Received', '11:52:03 to 11:52:41 UTC'], ['Published from them', 'None']]],
       'DL-03': ['2 messages', 'Missing observed_at', [['Reason', 'No observed_at timestamp, so freshness cannot be judged'], ['Probable cause', 'Malformed fixture messages'], ['Received', '11:57:30 UTC'], ['Published from them', 'None']]]
     };
-    const dlAt = (id) => st.dlRev[ck + id] || (preRev ? '12:12:05' : '');
+    const dlAt = (id) => seen(st.dlRev[id]) || (preRev ? '12:12:05' : '');
     const dlSel = st.dlSel;
     const dls = Object.keys(DL).map(id => { const on = id === dlSel, at = dlAt(id); return { id, count: DL[id][0], state: DL[id][1] + ' · ' + (at ? 'reviewed ' + at : 'not reviewed'), on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#111111', bd: on ? '#E5E5E5' : '#262626', pick: () => set({ dlSel: id }) }; });
     const dAt = dlAt(dlSel);
@@ -450,25 +462,26 @@ class Component extends DCLogic {
     return {
       clock: c.t, roles, clocks, denied: role === 'none', allowed: role !== 'none', auditor: aud,
       whoLine: role === 'none' ? 'signed in as Staff 3, scoped staff' : (aud ? 'signed in as Auditor 1, read-only' : 'signed in as Operator 2'),
-      hasMsg: !!st.msg, msg: st.msg,
-      find: st.find, onFind: (e) => set({ find: e.target.value }), clearFind: () => set({ find: '', filter: 'all' }),
+      hasRgMsg: !!st.msg && st.msgAt === 'rg', hasDlMsg: !!st.msg && st.msgAt === 'dl', msg: st.msg,
+      lagRows, lagPts, chartAlt, supp, resumed, incHref, hasReplay: resumed, replayLink: ck === 'gap' ? 'Open the reviewed replay in incident SI-0412' : 'See the replay record in incident SI-0412',
+      find: st.find, onFind: (e) => set({ find: e.target.value }), clearFind: () => this.setState({ find: '', filter: 'all' }, focusOn('find')),
       filters, rows, noRows: !rows.length, hasRows: !!rows.length,
       caption: rows.length === 27 ? 'All 27 · 25 mainnet decisions and 2 test modes · select one for detail' : rows.length + ' of 27 shown · select one for detail',
       dName: sel.name, dTag, dTagFg: sel.kind === 'eth' ? '#F5F5F5' : '#C4C4C4', dTagBd: sel.kind === 'eth' ? '#E5E5E5' : '#3A3A3A', dLead, dFields,
       isEth: sel.kind === 'eth', isBlocked: sel.kind === 'blk', isTestMode: sel.kind === 'test' || sel.kind === 'fixture', testNote: sel.kind === 'fixture' ? 'Fixture mode has no network to switch on. Its results are labelled synthetic everywhere and never leave this console.' : 'Sepolia results are never published. A test network cannot become a mainnet candidate; admission applies only to the 25 mainnet decisions.', isBase: sel.name === 'Base',
-      toEth: () => set({ sel: 'eth', find: '', filter: 'all' }),
+      toEth: () => this.setState({ sel: 'eth', find: '', filter: 'all' }, focusOn('dn')),
       tiles, hasCursor: c.cur > 0, curX: c.cur,
-      chartNote: c.cur > 0 ? 'The cyan line marks ' + c.t + ' UTC.' : 'The simulated clock, ' + c.t + ' UTC, is after this window. Lag has stayed within the limit since 12:03:30.',
+      chartNote: c.cur > 0 ? 'The cyan line marks ' + c.t + ' UTC. Nothing later is drawn or listed.' : 'The simulated clock, ' + c.t + ' UTC, is after this window. Lag has stayed within the limit since 12:03:30.',
       missText: c.miss, missFg: c.missW ? W : '#F5F5F5', backfillText: c.bf, incText: c.inc,
       rgFields: [{ k: 'Block', v: '24,000,000 · depth 1' }, { k: 'Replaced hash', v: '0x51c0…0b7d' }, { k: 'Canonical hash', v: '0x7f3a' + 'e4'.repeat(28) + 'c91e' }, { k: 'Results', v: c.rg }, { k: 'Review', v: rgAt ? 'Reviewed by Operator 2 at ' + rgAt + ' UTC' : 'Not reviewed' }],
       rgOff: aud || !!rgAt, rgBtnFg: aud || rgAt ? '#C4C4C4' : '#E5E5E5',
       rgLabel: rgAt ? 'Investigation reviewed' : (aud ? 'Mark reviewed · auditors are read-only' : 'Mark investigation reviewed'),
       rgNote: 'Depth 1 is below the investigation limit [REORG DEPTH LIMIT]. The retraction was automatic; reviewing only records that a person checked it.',
-      reviewRg: () => { if (aud || rgAt) return; const at = addSec(c.t, 15); set({ rgRev: { ...st.rgRev, [ck]: at }, msg: 'RG-1 marked reviewed by Operator 2 at ' + at + ' UTC. Nothing else changed.' }); },
+      reviewRg: () => { if (aud || rgAt) return; const at = addSec(c.t, 15); this.setState({ rgRev: { clock: c.t, at }, msgAt: 'rg', msg: 'RG-1 marked reviewed by Operator 2 at ' + at + ' UTC. Nothing else changed.' }, focusOn('rgm')); },
       dls, dlFields: DL[dlSel][2].map(([k, v]) => ({ k, v })).concat([{ k: 'Review', v: dAt ? 'Reviewed by Operator 2 at ' + dAt + ' UTC · held, not requeued' : 'Not reviewed' }]),
       dlOff: aud || !!dAt, dlBtnFg: aud || dAt ? '#C4C4C4' : '#E5E5E5',
       dlLabel: dAt ? dlSel + ' reviewed' : (aud ? 'Mark reviewed · auditors are read-only' : 'Mark ' + dlSel + ' reviewed'),
-      reviewDl: () => { if (aud || dAt) return; const at = addSec(c.t, 15); set({ dlRev: { ...st.dlRev, [ck + dlSel]: at }, msg: dlSel + ' marked reviewed by Operator 2 at ' + at + ' UTC. The messages stay held.' }); },
+      reviewDl: () => { if (aud || dAt) return; const at = addSec(c.t, 15); this.setState({ dlRev: { ...st.dlRev, [dlSel]: { clock: c.t, at } }, msgAt: 'dl', msg: dlSel + ' marked reviewed by Operator 2 at ' + at + ' UTC. The messages stay held.' }, focusOn('dlm')); },
       stoFields: [{ k: 'Evidence store', v: '184.2 GB used of [STORAGE QUOTA]' }, { k: 'Integrity scan', v: '11:00 UTC · 412,880 records · 0 mismatches' }, { k: 'Last snapshot', v: 'S-1130 at 11:30 UTC' },
         { k: 'Writes', v: ck === 'stalled' ? 'No new writes since 12:00:18 · nothing arriving' : (ck === 'restored' ? 'Normal · backfill wrote 16 blocks at 12:07:20' : 'Normal') },
         { k: 'Coverage', v: 'Ethereum from block 23,600,000 · other 24 candidates: none' }, { k: 'Retention', v: '[RETENTION RULE]' }]

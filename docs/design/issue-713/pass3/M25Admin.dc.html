@@ -81,7 +81,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <section aria-labelledby="ls" style="flex: 1 1 680px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px">
           <div style="padding: 12px 12px 0 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
-            <h2 id="ls" style="margin: 0; font-size: 18px">{{ tabName }}</h2>
+            <h2 id="ls" tabindex="-1" style="margin: 0; font-size: 18px">{{ tabName }}</h2>
             <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">{{ accLabel }}</span>
           </div>
           <p style="margin: 6px 12px 0 12px; color: #C4C4C4; font-size: 14px">{{ tabLead }}</p>
@@ -268,11 +268,11 @@ class Component extends DCLogic {
     if (byGrant) return { ...st, log: this.entry(st, actor, 'Allowed', 'Viewed Subscriptions · Member 58 only, masked · TG-' + g.n + ' · SUP-208', [['Grant', 'TG-' + g.n + ' · approved by Reviewer 1'], ['Fields', 'Masked only']]).log };
     return { ...st, log: this.entry(st, actor, 'Allowed', 'Viewed ' + view, [['Access', LEVEL[ACCESS[st.role][st.tab]]]]).log };
   }
-  go(patch) {
+  go(patch, cb) {
     const st = this.state, n = { ...st, ...patch, sel: 0, refOpen: false, refAud: '' };
     if (n.role === st.role && n.tab === st.tab && n.scen === st.scen && !patch.retried) { this.setState({ sel: 0, refOpen: false, refAud: '' }); return; }
     if (!patch.retried) n.retried = false;
-    this.setState(this.opened(n));
+    this.setState(this.opened(n), cb);
   }
   renderVals() {
     const st = this.state;
@@ -299,7 +299,7 @@ class Component extends DCLogic {
       users: { lead: 'Synthetic member accounts. Contact details are references only.', h1: 'Account', h3: 'Detail', cap: '3 synthetic accounts', e: ['No accounts match', 'Clear the search to see all synthetic accounts.'],
         rows: [
           { a: 'Member 41', s: 'Active', b: 'Plan Pro · acct_••••7c21 · last sign-in 14 Dec', ref: 'acct_00000000000000000000000000007c21', f: [['Account', 'acct_••••7c21'], ['Contact', 'CT-••••19 · in-app message only'], ['Plan', 'Pro · renews [RENEWAL DATE]'], ['Open tickets', 'SUP-199 closed 11:20 UTC']] },
-          { a: 'Member 58', s: 'Locked', b: 'Locked after 5 failed sign-ins at 11:52 UTC · SUP-208', ref: 'acct_0000000000000000000000000000a310', f: [['Account', 'acct_••••a310'], ['Lock', '5 failed sign-ins · 11:52 UTC'], ['Unlock', 'Member self-service recovery; staff cannot set a password'], ['Ticket', 'SUP-208 open']] },
+          { a: 'Member 58', s: 'Locked', b: 'Locked after 5 failed sign-ins at 11:52 UTC · SUP-208', ref: 'acct_0000000000000000000000000000a310', f: [['Account', 'acct_••••a310'], ['Plan', 'Pro'], ['Lock', '5 failed sign-ins · 11:52 UTC'], ['Unlock', 'Member self-service recovery; staff cannot set a password'], ['Ticket', 'SUP-208 open']] },
           { a: 'Book North owner', s: 'Active', b: 'Workspace C-017 · Plus · 3 seats', ref: 'acct_000000000000000000000000000c0017', f: [['Account', 'acct_••••0017'], ['Workspace', 'Book North · C-017'], ['Seats', '3 of [SEAT LIMIT]'], ['Positions', 'P-01 assessed · P-02 unavailable · P-03 unsupported']] }
         ] },
       subs: { lead: 'Plan status from the existing Free, Pro, Plus and Enterprise structure. Prices are placeholders.', h1: 'Subscription', h3: 'Detail', cap: '3 synthetic subscriptions · no real billing', e: ['No subscriptions', 'No synthetic subscriptions match this filter.'],
@@ -373,7 +373,7 @@ class Component extends DCLogic {
       askLabel: grantAsked ? 'Grant ' + tg + ' pending' : (phase === 'expired' ? tg + ' expired · request a new grant' : 'Request a 30-minute read-only grant'),
       askNote: grantAsked ? 'Reviewer 1 must approve. See Time-limited grants below.' : 'Needs ticket SUP-208 and a second person. Covers Member 58 only, with masked references.',
       accLabel: AL[acc] + (granted ? ' · grant ' + tg + ' · Member 58 only · until ' + until : ''), tabLead: d.lead,
-      failing, retry: () => this.go({ retried: true }), empty, emptyTitle: d.e[0], emptyText: d.e[1],
+      failing, retry: () => this.go({ retried: true }, () => { const h = document.getElementById('ls'); if (h) h.focus(); }), empty, emptyTitle: d.e[0], emptyText: d.e[1],
       hasRows, caption: d.cap, h1: d.h1, h3: d.h3, rows,
       dTitle: show ? r.a : (denied ? 'Nothing to show' : 'No selection'),
       dFields: show ? r.f.map(([k, v]) => ({ k, v })) : [{ k: 'Detail', v: denied ? 'Denied: no data was loaded.' : (failing ? 'Unavailable: try again.' : 'Nothing selected because the list is empty.') }],

@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 table.t25{border-collapse:collapse;width:100%;font-size:15px;table-layout:fixed}
 table.t25 th,table.t25 td{overflow-wrap:anywhere;border-top:1px solid #222;padding:6px 4px;text-align:left;vertical-align:top}
 table.t25 td.n{text-align:right}
@@ -47,7 +47,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
       </div>
     </fieldset>
 
-    <div role="status" aria-live="polite">
+    <div id="msg25" role="status" aria-live="polite" tabindex="-1">
       <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
         <div style="display: flex; gap: 10px; align-items: flex-start; background: {{ mBg }}; border: 1px solid {{ mBd }}; color: {{ mFg }}; border-radius: 6px; padding: 10px 12px">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ mIcon }}"></path></svg>
@@ -117,7 +117,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
         </sc-if>
         <sc-if value="{{ hasCand }}" hint-placeholder-val="{{ true }}">
           <table class="t25">
-            <caption>Approved against candidate · EX-104 · block 24,000,000</caption>
+            <caption>{{ cmpCap }}</caption>
             <thead><tr><th scope="col" style="color: #A3A3A3; width: 30%">Subject</th><th scope="col" style="color: #A3A3A3">hf-demo.1 · approved</th><th scope="col" style="color: #A3A3A3">{{ candId }} · {{ candState }}</th></tr></thead>
             <tbody>
               <sc-for list="{{ cmp }}" as="r" hint-placeholder-count="7">
@@ -140,7 +140,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
       <!-- backtests + calibration (U187) -->
       <sc-if value="{{ tBack }}" hint-placeholder-val="{{ false }}">
         <table class="t25">
-          <caption>Backtests · blocks 23,900,000 to 24,000,000</caption>
+          <caption>{{ btCap }}</caption>
           <thead><tr><th scope="col" style="color: #A3A3A3; width: 18%">Run</th><th scope="col" style="color: #A3A3A3; width: 30%">Model · cohort</th><th scope="col" style="color: #A3A3A3">Result</th></tr></thead>
           <tbody>
             <sc-for list="{{ bts }}" as="b" hint-placeholder-count="3">
@@ -207,7 +207,7 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
             <tbody>
               <tr><th scope="row" style="font-weight: 500">P-01 value</th><td>HF 1.25</td><td>HF 1.25 · no change</td></tr>
               <tr><th scope="row" style="font-weight: 500">P-01 live view</th><td>Suppressed at 12:01:30</td><td style="color: #FDE68A">Suppressed at 12:02:00 · stays live 30 s longer</td></tr>
-              <tr><th scope="row" style="font-weight: 500">Finality label</th><td>Observed provisional until finalized</td><td style="color: #FDE68A">No finality label</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Finality label</th><td>Observed provisional until finalized</td><td>No change</td></tr>
               <tr><th scope="row" style="font-weight: 500">P-02 · P-03</th><td>Unavailable · Unsupported</td><td>Unavailable · Unsupported · no change</td></tr>
               <tr><th scope="row" style="font-weight: 500">Past evidence</th><td colspan="2">Results made under hf-demo.2 stay dated and attributed to hf-demo.2. They are not rewritten.</td></tr>
             </tbody>
@@ -233,12 +233,12 @@ table.t25 caption{text-align:left;color:#A3A3A3;font-size:14px;padding:0 0 6px 0
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["review","self","blocked","backtests","cohorts","exceptions","rollback","rollback-self","empty","loading","stale","offline","error","denied"],"default":"review"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["review","self","blocked","backtests","cohorts","exceptions","rollback","rollback-self","empty","loading","stale","offline","error","denied"],"default":"review"},"role":{"editor":"enum","options":["pub1","pub2","research","auditor"],"default":"pub2"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   constructor(p) {
     super(p);
     const s = this.props.scenario ?? 'review';
-    const base = { role: 'pub2', conn: 'ok', tab: 'compare', cand: 'hf-demo.2', approved: false, promotedAt: '', rb: 'none', rbBy: '', msg: '', msgKind: 'info', tick: 0 };
+    const base = { role: ['pub1', 'research', 'auditor'].includes(this.props.role) ? this.props.role : 'pub2', conn: 'ok', tab: 'compare', cand: 'hf-demo.2', approved: false, promotedAt: '', rb: 'none', rbBy: '', msg: '', msgKind: 'info', tick: 0 };
     const S = {
       self: { role: 'pub1' }, blocked: { cand: 'hf-demo.2b' }, backtests: { tab: 'back' }, cohorts: { tab: 'coh' }, exceptions: { tab: 'exc' },
       rollback: { approved: true, promotedAt: '12:02:00', tab: 'rb', role: 'pub1' }, 'rollback-self': { approved: true, promotedAt: '12:02:00', tab: 'rb', role: 'pub1', rb: 'proposed', rbBy: 'pub1' },
@@ -246,6 +246,7 @@ class Component extends DCLogic {
     };
     this.state = { ...base, ...(S[s] || {}) };
   }
+  at(id) { return () => { const e = document.getElementById(id); if (e) e.focus(); }; }
   renderVals() {
     const st = this.state;
     const W = '#FDE68A';
@@ -254,7 +255,7 @@ class Component extends DCLogic {
     const T = ['12:02:00', '12:02:15', '12:02:30', '12:02:45', '12:03:00', '12:03:15', '12:03:30', '12:03:45'];
     const copyAt = st.copyAt || st.promotedAt || '11:58:00'; // when the copy on this device was last confirmed
     const now = T[Math.min(st.tick, T.length - 1)], next = T[Math.min(st.tick + 1, T.length - 1)];
-    const say = (msg, kind, extra) => this.setState({ msg, msgKind: kind || 'info', tick: st.tick + 1, ...(extra || {}) });
+    const say = (msg, kind, extra) => this.setState({ msg, msgKind: kind || 'info', tick: st.tick + 1, ...(extra || {}) }, this.at('msg25'));
     const near = (key, text, extra) => this.setState({ msg: '', [key]: text, tick: st.tick + 1, ...(extra || {}) });
     const by = st.rb === 'none' ? 'pub1' : st.rbBy; // who proposed the latest change: PR-14, then RB-3
     const R = [['pub1', 'Publisher 1' + (by === 'pub1' ? ' (proposer)' : '')], ['pub2', 'Publisher 2' + (by === 'pub2' ? ' (proposer)' : '')], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
@@ -266,9 +267,14 @@ class Component extends DCLogic {
     const live = st.conn === 'ok';
     const readable = !denied && (st.conn === 'ok' || st.conn === 'stale' || st.conn === 'offline');
 
+    // What happened to the evidence, by time. A saved copy lists only what it can know.
+    const EV = [['12:00:40', 'EX-103 was replaced by EX-104 at 12:00:40'], ['12:02:00', 'EX-104 went stale at 12:02:00']];
+    const has = (t) => live || t <= copyAt, early = !has('12:00:18');
+    const since = EV.filter(([t]) => t > copyAt && t <= next).map((e) => e[1]);
+
     // candidate comparison
     const CD = {
-      'hf-demo.2': { state: st.approved ? 'Active' : 'Proposed', rows: [['Freshness limit', '120 s', '90 s', '#F5F5F5'], ['Finality', 'No label', 'Observed provisional until finalized', '#F5F5F5'], ['P-01 value', 'HF 1.25', 'HF 1.25 · no change', '#F5F5F5'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:01:30 · stale 30 s sooner', W], ['P-02', 'Unavailable · missing price', 'Unavailable · no change', '#F5F5F5'], ['P-03', 'Unsupported · Base', 'Unsupported · no change', '#F5F5F5'], ['VC-1 abstentions', '12 of 240', '12 of 240', '#F5F5F5']], ci: 'BT-8 on VC-1: no health factor changes. 14 of 228 computed results would be labelled stale earlier.', ciFg: '#C4C4C4' },
+      'hf-demo.2': { state: st.approved ? 'Active' : 'Proposed', rows: [['Freshness limit', '120 s', '90 s', '#F5F5F5'], ['Finality', 'Observed provisional until finalized', 'Observed provisional until finalized', '#F5F5F5'], ['P-01 value', 'HF 1.25', 'HF 1.25 · no change', '#F5F5F5'], ['P-01 live view', early ? 'Suppressed after 120 s' : 'Suppressed at 12:02:00', early ? 'Suppressed after 90 s · stale 30 s sooner' : 'Suppressed at 12:01:30 · stale 30 s sooner', W], ['P-02', 'Unavailable · missing price', 'Unavailable · no change', '#F5F5F5'], ['P-03', 'Unsupported · Base', 'Unsupported · no change', '#F5F5F5'], ['VC-1 abstentions', '12 of 240', '12 of 240', '#F5F5F5']], ci: 'BT-8 on VC-1: no health factor changes. 14 of 228 computed results would be labelled stale earlier.', ciFg: '#C4C4C4' },
       'hf-demo.2b': { state: 'Blocked', rows: [['Freshness limit', '120 s', '120 s', '#F5F5F5'], ['P-01 value', 'HF 1.25', 'HF 1.25 · no change', '#F5F5F5'], ['P-02', 'Unavailable · missing price', 'A number from the last known price · not allowed', W], ['P-03', 'Unsupported · Base', 'Unsupported · no change', '#F5F5F5'], ['VC-1 abstentions', '12 of 240', '0 of 240 · fails ME-1', W]], ci: 'Blocked by ME-1: 12 abstentions would become values. That hides missing data, so it cannot be proposed for release.', ciFg: W }
     };
     const hasCand = !st.approved;
@@ -306,7 +312,7 @@ class Component extends DCLogic {
     const cohNote = st.cand === 'hf-demo.2b' ? 'No abstentions is a failure here: positions with a missing price got a number.' : 'Abstained means no result: the oracle price was missing. Abstentions are counted, never shown as 0.';
 
     // exceptions
-    const excs = [['ME-1', 'Missing oracle price → abstain, show Unavailable, never 0', 'P-02 · 12 of 240 in VC-1', 'Enforced', '#E5E5E5'], ['ME-2', 'Unsupported chain → exclude, keep as a separate line', 'P-03 on Base · 31 positions', 'Enforced', '#E5E5E5'], ['ME-3', 'Retracted evidence → mark corrected, link the replacement', 'EX-103 → EX-104 at 12:00:40', 'Enforced', '#E5E5E5'], ['ME-4', 'Stale input past the freshness limit → suppress the live result', 'EX-104 at 12:02:00', 'Enforced', '#E5E5E5'], ['OV-4', 'Withhold results for synthetic stablecoin sUSD-G during peg review · Analyst 2, approved by Publisher 2', 'positions using sUSD-G', 'Expired 11 Dec 2026', '#A3A3A3']].map(([id, rule, to, s, fg]) => ({ id, rule, to, st: s, fg }));
+    const excs = [['ME-1', 'Missing oracle price → abstain, show Unavailable, never 0', 'P-02 · 12 of 240 in VC-1', 'Enforced', '#E5E5E5'], ['ME-2', 'Unsupported chain → exclude, keep as a separate line', 'P-03 on Base · 31 positions', 'Enforced', '#E5E5E5'], ['ME-3', 'Retracted evidence → mark corrected, link the replacement', has('12:00:40') ? 'EX-103 → EX-104 at 12:00:40' : 'no record in this copy', 'Enforced', '#E5E5E5'], ['ME-4', 'Stale input past the freshness limit → suppress the live result', has('12:02:00') ? 'EX-104 at 12:02:00' : 'no record in this copy', 'Enforced', '#E5E5E5'], ['OV-4', 'Withhold results for synthetic stablecoin sUSD-G during peg review · Analyst 2, approved by Publisher 2', 'positions using sUSD-G', 'Expired 11 Dec 2026', '#A3A3A3']].map(([id, rule, to, s, fg]) => ({ id, rule, to, st: s, fg }));
 
     // rollback
     const other = st.rbBy === 'pub1' ? 'pub2' : 'pub1';
@@ -333,15 +339,15 @@ class Component extends DCLogic {
     return {
       now, roles, scens, roleName: (R.find(r => r[0] === role) || R[0])[1],
       msg: st.msg, mBg: mk[0], mBd: mk[1], mFg: mk[2], mIcon: mk[3],
-      sLoading: !denied && st.conn === 'loading', skel: [1, 2, 3, 4], sError: !denied && st.conn === 'error', retry: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Registry loaded at ' + next + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }),
+      sLoading: !denied && st.conn === 'loading', skel: [1, 2, 3, 4], sError: !denied && st.conn === 'error', retry: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Registry loaded at ' + next + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }, this.at('msg25')),
       sDenied: denied, sStale: readable && st.conn !== 'ok', canRefresh: st.conn === 'stale',
       staleText: st.conn === 'stale' ? 'Stale copy from ' + copyAt + ' UTC. Approval and rollback are off until it refreshes, because the registry may have changed.' : 'Offline. Showing the copy saved at ' + copyAt + ' UTC. Approval and rollback need a connection and are never queued.',
-      refresh: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Refreshed at ' + next + ' UTC. Nothing changed since ' + copyAt + ' UTC.', msgKind: 'ok', tick: st.tick + 1 }),
+      refresh: () => this.setState({ conn: 'ok', copyAt: next, msg: 'Refreshed at ' + next + ' UTC. ' + (since.length ? 'Since ' + copyAt + ' UTC: ' + since.join('; ') + '. The active model and approvals are unchanged.' : 'Nothing changed since ' + copyAt + ' UTC.'), msgKind: 'ok', tick: st.tick + 1 }, this.at('msg25')),
       sMain: readable, headline: 'Active: ' + active + (hasCand ? ' · candidate waiting' : ''), subline: hasCand ? 'PR-14 proposes hf-demo.2. Compare it with the approved model before any approval.' : (st.rb === 'approved' ? 'Rolled back by RB-3. No candidate is waiting.' : 'Promoted by PR-14 at ' + st.promotedAt + ' UTC after two approvals.'),
       hasCand, noCand: !hasCand, cands, active, tabs,
       noCandText: rolled ? 'No candidate is waiting. RB-3 rolled hf-demo.2 back, and hf-demo.1 is active again since ' + st.rbAt + ' UTC. hf-demo.2 is retired and kept. See Rollback for what changed.' : 'No candidate is waiting. hf-demo.2 is active since ' + st.promotedAt + ' UTC; nothing else is proposed. See Rollback for the comparison with hf-demo.1.',
       rbCap: rolled ? 'What RB-3 changed: hf-demo.2 rolled back to hf-demo.1 · EX-104' : 'If hf-demo.2 is rolled back to hf-demo.1 · EX-104', rbColA: rolled ? 'Before RB-3 · hf-demo.2' : 'Now · hf-demo.2', rbColB: rolled ? 'Now · hf-demo.1' : 'After · hf-demo.1',
-      tCompare: st.tab === 'compare', candId: st.cand, candState: cd.state, cmp, ci: cd.ci, ciFg: cd.ciFg,
+      tCompare: st.tab === 'compare', candId: st.cand, candState: cd.state, cmp, cmpCap: early ? 'Approved against candidate · P-01 from EX-097, 11:30:00 UTC' : 'Approved against candidate · EX-104 · block 24,000,000', btCap: early ? 'Backtests · as attached to PR-14 at 11:50:00 UTC' : 'Backtests · blocks 23,900,000 to 24,000,000', ci: cd.ci, ciFg: cd.ciFg,
       apHead: isBlocked ? 'Release status' : 'Release approval · PR-14', steps, showApprove: !isBlocked, approve, apDis: apDis ? 'true' : 'false', apBg: apDis ? '#262626' : '#00F5FF', apFg: apDis ? '#C4C4C4' : '#0A0A0A', apLabel: 'Give second approval', apWhy: st.apOut || apWhy, apWhyFg: st.apOut ? W : apWhyFg,
       tBack: st.tab === 'back', bts,
       tCoh: st.tab === 'coh', cohModel: st.cand === 'hf-demo.2' ? 'hf-demo.2 · same counts as ' + (st.approved ? '' : 'approved ') + 'hf-demo.1' : 'hf-demo.2b', cohorts, cohNote, cohNoteFg: st.cand === 'hf-demo.2b' ? W : '#C4C4C4',

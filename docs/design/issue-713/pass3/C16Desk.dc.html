@@ -40,7 +40,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
       </sc-for>
     </div>
-    <div role="status" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+    <div role="status" id="bn" tabindex="-1" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none"><path d="{{ bnIcon }}"></path></svg>
       <span style="flex: 1 1 400px; min-width: 0">{{ banner }}</span>
       <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
@@ -154,8 +154,8 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <button type="button" onClick="{{ togDep }}" aria-pressed="{{ depOn }}" style="min-height: 44px; text-align: left; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ depFg }}; background: {{ depBg }}; border: 1px solid {{ depBd }}">STK-1 depeg −5%<span aria-hidden="true"> · {{ depState }}</span></button>
         <button type="button" onClick="{{ togHc }}" aria-pressed="{{ hcOn }}" style="min-height: 44px; text-align: left; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ hcBFg }}; background: {{ hcBBg }}; border: 1px solid {{ hcBBd }}">Liquidity haircut<span aria-hidden="true"> · {{ hcState }}</span></button>
         <label for="hc" style="font-size: 14px; color: #C4C4C4">Haircut, % of collateral value</label>
-        <input id="hc" type="text" inputmode="decimal" value="{{ hc }}" onChange="{{ onHc }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
-        <p style="margin: 0; font-size: 14px; color: {{ hcFg }}">{{ hcNote }}</p>
+        <input id="hc" type="text" inputmode="decimal" value="{{ hc }}" onChange="{{ onHc }}" aria-invalid="{{ hcInvalid }}" aria-describedby="hcNote" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
+        <p id="hcNote" style="margin: 0; font-size: 14px; color: {{ hcFg }}">{{ hcNote }}</p>
         <button type="button" onClick="{{ save }}" style="min-height: 44px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">Save this test to Book North</button>
         <sc-if value="{{ saveMsg }}" hint-placeholder-val="{{ false }}">
           <p role="status" style="margin: 0; color: {{ saveFg }}; background: {{ saveBg }}; border: 1px solid {{ saveBd }}; border-radius: 4px; padding: 8px 10px">{{ saveMsg }}</p>
@@ -223,6 +223,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
         <ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px">
           <li>All three shocks give HF 1.1260 and a 9.92% fall, not the additive 10.25%.</li>
           <li>+2.85% reads "more room"; −2.85% reads "less room".</li>
+          <li>A shock that is on without a valid value blocks saving and the joint result.</li>
           <li>A failed venue read shows Unavailable, never 0% impact.</li>
           <li>Unsupported venues never add depth.</li>
           <li>At 12:02:00 every test row says historical.</li>
@@ -244,6 +245,11 @@ class Component extends DCLogic {
   enter(i) {
     const k = ['obs', 'stale', 'recovered', 'oracle', 'depth', 'unsupported', 'denied', 'empty'][i];
     return { sc: i, conv: k === 'empty' ? 0 : -1, dep: k !== 'empty', hcOn: k !== 'empty', hc: k === 'depth' ? '' : '2.4', saveMsg: '' };
+  }
+  // Retry keeps the shocks the analyst set; only an empty haircut takes the default that is back.
+  retryDepth() {
+    const s = this.state;
+    this.setState({ sc: 2, hc: String(s.hc).trim() === '' ? '2.4' : s.hc, saveMsg: '' }, () => { const el = document.getElementById('bn'); if (el) el.focus(); });
   }
   renderVals() {
     const st = this.state;
@@ -272,12 +278,14 @@ class Component extends DCLogic {
       V('OB-3 · offchain order book', 'Not read', 'Not read', 'Not read', 'Not read', 'Unsupported', 'ok', '#C4C4C4'),
       V('DX-4 · on Base', 'Not read', 'Not read', 'Not read', 'Not read', 'Excluded · Base', 'ok', '#C4C4C4')
     ];
-    const hcVal = parseFloat(String(st.hc).replace(',', '.'));
-    const hcOk = String(st.hc).trim() !== '' && !isNaN(hcVal) && hcVal >= 0 && hcVal <= 50;
+    // One whole number from 0 to 50, nothing else: "1,000" and "5 percent" are refused, never guessed.
+    const hcText = String(st.hc).trim();
+    const hcVal = /^\d{1,2}([.,]\d{1,2}|\.\d{3,4})?$/.test(hcText) ? Number(hcText.replace(',', '.')) : NaN;
+    const hcOk = hcVal >= 0 && hcVal <= 50, hcBad = st.hcOn && !hcOk;
     const parts = [];
     if (st.conv) parts.push(['Conversion ' + (st.conv < 0 ? '−' : '+') + '2.85%', st.conv * 0.0285]);
     if (st.dep) parts.push(['STK-1 depeg −5%', -0.05]);
-    if (st.hcOn && hcOk) parts.push(['Haircut −' + f(hcVal, 1) + '%', -hcVal / 100]);
+    if (st.hcOn && hcOk) parts.push(['Haircut ' + (hcVal ? '−' : '') + hcVal + '%', -hcVal / 100]);
     const row = (label, list, comb) => {
       const m = list.reduce((a, p) => a * (1 + p[1]), 1), C = 12500 * m, hf = C * 0.8 / 8000;
       const dir = Math.abs(m - 1) < 1e-12 ? 'unchanged' : m > 1 ? 'more room' : hf < 1 ? 'below 1.00 in this test' : 'less room';
@@ -285,16 +293,21 @@ class Component extends DCLogic {
     };
     const res = [row('Before · EX-104', [], false)].concat(parts.map(p => row(p[0], [p], false)));
     let combNote = 'Turn on two or more shocks to see them together.';
-    if (parts.length > 1) { res.push(row('Together · ' + parts.length + ' shocks', parts, true)); const m = parts.reduce((a, p) => a * (1 + p[1]), 1); const add = parts.reduce((a, p) => a + p[1], 0); const sg = (x) => (x < 0 ? '−' : '+') + f(Math.abs(x), 2) + '%'; combNote = 'Together the collateral value changes ' + sg((m - 1) * 100) + ', compared with ' + sg(add * 100) + ' if the shocks were simply added: shocks multiply.'; }
-    if (!parts.length) combNote = 'No shock selected: HF stays 1.25.';
+    const none = (label, w, bg) => ({ label: (stale ? 'Historical · ' : '') + label, c: 'Not computed', hf: 'No valid haircut value', ltv: 'Not computed', room: 'Not computed', w, bg });
+    if (hcBad) res.push(none('Haircut · no valid value', '400', 'transparent'));
+    if (hcBad && parts.length) { res.push(none('Together · incomplete: ' + parts.length + ' of ' + (parts.length + 1) + ' shocks', '600', '#1A1A1A')); combNote = 'The joint result is not computed while the haircut is on without a valid value. Enter one, or turn the haircut off.'; }
+    else if (hcBad) combNote = 'The haircut is on but has no valid value, so nothing is applied yet.';
+    else if (parts.length > 1) { res.push(row('Together · ' + parts.length + ' shocks', parts, true)); const m = parts.reduce((a, p) => a * (1 + p[1]), 1); const add = parts.reduce((a, p) => a + p[1], 0); const sg = (x) => (x < 0 ? '−' : '+') + f(Math.abs(x), 2) + '%'; combNote = 'Together the collateral value changes ' + sg((m - 1) * 100) + ', compared with ' + sg(add * 100) + ' if the shocks were simply added: shocks multiply.'; }
+    if (!parts.length && !hcBad) combNote = 'No shock selected: HF stays 1.25.';
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const go = (i) => this.setState(this.enter(i));
-    const hcNote = String(st.hc).trim() === '' ? (depthFail ? 'No default: DX-2 depth is unavailable. Enter a haircut to test it.' : 'Enter a haircut to test it.') : !hcOk ? 'Enter a number from 0 to 50.' : depthFail ? 'Your value. No default is offered while DX-2 depth is unavailable.' : hcVal === 2.4 ? 'Default 2.4%: the worse of DX-7 (1.6%) and DX-2 (2.4%) for a USD 12,500 sale.' : 'Your value. The default would be 2.4%, the worse of DX-7 (1.6%) and DX-2 (2.4%) for a USD 12,500 sale.';
+    const hcNote = String(st.hc).trim() === '' ? (depthFail ? 'No default: DX-2 depth is unavailable. Enter a haircut to test it.' : 'Enter a haircut to test it.') : !hcOk ? 'Not used: enter one number from 0 to 50, such as 2.4, with no other text.' : depthFail ? 'Your value. No default is offered while DX-2 depth is unavailable.' : hcVal === 2.4 ? 'Default 2.4%: the worse of DX-7 (1.6%) and DX-2 (2.4%) for a USD 12,500 sale.' : 'Your value. The default would be 2.4%, the worse of DX-7 (1.6%) and DX-2 (2.4%) for a USD 12,500 sale.';
     const dc = chip(st.dep), hcc = chip(st.hcOn);
+    const saveBad = denied || hcBad;
     return {
       clock, roleLabel: denied ? 'Viewer role' : 'analyst view', freshNote: (stale ? 'Oracle RF-1: last update 12:00:00, past the 120 s freshness limit at 12:02:00.' : 'Oracle RF-1: updated ' + (sc === 'recovered' ? '12:02:24' : '12:00:00') + ', freshness limit 120 s.') + ' LS-1 redemption rate: read from the token at block ' + (sc === 'recovered' ? '24,000,012' : '24,000,000') + '; reserve report [NOT SET].', scs: NM.map((label, i) => Object.assign({ label, pick: () => go(i) }, chip(i === st.sc))),
       banner: B[0], bnIcon: ic[B[2]], bnBg: B[1] ? '#1C1A0C' : '#141414', bnBd: B[1] ? '#6B5A0A' : '#333333', bnFg: B[1] ? '#FDE68A' : '#E5E5E5',
-      canRetry: depthFail, retry: () => this.setState(this.enter(2)),
+      canRetry: depthFail, retry: () => this.retryDepth(),
       pMain: stale ? 'Withheld · stale' : 'USD 1,205.25', pFg: stale ? '#FACC15' : '#F5F5F5',
       pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24, read 12:02:42' : '12:00:00, read 12:00:18'),
       protoWhen: stale ? ' · dated 12:00:00' : '', dxWhen: stale || rec ? ' · dated 12:00:00, not re-read' : '',
@@ -303,11 +316,11 @@ class Component extends DCLogic {
       shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 (0.8500 sSTK-A, debt 600 sUSD-E) ' + (rec ? 'is not testable yet: OF-1 priced its debt again at 12:02:30, but the new evidence is not recorded' : 'is not testable while its debt has no price') + '; P-03 is excluded (Base).',
       convs: [[-1, '−2.85%'], [0, 'Off'], [1, '+2.85%']].map(([v, label]) => Object.assign({ label, pick: () => this.setState({ conv: v, saveMsg: '' }) }, chip(st.conv === v))),
       togDep: () => this.setState({ dep: !st.dep, saveMsg: '' }), depOn: dc.on, depFg: dc.fg, depBg: dc.bg, depBd: dc.bd, depState: st.dep ? 'On' : 'Off',
-      togHc: () => this.setState({ hcOn: !st.hcOn, saveMsg: '' }), hcOn: hcc.on, hcBFg: hcc.fg, hcBBg: hcc.bg, hcBBd: hcc.bd, hcState: st.hcOn ? 'On' : 'Off',
-      hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcFg: hcOk ? '#C4C4C4' : '#FDE68A',
+      togHc: () => this.setState({ hcOn: !st.hcOn, saveMsg: '' }), hcOn: hcc.on, hcBFg: hcc.fg, hcBBg: hcc.bg, hcBBd: hcc.bd, hcState: hcBad ? 'On · no valid value' : st.hcOn ? 'On' : 'Off',
+      hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcInvalid: hcBad ? 'true' : 'false', hcFg: hcOk ? '#C4C4C4' : '#FDE68A',
       res, combNote,
-      save: () => this.setState({ saveMsg: denied ? 'Denied: the Viewer role cannot save to Book North. Nothing was saved; the test stays on this page.' : !parts.length ? 'Nothing to save: no shock is on.' : 'Saved as draft test T-16 in Book North (simulated). No position or order was changed.' }),
-      saveMsg: st.saveMsg, saveFg: denied ? '#FDE68A' : '#E5E5E5', saveBg: denied ? '#1C1A0C' : '#141414', saveBd: denied ? '#6B5A0A' : '#333333'
+      save: () => this.setState({ saveMsg: denied ? 'Denied: the Viewer role cannot save to Book North. Nothing was saved; the test stays on this page.' : hcBad ? 'Not saved: the liquidity haircut is on but has no valid value. Enter a number from 0 to 50, or turn the haircut off.' : !parts.length ? 'Nothing to save: no shock is on.' : 'Saved as draft test T-16 in Book North (simulated). No position or order was changed.' }),
+      saveMsg: st.saveMsg, saveFg: saveBad ? '#FDE68A' : '#E5E5E5', saveBg: saveBad ? '#1C1A0C' : '#141414', saveBd: saveBad ? '#6B5A0A' : '#333333'
     };
   }
 }

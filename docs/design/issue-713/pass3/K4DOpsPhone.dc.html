@@ -110,7 +110,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
         <p style="margin: 0; color: #C4C4C4">Who acts: Operator 2 starts a rehearsal and Reviewer 1 approves it, in the reviewed desktop flow. Higher-risk work is not on the phone, and in fixture mode it changes nothing.</p>
         <button type="button" disabled="{{ trueVal }}" aria-describedby="rrWhy" style="min-height: 48px; font: inherit; color: #A3A3A3; background: transparent; border: 1px solid #333333; border-radius: 6px">Rehearse RR-08 · desktop only</button>
         <span id="rrWhy" style="font-size: 14px; color: #A3A3A3">Needs a second person and the full incident view.</span>
-        <a href="O24Incident.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the reviewed flow on desktop</a>
+        <a href="O24Incident.dc.html?mode=rehearsal&progress=start" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the reviewed flow on desktop</a>
       </section>
     </sc-if>
 
@@ -172,9 +172,9 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
         <h2 id="rbH" style="margin: 0; font-size: 17px">Rollback history · two people each time</h2>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RB-2</strong><span style="flex: none; color: #C4C4C4">14 Nov 2026</span></div><div>hf-demo.1-rc2 rolled back to hf-demo.1 after drift in VC-2</div><div style="font-size: 14px; color: #A3A3A3">Publisher 2 proposed · Publisher 1 approved</div></div>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>RB-1</strong><span style="flex: none; color: #C4C4C4">02 Oct 2026</span></div><div>hf-demo.0.9 rolled back to hf-demo.0 after a parameter snapshot error</div><div style="font-size: 14px; color: #A3A3A3">Publisher 1 proposed · Publisher 2 approved</div></div>
-        <p style="margin: 0; color: #C4C4C4">Active now: hf-demo.1. A rollback is proposed by one publisher and approved by a different one, at a desktop with full lineage on screen. It adds a correction; past evidence is never edited.</p>
-        <button type="button" disabled="{{ trueVal }}" aria-describedby="rbWhy" style="min-height: 48px; font: inherit; color: #A3A3A3; background: transparent; border: 1px solid #333333; border-radius: 6px">Propose rollback · desktop only</button>
-        <span id="rbWhy" style="font-size: 14px; color: #A3A3A3">Two publishers, desktop session.</span>
+        <p style="margin: 0; color: #C4C4C4">Active now: hf-demo.1. A rollback is proposed by one publisher and approved by a different one, on the phone or at a desktop, with the lineage on screen. It adds a correction; past evidence is never edited.</p>
+        <a href="M25Review.dc.html?scenario=rollback" aria-describedby="rbWhy" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Propose rollback in model review</a>
+        <span id="rbWhy" style="font-size: 14px; color: #A3A3A3">Needs two publishers. Operators can read only.</span>
         <a href="M25Registry.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open the model registry on desktop</a>
       </section>
     </sc-if>
@@ -183,7 +183,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
       <section aria-labelledby="mvH" style="display: flex; flex-direction: column; gap: 6px">
         <h2 id="mvH" style="margin: 0; font-size: 17px">Methodology versions · public</h2>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.1</strong><span style="flex: none; color: #C4C4C4">Current since 14 Nov 2026</span></div><div style="color: #C4C4C4">{{ m1Text }}</div></div>
-        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.2</strong><span style="flex: none; color: #C4C4C4">Under review</span></div><div style="color: #C4C4C4">Same arithmetic; 90 s freshness limit and a finality label. Not in use until released.</div></div>
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.2</strong><span style="flex: none; color: #C4C4C4">Under review</span></div><div style="color: #C4C4C4">Same arithmetic; 90 s freshness limit. Finality labels do not change. Not in use until released.</div></div>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>hf-demo.0</strong><span style="flex: none; color: #C4C4C4">Retired 14 Nov 2026</span></div><div style="color: #C4C4C4">Kept so older dated evidence can be rebuilt.</div></div>
         <p style="margin: 0; color: #C4C4C4">Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. P-01: 12,500 × 0.80 ÷ 8,000 = 1.25 (EX-104).</p>
         <a href="https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d#artboard-Evidence" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Read the full methodology and evidence page</a>

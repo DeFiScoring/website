@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,h1:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,h1:focus-visible,p:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
@@ -61,7 +61,7 @@ a:focus-visible,button:focus-visible,h1:focus-visible{outline:2px solid #00F5FF;
         </div>
       </sc-if>
       <sc-if value="{{ hasNote }}" hint-placeholder-val="{{ false }}">
-        <p role="status" style="margin: 0; color: #E5E5E5">{{ note }}</p>
+        <p id="note" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5">{{ note }}</p>
       </sc-if>
 
       <section aria-labelledby="al" style="display: flex; flex-direction: column; gap: 8px">
@@ -82,8 +82,8 @@ a:focus-visible,button:focus-visible,h1:focus-visible{outline:2px solid #00F5FF;
         <section aria-labelledby="dt" style="background: #111111; border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
           <span style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: {{ dFg }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="{{ dIcon }}"></path></svg>{{ dSev }} · {{ dId }}</span>
           <h2 id="dt" style="margin: 0; font-size: 18px">{{ dTitle }}</h2>
-          <div><strong style="font-size: 14px; color: #C4C4C4">What is wrong</strong><p style="margin: 2px 0 0 0">{{ dWrong }}</p></div>
-          <div><strong style="font-size: 14px; color: #C4C4C4">What still works</strong><p style="margin: 2px 0 0 0">{{ dWorks }}</p></div>
+          <div><strong style="font-size: 14px; color: #C4C4C4">{{ dWrongK }}</strong><p style="margin: 2px 0 0 0">{{ dWrong }}</p></div>
+          <div><strong style="font-size: 14px; color: #C4C4C4">{{ dWorksK }}</strong><p style="margin: 2px 0 0 0">{{ dWorks }}</p></div>
           <dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
             <sc-for list="{{ dNums }}" as="n" hint-placeholder-count="4">
               <div style="display: flex; flex-direction: column; border-top: 1px solid #222; padding-top: 4px"><dt style="font-size: 13px; color: #A3A3A3">{{ n.k }}</dt><dd style="margin: 0; overflow-wrap: anywhere">{{ n.v }}</dd></div>
@@ -94,18 +94,18 @@ a:focus-visible,button:focus-visible,h1:focus-visible{outline:2px solid #00F5FF;
             <button type="button" onClick="{{ ack }}" disabled="{{ ackOff }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; background: {{ ackBg }}; color: {{ ackFg }}">{{ ackLabel }}</button>
           </sc-if>
           <sc-if value="{{ acked }}" hint-placeholder-val="{{ false }}">
-            <p role="status" style="margin: 0">{{ ackText }}</p>
+            <p id="ackd" tabindex="-1" role="status" style="margin: 0">{{ ackText }}</p>
           </sc-if>
           <a href="{{ dHref }}" style="min-height: 44px; display: flex; align-items: center">{{ dLink }}</a>
         </section>
       </sc-if>
 
-      <p style="margin: 0; color: #C4C4C4; border-top: 1px solid #262626; padding-top: 10px">Freeze, replay, restoration and requeue are not on the phone. They exist only in the reviewed desktop flow, with a second person, and in fixture mode they change nothing.</p>
+      <p style="margin: 0; color: #C4C4C4; border-top: 1px solid #262626; padding-top: 10px">Freeze, replay and restoration are not on the phone. They exist only in the reviewed desktop flow, with a second person, and in fixture mode they change nothing. Requeue and discard are not designed yet, on the phone or on desktop.</p>
     </sc-if>
 
     <nav aria-label="Related boards" style="display: flex; flex-direction: column; gap: 8px">
       <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Desk.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: 25 candidates and source health</a></sc-if>
-      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="O24Incident.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: reviewed incident and recovery</a></sc-if>
+      <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}"><a href="{{ incHref }}" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: reviewed incident and recovery</a></sc-if>
       <a href="Main.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Back to the journey hub</a>
     </nav>
   </div>
@@ -133,17 +133,20 @@ class Component extends DCLogic {
       : TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => (k === 'denied' ? pick({ sc: k, back: sc }) : set({ sc: k, sel: null, note: '' })) }));
     const I = { warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', eye: 'M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z M12 10 A2 2 0 1 0 12.01 10' };
     const SEV = { breach: ['Breach now', '#F87171', I.warn], review: ['Needs review', '#FACC15', I.eye], warning: ['Warning', '#FACC15', I.warn], resolved: ['Resolved', '#C4C4C4', I.check] };
+    // Resolved alerts say what is true now; what was wrong keeps its words, dated as when it was raised
+    const NOW = sc === 'gap' ? { 'AL-1': 'Blocks have arrived again since 12:03:30. Ethereum is still not published: incident SI-0412 froze publication at 12:03:10. The blocks that never arrived are tracked in AL-4.' }
+      : { 'AL-1': 'Blocks arrive again, and publication resumed at 12:21:40 UTC.', 'AL-4': 'All 16 blocks are in place, and publication resumed at 12:21:40 UTC with stage C of incident SI-0412.', 'AL-2': 'Accepted messages are processed. The 6 rejected messages were reviewed and stay held; none were published.', 'AL-3': 'EX-104 replaced EX-103, and its block is now finalized.' };
     const AL = {
       'AL-1': ['breach', 'Ethereum: no new block since 12:00:18', 'Since 12:02:00 UTC',
         'The freshness limit passed at 12:02:00. Live results for Ethereum / Aave V3 Core are suppressed automatically.',
         'Dated values, finalized history and labelled exports. Nothing was deleted.',
-        [['Last observed head', '24,000,000 at 12:00:18 UTC'], ['Expected by slot time', 'about 24,000,012'], ['Finalized height', '23,999,936'], ['Head lag', 'about 150 s, 12 blocks · freshness limit 120 s (fixture value)'], ['Ingest queue', 'Empty since 12:00:19 · nothing arriving, not a processing delay']],
-        'Operator 2 opened incident SI-0412 on desktop at 12:02:20; freezing publication waits for a second person there. Acknowledging here only records that you saw this alert.'],
+        [['Last observed head', '24,000,000 at 12:00:18 UTC'], ['Expected by slot time', sc === 'offline' ? 'about 24,000,010' : 'about 24,000,012'], ['Finalized height', '23,999,936'], ['Head lag', (sc === 'offline' ? 'about 125 s, 10 blocks' : 'about 150 s, 12 blocks') + ' · freshness limit 120 s (fixture value)'], ['Ingest queue', 'Empty since 12:00:19 · nothing arriving, not a processing delay']],
+        sc === 'offline' ? 'No incident was open at 12:02:05. One may have been opened since; this phone cannot tell until it reconnects.' : 'Operator 2 opened incident SI-0412 on desktop at 12:02:20; freezing publication needs a second person there. Acknowledging here only records that you saw this alert.'],
       'AL-2': ['review', '6 rejected messages held in the dead-letter queue', 'Oldest 11:40:10 UTC',
         'DL-01: chain ID 11155111 arrived on the production queue (a Sepolia test message). DL-02: 3 messages signed with configuration revision 13; current is 14. DL-03: 2 messages without observed_at.',
         'Accepted messages are processed. Rejected ones are held unchanged and none were published.',
         [['Groups', 'DL-01 · 1 message, DL-02 · 3, DL-03 · 2'], ['Expected chain ID', '1 (Ethereum)'], ['Published from them', 'None']],
-        'Triage on desktop. Requeue or discard needs the reviewed flow.'],
+        'Triage on desktop records a review; the messages stay held. Requeue and discard are not designed yet.'],
       'AL-3': ['review', 'Reorganization at block 24,000,000, depth 1', 'Since 12:00:18 UTC',
         'Block 24,000,000 was replaced. EX-103 was retracted at 12:00:40 and superseded by EX-104.',
         'Handled automatically: the provisional result was retracted and linked to its replacement.',
@@ -166,33 +169,36 @@ class Component extends DCLogic {
     const s = denied ? { t: '12:02:30', list: [], facts: [] } : S[sc];
     const res = s.resolved || {};
     const addSec = (t, d) => { const [h, m, x] = t.split(':').map(Number); const v = h * 3600 + m * 60 + x + d; const p = (n) => String(n).padStart(2, '0'); return p(Math.floor(v / 3600)) + ':' + p(Math.floor(v % 3600 / 60)) + ':' + p(v % 60); };
-    const pastAck = sc === 'recovered' || sc === 'gap' ? { 'AL-1': '12:02:41' } : {};
-    const ackOf = (id) => st.ack[sc + id] || pastAck[id] || (sc === 'recovered' ? '12:04:20' : '');
+    // One acknowledgment per alert, kept with the clock it was made at: it shows then and at every later clock, never at an earlier one
+    const ackOf = (id) => (st.ack[id] && st.ack[id].clock <= s.t ? st.ack[id].at : '');
     const selId = st.sel && s.list.indexOf(st.sel) >= 0 ? st.sel : s.list[0];
     const alerts = s.list.map(id => { const a = AL[id], r = res[id], sev = SEV[r ? 'resolved' : a[0]], on = id === selId, ak = ackOf(id);
-      return { id, title: r ? r + ' · ' + a[1] : a[1], sev: sev[0], fg: sev[1], icon: sev[2], meta: (offline ? 'As of 12:02:05 · ' : '') + a[2] + ' · ' + (ak ? 'Acknowledged ' + ak : 'Not acknowledged'), on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#141414', bd: on ? '#E5E5E5' : '#262626', pick: () => set({ sel: id }) }; });
+      return { id, title: r ? r + ' · ' + a[1] : a[1], sev: sev[0], fg: sev[1], icon: sev[2], meta: (offline ? 'As of 12:02:05 · ' : '') + a[2] + ' · ' + (ak ? 'Acknowledged ' + ak : (r ? 'Never acknowledged' : 'Not acknowledged')), on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#141414', bd: on ? '#E5E5E5' : '#262626', pick: () => set({ sel: id }) }; });
     const a = selId ? AL[selId] : null, r = selId ? res[selId] : null, sv = a ? SEV[r ? 'resolved' : a[0]] : SEV.resolved;
     const ak = selId ? ackOf(selId) : '';
     const ackOff = offline || !!ak;
+    // The desktop flow opens at the same point as this clock
+    const incHref = 'O24Incident.dc.html?progress=' + ({ stalled: 'opened', gap: 'frozen', recovered: 'restored', clear: 'closed' }[sc] || 'start');
+    const focusOn = (id) => () => { const h = document.getElementById(id); if (h) h.focus(); };
     return {
       title: denied ? 'Not found' : 'Source triage', headNote: denied ? 'nothing here is real' : 'fixture mode · clock ' + s.t + ' UTC', tabsLegend: denied ? 'View as (prototype)' : 'Prototype scenario',
       tabs, denied, allowed: !denied, offline,
       who: denied ? 'Signed in as Staff 3 · scoped staff, no operator role.' : 'Signed in as Operator 2 · operator role · /ops/sources/ · Proposed, separate from /admin/. Fixture mode: every source, height and message is fake metadata; this console reads no real network and changes nothing.',
-      dHref: selId === 'AL-1' || selId === 'AL-4' ? 'O24Incident.dc.html' : 'O24Desk.dc.html',
+      incHref, dHref: selId === 'AL-1' || selId === 'AL-4' ? incHref : 'O24Desk.dc.html?clock=' + ({ gap: 'gap', recovered: 'restored' }[sc] || 'stalled'),
       dLink: selId === 'AL-1' || selId === 'AL-4' ? 'Open the reviewed incident flow on desktop' : (selId === 'AL-2' ? 'Triage dead letters on desktop' : 'Open the reorganization investigation on desktop'),
       facts: s.facts.map(([k, v, w]) => ({ k, v, fg: w ? '#FACC15' : '#F5F5F5' })),
       hasNote: !!st.note, note: st.note,
-      retry: () => set({ sc: 'stalled', sel: null, note: 'Reconnected at 12:02:30 UTC. Alerts are current again.' }),
+      retry: () => this.setState({ sc: 'stalled', sel: null, note: 'Reconnected at 12:02:30 UTC. Alerts are current again.' }, focusOn('note')),
       listTitle: s.list.length ? (sc === 'recovered' ? 'Alerts · all resolved' : 'Open alerts') : 'No open alerts',
       none: !s.list.length, noneText: 'Nothing needs attention at 12:31:00 UTC. The 24 blocked candidates are policy, not alerts. This is a status, not a promise about what happens next.',
       alerts, hasSel: !!a,
-      dSev: sv[0], dFg: sv[1], dIcon: sv[2], dId: selId || '', dTitle: a ? a[1] : '', dWrong: a ? (r ? r + '. ' + a[3] : a[3]) : '', dWorks: a ? a[4] : '',
-      dNums: a ? a[5].map(([k, v]) => ({ k: r ? k + ' (when raised)' : k, v })) : [], dNext: a ? (r ? 'Resolved. The record and its acknowledgments stay in history.' : a[6]) : '',
+      dSev: sv[0], dFg: sv[1], dIcon: sv[2], dId: selId || '', dTitle: a ? a[1] : '', dWrong: a ? a[3] : '', dWorks: a ? (r ? NOW[selId] : a[4]) : '', dWrongK: r ? 'What was wrong (when raised)' : 'What is wrong', dWorksK: r ? 'What is true now' : 'What still works',
+      dNums: a ? a[5].map(([k, v]) => ({ k: r ? k + ' (when raised)' : k, v })) : [], dNext: a ? (r ? r + '. ' + (ak ? 'The record and its acknowledgment stay in history.' : 'Nobody acknowledged this alert on the phone. The record stays in history.') : a[6]) : '',
       canAckRow: !!a && !r, acked: !!ak, ackOff,
       ackLabel: ak ? 'Acknowledged at ' + ak : (offline ? 'Acknowledge unavailable offline' : 'Acknowledge ' + (selId || '')),
       ackBg: ackOff ? '#262626' : '#00F5FF', ackFg: ackOff ? '#C4C4C4' : '#0A0A0A',
       ackText: 'Acknowledged by Operator 2 at ' + ak + ' UTC. This only records that you saw it. It does not pause, fix or change anything.',
-      ack: () => { if (ackOff || !selId) return; set({ ack: { ...st.ack, [sc + selId]: addSec(s.t, 11) } }); }
+      ack: () => { if (ackOff || !selId) return; this.setState({ ack: { ...st.ack, [selId]: { clock: s.t, at: addSec(s.t, 11) } } }, focusOn('ackd')); }
     };
   }
 }

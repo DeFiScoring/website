@@ -119,7 +119,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/M25Usage | U192 | default only |
 | pass3/Main | — | default only |
 | pass3/O24Desk | U032 U176 U177 U178 U179 U180 U181 U182 U183 U184 U185 | clock=normal, clock=stalled, clock=restored, role=auditor, role=none |
-| pass3/O24Incident | U179 U182 U183 U185 | mode=rehearsal, role=reviewer, role=auditor, role=none, progress=start, progress=staged, progress=closed |
+| pass3/O24Incident | U179 U182 U183 U185 | mode=rehearsal, role=reviewer, role=auditor, role=none, progress=opened, progress=start, progress=staged, progress=closed, progress=restored |
 | pass3/O24Phone | U032 U176 U178 U179 U180 U181 U182 U184 U185 | scenario=gap, scenario=clear, scenario=offline, scenario=denied, scenario=recovered |
 | pass3/P15Contract | U021 U112 U113 U114 U116 | scenario=frozen, scenario=proxy, scenario=oracle, scenario=failed, scenario=audfail, scenario=stale, scenario=offline, scenario=loading, scenario=denied |
 | pass3/P15Desk | U021 U109 U110 U111 U113 U114 U115 U116 | scenario=frozen, scenario=oracle, scenario=conflict, scenario=notapproved, scenario=proxy, scenario=failed, scenario=audfail, scenario=stale, scenario=offline, scenario=loading, scenario=denied, scenario=noinc |
@@ -128,9 +128,9 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/Q12Handoff | U093 U094 U095 U096 | default only |
 | pass3/Q12Oracle430 | U093 U094 U095 U096 | step=retracted, step=oracle, step=stale, step=offline, step=recovered |
 | pass3/Q12Pricing320 | U093 U094 | scenario=before, scenario=unavailable, scenario=stale, scenario=recovered |
-| pass3/Q12Report390 | U093 U094 U095 U096 | scenario=before, scenario=render-failed, scenario=stale, scenario=denied, scenario=recovered |
-| pass3/R13Desk | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=mixed |
-| pass3/R13Phone | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=compare |
+| pass3/Q12Report390 | U093 U094 U095 U096 | scenario=before, scenario=render-failed, scenario=feed-failed, scenario=stale, scenario=denied, scenario=recovered |
+| pass3/R13Desk | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=mixed, scenario=loading, scenario=partial, scenario=offline |
+| pass3/R13Phone | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=compare, scenario=loading, scenario=partial, scenario=offline |
 | pass3/S17Dossier | U011 U012 U013 U014 U015 U016 U017 U018 U019 U125 U126 U127 U130 | default only |
 | pass3/S17Nft | U128 U129 | default only |
 | pass3/S17Phone | U011 U012 U013 U014 U015 U016 U017 U018 U019 U125 U126 U127 U128 U129 U130 | default only |

@@ -125,7 +125,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     </sc-if>
 
     <sc-if value="{{ showMap }}" hint-placeholder-val="{{ true }}">
-      <h3 style="margin: 0; font-size: 16px">Map columns · {{ srcCols }}</h3>
+      <h3 id="mapH" tabindex="-1" style="margin: 0; font-size: 16px">Map columns · {{ srcCols }}</h3>
       <div style="display: flex; flex-wrap: wrap; gap: 10px">
         <sc-for list="{{ maps }}" as="m" hint-placeholder-count="6">
           <div style="flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
@@ -141,7 +141,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     </sc-if>
 
     <sc-if value="{{ showCheck }}" hint-placeholder-val="{{ false }}">
-      <h3 style="margin: 0; font-size: 16px">Review · {{ checkSum }}</h3>
+      <h3 id="rvH" tabindex="-1" style="margin: 0; font-size: 16px">Review · {{ checkSum }}</h3>
       <div style="overflow-x: auto">
         <table class="t" style="width: 100%; min-width: 960px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">CSV rows as read, normalised, check result and action</caption>
           <thead><tr><th scope="col" style="width: 5%">Row</th><th scope="col" style="width: 22%">As read</th><th scope="col" style="width: 15%">Normalised</th><th scope="col" style="width: 33%">Check</th><th scope="col" style="width: 25%">Action</th></tr></thead>
@@ -163,7 +163,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
         <button type="button" onClick="{{ commit }}" disabled="{{ noneToImport }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: {{ commitBg }}; border: 0; border-radius: 6px; padding: 0 18px; cursor: pointer">{{ importLabel }}</button>
         <button type="button" onClick="{{ backMap }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Back to mapping</button>
-        <span style="font-size: 14px; color: #C4C4C4">Invalid rows are never imported; fix them in the file and import again.</span>
+        <span style="font-size: 14px; color: #C4C4C4">Invalid and incomplete rows are never imported; fix the mapping or the file and check again.</span>
       </div>
     </sc-if>
 
@@ -210,7 +210,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           <tr><th scope="row" style="font-weight: 600">Duplicate</th><td>Manual entry, watch and CSV are each checked against the whole book · skipped by default · a separate lot only if you choose it</td></tr>
           <tr><th scope="row" style="font-weight: 600">Wrapper overlap</th><td>Underlying of a held wrapper · always skipped</td></tr>
           <tr><th scope="row" style="font-weight: 600">Unmatched</th><td>Import as unassessed, value Unknown · or skip</td></tr>
-          <tr><th scope="row" style="font-weight: 600">Invalid</th><td>Never imported · fix the file</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Invalid or incomplete</th><td>A value does not fit its mapped field, or a row has no wallet or custodian · never imported · fix the mapping or the file</td></tr>
           <tr><th scope="row" style="font-weight: 600">Imported · undone</th><td>IMP-1 summary · undo restores the prior book</td></tr>
         </tbody>
       </table>
@@ -294,27 +294,54 @@ class Component extends DCLogic {
     const maps = T.map(([k, label, req]) => ({ id: 'map-' + k, label: label + (req ? ' · required' : ' · optional'), bd: req && mapv[k] === '(not mapped)' ? '#6B5A0A' : '#3A3A3A', opts: ['(not mapped)'].concat(cols).map(v => ({ v, sel: v === mapv[k] })), on: e => this.setState({ map: Object.assign({}, mapv, { [k]: e.target.value }) }) }));
     const used = T.map(([k]) => mapv[k]).filter(v => v !== '(not mapped)');
     const clash = used.length !== new Set(used).size;
+    const noLoc = mapv.loc === '(not mapped)' && mapv.cust === '(not mapped)';
     const cantCheck = missing.length > 0 || clash || fk !== 'fix';
-    const mapMsg = fk === 'cols' ? 'This file has no Unit or As of date column. Add them to the file; units and dates are never assumed.' : missing.length ? 'Map ' + missing.join(', ') + ' to continue.' : clash ? 'Each source column can map to one field only.' : 'All required fields mapped. Rows are checked next; nothing is imported yet.';
+    const mapMsg = fk === 'cols' ? 'This file has no Unit or As of date column. Add them to the file; units and dates are never assumed.' : missing.length ? 'Map ' + missing.join(', ') + ' to continue.' : clash ? 'Each source column can map to one field only.' : noLoc ? 'Wallet and Custodian are both unmapped, so no row has a location and none can be imported. Map at least one.' : 'All required fields mapped. Rows are checked next; nothing is imported yet.';
+    // Each row is read through the chosen mapping, so a wrong or missing column shows up in the row's own check.
+    const CELLS = { 1: ['RWA-TB1', '2', 'k', '', DAY, 'CU-2'], 2: ['sUSD-B', '1500', 'units', 'W-4', DAY, ''], 3: ['STK-1', '10.4149', 'units', 'W-1', DAY, ''], 4: ['ZZZ-9', '500', 'units', '', DAY, 'CU-2'], 5: ['RWA-TB1', '-50', 'units', '', DAY, 'CU-2'], 6: ['sSTK-A', '5,0000', 'units', 'W-1', '15/12/2026', ''] };
+    const SRC = ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian'];
+    const readRow = n => {
+      const g = k => { const c = SRC.indexOf(mapv[k]); return c < 0 ? '' : CELLS[n][c]; };
+      const as = g('asset'), am = g('amount'), un = g('unit'), lo = g('loc'), da = g('date'), cu = g('cust'), bad = [];
+      const not = (field, v, want) => bad.push(v === '' ? field + ' is blank' : field + ' reads “' + v + '”, not ' + want);
+      if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(as) || /^(units|k|W-\d+|CU-\d+)$/.test(as)) not('asset', as, 'an asset');
+      if (/^\d+,\d+$/.test(am)) bad.push('ambiguous decimal separator');
+      else if (/^-\d+(\.\d+)?$/.test(am)) bad.push('negative amount');
+      else if (!/^\d+(\.\d+)?$/.test(am)) not('amount', am, 'a number');
+      if (un !== 'units' && un !== 'k') not('unit', un, 'units or k');
+      if (/^\d+\/\d+\/\d+$/.test(da)) bad.push('a non-ISO date'); else if (!/^\d{4}-\d\d-\d\d$/.test(da)) not('date', da, 'a date');
+      if (lo && !/^(W|CU)-\d+$/.test(lo)) not('wallet or location', lo, 'a wallet or custodian');
+      if (cu && !/^CU-\d+$/.test(cu)) not('custodian', cu, 'a custodian');
+      const inc = !bad.length && !lo && !cu ? 'no wallet or custodian for this row, so it cannot be checked for duplicates' : '';
+      return { asset: as, qty: parseFloat(am) * (un === 'k' ? 1000 : 1), unit: un, amt: am, loc: lo || cu, bad: bad.length > 0, why: bad.join(' and ') || inc };
+    };
+    const P = {}; [1, 2, 3, 4, 5, 6].forEach(n => { P[n] = readRow(n); });
+    const OPEN = [1, 2, 4].filter(n => !P[n].why); // rows that can be imported
     const dupOf = {};
     [1, 2, 4].forEach(n => { const d = inOther.find(x => same(x, CSV[n])); dupOf[n] = d ? d.id : ''; });
     // A choice counts only for the check it answered: when a row becomes a duplicate, or stops being one, its default comes back.
     const act = {};
-    [1, 2, 4].forEach(n => { const c = st.act[n]; act[n] = c && c.dup === dupOf[n] ? c.v : dupOf[n] ? 'skip' : n === 4 ? 'unassessed' : 'import'; });
+    OPEN.forEach(n => { const c = st.act[n]; act[n] = c && c.dup === dupOf[n] ? c.v : dupOf[n] ? 'skip' : n === 4 ? 'unassessed' : 'import'; });
     const setAct = (n, v) => this.setState({ act: Object.assign({}, st.act, { [n]: { v, dup: dupOf[n] } }) });
     const pickLot = (v, label) => [['skip', 'Skip (default)'], [v, label]];
     const R = [
-      { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1', kind: dupOf[1] ? 'dup' : 'ok', check: dupOf[1] ? 'Possible duplicate of H-1 (manual entry, same asset, amount, custodian, date)' : 'Ready · unit k converted to 2,000 units · USD 2,000 at issuer NAV claim', opts: dupOf[1] ? pickLot('import', 'Import as a separate lot') : [['import', 'Import'], ['skip', 'Skip']] },
-      { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B', kind: dupOf[2] ? 'dup' : 'ok', check: dupOf[2] ? 'Duplicate of watched address W-4 · the onchain read is the source' : 'Ready · W-4 is not watched, so this enters as a manual balance', opts: dupOf[2] ? pickLot('import', 'Import anyway') : [['import', 'Import'], ['skip', 'Skip']] },
-      { n: 3, raw: 'STK-1, 10.4149, units, W-1, 2026-12-15,', norm: '10.4149 STK-1', kind: 'overlap', check: 'Underlying of P-01 collateral (10.3713 sSTK-A = 10.4149 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Skipped · look-through' },
-      { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9', kind: dupOf[4] ? 'dup' : 'unk', check: dupOf[4] ? 'Possible duplicate of H-1 (manual entry not in the registry, same amount, custodian, date). Value Unknown, never 0.' : 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: dupOf[4] ? pickLot('unassessed', 'Import as a separate lot, unassessed') : [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
+      { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: f(P[1].qty) + ' ' + P[1].asset, kind: dupOf[1] ? 'dup' : 'ok', check: dupOf[1] ? 'Possible duplicate of H-1 (manual entry, same asset, amount, custodian, date)' : 'Ready · unit k converted to 2,000 units · USD 2,000 at issuer NAV claim', opts: dupOf[1] ? pickLot('import', 'Import as a separate lot') : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: f(P[2].qty) + ' ' + P[2].asset, kind: dupOf[2] ? 'dup' : 'ok', check: dupOf[2] ? 'Duplicate of watched address W-4 · the onchain read is the source' : 'Ready · W-4 is not watched, so this enters as a manual balance', opts: dupOf[2] ? pickLot('import', 'Import anyway') : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 3, raw: 'STK-1, 10.4149, units, W-1, 2026-12-15,', norm: f(P[3].qty) + ' ' + P[3].asset, kind: 'overlap', check: 'Underlying of P-01 collateral (10.3713 sSTK-A = 10.4149 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Skipped · look-through' },
+      { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: f(P[4].qty) + ' ' + P[4].asset, kind: dupOf[4] ? 'dup' : 'unk', check: dupOf[4] ? 'Possible duplicate of H-1 (manual entry not in the registry, same amount, custodian, date). Value Unknown, never 0.' : 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: dupOf[4] ? pickLot('unassessed', 'Import as a separate lot, unassessed') : [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
       { n: 5, raw: 'RWA-TB1, -50, units, , 2026-12-15, CU-2', norm: 'Invalid', kind: 'bad', check: 'Invalid: negative amount', fixedAct: 'Not imported' },
       { n: 6, raw: 'sSTK-A, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', check: 'Invalid: ambiguous decimal separator and a non-ISO date', fixedAct: 'Not imported' }
     ];
+    // A row the mapping cannot read replaces its ready-made check.
+    R.forEach(r => { const p = P[r.n]; if (p.why) Object.assign(r, { norm: p.bad ? 'Invalid' : 'Incomplete', kind: p.bad ? 'bad' : 'inc', check: (p.bad ? 'Invalid: ' : 'Incomplete: ') + p.why, opts: null, fixedAct: 'Not imported' }); });
+    const badN = R.filter(r => r.kind === 'bad').map(r => r.n), incN = R.filter(r => r.kind === 'inc').map(r => r.n), nOver = R.filter(r => r.kind === 'overlap').length;
+    const rowList = a => (a.length === 1 ? 'row ' : 'rows ') + (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' : '') + a[a.length - 1];
+    const badTail = ' · ' + badN.length + ' invalid' + (incN.length ? ' · ' + incN.length + ' incomplete' : '');
+    const notImp = 'Invalid, not imported: ' + rowList(badN) + '.' + (incN.length ? ' Incomplete, not imported: ' + rowList(incN) + '.' : '');
     const rows = R.map(r => { const fg = r.kind === 'ok' ? '#C4C4C4' : '#FACC15'; const choose = !!r.opts; return { n: r.n, raw: r.raw, norm: r.norm, check: r.check, fg, choose, fixedAct: r.fixedAct || '', sid: 'row-act-' + r.n, opts: choose ? r.opts.map(([v, label]) => ({ v, label, sel: act[r.n] === v })) : [], on: e => setAct(r.n, e.target.value) }; });
-    const willImport = [1, 2, 4].filter(n => act[n] === 'import' || act[n] === 'unassessed');
-    const counts = { ok: R.filter(r => r.kind === 'ok').length, dup: R.filter(r => r.kind === 'dup').length, bad: 2 };
-    const checkSum = '6 rows · ' + counts.ok + ' ready · ' + counts.dup + (counts.dup === 1 ? ' duplicate' : ' duplicates') + ' · 1 wrapper overlap · ' + R.filter(r => r.kind === 'unk').length + ' unmatched · 2 invalid';
+    const willImport = OPEN.filter(n => act[n] === 'import' || act[n] === 'unassessed');
+    const counts = { ok: R.filter(r => r.kind === 'ok').length, dup: R.filter(r => r.kind === 'dup').length };
+    const checkSum = '6 rows · ' + counts.ok + ' ready · ' + counts.dup + (counts.dup === 1 ? ' duplicate' : ' duplicates') + ' · ' + nOver + ' wrapper overlap · ' + R.filter(r => r.kind === 'unk').length + ' unmatched' + badTail;
     // book
     const book = [
       { id: 'P-01', name: '10.3713 sSTK-A · Aave V3 Core', v: 'USD 12,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · 12:00:00 UTC', val: 12500 },
@@ -345,12 +372,12 @@ class Component extends DCLogic {
       cantWatch: wBad || a.toLowerCase() !== W4, watchFg: (wBad || a.toLowerCase() !== W4) ? '#A3A3A3' : '#F5F5F5', addWatch: () => this.setState({ watched: true }, () => focusId('wMsg')), watched: st.watched, unwatch: () => this.setState({ watched: false }, () => focusId('wMsg')),
       stepName: fk === 'bad' || fk === 'empty' ? 'file rejected' : steps[st.step],
       files: Object.entries(FILES).map(([k, v]) => Object.assign({ label: v[0], pick: () => this.setState({ file: k, step: 'map', imported: null, undone: false }) }, chip(k === fk))), fileErr,
-      showMap, srcCols: cols.length + ' source columns: ' + cols.join(', '), maps, mapMsg, mapFg: cantCheck ? '#FACC15' : '#C4C4C4', cantCheck, checkFg: cantCheck ? '#A3A3A3' : '#F5F5F5', toCheck: () => { if (!cantCheck) this.setState({ step: 'check' }); },
-      showCheck: st.step === 'check' && fk === 'fix', rows, checkSum, importLabel: 'Import ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows'), backMap: () => this.setState({ step: 'map' }),
+      showMap, srcCols: cols.length + ' source columns: ' + cols.join(', '), maps, mapMsg, mapFg: cantCheck || noLoc ? '#FACC15' : '#C4C4C4', cantCheck, checkFg: cantCheck ? '#A3A3A3' : '#F5F5F5', toCheck: () => { if (!cantCheck) this.setState({ step: 'check' }, () => focusId('rvH')); },
+      showCheck: st.step === 'check' && fk === 'fix', rows, checkSum, importLabel: 'Import ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows'), backMap: () => this.setState({ step: 'map' }, () => focusId('mapH')),
       commit: () => { if (willImport.length) this.setState({ step: 'done', imported: willImport, lots: dupOf, undone: false }, () => focusId('impDone')); }, noneToImport: willImport.length === 0, commitBg: willImport.length ? '#00F5FF' : '#A3A3A3',
       showDone: st.step === 'done' && fk === 'fix', canUndo: !st.undone,
       doneTitle: st.undone ? 'IMP-1 undone at 12:01:30 UTC' : 'IMP-1 imported at 12:00:50 UTC · ' + (st.imported || []).length + ((st.imported || []).length === 1 ? ' row' : ' rows') + ' added',
-      doneText: st.undone ? 'The rows IMP-1 added are removed; every other item in Book North is unchanged. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - 2 - (st.imported || []).length) + '. Invalid, not imported: rows 5 and 6.',
+      doneText: st.undone ? 'The rows IMP-1 added are removed; every other item in Book North is unchanged. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - badN.length - incN.length - (st.imported || []).length) + '. ' + notImp,
       undoImport: () => this.setState({ undone: true }, () => focusId('impDone')), restart: () => this.setState({ step: 'map', imported: null, undone: false }, () => focusId('csvH')), undoneNow: !!st.undone,
       book: book.map(b => ({ id: b.id, name: b.name, v: b.v, fg: b.fg, src: b.src })), bookCount: book.length, gross: f(gross),
       unkLine: nUnk + (nUnk === 1 ? ' item' : ' items') + ' with unknown or excluded value, listed above and not counted as 0. P-02’s debt has no price, so P-02 has no health factor'

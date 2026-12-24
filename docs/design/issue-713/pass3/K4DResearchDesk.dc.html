@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;vertical-align:top;text-align:left;padding:8px}
 .t thead th{font-weight:500;color:#A3A3A3}
@@ -86,13 +86,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <span style="font-size: 13px; color: #A3A3A3">{{ saveHint }}</span>
           </sc-if>
           <sc-if value="{{ undoDel }}" hint-placeholder-val="{{ false }}">
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="color: #C4C4C4">{{ delMsg }}</span><button type="button" onClick="{{ undoDelete }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 12px; cursor: pointer">Undo delete</button></div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="color: #C4C4C4">{{ delMsg }}</span><button type="button" id="undoB" onClick="{{ undoDelete }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 12px; cursor: pointer">Undo delete</button></div>
           </sc-if>
         </div>
         <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ true }}">
           <div style="flex: 2 1 520px; min-width: 0; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between">
-              <h3 style="margin: 0; font-size: 17px">{{ sel.id }} · {{ sel.name }}</h3>
+              <h3 id="selH" tabindex="-1" style="margin: 0; font-size: 17px">{{ sel.id }} · {{ sel.name }}</h3>
               <span style="font-size: 13px; color: #A3A3A3">As of {{ sel.asof }} · frozen at that time</span>
             </div>
             <sc-if value="{{ selNote }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 8px 10px">{{ selNote }}</p></sc-if>
@@ -119,7 +119,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
               <button type="button" onClick="{{ saveEdits }}" disabled="{{ editOff }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Save name and note</button>
-              <a href="R13Desk.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open in the index at this as-of</a>
+              <a id="openIdx" href="{{ sel.href }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Open in the index at this as-of</a>
               <button type="button" onClick="{{ delSel }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Delete {{ sel.id }}</button>
               <span aria-live="polite" style="font-size: 13px; color: #C4C4C4">{{ editMsg }}</span>
             </div>
@@ -192,7 +192,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                   <button type="button" onClick="{{ resetReview }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Reset the prototype review</button>
                 </sc-if>
               </div>
-              <p aria-live="polite" style="margin: 0; color: {{ rMsgFg }}">{{ rMsg }}</p>
+              <p id="rMsg" tabindex="-1" aria-live="polite" style="margin: 0; color: {{ rMsgFg }}">{{ rMsg }}</p>
               <p style="margin: 0; font-size: 13px; color: #A3A3A3">A sign-off records that the review was done by a second person. It is not a legal verdict, a rating or an investment view.</p>
             </div>
           </div>
@@ -241,7 +241,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                 </sc-if>
                 <sc-if value="{{ canHandoff }}" hint-placeholder-val="{{ false }}">
                   <button type="button" onClick="{{ handoff }}" disabled="{{ handedOff }}" style="min-height: 44px; align-self: flex-start; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">Hand off to {{ handTo }}</button>
-                  <span style="font-size: 13px; color: #C4C4C4">{{ handMsg }}</span>
+                  <span id="handMsg" tabindex="-1" style="font-size: 13px; color: #C4C4C4">{{ handMsg }}</span>
                 </sc-if>
               </div>
             </sc-if>
@@ -294,7 +294,8 @@ class Component extends DCLogic {
   }
   renderVals() {
     const st = this.state;
-    const focusBn = () => { const el = document.getElementById('bn'); if (el) el.focus(); };
+    // After a click removes or disables its own control, focus moves to the result.
+    const focusOn = (id) => () => { const el = document.getElementById(id); if (el) el.focus(); };
     const SC = [['current', 'Current 12:00:18'], ['stale', 'Stale 12:02:00'], ['unav', 'Source unavailable'], ['signedout', 'Signed out'], ['denied', 'Access denied · Member 3'], ['empty', 'Empty']];
     const sc = SC.some(s => s[0] === st.sc) ? st.sc : 'current';
     const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
@@ -318,23 +319,24 @@ class Component extends DCLogic {
     // The list, its deletion and its drafts belong to the account that made them; signed out is Analyst 2's own device.
     const svKey = denied ? 'm3' : empty ? 'new' : 'a2';
     const sv = Object.assign({ selA: 'SC-1', nameDraft: null, noteDraft: null, editMsg: '', deleted: null, removed: [], added: false, edits: {} }, st.saved[svKey]);
-    const setSv = (v) => this.setState({ saved: Object.assign({}, st.saved, { [svKey]: Object.assign({}, sv, v) }) });
+    const setSv = (v, then) => this.setState({ saved: Object.assign({}, st.saved, { [svKey]: Object.assign({}, sv, v) }) }, then);
+    // Month-end prices are the ones the research index shows for the same peer and date.
     const BASE = [
       { id: 'SC-1', name: 'Staking receipts · 15 Dec 12:00', asof: '15 Dec 2026 12:00:00 UTC', note: 'Check the sSTK-B pool oracle gap (3.00%) before the client call.',
         peers: [['sSTK-A', 'USD 1,205.25', 'Observed provisional · block 24,000,000'], ['sSTK-B', 'USD 1,199.00', 'Observed provisional · a pool oracle differs by 3.00%'], ['sSTK-E', 'USD 1,192.60', 'Observed provisional · block 24,000,000']] },
       { id: 'SC-2', name: 'Governance peers · 31 Oct 2026', asof: '31 Oct 2026 month-end', note: '',
-        peers: [['sGOV-A', 'In the index', 'Finalized month-end value'], ['sGOV-B', 'In the index', 'Finalized month-end value'], ['sGOV-K', 'In the index', 'Delisted 28 Nov 2026 · kept at this as-of, no current rank']] },
+        peers: [['sGOV-A', 'USD 79.99', 'Finalized month-end value'], ['sGOV-B', 'USD 3.0184', 'Finalized month-end value'], ['sGOV-K', 'USD 0.0558', 'Delisted 28 Nov 2026 · kept at this as-of, no current rank']] },
       { id: 'SC-3', name: 'Vault shares · 30 Nov 2026', asof: '30 Nov 2026 month-end', note: 'sVLT-D supply was corrected; re-read the method note.',
-        peers: [['sVLT-A', 'In the index', 'Finalized month-end value'], ['sVLT-B', 'In the index', 'Finalized month-end value'], ['sVLT-D', 'In the index', 'Corrected 2 Dec 2026 · earlier supply retracted']] }
+        peers: [['sVLT-A', 'USD 1.0929', 'Finalized month-end value'], ['sVLT-B', 'USD 1.2880', 'Finalized month-end value'], ['sVLT-D', 'USD 1.1353', 'Corrected 2 Dec 2026 · earlier supply retracted']] }
     ];
     let list = (empty || denied) ? [] : BASE.map(c => Object.assign({}, c, sv.edits[c.id] || {}));
     if (sv.added && !denied) list.push(Object.assign({ id: 'SC-4', name: 'Untitled comparison 4', asof: '15 Dec 2026 12:00:00 UTC', note: '', peers: [['sSTK-A', 'USD 1,205.25', 'Observed provisional · block 24,000,000'], ['sSTK-C', 'USD 1,202.50', 'Observed provisional · supply issuer-reported, so no market cap or rank']] }, sv.edits['SC-4'] || {}));
     // Every deletion lasts; `deleted` is only the latest one, which Undo can bring back.
     list = list.filter(c => !sv.removed.includes(c.id));
     const selC = list.find(c => c.id === sv.selA) || list[0] || null;
-    const pending = Object.keys(sv.edits).length > 0 || sv.added;
+    const pending = Object.keys(sv.edits).length > 0 || sv.added || sv.removed.length > 0;
     let syncLine = 'Proposed signed-in sync · synced 12:00:18 UTC · ' + list.length + ' saved', syncFg = '#A3A3A3';
-    if (stale) syncLine = 'Synced 12:00:18 UTC · nothing changed since';
+    if (stale) syncLine = pending ? 'Synced · ' + list.length + ' saved' : 'Synced 12:00:18 UTC · nothing changed since';
     if (unav) { syncLine = 'Not synced · sync unreachable since 12:00:20 · ' + (pending ? 'your edits are' : 'the list is') + ' kept on this device'; syncFg = '#FACC15'; }
     if (rec) syncLine = 'Synced again 12:00:31 UTC' + (pending ? ' · local edits uploaded' : '');
     if (out) syncLine = 'Signed out · saved on this device only · sign in to sync';
@@ -350,9 +352,11 @@ class Component extends DCLogic {
     else if (nmT.length > 60) { nmMsg = nmT.length + ' characters; the limit is 60.'; nmBad = true; }
     else if (selC && list.some(c => c.id !== selC.id && c.name.toLowerCase() === nmT.toLowerCase())) { nmMsg = 'Another saved comparison already has this name.'; nmBad = true; }
     let selNote = '';
-    if (selC && old && selC.id === 'SC-1') selNote = 'Opened at ' + clock + '. This comparison is frozen at 12:00:00 UTC and shown as a dated snapshot, not live. The live index withholds newer values.';
-    if (selC && selC.id === 'SC-4') selNote = 'sSTK-C has an issuer-reported supply, so the index shows no market cap or rank for it. Not a true peer on market cap; still comparable on price at the same as-of.';
-    const selView = selC ? { id: selC.id, name: selC.name, asof: selC.asof, peers: selC.peers.map(([code, v, s]) => ({ code, v: old && selC.id === 'SC-1' ? v + ' · dated' : v, vFg: v === 'Not computed' ? '#FACC15' : '#F5F5F5', s, sFg: /Delisted|Corrected|issuer|differs/.test(s) ? '#FDE68A' : '#C4C4C4' })) } : { id: '', name: '', asof: '', peers: [] };
+    const dated = old && !!selC && selC.asof.indexOf('15 Dec') === 0;
+    if (dated) selNote = 'Opened at ' + clock + '. This comparison is frozen at 12:00:00 UTC and shown as a dated snapshot, not live. The live index withholds newer values.';
+    if (selC && selC.id === 'SC-4') selNote += (selNote ? ' ' : '') + 'sSTK-C has an issuer-reported supply, so the index shows no market cap or rank for it. Not a true peer on market cap; still comparable on price at the same as-of.';
+    const AS_OF = { '15 Dec 2026 12:00:00 UTC': '2026-12-15T12:00:00Z', '31 Oct 2026 month-end': '2026-10-31', '30 Nov 2026 month-end': '2026-11-30' };
+    const selView = selC ? { id: selC.id, href: 'R13Desk.dc.html?compare=' + selC.peers.map(p => p[0]).join(',') + '&as_of=' + AS_OF[selC.asof] + (old ? '&scenario=stale' : ''), name: selC.name, asof: selC.asof, peers: selC.peers.map(([code, v, s]) => ({ code, v: dated ? v + ' · dated' : v, vFg: v === 'Not computed' ? '#FACC15' : '#F5F5F5', s, sFg: /Delisted|Corrected|issuer|differs/.test(s) ? '#FDE68A' : '#C4C4C4' })) } : { id: '', name: '', asof: '', href: 'R13Desk.dc.html', peers: [] };
     const canSaveNew = !denied && (!sv.added || sv.removed.includes('SC-4'));
     // ---------- B issuer review
     const rBlocked = out || denied || empty;
@@ -390,7 +394,7 @@ class Component extends DCLogic {
     // Questions belong to the account that typed them, so switching account never shows another person's question.
     const acct = denied ? 'm3' : empty ? 'new' : out ? 'out' : 'a2';
     const qa = Object.assign({ q: '', asked: '', handed: '' }, st.qa[acct]);
-    const setQa = (v) => this.setState({ qa: Object.assign({}, st.qa, { [acct]: Object.assign({}, qa, v) }) });
+    const setQa = (v, then) => this.setState({ qa: Object.assign({}, st.qa, { [acct]: Object.assign({}, qa, v) }) }, then);
     const qT = String(qa.q);
     const qLen = qT.trim().length;
     const qBad = qT.length > 280;
@@ -419,15 +423,15 @@ class Component extends DCLogic {
     return {
       clock, who: out ? 'signed out' : denied ? 'Member 3' : reviewer ? 'Reviewer 1' : 'Analyst 2',
       scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, rMsg: '' }) }, chip(sc === k))),
-      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: empty && list.length ? 'New account and a new subject RWA-TB2: 1 comparison saved, no documents registered, nothing to cite.' : B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '' }, focusBn),
+      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: empty && list.length ? 'New account and a new subject RWA-TB2: 1 comparison saved, no documents registered, nothing to cite.' : B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '' }, focusOn('bn')),
       syncLine, syncFg, aPrivate: denied, aEmpty: list.length === 0 && !denied, aEmptyText: sv.removed.length ? 'Nothing saved.' : 'No saved comparisons yet. Compare 2 to 4 peers in the research index, then save the comparison here with a name and a note.',
       saved, canSave: canSaveNew, saveOff: false, saveBg: '#00F5FF', saveHint: 'Adds SC-4 from the index: sSTK-A and sSTK-C at 15 Dec 2026 12:00:00 UTC.' + (out ? ' Saved on this device only.' : ''),
-      saveNew: () => setSv({ added: true, removed: sv.removed.filter(x => x !== 'SC-4'), edits: Object.assign({}, sv.edits, { 'SC-4': {} }), selA: 'SC-4', nameDraft: null, noteDraft: null, editMsg: 'Saved as SC-4. Give it a name.', deleted: null }),
-      undoDel: !!sv.deleted && !denied, delMsg: sv.deleted ? sv.deleted + ' deleted.' : '', undoDelete: () => setSv({ deleted: null, removed: sv.removed.filter(x => x !== sv.deleted), selA: sv.deleted, editMsg: 'Restored.' }),
+      saveNew: () => setSv({ added: true, removed: sv.removed.filter(x => x !== 'SC-4'), edits: Object.assign({}, sv.edits, { 'SC-4': {} }), selA: 'SC-4', nameDraft: null, noteDraft: null, editMsg: 'Saved as SC-4. Give it a name.', deleted: null }, focusOn('selH')),
+      undoDel: !!sv.deleted && !denied, delMsg: sv.deleted ? sv.deleted + ' deleted.' : '', undoDelete: () => setSv({ deleted: null, removed: sv.removed.filter(x => x !== sv.deleted), selA: sv.deleted, editMsg: 'Restored.' }, focusOn('selH')),
       hasSel: !!selC, sel: selView, selNote, nameDraft, noteDraft, onName: e => setSv({ nameDraft: e.target.value, editMsg: '' }), onNote: e => setSv({ noteDraft: e.target.value, editMsg: '' }),
       nmMsg, nmFg: nmBad ? '#FACC15' : '#A3A3A3', nmBd: nmBad ? '#6B5A0A' : '#3A3A3A', editOff: nmBad,
       saveEdits: () => { if (nmBad || !selC) return; setSv({ edits: Object.assign({}, sv.edits, { [selC.id]: { name: nmT, note: noteDraft } }), nameDraft: null, noteDraft: null, editMsg: unav ? 'Saved on this device; it syncs when the service answers.' : out ? 'Saved on this device.' : 'Saved and synced at ' + clock + ' UTC.' }); },
-      editMsg: sv.editMsg, delSel: () => { if (selC) setSv({ deleted: selC.id, removed: sv.removed.concat(selC.id), selA: '', nameDraft: null, noteDraft: null, editMsg: '' }); },
+      editMsg: sv.editMsg, delSel: () => { if (selC) setSv({ deleted: selC.id, removed: sv.removed.concat(selC.id), selA: '', nameDraft: null, noteDraft: null, editMsg: '' }, focusOn('undoB')); },
       rBlocked, rOpen: !rBlocked, rSignIn: out,
       rHead: '2 · Issuer review' + (rBlocked ? (empty ? ' · RWA-TB2' : '') : ' · RWA-Issuer 7 · review IR-3'), rLast: rBlocked ? '' : 'Last review IR-2 · 10 Dec 2026 · Reviewer 1 · period 1–15 Dec 2026 · Book North · C-017',
       rBlockTitle: out ? 'Sign in to see issuer reviews' : denied ? 'State: ' + { draft: 'Draft', submitted: 'Submitted', signed: 'Signed off', returned: 'Returned' }[st.rState] + ' · state and dates only' : 'No review can start for RWA-TB2 yet',
@@ -435,14 +439,14 @@ class Component extends DCLogic {
       rRoles: [['analyst', 'Analyst 2 · preparer'], ['reviewer', 'Reviewer 1 · sign-off']].map(([k, label]) => Object.assign({ label, pick: () => this.setState({ rRole: k, rMsg: '' }) }, chip(st.rRole === k))),
       rStateLabel: SL[st.rState], items, checkLine: nChecked + ' of ' + IT.length + ' checked by the preparer' + (unav ? ' · CS-14 cannot be checked now' : ''),
       comments: st.comments, cDraft: st.cDraft, onComment: e => this.setState({ cDraft: e.target.value }), cmOff: st.rState === 'signed', addCmOff: !st.cDraft.trim() || st.rState === 'signed',
-      addComment: () => { if (!st.cDraft.trim()) return; this.setState({ comments: st.comments.concat([{ who: reviewer ? 'Reviewer 1' : 'Analyst 2', at: clock, t: st.cDraft.trim() }]), cDraft: '' }); },
+      addComment: () => { if (!st.cDraft.trim()) return; this.setState({ comments: st.comments.concat([{ who: reviewer ? 'Reviewer 1' : 'Analyst 2', at: clock, t: st.cDraft.trim() }]), cDraft: '' }, focusOn('cm')); },
       nextDate: nd, onNext: e => this.setState({ nextDate: e.target.value, rMsg: '' }), nxOff: !editable, nxMsg, nxFg: nxBad && nd ? '#FACC15' : nxWarn ? '#FACC15' : '#A3A3A3', nxBd: nxBad && nd ? '#6B5A0A' : '#3A3A3A',
       showSubmit: !reviewer && (st.rState === 'draft' || st.rState === 'returned'), submitOff: !(canSubmit || (st.rState === 'returned' && !reviewer && allChecked && !nxBad && !unav)), submitBg: (canSubmit || (st.rState === 'returned' && allChecked && !nxBad && !unav)) ? '#00F5FF' : '#A3A3A3',
-      submit: () => { const okR = st.rState === 'returned' && allChecked && !nxBad && !unav; if (canSubmit || okR) this.setState({ rState: 'submitted', rMsg: 'Submitted by Analyst 2 at ' + clock + ' UTC. Reviewer 1 signs off or returns it.' }); },
+      submit: () => { const okR = st.rState === 'returned' && allChecked && !nxBad && !unav; if (canSubmit || okR) this.setState({ rState: 'submitted', rMsg: 'Submitted by Analyst 2 at ' + clock + ' UTC. Reviewer 1 signs off or returns it.' }, focusOn('rMsg')); },
       showSign: reviewer && st.rState === 'submitted', signOffOff: !canSign, signBg: canSign ? '#00F5FF' : '#A3A3A3', signLabel: disputed ? 'Sign off with open dispute PoR-11' : 'Sign off',
-      signOff: () => { if (canSign) this.setState({ rState: 'signed', rMsg: 'Signed off by Reviewer 1 at ' + addSec(clock, 50) + ' UTC with dispute PoR-11 still open. Next review ' + nd + ', owner Reviewer 1. Prepared by Analyst 2.' }); },
-      returnOff: !st.cDraft.trim() || unav, returnIt: () => { if (!st.cDraft.trim()) return; this.setState({ rState: 'returned', comments: st.comments.concat([{ who: 'Reviewer 1', at: addSec(clock, 40), t: st.cDraft.trim() }]), cDraft: '', rMsg: 'Returned by Reviewer 1 at ' + addSec(clock, 40) + ' UTC. Analyst 2 can change the checklist and submit again.' }); },
-      showReset: st.rState === 'signed', resetReview: () => this.setState({ rState: 'draft', rRole: 'analyst', checks: { 'PoR-11': true, 'TS-3': true }, nextDate: '', rMsg: '' }),
+      signOff: () => { if (canSign) this.setState({ rState: 'signed', rMsg: 'Signed off by Reviewer 1 at ' + addSec(clock, 50) + ' UTC with dispute PoR-11 still open. Next review ' + nd + ', owner Reviewer 1. Prepared by Analyst 2.' }, focusOn('rMsg')); },
+      returnOff: !st.cDraft.trim() || unav, returnIt: () => { if (!st.cDraft.trim()) return; this.setState({ rState: 'returned', comments: st.comments.concat([{ who: 'Reviewer 1', at: addSec(clock, 40), t: st.cDraft.trim() }]), cDraft: '', rMsg: 'Returned by Reviewer 1 at ' + addSec(clock, 40) + ' UTC. Analyst 2 can change the checklist and submit again.' }, focusOn('rMsg')); },
+      showReset: st.rState === 'signed', resetReview: () => this.setState({ rState: 'draft', rRole: 'analyst', checks: { 'PoR-11': true, 'TS-3': true }, nextDate: '', rMsg: '' }, focusOn('rMsg')),
       rMsg, rMsgFg,
       aSignIn: out, aOpen: !out, subj, q: qT, onQ: e => setQa({ q: e.target.value }),
       qMsg: qBad ? qT.length + ' characters; the limit is 280.' : qLen === 0 ? 'Type a question or pick an example.' : (280 - qT.length) + ' characters left.', qFg: qBad ? '#FACC15' : '#A3A3A3', qBd: qBad ? '#6B5A0A' : '#3A3A3A',
@@ -450,7 +454,7 @@ class Component extends DCLogic {
       examples: ['Are the reserves enough to cover the supply?', 'When must weekend cash be requested?', 'What is the current onchain supply?', 'Is RWA-TB1 legally safe to buy?', 'What is the weather in J-A?'].map(t => ({ t, pick: () => setQa({ q: t, asked: t, handed: '' }) })),
       noAnswer: !ans, hasAnswer: !!ans, asked: qa.asked, askerLabel: denied ? 'Member 3' : 'Analyst 2',
       ansState: ans ? ans.s : '', ansText: ans ? ans.t : '', ansFg: ans ? ans.c[0] : '#F5F5F5', ansBd: ans ? ans.c[1] : '#333333', hasCites: !!(ans && ans.cites), cites: ans ? ans.cites : '',
-      canHandoff: !!handTo, handTo, handedOff: qa.handed === sc, handoff: () => setQa({ handed: sc }),
+      canHandoff: !!handTo, handTo, handedOff: qa.handed === sc, handoff: () => setQa({ handed: sc }, focusOn('handMsg')),
       handMsg: qa.handed === sc ? 'Handoff HO-2 created for ' + handTo + ' in the prototype: the question' + (ans && ans.cites ? ' and cited IDs' : '') + ' only. No message leaves the prototype.' : 'Sends the question' + (ans && ans.cites ? ' and cited IDs' : '') + ' to ' + (denied ? 'the book owner' : 'a named person') + ' in the prototype.'
     };
   }

@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,h2:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,h2:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;padding:8px 10px;vertical-align:top;text-align:left}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -209,11 +209,14 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <section aria-labelledby="bi20" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between">
               <h3 id="bi20" style="margin: 0; font-size: 16px">Billing</h3>
+              <sc-if value="{{ billAdmin }}" hint-placeholder-val="{{ true }}">
               <div role="group" aria-label="Prototype billing status" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
                 <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">Prototype</span>
                 <sc-for list="{{ billStates }}" as="b" hint-placeholder-count="3"><button type="button" onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ b.fg }}; background: {{ b.bg }}; border: 1px solid {{ b.bd }}">{{ b.label }}</button></sc-for>
               </div>
+              </sc-if>
             </div>
+            <sc-if value="{{ billAdmin }}" hint-placeholder-val="{{ true }}">
             <dl style="margin: 0; display: flex; flex-wrap: wrap; gap: 12px 32px">
               <div style="min-width: 140px"><dt style="font-size: 13px; color: #A3A3A3">Plan</dt><dd style="margin: 0">[TEST PLAN]</dd></div>
               <div style="min-width: 140px"><dt style="font-size: 13px; color: #A3A3A3">Price</dt><dd style="margin: 0">[TEST PRICE]</dd></div>
@@ -222,6 +225,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             </dl>
             <div role="status" style="font-size: 14px; color: {{ billFg }}; border: 1px solid {{ billBd }}; background: {{ billBg }}; border-radius: 4px; padding: 8px 10px">{{ billNote }}</div>
             <a href="B21Desk.dc.html" style="align-self: flex-start; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">{{ billLink }}</a>
+            </sc-if>
+            <sc-if value="{{ noBill }}" hint-placeholder-val="{{ false }}">
+              <p style="margin: 0; color: #C4C4C4">Plan, invoice and payment details are visible to billing admins only. No amounts or dates are shown here.</p>
+              <a href="B21Desk.dc.html?role=analyst" style="align-self: flex-start; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none">Ask a billing admin</a>
+            </sc-if>
           </section>
 
           <section aria-labelledby="ak20" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">
@@ -475,7 +483,7 @@ class Component extends DCLogic {
   constructor(p) {
     super(p);
     // members, kept and invites are facts of the organization; people holds what each other person did, set or typed, by role
-    this.state = { role: null, people: {}, ...this.fresh(), n: 0, cqN: 12, drN: 7, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', members: {}, kept: {}, invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], siEmail: 'member-017@example.invalid', siUsed: [] };
+    this.state = { role: null, people: {}, ...this.fresh(), n: 0, cqN: 12, drN: 7, bill: null, keyset: null, offline: false, sec: this.props.section || 'account', members: {}, kept: {}, invites: ['INV-33 · client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026', 'INV-31 · analyst-5@example.invalid · Analyst · expired 10 Dec 2026, not accepted'], siEmail: 'member-017@example.invalid', siUsed: [] };
     Object.assign(this.state, this.siState(this.props.signin));
   }
   // everything that belongs to the signed-in person and never shows to another
@@ -493,6 +501,24 @@ class Component extends DCLogic {
   siState(k) {
     const x = { wrong: { si: 'code', siTries: 1, siCode: '111111', siErr: 'That code does not match. 4 tries left.' }, paused: { si: 'paused', siTries: 5 }, offline: { si: 'offline' } }[k];
     return { si: 'form', siErr: '', siMsg: '', siCode: '', siRec: '', siTries: 0, siResent: false, ...x };
+  }
+  componentDidMount() { this.keepFocus(); }
+  // a button that switches off or disappears when pressed hands keyboard focus to its result, never to the top of the page
+  keepFocus() {
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button'); if (!b || document.activeElement !== b) return;
+      const box = b.closest('section') || document.getElementById('dc-root'), name = b.textContent;
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (b.isConnected ? !b.disabled : at && at !== document.body) return;
+        const same = b.isConnected ? null : [...document.querySelectorAll('#dc-root button:not([disabled])')].find(x => x.textContent === name);
+        if (same) { same.focus(); return; }
+        const here = box.isConnected ? box : document.getElementById('dc-root');
+        const said = [...here.querySelectorAll('[role=status],[role=alert]')].filter(x => x.textContent.trim());
+        const to = (b.isConnected && said.find(x => b.compareDocumentPosition(x) & 4)) || said[0] || here.querySelector('h1,h2,h3');
+        if (to) { to.tabIndex = -1; to.focus(); }
+      }, 0);
+    }, true);
   }
   renderVals() {
     const st = this.state;
@@ -590,7 +616,7 @@ class Component extends DCLogic {
     // team
     const MEM = [['Owner 1', 'Owner', 'self'], ['Analyst 2', 'Analyst · preparer', ''], ['Reviewer 1', 'Reviewer', ''], ['Reviewer 3', 'Reviewer', 'Last active 2 Dec 2026'], ['Analyst 4', 'Analyst · preparer', ''], ['Client contact 1', 'Client viewer · Book North only', '']];
     const isActive = (n) => !st.members[n];
-    const activeSeat = MEM.filter(m => m[1].indexOf('Client viewer') < 0 && isActive(m[0])).length + st.invites.filter(i => i.indexOf('Client viewer') < 0).length;
+    const activeSeat = MEM.filter(m => m[1].indexOf('Client viewer') < 0 && isActive(m[0])).length + st.invites.filter(i => i.indexOf('Client viewer') < 0 && i.indexOf('· expired') < 0).length;
     const members = MEM.map(([name, r, note]) => {
       const active = isActive(name), self = note === 'self', conf = st.confirm === name;
       const reviewed = st.kept[name];
@@ -604,7 +630,7 @@ class Component extends DCLogic {
       if (st.offline) { this.setState({ invMsg: 'Not sent: invites need a connection. Nothing was queued.', invFg: W, invRefused: true }); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.invEmail)) { this.setState({ invMsg: 'Enter a complete address. Nothing was sent.', invFg: W }); return; }
       if (st.invRole !== 'Client viewer' && activeSeat >= 5) { this.setState({ invMsg: 'Not sent: 5 of 5 seats are in use. Revoke a member or change the plan first.', invFg: W }); return; }
-      this.setState({ n: n1, invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat([st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
+      this.setState({ n: n1, invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat(['INV-' + (32 + st.invites.length) + ' · ' + st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
     };
     // receipts
     const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads ratings for the C-017 aggregate, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
@@ -638,7 +664,7 @@ class Component extends DCLogic {
       secs, secTitle: cur[1], badge: badgeProposed ? 'Proposed' : 'Existing route · behaviour not verified', badgeFg: badgeProposed ? '#A855F7' : '#C4C4C4', badgeLine: badgeProposed ? 'dashed' : 'solid',
       hidden, sAccount: st.sec === 'account', sWallets: st.sec === 'wallets' && !hidden, sPrefs: st.sec === 'prefs', sTeam: st.sec === 'team' && !hidden, sPrivacy: st.sec === 'privacy', sData: st.sec === 'data',
       sessions, wallets, noWallets: wallets.length === 0,
-      billStates, billStatus: bs.status, billFg: bs.fg, billBd: bs.bd, billBg: bs.bg, renewKey: bs.rk, renewVal: bs.rv, billNote: bs.note, billLink: bs.link,
+      billAdmin: owner, noBill: !owner, billStates, billStatus: bs.status, billFg: bs.fg, billBd: bs.bd, billBg: bs.bg, renewKey: bs.rk, renewVal: bs.rv, billNote: bs.note, billLink: bs.link,
       keyStates, keys, noKeys: keys.length === 0, hasKeys: keys.length > 0,
       fiat: st.fiat, onFiat: (e) => { this.setState({ fiat: e.target.value }); change('Currency set to ' + e.target.value, 'account', 'fiat'); },
       fxLine: fx.line + (waits('fiat') ? ' · This choice is queued on this device; your account keeps the earlier currency until you sync.' : ''), fxFg: fx.ok ? '#E5E5E5' : W, fxBd: fx.ok ? '#3A3A3A' : '#6B5A0A', fxBg: fx.ok ? '#141414' : '#1C1A0C', fxCol, fxDebt, notifs,
