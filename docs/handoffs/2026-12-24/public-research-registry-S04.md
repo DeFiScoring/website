@@ -26,8 +26,8 @@ All are open. Those marked "after" contain the named one.
 | #1374 | `81a63cf2` | #156 | Protocol score states its registry subject | free |
 | #1387 | `f59393a9` | #217 | Research pages read the API as served | free |
 | #1412 | `9423d226` | #139, #217 | Tablet and narrow layouts, touch targets | free |
-| #1479 | `7c43f077` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
-| #1512 | `38acd978` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
+| #1479 | `13e4cadc` | #171 | Research pages list real-world assets apart | after #1387 and #1466 |
+| #1512 | `f881e22b` | #217 | Chain filter on the asset index; every list can be a saved view | after #1479 |
 | #1420 | `c950b91c` | #140 | Focused footer links stay on screen in Firefox | free |
 | #1392 | `df9affa8` | #820 | Trust page says what is known | free |
 | #1497 | `1f1605ea` | #220 | Watched wallets: scale, date and method | free |
@@ -66,13 +66,17 @@ suites, 35,818 of 35,820 checks.** The two failures are not from these changes:
 - On the same combined tree, in Chromium with the research pages switched on: `research-index-a11y`
   169/169, `research-live-a11y` 475/475, `research-asset-a11y` 186/186, `research-compare-a11y` 165/165,
   `research-axe-a11y` 50/50, `saved-views-a11y` 135/135.
-- `research-index-a11y` also passes 169/169 in Firefox and WebKit on the #1512 branch.
+- `research-index-a11y` passes 173/173 in Firefox on the #1512 branch. In WebKit it passes only sometimes: the
+  test reads an announcement too early, which #1517 fixes.
 - Each pull request lists its own focused results.
 - **CI is red on every branch from 2026-12-24 00:40:52 UTC** because `test/release-evidence.mjs` holds
   a fixed date. #1513 fixes it and needs the owner to merge it first. Checked here: with that change
   the suite passes 441/441 on `main`; without it, 440/441. #1392 failed on this alone. After the
   merge, re-run failed jobs once; branches need no push.
-- CI had not finished on most heads when this was written: about 390 runs were queued.
+- **CI at 09:17 UTC on 24 December:** #1412, #1420, #1453 and #1456 are green. Every other open branch
+  fails on the expired date. Two had a further fault of their own: #1479 and #1512 put the asset index
+  over its script budget. Both are fixed and pushed. #1503's browser job hit the test race that #1456 fixes.
+- The combined run above predates that fix. After it, the combined tree is within the index's budget.
 
 ## Issues
 
