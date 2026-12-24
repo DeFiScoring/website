@@ -278,6 +278,7 @@ These fields are required. The schema rejects a header without them.
 | `max_observation_age_s` | The observation-age cut-off. An input older than this, or later than `snapshot_at`, is withheld as `stale-input`. So is an input with no observation time (see Rows). |
 | `tie_policy` | See below. It is stored in the header as JSON. |
 | `inclusion_policy_version`, `source_policy_version`, `netting_policy_version` | Versions of the upstream decisions (#153, #161, #164). |
+| `selection_version` | Version of the [selection procedure](/docs/methodology/first-cohort-selection/) that chose the members (#169, migration 0077). Optional: null means none was recorded. It is part of `content_hash` only when set, so earlier snapshots keep their hashes. A build that carries it is refused (`rejected-storage`) while the column does not exist. |
 | `arithmetic_version`, `builder_version` | The `cap-math` and builder versions. |
 | `n_catalogued`, `n_eligible`, `n_ranked`, `n_withheld`, `n_excluded`, `n_pending` | The universe denominator. |
 | `coverage` | Null until #167. A snapshot is not public before then. |

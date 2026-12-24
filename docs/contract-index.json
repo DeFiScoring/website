@@ -548,6 +548,14 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
+  },
+  {
+   "slot": "0077",
+   "file": "0077_snapshot_selection_version.sql",
+   "status": "main",
+   "owner_issue": 169,
+   "note": "claimed by DFS-20261224-S04R on #200 (issuecomment-8030009149), first free after 0076; one nullable column on rank_snapshots and the 0023 frozen-content trigger recreated with it; additive",
+   "sha256": "0e6659a8aeacce4864d3f4bd1702d6895637a58c8082d87c29099fd3170395ea"
   }
  ],
  "tables": [

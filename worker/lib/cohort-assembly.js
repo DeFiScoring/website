@@ -282,7 +282,7 @@ export function assembleCohort(universe, options) {
     status: 'assembled', version: COHORT_ASSEMBLY_VERSION, at, known_at: knownAt,
     input: {
       cohort_id, snapshot_at: iso(at), max_observation_age_s: maxAge,
-      policies: { inclusion: inclusionPolicy.version, source: policy.version, netting: NETTING_RULES_VERSION },
+      policies: { inclusion: inclusionPolicy.version, source: policy.version, netting: NETTING_RULES_VERSION, selection: selection.version },
       crawl, members,
     },
     selection: { ...selection, members },
