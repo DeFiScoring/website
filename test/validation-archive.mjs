@@ -120,6 +120,14 @@ check("the previous value is only offered under `carried`, marked stale with its
 const aged = valueAt(archive, { subject_id: delisted, dataset: "price_usd" }, `${dayDate(30)}T00:00:00.000Z`, { max_age_ms: 2 * 86400000 });
 check("a usable value older than its budget is returned as stale with its age, never as fresh",
   aged.status === "stale" && aged.reason === "older_than_budget" && aged.age_ms === 10 * 86400000, aged);
+{
+  const at = (d, opts) => valueAt(archive, { subject_id: delisted, dataset: "price_usd" }, d, opts), last = aged.as_of, DAYMS = 86400000;
+  const plus = (n) => new Date(Date.parse(last) + n).toISOString();
+  check("with no budget stated, a value from an earlier date is stale, not observed", at(`${dayDate(30)}T00:00:00.000Z`).status === "stale" && at(`${dayDate(30)}T00:00:00.000Z`).reason === "no_age_budget", at(`${dayDate(30)}T00:00:00.000Z`));
+  check("…the same value is observed on its own date, and at any age once Infinity is stated", at(`${last.slice(0, 10)}T23:59:59.000Z`).status === "observed" && at(`${dayDate(30)}T00:00:00.000Z`, { max_age_ms: Infinity }).status === "observed");
+  check("a budget holds to the millisecond", at(plus(2 * DAYMS), { max_age_ms: 2 * DAYMS }).status === "observed" && at(plus(2 * DAYMS + 1), { max_age_ms: 2 * DAYMS }).status === "stale");
+  check("a budget that is not a number is refused", [NaN, -1, "soon"].every((max_age_ms) => { try { at(plus(1), { max_age_ms }); return false; } catch (e) { return e instanceof RangeError; } }));
+}
 check("nothing known is unavailable/no_record, not zero",
   valueAt(archive, { subject_id: successor, dataset: "price_usd" }, `${dayDate(10)}T00:00:00.000Z`).reason === "no_record");
 check("as-of before the first archive date is explicit, not an empty world",

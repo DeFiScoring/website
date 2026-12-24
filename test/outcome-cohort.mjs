@@ -103,6 +103,11 @@ const ALL = { ids: L.rows.filter((r) => r.eligible).map((r) => r.id).sort(), dig
 // ── report ──
 const adj = C.adjudicate(ALL, fx.reviewers.a, fx.reviewers.b, fx.resolutions);
 const R = C.cohortReport(plan, L, adj, { sealed: reg });
+{
+  const ids = new Set(L.rows.filter((r) => r.eligible).map((r) => r.id)), first = fx.episodes.filter((e) => ids.has(e.id)).map((e) => Date.parse(e.opened_at)).sort((a, b) => a - b)[0];
+  check("the report states the horizon and data range its bounds cover: the first eligible opening to the data end", Date.parse(R.data_range.start) === first && Date.parse(R.data_range.end) === Date.parse(plan.data_end) &&
+    first < Date.parse(plan.data_end) && R.horizon === `P${plan.horizon_days}D`, R.data_range);
+}
 check("below the support rule (2 < 5 independent events) calibration is blocked with descriptive bounds",
   R.calibration.decision === "blocked" && R.calibration.reason === "below_support_rule" && R.calibration.bounds.low === 4 / 13 && R.calibration.bounds.high === 9 / 13, R.calibration);
 check("the report publishes dictionary, attrition, digest and outcome counts",
