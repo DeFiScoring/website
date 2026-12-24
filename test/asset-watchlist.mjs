@@ -65,9 +65,10 @@ CH.push({ asset_id: "g", rating: g(30), rating_at_last_visit: null }, { asset_id
 const sum = W.changes([{ items: CH }, { items: [CH[0]] }], Date.parse("2026-12-01T18:00:00Z"));
 check("changes: each asset once; not comparable is never counted as unchanged; retired ones left out",
   JSON.stringify(sum) === JSON.stringify({ total: 8, higher: 1, lower: 1, same: 1, lost: 1, back: 1, unknown: 3 }), sum);
-check("changesText: dated, in words", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")) === "Since your last visit (2026-12-01 18:00 UTC): 1 with a higher risk severity, 1 with a lower one, 1 no longer scored, 1 scored again, 1 unchanged, 3 that cannot be compared.", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")));
+check("changesText: dated, in words", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")) === "Since your last visit (2026-12-01 18:00 UTC): 1 with a higher risk severity, 1 with a lower risk severity, 1 no longer scored, 1 scored again, 1 unchanged, 3 that cannot be compared.", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")));
 check("no earlier visit: no summary", W.changes([{ items: CH }], null) === null);
 check("sinceText: a model change is named beside the difference", /the model changed too, so part of this may be the method/.test(W.sinceText(g(30, { model_version: "m@1" }), g(40, { model_version: "m@2" }), "added")));
+check("sinceText: no difference under a changed model claims no part of one", /\(±0\) since added 2026-12-01; the model changed too$/.test(W.sinceText(g(30, { model_version: "m@1" }), g(30, { model_version: "m@2" }), "added")));
 check("sinceText: a corrected earlier figure is named", /the earlier figure was corrected later/.test(W.sinceText(g(30, { corrected: true }), g(40), "added")));
 
 // ── sinceText ────────────────────────────────────────────────────────────

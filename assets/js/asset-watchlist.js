@@ -61,7 +61,7 @@
     var d = to.value - from.value;
     return from.value + " → " + to.value + " (" + (d > 0 ? "+" : d < 0 ? "−" : "±") + Math.abs(d) + ")" + when +
       (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "") +
-      (from.model_version && to.model_version && from.model_version !== to.model_version ? "; the model changed too, so part of this may be the method" : "") +
+      (from.model_version && to.model_version && from.model_version !== to.model_version ? "; the model changed too" + (d ? ", so part of this may be the method" : "") : "") +
       (from.corrected ? "; the earlier figure was corrected later" : "");
   }
 
@@ -111,7 +111,7 @@
   }
   function changesText(n, lastVisit) {
     var one = function (k, text) { return n[k] ? [n[k] + " " + text] : []; };
-    var parts = [].concat(one("higher", "with a higher risk severity"), one("lower", "with a lower one"), one("lost", "no longer scored"), one("back", "scored again"),
+    var parts = [].concat(one("higher", "with a higher risk severity"), one("lower", "with a lower risk severity"), one("lost", "no longer scored"), one("back", "scored again"),
       one("same", "unchanged"), one("unknown", "that cannot be compared"));
     var t = typeof lastVisit === "number" ? new Date(lastVisit).toISOString() : String(lastVisit);
     return "Since your last visit (" + t.slice(0, 16).replace("T", " ") + " UTC): " + parts.join(", ") + ".";
