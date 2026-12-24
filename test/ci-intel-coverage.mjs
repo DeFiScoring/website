@@ -278,7 +278,7 @@ fs.writeFileSync(path.join(box, "test/run.mjs"), runner.replace(sm[0], `\nconst 
 fs.writeFileSync(path.join(box, "test/manifest.json"), JSON.stringify({ default_timeout_s: 60, entries: [] }));
 spawnSync("git", ["init", "-q"], { cwd: box }); spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "f"], { cwd: box });
 const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GITHUB_|CI_INTEL_|NODE_V8_COVERAGE$|RUN_SUMMARY_JSON$|DEFI_SUITE_ID$)/.test(k)));
-const go = (env) => spawnSync(process.execPath, ["test/run.mjs"], { cwd: box, env: { ...baseEnv, ...env }, encoding: "utf8", timeout: 120000 });
+const go = (env) => spawnSync(process.execPath, ["test/run.mjs"], { cwd: box, env: { ...baseEnv, TEST_JOBS: "1", ...env }, encoding: "utf8", timeout: 120000 });
 const plain = go({});
 const art = path.join(box, "cov.jsonl");
 // The runner gets a temporary directory of its own, so the clean-up check
