@@ -42,6 +42,12 @@ screen reader runs by people. A link walk shows every phone screen can be reache
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
 the register resolves them against those folders.
 
+For each entry the register also holds the way back and the empty, failure and recovery states that
+`Coverage3` records. Where the board records none, the field is `null` and the entry lists it under
+`open`: 18 entries have no way back, 57 no empty state, 24 no failure state and 57 no recovery state.
+These are 57 entries in all. The board has no column for the feature flag, so the register
+has none; `pass5/README.md` lists the flags by path.
+
 ### Closing the remaining frames (19 Dec 2026)
 
 An audit of the 57 open entries against every board on main found 48 already covered by `pass4/` or

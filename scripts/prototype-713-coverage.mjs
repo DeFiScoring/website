@@ -56,7 +56,21 @@ export function frames(cell, known) {
   return { frames: got, unresolved: bad };
 }
 
+// "Empty: … · Failure: … · → …" (the last part is the recovery). A part the
+// board leaves out, or writes as "—", is null: not recorded, never assumed.
+export function states(cell) {
+  const val = (m) => { const v = m && m[1].trim(); return v && v !== "—" ? v : null; };
+  return {
+    empty: val(/^Empty: (.*?)(?= · Failure: |$)/.exec(cell)),
+    failure: val(/(?:^| · )Failure: (.*?)(?= · → |$)/.exec(cell)),
+    recovery: val(/ · → (.*)$/.exec(cell)),
+  };
+}
+const backPath = (cell) => (!cell || cell === "—" || /\bnot recorded\b/i.test(cell) ? null : cell);
+
 const STATUS = /^(Designed · (phone and desktop|desktop only|phone only)|Partial|Gap)$/;
+
+const RECORDED = ["back", "empty", "failure", "recovery"];
 
 export function register() {
   const html = fs.readFileSync(path.join(DIR, "pass3/Coverage3.dc.html"), "utf8");
@@ -81,9 +95,12 @@ export function register() {
     if (!desk.frames.length) open.push("no desktop frame");
     if (status === "Partial") open.push("partial");
     if (status === "Gap") open.push("not designed");
+    const back = backPath(td[4]), st = states(td[5]);
+    if (!back) open.push("back path not recorded");
+    for (const k of ["empty", "failure", "recovery"]) if (!st[k]) open.push(`${k} state not recorded`);
     if (td[7] === "Untested") open.push("untested with people or devices");
     rows.push({ id: m[1], issue, prompt: issue ? map[issue].prompt : null, role, entry: entry || null, surface,
-      status, test: td[7], phone: phone.frames, desktop: desk.frames, unresolved: [...phone.unresolved, ...desk.unresolved], open });
+      status, test: td[7], phone: phone.frames, desktop: desk.frames, back, ...st, unresolved: [...phone.unresolved, ...desk.unresolved], open });
   }
   const byIssue = {};
   for (const [issue, v] of Object.entries(map)) {
@@ -94,6 +111,7 @@ export function register() {
       partial: count((r) => r.status === "Partial"), gap: count((r) => r.status === "Gap"),
       no_phone: mine.filter((r) => !r.phone.length).map((r) => r.id), no_desktop: mine.filter((r) => !r.desktop.length).map((r) => r.id),
       tested: count((r) => r.test !== "Untested"),
+      not_recorded: Object.fromEntries(RECORDED.map((k) => [k, mine.filter((r) => !r[k]).map((r) => r.id)])),
       boards: [...new Set([...mine.flatMap((r) => [...r.phone, ...r.desktop]), ...(v.shared_boards || [])])].sort() };
   }
   const tally = (f) => rows.filter(f).length;
@@ -102,6 +120,7 @@ export function register() {
     totals: { entries: rows.length, both: tally((r) => r.status === "Designed · phone and desktop"),
       desktop_only: tally((r) => r.status === "Designed · desktop only"), phone_only: tally((r) => r.status === "Designed · phone only"),
       partial: tally((r) => r.status === "Partial"), gap: tally((r) => r.status === "Gap"),
+      not_recorded: Object.fromEntries(RECORDED.map((k) => [k, tally((r) => !r[k])])),
       no_phone_frame: tally((r) => !r.phone.length), no_desktop_frame: tally((r) => !r.desktop.length),
       tested_with_people_or_devices: tally((r) => r.test !== "Untested") },
     issues: byIssue, entries: rows,
