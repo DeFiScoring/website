@@ -62,6 +62,34 @@ function json(data, status = 200) {
  * Rules
  * ============================================================ */
 
+// The checks of a rule's fields, the same for a new rule and an edited one.
+// A rule with a malformed token, chain or threshold would be accepted into a
+// state where it can never fire, the silent limbo UNSUPPORTED_KINDS exists to
+// prevent, so the parameters the evaluator reads are checked here.
+
+function channelsError(channels) {
+  return Array.isArray(channels) && channels.length && channels.every((c) => VALID_CHANNELS.has(c)) ? null : { error: "invalid_channels" };
+}
+
+function paramsError(kind, params) {
+  if (params != null && (typeof params !== "object" || Array.isArray(params))) return { error: "invalid_params" };
+  if (kind !== "price") return null;
+  const p = params || {};
+  const threshold = Number(p.threshold);
+  if (/^0x[0-9a-fA-F]{40}$/.test(p.token || "") && CHAINS_BY_ID[p.chain || "ethereum"] && Number.isFinite(threshold) && threshold > 0 &&
+      ["above", "below"].includes(p.direction || "below")) return null;
+  return {
+    error: "invalid_price_params",
+    message: "A price rule needs params.token (an 0x… contract address), a positive " +
+             "params.threshold in USD, and optionally params.chain (a supported chain id, " +
+             "default 'ethereum') and params.direction ('above' or 'below', default 'below').",
+  };
+}
+
+const linked = async (env, userId, wallet) => !!(await env.HEALTH_DB.prepare(
+  "SELECT 1 FROM wallet_connections WHERE user_id = ? AND wallet_address = ? COLLATE NOCASE"
+).bind(userId, wallet).first());
+
 export async function handleAlertRulesList(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
@@ -100,38 +128,11 @@ export async function handleAlertRuleCreate(request, env) {
       supported_kinds: [...VALID_KINDS].filter((k) => !UNSUPPORTED_KINDS[k]),
     }, 400);
   }
-  if (!Array.isArray(channels) || !channels.length || !channels.every((c) => VALID_CHANNELS.has(c))) {
-    return json({ success: false, error: "invalid_channels" }, 400);
-  }
-
-  // A price rule with a malformed token, chain, or threshold would be
-  // accepted into a state where it can never fire — the same silent-limbo
-  // failure the UNSUPPORTED_KINDS mechanism exists to prevent. Validate the
-  // parameters the evaluator will actually read.
-  if (kind === "price") {
-    const p = params || {};
-    const chainId = p.chain || "ethereum";
-    const threshold = Number(p.threshold);
-    const direction = p.direction || "below";
-    if (!/^0x[0-9a-fA-F]{40}$/.test(p.token || "") ||
-        !CHAINS_BY_ID[chainId] ||
-        !Number.isFinite(threshold) || threshold <= 0 ||
-        !["above", "below"].includes(direction)) {
-      return json({
-        success: false,
-        error: "invalid_price_params",
-        message: "A price rule needs params.token (an 0x… contract address), a positive " +
-                 "params.threshold in USD, and optionally params.chain (a supported chain id, " +
-                 "default 'ethereum') and params.direction ('above' or 'below', default 'below').",
-      }, 400);
-    }
-  }
+  const refused = channelsError(channels) || paramsError(kind, params);
+  if (refused) return json({ success: false, ...refused }, 400);
 
   // Wallet must be linked to this user
-  const owns = await env.HEALTH_DB.prepare(
-    "SELECT 1 FROM wallet_connections WHERE user_id = ? AND wallet_address = ?"
-  ).bind(auth.user.id, wallet_address.toLowerCase()).first();
-  if (!owns) return json({ success: false, error: "wallet_not_linked_to_user" }, 403);
+  if (!(await linked(env, auth.user.id, wallet_address))) return json({ success: false, error: "wallet_not_linked_to_user" }, 403);
 
   // Quota
   const cap = tierLimit(sub.tier, "alerts.rules");
@@ -170,9 +171,15 @@ export async function handleAlertRuleUpdate(request, env, id) {
   let body; try { body = await request.json(); } catch { return json({ success: false, error: "invalid_json" }, 400); }
   const updates = [];
   const binds = [];
+  if (!body || typeof body !== "object") return json({ success: false, error: "invalid_json" }, 400);
+  const rule = await env.HEALTH_DB.prepare("SELECT kind, wallet_address FROM alert_rules WHERE id = ? AND user_id = ?").bind(id, auth.user.id).first();
+  if (!rule) return json({ success: false, error: "rule_not_found" }, 404);
+  const refused = (body.channels ? channelsError(body.channels) : null) || (body.params ? paramsError(rule.kind, body.params) : null);
+  if (refused) return json({ success: false, ...refused }, 400);
+  // Unlinking a wallet stops its rules (handlers/wallets.js). They start again only once it is linked again.
+  if (body.is_active === true && !(await linked(env, auth.user.id, rule.wallet_address))) return json({ success: false, error: "wallet_not_linked_to_user" }, 403);
   if (body.params)         { updates.push("params_json = ?");   binds.push(JSON.stringify(body.params)); }
   if (body.channels)       {
-    if (!body.channels.every((c) => VALID_CHANNELS.has(c))) return json({ success: false, error: "invalid_channels" }, 400);
     updates.push("channels_json = ?"); binds.push(JSON.stringify(body.channels));
   }
   if (typeof body.is_active === "boolean") { updates.push("is_active = ?"); binds.push(body.is_active ? 1 : 0); }
