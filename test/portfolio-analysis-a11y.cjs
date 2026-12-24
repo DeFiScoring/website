@@ -58,6 +58,7 @@ function stub(o) {
     st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === `/api/v1/portfolios/${ID}/concentration` && o.run) return json(o.run.status || 200, o.run.body);
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) st.query = u.search;
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
     return json(404, { error: "stubbed" });
@@ -93,6 +94,26 @@ async function states(browser, base, vp) {
     /Pinned portfolio run unavailable/.test(await page.textContent("#pf-body")) &&
     await page.locator("#pf-body a").getAttribute("href") === url(ID) &&
     !pinned.calls.some((call) => call.path.includes("/analysis")));
+  await ctx.close();
+
+  const RUN = "lkt_" + "a".repeat(32), runUrl = url(ID) + "&run=" + RUN + "&scenario=peg_loss&view=vw_fixture";
+  const data = { ...G.concentration.underlying, by: "underlying", lookthrough_id: RUN, run: { run_id: "lkr_x", as_of: "2026-05-01T06:00:00.000Z", currency: "USD", positions_changed_since: null } };
+  const kept = stub({ run: { body: { data } } });
+  ({ ctx, page } = await open(browser, base, vp, runUrl, kept));
+  const rowKeys = await page.$$eval('[data-dimension="underlying"] tbody tr[data-value]', (r) => r.length);
+  ok(`${vp.name} pinned run: its date and rows are shown, from that run only`, /dated 2026-05-01 06:00 UTC/.test(await page.textContent("[data-pinned-run]")) && rowKeys === data.rows.length + 1 &&
+    kept.calls.filter((c) => c.path.includes("/portfolios/")).map((c) => c.path).join() === `/api/v1/portfolios/${ID}/concentration?by=underlying&run=${RUN}`, rowKeys);
+  ok(`${vp.name} pinned run: says it is not today's, links to current data, and says the scenario was not run`, /not today's/.test(await page.textContent("#pf-body")) &&
+    await page.getAttribute("[data-pinned-run] a", "href") === url(ID) + "&scenario=peg_loss" && !!(await page.$("[data-scenario-not-run]")) && /run of 2026-05-01/.test(await live(page)));
+  ok(`${vp.name} pinned run: no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, runUrl, stub({ run: { body: { data: { ...data, lookthrough_id: "lkt_" + "b".repeat(32) } } } })));
+  ok(`${vp.name} pinned run: an answer for another run is not shown`, /Pinned portfolio run unavailable/.test(await page.textContent("#pf-body")) && !(await page.$("table")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, runUrl, stub({ run: { status: 404, body: { data: { error: { code: "not_found", field: "run" } } } } })));
+  ok(`${vp.name} pinned run: a removed run says so, with no figure`, /no longer stored/.test(await page.textContent("#pf-body")) && !(await page.$("table")) && !/\$/.test(await page.textContent("#pf-body")));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));

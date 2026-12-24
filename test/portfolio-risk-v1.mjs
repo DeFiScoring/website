@@ -133,6 +133,26 @@ const saved = await save();
   const past = await at("2026-06-03T00:00:00Z");
   check("a historical read is flagged and does not compare with today's holdings", past.data.flags.includes("historical") && past.data.run.positions_changed_since === null, past.data.run);
 
+  /* one named run (#233) */
+  const lkt = saved.lookthrough_id;
+  // Same figures on a later date: the same look-through id, another run. Then different holdings' values: another id.
+  clock += 1000;
+  const twin = await save({ as_of: "2026-06-05T00:00:00Z" });
+  const newer = await save({ as_of: "2026-06-06T00:00:00Z", price_snapshot_id: "snap_2" });
+  const pin = await call("GET", LT + "?run=" + lkt), pinC = await call("GET", CC + "?by=issuer&run=" + lkt);
+  check("a named run is read as stored, dated by the run, although newer runs exist", twin.lookthrough_id === lkt && twin.run_id !== saved.run_id && newer.lookthrough_id !== lkt
+    && pin.status === 200 && pin.body.data.lookthrough_id === lkt && pin.body.data.run.run_id === saved.run_id && Date.parse(pin.body.meta.as_of) === Date.parse(AS_OF) && pin.body.data.flags.includes("historical")
+    && pin.body.data.run.positions_changed_since === null && pinC.body.data.run.run_id === saved.run_id && pinC.body.data.rows.length > 0, [pin.body.meta, pin.body.data.run, twin.run_id]);
+  check("without a name the newest run is still the one read", (await call("GET", LT)).body.data.run.run_id === newer.run_id);
+  const absent = await call("GET", LT + "?run=lkt_" + "0".repeat(32));
+  check("a run that is not stored is 404 naming the run, with no figure from another one", absent.status === 404 && absent.body.data.error.field === "run" && !JSON.stringify(absent.body).includes("1790"), absent.body);
+  check("another account's portfolio answers the same with a real run id as with none", (await call("GET", LT + "?run=" + lkt, undefined, { sid: "ses_b" })).body.data.error.field === undefined
+    && (await call("GET", LT + "?run=" + lkt, undefined, { sid: "ses_b" })).status === 404 && (await call("GET", `/portfolios/${EMPTY}/lookthrough?run=${lkt}`)).status === 404);
+  const f = async (x) => { const r = await call("GET", LT + x); return [r.status, r.body.data.error?.field]; };
+  check("a malformed run, or a run with a date or depth, is 400 with the field", eq([await f("?run=latest"), await f("?run="), await f(`?run=${lkt}&as_of=2026-06-02`), await f(`?run=${lkt}&depth=1`)],
+    [[400, "run"], [400, "run"], [400, "as_of"], [400, "depth"]]));
+  sql("DELETE FROM portfolio_lookthrough_runs WHERE id IN (?, ?)", twin.run_id, newer.run_id);
+
   const dump = JSON.stringify(["portfolio_lookthrough_runs", "portfolio_exposures"].map((t) => db.db.prepare(`SELECT * FROM ${t}`).all()));
   check("stored runs hold no holder, raw reference, label or unrelated registry node", !/SECRET|NOT-REACHED/.test(dump));
   check("a run can be recomputed from what it stored alone", (await store.recomputeLookthroughRun("usr_a", saved.run_id)).identical === true);

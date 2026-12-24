@@ -21,6 +21,10 @@ accept prices, depth or reserve evidence from the request.
 
 - A read uses the latest run dated at or before `as_of`. A later run is never
   used for an earlier date.
+- `?run=lkt_…` reads one stored run by its look-through id, on both routes. It
+  takes no `as_of` or `depth`. A run that is not stored is 404 with
+  `error.field: "run"`; no other run stands in for it. The id covers the figures
+  and not the date, so when two runs share it the first one stored is read.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
 - `data.run` states `run_id`, `as_of`, `currency` and `positions_changed_since`.
