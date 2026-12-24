@@ -23,6 +23,7 @@
 prices and supplies with only a hash of the source body. It now fails as
 `evidence_unavailable` before any request, and the market sink refuses the
 write. Market ingestion is off, so nothing changes today.
+
 - Raw market responses now go through the evidence store, so each stored body is
   checked for credentials and has a manifest row. Until now ingestion wrote to the
   bucket directly and did neither.
