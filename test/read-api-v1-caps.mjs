@@ -732,6 +732,16 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("unknown class, backing or chain form, and backing with another class → 400", codes.every((c) => c === 400), codes);
   const p1 = await g("class=stablecoin&limit=1"), p2 = await get(db, p1.body.links.next);
   check("pages keep the filter: each match once", set(ids(p1), ids(p2)) === set(A, B) && p2.body.links.next === null, [p1.body.links, p2.body.links]);
+  // The "does this table exist" check names the table (#157): D1 bills a read of
+  // sqlite_master as a scan of the whole schema.
+  const sql = [], spy = { prepare(q) { sql.push(q); return db.prepare(q); }, batch: (x) => db.batch(x) };
+  const read = [];
+  for (const u of ["/api/v1/rankings/fungible", "/api/v1/rankings/fungible?class=stablecoin", `/api/v1/assets/${A}/capitalization`, `/api/v1/assets/${A}/capitalization/history`]) read.push((await get(spy, u)).status);
+  check("no public ranking read asks sqlite_master", read.every((x) => x === 200) && sql.length > 0 && !sql.some((q) => /sqlite_master|sqlite_schema/i.test(q)), { read, bad: sql.filter((q) => /sqlite_/i.test(q)) });
+  const old = { prepare(q) { if (/\b(coverage_metrics|fdv_observations)\b/.test(q)) throw new Error("D1_ERROR: no such table: x"); return db.prepare(q); } };
+  const down = { prepare(q) { if (/\bfdv_observations\b/.test(q)) throw new Error("D1_ERROR: Network connection lost."); return db.prepare(q); } };
+  check("a table that a migration has not made yet is skipped; an outage is not mistaken for one",
+    (await get(old, "/api/v1/rankings/fungible")).status === 200 && (await get(old, `/api/v1/assets/${A}/capitalization`)).status === 200 && (await get(down, `/api/v1/assets/${A}/capitalization`)).status === 503);
   // A label recorded after publication, dated back before it.
   const url = `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(whole.body.meta.coverage.snapshot.snapshot_id)}&class=receipt&include=all`;
   const before = await get(db, url);

@@ -308,6 +308,19 @@ for (const n of [25, 100]) {
   measured[n].list_vs_detail_field_diffs = diffs;
 }
 console.log("MEASURE (#114)", JSON.stringify(measured));
+/* ---------- the table check does not read the schema (#157) ---------- */
+{
+  const { d, ids } = await bulk(2);
+  const sql = [];
+  const counter = (inner) => ({ prepare(q) { sql.push(q); return inner.prepare(q); }, batch: (s) => inner.batch(s) });
+  const st = [];
+  for (const u of ["/api/v1/assets?limit=2", `/api/v1/assets/${ids[0]}`, "/api/v1/resolve?ticker=T1"]) st.push((await get(d, u, { counter })).status);
+  check("no public registry read asks sqlite_master, which D1 bills as a scan of the whole schema", st.every((x) => x === 200) && sql.length > 0 && !sql.some((q) => /sqlite_master|sqlite_schema/i.test(q)), { st, bad: sql.filter((q) => /sqlite_/i.test(q)) });
+  const { registryAvailable, REGISTRY_TABLES } = await import("../worker/lib/registry.js");
+  const gone = [];
+  for (const t of REGISTRY_TABLES) { const x = new D1(MIG); x.db.exec(`PRAGMA foreign_keys = OFF; DROP TABLE ${t}`); if (await registryAvailable(x)) gone.push(t); }
+  check("the registry counts as unavailable when any one of its tables is missing", (await registryAvailable(d)) === true && gone.length === 0, gone);
+}
 check("list statements are constant in catalogue size (batched, #157)", measured[25].list_statements === measured[100].list_statements && measured[100].list_statements <= 8, measured);
 check("batched list items equal the per-subject detail projection, field for field", measured[25].list_vs_detail_field_diffs === 0 && measured[100].list_vs_detail_field_diffs === 0, measured);
 
