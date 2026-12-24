@@ -29,7 +29,7 @@ from D1, and nothing else is affected.
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/api/v1/watchlists/assets` | `{ ok, lists[], quota, last_visit_at }`; records the visit |
+| GET | `/api/v1/watchlists/assets` | `{ ok, lists[], quota, last_visit_at }`, with [the ratings of each item](asset-watchlist-store.md); records the visit unless `?visit=0` |
 | POST | `/api/v1/watchlists/assets` | `201 { list }`; `409 duplicate` |
 | POST | `/api/v1/watchlists/assets/import` | preview (`dry_run` not false) or confirm; `source: "legacy"` is `409 legacy_import_not_available` |
 | PATCH | `/api/v1/watchlists/assets/{list_id}` | rename |

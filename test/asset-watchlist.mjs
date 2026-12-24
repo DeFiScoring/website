@@ -54,6 +54,22 @@ check("coverage lost: flagged with the date", flags(F.ids.CVO).includes("unavail
 const kv = v(F.ids.KELOLD);
 check("tombstoned: successor named, no rating change invented", kv.tombstoned && kv.successor && kv.successor.id === kel.lifecycle.successor_id && kv.sinceAdded === null && /Unranked/.test(kv.rank), kv);
 
+// ── what the route leaves out, and the summary since the last visit ──────
+const plain = W.itemView({ asset_id: "ast_x", name: "X", symbol: "X", rating: { value: 30, band: "moderate", as_of: "2026-12-01" }, rating_at_added: null });
+check("rank and cap not sent: said so, never 'Unranked' or 'No cap published'", plain.rank === "Not shown here" && plain.cap === "" && !plain.flags.length, plain);
+const unread = W.itemView({ asset_id: "ast_x", rating_unavailable: "integrity_error" });
+check("a rating that could not be read is flagged, with no change text", unread.sinceAdded === null && unread.sinceVisit === null && unread.flags.map((f) => f.text).join() === "Rating could not be read", unread);
+const g = (value, more) => ({ value, band: "moderate", as_of: "2026-12-01", ...more });
+const CH = [["a", 30, 45], ["b", 45, 30], ["c", 30, 30], ["d", 30, null], ["e", null, 30], ["f", null, null]].map(([asset_id, was, is]) => ({ asset_id, rating: g(is), rating_at_last_visit: g(was) }));
+CH.push({ asset_id: "g", rating: g(30), rating_at_last_visit: null }, { asset_id: "h", rating_unavailable: "store_unavailable" }, { asset_id: "i", rating: g(1), rating_at_last_visit: g(2), lifecycle: { status: "tombstoned" } });
+const sum = W.changes([{ items: CH }, { items: [CH[0]] }], Date.parse("2026-12-01T18:00:00Z"));
+check("changes: each asset once; not comparable is never counted as unchanged; retired ones left out",
+  JSON.stringify(sum) === JSON.stringify({ total: 8, higher: 1, lower: 1, same: 1, lost: 1, back: 1, unknown: 3 }), sum);
+check("changesText: dated, in words", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")) === "Since your last visit (2026-12-01 18:00 UTC): 1 with a higher risk severity, 1 with a lower one, 1 no longer scored, 1 scored again, 1 unchanged, 3 that cannot be compared.", W.changesText(sum, Date.parse("2026-12-01T18:00:00Z")));
+check("no earlier visit: no summary", W.changes([{ items: CH }], null) === null);
+check("sinceText: a model change is named beside the difference", /the model changed too, so part of this may be the method/.test(W.sinceText(g(30, { model_version: "m@1" }), g(40, { model_version: "m@2" }), "added")));
+check("sinceText: a corrected earlier figure is named", /the earlier figure was corrected later/.test(W.sinceText(g(30, { corrected: true }), g(40), "added")));
+
 // ── sinceText ────────────────────────────────────────────────────────────
 const r1 = { value: 30, band: "moderate", as_of: "2026-11-24T00:00:00Z" }, r2 = { value: 41, band: "elevated", as_of: "2026-12-01T00:00:00Z" };
 check("sinceText: difference of two published values, with band change", W.sinceText(r1, r2, "added") === "30 → 41 (+11) since added 2026-11-24; band Moderate risk → Elevated risk", W.sinceText(r1, r2, "added"));

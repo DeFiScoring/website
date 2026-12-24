@@ -604,6 +604,34 @@ export async function getItem(db, snapshot_id, subject_type, subject_id) {
 }
 
 /**
+ * Items of several snapshots for several subjects, in three reads however many
+ * there are. Returns Map(`snapshot_id|subject_id` → { status: "ok", item, superseded }
+ * or { status: "integrity_error" }); an item that a snapshot does not hold is
+ * absent. The same checks as getItem: item hash, content hash and item count.
+ */
+export async function getItems(db, snapshot_ids, subject_type, subject_ids) {
+  const out = new Map(), snaps = JSON.stringify(snapshot_ids);
+  if (!snapshot_ids.length || !subject_ids.length) return out;
+  const { results: rows } = await db.prepare(`SELECT * FROM risk_snapshot_items WHERE snapshot_id IN (SELECT value FROM json_each(?)) AND subject_type = ? AND subject_id IN (SELECT value FROM json_each(?))`)
+    .bind(snaps, subject_type, JSON.stringify(subject_ids)).all();
+  if (!rows.length) return out;
+  const { results: heads } = await db.prepare(`SELECT s.*, EXISTS (SELECT 1 FROM risk_snapshots r WHERE r.revision_of = s.snapshot_id AND r.state = 'published') AS superseded
+    FROM risk_snapshots s WHERE s.state = 'published' AND s.snapshot_id IN (SELECT value FROM json_each(?))`).bind(snaps).all();
+  const { results: hashes } = await db.prepare('SELECT snapshot_id, subject_type, subject_id, item_hash FROM risk_snapshot_items WHERE snapshot_id IN (SELECT value FROM json_each(?))').bind(snaps).all();
+  const bySnapshot = new Map(heads.map((h) => [h.snapshot_id, { head: h, items: [] }]));
+  for (const h of hashes) bySnapshot.get(h.snapshot_id)?.items.push(h);
+  for (const s of bySnapshot.values()) s.ok = (await verifySnapshot(db, s.head.snapshot_id, { row: s.head, rows: s.items })).ok;
+  const withdrawn = await withdrawnVersions(db);
+  for (const r of rows) {
+    const s = bySnapshot.get(r.snapshot_id);
+    if (!s) continue;
+    out.set(`${r.snapshot_id}|${r.subject_id}`, s.ok && rowItemHash(r) === r.item_hash
+      ? { status: 'ok', item: publicItem(s.head, r, withdrawn), superseded: s.head.superseded === 1 } : { status: 'integrity_error' });
+  }
+  return out;
+}
+
+/**
  * Recompute a published item from its stored inputs and compare (#179).
  *
  * `equal` compares the values (state, overall, dimensions, reasons). The
