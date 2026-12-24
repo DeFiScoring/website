@@ -32,3 +32,9 @@
   slips in is stamped and quarantined. Reopening needs approval evidence that
   names the reconciliation digest. The drill was run twice locally; the record
   is in `docs/rehearsals/`.
+- If a scheduled scan was stopped in the middle of a send, that alert rule never
+  fired again on that channel. The scan now gives up only that one message
+  after 10 minutes, without sending it again, and later alerts go out.
+- Staff can record whether an unconfirmed alert arrived, with a reason, on the
+  admin page. It can no longer be sent again blindly, and "Recent triggers"
+  says that delivery was not confirmed.
