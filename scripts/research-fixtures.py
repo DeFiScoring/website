@@ -22,6 +22,9 @@ def aid(prefix, seed):
 MODEL="asset-2026.12-demo"
 # name, symbol, classes, cap (string or None), severity|None, band, confidence, coverage, status, reason, extra
 BANDS=[(80,"severe"),(60,"high"),(40,"elevated"),(20,"moderate"),(0,"low")]
+# Repeated-byte addresses, so no reader or scanner takes one for a real contract.
+_ADDR={}
+def demo_address(name): return "0x"+format(0x11+_ADDR.setdefault(name,len(_ADDR)),"02x")*20
 # Three assets sit on a second demo chain, so the chain filter has two options.
 SECOND_CHAIN={"Meridian Dollar","Orrery","Kelvin Labs"}
 def chain_of(name): return 990002 if name in SECOND_CHAIN else 990001
@@ -333,7 +336,7 @@ for r in rows+rwa:
     if key=="MIN": tl=[]
     tl.sort(key=lambda e:(e["occurred_at"],e["id"]))
     asset={"asset_id":r["asset_id"],"name":r["name"],"symbol":r["symbol"],"classes":r["classes"],"subject_type":"asset",
-           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":f"eip155:{chain_of(r['name'])}/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":f"Demo chain {chain_of(r['name'])}"}],
+           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":f"eip155:{chain_of(r['name'])}/erc20:"+demo_address(r["name"]),"chain":f"Demo chain {chain_of(r['name'])}"}],
            "issuer":{"entity_id":aid("ent",r["name"]),"name":r["name"]+" Demo Issuer"} if "rwa" in r["classes"] or "stablecoin" in r["classes"] else None,
            "relationships":[],"lifecycle":{"status":"active"}}
     if key=="Kelvin Bridged AUR":
