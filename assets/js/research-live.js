@@ -20,8 +20,8 @@
  *   - Order comes from the API. A cohort is sorted or searched here only once
  *     every row of the snapshot has been read, as the demo source does.
  *
- * Not served today, so said on the page: ratings in the ranking list, the
- * timeline, methodology changes (DefiApi.PENDING).
+ * Not served today, so said on the page: the timeline and methodology changes
+ * (DefiApi.PENDING).
  *
  * A rating record belongs to /api/v1/ratings/{snapshot_id}, which is not served
  * either; until it is, the rating page reads the evidence of that snapshot.
@@ -149,6 +149,8 @@
         walk(function (p) { return api.rankings(q.cohort, p); }, { include: "all", limit: RANK_LIMIT, as_of: at }, MAX_RANK_READS,
           function (r) { return ((r.meta.coverage || {}).snapshot || {}).snapshot_id; }),
         api.rankingSnapshots(q.cohort, {}),
+        // The rating of each asset is a separate read: without it the ranks still stand.
+        walk(function (p) { return api.ratings(p); }, { limit: RANK_LIMIT, as_of: at }, MAX_RANK_READS, function (r) { return ((r.meta.coverage || {}).snapshots || []).join(); }),
         // Which snapshot is current is the API's answer, not the newest date:
         // the current list can be set back to an earlier one (#170).
         q.as_of ? api.rankings(q.cohort, { limit: 1 }) : null,
@@ -175,19 +177,26 @@
       var shown = day(snap.snapshot_at);
       if (dates.indexOf(shown) < 0) dates = uniq([shown].concat(dates)).sort().reverse();
 
-      var now = q.as_of ? (got[2].ok && (got[2].meta.coverage || {}).snapshot) || null : snap;
+      var now = q.as_of ? (got[3].ok && (got[3].meta.coverage || {}).snapshot) || null : snap;
       var current = now ? day(now.snapshot_at) : dates[0], isCurrent = now ? now.snapshot_id === snap.snapshot_id : shown === dates[0];
       var measure = snap.cohort === "nft" ? INDICATIVE : RWA_COHORTS.indexOf(snap.cohort) >= 0 ? AT_NAV : null;
-      var notices = [{ title: "Ratings", detail: "The ranking list does not carry risk ratings, so severity cannot be filtered or sorted here.",
-        rely: "Ranks and capitalizations are as published. Open an asset for its rating record." }];
+      var notices = [], rt = got[2], rated = rt.ok && rt.complete;
+      if (rated) {
+        var by = {};
+        rt.data.forEach(function (x) { by[x.subject.subject_id] = x; });
+        rows.forEach(function (r) { var x = by[r.asset_id]; r.rating = x || Object.assign({}, r.rating, { status: "not_published" }); if (x) r.critical_condition = x.critical_condition; });
+      } else {
+        notices.push({ title: "Ratings", detail: rt.ok ? "There are more ratings than this page reads, so none is shown here, and the list cannot be filtered or sorted by risk." : why("The rating service", rt.error) + " No rating is shown here, and the list cannot be filtered or sorted by risk.",
+          rely: "Ranks and capitalizations are as published. Open an asset for its rating record." });
+      }
       // A shared link can carry a filter this list cannot apply. Say so: the
       // reader must not take the whole list for the filtered one.
       // A row whose chains are not served cannot be matched, so a filter over
       // them would hide assets without saying so.
       var chained = rows.every(function (r) { return r.chains; });
-      var ignored = [q.band && "risk band", q.status && "rating status", q.chain && !chained && "chain"].filter(Boolean);
+      var ignored = [!rated && q.band && "risk band", !rated && q.status && "rating status", q.chain && !chained && "chain"].filter(Boolean);
       if (ignored.length) notices.push({ title: "Filters", detail: "This link asks for one " + ignored.join(" and one ") + ". That filter was not applied, so every asset is listed.", rely: "The cohort, date, class and search in the link were applied." });
-      if (/severity$/.test(q.sort || "")) notices.push({ title: "Sort", detail: "This link sorts by risk severity. That order was not applied, so the list is in rank order.", rely: "Ranks are as published." });
+      if (!rated && /severity$/.test(q.sort || "")) notices.push({ title: "Sort", detail: "This link sorts by risk severity. That order was not applied, so the list is in rank order.", rely: "Ranks are as published." });
       if (measure === AT_NAV) notices.push({ title: "Value at issuer NAV", detail: "These assets are ordered by supply × the net asset value per token that the issuer reports. That is not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens. Each value shows its date." });
       if (measure === INDICATIVE) notices.push({ title: "Indicative value", detail: "NFT collections are ordered by floor price × eligible supply. That is an indicative value, not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens or real-world assets." });
       if (rk.status === "partial") notices.push({ title: "Ranking", detail: "Part of this cohort is ranked.", missing: c.withheld + " of " + c.catalogued + " assets have no published rank", rely: "They stay listed with the reason." });
@@ -195,11 +204,12 @@
         rely: "Those assets are shown by identifier, and a search finds them only by identifier." });
 
       var tie = snap.tie_policy || {};
-      var page = kit.page(rows, Object.assign({}, q, { band: null, status: null, chain: chained ? q.chain : null, sort: /severity$/.test(q.sort || "") ? "rank" : q.sort }), true);
+      var page = kit.page(rows, Object.assign({}, q, { chain: chained ? q.chain : null }, rated ? {} : { band: null, status: null, sort: /severity$/.test(q.sort || "") ? "rank" : q.sort }), true);
       return Object.assign(page, {
-        ok: true, demo: false, status: rk.status, notices: notices, unsupported: ["band", "status", "severity"].concat(chained ? [] : ["chain"]),
+        ok: true, demo: false, status: rk.status, notices: notices, unsupported: (rated ? [] : ["band", "status", "severity"]).concat(chained ? [] : ["chain"]),
         snapshot: {
           id: snap.snapshot_id, cohort: snap.cohort, as_of: snap.snapshot_at, published_at: snap.published_at, demo: false, current: isCurrent && !q.as_of, model_version: null,
+          rating_models: rated ? uniq(rows.map(function (r) { return r.rating.model_version; }).filter(Boolean)).sort() : null,
           universe_count: c.ranked, universe_note: c.wording || "",
           coverage: { note: c.ranked + " ranked, " + c.withheld + " withheld, " + c.excluded + " excluded, " + c.pending + " pending, of " + c.catalogued + " catalogued" },
           tie_policy: tie.equal_values === "distinct-ranks" ? "Assets with the same published value get separate ranks, in identifier order." : tie.equal_values || "",

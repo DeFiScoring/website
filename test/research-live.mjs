@@ -66,9 +66,11 @@ const RANK = "/api/v1/rankings/fungible";
     w.ranks.filter((r) => r.rank != null).every((r) => Number(r.circulating_market_cap.value) === Number(a.rows.find((x) => x.asset_id === r.subject.subject_id).cap_usd)), a.rows);
   const held = a.rows.find((r) => r.asset_id === w.withheld);
   check("index: a withheld row keeps its reason and has no figure", held && held.rank === null && held.cap_usd === null && held.cap_status === "unavailable" && /disagree/.test(held.rank_reason), held);
-  check("index: no rating is invented, and the page is told it cannot filter by one", a.rows.every((r) => r.rating.status === "not_listed" && r.rating.value === null) &&
-    a.unsupported.includes("band") && a.notices.some((n) => n.title === "Ratings"), a.unsupported);
-  check("index: only served routes are asked, with parameters they accept", calls.length === 3 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
+  const ev = (await (await answer(w, `/api/v1/assets/${w.rated}/evidence`)).json()).data.snapshot, mine = a.rows.find((r) => r.asset_id === w.rated).rating;
+  check("index: a row's rating is the one on the asset's own record, with its date and model", ev.rating.value != null && mine.value === ev.rating.value && mine.band === ev.rating.band && mine.as_of === ev.rating.as_of && mine.model_version === ev.model_version && mine.snapshot_id === ev.snapshot_id, mine);
+  check("index: an asset never rated says so, with no figure, and no filter is off", a.rows.filter((r) => ![w.rated, w.stale].includes(r.asset_id)).every((r) => r.rating.status === "not_published" && r.rating.value === null) &&
+    !a.unsupported.some((k) => ["band", "status", "severity"].includes(k)) && !a.notices.some((n) => n.title === "Ratings"), a.unsupported);
+  check("index: only served routes are asked, with parameters they accept", calls.length === 4 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
   check("index: search and sort work on the whole snapshot", (await S.rankings({ cohort: "fungible", q: a.rows[1].symbol })).total === 1 &&
     (await S.rankings({ cohort: "fungible", sort: "-rank" })).rows[0].rank === Math.max(...w.ranks.map((r) => r.rank || 0)));
   const on = a.rows.filter((r) => r.chains.includes("eip155:1")), chained = await S.rankings({ cohort: "fungible", chain: "eip155:1" });
@@ -87,8 +89,15 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: from the current list an asset opens as it is now, from a dated one at that date", a.snapshot.current === true && (await S.rankings({ cohort: "fungible", as_of: "2026-11-03" })).snapshot.current === false);
   const quiet = await S.rankings({ cohort: "fungible", sort: "name" });
   check("index: a link with filters that cannot be applied says which, and only then", !quiet.notices.some((n) => /^(Filters|Sort)$/.test(n.title)));
-  const asked = await S.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
-  check("index: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
+  const bySev = await S.rankings({ cohort: "fungible", sort: "-severity" }), only = await S.rankings({ cohort: "fungible", band: mine.band, status: "rated" });
+  check("index: sorting by severity puts rated assets first and keeps every row", bySev.total === a.total && bySev.rows[0].rating.value != null && bySev.rows.at(-1).rating.value === null, bySev.rows.map((r) => r.rating.value));
+  check("index: a band and status filter keeps only rows that have them", only.total > 0 && only.total < a.total && only.rows.every((r) => r.rating.band === mine.band && r.rating.status === "rated"), only.total);
+  const past = await S.rankings({ cohort: "fungible", as_of: "2026-11-03" });
+  check("index: a past list shows the ratings of that day, not today's", past.ok && past.rows.every((r) => r.rating.value === null), past.rows && past.rows.map((r) => r.rating));
+  const down = load({ over: async (p) => (p === "/api/v1/ratings" ? json(503, { data: { error: { code: "registry_unavailable", message: "x" } }, meta: {}, status: "error", links: {} }) : null) }).S;
+  const asked = await down.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
+  check("index, ratings down: ranks stand, no rating is shown as missing, and the page says why", asked.ok && asked.rows.every((r) => r.rating.status === "not_listed") && asked.notices.some((n) => n.title === "Ratings" && /503/.test(n.detail)), asked.notices);
+  check("index, ratings down: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
     asked.notices.some((n) => n.title === "Filters" && /risk band and one rating status/.test(n.detail)) && asked.notices.some((n) => n.title === "Sort"), asked.notices);
 }
 // The current snapshot is the API's answer, not the newest date (#170 rollback alias).

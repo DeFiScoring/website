@@ -58,6 +58,7 @@ Rules:
 | `api.ranking-snapshots` | GET /api/v1/rankings/{cohort}/snapshots | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset-timeline` | GET /api/v1/assets/{id}/timeline | #218 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.compare` | GET /api/v1/compare | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.ratings` | GET /api/v1/ratings | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.peers` | GET /api/v1/assets/{id}/peers | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.rating` | GET /api/v1/ratings/{snapshot_id} | #220 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.methodology-changes` | GET /api/v1/methodology/changes | #220 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |

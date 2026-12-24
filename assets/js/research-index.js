@@ -24,7 +24,7 @@
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
-  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", not_listed: "Not in this list" };
+  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", not_listed: "Not in this list", not_published: "Not rated" };
   // Abstention codes (#178) in words.
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
@@ -93,7 +93,7 @@
     // The read API's ranking carries no ratings: show what the ranking covers.
     if (!rated) {
       el.children[2].querySelector("dd").textContent = c.note || "Not recorded";
-      el.children[4].querySelector("dd").textContent = "Ratings are not part of this list";
+      el.children[4].querySelector("dd").textContent = !s.rating_models ? "Ratings are not part of this list" : s.rating_models.join(", ") || "No asset here is rated";
     }
     el.hidden = false;
   }
@@ -160,7 +160,7 @@
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
   function cite(assetId, g, name, snapAsOf, condition) {
-    if (g.status === "not_listed") return ""; // no rating here to cite
+    if (g.status === "not_listed" || g.status === "not_published") return ""; // no rating here to cite
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
       snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
@@ -171,7 +171,7 @@
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
-      return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : g.status === "not_listed" ? "Not in this list" : "Not scored" }) +
+      return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : STATUS_LABEL[/^not_(listed|published)$/.test(g.status) ? g.status : ""] || "Not scored" }) +
         '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated + link;
     }
     return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub">/100, higher = more risk</span>' +

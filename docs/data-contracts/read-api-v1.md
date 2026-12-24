@@ -127,6 +127,19 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 
 Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
 
+## Ratings in force (#217)
+
+Module `worker/handlers/v1/ratings.js`, `handleV1Ratings(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-ratings.mjs`.
+
+`GET /api/v1/ratings` lists the published rating of every asset, one row each. It takes `?as_of=`, `?limit=` (1 to 500, default 100) and `?cursor=`.
+
+- **Which rating:** the one the asset's own evidence read gives for the same date (`worker/lib/ratings-in-force.js`). Without `as_of`, that is the current snapshot of each risk cohort.
+- **Order:** by asset identifier. It is not a ranking.
+- **Row:** `subject`, `status`, `value` (risk severity 0 to 100, higher is more risk), `band`, `withheld_reason`, `confidence`, `coverage`, `horizon`, `as_of`, `published_at`, `model_version`, `snapshot_id`, `critical_condition`, and `model_withdrawn` when it applies. `value`, `band` and `horizon` are null unless `status` is `rated`.
+- **No row** means the asset was never rated. With no rating at all, `status` is `none-yet`.
+- **`meta.coverage`:** `assets`, `rated` and `snapshots`, the snapshots the list was cut from. If `snapshots` changes between pages, start again.
+- **Failure:** a snapshot that cannot be read, or does not match its hash, answers 503. The list is never shortened.
+
 ## Peers and comparison (#219)
 
 Module `worker/handlers/v1/compare.js`, `handleV1Compare(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-compare.mjs`.

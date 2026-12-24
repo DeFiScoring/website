@@ -1542,6 +1542,26 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
 }
 ```
 
+### Ratings
+
+The published rating of every asset, one row each, in identifier order. `value` is risk severity from 0 to 100, and higher means more risk. A row without a figure has a `withheld_reason`. An asset without a row was never rated. Page with `limit` and `cursor`; add `as_of` for a past date.
+
+```http
+GET /api/v1/ratings
+```
+
+```json
+// 200
+{
+  "data": [],
+  "meta": {
+    "coverage": { "scope": "published-ratings", "assets": 0, "rated": 0, "snapshots": [] }
+  },
+  "status": "none-yet",
+  "links": { "self": "/api/v1/ratings", "next": null }
+}
+```
+
 ### Peers and comparison
 
 The peer group of an asset is its recorded class and sub-class. `peers` lists the assets of the published ranking in the same group, `others` the rest. An asset without a recorded class has no peer group, and `reason` says so.

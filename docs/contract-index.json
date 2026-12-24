@@ -1650,6 +1650,14 @@
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
   },
   {
+   "route": "/api/v1/ratings",
+   "method": "GET",
+   "owner_issue": 217,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#217)"
+  },
+  {
    "route": "/api/v1/coverage",
    "method": "GET",
    "owner_issue": 167,

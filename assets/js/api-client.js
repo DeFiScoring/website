@@ -22,9 +22,8 @@
  *   timeout       no answer within timeoutMs (default 15 s)
  *   aborted       the caller's signal fired (a newer request replaced it)
  *   network       fetch rejected (offline, DNS, CORS)
- *   schema        the body is not the v1 envelope, or the accessor's data
- *                 shape check failed (HTML error page, truncated JSON, a
- *                 field renamed upstream): never rendered as data
+ *   schema        not the v1 envelope, or the accessor's shape check failed:
+ *                 never rendered as data
  *   unserved      the route is not served by this deployment yet; no request
  *                 is made (see PENDING below)
  *   no_fixture    fixture mode and no fixture is registered for the request
@@ -57,6 +56,7 @@
     "/api/v1/assets/{id}/evidence",
     "/api/v1/assets/{id}/peers",
     "/api/v1/compare",
+    "/api/v1/ratings",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -81,18 +81,16 @@
     "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
   ];
 
-  // Routes research screens were designed against (#217–#220) that no
-  // handler serves yet. Requesting one answers { kind: "unserved" } without a
-  // network call, so a page shows "not available yet" instead of a 404 that
-  // reads as "this asset does not exist". Each leaves this list when its
-  // owner ships it and adds it to ROUTES above.
+  // Planned routes that no handler serves yet. Asking for one answers
+  // { kind: "unserved" } without a request, so no page reads its 404 as "this
+  // asset does not exist". Move it to ROUTES when it ships.
   var PENDING = {
     "/api/v1/assets/{id}/timeline": "asset history timeline (#218, S08)",
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
     "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
-    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
-    "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518)",
+    "/api/v1/dependencies/shared": "shared dependencies (issue 518)",
   };
 
   var KIND_BY_CODE = {
@@ -295,6 +293,7 @@
       compare: accessor("/api/v1/compare", [], function (d) {
         return isObj(d) && Array.isArray(d.subjects) && isObj(d.comparability) && typeof d.comparability.comparable === "boolean" && Array.isArray(d.comparability.checks) ? null : "no comparison verdict in the body";
       }),
+      ratings: accessor("/api/v1/ratings", [], isArr),
       coverage: accessor("/api/v1/coverage", [], null),
       resolve: accessor("/api/v1/resolve", [], null),
       excluded: accessor("/api/v1/excluded", [], isArr),
