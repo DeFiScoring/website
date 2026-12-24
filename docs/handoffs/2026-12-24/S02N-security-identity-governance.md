@@ -15,28 +15,28 @@ Branches start with `claude/wizardly-albattani-44tkze-s02n-`.
 
 | PR | Head | Branch | Issue | What it adds | Migration |
 |---|---|---|---|---|---|
-| #1580 | `455767c7` | `entry-parity` | #532 | Refreshes two recorded answers. **`main` fails without it. Merge first** | none |
 | #1475 | `1ce63190` | `1043-recovery` | #1043 | Pages recover after signing in again; the Alerts forms open; the welcome dialog keeps focus | none |
 | #1476 | `29e3002b` | `subject-alerts` | #227, #228, #811 | Alert rules on assets, watchlists and portfolios: durable claim, grouping, escalation, correction | 0071 |
 | #1500 | `cf628550` | `alert-inbox` | #721, #228, #811 | Alert inbox, acknowledgement, quiet hours. **Stacked on #1476** | 0075 |
-| #1480 | `affdc374` | `review-queue` | #235 | Research review queue routes and page | none |
+| #1480 | `80de16ee` | `review-queue` | #235 | Research review queue routes and page | none |
 | #1489 | `e3d9b6e3` | `incidents` | #232 | Reviewer incidents, and takeover from someone who lost access. **Stacked on #1480** | 0073 |
-| #1494 | `acff1372` | `console-history` | #244, #241 | Routes and pages for the read-only console | none |
-| #1504 | `769b990b` | `console-step-up` | #242 | Confirm a console change with a wallet signature | none |
+| #1494 | `d83aaf45` | `console-history` | #244, #241 | Routes and pages for the read-only console | none |
+| #1504 | `6fbc90f4` | `console-step-up` | #242 | Confirm a console change with a wallet signature | none |
 | #1509 | `f0b93d50` | `revocation-writer` | #751, #531 | Queues each revocation for the R2 ledger | 0076 |
-| #1515 | `796ebdb8` | `alert-reconcile` | #757 | A stopped scan no longer silences a rule; staff record whether an unconfirmed alert arrived | none |
+| #1515 | `52f6d21a` | `alert-reconcile` | #757 | A stopped scan no longer silences a rule; staff record whether an unconfirmed alert arrived | none |
 | #1529 | `e20e594e` | `1043-account` | #1043, #255 | Settings and Account say when a session has ended; two Settings buttons work again | none |
-| #1542 | `a190fe88` | `role-routes` | #239, #240, #243 | Routes for roles and the owner's lifecycle, off by default. **Stacked on #1504** | none |
-| #1576 | `9f9be7b3` | `owner-recovery` | #243 | Recovery request table and notices. **Stacked on #1542** | 0080 |
-| #1581 | `b46b554c` | `identity-link` | #238 | Passkey link for staff and the 403, off by default. **Stacked on #1576** | 0081 |
+| #1542 | `efb45659` | `role-routes` | #239, #240, #243 | Routes for roles and the owner's lifecycle, off by default. **Stacked on #1504** | none |
+| #1576 | `553b6f9d` | `owner-recovery` | #243 | Recovery request table and notices. **Stacked on #1542** | 0080 |
+| #1581 | `abd6d54e` | `identity-link` | #238 | Passkey link for staff, the 403 and a console section, off by default. **Stacked on #1576** | 0081 |
 
-**Merge order.** #1580, #1475, #1529, #1476, #1500, #1480, #1489, #1494, #1504, #1542,
+**Merge order.** #1579 (another session), #1475, #1529, #1476, #1500, #1480, #1489, #1494, #1504, #1542,
 #1576, #1581, #1509, #1515. Only the three stacks need their order. Apply each
 migration before the deploy that uses it. Migration slots come from
 session 03 on #200; the next free one is 0082.
 
-**`main` is red again.** `entry-parity` fails since #1400 and #1408 met; #1580
-fixes it. `worker-schema-compat` fails too; #1578 (another session) fixes it.
+**`main` is red again.** `entry-parity` and `worker-schema-compat` fail since
+#1400, #1373 and #1408 met. #1579, by another session, fixes both; #1580 was a
+duplicate and is closed.
 
 **Rules that came with #1400.** A new route needs a row in
 `docs/worker-routes.json`, and new lines in `worker/index.js` need an entry in
@@ -82,7 +82,7 @@ Browser suites: `SITE_OUT=<new folder> node scripts/build-site.mjs`, then
 | #1529 | `onboarding-a11y` 103/103, `security-authz-identity` 90/90 | 542 of 546 suites; its one real failure is fixed and passes |
 | #1542 | `admin-authz` 1,135/1,135, `roles` 177/177 | 543 of 546 suites; only the container failures |
 | #1576 | `owner-lifecycle` 115/115, `admin-authz` 1,149/1,149, `restore-guards` 32/32 | 543 of 546 suites; only the container failures. Run before the slot number changed; the suites it touches were run again |
-| #1581 | `identity-link` 120/120, `admin-authz` 1,326/1,326, `authz-identity-fields` 37/37 | 543 of 546 suites; only the container failures |
+| #1581 | `identity-link` 120/120, `admin-identity-a11y` 52/52 (virtual device), `admin-authz` 1,326/1,326, `authz-identity-fields` 37/37 | 545 of 550 suites; its two real failures are fixed and pass |
 
 **Session ended, every page (#1043).** Every page of the built site was opened with
 the API answering 401, 403 and 503: 576 page loads with default settings, 576
@@ -114,7 +114,7 @@ these changes.
 | #237 | Partly | Private owner record; the check in CI | Owner, integrator |
 | #239 | Code met | Cut-over: `AUTHZ_MODE` and the role mapping | Owner |
 | #240 | #1504, #1542 | Merge. The identity cell needs #238; node and credential routes belong to #214 and #210 | Integrator, owner |
-| #238 | Reopened by the owner. Passkey chosen; link, routes and 403 are built | Merge #1581; set the link lifetime and the passkey host; then the console pages | Owner, then engineering |
+| #238 | Reopened by the owner. Passkey chosen; link, routes, 403 and console section are built | Merge #1581; set the link lifetime and the passkey host; try a real device | Integrator, owner |
 | #243 | Reopened by the owner. #1542, #1576 | Merge both; waiting period; a way to send notices; a rehearsal outside production | Owner, integrator |
 | #242 | #1504 | Merge; set the 5-minute window; which actions (`STEP_UP_ENFORCE`); the usability test; a second method (#238) | Integrator, owner |
 | #244 | #1494 | Merge; see "For the next engineer" | Integrator |
@@ -145,7 +145,8 @@ Nothing was guessed. Unset values stay unset and the code refuses.
 
 ## For the next engineer
 
-1. Watch CI on the pull requests above and fix what fails.
+1. Watch CI on the pull requests above and fix what fails. A failed `Tests result`
+   that says `cancelled cancelled` is an older run that a newer push replaced.
 2. When a route first records a model review, it must compare the signed-in
    people, not only the roles. `reviewChange` in `worker/lib/model-change.js`
    compares roles, so one person with two roles would pass. No route calls it today.
