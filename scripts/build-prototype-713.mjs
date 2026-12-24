@@ -129,8 +129,8 @@ function board(file) {
 function rewriteLinks(tree, pass) {
   const canvasPass = Object.fromEntries(PASSES.filter((p) => p.canvas).map((p) => [p.canvas, p.id]));
   const fix = (href) => {
-    let m = /^([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
-    if (m) return `${m[1]}.html${m[2] || ""}`;
+    let m = /^([A-Za-z0-9_]+)\.dc\.html(\?[^#]*)?(#.*)?$/.exec(href);
+    if (m) return `${m[1]}.html${m[2] || ""}${m[3] || ""}`;
     m = /^\.\.\/(pass[1-5])\/([A-Za-z0-9_]+)\.dc\.html(#.*)?$/.exec(href);
     if (m) return `../${m[1]}/${m[2]}.html${m[3] || ""}`;
     m = /^https:\/\/claude\.ai\/artifact\/([A-Za-z0-9]+)(?:#artboard-([A-Za-z0-9_-]+))?$/.exec(href);
@@ -176,6 +176,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>`;
 
 function page({ pass, name, b, meta, deps }) {
