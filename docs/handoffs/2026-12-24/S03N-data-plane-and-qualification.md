@@ -17,6 +17,8 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | any | [#1388](https://github.com/DeFiScoring/website/pull/1388) | #146, #148, #201, #529 | Queue peaks in the baseline, skipped and running slots counted apart, source monitor in admin health |
 | any | [#1394](https://github.com/DeFiScoring/website/pull/1394) | #147, #197 | A chain that returns to an earlier block, empty replacement blocks and an interrupted reorg are all handled |
 | any | [#1469](https://github.com/DeFiScoring/website/pull/1469) | #755 | The write generation reaches the real D1 manifest. Expired evidence is no longer recreated silently after a restore |
+| any | [#1491](https://github.com/DeFiScoring/website/pull/1491) | #746 | Readings from one payload stay separate. A copy the service did not use no longer hides the one it used |
+| any | [#1492](https://github.com/DeFiScoring/website/pull/1492) | #206, #212, #215 | The production gateway reader matches the simulator on exported data. Tests only |
 
 ## Decision dossier
 
@@ -32,7 +34,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | #114 | Parent | #193, #194, #196, #197, #198, #201, #202, #203 |
 | #115 | Parent | Its child issues; host packaging and key storage (owner) |
 | #124 | Owner | Which checks CI must require, and the tolerances |
-| #144 | Owner | Acceptance passes on `main`. Scope item 4, scans reading stored observations, needs a decision |
+| #144 | Owner | Acceptance passes on `main`; this session confirmed the preview guard (#1385) independently. Scope item 4, scans reading stored observations, needs a decision |
 | #146 | Owner | Approve the freshness budgets; every one is still `approved: false` |
 | #147 | After merge | #1394, then recheck the list |
 | #148 | Dependency | Seven days of deployed job runs |
@@ -44,15 +46,15 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | #201 | Owner | The trigger, source credentials and where notices go. The admin view is in #1388 |
 | #202 | Open by design | A register that stays open until activation |
 | #203 | Owner | The isolated environment (#80) and expected monthly reads |
-| #206 | Dependency | Parity with a managed-provider adapter (#199) |
+| #206 | After merge | Parity with the managed gateway reader is in #1492 |
 | #207 | Dependency | The privately reported finding |
 | #208 | Owner | An approved policy row for each active chain. Code in #1390 |
 | #209 | Dependency | A public route that reads through the node pipeline. Code in #1390 |
 | #211 | Owner | The first non-EVM network, and its licence review |
-| #212 | Dependency | Parity with a managed-provider adapter (#199) |
+| #212 | After merge | #1492 |
 | #213 | Dependency | The private finding, a binding (#193) and a route |
 | #214 | After merge | #1390 |
-| #215 | Dependency | A managed adapter (#199); making the suite required is the owner's |
+| #215 | Dependency | A registered model version (#112), and a public response and page that show node data (#209). Making the suite required is the owner's. The managed gateway joins outcome 1 in #1492 |
 | #257 | After merge | #1396 |
 | #258 | After merge | #1390 |
 | #259 | After merge | #1390 |
@@ -60,7 +62,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | #531 | Owner | Isolated environment, revocation-ledger bucket, recovery targets, one real restore |
 | #712 | Parent | C1 to C12 and #832 |
 | #739 | Review | Design is on `main`; its four boxes need a reviewer |
-| #746 | Review | Fixed on `main`; needs a check by someone other than its author |
+| #746 | After merge | The issue's cases pass on `main`. The independent check found two more defects, fixed in #1491 |
 | #753 | Dependency | Design frames, and real telemetry |
 | #754 | Owner | A maximum rating age. Also open: Pages routing, withdrawal during a read, design frames. Code in #1382 |
 | #755 | Owner | Whether to bind the control object, then wire it and rehearse a remote restore |
@@ -93,6 +95,7 @@ Session `DFS-20261223-S03N`, 2026-12-23. Base `main` @ `89ee1cf5`. Claim: [#200]
 | What | Command | Result |
 |---|---|---|
 | All nine pull requests merged on `main` @ `89ee1cf5` | `npm test`, run in three parts | 443/443 suites, 28,142 checks |
+| All eleven merged on `main` @ `aed0ebd7` | `npm test`, run in two parts | 546/546 suites, 35,924 checks |
 | Pipeline rehearsal | `node test/pilot-rehearsal.mjs` | 24/24 |
 | Restore drill on local `workerd` | `node test/workerd-recovery-fence.mjs` | 59/59 |
 | Admin health in Chromium | `node test/admin-health-ui.mjs` | 16/16 |
@@ -111,6 +114,8 @@ Earlier passes over the combination found seven suites failing because of this s
 | #1394 | `53199c41` |
 | #1396 | `41638d9d` |
 | #1469 | `62896ec3` |
+| #1491 | `b27fde2f` |
+| #1492 | `030dad84` |
 | #1457 | the commit that adds this file |
 
 Synthetic data only. Hosted latency, CPU, queue age, restore time and gateway limits are not measured.
@@ -119,4 +124,4 @@ Synthetic data only. Hosted latency, CPU, queue age, restore time and gateway li
 
 1. When the hold on `main` ends, the integrator merges in the order above. Pull requests 1 to 4 can land first, or #1457 alone, which contains them.
 2. Register `workerd-recovery-fence` and `pilot-rehearsal` in `test/run.mjs`. Both are requested on #200.
-3. Recheck #147, #785, #214, #257, #258 and #259 on `main`, then close each with that evidence.
+3. Recheck #147, #206, #212, #746, #785, #214, #257, #258 and #259 on `main`, then close each with that evidence.
