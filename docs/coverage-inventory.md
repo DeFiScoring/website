@@ -79,9 +79,13 @@ Default environment: secrets `ETHERSCAN_API_KEY`; vars `ETH_RPC_URL` from `wrang
 Out of scope for the table above (input to the #115 capability registry); listed so a new outbound caller is noticed:
 
 - `worker/handlers/auth-google.js`
+- `worker/handlers/exposure.js`
 - `worker/handlers/gas.js`
-- `worker/index.js`
+- `worker/handlers/onchain.js`
+- `worker/handlers/protocol-score.js`
+- `worker/handlers/report-issue.js`
 - `worker/lib/email.js`
+- `worker/lib/etherscan-legacy.js`
 - `worker/lib/fx.js`
 - `worker/lib/ingest-adapters.js`
 - `worker/lib/protocols.js`
