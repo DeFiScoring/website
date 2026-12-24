@@ -43,6 +43,15 @@ screen reader runs by people. A link walk shows every phone screen can be reache
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
 the register resolves them against those folders.
 
+### Way back, empty, failure and recovery for prompts 01 to 11 (24 Dec 2026)
+
+57 entries (prompts 01 to 11) had no recorded way back, empty, failure or recovery state. Each of the
+228 cells was checked against the rendered boards: 176 were already drawn, 8 cannot occur (the cell
+says why) and 44 were missing. The 44 are now drawn, and `Coverage3` records all 228. The new states
+open from a board's own state control, from `?scenario=…` or by pressing the button named in
+`test/fixtures/prototype-713-states.json`; `test/prototype-713-states.cjs` checks them in CI.
+`pass4/A07` also stops showing Book North's report and figures under Book Ridge after a switch.
+
 ### Closing the remaining frames (19 Dec 2026)
 
 An audit of the 57 open entries against every board on main found 48 already covered by `pass4/` or

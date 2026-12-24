@@ -13,14 +13,14 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,h2:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
   <header style="padding: 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 2px">
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
       <h1 style="margin: 0; font-size: 19px">DeFi Scoring</h1>
-      <a href="Main.dc.html" style="font-size: 14px; min-height: 44px; display: flex; align-items: center">Hub</a>
+      <a href="Main.dc.html" style="font-size: 14px; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: flex-end">Hub</a>
     </div>
     <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · clock {{ clock }} UTC</div>
   </header>
@@ -39,9 +39,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         <sc-if value="{{ icLock }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg></sc-if>
         <sc-if value="{{ icWarn }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18v.5"></path></svg></sc-if>
         <sc-if value="{{ icInfo }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg></sc-if>
-        <h2 id="st" style="margin: 0; font-size: 22px">{{ title }}</h2>
+        <h2 id="st" tabindex="-1" style="margin: 0; font-size: 22px">{{ title }}</h2>
       </div>
-      <p style="margin: 0">{{ body }}</p>
+      <p role="{{ bodyRole }}" style="margin: 0">{{ body }}</p>
       <sc-for list="{{ facts }}" as="f" hint-placeholder-count="3">
         <div style="display: flex; gap: 10px; border-top: 1px solid #222; padding-top: 6px; font-size: 15px"><span style="flex: 0 0 110px; color: #A3A3A3">{{ f.k }}</span><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{ f.v }}</span></div>
       </sc-for>
@@ -129,6 +129,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
     <section aria-labelledby="nw" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
       <h2 id="nw" style="margin: 0; font-size: 16px">Network support</h2>
+      <sc-if value="{{ netNote }}" hint-placeholder-val="{{ true }}">
+        <p role="status" style="margin: 0; {{ netNoteStyle }}">{{ netNote }}</p>
+      </sc-if>
       <p style="margin: 0">Supported in research mode: <strong>Ethereum / Aave V3 Core</strong>, proposed coverage.</p>
       <details>
         <summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer">Unsupported in research mode (24)</summary>
@@ -164,7 +167,7 @@ class Component extends DCLogic {
       offline: { clock: '12:02:00', ic: 'warn', title: 'You are offline', banner: 'No connection since 12:01:40 UTC. Showing the last saved view, dated.',
         body: st.tries === 0 ? 'The live result for P-01 is not shown while offline. The last confirmed value is kept with its time.' : 'Still offline. We will not retry on our own more than once a minute.',
         facts: [['Last value', 'P-01 HF 1.25 · EX-104 · 12:00:00 UTC'], ['Live view', 'Not shown · offline'], ['Attempts', String(st.tries)]],
-        btn: 'Try again', act: () => this.setState(st.tries >= 1 ? { s: 'ok', tries: 0 } : { tries: st.tries + 1 }), links: [['Read offline help', 'T26Help.dc.html']],
+        btn: 'Try again', act: () => this.setState(st.tries >= 1 ? { s: 'ok', tries: 0 } : { tries: st.tries + 1 }, () => { const h = st.s === 'ok' && document.getElementById('st'); if (h) h.focus(); }), links: [['Read offline help', 'T26Help.dc.html']],
         kept: st.rtext ? 'Your unsent issue report draft stays in this tab: “' + st.rtext.slice(0, 80) + '”.' : 'An unsent issue report draft would stay in this tab until you send it or close the tab.' },
       forbidden: { clock: '12:00:18', ic: 'lock', title: 'You do not have access', body: 'This link needs an invitation from the workspace owner. We do not show what it contains.',
         facts: [['Signed in as', 'Member 41'], ['Request', 'Ask the owner to share it with you']],
@@ -211,6 +214,9 @@ class Component extends DCLogic {
       keptText: (st.rtext || '').slice(0, 140), rtext: st.rtext, rev: st.rev, rdiag: !!st.rdiag, rwhere: st.rwhere,
       sentLine: 'Page: ' + st.rwhere + (st.rdiag ? ' · diagnostics included' : ' · no diagnostics') + (st.rev ? ' · evidence ' + st.rev : '') + '.',
       pols, polTitle: pl[0], polItems: pl[1].map(([k, v]) => ({ k, v })),
+      netNote: st.s === 'offline' ? 'Network list not checked since the connection was lost at 12:01:40 UTC. This is the saved copy from 12:00:18 UTC and may have changed.' : (st.s === 'ok' ? 'Network list loaded at 12:03:30 UTC: 1 supported, 24 unsupported.' : ''),
+      netNoteStyle: st.s === 'offline' ? 'background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 8px 12px' : 'color: #C4C4C4',
+      bodyRole: st.s === 'offline' ? 'status' : null,
       tabs, clock: s.clock, banner: s.banner || '', title: s.title, body: s.body,
       icLock: s.ic === 'lock', icWarn: s.ic === 'warn', icInfo: s.ic === 'info',
       facts: s.facts.map(([k, v]) => ({ k, v })),

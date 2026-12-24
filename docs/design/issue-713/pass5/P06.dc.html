@@ -87,7 +87,9 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             </div>
             <sc-if value="{{ suppressed }}" hint-placeholder-val="{{ false }}">
               <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"><span aria-hidden="true">⊘</span><span>Comparison suppressed. 11:55:00 used hf-demo.1 and 12:00:00 used hf-demo.2 (specimen). Different models give numbers that cannot be compared. Re-run both readings with one model.</span></div>
+              <button type="button" onClick="{{ rerun }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Re-run both with hf-demo.1</button>
             </sc-if>
+            <sc-if value="{{ rerunDone }}" hint-placeholder-val="{{ false }}"><p id="rerun-ok" role="status" tabindex="-1" style="margin: 0">Re-run finished (simulated). Both readings now use hf-demo.1 (specimen). The hf-demo.2 result is kept, dated 12:00:00 UTC, and is not compared.</p></sc-if>
             <sc-if value="{{ diffOn }}" hint-placeholder-val="{{ true }}">
               <p style="margin: 0">P-01 health factor 1.31 at 11:55:00 → 1.25 at 12:00:00 UTC.</p>
               <div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 280px">
@@ -192,7 +194,7 @@ class Component extends DCLogic {
     const s = this.state;
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
     const tabs = [['wallet', 'Wallet'], ['market', 'Lending market'], ['collateral', 'Collateral']].map(([k, l]) => Object.assign(mk(s.tab === k), { label: l, pick: () => this.setState({ tab: k }) }));
-    const cmp = [['price', 'Price change'], ['model', 'Model change']].map(([k, l]) => Object.assign(mk(s.cmp === k), { label: l, pick: () => this.setState({ cmp: k }) }));
+    const cmp = [['price', 'Price change'], ['model', 'Model change']].map(([k, l]) => Object.assign(mk(s.cmp === k), { label: l, pick: () => this.setState({ cmp: k, rerun: false }) }));
     const F = (n, ok, st) => ({ name: n, sym: ok ? '✓' : (ok === null ? '⊖' : '✕'), st });
     let pageTitle, scaleName, scoreText, scoreNote, factors;
     if (s.tab === 'wallet') {
@@ -216,7 +218,8 @@ class Component extends DCLogic {
       isWallet: s.tab === 'wallet', isMarket: s.tab === 'market',
       legacyOpen: s.legacy ? 'true' : 'false', showLegacy: s.legacy, legacyLabel: s.legacy ? 'Hide the dated legacy value' : 'Show the dated legacy value', toggleLegacy: () => this.setState({ legacy: !s.legacy }),
       govMissing: s.gov, onGov: (e) => this.setState({ gov: e.target.checked }),
-      suppressed: s.cmp === 'model', diffOn: s.cmp === 'price',
+      suppressed: s.cmp === 'model' && !s.rerun, diffOn: s.cmp === 'price' || !!s.rerun,
+      rerunDone: !!s.rerun, rerun: () => this.setState({ rerun: true }, () => this.focusId('rerun-ok')),
       ev: E.map(([k, v]) => ({ k, v })), fullOn: full ? 'true' : 'false', fullLabel: full ? 'Show short values' : 'Show full values',
       toggleFull: () => this.setState({ full: !full }),
       copy: () => { const txt = E.map((r) => r[0] + '\t' + r[1]).join('\n'); const done = () => this.setState({ copyMsg: 'Copied ' + E.length + ' rows as tab-separated text.' }); try { navigator.clipboard.writeText(txt).then(done, () => this.setState({ copyMsg: 'Copy was blocked by the browser. Select the table to copy it.' })); } catch (e) { this.setState({ copyMsg: 'Copy is not available here. Select the table to copy it.' }); } },

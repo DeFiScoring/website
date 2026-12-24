@@ -40,7 +40,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
       </sc-for>
     </div>
     <sc-if value="{{ hasBanner }}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="background: {{ banBg }}; border: 1px solid {{ banBd }}; border-radius: 6px; padding: 12px 14px; color: {{ banFg }}; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div id="ban" role="status" tabindex="-1" style="background: {{ banBg }}; border: 1px solid {{ banBd }}; border-radius: 6px; padding: 12px 14px; color: {{ banFg }}; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
         <span>{{ banner }}</span>
         <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
           <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 14px; cursor: pointer">Retry loading house templates</button>
@@ -123,7 +123,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
             </div>
           </sc-if>
           <sc-if value="{{ noteDecided }}" hint-placeholder-val="{{ false }}">
-            <span style="margin-top: 6px; font-size: 14px; color: #C4C4C4">{{ noteDecision }}</span>
+            <span id="note-now" role="status" tabindex="-1" style="margin-top: 6px; font-size: 14px; color: #C4C4C4">{{ noteDecision }}</span>
           </sc-if>
         </fieldset>
         <div style="flex: 3 1 620px; min-width: 0; overflow-x: auto">
@@ -163,7 +163,9 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
                 <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
               </sc-for>
             </div>
-            <span style="font-size: 14px; color: #C4C4C4">{{ consentText }}</span>
+            <span id="consent-now" role="status" tabindex="-1" style="font-size: 14px; color: #C4C4C4">{{ consentText }}</span>
+            <sc-if value="{{ canRecord }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ recordConsent }}" style="align-self: flex-start; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">Record new consent (simulated)</button></sc-if>
+            <sc-if value="{{ recordDenied }}" hint-placeholder-val="{{ false }}"><span style="font-size: 14px; color: #C4C4C4">The Viewer role cannot record consent.</span></sc-if>
           </div>
           <div role="group" aria-label="Version to archive" style="display: flex; flex-direction: column; gap: 6px">
             <span style="font-size: 14px; color: #C4C4C4">Step 2 · version to archive</span>
@@ -228,6 +230,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:18px;height:18px}
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["ready","empty","failed","denied","recovered"],"default":"ready"},"$preview":{"width":1440,"height":2300}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { sc: null, tpl: 'exc', used: '', saved: false, rr: { reviewer: false, period: false }, note: 'open', full: false, consent: 'none', ver: 'd1' }; }
+  focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
   renderVals() {
     const s = this.state, sc = s.sc || (this.props.scenario ?? 'ready');
     const denied = sc === 'denied', empty = sc === 'empty', failed = sc === 'failed', recovered = sc === 'recovered';
@@ -302,7 +305,7 @@ class Component extends DCLogic {
     const arcWhy = unmet > 1 ? unmet + ' gates not met. Disabled: the archive service is a proposal and nothing is sent from this prototype.' : 'Only the service gate remains. Still disabled: the archive service is a proposal and nothing is sent from this prototype.';
     return {
       scen, hasBanner: !!B, banner: B ? B[0] : '', banBg: B ? B[1][0] : '', banBd: B ? B[1][1] : '', banFg: B ? B[1][2] : '', canRetry: B ? B[2] : false,
-      retry: () => this.setState({ sc: 'recovered' }),
+      retry: () => this.setState({ sc: 'recovered' }, () => this.focusId('ban')),
       builtins, house, houseOk, houseNo: !houseOk, houseText, hmBg: hm[0], hmBd: hm[1], hmFg: hm[2], d,
       useTpl: () => this.setState({ used: s.tpl }), useOff: usedThis || denied, useLabel: usedThis ? 'Applied to draft d1' : 'Use for draft d1',
       useFg: usedThis || denied ? '#A3A3A3' : '#0A0A0A', useBg: usedThis || denied ? 'transparent' : '#00F5FF', useBd: usedThis || denied ? '1px solid #3A3A3A' : '0',
@@ -310,10 +313,11 @@ class Component extends DCLogic {
       saveHouse: () => this.setState({ saved: true }), saveOff: denied || failed || s.saved, saveFg: denied || failed || s.saved ? '#A3A3A3' : '#F5F5F5',
       saveLabel: s.saved ? 'Saved as house template' : 'Save as house template',
       rules, unclassified: s.note === 'open', noteDecided: s.note !== 'open', noteDecision: noteShown ? 'Analyst note marked client-safe by you. Recorded with the version.' : 'Analyst note kept withheld from the client copy.',
-      keepNote: () => this.setState({ note: 'kept' }), releaseNote: () => this.setState({ note: 'safe' }), isDenied: denied,
+      keepNote: () => this.setState({ note: 'kept' }, () => this.focusId('note-now')), releaseNote: () => this.setState({ note: 'safe' }, () => this.focusId('note-now')), isDenied: denied,
       redRows, toggleFull: () => this.setState({ full: !s.full }), fullExp: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short address' : 'Show full address (author copy)',
       prevLines, prevPeriod: rr.period ? 'December 2026' : 'to 15 Dec 2026', prevNoteLabel: t.secs.includes('Analyst note') ? ' · Note: ' + (noteShown ? NOTE : 'withheld') : '',
       tplName: t.name, prevClient: 'Client [REDACTED]', prevAddr: 'reference W1', prevAuthor: rr.reviewer ? 'Advisor team' : 'Analyst 2 · Reviewer 1', prevNote: noteShown ? NOTE : 'withheld',
+      canRecord: (s.consent === 'wd' || s.consent === 'exp') && !denied, recordDenied: (s.consent === 'wd' || s.consent === 'exp') && denied, recordConsent: () => this.setState({ consent: 'rec' }, () => this.focusId('consent-now')),
       consents, consentText: ct, versions, verLabel: s.ver === 'v3' ? 'approved v3' : 'draft d1 (not archivable)', gates, arcWhy, arcFg: '#FDE68A'
     };
   }

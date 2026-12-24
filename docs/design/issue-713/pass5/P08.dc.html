@@ -33,7 +33,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
   <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0">
     <header style="flex: none; padding: 6px {{ hpad }} 8px {{ hpad }}; border-bottom: 1px solid #1F1F27; display: flex; flex-direction: column; gap: 4px">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-height: 44px">
-        <h1 style="margin: 0; font-size: {{ h1Fs }}; font-weight: 700">Reports</h1>
+        <h1 id="r-h" tabindex="-1" style="margin: 0; font-size: {{ h1Fs }}; font-weight: 700">Reports</h1>
         <label style="display: flex; align-items: center; gap: 6px; font-size: 14px; color: #A3A3B2">State
           <select value="{{ sc }}" onChange="{{ onSc }}" aria-label="Research state shown" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px">
             <sc-for list="{{ scOpts }}" as="o" hint-placeholder-count="9"><option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.l }}</option></sc-for>
@@ -48,12 +48,24 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           <div style="display: flex; gap: 8px; align-items: center; font-weight: 700; color: {{ st.fg }}"><span aria-hidden="true">{{ st.sym }}</span><span>{{ st.label }}</span></div>
           <p style="margin: 0">{{ st.what }}</p>
           <p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ st.rely }}</p>
-          <sc-if value="{{ st.hasAction }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ st.act }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">{{ st.action }}</button></sc-if>
+          <sc-if value="{{ st.hasAction }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ st.act }}" disabled="{{ st.off }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start; opacity: {{ st.op }}">{{ st.action }}</button></sc-if>
+          <sc-if value="{{ st.result }}" hint-placeholder-val="{{ false }}"><p id="st-result" tabindex="-1" style="margin: 0">{{ st.result }}</p></sc-if>
+          <sc-if value="{{ st.back }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ st.back }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Back to my report</button></sc-if>
           <sc-if value="{{ st.hasLink }}" hint-placeholder-val="{{ false }}"><a href="{{ st.href }}" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">{{ st.action }}</a></sc-if>
         </section>
       </sc-if>
+      <sc-if value="{{ errored }}" hint-placeholder-val="{{ false }}">
+        <section aria-labelledby="xe-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+          <h2 id="xe-h" style="margin: 0; font-size: 16px; font-weight: 600">On this device (not archived)</h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <a href="{{ csvHref }}" download="{{ csvName }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none">Download CSV</a>
+            <a href="{{ jsonHref }}" download="{{ jsonName }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none">Download JSON</a>
+          </div>
+          <p style="margin: 0; font-size: 14px; color: #A3A3B2">Files are made in this page. Nothing is uploaded.</p>
+        </section>
+      </sc-if>
       <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"><span aria-hidden="true" style="font-weight: 700">{{ st.sym }}</span><div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 4px"><strong>{{ st.label }}</strong><span>{{ st.what }}</span><span style="font-size: 14px">{{ st.rely }}</span></div></div>
+        <div id="st-banner" role="status" tabindex="-1" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"><span aria-hidden="true" style="font-weight: 700">{{ st.sym }}</span><div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 4px"><strong>{{ st.label }}</strong><span>{{ st.what }}</span><span style="font-size: 14px">{{ st.rely }}</span></div></div>
       </sc-if>
       <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
 
@@ -83,7 +95,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           </section>
 
           <section aria-labelledby="e-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
-            <h2 id="e-h" style="margin: 0; font-size: 18px; font-weight: 700">Sections</h2>
+            <div role="status" style="display: flex; flex-direction: column">
+              <h2 id="e-h" style="margin: 0; font-size: 18px; font-weight: 700">Sections</h2>
+              <sc-if value="{{ none }}" hint-placeholder-val="{{ false }}">
+                <div style="margin-top: 10px; border: 1px solid #3A3A46; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px"><strong><span aria-hidden="true">∅</span> No sections chosen</strong><span>{{ noneText }}</span></div>
+              </sc-if>
+            </div>
             <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
               <sc-for list="{{ secs }}" as="x" hint-placeholder-count="8">
                 <li style="display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #26262E; padding-bottom: 6px">
@@ -93,7 +110,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
                 </li>
               </sc-for>
             </ol>
-            <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap"><span style="font-size: 14px; color: #A3A3B2">As of (frozen)</span><span>12:00:00 UTC · EX-104 pinned</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap"><span style="font-size: 14px; color: #A3A3B2">As of (frozen)</span><span>{{ pinLine }}</span></div>
             <label for="cur" style="font-size: 14px; color: #A3A3B2">Currency</label>
             <select id="cur" value="{{ cur }}" onChange="{{ onCur }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option value="USD">USD</option><option value="EUR">EUR</option></select>
             <sc-if value="{{ eur }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 14px; color: #A3A3B2">EUR rate [FX SOURCE NOT SET]. Figures stay in USD and are labelled USD.</p></sc-if>
@@ -109,28 +126,41 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 
           <section aria-labelledby="p-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
             <h2 id="p-h" tabindex="-1" style="margin: 0; font-size: 18px; font-weight: 700">Preview and export</h2>
+            <sc-if value="{{ pvMsg }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0"><span aria-hidden="true">✓</span> {{ pvMsg }}</p></sc-if>
             <div role="group" aria-label="Paper size" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
               <sc-for list="{{ papers }}" as="pp" hint-placeholder-count="2"><button type="button" aria-pressed="{{ pp.on }}" onClick="{{ pp.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ pp.fg }}; background: {{ pp.bg }}; border: 1px solid {{ pp.bd }}">{{ pp.label }}</button></sc-for>
             </div>
             <article aria-label="Report preview" style="background: #F5F5F7; color: #141414; border-radius: 4px; padding: 14px; aspect-ratio: {{ ratio }}; overflow-y: auto; font-size: 14px; display: flex; flex-direction: column; gap: 6px; max-height: 520px">
               <strong style="font-size: 16px">{{ reportTitle }}</strong>
-              <span>{{ clientLine }} · as of 12:00:00 UTC · EX-104 · {{ paperName }}</span>
-              <span style="font-weight: 600; color: #6B4E00">Exceptions-only: 1 of 3 positions assessed. Not a complete assessment.</span>
+              <span>{{ clientLine }} · as of 12:00:00 UTC · {{ evId }} · {{ paperName }}</span>
+              <span style="font-weight: 600; color: #6B4E00">{{ covLine }}</span>
+              <sc-if value="{{ pvEmpty }}" hint-placeholder-val="{{ false }}">
+                <div style="border-top: 1px solid #C8C8D0; padding-top: 10px; display: flex; flex-direction: column; gap: 8px"><strong style="font-size: 16px">{{ pvEmptyTitle }}</strong><span style="font-size: 16px">{{ pvEmptyText }}</span><button type="button" onClick="{{ usePosition }}" style="align-self: flex-start; min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #141414; background: transparent; border: 1px solid #525252; border-radius: 6px; cursor: pointer">Use Position review</button></div>
+              </sc-if>
               <sc-for list="{{ preview }}" as="pv" hint-placeholder-count="6"><div style="border-top: 1px solid #C8C8D0; padding-top: 4px"><strong>{{ pv.name }}</strong><div>{{ pv.body }}</div></div></sc-for>
             </article>
             <h3 style="margin: 0; font-size: 16px; font-weight: 600">On this device (not archived)</h3>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-              <a href="{{ csvHref }}" download="{{ csvName }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none">Download CSV</a>
+              <sc-if value="{{ csvOk }}" hint-placeholder-val="{{ true }}"><a href="{{ csvHref }}" download="{{ csvName }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none">Download CSV</a></sc-if>
+              <sc-if value="{{ csvFailed }}" hint-placeholder-val="{{ false }}"><button type="button" disabled aria-describedby="csv-fail" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; opacity: 0.6">Download CSV</button></sc-if>
               <a href="{{ jsonHref }}" download="{{ jsonName }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none">Download JSON</a>
-              <button type="button" onClick="{{ print }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Print or save as PDF</button>
+              <button type="button" onClick="{{ print }}" disabled="{{ none }}" aria-describedby="{{ printDesc }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; opacity: {{ printOp }}">Print or save as PDF</button>
             </div>
+            <sc-if value="{{ none }}" hint-placeholder-val="{{ false }}"><p id="print-why" style="margin: 0; font-size: 14px; color: #A3A3B2">Print or save as PDF: Turn a section on first.</p><p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ filesNote }}</p></sc-if>
+            <sc-if value="{{ csvFailed }}" hint-placeholder-val="{{ false }}">
+              <div role="alert" id="csv-fail" style="border: 1px solid #E8E8F0; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px"><strong><span aria-hidden="true">!</span> CSV was not made</strong><span>This browser stopped the file at 12:04 UTC (simulated). No file was saved and nothing was uploaded. Your draft is unchanged.</span><span style="font-size: 14px; color: #A3A3B2">{{ stillWorks }}</span></div>
+              <button type="button" onClick="{{ remakeCsv }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Make the CSV again</button>
+            </sc-if>
+            <sc-if value="{{ csvMade }}" hint-placeholder-val="{{ false }}"><p id="csv-made" role="status" tabindex="-1" style="margin: 0"><span aria-hidden="true">✓</span> CSV made at 12:05 UTC on the second try (simulated). Same draft, as of 12:00:00 UTC, EX-104. 3 positions listed, 1 of 3 assessed.</p></sc-if>
             <p style="margin: 0; font-size: 14px; color: #A3A3B2">Files are made in this page. Nothing is uploaded.</p>
             <h3 style="margin: 0; font-size: 16px; font-weight: 600">Issue</h3>
             <button type="button" disabled="{{ true }}" aria-describedby="why-no" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; opacity: 0.6">Issue as complete assessment</button>
-            <p id="why-no" style="margin: 0; font-size: 14px; color: #A3A3B2">Blocked: P-02 price missing and P-03 unsupported. 1 of 3 positions assessed.</p>
+            <p id="why-no" style="margin: 0; font-size: 14px; color: #A3A3B2">{{ whyNo }}</p>
             <sc-if value="{{ personal }}" hint-placeholder-val="{{ true }}">
-              <button type="button" onClick="{{ issuePersonal }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer">Issue exceptions-only report</button>
+              <button type="button" onClick="{{ issuePersonal }}" disabled="{{ issueOff }}" aria-describedby="{{ issueDesc }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer; opacity: {{ issueOp }}">Issue exceptions-only report</button>
+              <sc-if value="{{ issueOff }}" hint-placeholder-val="{{ false }}"><p id="why-ex" style="margin: 0; font-size: 14px; color: #A3A3B2">{{ issueWhy }}</p></sc-if>
             </sc-if>
+            <sc-if value="{{ harborClient }}" hint-placeholder-val="{{ false }}"><p style="margin: 0">Client review steps are drawn for Book North only in this prototype.</p></sc-if>
             <sc-if value="{{ client }}" hint-placeholder-val="{{ false }}">
               <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ consent }}" onChange="{{ onConsent }}" style="width: 22px; height: 22px"> Client consents to a signed copy stored on the server (simulated, nothing is sent)</label>
               <label for="rv" style="font-size: 14px; color: #A3A3B2">Reviewer</label>
@@ -156,16 +186,38 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry","expired","nosections","exportfail","noexceptions"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { kind: 'personal', tpl: 'position', order: ["Executive summary","Exposure","Stress","Alerts","Coverage exceptions","Analyst note","Methodology","Evidence appendix"], inc: { 'Alerts': false }, cur: 'USD', hideClient: false, shortAddr: true, note: '', paper: 'A4', drafts: [], saveMsg: '', consent: false, reviewer: 'Reviewer 1', step: 0, events: [] }); }
+  constructor(p) {
+    super(p); const sc = (p && p.scenario) || 'default';
+    this.state = Object.assign({ sc, cur: 'USD', hideClient: false, shortAddr: true, paper: 'A4', books: {}, linkAsked: false, csvMade: false, pvMsg: '' }, this.fresh(), sc === 'noexceptions' ? this.packet() : (sc === 'nosections' ? this.blank() : {}));
+  }
+  componentDidMount() { if (this.state.sc === 'exportfail') this.showId('csv-fail'); }
+  // One draft per book. The No exceptions state is another book, so Book North's draft is set aside and restored.
+  fresh() { return { kind: 'personal', tpl: 'position', order: ["Executive summary","Exposure","Stress","Alerts","Coverage exceptions","Analyst note","Methodology","Evidence appendix"], inc: { 'Alerts': false }, note: '', drafts: [], saveMsg: '', consent: false, reviewer: 'Reviewer 1', step: 0, events: [] }; }
+  packet() { return { tpl: 'exceptions', inc: { 'Stress': false, 'Alerts': false } }; }
+  blank() { return { tpl: 'blank', inc: Object.fromEntries(this.fresh().order.map((x) => [x, false])) }; }
+  toSc(v, more, cb) {
+    const s = this.state, bookOf = (x) => x === 'noexceptions' ? 'harbor' : 'north', from = bookOf(s.sc), to = bookOf(v);
+    const p = { sc: v, linkAsked: false, csvMade: false, pvMsg: '' };
+    if (from !== to) {
+      const keep = {}; Object.keys(this.fresh()).forEach((k) => { keep[k] = s[k]; });
+      p.books = Object.assign({}, s.books, { [from]: keep });
+      Object.assign(p, s.books[to] || this.fresh(), to === 'harbor' ? this.packet() : {});
+    }
+    // Leaving the No sections state puts back the sections that were on before it was picked.
+    if (s.sc === 'nosections' && v !== s.sc && to === 'north') Object.assign(p, s.before || { tpl: 'position', inc: { 'Alerts': false } });
+    if (v === 'nosections' && v !== s.sc) { p.before = { tpl: p.tpl || s.tpl, inc: p.inc || s.inc }; Object.assign(p, this.blank()); }
+    this.setState(Object.assign(p, more || {}), cb);
+  }
+  showId(id) { const el = document.getElementById(id), m = el && el.closest('main'); if (m) m.scrollTop += el.getBoundingClientRect().top - m.getBoundingClientRect().top - 230; }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
     const wide = vw >= 1024, tiny = vw <= 340, narrow = !wide;
     const sfx = wide ? '_1440' : (tiny ? '_320' : '');
     const sc = this.state.sc || 'default';
-    const go = (v) => () => this.setState({ sc: v });
+    const go = (v) => () => this.toSc(v, null, () => this.focusId(document.getElementById('st-banner') ? 'st-banner' : 'r-h'));
     const ST = {
       loading: { sym: '◌', label: 'Loading', fg: '#A3A3B2', what: 'Reading the simulated fixture. No figure is shown until it resolves.', rely: 'Nothing from an earlier reading stays on screen while this loads.' },
       empty: { sym: '∅', label: 'Nothing to show', fg: '#A3A3B2', what: 'Nothing exists here yet.', rely: 'An empty list is an observed empty result. It is not a zero.', action: 'Open the sample book', to: 'default' },
@@ -190,7 +242,7 @@ class Component extends DCLogic {
       nav: [tab('Overview', 'P03'), tab('Positions', 'P04'), tab('Alerts', 'P05'), tab('Reports', 'P08'), tab('More', 'P02')],
       rail2: [tab('Landing', 'P01'), tab('Scores and evidence', 'P06'), tab('Plans', 'P09'), tab('Research directory', 'P13'), tab('System and fixture', 'P00')],
       scOpts: opts.map(([v, l]) => ({ v, l, sel: v === sc })),
-      onSc: (e) => this.setState({ sc: e.target.value }),
+      onSc: (e) => { const v = e.target.value; this.toSc(v, null, () => { if (v === 'exportfail') this.showId('csv-fail'); }); },
       pad: wide ? '24px 32px 40px 32px' : (tiny ? '12px 14px 20px 14px' : '14px 20px 24px 20px'),
       hpad: wide ? '32px' : (tiny ? '14px' : '20px'),
       tabFs: tiny ? '13px' : '14px', h1Fs: tiny ? '20px' : (wide ? '26px' : '22px'),
@@ -206,21 +258,38 @@ class Component extends DCLogic {
     const b = this.baseVals('P08', {
       empty: { what: 'No reports or drafts yet.', rely: 'Your local export toolkit is unchanged and still available.', action: 'Choose a template', to: 'default' },
       denied: { what: 'Client issue needs the client review permission, which this account does not have.', rely: 'Personal reports for your own book still work: create, save, preview and export on this device.', action: 'Back to my report', href: null, to: 'default' },
-      error: { what: 'The server render failed (simulated). Nothing was issued.', rely: 'Your draft is kept on this device. Local CSV, JSON and print still work.', action: 'Retry render', to: 'retry' },
-      stale: { what: 'This draft is frozen at 12:00:00 UTC (EX-104). Newer readings will not change it.', rely: 'To use newer data, start a new version; this one stays as it is.' }
-    }, { options: [['expired', 'Expired link']], blocked: ['expired'] });
+      error: { what: 'The server render failed (simulated). Nothing was issued.', rely: 'Your draft is kept on this device. CSV and JSON below still work. Print needs the preview, so retry the render first.', action: 'Retry render', to: 'retry' },
+      stale: { what: 'This draft is frozen at 12:00:00 UTC (EX-104). Newer readings will not change it.', rely: 'To use newer data, start a new version; this one stays as it is.' },
+      noexceptions: { sym: '∅', label: 'No exceptions', what: 'Book Harbor · C-021. 1 of 1 positions assessed at 12:00:00 UTC.', rely: 'The exceptions-only packet has nothing to list. Your Book North draft is set aside unchanged.' }
+    }, { options: [['expired', 'Expired link'], ['nosections', 'No sections'], ['exportfail', 'Export failed'], ['noexceptions', 'No exceptions']], blocked: ['expired'] });
     if (b.sc === 'denied') { b.st.hasAction = true; b.st.hasLink = false; }
-    if (b.sc === 'expired') Object.assign(b.st, { sym: '⏱', label: 'Link expired', fg: '#FACC15', what: 'This review link expired at 2026-12-24 12:00 UTC.', rely: 'The approved version is unchanged. The owner can send a new link (simulated).', hasAction: true, hasLink: false, action: 'Request a new link', act: () => this.setState({ sc: 'default' }) });
-    const s = this.state, sc = b.sc;
+    if (b.sc === 'expired') Object.assign(b.st, { sym: '⏱', label: 'Link expired', fg: '#FACC15', what: 'This review link expired at 2026-12-24 12:00 UTC.', rely: 'The approved version is unchanged. The owner can send a new link (simulated).', hasAction: true, hasLink: false, action: this.state.linkAsked ? 'Request recorded' : 'Request a new link', off: this.state.linkAsked, back: b.st.act, act: () => this.setState({ linkAsked: true }, () => this.focusId('st-result')),
+      result: this.state.linkAsked ? 'Request recorded (simulated, nothing was sent). The report owner decides whether to send a new link. This link stays expired and the approved version is unchanged.' : '' });
+    b.st.op = b.st.off ? '0.6' : '1';
+    const s = this.state, sc = b.sc, harbor = sc === 'noexceptions';
+    if (harbor) b.banner = true;
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
     const kinds = [['personal', 'My report (Pro)'], ['client', 'Client issue (review)']].map(([k, l]) => Object.assign(mk(s.kind === k), { label: l, pick: () => this.setState({ kind: k }) }));
     const T = [['position', 'Position review', 'Your own book. Save, reopen and export on this device.'], ['exceptions', 'Exceptions-only packet', 'Lists what could not be assessed, and why.'], ['client', 'Client review', 'Needs a reviewer before issue. Separate permission.'], ['blank', 'Blank', 'Start with the sections off.']];
-    const templates = T.map(([k, n, d]) => { const on = s.tpl === k; return { name: n, desc: d, on: on ? 'true' : 'false', bg: on ? '#14141C' : 'transparent', bd: on ? '#00F5FF' : '#26262E', pick: () => this.setState({ tpl: k, kind: k === 'client' ? 'client' : s.kind, inc: k === 'blank' ? Object.fromEntries(s.order.map((x) => [x, false])) : (k === 'exceptions' ? { 'Stress': false, 'Alerts': false } : { 'Alerts': false }) }) }; });
+    const live = sc === 'nosections' ? 'default' : sc; // turning a section on ends the No sections state
+    const incFor = (k) => k === 'blank' ? Object.fromEntries(s.order.map((x) => [x, false])) : (k === 'exceptions' ? { 'Stress': false, 'Alerts': false } : { 'Alerts': false });
+    const templates = T.map(([k, n, d]) => { const on = s.tpl === k; return { name: n, desc: d, on: on ? 'true' : 'false', bg: on ? '#14141C' : 'transparent', bd: on ? '#00F5FF' : '#26262E', pick: () => this.setState({ tpl: k, kind: k === 'client' ? 'client' : s.kind, inc: incFor(k), pvMsg: '', sc: k === 'blank' ? sc : live }) }; });
     const inc = (x) => s.inc[x] !== false;
     const mv = (i, d) => () => { const o = s.order.slice(); const t = o[i]; o[i] = o[i + d]; o[i + d] = t; const name = t.replace(/\W+/g, ''); const j = i + d, dir = j === 0 ? 'dn-' : (j === o.length - 1 ? 'up-' : (d < 0 ? 'up-' : 'dn-')); this.setState({ order: o }, () => this.focusId(dir + name)); };
-    const secs = s.order.map((x, i) => ({ name: x, inc: inc(x), upId: 'up-' + x.replace(/\W+/g, ''), downId: 'dn-' + x.replace(/\W+/g, ''), first: i === 0, last: i === s.order.length - 1, up: mv(i, -1), down: mv(i, 1), toggle: () => this.setState({ inc: Object.assign({}, s.inc, { [x]: !inc(x) }) }) }));
-    const A = '1 of 3 positions assessed';
-    const BODY = {
+    const secs = s.order.map((x, i) => ({ name: x, inc: inc(x), upId: 'up-' + x.replace(/\W+/g, ''), downId: 'dn-' + x.replace(/\W+/g, ''), first: i === 0, last: i === s.order.length - 1, up: mv(i, -1), down: mv(i, 1), toggle: () => this.setState({ inc: Object.assign({}, s.inc, { [x]: !inc(x) }), pvMsg: '', sc: live }) }));
+    const none = !s.order.some(inc), nothing = harbor && s.tpl === 'exceptions';
+    const noneText = 'Every section is off, so there is nothing to preview or print. Turn a section on, or start from Position review.';
+    const A = harbor ? '1 of 1 positions assessed' : '1 of 3 positions assessed';
+    const BODY = harbor ? {
+      'Executive summary': 'H-01 health factor 1.62, observed and provisional. ' + A + '. This does not mean the book is safe.',
+      'Exposure': 'Known debt $3,100.00 (' + A + ') · eligible collateral not in this fixture, not zero.',
+      'Stress': 'No stress result for H-01 in this fixture. Not shown as zero.',
+      'Alerts': 'No rule fired for H-01.',
+      'Coverage exceptions': 'None. ' + A + ' at 12:00:00 UTC.',
+      'Analyst note': s.note.trim() || '[No note written]',
+      'Methodology': 'hf-demo.1 specimen model. Health factor = weighted collateral ÷ debt.',
+      'Evidence appendix': '[EVIDENCE ID] · block 24,000,000 · 12:00:00 UTC. Read time and contract are not in this fixture.'
+    } : {
       'Executive summary': 'P-01 health factor 1.25. P-02 could not be assessed (price missing). P-03 on Base unsupported. ' + A + '.',
       'Exposure': 'Known debt $8,000.00 (' + A + ') · eligible collateral $12,500.00 (' + A + ') · P-02 not assessed (its sUSD-E debt has no price), not zero · P-03 excluded.',
       'Stress': 'P-01 at −15%: HF 1.0625, $500.00 above threshold (' + A + '). At −20%: at threshold. At −25%: 0.9375. Illustrative, no fees or interest.',
@@ -230,15 +299,16 @@ class Component extends DCLogic {
       'Methodology': 'hf-demo.1 specimen model. Health factor = weighted collateral ÷ debt.',
       'Evidence appendix': 'EX-104 · block 24,000,000 · 12:00:00 UTC · read 12:00:18 UTC · ' + (s.shortAddr ? 'contract 0xA11C…DE01' : 'contract 0xA11CE00000000000000000000000000000C0DE01') + ' (synthetic).'
     };
-    const preview = s.order.filter(inc).map((x) => ({ name: x, body: BODY[x] }));
-    const client = s.hideClient ? 'Client [redacted]' : 'Book North · C-017';
-    const rows = [['P-01', 'Ethereum Aave V3 Core', 'finalized', '12500.00', '8000.00', '1.25', ''], ['P-02', 'Ethereum Aave V3 Core', 'unavailable', '1024.46', '', '', 'sUSD-E debt price missing since 11:58:00 UTC'], ['P-03', 'Base', 'unsupported', '', '', '', 'network not supported in research mode']];
-    const csv = ['report_id,client,as_of_utc,evidence,position,network,status,collateral_usd,debt_usd,health_factor,assessed,note'].concat(rows.map((r) => ['DRAFT-1', s.hideClient ? '[redacted]' : 'C-017', '2026-12-17T12:00:00Z', 'EX-104', r[0], r[1], r[2], r[3], r[4], r[5], '1 of 3', r[6]].join(','))).join('\n');
-    const json = JSON.stringify({ report_id: 'DRAFT-1', kind: s.kind === 'client' ? 'client_issue_draft' : 'personal', simulated: true, client: s.hideClient ? null : 'C-017', as_of: '2026-12-17T12:00:00Z', evidence: { id: 'EX-104', block: 24000000, block_time: '12:00:00Z', read_time: '12:00:18Z', model: 'hf-demo.1' }, assessed: { count: 1, of: 3, note: 'count of positions, not share of value' }, totals: { known_debt_usd: '8000.00', eligible_collateral_usd: '12500.00', assessed: '1 of 3' }, positions: rows.map((r) => ({ id: r[0], network: r[1], status: r[2], collateral_usd: r[3] || null, debt_usd: r[4] || null, health_factor: r[5] || null, reason: r[6] || null })), sections: s.order.filter(inc), complete_assessment: false }, null, 2);
+    const preview = (nothing ? [] : s.order).filter(inc).map((x) => ({ name: x, body: BODY[x] }));
+    const client = s.hideClient ? 'Client [redacted]' : (harbor ? 'Book Harbor · C-021' : 'Book North · C-017');
+    const cid = harbor ? 'C-021' : 'C-017', evId = harbor ? '[EVIDENCE ID]' : 'EX-104', cov = harbor ? '1 of 1' : '1 of 3';
+    const rows = harbor ? [['H-01', 'Ethereum', 'observed_provisional', '', '3100.00', '1.62', 'collateral value not in this fixture']] : [['P-01', 'Ethereum Aave V3 Core', 'finalized', '12500.00', '8000.00', '1.25', ''], ['P-02', 'Ethereum Aave V3 Core', 'unavailable', '1024.46', '', '', 'sUSD-E debt price missing since 11:58:00 UTC'], ['P-03', 'Base', 'unsupported', '', '', '', 'network not supported in research mode']];
+    const csv = ['report_id,client,as_of_utc,evidence,position,network,status,collateral_usd,debt_usd,health_factor,assessed,note'].concat(rows.map((r) => ['DRAFT-1', s.hideClient ? '[redacted]' : cid, '2026-12-17T12:00:00Z', evId, r[0], r[1], r[2], r[3], r[4], r[5], cov, r[6]].join(','))).join('\n');
+    const json = JSON.stringify({ report_id: 'DRAFT-1', kind: s.kind === 'client' ? 'client_issue_draft' : 'personal', simulated: true, client: s.hideClient ? null : cid, as_of: '2026-12-17T12:00:00Z', evidence: harbor ? { id: null, reason: 'evidence ID [EVIDENCE ID] not set in this fixture', block: 24000000, block_time: '12:00:00Z', read_time: null, model: 'hf-demo.1' } : { id: 'EX-104', block: 24000000, block_time: '12:00:00Z', read_time: '12:00:18Z', model: 'hf-demo.1' }, assessed: { count: 1, of: rows.length, note: 'count of positions, not share of value' }, totals: harbor ? { known_debt_usd: '3100.00', eligible_collateral_usd: null, reason: 'collateral value not in this fixture', assessed: cov } : { known_debt_usd: '8000.00', eligible_collateral_usd: '12500.00', assessed: '1 of 3' }, positions: rows.map((r) => ({ id: r[0], network: r[1], status: r[2], collateral_usd: r[3] || null, debt_usd: r[4] || null, health_factor: r[5] || null, reason: r[6] || null })), sections: s.order.filter(inc), complete_assessment: false }, null, 2);
     const flow = [
-      ['Send to ' + s.reviewer + ' for review', !s.consent ? 'Needs consent first' : null, 'Review requested from ' + s.reviewer + '. Draft v1 locked while in review.'],
+      ['Send to ' + s.reviewer + ' for review', none ? 'Turn a section on first' : (!s.consent ? 'Needs consent first' : null), 'Review requested from ' + s.reviewer + '. Draft v1 locked while in review.'],
       ['Simulate reviewer: request changes', null, s.reviewer + ' requested changes: “Explain why P-02 is missing in the analyst note.”'],
-      ['Resubmit with changes', null, 'v1 resubmitted with an analyst note.'],
+      ['Resubmit with changes', none ? 'Turn a section on first' : null, 'v1 resubmitted with an analyst note.'],
       ['Simulate reviewer: approve', null, 'Approved as v2 · exceptions-only · immutable · signed copy stored (simulated).'],
       ['Issue a correction (v3 replaces v2)', null, 'v3 issued as a correction. v2 stays readable and is marked “Replaced by v3”.']
     ];
@@ -246,21 +316,33 @@ class Component extends DCLogic {
     const ev = s.events.slice();
     if (sc === 'retry') ev.unshift({ sym: '↻', text: 'Render retried at 12:03:40 UTC and completed. The draft was not changed.' });
     return Object.assign(b, {
+      errored: sc === 'error', none, noneText, pinLine: harbor ? '12:00:00 UTC · [EVIDENCE ID]' : '12:00:00 UTC · EX-104 pinned', evId,
+      covLine: harbor ? A + '.' : 'Exceptions-only: 1 of 3 positions assessed. Not a complete assessment.',
+      pvMsg: s.pvMsg, pvEmpty: none || nothing, pvEmptyTitle: none ? 'No sections chosen' : 'No coverage exceptions',
+      pvEmptyText: none ? noneText : '1 of 1 positions assessed at 12:00:00 UTC, so this packet has nothing to list. This does not mean the book is safe.',
+      usePosition: () => this.setState({ sc: live, tpl: 'position', inc: incFor('position'), pvMsg: 'Position review applied. 7 of 8 sections are on; Alerts is off.' }, () => this.focusId('p-h')),
+      csvFailed: sc === 'exportfail', csvOk: sc !== 'exportfail', csvMade: s.csvMade, stillWorks: none ? 'JSON still works.' : 'JSON and print still work.',
+      remakeCsv: () => this.toSc('default', { csvMade: true }, () => this.focusId('csv-made')),
+      filesNote: (sc === 'exportfail' ? 'JSON can still be made. It lists ' : 'CSV and JSON can still be made. They list ') + (harbor ? 'the 1 position; the empty collateral value carries its reason, never 0.' : 'all 3 positions; empty values for P-02 and P-03 carry their reason, never 0.'),
+      printDesc: none ? 'print-why' : null, printOp: none ? '0.6' : '1',
+      whyNo: harbor ? 'Blocked: the evidence ID is not set for Book Harbor [EVIDENCE ID]. 1 of 1 positions assessed.' : 'Blocked: P-02 price missing and P-03 unsupported. 1 of 3 positions assessed.',
+      issueOff: none || harbor, issueWhy: none ? 'Blocked: no sections chosen.' : 'Nothing to list: 1 of 1 positions assessed.', issueDesc: none || harbor ? 'why-ex' : null, issueOp: none || harbor ? '0.6' : '1',
+      harborClient: harbor && s.kind === 'client',
       kinds, kindNote: s.kind === 'personal' ? 'Personal output for your own book. No second seat, archive, reviewer or AI tokens needed.' : 'Reviewed client issue. Approval, signed copies and archiving are separate permissions from Pro.',
       templates, secs, preview, cur: s.cur, eur: s.cur === 'EUR', onCur: (e) => this.setState({ cur: e.target.value }),
       hideClient: s.hideClient, onHideClient: (e) => this.setState({ hideClient: e.target.checked }), shortAddr: s.shortAddr, onShortAddr: (e) => this.setState({ shortAddr: e.target.checked }),
       note: s.note, onNote: (e) => this.setState({ note: e.target.value }),
       papers: [['A4', 'A4'], ['Letter', 'Letter'], ['Phone', 'Phone summary']].map(([k, l]) => Object.assign(mk(s.paper === k), { label: l, pick: () => this.setState({ paper: k }) })),
       ratio: s.paper === 'A4' ? '210 / 297' : (s.paper === 'Letter' ? '8.5 / 11' : 'auto'), paperName: s.paper === 'Phone' ? 'phone summary' : s.paper,
-      reportTitle: (s.kind === 'client' ? 'Client review' : 'Position review') + ' · draft' + (s.drafts.length ? ' ' + s.drafts.length : ''), clientLine: client,
+      reportTitle: (s.kind === 'client' ? 'Client review' : (s.tpl === 'exceptions' ? 'Exceptions-only packet' : (s.tpl === 'blank' ? 'Report' : 'Position review'))) + ' · draft' + (s.drafts.length ? ' ' + s.drafts.length : ''), clientLine: client,
       csvHref: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv), jsonHref: 'data:application/json;charset=utf-8,' + encodeURIComponent(json),
-      csvName: 'book-north-draft-simulated.csv', jsonName: 'book-north-draft-simulated.json',
+      csvName: (harbor ? 'book-harbor' : 'book-north') + '-draft-simulated.csv', jsonName: (harbor ? 'book-harbor' : 'book-north') + '-draft-simulated.json',
       print: () => window.print(),
       goPreview: () => this.focusId('p-h'),
       saveMsg: s.saveMsg, noDrafts: s.drafts.length === 0,
       saveDraft: () => { const n = s.drafts.length + 1; this.setState({ drafts: s.drafts.concat([{ n, order: s.order.slice(), inc: Object.assign({}, s.inc), note: s.note, tpl: s.tpl }]), saveMsg: 'Draft ' + n + ' saved on this device at 12:06 UTC (simulated). Not archived.' }); },
-      drafts: s.drafts.map((d) => ({ label: 'Draft ' + d.n + ' · ' + d.tpl, reopen: () => this.setState({ order: d.order.slice(), inc: Object.assign({}, d.inc), note: d.note, tpl: d.tpl, saveMsg: 'Draft ' + d.n + ' reopened.' }) })),
-      personal: s.kind === 'personal', client: s.kind === 'client',
+      drafts: s.drafts.map((d) => ({ label: 'Draft ' + d.n + ' · ' + d.tpl, reopen: () => this.setState({ order: d.order.slice(), inc: Object.assign({}, d.inc), note: d.note, tpl: d.tpl, pvMsg: '', sc: live, saveMsg: 'Draft ' + d.n + ' reopened.' }) })),
+      personal: s.kind === 'personal', client: s.kind === 'client' && !harbor,
       issuePersonal: () => this.setState({ events: s.events.concat([{ sym: '✓', text: 'Issued v1 as exceptions-only, kept on this device. It says “1 of 3 positions assessed” and is not a complete assessment.' }]) }),
       consent: s.consent, onConsent: (e) => this.setState({ consent: e.target.checked }), reviewer: s.reviewer, onReviewer: (e) => this.setState({ reviewer: e.target.value }),
       flowBtns, events: ev

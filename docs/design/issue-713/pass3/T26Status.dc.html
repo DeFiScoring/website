@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,p:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -60,10 +60,14 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <span>This page is served separately from the product, but its status feed did not answer. We do not show “all systems normal” when we cannot check. Last published update: 12:00:18 UTC.</span>
         <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; background: transparent; color: #FDE68A; border: 1px solid #6B5A0A; border-radius: 6px; padding: 0 14px; cursor: pointer">Try again</button>
       </section>
+      <section aria-labelledby="ns" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="ns" style="margin: 0; font-size: 18px">Network support</h2>
+        <p role="status" style="margin: 0; color: #FDE68A">Network list could not be checked, because the status feed did not answer. Last published list: 12:00:18 UTC. It is not shown as current.</p>
+      </section>
     </sc-if>
 
     <sc-if value="{{ ok }}" hint-placeholder-val="{{ true }}">
-      <p role="status" style="margin: 0; font-size: 18px; border: 1px solid {{ sumBd }}; background: {{ sumBg }}; color: {{ sumFg }}; border-radius: 6px; padding: 12px 16px">{{ summary }}</p>
+      <p id="sum26" role="status" tabindex="-1" style="margin: 0; font-size: 18px; border: 1px solid {{ sumBd }}; background: {{ sumBg }}; color: {{ sumFg }}; border-radius: 6px; padding: 12px 16px">{{ summary }}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <section aria-labelledby="cp" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
           <h2 id="cp" style="margin: 0; font-size: 18px">Components</h2>
@@ -133,6 +137,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         </section>
         <section aria-labelledby="ns" style="flex: 1 1 520px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
           <h2 id="ns" style="margin: 0; font-size: 18px">Network support</h2>
+          <sc-if value="{{ netLoaded }}" hint-placeholder-val="{{ false }}">
+            <p role="status" style="margin: 0; color: #C4C4C4">{{ netLoaded }}</p>
+          </sc-if>
           <p style="margin: 0"><strong>Ethereum / Aave V3 Core</strong> · proposed coverage in research mode.</p>
           <p style="margin: 0; color: #C4C4C4">Unsupported in research mode (24): Arbitrum One, Base, BNB Smart Chain, Solana, Polygon PoS, OP Mainnet, Avalanche C-Chain, Sui, Aptos, Bitcoin, Cosmos Hub, TON, TRON, Hyperliquid, Plasma, Monad, X Layer, Gnosis, Mantle, Unichain, Linea, Scroll, Stellar, XRP Ledger.</p>
           <p style="margin: 0; font-size: 14px; color: #A3A3A3">Positions on unsupported networks are shown as excluded on a separate line, never dropped from a total. Sepolia is a test network only.</p>
@@ -179,9 +186,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2050}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["normal","fail"],"default":"normal"},"$preview":{"width":1440,"height":2050}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { clock: 'b', comp: 'fresh', scen: 'normal', retried: false }; }
+  constructor(p) { super(p); this.state = { clock: 'b', comp: 'fresh', scen: this.props.scenario === 'fail' ? 'fail' : 'normal', retried: false }; }
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
@@ -221,8 +228,9 @@ class Component extends DCLogic {
     const failing = st.scen === 'fail' && !st.retried;
     const sum = { a: ['Website up. Ethereum data is fresh (observed provisional).', '#262626', '#141414', N], b: ['Website up. Ethereum data is stale since 12:02:00 UTC; live results are paused.', '#6B5A0A', '#1C1A0C', '#FDE68A'], c: ['Website up. Ethereum data recovering since 12:03:30 UTC; a short gap is labelled stale.', '#6B5A0A', '#1C1A0C', '#FDE68A'] }[k];
     return {
-      clocks, scens, clock, failing, ok: !failing, retry: () => this.setState({ retried: true }),
-      summary: sum[0], sumBd: sum[1], sumBg: sum[2], sumFg: sum[3],
+      clocks, scens, clock, failing, ok: !failing, retry: () => this.setState({ retried: true }, () => { const el = document.getElementById('sum26'); if (el) el.focus(); }),
+      netLoaded: st.retried ? 'Network list loaded at ' + clock + ' UTC: 1 supported, 24 unsupported.' : '',
+      summary: (st.retried ? 'Status data loaded at ' + clock + ' UTC. ' : '') + sum[0], sumBd: sum[1], sumBg: sum[2], sumFg: sum[3],
       comps, cur: { name: cc.name, state: cv[0], sFg: cv[1], what: cc.what, means: cc.means, fields: cv[3].map(([kk, v]) => ({ k: kk, v })) },
       updates, noIncident: updates.length === 0, noCorrection: k === 'a', hasCorrection: k !== 'a'
     };
