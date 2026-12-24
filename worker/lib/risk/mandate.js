@@ -15,8 +15,9 @@
 
 import { Q } from "./liquidation-journal.js";
 import { parseImportFile, validateImport } from "../portfolio-import.js";
+import { canonicalJson } from "../scenarios.js";
 
-export const MANDATE_VERSION = "mandate/1";
+export const MANDATE_VERSION = "mandate/2";
 const q = Q.of, ZERO = q(0);
 const GROUPS = ["issuer", "custodian", "oracle", "bridge", "market", "asset"];
 const DENOMS = ["portfolio_value", "assessed_value"];
@@ -35,6 +36,8 @@ export function validatePolicy(p) {
   if (!p.owner) errs.push("owner_required");
   if (!p.threshold || !/^\d+(\.\d+)?$/.test(String(p.threshold.percent)) || !["gt", "ge"].includes(p.threshold.op)) errs.push("threshold_invalid");
   if (!["info", "warn", "breach"].includes(p.severity)) errs.push("severity_invalid");
+  if (!Number.isInteger(p.override_expiry_days) || p.override_expiry_days < 0) errs.push("override_expiry_days_invalid");
+  if (typeof p.required_review !== "string" || !p.required_review.trim()) errs.push("required_review_missing");
   if (errs.length) return { ok: false, errors: errs };
   return {
     ok: true,
@@ -78,14 +81,24 @@ export function importSession(text, ctx) {
  * Evaluate one policy on a frozen portfolio.
  * positions: [{ position_id, value (decimal|null), groups: { issuer, custodian, ... }, assessed: bool }]
  * Returns one decision per group key with state clear / breach / indeterminate.
+ * A position listed twice with the same terms counts once. A position listed
+ * with different terms, or a value that is negative or unreadable, makes every
+ * group indeterminate: a share of a net or disputed total is not a limit test.
  */
-export function evaluatePolicy(policy, positions, { at }) {
+export function evaluatePolicy(policy, listed, { at }) {
   const by = policy.scope.group_by;
-  const basis = { policy_id: policy.id, policy_version: policy.version, group_by: by, denominator: policy.denominator, at };
+  const basis = { policy_id: policy.id, policy_version: policy.version, group_by: by, denominator: policy.denominator, at,
+    override_expiry_days: policy.override_expiry_days ?? null, required_review: policy.required_review ?? null };
   const cutoff = Date.parse(at);
   if (!Number.isFinite(cutoff)) return { ...basis, state: "indeterminate", reason: "invalid_cutoff", decisions: [] };
   if (Date.parse(policy.effective_from) > cutoff || (policy.effective_to && Date.parse(policy.effective_to) <= cutoff))
     return { ...basis, state: "not_effective", decisions: [] };
+  const { positions, unusable } = checkPositions(listed);
+  if (unusable.length) {
+    const keys = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+    return { ...basis, decisions: keys.map((key) => ({ key, state: "indeterminate", reason: unusable[0].reason })), unusable,
+      unassessed: [...new Set(unusable.map((u) => u.position_id))] };
+  }
   const group = (p) => p.assessed === false ? null : p.groups?.[by] || null;
   const unassessed = positions.filter((p) => p.value == null || !group(p)).map((p) => p.position_id);
   const valued = positions.filter((p) => p.value != null);
@@ -115,6 +128,25 @@ export function evaluatePolicy(policy, positions, { at }) {
   return { ...basis, decisions, unassessed };
 }
 
+/** Positions counted once each, and those whose value or terms cannot be used. */
+function checkPositions(listed) {
+  const byId = new Map(), unusable = [];
+  for (const p of listed) {
+    const terms = canonicalJson(p), prior = byId.get(p.position_id);
+    if (!prior) byId.set(p.position_id, { p, terms });
+    else if (prior.terms !== terms) unusable.push({ position_id: p.position_id, reason: "conflicting_position" });
+  }
+  const positions = [...byId.values()].map((x) => x.p);
+  for (const p of positions) {
+    if (p.value == null) continue;
+    let value = null;
+    try { value = q(p.value); } catch { /* unreadable */ }
+    if (!value || value.cmp(0) < 0) unusable.push({ position_id: p.position_id, reason: value ? "negative_value" : "invalid_value" });
+  }
+  unusable.sort((a, b) => (a.position_id + a.reason < b.position_id + b.reason ? -1 : 1));
+  return { positions, unusable };
+}
+
 function comparisonRows(original, revised) {
   const rows = new Map();
   for (const [side, evaluation] of [["original", original], ["revised", revised]]) {
@@ -136,32 +168,50 @@ export function dryRun(current, proposed, positions, { at }) {
   return { current: a, proposed: b, changes, accepted: false };
 }
 
+/** Why an exception does not excuse a breach at `now`, or null when it does. */
+function exceptionProblem(ex, evaluation, now) {
+  const expiry = Date.parse(ex.expires_at), checkedAt = Date.parse(now);
+  if (!Number.isFinite(expiry) || !Number.isFinite(checkedAt)) return "expiry_unverifiable";
+  if (expiry <= checkedAt) return "expired";
+  if (ex.state !== "approved") return "not_approved";
+  if (!ex.assigned_to) return "not_assigned";
+  // The approval itself must be on record, by the review the policy requires.
+  const approvals = (ex.trace ?? []).filter((t) => t.action === "approved" && t.role === evaluation.required_review && Date.parse(t.at) <= checkedAt);
+  if (!evaluation.required_review || !approvals.length) return "required_review_not_recorded";
+  const approvedAt = Math.max(...approvals.map((t) => Date.parse(t.at)));
+  if (!Number.isInteger(evaluation.override_expiry_days) || expiry - approvedAt > evaluation.override_expiry_days * 864e5) return "expiry_beyond_policy_limit";
+  return null;
+}
+
 /**
- * Decision with exceptions. exceptions: [{ id, key, policy_version, assigned_to, state: "proposed"|"approved"|"rejected", expires_at, trace: [] }]
- * A breach is always shown. Only an approved, unexpired exception for the
- * same policy version marks it excepted.
+ * Decision with exceptions. exceptions: [{ id, key, policy_id, policy_version, assigned_to,
+ *   state: "proposed"|"approved"|"rejected", expires_at, trace: [{ at, by, role?, action }] }]
+ * A breach is always shown. It is marked excepted only by an exception for the
+ * same policy and version that is approved, assigned, unexpired, approved on
+ * record by the policy's required review, and within its expiry limit. An
+ * unexpired rejection of the same breach overrides an approval. The answer does
+ * not depend on the order of the list.
  */
 export function withExceptions(evaluation, exceptions, { now }) {
   return {
     ...evaluation,
     decisions: evaluation.decisions.map((d) => {
       if (d.state !== "breach") return d;
-      const ex = exceptions.find((e) => e.key === d.key && e.policy_version === evaluation.policy_version);
-      if (!ex) return { ...d, exception: null };
-      const expiry = Date.parse(ex.expires_at);
-      const checkedAt = Date.parse(now);
-      const knownExpiry = Number.isFinite(expiry) && Number.isFinite(checkedAt);
-      const expired = knownExpiry && expiry <= checkedAt;
-      const excepted = ex.state === "approved" && knownExpiry && !expired;
+      const rows = exceptions.filter((e) => e.key === d.key && e.policy_id === evaluation.policy_id && e.policy_version === evaluation.policy_version)
+        .map((e) => ({ e, problem: exceptionProblem(e, evaluation, now) }))
+        .sort((a, b) => (Date.parse(b.e.expires_at) || 0) - (Date.parse(a.e.expires_at) || 0) || (canonicalJson(a.e) < canonicalJson(b.e) ? -1 : 1));
+      if (!rows.length) return { ...d, exception: null };
+      const rejected = rows.find((r) => r.e.state === "rejected" && r.problem !== "expired");
+      const { e: ex, problem } = rejected ?? rows.find((r) => !r.problem) ?? rows[0];
       return {
         ...d,
-        excepted,
+        excepted: problem === null,
         exception: {
           id: ex.id,
-          state: expired ? "expired" : ex.state,
+          state: problem === "expired" ? "expired" : ex.state,
           assigned_to: ex.assigned_to,
           expires_at: ex.expires_at,
-          ...(knownExpiry ? {} : { reason: "expiry_unverifiable" }),
+          ...(problem && !["expired", "not_approved"].includes(problem) ? { reason: problem } : {}),
           trace: structuredClone(ex.trace ?? []),
         },
       };

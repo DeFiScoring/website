@@ -1647,24 +1647,56 @@
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/changelog",
+   "method": "GET",
+   "owner_issue": 185,
+   "pr": 331,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}/transitions",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/coverage/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/revisions",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
   },
   {
    "route": "/api/v1/snapshots/latest",
