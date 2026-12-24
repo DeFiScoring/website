@@ -11,6 +11,7 @@ Base `main` @ `aed0ebd7`. Synthetic data only. This session merged and deployed 
 | DeFiScoring/website#1408 | `2b3d6e87` | #231 | Stress lab page; off | #1391 |
 | DeFiScoring/website#1473 | `a713b9c4` | #847, #1024 | Private portfolio routes, one plan limit, shared cutoff; migration 0069; off | #1408 |
 | DeFiScoring/website#1486 | `b82f2ee4` | #845 | Portfolios page and file import on the real routes; off | #1473 |
+| DeFiScoring/website#1493 | `31f97e3a` | #233 | A saved portfolio view pinned to one stored run, with the Views menu on the portfolio page; off | #1391 |
 | DeFiScoring/website#1465 | `94f93c23` | — | Daily limits hold when requests arrive together | nothing |
 | DeFiScoring/website#1474 | `9639998d` | #849, #851 | Checks against exact fractions, and the defects they found | nothing |
 | DeFiScoring/website#1477 | `87217b94` | #766 | Treasury coverage counts a pledged claim once | nothing |
@@ -36,7 +37,7 @@ No issue is ready to close: the pull requests above are not on `main`, or someth
 | #849 | Criteria pass on fixtures; #1474 | Real chain records (#767) | Data sessions |
 | #850, #851, #852, #812, #815 | Criteria pass on fixtures except frames | Frames and real-device evidence (#833) | Design |
 | #226 | On `main`, off | Migration 0060, flag and quota values; then the legacy list import | Owner |
-| #233 | Partly on `main` | Saved views on concentration and incident screens; pinned portfolio runs, which need #1391 | Next session |
+| #233 | On `main`; pinned portfolio views in #1493 | A list of stored runs to choose from; concentration and incident screens; migrations 0064 and 0066 | Next session; owner |
 | #230, #231, #519 | #1391, #1408, #1484 | Price snapshot and value shares (#110, #113) | Data sessions |
 | #515, #522 | #1485 | Reserve evidence (#194), measured haircuts (#113), trade sizes (#177) | Data sessions |
 | #749 | On `main`; reviewer pack ready | Two independent people | Owner |
@@ -53,29 +54,27 @@ No issue is ready to close: the pull requests above are not on `main`, or someth
 3. **#1477, pledged claims.** A claim pledged to several facilities now backs none of them. Recommended: keep, until pledge order is recorded.
 4. **#1484, debt under a shock.** Debt is held constant, because the asset owed is not recorded. Recommended: keep, and say so on screen, as it does now.
 5. **#749.** Name two reviewers. They start from `docs/validation/lookthrough-review/review-pack.md`.
-6. **Turning things on.** Migrations 0056, 0059, 0060, 0066 and 0069; flags `PORTFOLIO_API_ENABLED`, `PORTFOLIO_RISK_API_ENABLED`, `portfolios_page` and `stress_lab`. All stay off until you decide.
+6. **Turning things on.** Migrations 0056, 0059, 0060, 0064, 0066 and 0069; flags `SAVED_VIEWS_API_ENABLED`, `PORTFOLIO_API_ENABLED`, `PORTFOLIO_RISK_API_ENABLED`, `portfolios_page` and `stress_lab`. All stay off until you decide.
 
 ## Checks
 
 Run each suite with `node --no-warnings --import ./test/lib/net-guard.mjs test/<suite>.mjs`.
 
-- **Full run, 556 suites,** on `main` with #1363, #1408, #1465, #1473, #1474, #1477 and #1486 (before its import change): 552 passed. The other four:
+- **Full run, 557 suites,** on `main` with all twelve branches merged: 555 passed. The other two also fail on `main`:
 
 | Suite | Why |
 |---|---|
-| `integration-evidence` | Failed while other worktrees were being created; 12/12 when run again |
-| `risk-pro-prototype` | Compares paths that depend on where `node_modules` is; fails the same way on `main` here |
-| `e2e-evidence-reports` | Its #852 check could only fail; replaced here, now 77/77 |
-| `portfolio-usage-residual` | T14 fails on `main`; the fix is in #1344 and #1464 |
+| `risk-pro-prototype` | Compares paths that depend on where `node_modules` is; fails only in a linked checkout like this one |
+| `portfolio-usage-residual` | T14; the fix is in #1344 and #1464 |
 
-- **Again with #1484, #1485, the import change and this branch added:** the 25 suites for the changed areas pass. The full list was not repeated.
-- **Browser:** `portfolios-browser` 56/56 at 1280, 390 and 320 px; `portfolio-import-a11y.cjs` 60/60. Chromium only.
+- That run used #1493 at `7ed2bff9`. Its later commit (the Views menu) was merged in afterwards, and the 10 suites closest to it pass.
+- **Browser:** `portfolios-browser` 56/56 at 1280, 390 and 320 px; `portfolio-import-a11y.cjs` 60/60; `portfolio-analysis-a11y.cjs` 177/177 and `saved-views-a11y.cjs` 141/141 on #1493. Chromium only.
 - **Hosted CI:** still queued on every head above when this was written, so not a result.
 - `published-links` (6 failures) and `claims-register` (2) also fail on `main`. None names a file from this session.
 
 ## Next actions
 
-1. Read hosted CI on the ten heads and fix real failures.
-2. After #1391 merges, merge `main` into #1408, then #1473, then #1486.
+1. Read hosted CI on the heads above and fix real failures.
+2. After #1391 merges, merge `main` into #1408, then #1473, then #1486. #1493 needs only #1391.
 3. Add the runner lines requested on #200.
-4. Then #233: pin a saved view to a stored portfolio run.
+4. Then #233: list the stored runs of a portfolio, so one can be opened and pinned without its link.
