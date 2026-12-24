@@ -71,7 +71,7 @@ Run each suite with `node --no-warnings --import ./test/lib/net-guard.mjs test/<
 - **Again with #1484, #1485, the import change and this branch added:** the 25 suites for the changed areas pass. The full list was not repeated.
 - **Browser:** `portfolios-browser` 56/56 at 1280, 390 and 320 px; `portfolio-import-a11y.cjs` 60/60. Chromium only.
 - **Hosted CI:** still queued on every head above when this was written, so not a result.
-- `published-links` and `claims-register` fail on #1486 for lines that are not in its files.
+- `published-links` (6 failures) and `claims-register` (2) also fail on `main`. None names a file from this session.
 
 ## Next actions
 
