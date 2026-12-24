@@ -106,6 +106,17 @@
   }
 
   /* ---------- events and evidence ---------- */
+  // Said before the attribution: a figure that we restated or put back did not move by itself.
+  function publishedAs(list) {
+    var by = (list || []).filter(function (e) { return e.published_as; }), h = "";
+    var restated = by.filter(function (e) { return e.published_as === "restated"; }), back = by.some(function (e) { return e.published_as === "rolled_back"; });
+    if (restated.length) {
+      h += '<p data-published-as="restated"><strong>Correction.</strong> A published figure was restated' +
+        (restated[0].revision_reason ? ": “" + esc(restated[0].revision_reason) + "”" : ", with no reason recorded") + ". This change is not a new observation.</p>";
+    }
+    if (back) h += '<p data-published-as="rolled_back"><strong>Rolled back.</strong> An earlier published figure was made current again. This change is not a new observation.</p>';
+    return h;
+  }
   function events(list) {
     return !(list || []).length ? "" : '<ul data-events>' + list.map(function (e) {
       return '<li data-event="' + esc(e.type) + '">' + esc(when(e.at)) + ": " + esc(EVENT_LABEL[e.type] || e.type) +
@@ -188,7 +199,7 @@
       "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +
       "<div><dt>Opened</dt><dd>" + esc(when(inc.opened_at)) + "</dd></div>" +
       "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div>" +
-      ("assignee" in inc ? '<div><dt>Assigned to</dt><dd data-assignee>' + esc(inc.assignee || "Nobody") + "</dd></div>" : "") + "</dl>" + events(inc.events) +
+      ("assignee" in inc ? '<div><dt>Assigned to</dt><dd data-assignee>' + esc(inc.assignee || "Nobody") + "</dd></div>" : "") + "</dl>" + publishedAs(inc.events) + events(inc.events) +
       ("assignee" in inc && inc.status !== "dispositioned" ? '<p><button type="button" class="pf-act" data-assign="' + (inc.assignee ? "release" : "take") + '">' + (inc.assignee ? "Clear the assignment" : "Assign to me") + "</button></p>" : "");
   }
 

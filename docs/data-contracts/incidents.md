@@ -133,6 +133,11 @@ Disposition codes (provisional; #225 owns the list): `market_movement`,
 - Attribution runs the recorded model on the recorded inputs of both snapshots.
   A rating is its severity on the model's 0 to 100 scale. If the evaluator, the
   lineage or the publication context is missing, the status is `unavailable`.
+- An event says how its figure came to be current when that was not the next
+  scheduled publication: `published_as: "restated"` with `revises` and
+  `revision_reason`, or `published_as: "rolled_back"` when a snapshot that had
+  been current before was put back. The page says so before the attribution,
+  whose "input values" part would otherwise read as a movement.
 - A change of band edges alone moves no severity, so its difference is 0.
 - The event id comes from its cause, so running twice adds nothing.
 - The first run for a cohort looks at its latest change only.
