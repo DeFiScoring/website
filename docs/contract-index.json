@@ -563,7 +563,7 @@
    "file": "0081_identity_link.sql",
    "status": "main",
    "owner_issue": 238,
-   "note": "requested by DFS-20261223-S02N on #200 (issuecomment-8033596872); verified identity link and passkeys; no personal data; additive, enables nothing: IDENTITY_LINK_MODE is off",
+   "note": "requested by DFS-20261223-S02N on #200 (issuecomment-8035558304); verified identity link and passkeys; no personal data; additive, enables nothing: IDENTITY_LINK_MODE is off",
    "sha256": "c4ba1e8d2a687a5b9edb6f39421b5d1008567c0bc68f35b8f5a24f170fbfbf3a"
   },
   {
