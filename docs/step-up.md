@@ -126,7 +126,7 @@ present, so editing it breaks the chain. Rows written before this column existed
 
 | Path | Action | Payload bound |
 | --- | --- | --- |
-| `PATCH /api/admin/users/{id}` with `is_admin` | `users.admin_flag` | `{is_admin}` on `{user_id}` |
+| `PATCH /api/admin/users/{id}` with `is_admin` | `users.admin_flag` | `{is_admin}` on `{user_id}`. A request that also has `suspended` is refused (`one_change_per_confirmation`) |
 | Role grant (`grantRole`) | `roles.grant` | `{role_id, scope, expires_at}` on `{principal_id}` |
 | Role change (`changeRole`) | `roles.grant` | the changed fields, on `{assignment_id}` |
 | Role revoke (`revokeRole`) | `roles.revoke` | `{}` on `{assignment_id}` |
