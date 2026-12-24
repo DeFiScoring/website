@@ -223,7 +223,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n = 0;
+        let n;
         try {
           ({ written: n } = await w.sink.write(env, {
             source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
@@ -235,7 +235,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           // The evidence store refused the body itself (a credential in it, for
           // example). Reading the page again at once gives the same answer, so
           // it backs off like a failed source, and nothing is published.
-          if (typeof e?.refused === "string") page = { ...page, status: "unavailable", reason: e.refused };
+          if (typeof e?.refused === "string") { n = 0; page = { ...page, status: "unavailable", reason: e.refused }; }
           else {
             // Storage failed after a good page: the source is not at fault, so no
             // backoff; the checkpoint stays put and the page is read again.
