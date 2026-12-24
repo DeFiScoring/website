@@ -284,8 +284,13 @@ function wellFormed(r, action, outcome) {
     const race = await Promise.all([post("d_open2", { outcome: "delivered", reason: "a" }), post("d_open2", { outcome: "not_delivered", reason: "b" })]);
     const rows = await first("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'alert.reconcile' AND target_id = 'd_open2' AND outcome = 'succeeded'");
     check("reconcile: two people at once, one outcome and one audit row", race.map((r) => r.status).sort().join() === "200,409" && rows.n === 1, [race.map((r) => r.json), rows]);
+    await add("d_dig1", "sending", old); await add("d_dig2", "sending", old); await q("UPDATE alert_deliveries SET message_id = 'msg_fx' WHERE id IN ('d_dig1','d_dig2')").run();
+    const dig = await post("d_dig1", { outcome: "not_delivered", reason: "fixture" });
+    check("reconcile: a digest is one message, so both of its alerts are settled", dig.json.alerts === 2 && (await row("d_dig1")).status === "failed" && (await row("d_dig2")).reason === "confirmed_not_delivered", dig);
+    await add("d_held", "sending", old); await q("UPDATE alert_deliveries SET claimed_at = ? WHERE id = 'd_held'", Date.now()).run();
+    check("reconcile: an alert held overnight and being sent now is still sending", (await post("d_held", { outcome: "delivered", reason: "x" })).json.error === "still_sending");
     check("reconcile: nothing was sent", external.length === x, external.slice(x));
-    await q("DELETE FROM alert_deliveries WHERE id IN ('d_open','d_open2','d_live')").run();
+    await q("DELETE FROM alert_deliveries WHERE id IN ('d_open','d_open2','d_live','d_dig1','d_dig2','d_held')").run();
   }
   await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
     { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });

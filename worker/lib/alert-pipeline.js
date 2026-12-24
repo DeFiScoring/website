@@ -44,6 +44,11 @@ const DEFAULT_BREACH_SEVERITY = Object.freeze({
   score_change: "warning",
 });
 
+/** How severe a breach of this wallet rule is: its own setting, else the default of its kind. */
+export function breachSeverity(rule) {
+  return SEVERITY[rule.params?.severity] ? rule.params.severity : DEFAULT_BREACH_SEVERITY[rule.kind] ?? "warning";
+}
+
 /** Rule row (D1 shape, params_json) or object with params → the shape alert-state expects. */
 export function normalizeRule(rule) {
   if (!rule || typeof rule.id !== "string" || !rule.id) throw new TypeError("rule.id required");
@@ -59,7 +64,7 @@ export function deliveryEvent(rule, ev) {
   const p = rule.params || {};
   let severity;
   if (ev.type === EVENT.BREACHED || ev.type === EVENT.CHANGED) {
-    severity = SEVERITY[p.severity] ? p.severity : DEFAULT_BREACH_SEVERITY[rule.kind] ?? "warning";
+    severity = breachSeverity({ ...rule, params: p });
   } else {
     severity = "info";   // cleared, coverage lost / restored never page
   }
