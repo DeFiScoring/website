@@ -10,4 +10,6 @@
 - A second owner checks the person, matches the passkey, and confirms it with a wallet signature. Nobody can verify themselves.
 - When it is switched on, an administrator without an active link, or who has not used their passkey in this session, gets a 403 with the reason and can change nothing. A customer's account is not affected.
 - The console header no longer shows an email beside "admin".
-- It cannot be switched on usefully yet: the owner still has to set how long a link lasts, and the console pages come next.
+- The admin console has an Identity section for all of this. Someone who is refused because they have not used their passkey is told so, and the console stays open.
+- With staff roles, a section your role does not cover says so. Before, one such refusal closed the whole console.
+- It cannot be switched on usefully yet: the owner still has to set how long a link lasts and which host the passkeys belong to.

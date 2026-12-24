@@ -64,8 +64,17 @@
       const err = new Error(msg);
       err.status = res.status;
       err.body = body;
-      // A step-up refusal is about this one change, not about access (#242).
-      if ((res.status === 401 || (res.status === 403 && !window.AdminStepUp?.isStepUpError(body))) && String(path).startsWith("/api/admin/")) {
+      // A step-up refusal is about this one change, not about access (#242). So is
+      // an identity refusal: the way on is the Identity section (#238). And with
+      // staff roles, not_permitted means a role without this one action: other
+      // sections still work (#239). A caller that shows a 403 itself passes `stay`.
+      const why = res.status === 403 ? String(body?.reason || "") : "";
+      const identity = /^identity_/.test(why) ? window.AdminIdentity?.say(body) : "";
+      const oneAction = /^(not_permitted$|scope_mismatch$|separation_of_duties:)/.test(why);
+      if (identity) { err.message = identity; if (!opts.stay) toast(identity, true); }
+      else if (oneAction) err.message = "Your role does not include this.";
+      const aboutThis = identity || oneAction || opts.stay || window.AdminStepUp?.isStepUpError(body);
+      if ((res.status === 401 || (res.status === 403 && !aboutThis)) && String(path).startsWith("/api/admin/")) {
         authLost(res.status);
       }
       throw err;
@@ -74,6 +83,7 @@
   }
 
   // -- session bootstrap ---------------------------------------------------
+  let loadIdentity = () => {};
   async function bootstrap() {
     let me;
     try { me = await api("/api/auth/me"); }
@@ -92,6 +102,7 @@
       return;
     }
     renderMe(me.user);
+    loadIdentity = () => window.AdminIdentity.load({ api, toast, askReason, user: me.user });
     wireTabs();
     wireFilters();
     // Initial load: users tab
@@ -121,6 +132,7 @@
     gated = true;
     $$(".ds-admin__panel tbody").forEach((tb) => { tb.innerHTML = ""; });
     ["#health-body", "#modal-body"].forEach((sel) => { const el = $(sel); if (el) el.innerHTML = ""; });
+    window.AdminIdentity?.clear();
     const modal = $("#admin-modal");
     if (modal) modal.hidden = true;
     if (status === 401) {
@@ -184,6 +196,7 @@
     $("#audit-refresh").addEventListener("click", loadAudit);
     $("#audit-action").addEventListener("input", debounce(loadAudit, 300));
     $("#audit-target").addEventListener("input", debounce(loadAudit, 300));
+    $("#identity-refresh").addEventListener("click", () => loadIdentity());
     $("#retention-run").addEventListener("click", runRetention);
     // Modal close
     $("#admin-modal").addEventListener("click", (e) => {
@@ -724,6 +737,7 @@
     retention: () => {},
     audit: loadAudit,
     health: loadHealth,
+    identity: () => loadIdentity(),
   };
 
   // -- go ------------------------------------------------------------------

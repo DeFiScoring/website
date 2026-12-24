@@ -27,6 +27,7 @@ sitemap: false
       <button class="ds-admin__tab" data-tab="retention">Retention</button>
       <button class="ds-admin__tab" data-tab="health">Health</button>
       <button class="ds-admin__tab" data-tab="audit">Audit Log</button>
+      <button class="ds-admin__tab" data-tab="identity">Identity</button>
     </nav>
     <div class="ds-admin__me" id="admin-me">
       <span class="ds-admin__me-label">Loading…</span>
@@ -198,6 +199,18 @@ sitemap: false
         </table>
       </div>
     </section>
+
+    <!-- Verified identity and passkeys (#238), drawn by admin-identity.js -->
+    <section class="ds-admin__panel" data-panel="identity">
+      <header class="ds-admin__panel-head">
+        <h2>Identity</h2>
+        <div class="ds-admin__filters">
+          <button class="ds-admin__btn" id="identity-refresh">Refresh</button>
+        </div>
+      </header>
+      <p id="identity-status" role="status" tabindex="-1"></p>
+      <div id="identity-body"></div>
+    </section>
   </main>
 
   <!-- Modal scaffolding (one shared dialog) -->
@@ -216,6 +229,7 @@ sitemap: false
 
   <script src="{{ '/assets/js/data-table.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/admin-step-up.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+  <script src="{{ '/assets/js/admin-identity.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/admin.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 </body>
 </html>

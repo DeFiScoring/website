@@ -107,6 +107,10 @@ An unknown value counts as `enforce`. If the link cannot be read, changes are re
 
 The console header shows the wallet and "admin", and no email: the stored address is a contact detail, not proof of who someone is.
 
+The **Identity** section (`assets/js/admin-identity.js`) covers the enrolment above: register a passkey and read out its fingerprint, use the passkey in this session, and, for the verifier, propose, activate, suspend and revoke. While the routes are off it says that verified identity is not switched on. The private reference is entered there but never shown again.
+
+An identity refusal (403 with an `identity_…` reason) keeps the console open and says what to do. So does a role that lacks one action (`not_permitted`). Losing every role still closes the console and clears it. Test: `test/admin-identity-a11y.cjs`, 1280 and 390 px, with Chromium's virtual passkey device. A real device has not been tried.
+
 ## What this PR proves now
 
 `test/authz-identity-fields.mjs` (14/14):
