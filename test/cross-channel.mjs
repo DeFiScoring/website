@@ -27,7 +27,9 @@ check("exactly one debit: the confirmed hosted run", r.captures === 1 && r.actio
 for (const a of ["open", "copy", "host_read", "retry", "rest_read", "offline_calculation", "rejected_draft"]) {
   check(`${a}: no charge`, r.actions.filter((x) => x.action === a).every((x) => !x.debit) && r.actions.some((x) => x.action === a), r.actions.filter((x) => x.action === a));
 }
-check("rejected draft (pooled 1.16 claim) released its hold in full", r.rejected.status === "fallback" && r.rejected.charge.charged_nano === 0n && r.rejected.charge.reason === "no accepted output", r.rejected.charge);
+check("rejected draft (pooled 1.16 claim) released its hold in full", r.rejected.status === "fallback"
+  && r.rejected.charge.charged_nano === 0n && r.rejected.charge.released_nano === 22_950_000n
+  && r.rejected.verification.critical.some((c) => c.critical === "pooled_loans"), r.rejected.charge);
 check("billing trace is content-free (kind, job, amount only)", r.billing_trace.every((e) => Object.keys(e).sort().join() === "job,kind,nano,seq"), r.billing_trace[0]);
 
 console.log("mid-session withdrawal and correction");
