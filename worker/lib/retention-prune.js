@@ -1,6 +1,9 @@
 // Retention job shared by the existing scheduled and manual handlers.
 import { pruneJobRuns } from "./jobs.js";
 
+/** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
+export const SCENARIO_RUN_RETENTION_DAYS = 365;
+
 export async function runRetentionPrune(env) {
   if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
   const days = parseInt(env.DATA_RETENTION_DAYS || "180", 10);
@@ -36,6 +39,19 @@ export async function runRetentionPrune(env) {
   } catch {
     summary.ok = false;
     summary.job_runs_error = "retention_query_failed";
+  }
+  // scenario_runs (#231, migration 0066). Off until the owner turns it on.
+  if (env.SCENARIO_RUN_PRUNE_ENABLED === "true") {
+    try {
+      const r = await env.HEALTH_DB
+        .prepare("DELETE FROM scenario_runs WHERE created_at < ?")
+        .bind(Date.now() - SCENARIO_RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+        .run();
+      summary.deleted.scenario_runs = (r && r.meta && r.meta.changes) || 0;
+    } catch {
+      summary.ok = false;
+      summary.scenario_runs_error = "retention_query_failed";
+    }
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row

@@ -368,7 +368,7 @@ class Component extends DCLogic {
     const go = (sec) => this.setState({ sec, msg: '', confirmRevoke: false });
 
     // prototype state chips
-    const M = [['ok', 'Normal'], ['loading', 'Loading'], ['error', 'Error'], ['offline', st.online ? 'Go offline' : 'Back online'], ['role', viewer ? 'As owner' : 'As client viewer']];
+    const M = [['ok', 'Normal'], ['loading', 'Loading'], ['error', 'Error'], ['offline', 'Offline'], ['role', 'Client viewer']];
     const modes = M.map(([k, label]) => {
       const on = (k === 'ok' && st.mode === 'ok' && st.online && !viewer) || (k === 'loading' && st.mode === 'loading') || (k === 'error' && st.mode === 'error') || (k === 'offline' && !st.online) || (k === 'role' && viewer);
       return { label, ...chip(on), pick: () => {
