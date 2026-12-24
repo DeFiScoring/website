@@ -58,6 +58,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/approvals/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/audit-toolkit/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/audits/` | dashboard | not in the access map | protocol | sidebar, Reference |
+| `/dashboard/client-reports/` | dashboard | not in the access map | report | the Reports page (hidden until `client_books`) |
 | `/dashboard/custody-por/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring (hidden until `pro_shell`) |
@@ -69,6 +70,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/portfolio-rwa-exposure/` | dashboard | not in the access map | wallet | sidebar, RWA Research |
 | `/dashboard/portfolio/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
 | `/dashboard/report-issue/` | dashboard | not in the access map | none | sidebar, Account |
+| `/dashboard/report-periods/` | dashboard | not in the access map | report | the Reports page (itself hidden until `pro_reports`) |
 | `/dashboard/reports/` | dashboard | not in the access map | report | sidebar, Wallet Scoring (hidden until `pro_reports`) |
 | `/dashboard/risk-chatbot/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/risk-profiler/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |

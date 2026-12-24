@@ -18,7 +18,7 @@ function offsetMs(ms, tz) {
   const p = localParts(ms, tz);
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
 }
-/** UTC instant of local midnight on y-m-d in tz (exact across DST changes). */
+/** UTC time of local midnight on y-m-d in tz (exact across DST changes). */
 export function localMidnight(y, m, d, tz) {
   const guess = Date.UTC(y, m - 1, d);
   let t = guess - offsetMs(guess, tz);
