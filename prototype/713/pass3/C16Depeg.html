@@ -55,7 +55,7 @@ class Component extends DCLogic {
     const B = {
       obs: ['sUSD-G under peg since 11:41:00 on two market sources. OF-1 has given no valid price since 11:58:00 for sUSD-G, or for sUSD-E, which P-02 owes, so P-02 has no health factor. Onchain redemption paused since 11:52:00.', 1, 'warn'],
       stale: ['12:02:00 · no reading newer than 12:00:00. Time under peg is at least 19 minutes; current values are withheld and shown dated.', 1, 'warn'],
-      recovered: ['New readings at 12:02:30: OF-1 answers again for sUSD-G (0.9520) and sUSD-E (1.0001). sUSD-G is still under peg; P-02 HF can be computed again once the evidence is recorded. sUSD-B and the look-through rates were not re-read, except the sSTK-A redemption rate (block 24,000,012): they stay withheld, dated 12:00:00.', 0, 'check'],
+      recovered: ['New readings at 12:02:30: OF-1 answers again for sUSD-G (0.9520) and sUSD-E (1.0001). sUSD-G is still under peg; P-02 HF can be computed again once the evidence is recorded. sUSD-B and the look-through rates were not re-read, except the sSTK-A redemption rate (block 24,000,012): they stay withheld, dated 12:00:00. P-01 stays live at block 24,000,012 with its sUSD-B debt priced at 12:00:00 UTC.', 0, 'check'],
       failed: ['DX-6 read failed at 12:01:00. With one market source the under-peg state is unconfirmed; it is not reported as at peg.', 1, 'warn'],
       empty: ['sUSD-B · no open incident. All three sources read between 0.9900 and 1.0100 at 12:00:00.', 0, 'info'],
       unsupported: ['ST-2 (15% of vSH-1) and the remote legs of BRG-1 are on Base: reported, listed and not counted. No destination balance is inferred.', 0, 'minus']
@@ -86,7 +86,7 @@ class Component extends DCLogic {
       W('Lending positions in Book North', 'P-01 and P-02 hold sSTK-A, not sUSD-G', false),
       W('Also priced by OF-1', 'sUSD-E, the debt of P-02 (600 sUSD-E) · ' + (rec ? '1.0001 at 12:02:30 · pending new evidence' : 'Unavailable since 11:58:00'), !rec)
     ] : [
-      W('Time under peg', old ? 'Unknown since 12:00:00 · none up to then' : fail ? 'Unconfirmed after 12:00:00 · none up to then' : 'None', old || fail), W('Conversion rate', old ? 'Current rate withheld · 1:1 at 12:00:00' : 'Redeemable 1:1 · open', old), W('Redeemability', old ? 'Current status withheld · last redemption 11:31:00' : 'Open · last redemption 11:31:00', old), W('Holders in Book North', 'W-1 holds 1,700.00 sUSD-B' + (old ? ' · dated 12:00:00' : ''), false), W('Positions using it', 'Debt asset of P-01', false)
+      W('Time under peg', old ? 'Unknown since 12:00:00 · none up to then' : fail ? 'Unconfirmed after 12:00:00 · none up to then' : 'None', old || fail), W('Conversion rate', old ? 'Current rate withheld · 1:1 at 12:00:00' : 'Redeemable 1:1 · open', old), W('Redeemability', old ? 'Current status withheld · last redemption 11:31:00' : 'Open · last redemption 11:31:00', old), W('Holders in Book North', 'W-1 holds 1,700.00 sUSD-B' + (old ? ' · dated 12:00:00' : ''), false), W('Positions using it', 'Debt asset of P-01' + (rec ? ' · P-01 is live and uses the 12:00:00 UTC price' : ''), false)
     ];
     const X = (m) => (60 + m * 18).toFixed(1), Y = (v) => (20 + (1.01 - v) / 0.07 * 170).toFixed(1);
     const tm = [0, 5, 10, 15, 20, 22, 25, 28, 30];
@@ -113,7 +113,7 @@ class Component extends DCLogic {
     return {
       clock, scs: NM.map((label, i) => Object.assign({ label, pick: () => go(i) }, chip(i === st.sc))),
       banner: B[0], bnIcon: ic[B[2]], bnBg: B[1] ? '#1C1A0C' : '#141414', bnBd: B[1] ? '#6B5A0A' : '#333333', bnFg: B[1] ? '#FDE68A' : '#E5E5E5',
-      canRetry: fail, retry: () => this.setState({ sc: 2 }, focusBn), posCount: stale ? '0 of 3 positions computable now' : rec ? '1 of 3 positions computable · P-01 at block 24,000,012' : '1 of 3 positions computable',
+      canRetry: fail, retry: () => this.setState({ sc: 2 }, focusBn), posCount: stale ? '0 of 3 positions computable now' : rec ? '1 of 3 positions computable · P-01 at block 24,000,012, debt price dated 12:00:00 UTC' : '1 of 3 positions computable',
       assets: [['a', 'sUSD-G · synthetic stablecoin', isA ? 'Open incident · issuer IS-2' : 'Open incident'], ['b', 'sUSD-B · synthetic stablecoin', old ? 'No open incident at 12:00:00 · not re-read' : fail ? 'Peg unconfirmed · one source' : 'No open incident']].map(([k, name, sub]) => Object.assign({ name, sub, pick: () => this.setState({ asset: k }) }, chip(st.asset === k))),
       asset: isA ? 'sUSD-G' : 'sUSD-B', iTitle: isA ? 'sUSD-G · unit price (market median)' : 'sUSD-B · unit price (market median)', iBd: isA || old || fail ? '#6B5A0A' : '#262626',
       unit, unitSub, iFg: isA || old || fail ? '#FACC15' : '#F5F5F5', facts, src,

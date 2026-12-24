@@ -8,11 +8,12 @@
 - The Member role no longer sees reserve and custody figures on the RWA dossier,
   on the phone or the desktop. Document IDs and dates stay listed.
 - Stale values stay withheld or dated after a recovery until they are read
-  again, and each page says what was re-read.
+  again, and each page says what was re-read. Position P-01 stays live after a
+  recovery and states that its debt price is dated 12:00:00 UTC.
 - Approving external AI access needs the client's consent and a permitted
   person. After consent is withdrawn, book figures are not sent. A change made
   offline reads as queued until it is synced.
 - Records stay with their own book, person and environment: report replays, API
   keys, mandate versions, receipts and drafts.
 - Imports, manual entries and watched addresses share one duplicate check.
-- `test/prototype-713-states.cjs` runs 328 checks and can fill in fields.
+- `test/prototype-713-states.cjs` runs 335 checks and can fill in fields.

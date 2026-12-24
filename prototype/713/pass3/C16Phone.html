@@ -54,7 +54,7 @@ class Component extends DCLogic {
     const B = {
       obs: ['RF-1 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. P-01 HF 1.25.', 0, 'info'],
       stale: ['12:02:00 · no observation newer than 12:00:00. Live price and HF are withheld. Shocks below run on the frozen 12:00:00 inputs and are historical.', 1, 'warn'],
-      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25 and HF 1.25, unchanged.', 0, 'check'],
+      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25 and HF 1.25, unchanged. The price of sUSD-B, the debt asset of P-01, is dated 12:00:00 UTC and was not re-read.', 0, 'check'],
       oracle: ['P-02 cannot be shocked: it owes sUSD-E, and OF-1 has given no valid sUSD-E price since 11:58:00. Its HF is unavailable, not zero.', 1, 'warn'],
       depth: ['DX-2 depth read failed at 12:01:00. Its sizes show Unavailable and there is no default haircut until it answers.', 1, 'warn'],
       unsupported: ['OB-3 is an offchain venue and DX-4 is on Base: both unsupported, listed and not counted in depth.', 0, 'minus'],
@@ -109,7 +109,7 @@ class Component extends DCLogic {
       rateLine: (stale ? 'At 12:00:00, not re-read since: redemption' : 'Redemption') + ' rate 1.0042 STK-1 per sSTK-A (USD 1,205.25 at RF-1). ' + (old ? 'DX-7 traded at 0.9756 at 12:00:00, 2.85% lower (USD 1,170.90)' + (rec ? '; not re-read since.' : '.') : 'DX-7 trades at 0.9756, 2.85% lower (USD 1,170.90).'),
       medLine: rec ? 'Market median 0.9520 at 12:02:24 (DX-5 0.9530, DX-6 0.9510). Below 0.9900 on two sources since 11:41:00: 21 min 30 s at 12:02:30.' : (stale ? 'Current median withheld. At 12:00:00: market' : 'Market') + ' median 0.9500 (DX-5 0.9512, DX-6 0.9488). Below 0.9900 on two sources since 11:41:00: ' + (stale ? 'at least ' : '') + '19 minutes at 12:00:00.',
       of1: rec ? '0.9520 at 12:02:30 · answers again' : 'Unavailable since 11:58:00', of1Prev: rec ? 'OF-1 before the gap' : 'Last OF-1 answer', of1E: rec ? '1.0001 at 12:02:30' : 'Unavailable', of1Fg: rec ? '#F5F5F5' : '#FACC15', redNow: old ? 'Paused since 11:52:00 · not re-read after 12:00:00' : 'Paused since 11:52:00',
-      vol, ven, gpNow: stale ? 'Effect on P-01, dated 12:00:00 and not live: HF 1.25 → 1.21875.' : 'Effect on P-01: HF 1.25 → 1.21875, less room.', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
+      vol, ven, gpNow: stale ? 'Effect on P-01, dated 12:00:00 and not live: HF 1.25 → 1.21875.' : 'Effect on P-01: HF 1.25 → 1.21875, less room.', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : sc === 'recovered' ? '64.00% · debt price dated 12:00:00 UTC' : '64.00%',
       shockBase: (stale ? 'Frozen inputs at block 24,000,000 (historical): ' : 'Inputs EX-104, block 24,000,000: ') + 'collateral USD 12,500, debt USD 8,000, liquidation threshold 80%.',
       tog: [tg('Conversion rate −2.85%', st.conv, 'conv'), tg('STK-1 depeg −5%', st.dep, 'dep'), tg('Liquidity haircut', st.hcOn, 'hcOn')],
       hc: st.hc, onHc: (e) => this.setState({ hc: e.target.value, saveMsg: '' }), hcNote, hcFg: hcOk ? '#C4C4C4' : '#FDE68A', res,

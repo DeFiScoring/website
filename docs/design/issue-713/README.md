@@ -158,8 +158,9 @@ problems, 21 high, 55 medium and 3 low. The 21 high ones are fixed and have case
 
 - Decided by the owner, 24 Dec 2026: Member 3 does not see reserve and custody figures. Document IDs
   and dates stay listed (`K4DResearchDesk`, `S17Dossier`, `S17Phone`).
-- Open for the owner: whether P-01 can read as live at block 24,000,012 while the price of its debt asset, sUSD-B, is
-  still dated 12:00:00 UTC (`C16Depeg`, `C16Desk`, `C16Phone`, `W14Desk`).
+- Decided by the owner, 24 Dec 2026: P-01 reads as live at block 24,000,012 although the price of its debt asset,
+  sUSD-B, is still dated 12:00:00 UTC. Every board that shows it live states that date (`C16Depeg`, `C16Desk`,
+  `C16Phone`, `W14Desk`, `W14Phone`).
 
 ## Unresolved product decisions
 

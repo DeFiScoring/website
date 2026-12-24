@@ -55,7 +55,7 @@ class Component extends DCLogic {
     const B = {
       obs: ['RF-1 price for block 24,000,000 (12:00:00 UTC), read 12:00:18 · EX-104 · observed, provisional. EX-103 was retracted at 12:00:40 and is not used. P-01 HF 1.25.', 0, 'info'],
       stale: ['12:02:00 · no observation newer than 12:00:00. Live price and LTV are withheld. Tests run on the frozen 12:00:00 inputs and are labelled historical.', 1, 'warn'],
-      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25, HF 1.25, unchanged.', 0, 'check'],
+      recovered: ['Live again: block 24,000,012 (12:02:24) observed at 12:02:42. Price USD 1,205.25, HF 1.25, unchanged. The price of sUSD-B, the debt asset of P-01, is dated 12:00:00 UTC and was not re-read.', 0, 'check'],
       oracle: ['P-02 cannot be shocked: it owes sUSD-E, and OF-1 has given no valid sUSD-E price since 11:58:00, so its HF is unavailable, not zero. Book North: 1 of 3 positions computable.', 1, 'warn'],
       depth: ['DX-2 depth read failed at 12:01:00. Its cells show Unavailable, never 0%, and there is no default haircut until it answers.', 1, 'warn'],
       unsupported: ['OB-3 (offchain order book) and DX-4 (on Base) are unsupported: listed, not read and not counted in depth or totals.', 0, 'minus'],
@@ -99,7 +99,7 @@ class Component extends DCLogic {
       pSub: stale ? 'Last observed USD 1,205.25 at 12:00:00, kept as dated history.' : 'Reference feed RF-1 · updated ' + (sc === 'recovered' ? '12:02:24, read 12:02:42' : '12:00:00, read 12:00:18'),
       protoWhen: stale ? ' · dated 12:00:00' : '', dxWhen: stale || rec ? ' · dated 12:00:00, not re-read' : '',
       dxFlag: stale || rec ? 'at 12:00:00, its last reading, the market sat 2.85% below that price.' : 'the market already sits 2.85% below the price in use.',
-      ven, gpNow: stale ? 'P-01 dated 12:00:00, not live: HF 1.25 → 1.21875' : 'P-01 HF 1.25 → 1.21875 · less room', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : '64.00%',
+      ven, gpNow: stale ? 'P-01 dated 12:00:00, not live: HF 1.25 → 1.21875' : 'P-01 HF 1.25 → 1.21875 · less room', ltvNow: stale ? 'Withheld · 64.00% at 12:00:00' : rec ? '64.00% · debt price dated 12:00:00 UTC' : '64.00%',
       shockBase: (stale ? 'Historical inputs, frozen at block 24,000,000: ' : 'Inputs from EX-104, block 24,000,000: ') + 'collateral 10.3713 sSTK-A = USD 12,500, debt USD 8,000, liquidation threshold 80%, HF 1.25. P-02 (0.8500 sSTK-A, debt 600 sUSD-E) ' + (rec ? 'is not testable yet: OF-1 priced its debt again at 12:02:30, but the new evidence is not recorded' : 'is not testable while its debt has no price') + '; P-03 is excluded (Base).',
       convs: [[-1, '−2.85%'], [0, 'Off'], [1, '+2.85%']].map(([v, label]) => Object.assign({ label, pick: () => this.setState({ conv: v, saveMsg: '' }) }, chip(st.conv === v))),
       togDep: () => this.setState({ dep: !st.dep, saveMsg: '' }), depOn: dc.on, depFg: dc.fg, depBg: dc.bg, depBd: dc.bd, depState: st.dep ? 'On' : 'Off',
