@@ -18,6 +18,7 @@ import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { featuresAsOf, decideFor } from "../worker/lib/snapshot.js";
 import { recordVersionReview, activationMissing } from "../worker/lib/model-monitoring.js";
+import { recordValidation } from "../worker/lib/model-validation.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
@@ -355,8 +356,35 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   await recordArtifact(db, v7, "model_card", { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion 1.6.0: synthetic fixture change.\n\n## Monitoring and review\nIndicators: band distribution shift, band-change share, abstention by reason, coverage, stale or conflicting inputs, feature shift. Review interval: to be set after baseline measurement. Retirement conditions: as recorded with the version.\n` },
     { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(12, 4) });
   await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed with the monitoring section", at: T(12, 5) });
+  // #527: the cutover also puts independent validation in force (0065).
+  const try7 = (at = T(12, 6)) => throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at }));
+  const m0 = await try7();
+  check("#527: governance review alone is not enough; promote() refuses with validation_missing", /^gate_not_passed/.test(m0) && /validation_missing \(separate_person/.test(m0) && !/governance_review_missing/.test(m0) && active() === v6, m0);
+  const rawEdge = (vid, at) => { try { db.db.prepare("INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?, 'canary', 'active', 'model_owner', 'raw', ?)").run(vid, at); return ""; } catch (e) { return e.message; } };
+  check("#527: a raw transition row that skips promote() is refused by the database too", /no current independent validation/.test(rawEdge(v7, T(12, 6))) && active() === v6);
+  const ph = `sha256:${db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v7).h}`;
+  const hx = (c) => "sha256:" + c.repeat(64);
+  const VAL = (extra = {}) => ({ version_id: v7, params_hash: ph, author_ref: hx("a"), author_role: "risk_research", validator_ref: hx("b"), validator_role: "independent_validator",
+    independence: "separate_person", scopes: ["conceptual_soundness", "implementation_check"],
+    evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }], outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(12, 5), valid_until: T(30), ...extra });
+  await recordValidation(db, VAL({ independence: "second_role" }));
+  const m1 = await try7();
+  check("#527: a second-role review does not meet the recorded policy", /independence_insufficient \(second_role < separate_person\)/.test(m1), m1);
+  await recordValidation(db, VAL({ params_hash: hx("0") }));
+  const m2 = await try7();
+  check("#527: a validation of other parameters is stale, in code and in the database", /validation_stale_params/.test(m2) && /no current independent validation/.test(rawEdge(v7, T(12, 6))), m2);
+  await recordValidation(db, VAL({ outcome: "failed", findings: [{ severity: "blocking", text: "synthetic" }] }));
+  const m3 = await try7();
+  check("#527: a failed validation blocks, in code and in the database", /validation_failed/.test(m3) && /no current independent validation/.test(rawEdge(v7, T(12, 6))), m3);
+  await recordValidation(db, VAL({ valid_until: undefined }));
+  const m4 = await try7(T(12 + 365, 6));
+  check("#527: promote() refuses a validation older than the recorded 365 days, even with no expiry of its own", /validation_too_old/.test(m4) && active() === v6, m4);
+  await recordValidation(db, VAL());
+  const m5 = await try7(T(30));
+  check("#527: at the exact expiry instant the validation no longer counts, in code and in the database", /validation_expired/.test(m5) && /no current independent validation/.test(rawEdge(v7, T(30))), m5);
+  check("#527: nothing was activated by any refused attempt", active() === v6);
   const ok7 = await promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at: T(12, 6) });
-  check("#526: with a review record and the card section, the same version promotes", ok7.previous_version_id === v6 && active() === v7, ok7);
+  check("#526/#527: with the review record, the card section and a current separate-person validation, the same version promotes", ok7.previous_version_id === v6 && active() === v7, ok7);
 }
 
 // role-only actors (#176/#185)

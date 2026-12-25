@@ -9,69 +9,18 @@
     "wcag22aa"
   ],
   "routes": {
-    "index@1280": {
-      "target-size": {
-        "impact": "serious",
-        "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 34,
-        "examples": [
-          "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
-          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
-          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__link",
-          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__d > summary",
-          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__link"
-        ]
-      }
-    },
+    "index@1280": {},
     "asset-rated@1280": {},
     "asset-withheld@1280": {},
-    "compare@1280": {
-      "target-size": {
-        "impact": "serious",
-        "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 8,
-        "examples": [
-          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__d > summary",
-          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
-          "td:nth-child(2) > .rs-sub:nth-child(5)",
-          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__d > summary",
-          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link"
-        ]
-      }
-    },
+    "compare@1280": {},
     "rating-withheld@1280": {},
     "changelog@1280": {},
     "methodology-hub@1280": {},
     "methodology-card@1280": {},
-    "index@390": {
-      "target-size": {
-        "impact": "serious",
-        "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 30,
-        "examples": [
-          "span[data-as-of=\"2026-11-27T00:00:00Z\"] > .defi-cite__link",
-          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__d > summary",
-          "span[data-model=\"asset-2026.11-demo\"] > .defi-cite__link",
-          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__d > summary",
-          "td[data-value=\"18\"][data-label=\"Risk severity\"] > .defi-cite[data-as-of=\"2026-12-01T00:00:00Z\"][data-model=\"asset-2026.12-demo\"] > .defi-cite__link"
-        ]
-      }
-    },
+    "index@390": {},
     "asset-rated@390": {},
     "asset-withheld@390": {},
-    "compare@390": {
-      "target-size": {
-        "impact": "serious",
-        "help": "All touch targets must be 24px large, or leave sufficient space",
-        "nodes": 4,
-        "examples": [
-          "td:nth-child(2) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
-          "td:nth-child(2) > .rs-sub:nth-child(5)",
-          "td:nth-child(3) > .defi-cite[data-citation=\"\"][data-subject=\"asset\"] > .defi-cite__link",
-          "td:nth-child(3) > .rs-sub:nth-child(5)"
-        ]
-      }
-    },
+    "compare@390": {},
     "rating-withheld@390": {},
     "changelog@390": {},
     "methodology-hub@390": {},
