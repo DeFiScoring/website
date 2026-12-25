@@ -282,23 +282,7 @@
     return ["ranking", s.cohort, s.id || s.snapshot_id].join("_").replace(/[^A-Za-z0-9_.-]/g, "-") + "." + ext;
   }
 
-  // ---- Page (asset detail) ----------------------------------------------------
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function section(ans) {
-    var s = ans.snapshot;
-    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
-      '<p class="ra-lead">The evidence behind snapshot <span class="rs-id">' + esc(s.snapshot_id) + "</span> (" + esc(String(s.as_of).slice(0, 10)) + ", model " + esc(s.model_version) + ")" +
-      " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
-      (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
-      (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
-      // Live: the API's own file, built by this module on the server with the licence register applied.
-      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
-        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
-      }).join(" ") + "</p></section>" :
-      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
-  }
-
+  // ---- Page (asset detail): the section itself is in research-asset.js ---------
   function download(name, type, text) {
     var blob = new Blob([text], { type: type });
     var url = URL.createObjectURL(blob);
@@ -322,14 +306,8 @@
     else download(fileName(x, "json"), "application/json", toJSON(x));
     S.announce(view, "Exported " + x.subject.symbol + " snapshot " + x.snapshot.as_of.slice(0, 10) + " as " + fmt.toUpperCase() + ", " + rows(x).length + " values.");
   }
-  function wire(view) {
-    view.addEventListener("click", function (e) {
-      var b = e.target.closest && e.target.closest("[data-export]");
-      if (b) run(view, b.getAttribute("data-export"));
-    });
-  }
 
   root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, RATING_STATUS: RATING_STATUS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,
-    csvCell: csvCell, fileName: fileName, section: section, wire: wire, download: download,
+    csvCell: csvCell, fileName: fileName, run: run, download: download,
     COHORT_COLUMNS: COHORT_COLUMNS, cohortRows: cohortRows, cohortCSV: cohortCSV, cohortJSON: cohortJSON, cohortFileName: cohortFileName };
 })(typeof window !== "undefined" ? window : globalThis);
