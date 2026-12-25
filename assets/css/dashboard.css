@@ -979,6 +979,22 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-audit__facts dt:first-of-type { margin-top: 0; }
 }
 
+/* Name, then the live score. The score keeps its pill and its citation
+   together and moves under the name when the row is too short for both. */
+.defi-audit-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+.defi-audit-group__head h3 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.defi-audit-group__score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+/* The badge script indents the citation; here the gap does that, and a
+   citation on its own line starts level with the pill. */
+.defi-audit-group__score .defi-risk-badge__cite { margin-left: 0; }
+
 /* ---- API key panel (dashboard/settings) ----------------------------------- */
 
 .ds-keys {

@@ -22,13 +22,13 @@ sitemap: false
   </p>
 </div>
 
-<div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+<div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px">
   {% for group in protocols_grouped %}
     {% assign first = group.items | first %}
     <div class="defi-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
-        <h3 style="margin:0;font-size:16px">{{ group.name }}</h3>
-        <span data-protocol="{{ first.protocol_slug }}" class="defi-badge defi-badge--loading">Loading…</span>
+      <div class="defi-audit-group__head">
+        <h3>{{ group.name }}</h3>
+        <span class="defi-audit-group__score"><span data-protocol="{{ first.protocol_slug }}" class="defi-badge defi-badge--loading">Loading…</span></span>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
         {% for audit in group.items %}
