@@ -1,0 +1,697 @@
+{
+ "label": "SYNTHETIC. Invented rows that check the report. No figure describes a wallet, a market or a model.",
+ "registration": {
+  "endpoint": "liquidation_within_30d",
+  "baseline": "health_factor_rule",
+  "challengers": [
+   "synthetic_challenger"
+  ],
+  "eligibility_version": "elig_test_1",
+  "horizon_days": 30,
+  "decision_costs": {
+   "miss": 10,
+   "false_alarm": 1
+  },
+  "registered_at": "2026-01-01T00:00:00Z",
+  "cohort_digest": "sha256:e942c9b4c10a911367e981f55a313baf8b8d2bed93d18004ebaae90832828893",
+  "cohort_size": 48,
+  "calibration_rule": {
+   "method": "equal_width_bins",
+   "bins": 5
+  },
+  "version": "0.2.0",
+  "registration_hash": "sha256:5e87d7363a0ffcdc813c4aee27f9dc28199156cff529030709124d0d689f3e70"
+ },
+ "observations": [
+  {
+   "id": "o000",
+   "group": "G00",
+   "predicted_at": "2026-01-05T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-10T00:00:00.000Z",
+   "observed_until": "2026-02-19T00:00:00.000Z",
+   "p_model": 0.55,
+   "p_base": 0.2
+  },
+  {
+   "id": "o001",
+   "group": "G00",
+   "predicted_at": "2026-01-05T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-11T00:00:00.000Z",
+   "observed_until": "2026-02-19T00:00:00.000Z",
+   "p_model": 0.56,
+   "p_base": 0.2
+  },
+  {
+   "id": "o010",
+   "group": "G01",
+   "predicted_at": "2026-01-06T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-12T00:00:00.000Z",
+   "observed_until": "2026-02-20T00:00:00.000Z",
+   "p_model": 0.12,
+   "p_base": 0.2
+  },
+  {
+   "id": "o011",
+   "group": "G01",
+   "predicted_at": "2026-01-06T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-13T00:00:00.000Z",
+   "observed_until": "2026-02-20T00:00:00.000Z",
+   "p_model": 0.13,
+   "p_base": 0.2
+  },
+  {
+   "id": "o020",
+   "group": "G02",
+   "predicted_at": "2026-01-07T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-21T00:00:00.000Z",
+   "p_model": 0.16,
+   "p_base": 0.2
+  },
+  {
+   "id": "o021",
+   "group": "G02",
+   "predicted_at": "2026-01-07T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-21T00:00:00.000Z",
+   "p_model": 0.17,
+   "p_base": 0.2
+  },
+  {
+   "id": "o030",
+   "group": "G03",
+   "predicted_at": "2026-01-08T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-22T00:00:00.000Z",
+   "p_model": null,
+   "p_base": 0.2
+  },
+  {
+   "id": "o031",
+   "group": "G03",
+   "predicted_at": "2026-01-08T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-22T00:00:00.000Z",
+   "p_model": null,
+   "p_base": 0.2
+  },
+  {
+   "id": "o040",
+   "group": "G04",
+   "predicted_at": "2026-01-09T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-18T00:00:00.000Z",
+   "observed_until": "2026-02-23T00:00:00.000Z",
+   "p_model": 0.71,
+   "p_base": 0.2
+  },
+  {
+   "id": "o041",
+   "group": "G04",
+   "predicted_at": "2026-01-09T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-19T00:00:00.000Z",
+   "observed_until": "2026-02-23T00:00:00.000Z",
+   "p_model": 0.72,
+   "p_base": 0.2
+  },
+  {
+   "id": "o050",
+   "group": "G05",
+   "predicted_at": "2026-01-10T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "censored",
+   "observed_until": "2026-01-22T00:00:00.000Z",
+   "p_model": 0.08,
+   "p_base": 0.2
+  },
+  {
+   "id": "o051",
+   "group": "G05",
+   "predicted_at": "2026-01-10T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "censored",
+   "observed_until": "2026-01-22T00:00:00.000Z",
+   "p_model": 0.09,
+   "p_base": 0.2
+  },
+  {
+   "id": "o060",
+   "group": "G06",
+   "predicted_at": "2026-01-11T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-25T00:00:00.000Z",
+   "p_model": 0.12,
+   "p_base": 0.2
+  },
+  {
+   "id": "o061",
+   "group": "G06",
+   "predicted_at": "2026-01-11T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-25T00:00:00.000Z",
+   "p_model": 0.13,
+   "p_base": 0.2
+  },
+  {
+   "id": "o070",
+   "group": "G07",
+   "predicted_at": "2026-01-12T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-17T00:00:00.000Z",
+   "observed_until": "2026-02-26T00:00:00.000Z",
+   "p_model": 0.16,
+   "p_base": 0.2
+  },
+  {
+   "id": "o071",
+   "group": "G07",
+   "predicted_at": "2026-01-12T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-18T00:00:00.000Z",
+   "observed_until": "2026-02-26T00:00:00.000Z",
+   "p_model": 0.17,
+   "p_base": 0.2
+  },
+  {
+   "id": "o080",
+   "group": "G08",
+   "predicted_at": "2026-01-13T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-19T00:00:00.000Z",
+   "observed_until": "2026-02-27T00:00:00.000Z",
+   "p_model": 0.67,
+   "p_base": 0.2
+  },
+  {
+   "id": "o081",
+   "group": "G08",
+   "predicted_at": "2026-01-13T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-20T00:00:00.000Z",
+   "observed_until": "2026-02-27T00:00:00.000Z",
+   "p_model": 0.68,
+   "p_base": 0.2
+  },
+  {
+   "id": "o090",
+   "group": "G09",
+   "predicted_at": "2026-01-14T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-28T00:00:00.000Z",
+   "p_model": 0.24,
+   "p_base": 0.2
+  },
+  {
+   "id": "o091",
+   "group": "G09",
+   "predicted_at": "2026-01-14T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-02-28T00:00:00.000Z",
+   "p_model": 0.25,
+   "p_base": 0.2
+  },
+  {
+   "id": "o100",
+   "group": "G10",
+   "predicted_at": "2026-01-15T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-01T00:00:00.000Z",
+   "p_model": 0.08,
+   "p_base": 0.2
+  },
+  {
+   "id": "o101",
+   "group": "G10",
+   "predicted_at": "2026-01-15T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-01T00:00:00.000Z",
+   "p_model": 0.09,
+   "p_base": 0.2
+  },
+  {
+   "id": "o110",
+   "group": "G11",
+   "predicted_at": "2026-01-16T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-02T00:00:00.000Z",
+   "p_model": 0.12,
+   "p_base": 0.2
+  },
+  {
+   "id": "o111",
+   "group": "G11",
+   "predicted_at": "2026-01-16T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-02T00:00:00.000Z",
+   "p_model": 0.13,
+   "p_base": 0.2
+  },
+  {
+   "id": "o120",
+   "group": "G12",
+   "predicted_at": "2026-01-17T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-27T00:00:00.000Z",
+   "observed_until": "2026-03-03T00:00:00.000Z",
+   "p_model": 0.63,
+   "p_base": 0.2
+  },
+  {
+   "id": "o121",
+   "group": "G12",
+   "predicted_at": "2026-01-17T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-28T00:00:00.000Z",
+   "observed_until": "2026-03-03T00:00:00.000Z",
+   "p_model": 0.64,
+   "p_base": 0.2
+  },
+  {
+   "id": "o130",
+   "group": "G13",
+   "predicted_at": "2026-01-18T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-29T00:00:00.000Z",
+   "observed_until": "2026-03-04T00:00:00.000Z",
+   "p_model": 0.2,
+   "p_base": 0.2
+  },
+  {
+   "id": "o131",
+   "group": "G13",
+   "predicted_at": "2026-01-18T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-01-30T00:00:00.000Z",
+   "observed_until": "2026-03-04T00:00:00.000Z",
+   "p_model": 0.21,
+   "p_base": 0.2
+  },
+  {
+   "id": "o140",
+   "group": "G14",
+   "predicted_at": "2026-01-19T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-05T00:00:00.000Z",
+   "p_model": null,
+   "p_base": 0.2
+  },
+  {
+   "id": "o141",
+   "group": "G14",
+   "predicted_at": "2026-01-19T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-05T00:00:00.000Z",
+   "p_model": null,
+   "p_base": 0.2
+  },
+  {
+   "id": "o150",
+   "group": "G15",
+   "predicted_at": "2026-01-20T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-06T00:00:00.000Z",
+   "p_model": 0.08,
+   "p_base": 0.2
+  },
+  {
+   "id": "o151",
+   "group": "G15",
+   "predicted_at": "2026-01-20T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-06T00:00:00.000Z",
+   "p_model": 0.09,
+   "p_base": 0.2
+  },
+  {
+   "id": "o160",
+   "group": "G16",
+   "predicted_at": "2026-01-21T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-28T00:00:00.000Z",
+   "observed_until": "2026-03-07T00:00:00.000Z",
+   "p_model": 0.59,
+   "p_base": 0.2
+  },
+  {
+   "id": "o161",
+   "group": "G16",
+   "predicted_at": "2026-01-21T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-01-29T00:00:00.000Z",
+   "observed_until": "2026-03-07T00:00:00.000Z",
+   "p_model": 0.6,
+   "p_base": 0.2
+  },
+  {
+   "id": "o170",
+   "group": "G17",
+   "predicted_at": "2026-01-22T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "censored",
+   "observed_until": "2026-02-03T00:00:00.000Z",
+   "p_model": 0.16,
+   "p_base": 0.2
+  },
+  {
+   "id": "o171",
+   "group": "G17",
+   "predicted_at": "2026-01-22T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "censored",
+   "observed_until": "2026-02-03T00:00:00.000Z",
+   "p_model": 0.17,
+   "p_base": 0.2
+  },
+  {
+   "id": "o180",
+   "group": "G18",
+   "predicted_at": "2026-01-23T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-09T00:00:00.000Z",
+   "p_model": 0.2,
+   "p_base": 0.2
+  },
+  {
+   "id": "o181",
+   "group": "G18",
+   "predicted_at": "2026-01-23T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-09T00:00:00.000Z",
+   "p_model": 0.21,
+   "p_base": 0.2
+  },
+  {
+   "id": "o190",
+   "group": "G19",
+   "predicted_at": "2026-01-24T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-02-03T00:00:00.000Z",
+   "observed_until": "2026-03-10T00:00:00.000Z",
+   "p_model": 0.24,
+   "p_base": 0.2
+  },
+  {
+   "id": "o191",
+   "group": "G19",
+   "predicted_at": "2026-01-24T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "exit",
+   "event_at": "2026-02-04T00:00:00.000Z",
+   "observed_until": "2026-03-10T00:00:00.000Z",
+   "p_model": 0.25,
+   "p_base": 0.2
+  },
+  {
+   "id": "o200",
+   "group": "G20",
+   "predicted_at": "2026-01-25T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-02-05T00:00:00.000Z",
+   "observed_until": "2026-03-11T00:00:00.000Z",
+   "p_model": 0.55,
+   "p_base": 0.2
+  },
+  {
+   "id": "o201",
+   "group": "G20",
+   "predicted_at": "2026-01-25T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "loss",
+   "event_at": "2026-02-06T00:00:00.000Z",
+   "observed_until": "2026-03-11T00:00:00.000Z",
+   "p_model": 0.56,
+   "p_base": 0.2
+  },
+  {
+   "id": "o210",
+   "group": "G21",
+   "predicted_at": "2026-01-26T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-12T00:00:00.000Z",
+   "p_model": 0.12,
+   "p_base": 0.2
+  },
+  {
+   "id": "o211",
+   "group": "G21",
+   "predicted_at": "2026-01-26T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-12T00:00:00.000Z",
+   "p_model": 0.13,
+   "p_base": 0.2
+  },
+  {
+   "id": "o220",
+   "group": "G22",
+   "predicted_at": "2026-01-27T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-13T00:00:00.000Z",
+   "p_model": 0.63,
+   "p_base": 0.2
+  },
+  {
+   "id": "o221",
+   "group": "G22",
+   "predicted_at": "2026-01-27T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-13T00:00:00.000Z",
+   "p_model": 0.64,
+   "p_base": 0.2
+  },
+  {
+   "id": "o230",
+   "group": "G23",
+   "predicted_at": "2026-01-28T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-14T00:00:00.000Z",
+   "p_model": 0.2,
+   "p_base": 0.2
+  },
+  {
+   "id": "o231",
+   "group": "G23",
+   "predicted_at": "2026-01-28T00:00:00.000Z",
+   "horizon_days": 30,
+   "outcome": "none",
+   "observed_until": "2026-03-14T00:00:00.000Z",
+   "p_model": 0.21,
+   "p_base": 0.2
+  }
+ ],
+ "supported": {
+  "version": "0.2.0",
+  "endpoint": "liquidation_within_30d",
+  "baseline": "health_factor_rule",
+  "horizon_days": 30,
+  "registration_hash": "sha256:5e87d7363a0ffcdc813c4aee27f9dc28199156cff529030709124d0d689f3e70",
+  "cohort_digest": "sha256:e942c9b4c10a911367e981f55a313baf8b8d2bed93d18004ebaae90832828893",
+  "label_cutoff": "2026-06-30T00:00:00Z",
+  "min_independent": 10,
+  "state": "reportable",
+  "reasons": [],
+  "counts": {
+   "observations": 48,
+   "by_label": {
+    "censored": 4,
+    "exit": 8,
+    "loss": 12,
+    "none": 24
+   },
+   "losses": 12,
+   "independent_episodes": 10,
+   "abstained": 4,
+   "model_coverage": 0.9090909090909091
+  },
+  "leakage": [],
+  "zero_events": null,
+  "scores": {
+   "brier_model": 0.08307,
+   "brier_base": 0.21999999999999997,
+   "log_model": 0.3105274404493464,
+   "log_base": 0.6390318596501763,
+   "brier_diff": -0.13692999999999997,
+   "brier_diff_interval": [
+    -0.22437000000000007,
+    -0.04871000000000002
+   ],
+   "independent_groups": 20,
+   "interval_by": "event_group"
+  },
+  "calibration": {
+   "rule": {
+    "method": "equal_width_bins",
+    "bins": 5
+   },
+   "rule_hash": "sha256:8825cb7e0e4297f833d5282a8afb26c8af5b6680d281dd68471fa7965b379cf3",
+   "bins": [
+    {
+     "bin": [
+      0,
+      0.2
+     ],
+     "n": 16,
+     "mean_p": 0.125,
+     "observed": 0
+    },
+    {
+     "bin": [
+      0.2,
+      0.4
+     ],
+     "n": 10,
+     "mean_p": 0.221,
+     "observed": 0
+    },
+    {
+     "bin": [
+      0.4,
+      0.6
+     ],
+     "n": 5,
+     "mean_p": 0.562,
+     "observed": 1
+    },
+    {
+     "bin": [
+      0.6,
+      0.8
+     ],
+     "n": 9,
+     "mean_p": 0.6577777777777777,
+     "observed": 0.7777777777777778
+    },
+    {
+     "bin": [
+      0.8,
+      1
+     ],
+     "n": 0,
+     "mean_p": null,
+     "observed": null
+    }
+   ]
+  },
+  "at_budget": {
+   "budget": 10,
+   "alerts": 10,
+   "false_alarms": 2,
+   "misses": 4,
+   "abstentions": 4,
+   "abstained_events": 0,
+   "post_event_scores": 0,
+   "coverage": 0.9090909090909091,
+   "denominators": {
+    "events": 12,
+    "non_events": 32,
+    "alerts": 10
+   },
+   "miss_rate": 0.3333333333333333,
+   "false_alarm_rate": 0.2,
+   "lead_time_days": [
+    9,
+    10,
+    6,
+    7,
+    10,
+    11,
+    7,
+    8
+   ]
+  },
+  "competing_exits": "an exit before the horizon is a row without the loss (y = 0) and is counted under by_label.exit",
+  "report_hash": "sha256:759325e1b6a3b900a7707d3f05bfa96aecd0171b19e95302eccb5451d6fcc4eb"
+ },
+ "below_support": {
+  "version": "0.2.0",
+  "endpoint": "liquidation_within_30d",
+  "baseline": "health_factor_rule",
+  "horizon_days": 30,
+  "registration_hash": "sha256:5e87d7363a0ffcdc813c4aee27f9dc28199156cff529030709124d0d689f3e70",
+  "cohort_digest": "sha256:e942c9b4c10a911367e981f55a313baf8b8d2bed93d18004ebaae90832828893",
+  "label_cutoff": "2026-06-30T00:00:00Z",
+  "min_independent": 25,
+  "state": "withheld",
+  "reasons": [
+   "insufficient_independent_episodes"
+  ],
+  "counts": {
+   "observations": 48,
+   "by_label": {
+    "censored": 4,
+    "exit": 8,
+    "loss": 12,
+    "none": 24
+   },
+   "losses": 12,
+   "independent_episodes": 10,
+   "abstained": 4,
+   "model_coverage": 0.9090909090909091
+  },
+  "leakage": [],
+  "zero_events": null,
+  "scores": null,
+  "calibration": null,
+  "at_budget": null,
+  "competing_exits": "an exit before the horizon is a row without the loss (y = 0) and is counted under by_label.exit",
+  "report_hash": "sha256:7a15ff1537a3976b64bfbb52e0df295e8ba6be3527fe21bbc1ea2d9d1a69368b"
+ },
+ "decision": {
+  "registration_hash": "sha256:5e87d7363a0ffcdc813c4aee27f9dc28199156cff529030709124d0d689f3e70",
+  "cohort_digest": "sha256:e942c9b4c10a911367e981f55a313baf8b8d2bed93d18004ebaae90832828893",
+  "results_hash": "sha256:5955c98b6c839ae57ba2eb6c6f0c54d3035b809aa3eb9af62b4079a8d6aae4d2",
+  "replay_hash": "sha256:759325e1b6a3b900a7707d3f05bfa96aecd0171b19e95302eccb5451d6fcc4eb",
+  "decision": "collect_more_evidence",
+  "rationale": "The cohort is synthetic. It checks the arithmetic and cannot support a decision about a model.",
+  "record_hash": "sha256:c1562e1cb0d01a86c13830e993a64b4795f444668df0f247aad368a2bc83d285",
+  "signature": {
+   "state": "blocked_for_owner",
+   "signer": null
+  }
+ }
+}

@@ -62,14 +62,14 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           <strong>{{ blkTitle }}</strong>
           <span style="color: #E5E5E5">{{ blkText }}</span>
           <sc-if value="{{ canShowDated }}" hint-placeholder-val="{{ false }}">
-            <button type="button" onClick="{{ showDated }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; padding: 0 14px; cursor: pointer">Show dated comparison from 12:00:00 UTC</button>
+            <button type="button" id="sdated" onClick="{{ showDated }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; padding: 0 14px; cursor: pointer">Show dated comparison from 12:00:00 UTC</button>
           </sc-if>
         </div>
       </sc-if>
 
       <sc-if value="{{ showCompare }}" hint-placeholder-val="{{ true }}">
         <sc-if value="{{ dated }}" hint-placeholder-val="{{ false }}">
-          <p role="status" style="margin: 0; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 4px; padding: 8px 12px; color: #FDE68A">Historical · dated 12:00:00 UTC. Not the current position. <button type="button" onClick="{{ hideDated }}" style="min-height: 44px; font: inherit; color: #FDE68A; background: transparent; border: 0; text-decoration: underline; cursor: pointer">Hide dated view</button></p>
+          <p role="status" style="margin: 0; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 4px; padding: 8px 12px; color: #FDE68A">Historical · dated 12:00:00 UTC. Not the current position. <button type="button" id="hdated" onClick="{{ hideDated }}" style="min-height: 44px; font: inherit; color: #FDE68A; background: transparent; border: 0; text-decoration: underline; cursor: pointer">Hide dated view</button></p>
         </sc-if>
         <div style="display: flex; flex-wrap: wrap; gap: 14px">
           <div style="flex: 1 1 380px; min-width: 0; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 4px">
@@ -116,7 +116,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
           <button type="button" onClick="{{ addReport }}" disabled="{{ cantAdd }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; padding: 0 20px; cursor: pointer; color: {{ addFg }}; background: {{ addBg }}">Add comparison to report draft</button>
-          <span role="status" style="font-size: 14px; color: #C4C4C4">{{ addMsg }}</span>
+          <span id="addm" role="status" tabindex="-1" style="font-size: 14px; color: #C4C4C4">{{ addMsg }}</span>
         </div>
       </sc-if>
     </section>
@@ -212,12 +212,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { clock: 'a', pos: 'P-01', chg: '-15', debt: '8000', lt: '80', dated: false, added: false, A: 'EX-097', B: 'EX-104', onlyChanged: false, q: '' }; }
+  at(id) { return () => { const e = document.getElementById(id); if (e) e.focus(); }; }
   fmt(x) { const s = x.toFixed(4).replace(/0+$/, ''); return s.endsWith('.') ? s + '00' : (s.split('.')[1].length < 2 ? s + '0' : s); }
   renderVals() {
     const s = this.state, stale = s.clock === 'b';
     const money = (v) => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const seg = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const clocks = [['a', '12:00:30 UTC'], ['b', '12:02:00 UTC']].map(([k, label]) => ({ label, ...seg(s.clock === k), pick: () => this.setState({ clock: k, dated: false, added: false }) }));
+    const clocks = [['a', '12:01:00 UTC'], ['b', '12:02:00 UTC']].map(([k, label]) => ({ label, ...seg(s.clock === k), pick: () => this.setState({ clock: k, dated: false, added: false }) }));
     const chg = parseFloat(s.chg), debt = parseFloat(s.debt), lt = parseFloat(s.lt) / 100;
     const bad = !isFinite(chg) || !isFinite(debt) || !isFinite(lt) || chg < -100 || debt < 0 || lt <= 0 || lt > 1;
     const coll = 12500 * (1 + chg / 100), w = coll * lt;
@@ -305,10 +306,10 @@ class Component extends DCLogic {
       onPos: (e) => this.setState({ pos: e.target.value, added: false }),
       onChg: (e) => this.setState({ chg: e.target.value, added: false }), onDebt: (e) => this.setState({ debt: e.target.value, added: false }), onLt: (e) => this.setState({ lt: e.target.value, added: false }),
       reset: () => this.setState({ chg: '0', debt: '8000', lt: '80', added: false }),
-      showDated: () => this.setState({ dated: true }), hideDated: () => this.setState({ dated: false, added: false }),
-      addReport: () => { if (!cantAdd) this.setState({ added: true }); },
+      showDated: () => this.setState({ dated: true }, this.at('hdated')), hideDated: () => this.setState({ dated: false, added: false }, this.at('sdated')),
+      addReport: () => { if (!cantAdd) this.setState({ added: true }, this.at('addm')); },
       onA: (e) => this.setState({ A: e.target.value }), onB: (e) => this.setState({ B: e.target.value }), toggleOnly: () => this.setState({ onlyChanged: !s.onlyChanged }),
-      onQ: (e) => this.setState({ q: e.target.value }), clearQ: () => this.setState({ q: '' })
+      onQ: (e) => this.setState({ q: e.target.value }), clearQ: () => this.setState({ q: '' }, this.at('q'))
     };
   }
 }

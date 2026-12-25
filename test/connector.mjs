@@ -14,6 +14,7 @@ import { createEndpoint } from "./sim/endpoints.mjs";
 import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
 import { serve } from "./sim/rpc-shim.mjs";
 
+import { PROTOCOL, payload as authPayload, sign as signPayload } from "../worker/lib/chain/connector/protocol.js";
 const results = [];
 const outputs = [];
 function check(name, cond, detail) {
@@ -516,6 +517,43 @@ try {
   for (const s of servers) await s.close();
   globalThis.fetch = realFetch;
 }
+
+// ---- a session that ends while a signature is checked stays ended ----
+{
+  const keys = await gen(), endpoint = { id: "ep-race", chainId: "x", expected: expectedOf(chainX), publicKey: keys.publicKey };
+  const open = (cred = { s: "active" }) => {
+    const sent = [], closes = [], s = createPlatformSession({ endpoint, platformKey: platformKeys.privateKey, credentialState: () => cred.s, nonces: createNonceStore(), send: (x) => sent.push(JSON.parse(x)), close: (c) => closes.push(c) });
+    const hello = async () => { const connectorNonce = "cn_" + "0".repeat(20) + Math.random(); await s.receive(JSON.stringify({ t: "hello", v: PROTOCOL, endpointId: endpoint.id, connectorNonce, ts: Date.now() })); return connectorNonce; };
+    const auth = async (cn) => {
+      const ch = sent.find((m) => m.t === "challenge"), m = { t: "auth", sessionId: ch.sessionId, network: expectedOf(chainX), ts: Date.now() };
+      m.sig = await signPayload(keys.privateKey, authPayload.auth(m, endpoint.id, cn, ch.platformNonce)); return JSON.stringify(m);
+    };
+    return { s, sent, cred, closes, hello, auth };
+  };
+  for (const [name, end, state] of [["revoked", (w) => w.s.revoke(), "revoked"], ["closed", (w) => w.s.closed(), "disconnected"]]) {
+    const w = open(), a = await w.auth(await w.hello()), p = w.s.receive(a);
+    end(w); await p;
+    check(`session ${name} while its signature is checked: never serves, no ready sent`, w.s.state === state && !w.sent.some((m) => m.t === "ready"), { state: w.s.state, sent: w.sent.map((m) => m.t) });
+  }
+  {
+    const w = open(), p = w.hello(); w.s.revoke(); await p;
+    check("session revoked while the challenge is signed: no challenge sent", w.s.state === "revoked" && w.sent.length === 0, w.sent);
+  }
+  {
+    const w = open(), a = await w.auth(await w.hello());
+    await Promise.all([w.s.receive(a), w.s.receive(a)]);
+    check("the same auth message twice at once is accepted at most once", w.sent.filter((m) => m.t === "ready").length <= 1 && w.s.state !== "authenticated", { state: w.s.state, sent: w.sent.map((m) => m.t) });
+  }
+  {
+    const w = open(); await w.s.receive(await w.auth(await w.hello()));
+    const serving = w.s.state, p = w.s.request("getHead", { tag: "latest" }), cid = w.sent.find((m) => m.t === "request").cid;
+    w.cred.s = "revoked";
+    await w.s.receive(JSON.stringify({ t: "response", cid, envelope: { ok: true, value: { number: 1, hash: "0x1" } } }));
+    const r = await p;
+    check("a credential revoked while a read is out: the answer is discarded and the session ends", serving === "serving" && !r.ok && r.error.code === "unavailable" && w.s.state === "revoked", { serving, r, state: w.s.state });
+  }
+}
+
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

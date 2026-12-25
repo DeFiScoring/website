@@ -109,8 +109,8 @@ tier.
 ## Legacy wallet-keyed list: retirement plan
 
 The legacy list is `watchlists` (0002), served by `handleWatchlistGet/Put/Delete`
-in `worker/index.js` (route at `url.pathname.startsWith("/api/watchlist/")`,
-line 3044 on main `cabd152a`), used only by `assets/js/watchlist.js` on the
+in `worker/handlers/watchlist.js` (route in `worker/index.js` at
+`url.pathname.startsWith("/api/watchlist/")`), used only by `assets/js/watchlist.js` on the
 dashboard home (`<div id="defi-watchlist">`), and included in the address
 export and deletion (`worker/index.js` 2447 and 2527). Steps, each its own PR:
 
