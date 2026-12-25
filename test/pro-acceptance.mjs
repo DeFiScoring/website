@@ -170,7 +170,7 @@ check("#851 two model runs on this revision's basis are comparable; a run on the
     && JSON.parse(toJSON(m)).flows.economic[0].accounts.gave === "More than one wallet" && JSON.parse(toJSON(m)).flows.economic[0].accounts.received === "Main wallet"
     && toCSV(m).includes("gave_from=More than one wallet;received_by=Main wallet") && toPrintHTML(m).includes("More than one wallet"), rv.flows.economic[0]);
   const again = run([...FX.movements, { ...second, from: FX.accounts.A }]);
-  check("#871 a swap split over two transfers from one wallet still names that wallet", again.economic[0].gave.amount === "250" && again.economic[0].accounts.gave !== null && again.economic[0].accounts.gave === again.economic[0].accounts.received);
+  check("#871 a swap split over two transfers from one wallet still names that wallet", again.economic[0].gave.amount === "250.00" && again.economic[0].accounts.gave !== null && again.economic[0].accounts.gave === again.economic[0].accounts.received);
 }
 {
   // Check 24 (#852): links from a transaction to its source receipts, and fees, survive into the revision and a local export.
