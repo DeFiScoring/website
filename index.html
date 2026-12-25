@@ -133,15 +133,19 @@ changefreq: "weekly"
           </svg>
           Connect Wallet
         </a>
+        <a class="ds-btn ds-btn--ghost ds-btn--lg" href="#how">See how it works</a>
         {%- comment -%}
-          The second primary action (#136): asset research without a wallet or
-          an account. Rendered only when _config.yml sets research_entry, so it
-          never points at /research/ on a build that does not have the page.
+          Asset research without a wallet or an account (#136). Rendered only
+          when _config.yml sets research_entry, so it never points at /research/
+          on a build that does not have the page. The index runs on invented
+          sample data and this hero says "We never invent a number", so the
+          button says what it opens and stays secondary: Connect Wallet is the
+          only primary action. Drop "(sample data)" when real snapshots are
+          published.
         {%- endcomment -%}
         {%- if site.research_entry %}
-        <a class="ds-btn ds-btn--primary ds-btn--lg" href="/research/">Browse the asset index</a>
+        <a class="ds-btn ds-btn--ghost ds-btn--lg ds-btn--wrap" href="/research/">Preview the asset risk index (sample data)</a>
         {%- endif %}
-        <a class="ds-btn ds-btn--ghost ds-btn--lg" href="#how">See how it works</a>
       </div>
       {%- comment -%}
         Two figures, not a slogan row. "0 invented numbers" is the claim the

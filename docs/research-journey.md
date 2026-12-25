@@ -15,8 +15,8 @@ decision. Live data waits on #111, #110, #112 and #113.
 
 | Route | Page | Issue | Layout | Indexed |
 |---|---|---|---|---|
-| `/` | Home: the wallet action plus "Browse the asset index" (flag) | #136 | `landing` | yes |
-| `/dashboard/` (signed out) | Connect option, plus "Browse the asset index (no wallet needed)" (flag) | #136 | `dashboard` | — |
+| `/` | Home: the wallet action, "See how it works", then "Preview the asset risk index (sample data)" as a secondary button (flag) | #136 | `landing` | yes |
+| `/dashboard/` (signed out) | Connect option, plus "Preview the asset risk index (sample data)" (flag) | #136 | `dashboard` | — |
 | `/research/` | Asset index for one cohort snapshot | #217 | `default` | no (`noindex`, outside the sitemap) |
 | `/research/asset/` | Asset detail: rating, drivers, evidence, timeline, peers | #218 | `default` | no |
 | `/research/compare/` | Two to four assets side by side, with comparability checks | #219 | `default` | no |
@@ -57,7 +57,7 @@ Every view is reproducible from its URL, and reloading it restores the view.
 
 ```
 Home        [Logo] Features Methodology Pricing Research | Open App
-            H1 …   [Connect Wallet]  [Browse the asset index]
+            H1 …   [Connect Wallet]  (See how it works)  (Preview the asset risk index (sample data))
             Sample gauge — "wallet credit score, not an asset risk rating"
 
 Index       Research › Asset index
@@ -83,7 +83,7 @@ Compare     Research › Compare
 ### 390px
 
 ```
-Home        Hamburger nav (Research in the drawer) · H1 · two stacked actions · gauge with its subject label
+Home        Hamburger nav (Research in the drawer) · H1 · three stacked actions, one primary · gauge with its subject label
 Index       Filters stack two per row · table rows become cards (asset first, then cap, severity, details under "More")
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
 Detail      Sections stack · wide tables scroll inside a focusable region · peer list as cards
