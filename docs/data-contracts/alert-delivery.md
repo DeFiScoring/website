@@ -32,9 +32,9 @@ subset and the 0040 CHECK values are exactly this list; the test reads both.
 
 Reasons: `quiet_period`, `rate_limited`, `no_verified_channel`,
 `send_error`, `max_attempts`, `outcome_unknown`, `already_delivered`,
-`digest`, `digest_overflow`, `grouped`, `confirmed_delivered`,
-`confirmed_not_delivered`, `expired` (found too late to send),
-`recipient_removed` (held, and the rule stopped naming the channel meanwhile).
+`digest`, `digest_overflow`, `grouped`, `expired` (found too late to send),
+`recipient_removed` (held, and the rule stopped naming the channel meanwhile),
+`confirmed_delivered`, `confirmed_not_delivered`.
 
 ### A send with no known outcome (#757)
 

@@ -75,7 +75,7 @@ from D1, and nothing else is affected.
 `asset_watchlist_visits`, `subject_alert_rules` and `alert_preferences`. Each
 is a list, so `[]` means none and `null` means the read failed. Account
 deletion removes the 0060 rows through the users(id) cascade. The explicit
-deletes in `handleAccountDelete` (`worker/index.js`) are a session 03 request on
+deletes in `handleAccountDelete` (`worker/handlers/account-data.js`) are a session 03 request on
 #200.
 
 ## Not in this slice
