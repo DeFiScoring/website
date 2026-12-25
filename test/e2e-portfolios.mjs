@@ -519,7 +519,9 @@ say("— proof of control (#846)");
   check("C05", "proof attaches to the selected linked account only: identity for A, none for watched B or imported C",
     auth.A.identity === true && auth.B.identity === false && auth.C.identity === false, auth);
   check("C05", "proof never grants signing or another book's access, for any account", Object.values(auth).every((a) => a.sign === false && a.other_books === false), auth);
-  const relinkB = M.applyChange(bookAtCutoff, { op: "relink", chain: ACC.B.chain, address: ACC.B.address, source: "linked", flags: { proof: true }, effective_at: CUTOFF, known_at: CUTOFF }, { tenant_id: tenant, expected_version: bookAtCutoff.version });
+  const relinkB = M.applyChange(bookAtCutoff, { op: "relink", chain: ACC.B.chain, address: ACC.B.address, source: "linked", flags: { proof: true }, proof: { account_id: ID.B, purpose: by[ID.B].purpose }, effective_at: CUTOFF, known_at: CUTOFF }, { tenant_id: tenant, expected_version: bookAtCutoff.version });
+  const unproven = M.applyChange(bookAtCutoff, { op: "relink", chain: ACC.B.chain, address: ACC.B.address, source: "linked", flags: { proof: true }, effective_at: CUTOFF, known_at: CUTOFF }, { tenant_id: tenant, expected_version: bookAtCutoff.version });
+  check("C05", "relinking B without a fresh proof object leaves it unproven (#846)", unproven.ok && unproven.book.events.at(-1).flags.proof === false, unproven);
   const afterRelink = Object.fromEntries(M.membersAt(relinkB.book, CUTOFF + 1).map((m) => [m.account_id, m]));
   check("C05", "proving B later changes B only; A's and C's records are unchanged",
     relinkB.ok && afterRelink[ID.B].flags.proof === true && hashOf(afterRelink[ID.A]) === hashOf(by[ID.A]) && hashOf(afterRelink[ID.C]) === hashOf(by[ID.C]), null);

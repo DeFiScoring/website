@@ -23,6 +23,7 @@
 import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { requireSession, newId } from "../lib/auth.js";
 import { getSubscription, tierLimit } from "../lib/tiers.js";
+import { syncPlanMembership } from "../lib/plan-membership-sync.js";
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -114,5 +115,6 @@ export async function handleWatchedWalletsDelete(request, env, id) {
     "DELETE FROM watched_wallets WHERE id = ? AND user_id = ?"
   ).bind(id, auth.user.id).run();
   if (!res?.meta?.changes) return json({ success: false, error: "not_found" }, 404);
+  await syncPlanMembership(env, auth.user.id);
   return json({ success: true, id });
 }
