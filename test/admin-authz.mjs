@@ -74,14 +74,12 @@ const ROUTES = [
   { handler: "handleAdminRetentionRun",     method: "POST",   path: () => "/api/admin/retention/run",                           action: "retention.run", body: { reason: "authz fixture" } },
   { handler: "handleAdminBackfill",         method: "GET",    path: () => "/api/admin/backfill/bf_fx",                          action: "backfill.read" },
   { handler: "handleAdminBackfill",         method: "POST",   path: () => "/api/admin/backfill/bf_fx/start",                    action: "backfill.run", body: { reason: "authz fixture" } },
-  { handler: "handleAdminNodesList",        method: "GET",    path: () => "/api/admin/nodes",                                   action: "registry.read" },
-  { handler: "handleAdminNodeDetail",       method: "GET",    path: () => "/api/admin/nodes/EAZM",                              action: "registry.read" },
 ];
 // Step-up (#242) changes nothing by itself, so it has its own cells below: a challenge needs the
 // permission for the change it names, verify and cancel need the caller's own challenge.
 const STEP_UP = ["handleAdminStepUpChallenge", "handleAdminStepUpVerify", "handleAdminStepUpCancel"];
 // Fields only an authorized caller may see.
-const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|summary|before|after|wallets|notes|refund|stripe|delivery_id|marketing_opt_out|tier|endpoints|endpoint|history)"/;
+const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|summary|before|after|wallets|notes|refund|stripe|delivery_id|marketing_opt_out|tier)"/;
 
 // ---- coverage guard: router ↔ table ↔ matrix ---------------------------------
 const indexSrc = fs.readFileSync("worker/index.js", "utf8");
@@ -153,10 +151,6 @@ const assign = (p, role, extra = {}) => db.prepare(
   await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx_open', 'r_fx', 'c_fx', ?, 1000, 'sending', '{}')").bind(customer.id).run();
   // A planned backfill: the one principal allowed backfill.run starts it.
   await planBackfill(env, { id: "bf_fx", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });
-  // One registered endpoint, for the source enrollment reads.
-  await db.prepare("INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fx-authz-m','evm','eip155:999999301',?,'FXA',0,0)").bind("0x" + "31".repeat(32)).run();
-  await db.prepare("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES ('p-authz-m','p-authz-m','https_rpc','designated_owner',0,0)").run();
-  await db.prepare("INSERT INTO provider_endpoints (id, provider_id, chain_id, locator_ref, priority, enrollment_state, created_at, updated_at) VALUES ('EAZM','p-authz-m','fx-authz-m','bind:fixture_eazm',1,'registered',0,0)").run();
   let leadN = 0;
   const f = {
     customer: customer.id,

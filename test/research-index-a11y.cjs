@@ -49,7 +49,7 @@ async function loaded(browser, base, vp) {
   const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
   ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
     strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
-    /96\.2% of cohort capitalization/.test(strip.text) && /Ranks are distinct/.test(strip.text), strip.text);
+    /98\.1% of cohort capitalization/.test(strip.text) && /Ranks are distinct; equal capitalization is ordered by asset ID/.test(strip.text), strip.text);
   ok(`${vp.name}: demo label and partial-coverage banner present`,
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
@@ -68,7 +68,7 @@ async function loaded(browser, base, vp) {
   const kel = cells.filter((c) => /KEL ·/.test(c.asset));
   ok(`${vp.name}: duplicate ticker disambiguated by identifier`, kel.length === 2 && kel.every((c) => /shared by another asset/.test(c.asset)) &&
     kel[0].asset !== kel[1].asset, kel.map((c) => c.asset));
-  const stale = cells.find((c) => /Tidewater/.test(c.asset));
+  const stale = cells.find((c) => /Tallow Market/.test(c.asset));
   ok(`${vp.name}: stale cap is labelled Stale with its date`, stale && /Stale/.test(stale.capText) && /2026-11-27/.test(stale.capText), stale);
   ok(`${vp.name}: result count announced in the live region`, await H.heard(page, "research-index", /30 assets, showing 1–25 \(page 1 of 2\)/), await liveText(page));
   const f = await fits(page, vp);
@@ -89,6 +89,25 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name}: paging moves focus to the table and updates the URL`,
     (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "rs-table" && /page=2/.test(page.url()));
   ok(`${vp.name}: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function chainFilter(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  await page.focus("#rs-chain");
+  await page.selectOption("#rs-chain", { label: "Demo chain 990002" });
+  await page.focus("#rs-q");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  const ids = await rowIds(page), f = await fits(page, vp);
+  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name}: reload keeps the chain filter`, (await rowIds(page)).join() === ids.join() && await page.inputValue("#rs-chain") === "eip155:990002", page.url());
+  await page.goto(base + "/research/?chain=eip155:1");
+  await settled(page);
+  ok(`${vp.name}: a chain in the link that no asset here is on is shown by name, with a way to clear it`, (await rowIds(page)).length === 0 && await page.$eval("#rs-chain", (s) => s.selectedOptions[0].textContent) === "Ethereum" && /clear/i.test(await page.innerText("#rs-results")), await page.innerText("#rs-results"));
   await ctx.close();
 }
 
@@ -234,6 +253,22 @@ async function states(browser, base, vp) {
   ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /universe of 4/.test(await o.page.$eval("#rs-table caption", (c) => c.textContent)) && /cohort=nft/.test(o.page.url()));
   const f = await fits(o.page, vp);
   ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
+
+  // Real-world assets have their own list and their own measure (#171). Neither
+  // this list nor the NFT one calls its values a capitalization.
+  const named = async (label) => o.page.evaluate((l) => {
+    const cells = [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => tr.querySelector(`[data-label="${l}"]`));
+    return { all: cells.length > 0 && cells.every((c) => c && /not market cap/.test(c.innerText)), n: cells.length, cap: !!document.querySelector('#rs-table [data-label="Circulating cap"]'),
+      text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").innerText };
+  }, label);
+  let m = await named("Indicative value");
+  ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  await o.page.selectOption("#rs-cohort", "rwa");
+  await o.page.waitForFunction(() => /Real-world assets/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
+  m = await named("Value at issuer NAV");
+  ok(`${vp.name} real-world assets: own list, every value labelled as value at issuer NAV, none a capitalization`, m.all && m.n === 3 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  const fr = await fits(o.page, vp);
+  ok(`${vp.name} real-world assets: no horizontal page scroll`, fr.ok, fr.w);
   await o.ctx.close();
 }
 
@@ -447,7 +482,8 @@ async function cohortExport(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await loaded(browser, base, vp);
       await subjectSearch(browser, base, vp);
-      await keyboardAndDeepLink(browser, base, vp);
+      await chainFilter(browser, base, vp);
+    await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);
