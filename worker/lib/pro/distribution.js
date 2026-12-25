@@ -105,6 +105,11 @@ export async function retrieve(db, r2, { token, format, if_none_match, now }) {
   }
   if (!g.object_key) return { status: 410, headers: { ...NO_STORE }, body: { error: "not_archived" } };
   const obj = await r2?.get(g.object_key);
+  // Reading the file takes time: a link, consent or report that ended meanwhile gives no file.
+  if (!(await checkGrant(db, token, now))) {
+    await receipt(db, g.grant_id, now, "denied");
+    return DENIED;
+  }
   if (!obj) return { status: 503, headers: { ...NO_STORE }, body: { error: "object_unavailable" } };
   if (sha256Hex(obj.bytes) !== g.sha256) return { status: 503, headers: { ...NO_STORE }, body: { error: "checksum_mismatch" } };
   await receipt(db, g.grant_id, now, "served");

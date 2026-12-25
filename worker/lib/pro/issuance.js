@@ -145,13 +145,13 @@ export async function processIssueJob(db, job_id, deps) {
   }
 
   if (!(await setState(db, job, "rendering", "signing", null, now))) return lost();
-  // Recheck again right before release: a withdrawal during render wins.
-  const late = await deps.recheck(job);
-  if (!late.ok) return refuse("signing", late.reason);
-
-  // Both writes also ask for the approval, so a withdrawal after the recheck still releases nothing.
+  // The writes themselves ask for the approval, the requester's current role and the archive consent,
+  // so one that ends after the last recheck still releases nothing.
   const held = `EXISTS (SELECT 1 FROM pro_issue_jobs j JOIN pro_reviews v ON v.review_id = j.review_id
-                         WHERE j.job_id = ? AND j.state = 'signing' AND j.attempts = ? AND v.state = 'approved' AND v.revision_digest = j.revision_digest)`;
+                         WHERE j.job_id = ? AND j.state = 'signing' AND j.attempts = ? AND v.state = 'approved' AND v.revision_digest = j.revision_digest
+                           AND (SELECT m.revoked_at IS NULL FROM pro_mandates m WHERE m.user_id = j.org_id AND m.book_id = j.book_id ORDER BY m.grant_revision DESC LIMIT 1)
+                           AND (j.archive = 0 OR EXISTS (SELECT 1 FROM pro_consent_receipts c WHERE c.user_id = j.org_id AND c.scope = 'archive'
+                                                           AND (c.book_id IS NULL OR c.book_id = j.book_id) AND c.revoked_at IS NULL)))`;
   const artifacts = [];
   const stmts = [];
   for (const r of rendered) {
@@ -170,6 +170,9 @@ export async function processIssueJob(db, job_id, deps) {
       .bind(artifact_id, job.job_id, job.book_id, job.revision_digest, r.format, r.object_key, r.sha, canonicalJson(manifest), sig, deps.signer.key_id, now, job.job_id, job.attempts));
   }
   stmts.push(db.prepare(`UPDATE pro_issue_jobs SET state = 'finalized', lease_until = NULL, updated_at = ? WHERE job_id = ? AND ${held}`).bind(now, job.job_id, job.job_id, job.attempts));
+  // Recheck everything right before release: whatever ended while rendering or signing wins.
+  const late = await deps.recheck(job);
+  if (!late.ok) return refuse("signing", late.reason);
   const done = await db.batch(stmts);
   if (done[done.length - 1].meta.changes !== 1) {
     const last = await deps.recheck(job);
@@ -183,7 +186,7 @@ export async function processIssueJob(db, job_id, deps) {
 
 /**
  * The approval check a queue consumer passes as deps.recheck. processIssueJob
- * calls it before rendering and again before signing, so a copy is issued only
+ * calls it before rendering and again after signing, right before release, so a copy is issued only
  * while the review is still approved for the job's exact revision: a
  * withdrawal ends the job as withdrawn; anything else (invalidated, a new
  * revision, a review that is gone, archive consent withdrawn) ends it as denied.

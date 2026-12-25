@@ -38,7 +38,7 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `GET /api/v2/reports/consents` | `consent_center` | session | The current wording and digest per scope, and the member's own receipts, withdrawn ones included. |
 | `POST /api/v2/reports/consents` | `consent_center` | session, and book owner when a book is named | Body `{scope, book_id?, text_digest}`. `client_share` and `ai` need a book. An outdated digest returns `409 consent_wording_changed`. Giving the same consent twice returns the open receipt. |
 | `DELETE /api/v2/reports/consents/{scope}[?book=]` | `consent_center` | session | Withdraws that scope for that book, or the account-wide one without `book`. Book membership is not needed. Withdrawing `client_share` also ends the book's live links. |
-| `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
+| `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is checked on every request, `If-None-Match` included, and again after the file is read from storage. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
@@ -120,14 +120,14 @@ Each transition checks the role. Two reviewers racing on one version get one acc
 2. Render (bounded, injected). A Browser Run binding is used where configured; otherwise `unavailable`.
 3. Hash the bytes.
 4. Store in R2, only with archive consent, and confirm by `head` and checksum.
-5. Recheck again.
-6. Sign an `issued-manifest/1` with ed25519.
+5. Sign an `issued-manifest/1` with ed25519.
+6. Recheck again, right before release.
 7. Finalize in one D1 batch.
 8. Charge usage once.
 
 Failures are recorded as recoverable job states: render failure, storage failure, missing object, checksum mismatch, interrupted signing and unavailable renderer, storage or key. An attempt that finds a service unavailable does not count; otherwise a job has 3 attempts, including attempts that crash. A withdrawal before finalization releases nothing, and the stored file is removed.
 
-**One delivery at a time.** A claim takes a 15-minute lease and a new attempt number. Every later write names that attempt, so a delivery that lost its lease can release nothing. The final write also requires that the review is still approved for the same revision.
+**One delivery at a time.** A claim takes a 15-minute lease and a new attempt number. Every later write names that attempt, so a delivery that lost its lease can release nothing. The final write also requires that the review is still approved for the same revision, that the requester still has a role on the book and, for an archived copy, that the archive consent still stands.
 
 **The queue.** `runIssueQueue(batch, env)` in `worker/handlers/reports-v2.js` is the consumer. A message holds only the job id. Each run reads the review, archive consent, role, plan and issuance grant again. Sending the same request again is the retry for a job that is waiting or failed. Without a queue, `POST /v2/reports` answers `503 issuance_unavailable` and creates no job.
 

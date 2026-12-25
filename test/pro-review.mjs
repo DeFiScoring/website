@@ -83,6 +83,7 @@ check("#779 personal Pro download still works with one member and no mandate", c
 /* ============ #780 issuance ============ */
 const db3 = freshDb();
 await B.createBook(db3, { book_id: "bk_i", org_id: "org1", owner_user_id: "owner", kind: "client", purpose: "client_review", now: NOW });
+await B.recordConsent(db3, { receipt_id: "rc_i_archive", user_id: "owner", book_id: "bk_i", scope: "archive", now: NOW });
 await B.recordConsent(db3, { receipt_id: "cr_i", user_id: "owner", book_id: "bk_i", scope: "client_share", now: NOW }); // recipient links need it (#751)
 await B.grantMandate(db3, { mandate_id: "md_ri", book_id: "bk_i", user_id: "rev", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revI = buildRevision({ ...clone(EX), book_id: "bk_i", audience: "client" }).revision;
@@ -106,9 +107,9 @@ const recheck = async (job) => {
   return rv.state === "approved" ? { ok: true } : { ok: false, reason: rv.state === "withdrawn" ? "withdrawn" : "approval_invalid" };
 };
 const deps = { now: NOW, recheck, render: renderer(), r2, signer, charge: async () => { charges++; } };
-const j1 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
-const j1b = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json", "csv"], archive: true, now: NOW });
-const j1c = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["pdf"], archive: true, now: NOW });
+const j1 = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+const j1b = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json", "csv"], archive: true, now: NOW });
+const j1c = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["pdf"], archive: true, now: NOW });
 check("#780 same key + same payload → same job; different payload → 409", j1.created && !j1b.created && j1b.job.id === j1.job.id && j1c.status === 409);
 const p1 = await processIssueJob(db3, j1.job.id, deps);
 const p2 = await processIssueJob(db3, j1.job.id, deps);
@@ -122,7 +123,7 @@ check("#780 altered bytes ≠ unknown key", verifyIssued({ bytes: altered, manif
   verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: JSON.parse(art.manifest_json), signature: art.signature }, {}).result === "unknown_key" &&
   verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: { ...JSON.parse(art.manifest_json), format: "pdf" }, signature: art.signature }, keyring).result === "bad_signature");
 // Failure modes, each on a fresh job.
-async function job(key, extra = {}, fmts = ["json"]) { return (await createIssueJob(db3, { org_id: "org1", idempotency_key: key, book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: fmts, archive: true, now: NOW, ...extra })).job.id; }
+async function job(key, extra = {}, fmts = ["json"]) { return (await createIssueJob(db3, { org_id: "owner", idempotency_key: key, book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: fmts, archive: true, now: NOW, ...extra })).job.id; }
 const fRender = await processIssueJob(db3, await job("idem-render-1"), { ...deps, render: renderer(() => true) });
 check("#780 render failure: recoverable, bounded retry", fRender.state === "failed" && fRender.retryable === true);
 const jr = await job("idem-render-2");
@@ -140,7 +141,7 @@ let calls = 0;
 const withdrawDuring = { ...deps, recheck: async (j) => (++calls === 1 ? { ok: true } : { ok: false, reason: "withdrawn" }) };
 const pw = await processIssueJob(db3, jw, withdrawDuring);
 check("#780 withdrawal before finalization → no released file", pw.state === "withdrawn" && !(await db3.prepare("SELECT 1 FROM pro_issued WHERE job_id = ?").bind(jw).first()));
-const jn = (await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-noarchive", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW })).job.id;
+const jn = (await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-noarchive", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW })).job.id;
 const before = bucket.size;
 const pn = await processIssueJob(db3, jn, deps);
 check("#780 no archive consent → no stored object (no silent upload)", pn.ok && bucket.size === before && pn.artifacts[0].bytes && !(await db3.prepare("SELECT object_key FROM pro_issued WHERE job_id = ?").bind(jn).first()).object_key);
@@ -185,7 +186,7 @@ const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
 // Residual check 48: a correction made after the backup is still in force after a restore.
 {
-  const j48 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+  const j48 = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
   await processIssueJob(db3, j48.job.id, deps);
   const i48 = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j48.job.id).all()).results;
   const orig = i48.find((x) => x.format === "csv"), rep = i48.find((x) => x.format === "json");

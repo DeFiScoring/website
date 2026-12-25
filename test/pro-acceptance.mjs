@@ -346,6 +346,7 @@ section("§5 #779–#782: consent, recipient expiry, correction history, period 
 const NOW = "2026-12-02T10:00:00Z", LATER = "2026-12-03T10:00:00Z";
 const db = new D1(path.join(here, "..", "migrations"));
 await B.createBook(db, { book_id: "bk_acc", org_id: "org_a", owner_user_id: "u_solo", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+await B.recordConsent(db, { receipt_id: "rc_acc_archive", user_id: "u_solo", book_id: "bk_acc", scope: "archive", now: NOW });
 check("#779 no consent receipt → no active consent to share", !(await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" })));
 const rc = await B.recordConsent(db, { receipt_id: "cr_acc", user_id: "u_solo", book_id: "bk_acc", scope: "client_share", now: NOW });
 check("#779 consent receipt records the exact wording digest and is active", rc.ok && /^sha256:/.test(rc.receipt.text_digest) && await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" }));
@@ -369,7 +370,7 @@ async function issue(rev, key) {
   const { review_id } = await B.openReview(db, { book_id: "bk_acc", revision_digest: rev.digest, manifest_digest: rev.digest, author: "u_solo", now: NOW });
   await B.transition(db, { review_id, to: "submitted", actor: "u_solo", now: NOW });
   const ap = await B.transition(db, { review_id, to: "approved", actor: "u_rev", now: NOW });
-  const job = await createIssueJob(db, { org_id: "org_a", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
+  const job = await createIssueJob(db, { org_id: "u_solo", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
   const deps = { now: NOW, r2, signer, charge: async () => { charges++; },
     recheck: async () => ({ ok: true }), render: async () => new TextEncoder().encode(toJSON(model)) };
   const done = await processIssueJob(db, job.job.id, deps);

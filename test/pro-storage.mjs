@@ -35,6 +35,7 @@ const bucket = () => {
 async function fill(db, r2, who, reviewer) {
   const book_id = `bk_${who}`;
   await B.createBook(db, { book_id, org_id: who, owner_user_id: who, kind: "client", client_alias: `Alias ${who}`, purpose: "client_review", now: NOW });
+  await B.recordConsent(db, { receipt_id: `rc_arch_${who}`, user_id: who, book_id, scope: "archive", now: NOW });
   await B.grantMandate(db, { mandate_id: `md_${who}_${reviewer}`, book_id, user_id: reviewer, role: "reviewer", purpose: "client_review", expires_at: EXP, now: NOW });
   await B.recordConsent(db, { receipt_id: `cr_${who}`, user_id: who, book_id, scope: "client_share", now: NOW });
   const issue = async (c) => {
