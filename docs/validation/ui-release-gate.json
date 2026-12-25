@@ -7646,36 +7646,109 @@
     },
     "mobile_report": {
       "preview_in_first_view": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "no_pricing_overflow": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/pricing/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "correct_client_and_cutoff": {
         "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "why": "the cutoff and the person's own book are checked; no page shows a client's book yet",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "one_handed_stress": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "canceled_export": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "inaccessible_draft": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "stale_source": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "evidence_correction": {
-        "result": "unrun",
-        "why": "Pro report route not served (S03, /api/v2/reports)"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "route": "/dashboard/reports/",
+        "widths": [
+          320,
+          360,
+          375,
+          390,
+          430
+        ],
+        "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       }
     }
   },
@@ -7708,7 +7781,7 @@
     "problems": {},
     "routes_without_owner": 0,
     "unassigned_capability": 0,
-    "device_unrun": 15,
+    "device_unrun": 8,
     "device_problems": 0,
     "release": "blocked: no row is implemented or tested",
     "failures": 1,

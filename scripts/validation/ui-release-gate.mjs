@@ -32,6 +32,7 @@ export const REGISTER_SOURCES = {
   coverage: 'docs/design/issue-713/coverage.json',
   registry: 'docs/validation/route-coverage/routes.json',
   sweep: 'docs/validation/route-coverage/sweep.json',
+  mobile: 'docs/validation/route-coverage/mobile-report.json',
 };
 /** Release wave of each design issue, in the route registry's words. A routed check takes its route's wave instead. */
 export const ISSUE_CAPABILITY = {
@@ -268,14 +269,21 @@ export function sweepFailures(sweep, registry) {
   return [...out.values()].sort((a, b) => (a.severity + a.id).localeCompare(b.severity + b.id));
 }
 
-/** The device matrix on this revision: emulated widths from the sweep, everything else unrun. */
-export function seedDevices(sweep = null) {
+/** The device matrix on this revision: emulated widths from the sweep, report checks from test/pro-mobile-report.cjs, everything else unrun. */
+export function seedDevices(sweep = null, mobile = null) {
   const unrun = (why) => ({ result: 'unrun', why });
   const swept = (w) => {
     const rows = (sweep?.results ?? []).filter((r) => r.viewport === String(w));
     if (!rows.length) return unrun('not in the emulated sweep');
     const bad = [...new Set(rows.filter((r) => PROBES.some((p) => p.severity === 'S2' && p.fails(r))).map((r) => r.route))];
     return { result: bad.length ? 'fail' : 'pass', evidence_kind: 'emulated_browser', loads: rows.length, routes_with_s2_findings: bad };
+  };
+  const report = (c) => {
+    const r = mobile?.checks?.[c];
+    if (!r || !(r.assertions > 0)) return unrun('not in the emulated report run');
+    const on = { evidence_kind: 'emulated_browser', route: c === 'no_pricing_overflow' ? mobile.pricing_route : mobile.route, widths: mobile.widths, retest: mobile.retest };
+    if (r.failed_widths.length) return { result: 'fail', ...on, failed_widths: r.failed_widths };
+    return r.not_covered ? { ...unrun(r.not_covered), ...on } : { result: 'pass', ...on };
   };
   return {
     viewports: Object.fromEntries(VIEWPORTS.map((w) => [w, swept(w)])),
@@ -288,7 +296,7 @@ export function seedDevices(sweep = null) {
       interruption: unrun('no live candidate'),
       screen_reader: unrun('manual pass not run'),
     },
-    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, unrun('Pro report route not served (S03, /api/v2/reports)')])),
+    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, report(c)])),
   };
 }
 
@@ -308,9 +316,9 @@ export function summary(map, devices) {
 
 /** The whole committed file, built from the design page, the registers and the sweep. */
 export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
-  const [coverage, registry, sweep] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
+  const [coverage, registry, sweep, mobile] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
   const map = addSupplementary(seedMap(read(COVERAGE_SOURCE), { coverage, registry }), SUPPLEMENTARY_PATHS.map((p) => JSON.parse(read(p))));
-  const devices = seedDevices(sweep);
+  const devices = seedDevices(sweep, mobile);
   const failures = sweepFailures(sweep, registry);
   return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };
 }

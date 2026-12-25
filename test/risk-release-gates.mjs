@@ -216,8 +216,15 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   const supplements = V2.SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8')));
   const seeded = V2.addSupplementary(map, supplements);
   check('V2: the committed gate map matches the generator', JSON.stringify(rec) === JSON.stringify(gate));
-  check('V2: all seven widths were swept in emulation; the other device and report checks stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
-    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + V2.MOBILE_REPORT_CHECKS.length, V2.deviceMatrix(gate.devices));
+  check('V2: all seven widths were swept in emulation; the device checks, and the report check no page can serve yet, stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
+    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + 1 && V2.deviceMatrix(gate.devices).unrun.includes('mobile_report:correct_client_and_cutoff'), V2.deviceMatrix(gate.devices));
+  {
+    const record = (o) => ({ route: '/r/', pricing_route: '/p/', widths: [320], retest: 'x', checks: { stale_source: { assertions: 2, failed_widths: [], ...o } } });
+    const of = (o, k = 'stale_source') => V2.seedDevices(null, record(o)).mobile_report[k].result;
+    check('V2: a report check passes only on a recorded run with no failed width; a failure, no assertion, a missing record or a part no page serves does not',
+      of({}) === 'pass' && of({ failed_widths: [320] }) === 'fail' && of({ assertions: 0 }) === 'unrun' && of({}, 'canceled_export') === 'unrun' && of({ not_covered: 'x' }) === 'unrun'
+      && of({ not_covered: 'x', failed_widths: [320] }) === 'fail' && V2.seedDevices().mobile_report.stale_source.result === 'unrun');
+  }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
     && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));
   check('V2: emulated widths do not make any capability releasable', [...new Set(gate.rows.map((r) => r.capability))].every((c) => V2.releaseGate(gate, c, gate.devices).decision === 'blocked'));

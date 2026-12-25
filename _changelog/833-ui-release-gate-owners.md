@@ -5,3 +5,4 @@
 - **Home page.** Added a "Skip to content" link for keyboard users.
 - **Audit reports.** Each page has one main heading instead of two.
 - **Pricing notes (#542).** Removed figures about other companies that were written from memory without a source. Our own prices are unchanged.
+- **Mobile report checks (#833).** Seven of the eight checks on the Reports and pricing pages now have a recorded result at five phone widths, in emulated Chromium. The eighth stays open, because no page shows a client's report yet. No capability becomes releasable by this.
