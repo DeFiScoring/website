@@ -11,7 +11,7 @@
   "deployments": [
    {
     "deployment_id": "dep_a1yh55k12dnxyswj5d35xx6wkr",
-    "natural_key": "eip155:990001/erc20:0x1313e1bbd28da59733eed5a20cca58f82ac9d25c",
+    "natural_key": "eip155:990001/erc20:0x3030303030303030303030303030303030303030",
     "chain": "Demo chain 990001"
    }
   ],
@@ -30,7 +30,7 @@
    "as_of": "2026-12-01T00:00:00Z",
    "model_version": "asset-2026.12-demo",
    "aggregation": "weighted_mean",
-   "rank": 19,
+   "rank": 2,
    "rank_status": "ranked",
    "rank_reason": null,
    "cap_usd": "2200000000",
@@ -40,7 +40,7 @@
     "price": {
      "value": "2.2",
      "unit": "USD per unit",
-     "source": "Demo price feed",
+     "source": "Demo issuer filings",
      "status": "stale",
      "observed_at": "2026-11-27T00:00:00Z",
      "reason": "budget_exceeded"
@@ -53,7 +53,7 @@
      "observed_at": "2026-11-27T00:00:00Z",
      "reason": "budget_exceeded"
     },
-    "formula": "cap_usd = price_usd x circulating_supply"
+    "formula": "rwa_nav_value_usd = nav_per_token_usd x circulating_supply"
    },
    "rating": {
     "value": 61,
@@ -215,14 +215,21 @@
      "summary": "Upgrade delay: 26 hours",
      "status": "observed"
     }
-   ]
+   ],
+   "measure": {
+    "key": "rwa_nav_value",
+    "label": "Value at issuer NAV (USD)",
+    "short": "Value at issuer NAV",
+    "noun": "value at issuer NAV",
+    "note": "Supply \u00d7 issuer NAV per token, not market cap"
+   }
   },
   "2026-11-24": {
    "snapshot_id": "ds-demo-2026-11-24",
    "as_of": "2026-11-24T00:00:00Z",
    "model_version": "asset-2026.11-demo",
    "aggregation": "weighted_mean",
-   "rank": 19,
+   "rank": 2,
    "rank_status": "ranked",
    "rank_reason": null,
    "cap_usd": "2134000000",
@@ -232,7 +239,7 @@
     "price": {
      "value": "2.134",
      "unit": "USD per unit",
-     "source": "Demo price feed",
+     "source": "Demo issuer filings",
      "status": "observed",
      "observed_at": "2026-11-24T00:00:00Z"
     },
@@ -243,7 +250,7 @@
      "status": "observed",
      "observed_at": "2026-11-24T00:00:00Z"
     },
-    "formula": "cap_usd = price_usd x circulating_supply"
+    "formula": "rwa_nav_value_usd = nav_per_token_usd x circulating_supply"
    },
    "rating": {
     "value": 61,
@@ -401,7 +408,14 @@
      "summary": "Upgrade delay: 26 hours",
      "status": "observed"
     }
-   ]
+   ],
+   "measure": {
+    "key": "rwa_nav_value",
+    "label": "Value at issuer NAV (USD)",
+    "short": "Value at issuer NAV",
+    "noun": "value at issuer NAV",
+    "note": "Supply \u00d7 issuer NAV per token, not market cap"
+   }
   }
  },
  "timeline": {
