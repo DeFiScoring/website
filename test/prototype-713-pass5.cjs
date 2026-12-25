@@ -97,7 +97,7 @@ function serve() {
   // P06: a changed factor leads to its evidence, and back
   await p.goto(U('P06')); await p.getByRole('button', { name: 'Open EX-104' }).press('Enter'); t = await txt();
   ok('P06: the changed factor opens EX-104 with block, contract, time, model, digest and correction', await p.evaluate(() => document.activeElement.id === 'ev-h')
-    && ['24,000,000', '0xA11C', '12:00:00 UTC', 'hf-demo.1', 'sha256:', 'EX-103 retracted'].every((x) => t.includes(x)) && /does not show that the inputs are correct/.test(t), '');
+    && ['24,000,000', '0x0000…a11e', '12:00:00 UTC', 'hf-demo.1', 'sha256:', 'EX-103 retracted'].every((x) => t.includes(x)) && /does not show that the inputs are correct/.test(t), '');
   await p.getByRole('button', { name: 'Back to the price change' }).press('Enter'); ok('P06: back returns focus to the changed factor', await p.evaluate(() => document.activeElement.id === 'why-ev'), '');
   await p.getByRole('button', { name: 'Model change' }).click(); t = await txt(); ok('P06: a model change is not shown as a price change', /Comparison suppressed/.test(t) && !/−4\.58%/.test(t), '');
   await p.getByRole('tab', { name: 'Lending market' }).click(); await p.getByRole('checkbox', { name: /governance evidence missing/ }).check(); t = await txt(); ok('P06: missing mandatory governance evidence hides the aggregate', /Insufficient coverage/.test(t) && !/71 \/ 100/.test(t), '');
