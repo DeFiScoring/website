@@ -1661,6 +1661,38 @@
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
   },
   {
+   "route": "/api/v1/assets/{id}/peers",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/compare",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/timeline",
+   "method": "GET",
+   "owner_issue": 218,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
+  },
+  {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
+  },
+  {
    "route": "/api/v1/coverage",
    "method": "GET",
    "owner_issue": 167,
@@ -5666,6 +5698,14 @@
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
 }
