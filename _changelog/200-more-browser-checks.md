@@ -1,0 +1,7 @@
+## Unreleased — Twelve browser suites now run on every pull request (#200)
+
+- A second browser job, "More browser checks", runs twelve suites that no
+  workflow ran before. "Tests result", and so the required CI verdict, waits
+  for it. The first browser job was close to its 20-minute limit.
+- `test/research-live-a11y.cjs` waits for the empty changelog message instead of
+  reading the page while it loads.
