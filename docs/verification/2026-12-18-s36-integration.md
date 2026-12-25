@@ -1,5 +1,7 @@
 # Portfolio intelligence: integration reconciliation (S36, 2026-12-18)
 
+The #862 follow-up passes checks 4.2 and 4.4 by quoting the compiled task manifest at its pinned price revision. An accepted quote now also fails if presented for another plan under a fresh reservation key. The reservation itself carries the account's plan decision (#1020). [Analysis-plan verification](../data-contracts/analysis-plan.md)
+
 Session **DFS-20261218-S36**. Parents #715 and #843. Claim: https://github.com/DeFiScoring/website/issues/843#issuecomment-7838595789.
 Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
 
@@ -16,7 +18,7 @@ Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
   - Manifest lane: `deferred`. Runner registration is requested from S03 on #200.
 - This record.
 
-Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. After the #1019, #1020 and #1023 follow-ups: **47 PASS, 3 GAP, 0 FAIL** of 50. Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
+Result on main `6aa93c70`: **31 PASS, 12 GAP, 0 FAIL**. After the #1018 fix (§10): **39 PASS, 9 GAP, 0 FAIL** of 48. After the #1019, #1020 and #1023 follow-ups: **47 PASS, 3 GAP, 0 FAIL** of 50. With #1021 and the recovered #860, #861 and #862 follow-ups: **51 PASS, 1 GAP, 0 FAIL** of 52; the remaining gap is the known valuation adapter (#850). Each GAP reproduces a defect and names its issue. If a fix lands and a GAP stops reproducing, the check turns to FAIL so that this record gets updated. That behaviour was mutation-checked: editing the pricing row flips 3.3 to FAIL.
 
 ## 1. Dependency map
 
