@@ -1,4 +1,4 @@
-## Unreleased — A page for saved exports (#234)
+## Unreleased — A page for saved exports (#1569, #234)
 
 `/dashboard/exports/` lists the reports saved with an account. Each can be
 downloaded again as PDF, CSV, JSON or HTML, rebuilt from its stored inputs and
