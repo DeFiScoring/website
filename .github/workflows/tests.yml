@@ -37,11 +37,11 @@ on:
     # The browser job's evidence, for a caller that verifies it (#571).
     outputs:
       site_evidence_digest:
-        value: ${{ jobs.jekyll-build.outputs.evidence_digest }}
+        value: ${{ jobs.site-build.outputs.evidence_digest }}
       site_evidence_attempt:
-        value: ${{ jobs.jekyll-build.outputs.evidence_attempt }}
+        value: ${{ jobs.site-build.outputs.evidence_attempt }}
       site_evidence_artifact_id:
-        value: ${{ jobs.jekyll-build.outputs.evidence_artifact_id }}
+        value: ${{ jobs.site-build.outputs.evidence_artifact_id }}
   push:
     branches: [main]
 
@@ -242,10 +242,11 @@ jobs:
 
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
-  # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
-  # config parsing, Worker bundle, bindings — with no credential (#131), and
-  # the browser test then reuses that _site/.
-  jekyll-build:
+  # Node build's worker target (scripts/build-site.mjs; Jekyll is retired,
+  # #79). So the PR exercises the deploy toolchain — lockfile CLI, config
+  # parsing, Worker bundle, bindings — with no credential (#131), and the
+  # browser tests then reuse that _site/ (test/lib/site-dir.cjs).
+  site-build:
     name: Site build, deploy dry-run and browser checks
     # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
     # fails if the two differ.
@@ -260,7 +261,6 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ''
       WRANGLER_SEND_METRICS: 'false'
-      SITE_BUILDER: jekyll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -279,11 +279,6 @@ jobs:
       - name: Browser failure directory
         run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
 
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
-          bundler-cache: true
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -298,7 +293,7 @@ jobs:
       - name: Toolchain preflight
         run: node scripts/toolchain-check.mjs --summary
 
-      # Runs the Jekyll build (build.command) and bundles the Worker; nothing
+      # Runs the site build (build.command) and bundles the Worker; nothing
       # is uploaded. Fails with a named state: fail-site-build, fail-config,
       # fail-bundle or fail-version. Summary: CLI, Node, bundle size, digest.
       - name: Build site + wrangler deploy --dry-run (no credentials)
@@ -309,6 +304,20 @@ jobs:
       # every state must classify correctly.
       - name: Dry-run gate fixtures (recorded + live negatives)
         run: node test/dryrun.mjs --live
+
+      # The Pages build, and the same files in it as in the Worker's _site/
+      # built above, so a pull request that breaks either one turns CI verdict
+      # red (#572). pages.yml's build job, which stays beside the credentialed
+      # preview jobs, runs the first two commands too. Both trees come from
+      # scripts/build-site.mjs: this finds a target that drops or changes a
+      # file, not a fault the two share. It is built outside the checkout: with
+      # a dist/ here the browser suites below would test that copy and not the
+      # _site/ that ships (test/lib/site-dir.cjs).
+      - name: Pages build, publish list and same files as the Worker build (#572)
+        run: |
+          RELEASE_SHA=$(git rev-parse HEAD) node scripts/build-site.mjs --target pages --out "$RUNNER_TEMP/pages-dist"
+          node scripts/publish-manifest.mjs --dir "$RUNNER_TEMP/pages-dist" --target pages
+          node scripts/parity.mjs --old _site --new "$RUNNER_TEMP/pages-dist"
 
       # Keyboard/focus checks for the onboarding dialog and the mobile drawer
       # (test/onboarding-a11y.cjs) need the _site/ built above and a real
@@ -438,10 +447,12 @@ jobs:
       - name: Research journey control, flag off (browser, #597)
         run: node test/research-journey-a11y.cjs --expect-off
 
+      # The same Node build as _site/ (worker target) with a config overlay
+      # (scripts/build-site.mjs SITE_CONFIG, Jekyll's `--config a,b`).
       - name: Build the research_entry rehearsal copy (#597)
         run: |
           printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
-          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
+          SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
 
       - name: Research journey rehearsal, flag on (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
@@ -473,7 +484,7 @@ jobs:
       - name: Build the Pro shell rehearsal copy (#809)
         run: |
           printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
-          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/pro-flags.yml" --destination "$RUNNER_TEMP/site-pro"
+          SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
 
       - name: Pro responsive shell, flag on and off (browser, #809)
         run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
@@ -501,7 +512,7 @@ jobs:
         run: >
           node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
           --prereq "job=$JOB_STATUS"
-          --browser-workflow .github/workflows/tests.yml --browser-job jekyll-build --job-status "$JOB_STATUS"
+          --browser-workflow .github/workflows/tests.yml --browser-job site-build --job-status "$JOB_STATUS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: evidence-artifact
         if: ${{ always() && steps.install.outcome == 'success' }}
@@ -516,7 +527,7 @@ jobs:
   # test/workflow-guards.mjs fails if a job is added above and not listed.
   required:
     name: Tests result
-    needs: [worker-tests, jekyll-build]
+    needs: [worker-tests, site-build]
     if: always() && inputs.scope != 'site'
     runs-on: ubuntu-24.04
     timeout-minutes: 2

@@ -658,7 +658,12 @@ check("deploy.yml: build needs test and browser, upload needs build (both gates 
   /needs: \[test, browser\]/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
 check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
   !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
-  /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
+  /release-assets\.mjs manifest --sha "\$GITHUB_SHA"/.test(build));
+// The stamp is the Node build's own release.json (worker target, from
+// GITHUB_SHA); release-assets manifest refuses any other commit (#79).
+check("deploy.yml: the build stamps release.json itself (no separate printf), and wrangler builds the worker target with check-publish",
+  !/printf[^\n]*release\.json/.test(build) &&
+    /"command": "node scripts\/build-site\.mjs --target worker --out _site && node scripts\/release-assets\.mjs check-publish --site _site"/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8")));
 check("deploy.yml: the job holding the token runs no build tool (no Ruby, Bundler or Jekyll) and deploys the build-free config",
   !/setup-ruby|bundle exec|jekyll build/.test(upload.replace(/^\s*#.*$/gm, "")) && /wrangler deploy --config wrangler\.release\.jsonc/.test(upload));
 check("deploy.yml: upload verifies the candidate's _site and bundle against build before deploying",
@@ -681,7 +686,7 @@ const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/
 check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
   checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
 check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
-check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
+check("deploy.yml: no Ruby, Bundler or Jekyll anywhere (retired, #79)", !/setup-ruby|ruby-version|bundle exec|jekyll build/.test(wf.replace(/^\s*#.*$/gm, "")));
 check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
   /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /scripts\/browser-install\.sh chromium/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
 check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",

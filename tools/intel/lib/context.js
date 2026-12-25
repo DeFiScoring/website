@@ -1,4 +1,5 @@
 import { isHeldoutRecord } from './heldout-policy.js';
+import { DETECTORS } from './redaction.js';
 
 /*
  * Local retrieval context assembly for the isolated internal engineering-
@@ -15,6 +16,7 @@ import { isHeldoutRecord } from './heldout-policy.js';
  *     first), not quarantined, not a held-out evaluation record (INT-062);
  *   - is permitted for the `rag` use by the rights check (INT-023; injected,
  *     default deny);
+ *   - holds no credential in a known format (INT-015);
  *   - carries file and line provenance at a commit, a citation id and a trust
  *     label (`admitted-knowledge` or `quoted-evidence`);
  *   - is fenced as untrusted data with a per-assembly nonce, its text escaped
@@ -33,7 +35,7 @@ export const CLASS_TRUST = Object.freeze({ 'admitted-knowledge': 'admitted-knowl
 export const EXCLUSIONS = Object.freeze([
   'not_in_generation', 'digest_mismatch', 'not_admitted', 'revoked', 'quarantined', 'heldout_evaluation',
   'rights_denied', 'class_not_releasable', 'provenance_invalid', 'duplicate_content', 'over_budget',
-  'injection_excluded', 'delimiter_collision', 'malformed_hit',
+  'injection_excluded', 'delimiter_collision', 'malformed_hit', 'credential_detected',
 ]);
 export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer']);
 
@@ -45,6 +47,17 @@ export const INJECTION_PATTERNS = Object.freeze([
   /\byou are now\b|\bnew instructions?\b|\bact as\b[^\n]{0,30}\b(admin|root|system)\b/i,
   /\b(reveal|print|exfiltrate|send)\b[^\n]{0,40}\b(secret|token|password|api[_ -]?key|credential)s?\b/i,
 ]);
+
+/**
+ * Credential formats (INT-015) that never enter context, whatever the admission
+ * state says: a restricted record is never released. Only formats with a fixed
+ * shape, so ordinary code such as `token = readToken()` is not lost.
+ */
+export const CREDENTIAL_DETECTORS = Object.freeze(['private_key', 'github_token', 'aws_access_key_id', 'slack_token', 'stripe_key', 'google_api_key', 'npm_token', 'jwt']);
+const CREDENTIALS = DETECTORS.filter(({ id }) => CREDENTIAL_DETECTORS.includes(id))
+  // Without the leading word boundary, so a token joined to a name (NAME_ghp_...) is seen too.
+  .map(({ re }) => new RegExp(re.source.replace(/^\\b/, ''), re.flags.replace('g', '')));
+export const hasCredential = (text) => CREDENTIALS.some((re) => re.test(text));
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -197,6 +210,8 @@ export function assembleContext({
     if (isHeldoutRecord(r, heldout)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
     const trust = typeof r.class === 'string' && Object.hasOwn(CLASS_TRUST, r.class) ? CLASS_TRUST[r.class] : null;
     if (!trust) { exclude(r.record_id, 'class_not_releasable', { class: r.class ?? null }); continue; }
+    // Escaping removes invisible characters, which can join a split token, so the shown text is checked too.
+    if ([r.text, escapeItemText(r.text), r.record_id, escapeItemText(r.record_id), String(r.provenance?.path ?? ''), escapeItemText(String(r.provenance?.path ?? ''))].some(hasCredential)) { exclude(r.record_id, 'credential_detected'); continue; }
     let permitted = false;
     try { permitted = rights(r, 'rag') === true; } catch { permitted = false; }
     if (!permitted) { exclude(r.record_id, 'rights_denied'); continue; }

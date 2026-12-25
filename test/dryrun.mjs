@@ -96,23 +96,68 @@ check("tests.yml and ci.yml: no job or step is conditioned on the actor, Dependa
 {
   const pages = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
   const job = (id) => (pages.split(/^jobs:\s*$/m)[1] || "").split(/^  (?=[a-z-]+:\s*$)/m).find((x) => x.startsWith(id + ":")) || "";
-  const build = job("build"), parity = job("parity");
+  const build = job("build");
   // A closed pull request is withdrawn and builds nothing (#569). That is the
-  // only condition on the secretless build; parity has none. Forks and open
+  // only condition on the secretless build. Forks and open
   // pull requests still build, with no secret and no environment.
   const closedSkip = /^    if: github\.event\.action != 'closed'\s*$/m;
-  const gated = /secrets\.|^    environment:|^    if:/m;
-  check("pages.yml: the Pages bundle (dist/_worker.js) build, suites and parity run on every open pull_request, forks included, with no secret or environment; a closed PR skips the build",
-    /^on:\n  pull_request:/m.test(pages) && build && parity &&
+  check("pages.yml: the Pages bundle (dist/_worker.js) build and suites run on every open pull_request, forks included, with no secret or environment; a closed PR skips the build",
+    /^on:\n  pull_request:/m.test(pages) && build &&
     closedSkip.test(code(build)) && !/secrets\.|^    environment:/m.test(code(build)) && !forkOrBot.test(code(build)) &&
-    !gated.test(code(parity)) && !forkOrBot.test(code(parity)) && /npm run build/.test(build), { build: build.slice(0, 120) });
+    /npm run build/.test(build), { build: build.slice(0, 120) });
 }
 check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
 const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
 check("tests.yml: toolchain preflight → dry-run (builds _site) → browser test, in that order",
   iPre > 0 && iDry > iPre && iA11y > iDry, { iPre, iDry, iA11y });
-check("tests.yml: the static site is built once (no separate `jekyll build` step)",
-  !/run:\s*bundle exec jekyll build/.test(tests));
+// Built once: the dry-run's build.command writes _site/, and nothing else
+// may build the default site. The guard reads every run: body, block form
+// (`run: |`) included — the single-line pattern this replaces missed the
+// rehearsal step's block. Jekyll is gone altogether (#79); the only other
+// build allowed is the #597 flag-on rehearsal copy: the Node build with a
+// config overlay, into its own directory.
+const runBodies = (yml) => {
+  const out = [], lines = yml.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+    if (!m) continue;
+    if (!/^[|>][-+]?\s*$/.test(m[2])) { out.push(m[2]); continue; }
+    const body = [];
+    for (let j = i + 1; j < lines.length && (lines[j].trim() === "" || lines[j].match(/^\s*/)[0].length > m[1].length); j++) body.push(lines[j].trim());
+    out.push(body.join("\n"));
+  }
+  return out;
+};
+export function siteBuildProblems(yml) {
+  const problems = [];
+  for (const body of runBodies(yml)) {
+    if (/\bjekyll\s+(build|serve)\b|\bbundle\s+exec\b/.test(body)) problems.push(`runs Jekyll/Bundler: ${body.split("\n").find((l) => /jekyll|bundle/.test(l))}`);
+    if (/\bnpm\s+run\s+build\b/.test(body)) problems.push("runs `npm run build` (a second default build)");
+    for (const line of body.split("\n").filter((l) => /scripts\/build-site\.mjs/.test(l))) {
+      const out = (line.match(/(?:SITE_OUT=|--out[ =])("?)([^"\s]+)\1/) || [])[2];
+      const overlay = /(?:SITE_CONFIG=|--config[ =])"?_config\.yml,/.test(line);
+      const pages = /--target pages\b/.test(line);   // the comparison copy (#572)
+      if (!out || /^(_site|dist)(\/|$)/.test(out) || !(overlay || pages)) problems.push(`builds the site outside the dry-run: ${line}`);
+    }
+  }
+  return problems;
+}
+{
+  const block = (cmd) => `      - name: x\n        run: |\n          printf 'research_entry: true\\n' > f.yml\n          ${cmd}\n      - name: y\n        run: echo ok\n`;
+  check("guard: a Jekyll build in a `run: |` block is caught", siteBuildProblems(block('bundle exec jekyll build --config _config.yml,f.yml --destination "$RUNNER_TEMP/x"')).length === 1);
+  check("guard: a one-line Jekyll build is caught", siteBuildProblems("      - run: bundle exec jekyll build\n").length === 1);
+  check("guard: `npm run build` (a second default build) is caught", siteBuildProblems("      - run: npm run build\n").length === 1);
+  check("guard: a Node build into _site or without an overlay is caught",
+    siteBuildProblems(block("SITE_OUT=_site SITE_CONFIG=_config.yml,f.yml node scripts/build-site.mjs")).length === 1 &&
+      siteBuildProblems(block('SITE_OUT="$RUNNER_TEMP/x" node scripts/build-site.mjs')).length === 1);
+  check("guard: the Pages comparison copy (#572) is allowed in its own directory, and caught in dist/, _site/ or with no directory",
+    siteBuildProblems(block('RELEASE_SHA=x node scripts/build-site.mjs --target pages --out "$RUNNER_TEMP/pages-dist"')).length === 0 &&
+      ["--out dist", "--out _site", ""].every((o) => siteBuildProblems(block(`node scripts/build-site.mjs --target pages ${o}`)).length === 1));
+  check("guard: the flag-on rehearsal copy (overlay, own directory) is allowed",
+    siteBuildProblems(block('SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker')).length === 0);
+}
+check("tests.yml: the static site is built once, by the dry-run (no Jekyll, no second default build)",
+  siteBuildProblems(tests).length === 0, siteBuildProblems(tests));
 
 // ---- live: the lockfile CLI against negative config copies ----
 if (process.argv.includes("--live")) {
