@@ -143,7 +143,7 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   } else {
     const circ = obs.map((o) => o.circulating), lo = Math.min(...circ), hi = Math.max(...circ);
     if (new Set(obs.map((o) => o.source)).size > 1 && (hi - lo) / lo > P.supply.max_source_disagreement) {
-      push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: (hi - lo) / lo });
+      push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: fin((hi - lo) / lo) ? (hi - lo) / lo : null });
     } else {
       if (new Set(obs.map((o) => o.source)).size < 2) { lower++; notes.push('single_supply_source'); }
       // Latest reading; a tie on the date resolves to the smallest circulating figure (most dilutive), then source (#621).
@@ -228,7 +228,7 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   const levels = ['Low confidence', 'Medium confidence', 'High confidence'];
   return {
     ...ids, subject_state: 'assessable', dimensions: dims, factors, notes, confidence_level: levels[Math.max(0, 2 - lower)],
-    display: { market_cap_usd: d.market_cap_usd ?? null },
+    display: { market_cap_usd: fin(d.market_cap_usd) ? d.market_cap_usd : null },
   };
 }
 
