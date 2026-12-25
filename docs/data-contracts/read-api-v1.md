@@ -214,6 +214,7 @@ The envelope `status` is `partial` when the item is `partially_assessed` (assess
 - **Not found.** An identifier in no published snapshot is 404 with `reason: "unknown_subject"` and `hint { resolver, candidates }`: `/api/v1/assets/{id}` for a canonical id, `/api/v1/resolve?ticker=` otherwise, and up to five published subjects sharing the first three characters. A subject in no cohort's current snapshot is 404 `no_current_snapshot` with its past snapshots.
 - **Export.** `?format=json|csv` returns `research-export.js` `toJSON`/`toCSV` of `build(data, register)`: byte-identical to what the page builds from the same body, formula-safe CSV cells, `snapshot_id` and `model_version` on every CSV row, `content-disposition: attachment` named by asset and snapshot.
 - **Caching.** `public, max-age=300`. The ETag is `"<snapshot_id>.<digest>"` (JSON) or `"<snapshot_id>.<format>.<digest>"` (files); the digest covers markers that can appear later (superseded, override state). `If-None-Match` gives 304. 404s are cached 60 s; 503s are `no-store`.
+- **Withdrawn model (#754).** When the current rating came from a rolled-back model version, a read without `snapshot` or `as_of` is 404 `not_found` with `reason: "model_withdrawn"` and the snapshot to read instead, `no-store`. A read that names the snapshot or an as-of still answers, marked `model_withdrawn` (in the JSON and CSV exports too), but is `no-store` and never a 304.
 - **Errors.** `invalid_id`, `invalid_parameter` (format, snapshot, both `snapshot` and `as_of`), `invalid_as_of`: 400. `not_found`: 404. `method_not_allowed`: 405. `registry_unavailable` (no database, unreadable snapshots, failed integrity check): 503.
 - **Registration.** Declared in `V1_ROUTES` and dispatched by `handleV1`. The contract-index row and the `test/run.mjs` line are requested from session 03 on #200.
 
@@ -257,12 +258,12 @@ Module `worker/handlers/snapshots.js`, `handleSnapshots(request, env, opts{evalu
 
 | Route | Returns |
 |---|---|
-| `GET /api/v1/snapshots/latest?cohort=…` | The cohort's current snapshot (`current`, `current_but_aged`) or 404 `no_snapshot_yet`; 400 `cohort_required` |
+| `GET /api/v1/snapshots/latest?cohort=…` | The cohort's current snapshot (`current`, `current_but_aged`, or `withdrawn` when every model version in it was rolled back; `withdrawn_versions` names them) or 404 `no_snapshot_yet`; 400 `cohort_required` |
 | `GET /api/v1/snapshots/{id}` | The snapshot and its items as published, with the superseded marker; 404 `unknown_id` |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item; 404 `unknown_id`, `item_withheld`, `subject_not_in_cohort` |
-| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; 503 `evaluator_unavailable` |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; `superseded` and `model_withdrawn` as on the item, and `no-store` when withdrawn; 503 `evaluator_unavailable` |
 
-A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
+A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. When the database or the record of withdrawn model versions cannot be read, every snapshot read is 503 `snapshots_unavailable`, `no-store` (#754). The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
 
 **Body shape.** These routes keep the handler's own body (`{ snapshot, ... }`, `{ status }` or `{ error }`), not the envelope above. Whether they move to the envelope is session 03's ruling and is not made here. Until then `assets/js/api-client.js` lists the routes but does not interpret them as envelope payloads: their errors are plain HTTP errors with no typed code, and a 2xx body is a `schema` error (`test/api-client.mjs`).
 

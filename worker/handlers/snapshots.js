@@ -12,9 +12,11 @@
  *
  * Every body that carries a rating carries snapshot_id and as_of. Reads by
  * snapshot id are keyed by the id (items by item hash) and cached for five
- * minutes, because superseded and model-withdrawn markers can appear later;
- * reconstruction is cached as immutable; "latest" is short-lived because the
- * pointer moves. A snapshot whose stored rows fail the integrity check
+ * minutes, because superseded and model-withdrawn markers can appear later
+ * (a reconstruction repeats the published item, so it is cached the same way);
+ * "latest" is short-lived because the pointer moves. A body that holds a
+ * rating of a withdrawn model is no-store and has no ETag (#754): nothing may
+ * confirm it as unchanged. A snapshot whose stored rows fail the integrity check
  * (item hashes, content hash, item count) is answered 500 `integrity_error`,
  * no-store, and none of its items is served.
  *
@@ -40,16 +42,33 @@ function json(body, status, cache, etag) {
   return new Response(JSON.stringify(body), { status, headers: h });
 }
 const NO_STORE = 'no-store';
-const IMMUTABLE = 'public, max-age=31536000, immutable';
 const LATEST = 'public, max-age=60';
 // Values never change, but markers do (superseded by a revision #179, model withdrawn by rollback #185), so reads by id stay short.
 const MARKED = 'public, max-age=300';
+/** Cache-Control and ETag of a read by id. The ETag changes when the superseded marker appears. */
+const cached = (withdrawn, superseded, tag) => (withdrawn ? [NO_STORE] : [MARKED, superseded ? `${tag}.superseded` : tag]);
 
-export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
+/**
+ * A failed read is 503, never a rating: when the database, or the record of
+ * which model versions are withdrawn, cannot be read, nobody knows whether a
+ * stored rating still stands (#754).
+ */
+export async function handleSnapshots(request, env, opts = {}) {
+  try {
+    return await readSnapshots(request, env, opts);
+  } catch (e) {
+    console.error('[snapshots] read failed:', e?.message || e);
+    return json({ error: 'snapshots_unavailable' }, 503, NO_STORE);
+  }
+}
+
+async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/v1/snapshots' && !url.pathname.startsWith('/api/v1/snapshots/')) return null;
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, NO_STORE);
-  const parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  let parts;
+  try { parts = url.pathname.replace(/^\/api\/v1\/snapshots\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); }
+  catch { return json({ error: 'invalid_snapshot_id' }, 400, NO_STORE); }
   const db = env.HEALTH_DB;
 
   if (parts[0] === 'latest' && parts.length === 1) {
@@ -58,7 +77,7 @@ export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVAL
     const r = await currentSnapshot(db, cohort, now(), maxAgeSeconds);
     if (r.status === 'no_snapshot_yet') return json({ status: r.status, cohort_id: cohort }, 404, LATEST);
     if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
-    return json(r, 200, LATEST, r.snapshot.snapshot_id);
+    return r.withdrawn_versions ? json(r, 200, NO_STORE) : json(r, 200, LATEST, r.snapshot.snapshot_id);
   }
   const id = parts[0];
   if (!ID.test(id || '')) return json({ error: 'invalid_snapshot_id' }, 400, NO_STORE);
@@ -66,7 +85,7 @@ export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVAL
     const r = await getSnapshot(db, id);
     if (r.status === 'unknown_id') return json({ status: 'unknown_id' }, 404, NO_STORE);
     if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
-    return json({ ...r, items: r.items.map(tagValues) }, 200, MARKED, id);
+    return json({ ...r, items: r.items.map(tagValues) }, 200, ...cached(r.items.some((i) => i.model_withdrawn), r.snapshot.superseded, id));
   }
   if (parts[1] === 'items' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'reconstruct'))) {
     const [, , type, sid] = parts;
@@ -75,12 +94,12 @@ export async function handleSnapshots(request, env, { evaluators = SNAPSHOT_EVAL
       if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
       if (r.status === 'evaluator_unavailable') return json({ status: r.status, snapshot_id: id, subject: publicSubject(type, sid), family_id: r.family_id }, 503, NO_STORE);
       if (r.status !== 'ok') return json({ status: r.status }, 404, NO_STORE);
-      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, IMMUTABLE, id);
+      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, ...cached(r.model_withdrawn, r.superseded, id));
     }
     const r = await getItem(db, id, type, sid);
     if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
     if (r.status === 'unknown_id' || r.status === 'subject_not_in_cohort') return json({ status: r.status }, 404, NO_STORE);
-    return json({ ...r, item: tagValues(r.item) }, 200, MARKED, r.item.item_hash);
+    return json({ ...r, item: tagValues(r.item) }, 200, ...cached(r.item.model_withdrawn, r.superseded, r.item.item_hash));
   }
   return json({ error: 'not_found' }, 404, NO_STORE);
 }
