@@ -60,7 +60,9 @@ export const VERIFICATION_ITEMS = ['position', 'scenarios', 'exceptions', 'corre
 export const DEFAULT_UNSUPPORTED_CLAIMS = ['uninterrupted_availability', 'independent_finality', 'complete_asset_coverage'];
 export const DECISIONS = ['go', 'narrow', 'stop'];
 
-const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+// A real calendar day: Date.parse() reads 2026-02-30 as 2 March.
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(Date.parse(s)).toISOString().slice(0, 10) === s;
+const person = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
 const nonEmpty = (s) => typeof s === 'string' && s.trim().length > 0;
 const LIVE_SOURCES_NONE = new Set(['fixture', 'none', null, undefined]);
 
@@ -157,7 +159,9 @@ export function verificationState(verification = {}) {
   return Object.fromEntries(VERIFICATION_ITEMS.map((k) => {
     const v = verification[k];
     if (!v || !nonEmpty(v.verified_by)) return [k, 'unverified'];
-    if (v.verified_by === v.author) return [k, 'not_independent'];
+    // An unnamed author cannot be shown to be someone else.
+    if (!person(v.author)) return [k, 'author_unknown'];
+    if (person(v.verified_by) === person(v.author)) return [k, 'not_independent'];
     return [k, v.result === 'pass' ? 'verified' : v.result === 'fail' ? 'failed' : 'unverified'];
   }));
 }
@@ -171,7 +175,7 @@ export function unsupportedClaims(claims = {}) {
 const SIGNATURE_FIELDS = ['signer', 'role', 'signed_on', 'decision', 'scope', 'reevaluation_trigger', 'stop_condition'];
 
 /** The outcome. Unsigned → not_yet_decidable. A go needs measured lines and independent verification. */
-export function decide(record) {
+export function decide(record, { now = Date.now() } = {}) {
   const problems = [];
   const sig = record.signature;
   const authorizes = { spending: false, launch: false };
@@ -185,14 +189,19 @@ export function decide(record) {
   const unverified = Object.entries(ver).filter(([, s]) => s !== 'verified').map(([k]) => k);
 
   const missingSig = !sig ? SIGNATURE_FIELDS : SIGNATURE_FIELDS.filter((f) => !nonEmpty(sig[f]));
-  if (sig && !missingSig.includes('signed_on') && !isDate(sig.signed_on)) missingSig.push('signed_on');
+  if (sig && !missingSig.includes('signed_on') && (!isDate(sig.signed_on) || Date.parse(sig.signed_on) > now)) missingSig.push('signed_on');
   if (sig && sig.decision && !DECISIONS.includes(sig.decision)) problems.push({ code: 'bad_decision', decision: sig.decision });
 
   let status;
   if (missingSig.length) status = 'not_yet_decidable';
   else if (sig.decision === 'go') {
-    if (blocked.length || fixtureOnly.length || unverified.length) {
-      problems.push({ code: 'go_without_evidence', blocked, fixture_only: fixtureOnly, unverified });
+    // A go rests on every line, each with its reviewer and its evidence.
+    const ln = lineProblems(lines);
+    const unsupported = [...ln.problems, ...ln.gaps];
+    // Whoever wrote the evidence does not also decide on it.
+    const self_signed = VERIFICATION_ITEMS.filter((k) => person(record.verification?.[k]?.author) === person(sig.signer));
+    if (blocked.length || fixtureOnly.length || unverified.length || unsupported.length || self_signed.length) {
+      problems.push({ code: 'go_without_evidence', blocked, fixture_only: fixtureOnly, unverified, unsupported, self_signed });
       status = 'not_yet_decidable';
     } else status = 'go';
   } else status = sig.decision;
@@ -210,10 +219,10 @@ export function decide(record) {
 }
 
 /** Full check over an assembled record. */
-export function checkRecord(record) {
+export function checkRecord(record, { now = Date.now() } = {}) {
   const net = networkProblems(record.networks);
   const ln = lineProblems(record.lines ?? []);
-  const outcome = decide(record);
+  const outcome = decide(record, { now });
   const areas = record.evaluation ?? {};
   const missingAreas = EVALUATION_AREAS.filter((a) => !areas[a] || !nonEmpty(areas[a].state));
   const missingEvidence = ['test_log', 'capacity_assumptions'].filter((k) => {
@@ -225,6 +234,8 @@ export function checkRecord(record) {
     ...missingAreas.map((a) => ({ code: 'missing_evaluation_area', area: a })),
     ...missingEvidence.map((k) => ({ code: 'evidence_neither_linked_nor_marked_missing', field: k })),
   ];
+  // A go beside an open problem is not a go.
+  if (outcome.status === 'go' && problems.length) outcome.status = 'not_yet_decidable';
   return { ok: problems.length === 0, problems, gaps: ln.gaps, outcome };
 }
 

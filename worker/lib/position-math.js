@@ -19,7 +19,7 @@
 // outcome; nothing divides by zero and nothing falls back to a neutral value.
 import { add, cmp, div, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
 
-export const METHODOLOGY_VERSION = "position-math/1.0.1";
+export const METHODOLOGY_VERSION = "position-math/1.0.2";
 export const BASES = Object.freeze(["observed", "hypothetical", "historical"]);
 export const OUTCOMES = Object.freeze(["computed", "unknown_price", "stale_input", "duplicate_input", "invalid_input", "no_position"]);
 const WAD = 10n ** 18n;
@@ -99,8 +99,11 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   const per_leg = legs.map((l) => {
     const shock = l.side === "collateral" ? cShock : dShock;
     const value = mul(mul(l.amount, l.price), shock);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 leaves collateral with a zero threshold out of every total. Counted
+    // in, it would pull the truncated average threshold to 0 and report a
+    // healthy position as liquidatable, and it would understate the LTV.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return {
       id: l.id, side: l.side, amount: l.amount, price: l.price, price_status: l.price_status, shock,
       value: normalize(value), eligible, lt_bps: lt,

@@ -147,6 +147,9 @@ export function positionState(m, who, quote) {
 export function lookThrough({ markets, vault, holder }) {
   const unknown = Object.entries(markets).find(([, m]) => m.withheld);
   if (unknown) return { withheld: true, reason: unknown[1].reason, market: unknown[0] };
+  // One market under two names would be counted twice.
+  const misnamed = Object.entries(markets).find(([k, m]) => m.id !== k);
+  if (misnamed) return { withheld: true, reason: "market_id_mismatch", market: misnamed[0] };
   const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
   const issued = Object.values(vault.holders).reduce((a, v) => a + BigInt(v), 0n);
   if (hs < 0n || hs > ts || issued > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
@@ -185,8 +188,13 @@ export function lookThrough({ markets, vault, holder }) {
   };
 }
 
-/** Production use needs this market's own admission record. */
+/**
+ * Production use needs this market's own admission record, and only one: the
+ * records carry no order, so two of them do not say which one stands.
+ */
 export function productionUse(mid, admissions = []) {
-  const rec = admissions.find((a) => a.market === mid && a.verdict === "admitted");
+  const own = admissions.filter((a) => a?.market === mid);
+  if (own.length > 1) return { allowed: false, reason: "ambiguous_admission_records", market: mid, records: own.map((a) => a.id ?? null) };
+  const rec = own.find((a) => a.verdict === "admitted");
   return rec ? { allowed: true, record: rec.id } : { allowed: false, reason: "no_admission_record_for_market", market: mid };
 }

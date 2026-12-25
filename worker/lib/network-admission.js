@@ -28,6 +28,7 @@ export const REASONS = Object.freeze([
   "no_cloudflare_native_source",
   "excluded_source_mode",
   "candidate_not_admitted",
+  "ambiguous_network_record",
   "decision_not_admitted",
   "native_source_not_approved",
   "admitted",
@@ -55,12 +56,20 @@ export function validateAdmission(doc) {
   if (prod.length !== PRODUCTION_DECISION_COUNT) bad("production_count", prod.length);
   const slugs = new Set();
   const names = new Set();
+  const chains = new Set();
+  const plain = (v) => String(v ?? "").trim().toLowerCase();
   for (const r of prod) {
     const id = r?.slug ?? "?";
     for (const f of REQUIRED_FIELDS) if (!(f in (r ?? {}))) bad("field_missing", `${id}.${f}`);
-    if (slugs.has(r.slug)) bad("duplicate_slug", r.slug);
-    if (names.has(r.network)) bad("duplicate_network", r.network);
-    slugs.add(r.slug); names.add(r.network);
+    // Compared as plain text: "ethereum " beside "ethereum" is one network twice.
+    if (slugs.has(plain(r.slug))) bad("duplicate_slug", r.slug);
+    if (names.has(plain(r.network))) bad("duplicate_network", r.network);
+    slugs.add(plain(r.slug)); names.add(plain(r.network));
+    if (r.slug !== plain(r.slug)) bad("slug_not_plain", r.slug);
+    if (EVM_FAMILIES.includes(r.family) && Number.isInteger(r.chain_id?.value)) {
+      if (chains.has(r.chain_id.value)) bad("duplicate_chain_id", `${id}:${r.chain_id.value}`);
+      chains.add(r.chain_id.value);
+    }
     if (!DECISIONS.includes(r.decision)) bad("decision_unknown", `${id}:${r.decision}`);
     if (STRICT_EXCLUSIONS.includes(r.source_mode)) bad("excluded_source_mode", `${id}:${r.source_mode}`);
     if (!r.requested_source || !r.effective_source || !REASONS.includes(r.reason)) bad("decision_trace_incomplete", id);
@@ -122,8 +131,11 @@ export function decideSource(doc, { mode = "default", network, event = null, rev
 
   const testNs = (doc.test_namespaces ?? []).find((t) => matches(t, network));
   if (testNs) return out("cloudflare_native", "none", "test_namespace_not_production", false, false, testNs.slug);
-  const rec = (doc.production ?? []).find((r) => matches(r, network));
+  const found = (doc.production ?? []).filter((r) => matches(r, network));
+  const rec = found[0];
   if (!rec) return out("cloudflare_native", "none", "unknown_network");
+  // Two records for one network do not say which one stands.
+  if (found.length > 1) return out("cloudflare_native", "none", "ambiguous_network_record", false, false, rec.slug);
   const own = (requested, effective, reason, live = false) => out(requested, effective, reason, live, live, rec.slug);
 
   if (event?.kind === "bridge_deposit" || event?.kind === "bridge_withdrawal") {

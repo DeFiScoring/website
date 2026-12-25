@@ -68,7 +68,7 @@ const MUTANTS = [
   { id: "FM01", area: "Liquidation boundary", file: LH_FILE, before: "state = weighted < debt ? 'breached'", after: "state = weighted <= debt ? 'breached'" },
   { id: "FM02", area: "Liquidation boundary", file: PM_FILE, before: 'out.relation = c < 0 ? "below"', after: 'out.relation = c <= 0 ? "below"' },
   { id: "FM03", area: "Conservation", file: PM_FILE, before: 'const debt = sum(per_leg.filter((l) => l.side === "debt").map((l) => l.value));', after: 'const debt = sum(per_leg.filter((l) => l.side === "debt").map((l) => l.value).slice(1));' },
-  { id: "FM04", area: "Conservation", file: PM_FILE, before: 'const eligible = l.side === "collateral" && l.collateral_enabled !== false;', after: 'const eligible = l.side === "collateral";' },
+  { id: "FM04", area: "Conservation", file: PM_FILE, before: 'const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;', after: 'const eligible = l.side === "collateral" && lt !== 0;' },
   { id: "FM05", area: "Shock", file: PM_FILE, before: 'const shock = l.side === "collateral" ? cShock : dShock;', after: 'const shock = l.side === "collateral" ? dShock : cShock;' },
   { id: "FM06", area: "Shock", file: LH_FILE, before: "const shocked = mul(v, S + sh);", after: "const shocked = mul(v, S - sh);" },
   { id: "FM07", area: "Scope netting", file: LH_FILE, before: "p.scope === 'market' ? `market:${p.market}` : 'account'", after: "'account'" },
