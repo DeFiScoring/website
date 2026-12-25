@@ -48,7 +48,7 @@ export function freshnessBoundary(attests = []) {
   const out = {};
   for (const a of attests) {
     const d = Object.hasOwn(DATASET_FOR, a) ? DATASETS[DATASET_FOR[a]] : null;
-    out[a] = d ? { dataset: DATASET_FOR[a], stale_after_ms: d.stale_after_ms, withhold_after_ms: d.withhold_after_ms, approved: d.approved === true } : null;
+    out[a] = d ? { ...d, dataset: DATASET_FOR[a], approved: d.approved === true } : null;
   }
   return out;
 }
