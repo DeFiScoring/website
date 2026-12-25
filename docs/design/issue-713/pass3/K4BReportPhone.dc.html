@@ -13,16 +13,37 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+/* On paper: only .paper, at true size on the paper that was chosen. The footer sits in the bottom margin. */
+.paper{display:none}
+@page a4{size:A4;margin:20mm 20mm 9mm}
+@page letter{size:letter;margin:1in 1in 9mm}
+@media print{
+html,body{background:#fff!important}
+.p713-bar,.board>*:not(.paper){display:none!important}
+#dc-root,.board{width:auto!important;height:auto!important}
+.p713-stage,.board{display:block!important;padding:0!important;background:#fff!important;overflow:visible!important}
+.paper{display:block;color:#141414;font-size:10.5pt;line-height:1.4}
+.paper.a4{page:a4}.paper.letter{page:letter}
+.pp{display:flex;flex-direction:column;gap:5mm;box-sizing:border-box}
+.a4 .pp{height:267mm}.letter .pp{height:244mm}
+.pp+.pp{break-before:page}
+.pp>div{break-inside:avoid}
+.pp h2{margin:0 0 1mm;font-size:12pt}.pp h2.big{font-size:17pt}
+.pp p{margin:0}.pp small{font-size:10pt;color:#404040;display:block}
+.pp table{width:100%;border-collapse:collapse}.pp th,.pp td{border-bottom:1px solid #A3A3A3;padding:1mm 2mm 1mm 0;text-align:left;vertical-align:top;font-weight:400}.pp thead th{font-weight:600}
+.pp .stamp{border:1px solid #854D0E;color:#854D0E;font-weight:600;padding:1mm 2mm}
+.pp footer{margin-top:auto;font-size:9pt;line-height:1.3;color:#404040}
+}
 </style>
 </helmet>
-<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+<div class="board" style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
   <header style="padding: 8px 16px 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 8px">
     <div style="display: flex; align-items: center; gap: 8px; min-height: 44px">
       <a href="Main.dc.html" aria-label="Back to the hub" style="width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5 L8 12 L15 19"></path></svg></a>
       <div style="flex: 1; min-width: 0">
         <h1 style="margin: 0; font-size: 19px">Report · Book North</h1>
-        <div style="font-size: 12px; color: #A3A3A3">C-017 · Research prototype · simulated data</div>
+        <div style="font-size: 12px; color: #A3A3A3">{{ headLine }}</div>
       </div>
       <span style="flex: none; font-size: 13px; color: #C4C4C4; border: 1px solid #737373; border-radius: 4px; padding: 2px 8px">{{ badge }}</span>
     </div>
@@ -51,7 +72,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
 
     <sc-if value="{{ vTpl }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="tg" style="display: flex; flex-direction: column; gap: 8px">
-        <h2 id="tg" style="margin: 0; font-size: 16px">Template gallery</h2>
+        <h2 id="tg" tabindex="-1" style="margin: 0; font-size: 16px">Template gallery</h2>
         <span style="font-size: 13px; color: #A3A3A3">Built-in templates</span>
         <sc-for list="{{ builtins }}" as="t" hint-placeholder-count="4">
           <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" disabled="{{ t.off }}" style="text-align: left; min-height: 64px; font: inherit; color: #F5F5F5; background: {{ t.bg }}; border: 1px solid {{ t.bd }}; border-radius: 6px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px">
@@ -78,7 +99,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
 
     <sc-if value="{{ vPrev }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="rp" style="display: flex; flex-direction: column; gap: 8px">
-        <h2 id="rp" style="margin: 0; font-size: 16px">Redacted preview · {{ tplName }}</h2>
+        <h2 id="rp" tabindex="-1" style="margin: 0; font-size: 16px">Redacted preview · {{ tplName }}</h2>
         <div role="group" aria-label="Copy shown" style="display: flex; gap: 6px">
           <sc-for list="{{ copies }}" as="c" hint-placeholder-count="2">
             <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" disabled="{{ c.off }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
@@ -111,7 +132,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
               <span style="font-size: 14px; color: {{ noteFg }}">{{ noteText }}</span>
             </div>
             </sc-if>
-            <div style="font-size: 12px; color: #525252">EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18 · hf-demo.1 · 1 of 3 positions assessed</div>
+            <div style="font-size: 12px; color: #525252">EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18 · hf-demo.1 · {{ fullCount }}</div>
           </article>
           <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">
             <strong style="font-size: 15px; color: #F5F5F5">{{ redTitle }}</strong>
@@ -128,7 +149,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
 
     <sc-if value="{{ vPrint }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="pj" style="display: flex; flex-direction: column; gap: 8px">
-        <h2 id="pj" style="margin: 0; font-size: 16px">Print layout job</h2>
+        <h2 id="pj" tabindex="-1" style="margin: 0; font-size: 16px">Print layout job</h2>
         <div role="group" aria-label="Paper size" style="display: flex; gap: 6px">
           <sc-for list="{{ papers }}" as="p" hint-placeholder-count="2">
             <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 15px; border-radius: 4px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
@@ -138,17 +159,17 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <div role="img" aria-label="{{ pageAria }}" style="flex: none; width: {{ pw }}; height: {{ ph }}; background: #FFFFFF; border-radius: 2px; box-sizing: border-box; padding: {{ pm }}; display: flex">
             <div style="flex: 1; border: 1px dashed #A3A3A3; display: flex; flex-direction: column; justify-content: space-between; padding: 4px">
               <span style="font-size: 9px; color: #525252; line-height: 1.2">Book North · Draft</span>
-              <span style="font-size: 8px; color: #525252; line-height: 1.2">EX-104 · hf-demo.1 · 1 of 3 positions assessed</span>
+              <sc-if value="{{ rendered }}" hint-placeholder-val="{{ false }}"><span style="font-size: 8px; color: #525252; line-height: 1.2">EX-104 · hf-demo.1 · {{ footCount }}</span></sc-if>
             </div>
           </div>
           <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">
             <strong style="font-size: 15px; color: #F5F5F5">{{ paperName }}</strong>
             <span>{{ paperDims }}</span>
             <span>{{ paperMargin }}</span>
-            <span>Footer on every page: EX-104 · hf-demo.1 · 1 of 3 positions assessed · page n of 2</span>
+            <sc-if value="{{ rendered }}" hint-placeholder-val="{{ false }}"><span>Footer on every page: EX-104 · hf-demo.1 · {{ footCount }} · page n of {{ pageCount }}</span></sc-if>
           </div>
         </div>
-        <div style="background: {{ jobBg }}; border: 1px solid {{ jobBd }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+        <div id="job-now" role="status" tabindex="-1" style="background: {{ jobBg }}; border: 1px solid {{ jobBd }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
           <div style="display: flex; justify-content: space-between; gap: 8px"><strong style="font-size: 15px">{{ jobTitle }}</strong><span style="font-size: 14px; color: {{ jobFg }}">{{ jobStatus }}</span></div>
           <sc-for list="{{ jobLines }}" as="j" hint-placeholder-count="3">
             <span style="font-size: 14px; color: #C4C4C4">{{ j.t }}</span>
@@ -157,11 +178,15 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <sc-if value="{{ canExport }}" hint-placeholder-val="{{ true }}">
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
           <span style="font-size: 14px; color: #C4C4C4">Local export · made on this device · nothing is uploaded · works even when the print layout fails</span>
+          <span style="font-size: 14px; color: #C4C4C4">{{ exportScope }}</span>
           <div style="display: flex; gap: 8px">
             <a href="{{ csvHref }}" download="book-north-draft.csv" style="flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #737373; border-radius: 4px; text-decoration: none">CSV</a>
             <a href="{{ jsonHref }}" download="book-north-draft.json" style="flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #737373; border-radius: 4px; text-decoration: none">JSON</a>
           </div>
         </div>
+        </sc-if>
+        <sc-if value="{{ exportNone }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; font-size: 14px; color: #C4C4C4">CSV and JSON are off: every section is off in this draft, so there is nothing to export.</p>
         </sc-if>
         <div style="background: #111111; border: 1px dashed #A855F7; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><strong style="font-size: 16px">Signed archive</strong><span style="font-size: 13px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 6px">Proposed</span></div>
@@ -200,11 +225,35 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px">Back to the hub</a>
     </div>
   </div>
+  <div class="{{ paperCls }}">
+    <sc-for list="{{ sheets }}" as="pg" hint-placeholder-count="0">
+      <div class="pp">
+        <sc-for list="{{ pg.blocks }}" as="b" hint-placeholder-count="4">
+          <div>
+            <sc-if value="{{ b.isHead }}" hint-placeholder-val="{{ false }}"><small>{{ b.sub }}</small><h2 class="big">{{ b.t }}</h2><small>{{ b.sub2 }}</small><small>{{ b.sub3 }}</small></sc-if>
+            <sc-if value="{{ b.isStamp }}" hint-placeholder-val="{{ false }}"><p class="stamp">{{ b.t }}</p></sc-if>
+            <sc-if value="{{ b.isPara }}" hint-placeholder-val="{{ false }}"><h2>{{ b.h }}</h2><p>{{ b.t }}</p></sc-if>
+            <sc-if value="{{ b.isTable }}" hint-placeholder-val="{{ false }}">
+              <h2>{{ b.h }}</h2>
+              <table>
+                <thead><tr><th scope="col" style="width: 26%">{{ b.top.a }}</th><th scope="col" style="width: 30%">{{ b.top.b }}</th><th scope="col" style="width: 44%">{{ b.top.c }}</th></tr></thead>
+                <tbody><sc-for list="{{ b.body }}" as="r" hint-placeholder-count="4"><tr><th scope="row">{{ r.a }}</th><td>{{ r.b }}</td><td>{{ r.c }}</td></tr></sc-for></tbody>
+              </table>
+            </sc-if>
+            <sc-if value="{{ b.isMsg }}" hint-placeholder-val="{{ false }}"><p>{{ b.t }}</p></sc-if>
+          </div>
+        </sc-for>
+        <footer><div>{{ pg.foot1 }}</div><div>{{ pg.foot2 }}</div></footer>
+      </div>
+    </sc-for>
+  </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["ready","empty","failed","stale","denied","recovered"],"default":"ready"},"view":{"editor":"enum","options":["templates","preview","print"],"default":"templates"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); const k = (p && p.scenario) || 'ready'; this.state = { sc: null, view: null, tpl: k === 'denied' ? 'rex' : (k === 'failed' ? 'full' : 'exc'), copy: 'red', full: false, paper: 'A4', job: k === 'failed' ? 'failed' : (k === 'recovered' ? 'done2' : 'none'), attempt: k === 'failed' ? 1 : (k === 'recovered' ? 2 : 0), kept: false, tplBack: false, consent: 'none' }; }
+  constructor(p) { super(p); const k = (p && p.scenario) || 'ready'; this.state = { sc: null, view: null, copy: 'red', full: false, paper: 'A4', kept: false, tplBack: false, consent: 'none', ...this.fresh(k, 'A4') }; }
+  // A render job belongs to one template and one paper size. Each scenario starts with at most one job.
+  fresh(k, paper) { const tpl = k === 'denied' ? 'rex' : (k === 'failed' ? 'full' : 'exc'), job = k === 'failed' ? 'failed' : (k === 'recovered' ? 'done2' : ''); return { tpl, picked: false, jobs: job ? { [tpl + ' ' + paper]: job } : {} }; }
   focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
   blob(text, type) { if (!this._b) this._b = {}; if (!this._b[text]) { try { this._b[text] = URL.createObjectURL(new Blob([text], { type })); } catch (e) { this._b[text] = '#'; } } return this._b[text]; }
   renderVals() {
@@ -212,8 +261,7 @@ class Component extends DCLogic {
     const stale = sc === 'stale', denied = sc === 'denied', failed = sc === 'failed', empty = sc === 'empty', recovered = sc === 'recovered';
     const btn = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#737373' });
     const S = [['ready', 'Ready'], ['empty', 'Empty'], ['failed', 'Failed'], ['stale', 'Stale 12:02'], ['denied', 'Denied'], ['recovered', 'Recovered']];
-    const jobFor = (k) => k === 'failed' ? 'failed' : (k === 'recovered' ? 'done2' : 'none');
-    const scen = S.map(([k, label]) => ({ label, ...btn(sc === k), pick: () => this.setState({ sc: k, job: jobFor(k), attempt: k === 'failed' ? 1 : (k === 'recovered' ? 2 : 0), kept: false, tplBack: false, copy: 'red', full: false, tpl: k === 'denied' ? 'rex' : (k === 'failed' ? 'full' : 'exc') }) }));
+    const scen = S.map(([k, label]) => ({ label, ...btn(sc === k), pick: () => this.setState({ sc: k, kept: false, tplBack: false, copy: 'red', full: false, ...this.fresh(k, s.paper) }) }));
     const V = [['templates', 'Template'], ['preview', 'Preview'], ['print', 'Print job']];
     const tabs = V.map(([k, label]) => ({ label, ...btn(view === k), pick: () => this.setState({ view: k }) }));
     const T = {
@@ -223,7 +271,7 @@ class Component extends DCLogic {
       rex: ['Restricted exceptions-only', 'Coverage exceptions and evidence only', 'Viewer-safe · no values beyond exceptions', ['Coverage exceptions', 'Evidence appendix']],
       hq: ['Book North quarterly · house', 'Analyst 2 · edited 10 Dec 2026 · logo [LOGO NOT SET]', 'Draft only · same limits as Full assessment', ['Executive summary', 'Exposure', 'Stress', 'Alerts', 'Coverage exceptions', 'Analyst note', 'Evidence appendix']]
     };
-    const card = (k) => { const on = s.tpl === k, off = denied && k !== 'rex', t = T[k]; return { name: t[0], sections: t[1], status: off ? 'Not available to the Viewer role' : t[2], stFg: off ? '#A3A3A3' : (k === 'full' || k === 'hq' ? '#FDE68A' : '#C4C4C4'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, copy: k === 'cli' ? 'red' : s.copy }) }; };
+    const card = (k) => { const on = s.tpl === k, off = denied && k !== 'rex', hold = stale && (k === 'exc' || k === 'cli'), t = T[k]; return { name: t[0], sections: t[1], status: off ? 'Not available to the Viewer role' : (hold ? 'Not issuable now · needs a new read of P-01' : t[2]), stFg: off ? '#A3A3A3' : (hold || k === 'full' || k === 'hq' ? '#FDE68A' : '#C4C4C4'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, picked: true, copy: k === 'cli' ? 'red' : s.copy }) }; };
     const builtins = ['exc', 'full', 'cli', 'rex'].map(card);
     const houseOk = !empty && !(failed && !s.tplBack);
     const house = houseOk ? [card('hq')] : [];
@@ -231,7 +279,7 @@ class Component extends DCLogic {
     const houseText = empty ? 'No house templates saved for Book North yet. Start from a built-in template; saving it as a house template keeps the section order and logo placeholder.' : 'House templates did not load (TPL-503). Built-in templates still work. Your draft is unchanged.';
     const hm = empty ? N : W;
     const tpl = T[s.tpl] || T.exc;
-    const sectionsOn = empty && view !== 'templates' && s.tpl === 'exc' ? [] : tpl[3];
+    const sectionsOn = empty && !s.picked ? [] : tpl[3], noSec = sectionsOn.length === 0;
     const lockRed = denied || s.tpl === 'cli' || s.tpl === 'rex';
     const red = lockRed || s.copy === 'red';
     const copies = [['red', 'Client copy · redacted'], ['raw', 'Author copy']].map(([k, label]) => ({ label, ...btn((k === 'red') === red), off: k === 'raw' && lockRed, pick: () => this.setState({ copy: k, full: false }) }));
@@ -241,57 +289,90 @@ class Component extends DCLogic {
     const lines = [];
     if (has('Executive summary') || has('Exposure')) lines.push(stale ? { k: 'P-01 health factor', v: 'Withheld', fg: '#854D0E', note: '12:02:00 UTC · no newer observation. Last observed 1.25 at 12:00:00, provisional. Not current.' } : { k: 'P-01 health factor', v: '1.25', fg: '#141414', note: recovered ? 'Observed · provisional · LTV 64% against an 80% threshold' : 'Observed · provisional · EX-104 · LTV 64% against an 80% threshold' });
     if (has('Coverage exceptions') || has('Executive summary')) { lines.push({ k: 'P-02', v: 'Unavailable', fg: '#854D0E', note: 'Oracle price missing since 11:58:00 UTC. Not counted as 0.' }); lines.push({ k: 'P-03 · Base', v: 'Excluded', fg: '#525252', note: 'Unsupported chain. Its own line, not dropped from the book.' }); }
-    if (has('Exposure')) lines.push({ k: 'Known debt', v: 'USD 8,000', fg: '#141414', note: 'Eligible collateral USD 12,500 · 1 of 3 positions assessed' });
+    if (has('Exposure')) lines.push(stale ? { k: 'Known debt', v: 'Withheld', fg: '#854D0E', note: 'Last observed at 12:00:00: debt USD 8,000, eligible collateral USD 12,500. Not current.' } : { k: 'Known debt', v: 'USD 8,000', fg: '#141414', note: 'Eligible collateral USD 12,500 · 1 of 3 positions assessed' });
     if (has('Stress')) lines.push({ k: 'Stress · −15%', v: stale ? 'Withheld' : 'HF 1.0625', fg: stale ? '#854D0E' : '#141414', note: stale ? 'Not recomputed from a stale read.' : 'HF 1.25 → 1.0625 · less room · collateral USD 10,625 · illustrative, no fees or interest · 1 of 3 positions assessed' });
     const redFail = failed && view === 'preview' && !s.kept && has('Analyst note');
     const noteText = (red ? 'Withheld from the client copy.' : (redFail ? 'Withheld · not yet classified.' : 'Author view: client asked about the −20% case. Draft wording, private until issued.'));
-    const redRules = red ? [{ t: 'Client ID C-017 → Client [REDACTED]' }, { t: 'Wallet address → reference W1' }, { t: 'Analyst note → withheld' }, { t: 'Kept: position IDs, values, EX-104, hf-demo.1' }] : [{ t: 'Author copy: nothing redacted. Never sent or printed as the client copy.' }, { t: denied ? '' : 'Switch back to the client copy before export.' }];
+    const redRules = red ? [{ t: (denied ? 'Client ID' : 'Client ID C-017') + ' → Client [REDACTED]' }, { t: 'Wallet address → reference W1' }, { t: 'Analyst note → withheld' }, { t: 'Kept: position IDs, values, EX-104, hf-demo.1' }] : [{ t: 'Author copy: nothing redacted. Never sent or printed as the client copy.' }, { t: denied ? '' : 'Switch back to the client copy before export.' }];
     if (redFail) redRules.unshift({ t: 'Check failed: 1 field could not be classified (analyst note free text). Issue is blocked until you decide.' });
+    // printed pages: the selected sections only, always as the redacted client copy
+    // A stale read leaves no position with a current value, so the count says what is true now and what was.
+    const footCount = stale ? '0 of 3 currently assessed' : '1 of 3 positions assessed', fullCount = stale ? '0 of 3 positions currently assessed · 1 of 3 at 12:00:00 UTC' : '1 of 3 positions assessed';
+    const wh = (v) => stale ? 'Withheld' : v;
+    const head = { isHead: true, sub: 'Client copy · redacted · Research prototype · simulated data', t: 'Book North · ' + tpl[0], sub2: 'Client [REDACTED] · as of EX-104 · USD · logo [LOGO NOT SET]', sub3: 'Version: draft d1 · not issued · no client access or expiry' };
+    const run = { isPara: true, h: 'Book North · ' + tpl[0] + ' · continued', t: 'Client [REDACTED] · as of EX-104' };
+    const stamp = { isStamp: true, t: 'Stale at 12:02:00 UTC · no newer observation · P-01 values withheld' };
+    const top = (a, b, c) => ({ a, b, c });
+    const PRT = {
+      'Executive summary': { isPara: true, t: stale ? 'P-01 was last observed at HF 1.25 at 12:00:00 UTC; with no newer read by 12:02:00 its current value is withheld. P-02 could not be assessed. P-03 is excluded. ' + fullCount + '.' : 'P-01 is above its liquidation threshold now (HF 1.25) and has less room at −15% (HF 1.0625). P-02 could not be assessed. P-03 is excluded. 1 of 3 positions assessed.' },
+      'Exposure': { isTable: true, h: 'Exposure · ' + footCount, top: top('Position', 'Health factor', 'Status'), body: [top('P-01', wh('1.25'), stale ? 'Stale · last seen 12:00:00' : 'Provisional · LTV 64%'), top('P-02', 'Unavailable', 'No oracle price · not 0'), top('P-03 · Base', 'Excluded', 'Unsupported · listed'), top('Known debt', wh('USD 8,000'), stale ? 'Last seen 12:00:00' : 'P-01 only')] },
+      'Stress': { isTable: true, h: 'Stress · P-01 · illustrative, no fees or interest', top: top('Collateral', 'USD', 'Health factor'), body: [top('Now', wh('12,500'), wh('1.25')), top('−15%', wh('10,625'), wh('1.0625 · less room')), top('−20%', wh('10,000'), wh('1.00 · at threshold')), top('−25%', wh('9,375'), wh('0.9375 · below 1.00'))] },
+      'Alerts': { isPara: true, t: (stale ? 'INC-7 review open on P-01. EX-104 stale since 12:02:00 UTC; at 12:00:00 the −15% case was under the 1.10 review line.' : 'INC-7 review open on P-01 (−15% case under the 1.10 review line).') + ' INC-8 monitoring interrupted for P-02 while the oracle price is missing.' },
+      'Coverage exceptions': { isPara: true, t: 'P-02 · Ethereum / Aave V3 Core · oracle price missing since 11:58:00 UTC: unavailable, not counted as 0. P-03 · Base: unsupported in research mode, excluded and listed separately.' },
+      'Analyst note': { isPara: true, t: 'Withheld from the client copy.' },
+      'Methodology': { isPara: true, t: 'HF = collateral × liquidation threshold ÷ debt. ' + (stale ? 'Example from the last read at 12:00:00 UTC, not a current value: ' : '') + '12,500 × 0.80 ÷ 8,000 = 1.25. Scenarios move collateral only.' },
+      'Evidence appendix': { isPara: true, t: 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18 · model hf-demo.1 · supersedes EX-103 (retracted 12:00:40). Simulated clock.' }
+    };
+    const first = ['Executive summary', 'Exposure', 'Stress'].concat(s.paper === 'A4' ? ['Alerts'] : []);
+    const split = [sectionsOn.filter(n => first.includes(n)), sectionsOn.filter(n => !first.includes(n))].filter(x => x.length);
+    const pageCount = split.length || 1, pagesText = pageCount + (pageCount === 1 ? ' page' : ' pages');
     // print job
-    const job = s.job, pA4 = s.paper === 'A4';
+    const jobKey = s.tpl + ' ' + s.paper, job = s.jobs[jobKey] || 'none', pA4 = s.paper === 'A4';
+    const rendered = !denied && !noSec && (job === 'done1' || job === 'done2');
+    const setJob = (v) => ({ jobs: { ...s.jobs, [jobKey]: v } });
+    const jobId = 'Job RJ-' + (31 + Object.keys(s.jobs).indexOf(jobKey)) + ' · ' + s.paper;
     const papers = ['A4', 'Letter'].map(p => ({ label: p, ...btn(s.paper === p), pick: () => this.setState({ paper: p }) }));
-    let jobTitle = 'No job yet', jobStatus = 'Not started', jobFg = '#C4C4C4', jobLines = [{ t: 'Render the print layout to check page breaks before you print or save as PDF.' }], jb = N;
-    if (empty) { jobLines = [{ t: 'Nothing to print: every section is off in this draft.' }]; }
+    let jobTitle = 'No job yet', jobStatus = 'Not started', jobFg = '#C4C4C4', jobLines = [{ t: 'Render ' + tpl[0] + ' on ' + s.paper + ' to check its page breaks before you print or save as PDF.' }], jb = N;
+    if (noSec) { jobLines = [{ t: 'Nothing to print: every section is off in this draft.' }]; }
     if (denied) { jobStatus = 'Not allowed'; jobLines = [{ t: 'The Viewer role cannot render print layouts for Book North. Ask Reviewer 1 for access.' }]; jb = W; }
-    if (job === 'failed') { jobTitle = 'Job RJ-31 · ' + s.paper; jobStatus = 'Failed · attempt ' + s.attempt + ' of 3'; jobFg = '#FDE68A'; jb = W; jobLines = [{ t: 'RND-500 · layout engine error at 12:01:10 UTC (simulated clock).' }, { t: 'Your draft is saved. Retry is safe: it renders the same frozen version d1.' }, { t: 'After 3 failed attempts, retry stops and the job is handed to Reviewer 1.' }]; }
-    if (job === 'done1' || job === 'done2') { jobTitle = 'Job RJ-31 · ' + s.paper; jobStatus = 'Rendered · attempt ' + (job === 'done2' ? 2 : 1); jobLines = [{ t: '2 pages · frozen version d1 · as of EX-104, 12:00:00 UTC' }, { t: job === 'done2' ? 'Recovered after RND-500 on attempt 1. The failure stays in the job history.' : 'Ready to print or save as PDF from the print dialog.' }]; if (stale) jobLines.push({ t: 'Stamped on every page: stale at 12:02:00 UTC · P-01 health factor withheld.' }); }
-    const render = () => this.setState({ job: 'done1', attempt: 1 });
-    const retry = () => this.setState({ job: 'done2', attempt: 2, sc: sc === 'failed' ? 'recovered' : sc });
+    if (job === 'failed') { jobTitle = jobId; jobStatus = 'Failed · attempt 1 of 3'; jobFg = '#FDE68A'; jb = W; jobLines = [{ t: tpl[0] }, { t: 'RND-500 · layout engine error at 12:01:10 UTC (simulated clock).' }, { t: 'Your draft is saved. Retry is safe: it renders the same frozen version d1.' }, { t: 'After 3 failed attempts, retry stops and the job is handed to Reviewer 1.' }]; }
+    if (rendered) { jobTitle = jobId; jobStatus = 'Rendered · attempt ' + (job === 'done2' ? 2 : 1); jobLines = [{ t: tpl[0] + ' · ' + pagesText + ' · frozen version d1 · as of EX-104, 12:00:00 UTC' }, { t: job === 'done2' ? 'Recovered after RND-500 on attempt 1. The failure stays in the job history.' : 'Ready to print or save as PDF from the print dialog.' }]; if (stale) jobLines.push({ t: 'Stamped on every page: stale at 12:02:00 UTC · P-01 values withheld.' }); }
+    const toJob = () => this.focusId('job-now');
+    const render = () => this.setState(setJob('done1'), toJob);
+    const retry = () => this.setState({ ...setJob('done2'), sc: sc === 'failed' ? 'recovered' : sc }, toJob);
+    const whyNot = denied ? 'The Viewer role cannot print layouts for Book North. Ask Reviewer 1 for access.' : (noSec ? 'Nothing to print. Every section is off in this draft.' : 'Not rendered. Open Print job and render ' + tpl[0] + ' on ' + s.paper + ' first.');
+    const sheets = rendered ? split.map((names, i) => ({ blocks: [i ? run : head].concat(stale ? [stamp] : [], names.map(n => ({ h: n, ...PRT[n] }))), foot1: 'EX-104 · block 24,000,000 · hf-demo.1 · ' + footCount, foot2: 'Draft d1 · Research prototype · simulated data · page ' + (i + 1) + ' of ' + pageCount })) : [{ blocks: [{ isMsg: true, t: whyNot }], foot1: '', foot2: 'Research prototype · simulated data' }];
     // primary per view
-    let pl = 'Preview report', pa = () => this.setState({ view: 'preview' }), poff = false, pn = 'Opens the redacted client copy of ' + tpl[0] + '.';
-    if (view === 'preview') { pl = 'Render print layout'; pa = () => this.setState({ view: 'print' }); poff = redFail || empty || denied; pn = redFail ? 'Blocked until the unclassified note is handled.' : (empty ? 'Turn a section on first.' : (denied ? 'Viewer role: preview only.' : 'Next: check A4 or Letter page breaks.')); }
+    let pl = 'Preview report', pa = () => this.setState({ view: 'preview' }, () => this.focusId('rp')), poff = false, pn = 'Opens the redacted client copy of ' + tpl[0] + '.';
+    if (view === 'preview') { pl = 'Render print layout'; pa = () => this.setState({ view: 'print' }, () => this.focusId('pj')); poff = redFail || noSec || denied; pn = redFail ? 'Blocked until the unclassified note is handled.' : (noSec ? 'Pick a template with sections first.' : (denied ? 'Viewer role: preview only.' : 'Next: check A4 or Letter page breaks.')); }
     if (view === 'print') {
-      if (job === 'failed') { pl = 'Retry render'; pa = retry; pn = 'Attempt ' + (s.attempt + 1) + ' of 3 · same frozen version.'; }
-      else if (job === 'done1' || job === 'done2') { pl = 'Print or save as PDF'; pa = () => { try { window.print(); } catch (e) {} }; pn = 'Opens this device\u2019s print dialog. Nothing is uploaded.'; }
-      else { pl = 'Render print layout'; pa = render; poff = empty || denied; pn = empty ? 'Nothing to render.' : (denied ? 'Viewer role cannot render.' : s.paper + ' · 2 pages expected.'); }
+      if (job === 'failed') { pl = 'Retry render'; pa = retry; pn = 'Attempt 2 of 3 · same frozen version.'; }
+      else if (rendered) { pl = 'Print or save as PDF'; pa = () => { try { window.print(); } catch (e) {} }; pn = 'Prints ' + pagesText + ' on ' + s.paper + '. Opens this device\u2019s print dialog. Nothing is uploaded.'; }
+      else { pl = 'Render print layout'; pa = render; poff = noSec || denied; pn = noSec ? 'Nothing to render.' : (denied ? 'Viewer role cannot render.' : s.paper + ' · ' + pagesText + ' expected.'); }
     }
-    const B = { empty: ['Empty draft · no house templates and no sections on yet.', N], failed: view === 'preview' && s.kept ? ['Analyst note kept withheld from the client copy. Redaction check complete.', N] : view === 'templates' && s.tplBack ? ['Recovered: house templates loaded again after TPL-503. Nothing in draft d1 changed.', N] : [view === 'preview' ? (redFail ? 'Redaction check could not classify one field. The note stays withheld until you decide.' : 'This template has no analyst note, so no field waits for a decision.') : (view === 'print' ? 'The print layout failed to render. The draft is saved; CSV and JSON still work.' : 'House templates are unavailable right now. Built-in templates still work.'), W], stale: ['12:02:00 UTC · no observation newer than 12:00:00. P-01 values are withheld in every template until a new read.', W], denied: ['Your role, Viewer, can preview the restricted exceptions-only template only. No export, render or issue.', W], recovered: ['Recovered: house templates loaded and the print layout rendered on attempt 2.', N] }[sc];
+    const otherJob = rendered ? 'This one is rendered.' : 'This one is not rendered yet.';
+    const B = { empty: [noSec ? 'Empty draft · no house templates and no sections on yet.' : 'No house templates yet. The sections come from ' + tpl[0] + '.', N], failed: view === 'preview' && s.kept ? ['Analyst note kept withheld from the client copy. Redaction check complete.', N] : view === 'templates' && s.tplBack ? ['Recovered: house templates loaded again after TPL-503. Nothing in draft d1 changed.', N] : [view === 'preview' ? (redFail ? 'Redaction check could not classify one field. The note stays withheld until you decide.' : 'This template has no analyst note, so no field waits for a decision.') : (view === 'print' ? (job === 'failed' ? 'The print layout failed to render. The draft is saved; CSV and JSON still work.' : 'An earlier render failed for another template or paper size. ' + otherJob) : 'House templates are unavailable right now. Built-in templates still work.'), W], stale: ['12:02:00 UTC · no observation newer than 12:00:00. P-01 values are withheld in every template until a new read.', W], denied: ['Your role, Viewer, can preview the restricted exceptions-only template only. No export, render or issue.', W], recovered: [view === 'print' && job !== 'done2' ? 'Recovered: house templates loaded. An earlier render recovered for another template or paper size. ' + otherJob : 'Recovered: house templates loaded and the print layout rendered on attempt 2.', N] }[sc];
     // archive consent, same record states and wording as the desktop board
     const consents = [['none', 'Not recorded'], ['rec', 'Recorded'], ['wd', 'Withdrawn'], ['exp', 'Expired']].map(([k, label]) => ({ label, ...btn(s.consent === k), pick: () => this.setState({ consent: k }) }));
-    const consentText = { none: 'No consent record for C-017. A signed archive cannot be requested.', rec: 'Recorded [CONSENT REF] on [CONSENT DATE] by the client contact role (simulated). Scope: archive the redacted client copy.', wd: 'Withdrawn [WITHDRAWAL DATE]. Earlier archives keep their own record; no new archive.', exp: 'Expired after [CONSENT TERM]. A new record is needed.' }[s.consent];
+    const consentText = { none: 'No consent record for ' + (denied ? 'this client' : 'C-017') + '. A signed archive cannot be requested.', rec: 'Recorded [CONSENT REF] on [CONSENT DATE] by the client contact role (simulated). Scope: archive the redacted client copy.', wd: 'Withdrawn [WITHDRAWAL DATE]. Earlier archives keep their own record; no new archive.', exp: 'Expired after [CONSENT TERM]. A new record is needed.' }[s.consent];
     const consentGate = { none: ' not recorded [CONSENT REF]', rec: '', wd: ' · withdrawn [WITHDRAWAL DATE]', exp: ' · expired after [CONSENT TERM]' }[s.consent];
     const lapsed = s.consent === 'wd' || s.consent === 'exp', recOk = s.consent === 'rec';
     const arcWhy = 'Still disabled: ' + (recOk ? '' : 'client consent is not met; ') + 'draft d1 is not approved; ' + (denied ? 'the Viewer role may not archive; ' : '') + 'archive service owner decision [NOT SET]. Nothing is sent from this prototype. CSV, JSON and print ' + (denied ? 'are not available to the Viewer role.' : 'do not need consent.');
-    const rows = [['position', 'status', 'health_factor', 'debt_usd', 'reason'], ['P-01', stale ? 'stale' : 'observed_provisional', stale ? '' : '1.25', '8000', stale ? 'no_newer_observation' : ''], ['P-02', 'unavailable', '', '', 'oracle price missing'], ['P-03', 'unsupported', '', '', 'Base not supported']];
-    const csv = 'Research prototype - simulated data\n' + rows.map(r => r.join(',')).join('\n');
-    const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', template: tpl[0], redacted: red, evidence: 'EX-104', assessed: '1 of 3 positions', positions: rows.slice(1).map(r => ({ id: r[0], status: r[1], health_factor: r[2] ? Number(r[2]) : null, debt_usd: r[3] ? Number(r[3]) : null, reason: r[4] || null })) }, null, 2);
+    // Exports follow the selected sections and are always the client copy: no path takes the author copy.
+    const rows = [['position', 'status', 'health_factor', 'debt_usd', 'reason']];
+    if (has('Executive summary') || has('Exposure')) rows.push(stale ? ['P-01', 'stale', '', '', 'no_newer_observation'] : ['P-01', 'observed_provisional', '1.25', has('Exposure') ? '8000' : '', '']);
+    if (has('Executive summary') || has('Coverage exceptions')) rows.push(['P-02', 'unavailable', '', '', 'oracle price missing'], ['P-03', 'unsupported', '', '', 'Base not supported']);
+    const withP1 = rows.some(r => r[0] === 'P-01');
+    const exportScope = tpl[0] + ': ' + rows.slice(1).map(r => r[0]).join(', ') + (withP1 ? '. Stress and text sections are in print only.' : ' only, with no P-01 values. Text sections are in print only.');
+    const csv = 'Research prototype - simulated data - ' + tpl[0] + '\n' + rows.map(r => r.join(',')).join('\n');
+    const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', template: tpl[0], redacted: true, evidence: 'EX-104', assessed: stale ? fullCount : '1 of 3 positions', positions: rows.slice(1).map(r => ({ id: r[0], status: r[1], health_factor: r[2] ? Number(r[2]) : null, debt_usd: r[3] ? Number(r[3]) : null, reason: r[4] || null })) }, null, 2);
     return {
-      badge: denied ? 'Viewer' : (recovered ? 'Draft d1 · recovered' : 'Draft d1'), tabs, scen,
+      headLine: (denied ? '' : 'C-017 · ') + 'Research prototype · simulated data', badge: denied ? 'Viewer' : (recovered ? 'Draft d1 · recovered' : 'Draft d1'), tabs, scen,
       primary: pa, primaryLabel: pl, primaryOff: poff, primaryNote: pn, primFg: poff ? '#A3A3A3' : '#0A0A0A', primBg: poff ? 'transparent' : '#00F5FF', primBd: poff ? '1px solid #3A3A3A' : '0',
       hasBanner: !!B, banner: B ? B[0] : '', banBg: B ? B[1][0] : '', banBd: B ? B[1][1] : '', banFg: B ? B[1][2] : '',
       vTpl: view === 'templates', vPrev: view === 'preview', vPrint: view === 'print',
       builtins, house, houseList: houseOk, houseMsg: !houseOk, houseText, hmBg: hm[0], hmBd: hm[1], hmFg: hm[2],
-      tplName: tpl[0], copies, noSections: sectionsOn.length === 0, hasSections: sectionsOn.length > 0,
+      tplName: tpl[0], footCount, fullCount, copies, noSections: sectionsOn.length === 0, hasSections: sectionsOn.length > 0,
       clientLine: red ? 'Client [REDACTED] · Book North · period to 15 Dec 2026' : 'Client C-017 · Book North · period to 15 Dec 2026',
       addr, canShowFull: !red, toggleFull: () => this.setState({ full: !s.full }), fullExpanded: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short value' : 'Show full value',
       lines, hasNote: has('Analyst note'), noteText, noteFg: red || redFail ? '#525252' : '#141414', redTitle: red ? 'Redacted in this copy' : 'Author copy · unredacted', redRules: redRules.filter(r => r.t), redFail, keepWithheld: () => this.setState({ kept: true }, () => this.focusId('ban')),
       canRetryTpl: failed && view === 'templates' && !s.tplBack, retryTpl: () => this.setState({ tplBack: true }, () => this.focusId('ban')),
       consents, consentText, canRecord: lapsed && !denied, recordDenied: lapsed && denied, recordConsent: () => this.setState({ consent: 'rec' }, () => this.focusId('consent-now')), arcWhy,
       papers, pw: pA4 ? '105px' : '108px', ph: pA4 ? '149px' : '140px', pm: pA4 ? '10px' : '13px',
-      pageAria: pA4 ? 'A4 page outline, 210 by 297 millimetres, 20 millimetre margins, footer at the bottom' : 'Letter page outline, 8.5 by 11 inches, 1 inch margins, footer at the bottom',
+      pageAria: (pA4 ? 'A4 page outline, 210 by 297 millimetres, 20 millimetre margins' : 'Letter page outline, 8.5 by 11 inches, 1 inch margins') + (rendered ? ', footer at the bottom' : ''), rendered,
       paperName: pA4 ? 'A4 · portrait' : 'Letter · portrait', paperDims: pA4 ? '210 × 297 mm' : '8.5 × 11 in (215.9 × 279.4 mm)', paperMargin: pA4 ? 'Margins 20 mm on all sides' : 'Margins 1 in (25.4 mm) on all sides',
-      canExport: !denied, arcGates: [
-        { st: recOk ? 'Met' : 'Not met', fg: recOk ? '#C4C4C4' : '#FACC15', t: 'Client consent for C-017' + consentGate },
+      canExport: !denied && !noSec, exportNone: !denied && noSec, exportScope, pageCount, sheets, paperCls: 'paper ' + (pA4 ? 'a4' : 'letter'), arcGates: [
+        { st: recOk ? 'Met' : 'Not met', fg: recOk ? '#C4C4C4' : '#FACC15', t: 'Client consent for ' + (denied ? 'this client' : 'C-017') + consentGate },
         { st: 'Not met', fg: '#FACC15', t: 'Draft d1 is not approved; only an immutable version can be archived' },
         { st: denied ? 'Not met' : 'Met', fg: denied ? '#FACC15' : '#C4C4C4', t: denied ? 'Viewer role may not archive' : 'Role may archive (simulated)' },
         { st: 'Unknown', fg: '#FACC15', t: 'Archive service: owner decision [NOT SET]' }

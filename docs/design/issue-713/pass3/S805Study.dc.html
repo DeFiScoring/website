@@ -126,6 +126,7 @@ body{margin:0;background:#0A0A0A}
           <textarea id="s5-why" rows="4" value="{{ why }}" onChange="{{ onWhy }}"></textarea></div>
         <div class="s5-field"><label for="s5-next">Next review (required)</label>
           <select id="s5-next" value="{{ next }}" onChange="{{ onNext }}"><option value="">Choose a date</option><option>16 Dec 2026</option><option>22 Dec 2026</option><option>15 Jan 2027</option></select></div>
+        <div role="status"><sc-if value="{{ unsaved }}"><p class="s5-sub">Unsaved changes. The report uses a decision only after you save it.</p></sc-if></div>
         <div role="alert"><sc-if value="{{ err }}"><p class="s5-notice">{{ err }}</p></sc-if></div>
         <button type="button" class="s5-go" onClick="{{ saveDecision }}">Save decision</button>
       </section>
@@ -222,8 +223,8 @@ class Component extends DCLogic {
   constructor(p) {
     super(p);
     const s = this.props.scenario ?? 'watchlist';
-    const base = { step: 'watchlist', page: '', filter: 'all', sel: '', imp: '', disp: '', why: '', next: '', decided: false, lay: 'exceptions', copy: 'personal', to: 'me', showClient: false, showAddr: false, saved: false, corr: false, err: '', msg: '' };
-    const done = { imp: 'same', disp: 'Escalate to a second reviewer', why: 'Two values could not be confirmed.', next: '22 Dec 2026', decided: true, copy: 'team', to: 'reviewer', saved: true };
+    const base = { step: 'watchlist', page: '', filter: 'all', sel: '', imp: '', disp: '', why: '', next: '', rec: null, lay: 'exceptions', copy: 'personal', to: 'me', showClient: false, showAddr: false, saved: false, corr: false, err: '', msg: '' };
+    const done = { imp: 'same', disp: 'Escalate to a second reviewer', why: 'Two values could not be confirmed.', next: '22 Dec 2026', rec: ['Escalate to a second reviewer', 'Two values could not be confirmed.', '22 Dec 2026'], copy: 'team', to: 'reviewer', saved: true };
     const S = { import: { step: 'import' }, decision: { step: 'decision' }, share: { ...done, saved: false, step: 'share' }, report: { ...done, step: 'report' }, handoff: { ...done, step: 'handoff' } };
     this.state = { ...base, ...(S[s] || (s === 'watchlist' ? {} : { ...(s === 'offline' || s === 'blocked' ? { ...done, saved: false } : {}), page: s })) };
   }
@@ -253,13 +254,17 @@ class Component extends DCLogic {
     const corr = review && st.corr;
     const corrected = (x) => (corr && x.key === 'stale' ? { ...x, assess: HF + ': ' + b.fixHf + ' at 11:50:00', value: 'Value ' + usd(b.fix), observed: 'Observed 11:50:00 UTC', change: 'Corrected at 14:20:00 UTC. The original value ' + usd(b.v.stale) + ' stays in the 12:00 snapshot.' } : x);
     const rsum = sum - (corr ? b.v.stale - b.fix : 0);
-    const need = !st.decided || !st.disp;
+    // The report takes only a decision saved with all three fields; an edit after that has to be saved again.
+    const now = [st.disp, st.why, st.next], miss = [!st.disp && 'a decision', !st.why.trim() && 'a reason', !st.next && 'a next review date'].filter(Boolean);
+    const unsaved = !!st.rec && now.some((v, i) => v !== st.rec[i]), need = !st.rec || unsaved;
+    const refuse = miss.length === 3 || (!st.rec && !miss.length) ? 'Not saved. Record a decision first.' : miss.length ? 'Not saved. The decision is missing ' + miss.join(', ') + '. Add it in step 3 and save the decision.' : 'Not saved. The decision was changed and not saved. Save it in step 3 first.';
+    const rec = st.rec || ['', '', ''];
     const rep = {
       title: review ? 'Report for review' : 'Report saved', lead: review ? 'You have read-only access. You cannot change the report or see other books.' : 'The saved report keeps the 12:00 snapshot. Later corrections are added beside it.',
       canCorrect: review, origOn: on(!corr), corrOn: on(corr), orig: () => set({ corr: false }), corr: () => set({ corr: true }),
       fields: kv([['Report', 'R-' + id + '1, ' + (st.lay === 'lending' ? 'Lending stress' : 'Exceptions-only')], ['Copy', { personal: 'Personal Pro report', team: 'Private team copy', data: 'Machine-readable handoff' }[st.copy]], ['Book', b.label], ['Client', st.showClient ? b.client : 'Client 1 (label hidden)'], ['Wallet addresses', st.showAddr ? 'Included, fictional' : 'Hidden'],
         ['Version', corr ? 'With the correction of 14:20:00 UTC' : 'Original snapshot ' + b.snap + ', 15 Dec 2026, 12:00:00 UTC'], ['Pricing', priced], ['Monetary coverage', 'Unknown'], ['Priced subtotal', usd(rsum) + ', all priced positions in the book'], ['Known debt', debt],
-        ['Decision', st.disp], ['Reason', st.why], ['Next review', st.next], ['Restriction', 'Source document text for ' + by('rwa').id + ' is licensed for internal use and is omitted'],
+        ['Decision', rec[0]], ['Reason', rec[1]], ['Next review', rec[2]], ['Restriction', 'Source document text for ' + by('rwa').id + ' is licensed for internal use and is omitted'],
         ['Correction', review ? 'One, at 14:20:00 UTC, for ' + by('stale').id : 'None at the time of saving']]),
       rows: inLay.map(corrected), exitLabel: review ? 'Close the report' : 'Back to the watchlist',
       exit: () => (review ? this.go({ page: 'closed' }) : this.go({ step: 'watchlist', sel: '' }))
@@ -267,7 +272,7 @@ class Component extends DCLogic {
     const toWatch = () => this.go({ page: '', step: 'watchlist', sel: '' });
     const PL = {
       loading: ['Loading the book', 'Nothing is shown until the snapshot has been read.', 'Continue', toWatch],
-      changed: ['This book changed while you were working', 'A newer snapshot was saved at 12:30:00 UTC. Your draft was made from the 12:00:00 UTC snapshot and has not been saved.', 'Keep the 12:00 snapshot', () => this.go({ page: '', step: 'decision', msg: 'You are working from the 12:00:00 UTC snapshot. A newer one exists.' }), 'Discard the draft and return', () => this.go({ page: '', step: 'watchlist', sel: '', disp: '', why: '', next: '', decided: false, msg: 'Draft discarded. The 12:30 snapshot is not part of this prototype, so the 12:00 one is shown.' })],
+      changed: ['This book changed while you were working', 'A newer snapshot was saved at 12:30:00 UTC. Your draft was made from the 12:00:00 UTC snapshot and has not been saved.', 'Keep the 12:00 snapshot', () => this.go({ page: '', step: 'decision', msg: 'You are working from the 12:00:00 UTC snapshot. A newer one exists.' }), 'Discard the draft and return', () => this.go({ page: '', step: 'watchlist', sel: '', disp: '', why: '', next: '', rec: null, msg: 'Draft discarded. The 12:30 snapshot is not part of this prototype, so the 12:00 one is shown.' })],
       missing: ['Evidence could not be loaded', 'The evidence for ' + by('lend').id + ' did not load. No value is shown in its place.', 'Try again', () => this.go({ page: '', step: 'watchlist', sel: by('lend').id, msg: 'Evidence loaded.' }, 's5-d'), 'Return to the watchlist', toWatch],
       blocked: ['Sharing was blocked', 'This recipient is not allowed to open the book. Nothing was sent. Your decision is saved.', 'Choose another recipient', () => this.go({ page: '', step: 'share', to: 'reviewer' }), 'Return to the watchlist', toWatch],
       offline: ['You are offline', 'The report was not saved or sent. Your decision is kept in this tab.', 'Try again', () => this.go({ page: '', step: 'report', saved: true, msg: 'Back online. The report is saved.' }), 'Return to the decision', () => this.go({ page: '', step: 'decision' })],
@@ -296,10 +301,10 @@ class Component extends DCLogic {
         state: st.imp === 'same' ? 'Recorded as the same holding. The line is kept as evidence and not counted again.' : st.imp === 'sep' ? 'Recorded as a separate holding. It is added to the count and the subtotal.' : 'Not decided.',
         setSame: () => set({ imp: 'same', saved: false, msg: 'Import decision saved. ' + '9 of 10 positions priced.' }), setSep: () => set({ imp: 'sep', saved: false, msg: 'Import decision saved. 10 of 11 positions priced.' }), undo: () => set({ imp: '', saved: false, msg: 'Import decision removed. 9 of 10 positions priced.' }) },
       disp: st.disp, why: st.why, next: st.next, onDisp: val('disp'), onWhy: val('why'), onNext: val('next'),
-      saveDecision: () => { const miss = [!st.disp && 'a decision', !st.why.trim() && 'a reason', !st.next && 'a next review date'].filter(Boolean); if (miss.length) { set({ err: 'Not saved. Add ' + miss.join(', ') + '.' }); return; } this.go({ decided: true, step: 'share', msg: 'Decision saved.' }); },
+      unsaved, saveDecision: () => { if (miss.length) { set({ err: 'Not saved. Add ' + miss.join(', ') + '.' }); return; } this.go({ rec: now, step: 'share', msg: 'Decision saved.' }); },
       lay: st.lay, copy: st.copy, to: st.to, onLay: val('lay'), onCopy: val('copy'), onTo: val('to'), showClient: st.showClient, showAddr: st.showAddr,
       togClient: () => set({ showClient: !st.showClient, saved: false }), togAddr: () => set({ showAddr: !st.showAddr, saved: false }), leaves, inc, omit,
-      saveReport: () => { if (need) { set({ err: 'Not saved. Record a decision first.' }); return; } if (!st.imp) { set({ err: 'Not saved. One imported line is still undecided.' }); return; } if (outside) { this.go({ page: 'blocked' }); return; } if (st.copy === 'personal' && st.to !== 'me') { set({ err: 'Not saved. A personal report is for you only. Choose another copy or recipient.' }); return; } this.go({ saved: true, step: 'report' }); },
+      saveReport: () => { if (need) { set({ err: refuse }); return; } if (!st.imp) { set({ err: 'Not saved. One imported line is still undecided.' }); return; } if (outside) { this.go({ page: 'blocked' }); return; } if (st.copy === 'personal' && st.to !== 'me') { set({ err: 'Not saved. A personal report is for you only. Choose another copy or recipient.' }); return; } this.go({ saved: true, step: 'report' }); },
       rep
     };
   }

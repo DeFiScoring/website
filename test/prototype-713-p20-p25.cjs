@@ -132,7 +132,7 @@ const VIEWS = [
   console.log("\n#735 journeys (I20Settings, 390×844)");
   {
     let r = await open("I20Settings", "invite-expired");
-    ok("expired invitation: says so, shows nothing from the book", /expired on 10 Dec 2026/.test(await r.text()) && !/Analyst 2|0x5a1c/.test(await r.text()));
+    ok("expired invitation: says so, shows nothing from the book", /expired on 10 Dec 2026/.test(await r.text()) && !/Analyst 2|0x5a1c|0c0017|0b0003/.test(await r.text()));
     await r.btn("Ask the Owner for a new invitation").click();
     ok("expired invitation: asking the Owner is confirmed, button settles", /Request sent to the Owner/.test(await r.text()) && await r.btn("Request sent").isDisabled());
     await shot(r.page, "I20Settings-invite-expired-390");
@@ -147,9 +147,9 @@ const VIEWS = [
     r = await open("I20Settings", "seats");
     ok("owner at 5 of 5: resend is disabled with the reason", /5 of 5 seats/.test(await r.text()) && await r.btn("Send a new invitation").isDisabled() && /No seat is free: 5 of 5/.test(await r.text()));
     await shot(r.page, "I20Settings-seats-390");
-    await r.btn("Revoke invitation").click();
+    await r.btn("Revoke membership of Analyst 4").click();
     ok("revoke asks for confirmation first", await r.page.getByRole("alertdialog").count() === 1);
-    await r.btn("Revoke INV-33").click();
+    await r.btn("Revoke Analyst 4").click();
     ok("revoke frees a seat: 4 of 5", /4 of 5 seats/.test(await r.text()));
     await r.btn("Send a new invitation").click();
     ok("new invitation INV-34 sent, count back to 5 of 5, INV-31 stays expired", /INV-34 sent/.test(await r.text()) && /5 of 5 seats/.test(await r.text()));
@@ -219,7 +219,7 @@ const VIEWS = [
     r = await open("I20Settings", "viewer");
     await r.btn("Wallets, billing and API").click();
     t = await r.text();
-    ok("client viewer: member-only section denied with no metadata", /Not available to client viewers/.test(t) && !/0x5a1c|0x7b3d|Base|W1/.test(t));
+    ok("client viewer: member-only section denied with no metadata", /Not available to client viewers/.test(t) && !/0x5a1c|0x7b3d|0c0017|0b0003|Base|W1/.test(t));
     await shot(r.page, "I20Settings-viewer-denied-390");
     await r.ctx.close();
 
