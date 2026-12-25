@@ -9,19 +9,14 @@ study, device test or outside review took place.
 | Pull request | What it does | State when written |
 |---|---|---|
 | https://github.com/DeFiScoring/website/pull/1472 | AI commentary bound to one frozen report revision and a settled run | merged |
-| https://github.com/DeFiScoring/website/pull/1478 | Client books, review, signed copies, recipient access | checks running; S12 has the owner's instruction to merge |
+| https://github.com/DeFiScoring/website/pull/1478 | Client books, review, signed copies, recipient access | merged |
 | https://github.com/DeFiScoring/website/pull/1569, https://github.com/DeFiScoring/website/pull/1568 | Rename, saved exports, report editing | S12's branches; 1568 conflicts with `main` |
 | https://github.com/DeFiScoring/website/pull/1550 | Performance and treasury sections with Session 06 | checks queued |
 | https://github.com/DeFiScoring/website/pull/1619 | Owner packet and this record | checks queued |
 | https://github.com/DeFiScoring/website/pull/1621 | A damaged price book or allowance gets a reason | checks queued |
 | https://github.com/DeFiScoring/website/pull/1624 | A lapsed or unreadable plan is said as such | checks queued |
-
-## Branches without a pull request
-
-- `claude/trusting-hamilton-4qctsa-s07-issue-release`, on top of 1478: consent, role and plan are read again at the
-  moment a signed copy is released, and again after a recipient's file is read. Adds `pro-issue-workerd`, which runs
-  the workflow in workerd with a real D1, R2 and queue. Open it once 1478 is on `main`.
-- `claude/trusting-hamilton-4qctsa-s07-run-reports`: reports on stored look-through and scenario runs (#234).
+| https://github.com/DeFiScoring/website/pull/1636 | Reports on stored look-through and scenario runs (#234) | checks queued |
+| https://github.com/DeFiScoring/website/pull/1652 | Consent, role, plan and approval read again when a signed copy is released; adds `pro-issue-workerd` | checks queued |
 
 ## What was checked
 
