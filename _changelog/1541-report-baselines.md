@@ -1,4 +1,4 @@
-## Unreleased — Walk-forward reports show their baselines, empty cells and archive start (#251, #248, #249, #245)
+## Unreleased — Walk-forward reports show their baselines, empty cells and archive start (#1541, #251, #248, #249, #245)
 
 - A model's validation report now carries the liquidity, volatility and market-cap baselines side by side, with intervals. A report without them says so and cannot be cited.
 - Every class and market regime is listed, including the empty ones.
