@@ -562,7 +562,7 @@ that needs them (or before merging it to `main`):
 
 **Enforced before the production lane.** `deploy.yml`'s `candidate` job holds
 no token and runs no environment. It runs `scripts/release-schema-gate.mjs`
-against the candidate's `migrations/` directory and the attestation:
+against the candidate's `migrations/` directory and the evidence manifest below. The slot list had these results:
 
 | Condition (slot list, transitional) | Gate result | End state |
 |---|---|---|
@@ -570,9 +570,10 @@ against the candidate's `migrations/` directory and the attestation:
 | A candidate file is not listed, a listed slot or name matches no file (renamed or renumbered), or the list is ambiguous or malformed | `refused`: the job fails, `upload` never starts | `not-published` |
 | No attestation | `unattested`: a warning, not enforced | — |
 
+`deploy.yml` used this list until #550. It now uses the evidence manifest below; the list stays available on the command line.
+
 The slot list cannot see an applied file whose bytes were edited, nor a file
-renamed inside its own slot, nor which database it describes, nor when. It
-stays only for the transition to the evidence manifest below (#550).
+renamed inside its own slot, nor which database it describes, nor when.
 
 ### Evidence manifest (#550)
 
@@ -623,26 +624,22 @@ flags evidence judged for another commit than the record's
 (`commit_matches: false`). Each state has a fixture in
 `test/worker-release-contract.mjs`.
 
-**Not switched on yet.** Wiring this into `deploy.yml` (in `candidate` with
-`--require`, then again at the top of `upload` with `--expect-sha256`, after
-environment approval) stops every deploy until a manifest exists. That is
-intended, but it is the owner's call, together with two decisions:
+**Enforced in `deploy.yml` (#550).** `candidate` evaluates
+`release/d1-evidence.json` with `--require`. `upload` evaluates it again after
+environment approval and after the artifact is verified, with
+`--expect-sha256` and `--artifact-manifest`. Without a manifest, or with one
+that is not `ready`, nothing is uploaded and the release record ends
+`not-published`. `D1_SCHEMA_READY_THROUGH` is no longer read.
 
-1. **Evidence source.** Either a manifest committed through a reviewed pull
-   request (CI holds no credential), or a read-only D1 token in the deploy
-   job.
-2. **Maximum age**, and who may approve a release whose evidence is older.
-
-The prepared workflow change is
-`docs/handoffs/2026-12-14/S03-550-deploy.patch`. It assumes a committed
-manifest at `release/d1-evidence.json` and a repository variable
-`D1_EVIDENCE_MAX_AGE_HOURS`. Both names are proposals.
-`docs/handoffs/2026-12-16/S03-readiness-deploy.patch` applies on top of it:
-the candidate job passes `--candidate-commit "$GITHUB_SHA"` and hands the
-whole evidence result (with the expected revision) to the release record,
-and the upload re-check runs after the artifact is verified, with
-`--artifact-manifest release-manifest.json`, so the evidence and the artifact
-must name the same commit.
+Owner decisions:
+1. **Evidence source (2026-12-16):** a manifest committed through a reviewed
+   pull request. CI holds no database credential.
+2. **Maximum age (2026-12-24):** 7 days, replacing the 24 hours of 16
+   December. The variable `D1_EVIDENCE_MAX_AGE_HOURS` overrides it. A deploy
+   after that is refused as `stale` until a pull request brings a new capture.
+   The age does not matter for migrations: a release with a migration the
+   manifest does not record is refused at any age. What the limit bounds is how
+   long a change made to the database by hand can go unnoticed.
 
 The candidate job also re-checks that the commit is still `main`'s head, so a
 superseded run never enters `production`. Live run 48618902464 showed why
@@ -713,7 +710,7 @@ ledger row, so the next `migrate:remote` runs the file a second time.
 | `/health` and `/release.json` name the commit; www → apex | `verify` job | no | no: it records published-unverified |
 | Merge to `main` | GitHub | owner | **yes** |
 | Required reviewers on the `production` environment (if configured) | GitHub environment | owner | **yes** |
-| `D1_SCHEMA_READY_THROUGH` value, or the reviewed evidence manifest and its maximum age (#550) | repository variable / reviewed PR | owner | **yes**, for releases with new migrations |
+| The evidence manifest `release/d1-evidence.json` and its maximum age (#550) | reviewed PR / repository variable `D1_EVIDENCE_MAX_AGE_HOURS` | owner | **yes**, for releases with new migrations |
 | `npm run migrate:remote`, rollback, Workers Builds and Pages settings | owner's machine or dashboard | owner | **yes** |
 
 A green check only ever means "not refused". Every row marked **yes** is an

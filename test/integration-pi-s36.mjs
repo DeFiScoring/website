@@ -38,6 +38,7 @@ import * as P from "../worker/lib/usage-pricebook.js";
 import * as S from "../worker/lib/usage-statement.js";
 import * as ACC from "../worker/lib/price-acceptance.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import * as NS from "../assets/js/pro/news-sources.js";
 import { hashOf } from "../worker/lib/pi-hash.js";
 import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js";
@@ -167,10 +168,41 @@ section("§3 entitlement: plan rights (#856) ↔ capabilities (#774) ↔ publish
     CAP.planStateOf({ id: "u1", plan: "enterprise", plan_status: "active" }) === "active"
     && PR.decide("enterprise", "report_save", { flags: { pro_reports: true } }).allowed
     && PR.decide("organization", "report_save", { flags: { pro_reports: true } }).allowed, null);
-  // Paid AI: plan rights need a reservation before they allow; the reservation needs a permission. Neither calls the other.
-  const before = PR.decide("pro", "hosted_specialist_run", { flag: true, hosted_opt_in: true, reservation_ok: false });
-  gap("3.5", "#1020", "hosted runs: plan rights refuse until a reservation exists, and PayerLedger.reserve takes `permission` as a caller boolean (no binding between them)",
-    before.allowed === false && before.reason === "budget_reservation_required", before);
+  const authority = { account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-s36", version: 1 };
+  let current = authority;
+  const ledger = new PayerLedger({ payer_id: "pay_s36", period: "2026-12", policy_version: "pol-s36",
+    caps: { payer: 100n, members: { m1: 100n }, books: { [view.book_id]: 100n } } },
+    { readHostedAuthority: () => current });
+  const scope = { member_id: "m1", book_id: view.book_id, tariff_revision: "t1", rate_revision: "s36-fixture",
+    policy_version: "pol-s36", membership_version: book.version, current_membership_version: book.version,
+    quote_expires_at: T0 + DAY, period: "2026-12", max_nano: 10n, plan_hash: "s36-fixture-plan",
+    acceptance: { kind: "quote", ref: "s36-fixture-quote", member_id: "m1", book_id: view.book_id, max_nano: "10",
+      rate_revision: "s36-fixture", tariff_revision: "t1", accepted_at: T0, expires_at: T0 + DAY } };
+  const decision = ledger.hostedEntitlement(scope);
+  const noHoldDuringPreflight = ledger.journal.length === 0;
+  const reserve = (key, extra = {}) => ledger.reserve({ key, scope: { ...scope, ...extra }, now: T0 });
+  const missing = reserve("missing", { permission: true });
+  const held = reserve("allowed", { entitlement_ref: decision.entitlement_ref });
+  pass("3.5", "hosted preflight issues a decision before a hold, and a hold records that decision", decision.ok && noHoldDuringPreflight
+    && missing.code === "entitlement_required" && held.ok && ledger.journal.length === 1
+    && ledger.journal[0].entitlement_ref === decision.entitlement_ref, { decision, missing, held });
+  const denied = [
+    [{ account_kind: "expired" }, "not_entitled"],
+    [{ account_kind: "restricted" }, "not_entitled"],
+    [{ hosted_opt_in: false }, "separate_opt_in_required"],
+    [{ flag: false }, "not_offered_before_flag"],
+  ].map(([change, code], i) => {
+    current = { ...authority, ...change, version: i + 2 };
+    return [code, ledger.hostedEntitlement(scope).code, reserve(`denied-${i}`, { entitlement_ref: decision.entitlement_ref }).code];
+  });
+  pass("3.5a", "expired, restricted, opted-out and flag-off accounts have no decision or hold", denied.every(([code, before, after]) => code === before && code === after)
+    && ledger.journal.length === 1, denied);
+  current = { ...authority, account_kind: "plus", version: 6 };
+  const planChanged = reserve("changed", { entitlement_ref: decision.entitlement_ref });
+  current = { ...authority, version: 7 };
+  const consentRestored = reserve("restored", { entitlement_ref: decision.entitlement_ref });
+  pass("3.5b", "a changed plan or restored consent requires a fresh decision", planChanged.code === "stale_entitlement"
+    && consentRestored.code === "stale_entitlement" && ledger.journal.length === 1, { planChanged, consentRestored });
   pass("3.6", "an expired or restricted account can never start a hosted run, whatever the reservation", ["expired", "restricted"].every((k) => PR.decide(k, "hosted_specialist_run", { flag: true, hosted_opt_in: true, reservation_ok: true }).allowed === false), null);
   pass("3.7", "personal reports never consume inference on either decider", Object.keys(actions).every((a) => PR.decide("pro", a, { flag: true }).consumes === "none"), null);
 }
@@ -206,11 +238,11 @@ pass("4.3", "with the adapter, the quote maximum equals the plan's list maximum 
 {
   const acc = ACC.acceptQuote(quote, { member_id: "m1", tariff_revision: "t1", now: NOW, confirmed: true, shown_digest: ACC.quoteDigest(quote) });
   pass("4.5", "the member accepts exactly the quote shown", acc.ok, acc);
-  const ledger = new PayerLedger({ payer_id: "pay_s36", period: "2026-12", policy_version: "pol-s36", tariff_multiplier: 1n, caps: { payer: 100_000_000n, members: { m1: 50_000_000n }, books: { [view.book_id]: 50_000_000n } } });
+  const ledger = fixturePayerLedger({ payer_id: "pay_s36", period: "2026-12", policy_version: "pol-s36", tariff_multiplier: 1n, caps: { payer: 100_000_000n, members: { m1: 50_000_000n }, books: { [view.book_id]: 50_000_000n } } });
   const scope = (o = {}) => ({ member_id: "m1", book_id: view.book_id, tariff_revision: "t1", rate_revision: quote.rate_revision, policy_version: "pol-s36", membership_version: plan.membership_version,
-    current_membership_version: book.version, permission: true, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: plan.plan_hash, acceptance: acc.acceptance, ...o });
+    current_membership_version: book.version, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: plan.plan_hash, acceptance: acc.acceptance, ...o });
   pass("4.6", "a stale membership version is refused at reservation", ledger.reserve({ key: "k-stale", scope: scope({ membership_version: plan.membership_version - 1 }), now: NOW }).code === "stale_membership", null);
-  const res = ledger.reserve({ key: "k1", scope: scope(), now: NOW });
+  const res = reserveFixture(ledger, { key: "k1", scope: scope(), now: NOW });
   pass("4.7", "reservation holds exactly the accepted maximum and binds the plan hash in its fingerprint", res.ok && res.job.max_nano === BigInt(quote.maximum.nano), res);
   pass("4.8", "the same key with another plan hash conflicts (an edited plan cannot reuse a hold)", ledger.reserve({ key: "k1", scope: scope({ plan_hash: "sha256:other" }), now: NOW }).code === "idempotency_conflict", null);
   pass("4.9", "allocation per plan task, then one dispatch", ledger.allocate("k1", plan.tasks.map((t) => ({ task: t.task, max_nano: BigInt(quote.maximum.nano) }))).ok && ledger.dispatch("k1").ok, null);

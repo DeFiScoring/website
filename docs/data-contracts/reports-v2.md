@@ -27,7 +27,7 @@ Denial reasons are typed:
 
 ## Routes
 
-Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below has a slot.
+Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below is applied.
 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
@@ -43,9 +43,9 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
 
-## Storage (proposed migration `pro_reports`)
+## Storage (`migrations/0070_pro_reports.sql`)
 
-The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is requested on #200 and it moves to `migrations/` once allocated.
+The tables stay empty while the restricted flags are off.
 
 | Table | Purpose |
 |---|---|
@@ -58,6 +58,23 @@ The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is req
 | `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent. |
 
 Personal reports (#774–#778) need **none** of these tables.
+
+**The database refuses these, whatever the code asks** (`test/pro-storage.mjs`):
+
+- An issued copy cannot change its bytes' digest, revision, manifest, signature, key or issue time. A correction issues a new copy.
+- A withdrawn copy, a revoked link, a revoked role or a withdrawn consent cannot be reopened. New access is a new row.
+- Approval history and the revocation log cannot be updated, deleted or replaced. Approval history can be deleted only while its whole book is being erased.
+
+**Account export** returns the member's own books with their reviews, issued copies, corrections and links, plus the member's access to other books, consents and schedules. It leaves out link digests, file locations, signatures and other members' ids.
+
+**Account deletion** removes the member's own books and everything in them, the archived files first. If a file cannot be removed, nothing is deleted and the member can retry. In another owner's book, only the member's access and consents are removed.
+
+Two things stay, both as opaque ids. How long to keep them is an **owner decision**:
+
+1. The approval record in another owner's book still names the id of a reviewer who deleted their account. Recommended: keep it, because the owner relies on that record.
+2. The revocation log stays whole, because a restore needs it to keep access closed (#751). A correction's reason is part of its entry, so a reason must not name a person.
+
+Before a queue consumer is connected for issuance, it must also handle a job that stores a file while its book is being deleted. Today no consumer is connected.
 
 ## Review states (#779)
 
