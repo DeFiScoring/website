@@ -70,6 +70,18 @@ function coverageSummary(items) {
 }
 
 /**
+ * The band an item is held against for hysteresis (#178, #250): the subject's
+ * band in the cohort's previous published snapshot. Null, so the band comes
+ * from the table alone, when the version has no hysteresis, there is no
+ * previous item, it was not rated, or another version rated it (a new version
+ * has its own cut-offs, so its first band is never held to the old one's).
+ */
+export function previousBand(prev, version_id, params) {
+  if (!(params?.hysteresis > 0) || !prev || prev.version_id !== version_id || prev.item.state !== 'rated') return null;
+  return prev.item.overall?.band ?? null;
+}
+
+/**
  * Evaluate one cohort and publish it. `evaluators[family_id](params, features)`
  * returns [{ key, state, severity?, top_features? }]; `contextFor(subject)`
  * returns { class, coverage, sources, history_days, excluded_by?, tombstoned?, override? }.
@@ -78,7 +90,7 @@ function coverageSummary(items) {
  * Evaluate one subject under one parameter document without recording it.
  * Shared by the publication job, reconstruction and shadow runs (#185).
  */
-export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [] }) {
+export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [], prev_band = null }) {
   const applied = applyOverrides(evaluator(params, features), overrides);
   const dims = applied.dims;
   const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
@@ -89,8 +101,14 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
     model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
     // #178: an undated dimension stays undated; decide() reads it as stale, never as fresh at publication time.
     dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })),
+    // Only when a band is held against (#250), so inputs without one stay byte-identical.
+    ...(prev_band ? { prev_band } : {}),
   };
-  return { dims, decision: decide(decision_inputs, params), decision_inputs, override_markers: applied.markers };
+  const decision = decide(decision_inputs, params);
+  // The evaluation is a function of the version and its features alone, so it keeps the band
+  // the table gives. Only the published decision is held to the previous band.
+  const evaluated_overall = prev_band ? decide({ ...decision_inputs, prev_band: null }, params).overall : decision.overall;
+  return { dims, decision, decision_inputs, evaluated_overall, override_markers: applied.markers };
 }
 
 /**
@@ -199,17 +217,19 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
     const live = onCanary ? lookup.state === 'canary' && readiness.ready : readiness.ready;
     const overrides = await activeOverrides(db, s, as_of);
-    const { dims, decision, decision_inputs, override_markers } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
-      gate_passed: live, state: live ? 'active' : lookup.state, overrides });
+    const priorItem = prior.get(`${s.subject_type}|${s.subject_id}`);
+    const { dims, decision, decision_inputs, evaluated_overall, override_markers } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
+      gate_passed: live, state: live ? 'active' : lookup.state, overrides, prev_band: previousBand(priorItem, lookup.version_id, params) });
     let attribution = null;
     if (!onCanary && previous) {
-      const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides });
+      const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides,
+        prev_band: previousBand(priorItem, previous.version_id, previous.params) });
       if (before.decision.label !== decision.label) {
         attribution = { kind: 'model_change', cause: previous.cause, previous_version_id: previous.version_id, previous_label: before.decision.label,
           comparable: before.decision.state === 'rated' && decision.state === 'rated' };
       }
     }
-    if (!attribution && !onCanary) attribution = dataAttribution(prior.get(`${s.subject_type}|${s.subject_id}`), lookup.version_id, decision, priorPtr?.snapshot_id);
+    if (!attribution && !onCanary) attribution = dataAttribution(priorItem, lookup.version_id, decision, priorPtr?.snapshot_id);
     const status = evaluationStatus(decision);
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
@@ -221,7 +241,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       feature_ids: features.map((f) => f.feature_id),
       dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.state === 'assessed' ? d.severity : null,
         direction: 'higher_is_more_risk', horizon: params.horizon, top_features: d.top_features || [] })),
-      overall: decision.overall,
+      overall: evaluated_overall,
     });
     items.push({ ...s, class_label: cls, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
@@ -613,6 +633,8 @@ function publicItem(snap, r, withdrawn = null) {
     // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
     class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
     coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
+    // #250: the band this item was held against, so a severity just past a cut-off is explained. Absent when none applied.
+    ...(item.decision_inputs?.prev_band ? { previous_band: item.decision_inputs.prev_band } : {}),
     ...(withdrawn && withdrawn.has(r.version_id) ? { model_withdrawn: true } : {}),
   };
 }

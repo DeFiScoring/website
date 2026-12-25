@@ -3,7 +3,7 @@
   "issue": 833,
   "source": "docs/design/issue-713/pass3/Coverage3.dc.html",
   "supplementary": [],
-  "note": "Seeded from the design coverage page. Implementation, test, reviewer and release fields are empty because none has been observed. Supplementary UI tickets are added as rows when a surface is introduced.",
+  "note": "Seeded from the design coverage page. An owner is the issue that delivers the check, not a person. Implementation, test, reviewer and release fields are empty because no reviewer has recorded one. Supplementary UI tickets are added as rows when a surface is introduced.",
   "rows": [
     {
       "id": "U034",
@@ -17,8 +17,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#717",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -50,8 +50,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#717",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -83,8 +83,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#717",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -120,8 +120,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#717",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -157,8 +157,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#718",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -194,8 +194,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#718",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -227,8 +227,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#718",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -264,8 +264,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#718",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -297,8 +297,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -334,8 +334,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -367,8 +367,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -400,8 +400,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -435,8 +435,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -470,8 +470,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#719",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -503,8 +503,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#720",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -536,8 +536,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#720",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -573,8 +573,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#720",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -608,8 +608,8 @@
           "K4AStressDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#720",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -643,8 +643,8 @@
           "K4AStressDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#720",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -676,8 +676,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -709,8 +709,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -746,8 +746,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -779,8 +779,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -814,8 +814,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -849,8 +849,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -886,8 +886,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#721",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -924,8 +924,8 @@
           "K4AStressDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#722",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -960,8 +960,8 @@
           "K4AWatchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#722",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -993,8 +993,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#722",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1028,8 +1028,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#722",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1061,8 +1061,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#722",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1098,8 +1098,8 @@
           "../pass4/A07Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1133,8 +1133,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1170,8 +1170,8 @@
           "../pass4/A07Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1208,8 +1208,8 @@
           "../pass4/A07Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1247,8 +1247,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1284,8 +1284,8 @@
           "../pass4/A07Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#723",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1321,8 +1321,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1358,8 +1358,8 @@
           "K4BTemplates"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1391,8 +1391,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1428,8 +1428,8 @@
           "K4BTemplates"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1461,8 +1461,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1498,8 +1498,8 @@
           "K4BPrint"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1534,8 +1534,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1569,8 +1569,8 @@
           "K4BPrint"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1606,8 +1606,8 @@
           "K4BTemplates"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1644,8 +1644,8 @@
           "K4BPrint"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "report",
+      "owner": "#724",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1679,8 +1679,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#725",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1712,8 +1712,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#725",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1745,8 +1745,8 @@
         "phone": [],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#725",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1780,8 +1780,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#725",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1815,8 +1815,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#725",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1851,8 +1851,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1888,8 +1888,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1923,8 +1923,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1959,8 +1959,8 @@
         ],
         "desktop": []
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -1998,8 +1998,8 @@
           "T26Methods"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2035,8 +2035,8 @@
           "G22Embed"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#726",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2073,8 +2073,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2108,8 +2108,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2143,8 +2143,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2180,8 +2180,8 @@
           "../pass4/M11Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2218,8 +2218,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2256,8 +2256,8 @@
           "K4CSetupDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#727",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2296,8 +2296,8 @@
           "Q12Handoff"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "internal",
+      "owner": "#742",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2336,8 +2336,8 @@
           "Q12Handoff"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "internal",
+      "owner": "#742",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2375,8 +2375,8 @@
           "Q12Handoff"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "internal",
+      "owner": "#742",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2413,8 +2413,8 @@
           "Q12Handoff"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "internal",
+      "owner": "#742",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2450,9 +2450,9 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
-      "flag": null,
+      "capability": "public",
+      "owner": "#728",
+      "flag": "research_entry",
       "plan": null,
       "sample_data": null,
       "impl_pr": null,
@@ -2487,8 +2487,8 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2524,8 +2524,8 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2561,8 +2561,8 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2598,8 +2598,8 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2636,8 +2636,8 @@
           "K4DResearchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2673,8 +2673,8 @@
           "R13Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#728",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2710,8 +2710,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2747,8 +2747,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2784,8 +2784,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2821,8 +2821,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2858,8 +2858,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2895,8 +2895,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2932,8 +2932,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -2969,8 +2969,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3006,8 +3006,8 @@
           "W14Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "wallet",
+      "owner": "#729",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3044,8 +3044,8 @@
           "P15Contract"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3081,8 +3081,8 @@
           "P15Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3118,8 +3118,8 @@
           "P15Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3155,8 +3155,8 @@
           "P15Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3192,8 +3192,8 @@
           "P15Contract"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3230,8 +3230,8 @@
           "P15Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3268,8 +3268,8 @@
           "P15Contract"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3305,8 +3305,8 @@
           "P15Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3343,8 +3343,8 @@
           "P15Contract"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#730",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3380,8 +3380,8 @@
           "C16Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3417,8 +3417,8 @@
           "C16Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3454,8 +3454,8 @@
           "C16Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3491,8 +3491,8 @@
           "C16Depeg"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3529,8 +3529,8 @@
           "C16Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3566,8 +3566,8 @@
           "C16Depeg"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3604,8 +3604,8 @@
           "C16Depeg"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3641,8 +3641,8 @@
           "C16Depeg"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#731",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3678,8 +3678,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3716,8 +3716,8 @@
           "K4DResearchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3755,8 +3755,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3792,8 +3792,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3829,8 +3829,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3866,8 +3866,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3903,8 +3903,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3940,8 +3940,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -3977,8 +3977,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4014,8 +4014,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4052,8 +4052,8 @@
           "K4DResearchDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4089,8 +4089,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4126,8 +4126,8 @@
           "S17Nft"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4163,8 +4163,8 @@
           "S17Nft"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4200,8 +4200,8 @@
           "S17Dossier"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#732",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4237,8 +4237,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4276,8 +4276,8 @@
           "F18Import"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4315,8 +4315,8 @@
           "F18Import"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4354,8 +4354,8 @@
           "F18Import"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4391,8 +4391,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4428,8 +4428,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4465,8 +4465,8 @@
           "F18Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4503,8 +4503,8 @@
           "F18Import"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "pro",
+      "owner": "#733",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4541,8 +4541,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4579,8 +4579,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4616,8 +4616,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4654,8 +4654,8 @@
           "V19Library"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4691,8 +4691,8 @@
           "V19Library"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4729,8 +4729,8 @@
           "V19Library"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4766,8 +4766,8 @@
           "V19Library"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4804,8 +4804,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "advisor",
+      "owner": "#734",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4841,8 +4841,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4878,8 +4878,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4915,8 +4915,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4952,8 +4952,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -4989,8 +4989,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5026,8 +5026,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5063,8 +5063,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5101,8 +5101,8 @@
           "V19Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5138,8 +5138,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5175,8 +5175,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5212,8 +5212,8 @@
           "I20Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#735",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5249,8 +5249,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5286,8 +5286,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5323,8 +5323,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5360,8 +5360,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5397,8 +5397,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5434,8 +5434,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5471,8 +5471,8 @@
           "B21Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5509,8 +5509,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "billing",
+      "owner": "#736",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5546,8 +5546,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5583,8 +5583,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5620,8 +5620,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5657,8 +5657,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5694,8 +5694,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5731,8 +5731,8 @@
           "G22Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5768,8 +5768,8 @@
           "G22Embed"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5806,8 +5806,8 @@
           "G22Embed"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "developer",
+      "owner": "#737",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5845,8 +5845,8 @@
           "A23RouteDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5884,8 +5884,8 @@
           "A23RouteDesk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5921,8 +5921,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5958,8 +5958,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -5995,8 +5995,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6032,8 +6032,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6069,8 +6069,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6106,8 +6106,8 @@
           "A23Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "ai",
+      "owner": "#738",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6143,8 +6143,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6180,8 +6180,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6217,8 +6217,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6254,8 +6254,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6292,8 +6292,8 @@
           "O24Incident"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6329,8 +6329,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6366,8 +6366,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6404,8 +6404,8 @@
           "O24Incident"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6442,8 +6442,8 @@
           "O24Incident"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6479,8 +6479,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6517,8 +6517,8 @@
           "O24Desk"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#739",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6554,8 +6554,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6591,8 +6591,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6628,8 +6628,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6665,8 +6665,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6702,8 +6702,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6739,8 +6739,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6776,8 +6776,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6813,8 +6813,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6850,8 +6850,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6887,8 +6887,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6925,8 +6925,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6962,8 +6962,8 @@
           "M25Registry"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -6999,8 +6999,8 @@
           "M25Usage"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7036,8 +7036,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7073,8 +7073,8 @@
           "M25Admin"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "admin",
+      "owner": "#740",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7110,8 +7110,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "member",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7147,8 +7147,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7184,8 +7184,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7224,8 +7224,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7261,8 +7261,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7298,8 +7298,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7335,8 +7335,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7372,8 +7372,8 @@
           "T26Help"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7412,8 +7412,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7449,8 +7449,8 @@
           "T26Status"
         ]
       },
-      "capability": null,
-      "owner": null,
+      "capability": "public",
+      "owner": "#741",
       "flag": null,
       "plan": null,
       "sample_data": null,
@@ -7474,32 +7474,48 @@
   "devices": {
     "viewports": {
       "320": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 153,
+        "routes_with_s2_findings": []
       },
       "360": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 83,
+        "routes_with_s2_findings": []
       },
       "375": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 83,
+        "routes_with_s2_findings": []
       },
       "390": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 153,
+        "routes_with_s2_findings": []
       },
       "430": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 83,
+        "routes_with_s2_findings": []
       },
       "768": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "fail",
+        "evidence_kind": "emulated_browser",
+        "loads": 83,
+        "routes_with_s2_findings": [
+          "/research/"
+        ]
       },
       "1440": {
-        "result": "unrun",
-        "why": "no live candidate route under test; prototype emulation is not end-to-end evidence"
+        "result": "pass",
+        "evidence_kind": "emulated_browser",
+        "loads": 153,
+        "routes_with_s2_findings": []
       }
     },
     "checks": {
@@ -7513,7 +7529,7 @@
       },
       "keyboard_only": {
         "result": "unrun",
-        "why": "prototype keyboard checks exist (scripts/validation/risk-pro-browser.mjs) but no live candidate"
+        "why": "the sweep walks the first 15 Tab stops of every route in emulation; no full keyboard journey is recorded"
       },
       "text_zoom": {
         "result": "unrun",
@@ -7567,7 +7583,24 @@
       }
     }
   },
-  "failures": [],
+  "failures": [
+    {
+      "id": "overflow:/research/",
+      "route": "/research/",
+      "severity": "S2",
+      "finding": "The page scrolls sideways",
+      "owner": "#728",
+      "fixture": "route-coverage-sweep.cjs, stubbed API, persona anon, width 768",
+      "artifact": {
+        "kind": "screenshot",
+        "path": "docs/validation/route-coverage/failures/research.anon.768.png"
+      },
+      "retest": "ONLY='^/research/$' node scripts/validation/route-coverage-sweep.cjs",
+      "seen": [
+        "anon@768"
+      ]
+    }
+  ],
   "summary": {
     "rows": 203,
     "stages": {
@@ -7576,13 +7609,13 @@
       "tested": 0,
       "released": 0
     },
-    "problems": {
-      "route_without_owner": 33
-    },
-    "routes_without_owner": 33,
-    "unassigned_capability": 203,
-    "device_unrun": 22,
+    "problems": {},
+    "routes_without_owner": 0,
+    "unassigned_capability": 0,
+    "device_unrun": 15,
     "device_problems": 0,
-    "release": "blocked: no row is implemented, tested or assigned to a capability"
+    "release": "blocked: no row is implemented or tested",
+    "failures": 1,
+    "incomplete_failures": 0
   }
 }

@@ -37,6 +37,8 @@ import { createVault, gate } from "./sim/credentials.mjs";
 import { simulatorRegistry } from "./sim/registry-profile.mjs";
 import * as scenarios from "./sim/scenarios/node-acceptance.mjs";
 import { build205, fixturePolicy, attributedLogDataset, PRODUCTION_KINDS } from "./sim/production-path.mjs";
+import { exportDataset, datasetTransport } from "./sim/export-dataset.mjs";
+import { createHttpsRpcAdapter } from "../worker/lib/chain/adapters/https-rpc.js";
 import { createCheckpointer, canonicalRows, lineage as cpLineage } from "../worker/lib/chain/checkpoint.js";
 import crypto from "node:crypto";
 import { createHealthRecorder, probeEndpoint, adminHealthView, freshness as healthFreshness } from "../worker/lib/chain/health.js";
@@ -212,7 +214,25 @@ const OUTCOMES = [
         prod[k].bal.ok && prod[k].nonce.ok && prod[k].bal.value === ref.bal.value && prod[k].bal.block.hash === ref.bal.block.hash && prod[k].nonce.value === ref.nonce.value,
         { ref: { b: ref.bal.value, n: ref.nonce.value }, got: { b: prod[k].bal.value ?? prod[k].bal.error, n: prod[k].nonce.value ?? prod[k].nonce.error } });
     }
-    o.notApplicable("managed-provider adapter on exported datasets", "needs #199 replay format and the #205 managed adapter");
+    // The managed gateway: the production HTTPS adapter over JSON-RPC answered from this chain's exported data.
+    {
+      const data = JSON.parse(JSON.stringify(exportDataset(chain, { addresses: [A, B, C] })));
+      const follow = async (dataset) => {
+        const { adapter } = createHttpsRpcAdapter({ endpointId: "managed_gateway", expected: expectedOf(chain), transport: datasetTransport(dataset), clock: () => chain.clock.now() * 1000 });
+        const cp = checkpointer(chain, [{ id: "managed_gateway", adapter }]);
+        const st = await rounds(cp, 3);
+        return { st, rows: canonicalRows(cp.store), bal: await adapter.getBalanceAt({ address: C, block: finalized }), nonce: await adapter.getNonceAt({ address: A, block: finalized }) };
+      };
+      const m = await follow(data);
+      o.kinds.add("managed_gateway");
+      o.check("managed gateway on exported data: same finalized block, byte-identical stored rows, balance and nonce",
+        m.st.checkpoint?.number === finalized && m.st.checkpoint.hash === ref.st.checkpoint.hash && ref.rows.length > 0 && JSON.stringify(m.rows) === JSON.stringify(ref.rows)
+        && m.bal.ok && m.bal.value === ref.bal.value && m.bal.block.hash === ref.bal.block.hash && m.nonce.ok && m.nonce.value === ref.nonce.value,
+        { st: m.st, rows: [ref.rows.length, m.rows.length] });
+      data.logs[0].amount = String(BigInt(data.logs[0].amount) + 1n);
+      const altered = await follow(data);
+      o.check("managed gateway on exported data: one changed log amount changes the stored rows", JSON.stringify(altered.rows) !== JSON.stringify(ref.rows), altered.rows.length);
+    }
     o.notApplicable("score, model version and as-of comparison", "no registered model version yet (#112)");
   }],
 

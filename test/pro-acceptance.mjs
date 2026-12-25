@@ -343,7 +343,6 @@ fs.rmSync(tmp, { recursive: true, force: true });
 section("§5 #779–#782: consent, recipient expiry, correction history, period comparison");
 const NOW = "2026-12-02T10:00:00Z", LATER = "2026-12-03T10:00:00Z";
 const db = new D1(path.join(here, "..", "migrations"));
-db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8"));
 await B.createBook(db, { book_id: "bk_acc", org_id: "org_a", owner_user_id: "u_solo", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
 check("#779 no consent receipt → no active consent to share", !(await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" })));
 const rc = await B.recordConsent(db, { receipt_id: "cr_acc", user_id: "u_solo", book_id: "bk_acc", scope: "client_share", now: NOW });
