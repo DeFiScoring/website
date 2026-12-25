@@ -7,3 +7,4 @@
 - Fixed: a sign-in wallet left out of a portfolio's totals could be removed without the recovery step.
 - Fixed: an imported account could be monitored outside the plan's wallet limit.
 - File imports now match a contract to a known asset on the chain the file names.
+- Fixed: changing a portfolio's wallets could start monitoring wallets that the plan was holding back, and moved that portfolio's reads out of the alert lane.
