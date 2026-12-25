@@ -20,11 +20,11 @@
   var $ = function (id) { return document.getElementById(id); };
 
   // `view` marks an applied saved view (#233); it is kept while filters change.
-  var FIELDS = ["cohort", "as_of", "class", "band", "status", "q", "sort", "page", "compare", "view"];
+  var FIELDS = ["cohort", "as_of", "class", "chain", "band", "status", "q", "sort", "page", "compare", "view"];
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
-  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", not_listed: "Not in this list" };
+  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", not_listed: "Not in this list", not_published: "Not scored" };
   // Abstention codes (#178) in words.
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
@@ -38,6 +38,11 @@
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published, so there is no capitalization to rank by",
   };
+  // CAIP-2 chain ids in words. test/research-index.mjs compares this with the
+  // registry's chains; an id that is not here is shown as it is.
+  var CHAIN = { "eip155:1": "Ethereum", "eip155:10": "Optimism", "eip155:42161": "Arbitrum One", "eip155:8453": "Base", "eip155:137": "Polygon", "eip155:56": "BNB Chain",
+    "eip155:43114": "Avalanche", "eip155:100": "Gnosis", "eip155:59144": "Linea", "eip155:534352": "Scroll", "eip155:324": "zkSync Era",
+    "eip155:990001": "Demo chain 990001", "eip155:990002": "Demo chain 990002" };
   var CONF = { high: "High", medium: "Medium", low: "Low" };
 
   function esc(s) {
@@ -82,13 +87,13 @@
       item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
       item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
       item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(fmt(c.cap_weighted, "percent") || "n/a") +
-        " of cohort capitalization<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
+        " of cohort " + (ans.measure ? "value" : "capitalization") + "<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
       item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
       item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
     // The read API's ranking carries no ratings: show what the ranking covers.
     if (!rated) {
       el.children[2].querySelector("dd").textContent = c.note || "Not recorded";
-      el.children[4].querySelector("dd").textContent = "Ratings are not part of this list";
+      el.children[4].querySelector("dd").textContent = !s.rating_models ? "Ratings are not part of this list" : s.rating_models.join(", ") || "No asset here is rated";
     }
     el.hidden = false;
   }
@@ -155,7 +160,7 @@
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
   function cite(assetId, g, name, snapAsOf, condition) {
-    if (g.status === "not_listed") return ""; // no rating here to cite
+    if (g.status === "not_listed" || g.status === "not_published") return ""; // no rating here to cite
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
       snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
@@ -166,7 +171,7 @@
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
-      return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : g.status === "not_listed" ? "Not in this list" : "Not scored" }) +
+      return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : STATUS_LABEL[/^not_(listed|published)$/.test(g.status) ? g.status : ""] || "Not scored" }) +
         '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated + link;
     }
     return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub">/100, higher = more risk</span>' +
@@ -216,7 +221,7 @@
         Object.assign({ key: "rank", label: "Rank", className: "num", cell: rankCell }, ordered("rank", "number")),
         Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
         extra("classes", "Classes"),
-        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? "Indicative value" : "Circulating cap", quantity: "usd", cell: capCell },
+        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? measure.short : "Circulating cap", quantity: "usd", cell: capCell },
         Object.assign({ key: "severity", label: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
         extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
       ],
@@ -284,7 +289,12 @@
     }).join("");
     var cls = $("rs-class");
     cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
-    ["band", "status"].forEach(function (k) {
+    // A chain in the link that no asset here is on stays selected, so the empty
+    // list is explained by a filter the reader can see and clear.
+    var chains = (ans.chains || []).slice();
+    if (q.chain && chains.indexOf(q.chain) < 0) chains.push(q.chain);
+    $("rs-chain").innerHTML = opt("", "All chains", !q.chain) + chains.map(function (c) { return opt(c, CHAIN[c] || c, q.chain === c); }).join("");
+    ["chain", "band", "status"].forEach(function (k) {
       var off = (ans.unsupported || []).indexOf(k) >= 0;
       $("rs-" + k).disabled = off;
       $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
@@ -308,7 +318,7 @@
     results.innerHTML = S.block("loading", { title: "Asset index" });
     $("rs-count").hidden = true;
     if ($("rs-export")) $("rs-export").hidden = true;
-    var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
+    var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, chain: q.chain, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
     if (my !== seq) return; // a newer request owns the page
     results.removeAttribute("aria-busy");
     // The filters arrive with the first answer (#537): their cohort and snapshot
@@ -378,16 +388,16 @@
   }
   $("rs-filters").addEventListener("submit", function (e) {
     e.preventDefault();
-    go({ cohort: $("rs-cohort").value, as_of: $("rs-asof").value, class: $("rs-class").value, band: $("rs-band").value,
+    go({ cohort: $("rs-cohort").value, as_of: $("rs-asof").value, class: $("rs-class").value, chain: $("rs-chain").value, band: $("rs-band").value,
       status: $("rs-status").value, q: $("rs-q").value.trim(), page: 1 });
   });
   ["rs-cohort", "rs-asof"].forEach(function (id) {
     $(id).addEventListener("change", function () {
-      // A different cohort or date has different classes: drop the class filter.
-      go({ cohort: $("rs-cohort").value, as_of: id === "rs-cohort" ? null : $("rs-asof").value, class: null, page: 1 });
+      // A different cohort or date has different classes and chains: drop the class and chain filters.
+      go({ cohort: $("rs-cohort").value, as_of: id === "rs-cohort" ? null : $("rs-asof").value, class: null, chain: null, page: 1 });
     });
   });
-  $("rs-clear").addEventListener("click", function () { go({ class: null, band: null, status: null, q: null, page: 1 }); });
+  $("rs-clear").addEventListener("click", function () { go({ class: null, chain: null, band: null, status: null, q: null, page: 1 }); });
   $("rs-results").addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest(".rs-sort");
     if (!b) return;
@@ -432,7 +442,7 @@
     if (!b) return;
     var fmt = b.getAttribute("data-cohort-export"), q = readQuery();
     var X = await SRC.exporter();
-    var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
+    var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, chain: q.chain, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
     var first = await SRC.rankings(base);
     if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export code did not load. Check your connection and try again" : first.message) + "."); return; }
     var sid = function (a) { return a.snapshot.id || a.snapshot.snapshot_id; };
@@ -443,7 +453,7 @@
       if (!a.ok || sid(a) !== sid(first)) { S.announce(view, "Export failed: page " + pg + " " + (a.ok ? "came from another snapshot" : "could not be loaded") + "; nothing was exported."); return; }
       rows = rows.concat(a.rows);
     }
-    var filters = { class: q.class || null, band: q.band || null, status: q.status || null, q: q.q || null, sort: base.sort };
+    var filters = { class: q.class || null, chain: q.chain || null, band: q.band || null, status: q.status || null, q: q.q || null, sort: base.sort };
     if (fmt === "csv") X.download(X.cohortFileName(first, "csv"), "text/csv;charset=utf-8", X.cohortCSV(first, rows));
     else X.download(X.cohortFileName(first, "json"), "application/json", X.cohortJSON(first, rows, filters));
     S.announce(view, "Exported " + rows.length + " rows of snapshot " + day(first.snapshot.as_of) + " as " + fmt.toUpperCase() + ".");

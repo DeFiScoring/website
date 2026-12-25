@@ -48,6 +48,7 @@ import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
 import { handleV1Compare } from './compare.js';
+import { handleV1Ratings } from './ratings.js';
 import { handleV1Timeline } from './timeline.js';
 import { handleV1MethodologyChanges } from './methodology-changes.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
@@ -67,6 +68,7 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/assets/{id}/evidence', handler: 'handleV1Evidence' },
   { method: 'GET', path: '/api/v1/assets/{id}/peers', handler: 'handleV1Compare' },
   { method: 'GET', path: '/api/v1/compare', handler: 'handleV1Compare' },
+  { method: 'GET', path: '/api/v1/ratings', handler: 'handleV1Ratings' },
   { method: 'GET', path: '/api/v1/assets/{id}/timeline', handler: 'handleV1Timeline' },
   { method: 'GET', path: '/api/v1/methodology/changes', handler: 'handleV1MethodologyChanges' },
   { method: 'GET', path: '/api/v1/coverage', handler: 'handleV1Coverage' },
@@ -107,6 +109,7 @@ const ORDER = [
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
   ['handleV1Compare', handleV1Compare],
+  ['handleV1Ratings', handleV1Ratings],
   ['handleV1Timeline', handleV1Timeline],
   ['handleV1MethodologyChanges', handleV1MethodologyChanges],
   ['handleV1Directory', handleV1Directory],
