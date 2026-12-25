@@ -9,7 +9,7 @@
 
    Modal walks 4 steps:
      1. Welcome → Sign in via SIWE (DefiAuth)
-     2. First scan → fetch /api/health-score (POST), show 300-850 number,
+     2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
         confetti for >= 670.
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
         Pro+ users can one-click create, free users see upgrade CTA.
@@ -375,13 +375,12 @@
       return;
     }
     try {
-      var r = await api("/api/health-score", {
-        method: "POST",
-        body: JSON.stringify({ wallet: wallet }),
-      });
+      // The same read the dashboard makes (#180): one engine, one route.
+      var r = await api("/api/wallet-score?wallet=" + encodeURIComponent(wallet));
       // Some response shapes nest under .data; tolerate both.
       var score = (r && r.score) || (r && r.data && r.data.score);
-      var band = (r && (r.band || r.score_band)) || (r && r.data && r.data.band) || "—";
+      // The band's name comes from the shared table, like every other surface.
+      var band = typeof score === "number" && window.DefiBands ? window.DefiBands.forScore(score).label : (r && r.score_band) || "—";
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.
@@ -413,6 +412,7 @@
           '<div class="defi-ob__score-band">' +
             '<strong>' + band + '</strong>' +
             // #523: no comparative claim; nothing measures how other wallets score.
+            (r.status === "partial" ? "Some data sources did not answer, so this score is incomplete. " : "") +
             "We'll show you what moves it in a moment." +
           '</div>' +
         '</div>';

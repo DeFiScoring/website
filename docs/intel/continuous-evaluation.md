@@ -58,7 +58,7 @@ CLI: `node tools/intel/eval/longitudinal-cli.mjs compare <baseline> <candidate> 
 2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning is raised when more than 10% are excluded. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
 3. **Held-out only.** The verdict comes from the held-out split. A gain on training tasks is reported but never shown as improvement, since those tasks may have been seen.
 4. **Kind.** If the subject version differs, the comparison is `improvement` (`improved`, `regressed` or `no_significant_change`). If the version is the same, it is `drift` (`drift_detected` or `stable`): a change then means non-determinism or an environment change, not progress.
-5. **Naive rates.** The plain before and after pass rates over each run's own cohort are shown with `comparable: false` and a note whenever the cohort changed.
+5. **Naive rates.** Each run's pass rate uses its scored tasks. The comparison is marked comparable only when the cohorts are equivalent and both runs scored the same task IDs. A skipped or errored task can change the scored group even when the nominal cohort and the number scored are identical. The displayed difference is rounded once from the underlying pass counts.
 6. **Per skill.** Held-out results are broken down by skill and marked `exploratory`, because the p-values are not corrected for multiple comparisons.
 
 **Reproducible.** A report is deterministic and carries a digest. `reproduce` re-derives it and reports `report_edited`, `report_mismatch` or `report_method_changed`.
@@ -71,17 +71,20 @@ A run is rejected when:
 - its digest is wrong;
 - it does not match its cohort;
 - a result is missing, duplicated, outside the cohort or for different task content;
-- the evaluator is the operator or the subject (compared case-insensitively).
+- the evaluator is the operator or the subject (compared case-insensitively);
+- `started_at` is not a real UTC timestamp (`2026-11-31T00:00:00Z`, a date without a zone and `Dec 10 2026` are all refused).
 
-A cohort is rejected when it has an edited digest, a duplicate task or an unknown split. Two different cohorts with the same name and version give `version_not_bumped`. Runs of different subjects are refused.
+A comparison is refused when both runs are the same run (`same_run`), or when the candidate started before its baseline (`run_order`), because the direction of the change would be wrong.
+
+A cohort is rejected when it has an edited digest, a duplicate task, the same content under two ids (`cohort_duplicate_content`, which would inflate the number of pairs or leak training content into the held-out split) or an unknown split. Two different cohorts with the same name and version give `version_not_bumped`. Runs of different subjects are refused.
 
 ### Failure modes and limitations
 
 - **Statistics.** The sign test ignores ties, so tasks that pass both times or fail both times add no power. With few discordant tasks, real changes read as `no_significant_change`. That is conservative by design.
 - **Task identity.** It rests on the task digest the cohort declares. This module cannot detect two different digests for the same content.
 - **Authenticity.** Evaluator, operator and source kind are declared by the run. Their authenticity belongs to INT-004 service identities and INT-012 provenance.
-- **Series.** Each step is a separate test, with no correction for repeated looks.
-- **Held-out data.** There is no held-out registry yet (INT-062). A task's `split` is declared by the cohort.
+- **Series.** Runs are ordered by their UTC start instants, with ties ordered by run ID and digest. Each step is a separate test, with no correction for repeated looks.
+- **Held-out data.** The evaluation still consumes cohort-declared split labels. Integration with the landed INT-062 dataset registry is pending.
 
 ### Tests
 
@@ -89,16 +92,16 @@ A cohort is rejected when it has an edited digest, a duplicate task or an unknow
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-longitudinal-eval.mjs
 ```
 
-The suite makes 70 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks). It covers:
+The suite makes 88 checks on synthetic cohorts (80 held-out tasks over two skills plus 40 training tasks in the core cohort). It covers:
 - reference values for the Wilson interval and the exact sign test;
 - improvement, regression, no change and drift;
 - a changed cohort with a large naive gain and no real gain, and the same change with a real gain;
 - changed task content;
 - training-only gains;
-- small samples, exclusions and non-qualifying sources;
+- small samples, exclusions, changes in scored task membership and non-qualifying sources;
 - every rejection;
 - reproducibility and tampering;
-- the series, the contract drift check and the CLI.
+- series ordering across different timestamp precisions, the contract drift check and the CLI.
 
 I ran the suite against 22 hand-made mutants of the module; every one was caught.
 
@@ -116,7 +119,7 @@ I ran the suite against 22 hand-made mutants of the module; every one was caught
 import { discover, checkCitations } from "tools/intel/eval/gaps.mjs";
 discover({ registry, reports, knowledge, now, resolveSource?, target?, min_n?, max_age_days? })
 // → { ok: true, result: { gaps, warnings, inputs, options, digest } } | { ok: false, code }
-checkCitations(result, { reports, knowledge })   // → { ok, problems }
+checkCitations(result, { reports, knowledge, resolveSource? })   // → { ok, problems }
 ```
 
 CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command line has no source resolver, so source staleness is not claimed there. `--write-contract` regenerates the contract.
@@ -135,7 +138,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 **No fabricated evidence.**
 - A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
-- `checkCitations` re-resolves every reference against the inputs. It reports `report_not_in_inputs`, `value_differs:<field>`, `knowledge_not_in_inputs` and `absence_false`.
+- `checkCitations` verifies one citation per gap against the input objects and the criteria recorded in the discovery result. For report evidence it checks the skill, subject and copied values. For absences it checks both the counts and the declared minimum. For knowledge evidence it rechecks the staleness reasons, using the same resolver when discovery used source resolution.
 - A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
 
 **Inputs that contribute nothing** are listed under `warnings` instead:
@@ -146,8 +149,8 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 ### Failure modes and limitations
 
 - **Per-skill signals are exploratory.** No multiple-comparison correction is applied; they are inputs for a person to prioritise, not findings.
-- **Latest report only.** Only the latest report per subject is used, so a regression that recovered within the window is not shown.
-- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. Without a resolver, only age is checked.
+- **Latest report only.** Candidate timestamps are compared by UTC instant, then by report digest for matching instants. An earlier regression can disappear when a later report shows a recovery.
+- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. The INT-022 crosswalk returns `resolved`, `pending` or `unknown`. To also check for a superseded revision, an adapter must supply the current revision for a resolved source. Without a resolver, only verification time is checked.
 - **Priority weights** are provisional and need the owner's calibration.
 - **Absence is relative.** "Missing evidence" means missing from the knowledge set given; it does not mean the knowledge does not exist anywhere.
 
@@ -157,7 +160,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-research-gaps.mjs
 ```
 
-The suite makes 48 checks.
+The suite makes 63 checks, including independent cases for mixed timestamp precision, dotted skill IDs, deterministic priority ties, and citations that misstate the input threshold, absence count or source revision.
 
 **Fixtures:** five skills with prerequisites, an INT-067 report over 120 held-out tasks, and seven knowledge items.
 
@@ -184,8 +187,8 @@ I ran the suite against 20 hand-made mutants of `gaps.mjs` and `skills.mjs`; eve
 
 ```js
 import { masteryFrom, plan } from "tools/intel/eval/curriculum.mjs";
-masteryFrom(int067Report, learner)   // → { ok, mastery: { skill: { status, k, n, ci, report } } } | { ok: false, code }
-plan({ registry, training, heldout, mastery, learner, history?, gaps?, seed?, k?, per_skill?, ... })
+masteryFrom(int067Report, learner, { mastery?, min_n? })   // → { ok, mastery: { skill: { status, k, n, ci, report } } } | { ok: false, code }
+plan({ registry, training, heldout, mastery, learner, history?, gaps?, seed?, mastery_target?, min_n?, k?, per_skill?, ... })
 // → { ok: true, plan: { skills: [{ skill, state, mastery, level, blocked_by, tasks }], selection, inputs, digest } } | { ok: false, code }
 ```
 
@@ -202,18 +205,19 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 **No evaluator leakage.**
 - A held-out entry that carries any other field, such as an answer or a prompt, is refused (`heldout_answer_exposed`).
 - A training task whose digest is on the held-out list is refused (`heldout_overlap`). The selection is re-checked against the list before it is returned.
+- Each held-out digest belongs to a single skill. The planner rejects mastery counts that exceed the number of distinct held-out task digests for that skill.
 - History may only reference training tasks (`history_unknown_task`).
 - **The planner never sees held-out task ids, results or answers.** `masteryFrom` passes on only counts, intervals and the report digest.
 - **A report counts toward mastery only when all of these hold:**
   - its digest checks (`report_rejected` otherwise);
   - it is about this learner (`subject_mismatch`);
   - it is `qualifying`, from measured runs (`report_not_qualifying`);
-  - its evaluator is neither the learner nor the learner's operator (`evaluator_not_independent`).
+  - both evaluators are independent of the learner and its operator (`evaluator_not_independent`).
 - **Training results never count.** INT-067's per-skill comparison covers held-out tasks only, so a skill measured only on training tasks stays unmastered.
 
 ### Progression
 
-- **Mastery.** A skill is `mastered` when its held-out Wilson **lower** bound is at least 0.8 on at least 20 tasks. With 20 or more tasks below that, it is `failed`. With fewer than 20, or no measurement at all, it is `unmeasured`.
+- **Mastery.** The planner recomputes mastery from the counts using its configured `mastery_target` and `min_n`. A skill is `mastered` when its held-out Wilson **lower** bound is at least the target (default 0.8) and it has the minimum number of tasks (default 20). With enough tasks and a lower bound below the target, it is `failed`. Otherwise it is `unmeasured`.
 - **Gate.** A skill opens only when every prerequisite, transitively, is mastered. Otherwise it is `blocked`, with `prerequisite_failed` or `prerequisite_unmeasured` for each unmastered prerequisite, and it gets **no tasks**. A skill already mastered on held-out stays `mastered` even if a prerequisite later fails, because its mastery is measured.
 - **Difficulty.**
   - It is replayed from training history per skill, starting at level 1.
@@ -222,14 +226,14 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
   - Beyond the pool's top level, nothing is invented: the skill gets no tasks and `available` is 0.
 - **Selection.**
   - Open skills are ordered by INT-068 gap priority when gaps are given, then by prerequisite order.
-  - Within a level, tasks not yet passed come first, then by a seeded hash.
+  - Within a level, tasks not yet passed come first, then by a seeded hash. Identical digests are ordered by task ID.
   - The plan is capped at `per_skill` (4) tasks per skill and `k` (10) in total.
   - Plans are deterministic and digest-bound. Inputs are recorded by digest, and the seed is hashed.
 
 ### Failure modes and limitations
 
 - **Overlap check.** Only exact digest overlap is detected. Near-duplicate tasks (paraphrases) need a similarity check, which is not built.
-- **Declared metadata.** Difficulty is declared by the pool, and the held-out list is declared by the caller until INT-062 (#1130) provides a registry.
+- **Declared metadata.** Difficulty is declared by the training pool. The trusted caller can project a verified INT-062 manifest's task digests into the planner's digest-only list using its skill assignments. The planner checks inventory size and overlap. The caller is responsible for using the inventory corresponding to the evaluator's report and for supplying genuine projections from `masteryFrom`. The CLI derives the projection from the supplied report.
 - **Mastery is a snapshot** of one report. Re-evaluating and decaying mastery over time is left open.
 - **Provisional defaults.** The thresholds, window and caps are provisional and need the owner's calibration.
 - **Plans only.** The planner produces plans; it does not run training. Nothing is trained, and no model is acquired.
@@ -240,7 +244,7 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-curriculum.mjs
 ```
 
-The suite makes 61 checks on synthetic data: five skills, a 120-task held-out report, and a 60-task training pool over three levels. It covers:
+The suite makes 75 checks on synthetic data: five skills, a 120-task held-out report, and a 60-task training pool over three levels. It covers:
 - **Blocking.** Planning is blocked by failed queries. Once queries is mastered, planning opens. An unmeasured prerequisite blocks, and a failed root blocks transitively.
 - **Mastery thresholds.** 26/30 is failed, and 10/10 on 10 tasks is unmeasured.
 - **Difficulty.** It moves up and down, does not move on mixed or short runs, and ignores replays at easier levels.

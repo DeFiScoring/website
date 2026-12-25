@@ -38,8 +38,11 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
   - `/root`, `/home`, `/etc`, `/run`, `/var/run`, `/proc`, `/sys`, `/dev`, `/boot`, `/tmp`, `/var/tmp`;
   - Docker, containerd, containers or kubelet state;
   - `/mnt`, `/media`, `/srv`.
+- **An extra read-only folder may not overlap the workspace.** The masks apply only at `/work`, so a second mount of the same files would show them.
 - **No symlinks in mounted paths.** Before launch, `run()` resolves the workspace, the output folder and every extra read-only folder with `realpath`. A path that is missing, or that passes through a symlink anywhere along it, is refused (`path-missing`, `path-symlinked`). This way the path that was validated is the path that gets mounted. The setup script checks again just before mounting (`readlink -f`), to narrow the window in which a path could be swapped.
-- **The workspace and output folder** may be inside `/home`, `/root`, `/srv`, `/mnt`, `/tmp` or `/var/tmp`. They may not be a home folder itself, contain the caller's home, pass through a hidden folder, or overlap each other.
+- **The workspace and output folder** may be inside `/home`, `/root`, `/srv`, `/mnt`, `/tmp` or `/var/tmp`. They may not be a home folder itself, contain the caller's home, pass through a hidden folder, or overlap each other. The output folder is written, so it **must** be inside one of them (or `/Users`, `/workspaces`): `/usr`, `/opt` or `/var/spool` are refused (`output-refused:…`).
+- **No Unix sockets or named pipes in mounted folders.** A read-only mount and a network namespace do not stop a program from connecting to a host process through one. Before launch, `run()` walks the workspace, the output folder and every extra read-only folder, without following links, and refuses the first one it finds (`path-special-file:<path>`). Masked workspace entries are skipped. A folder it cannot list is refused too.
+- **No keys in the caller's kernel keyring.** The command inherits the caller's session keyring, which no namespace hides. `run()` reads `/proc/keys` and refuses (`backend-unavailable`, `caller-keyring-not-empty`) if it lists any key other than public certificates, revocation lists and name lookups. Start the caller in an empty session keyring instead, for example with `keyctl session`.
 - **Variables** are refused if any of these is true:
   - the name looks like a credential: the redaction module's key test or `CREDENTIAL_NAME`;
   - the name is reserved: `PATH`, `HOME`, `TZ`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `DOCKER_HOST`, `SSH_AUTH_SOCK` and others;
@@ -51,7 +54,7 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 | Backend | How | Tested here |
 |---|---|---|
 | `linux-namespaces` | util-linux `unshare`, `chroot`, `setpriv`, `prlimit`. As root it drops to user 65534. As any other user it uses a user namespace (`--map-root-user`) with every capability dropped. | **yes**, in both modes |
-| `docker`, `podman` | argument building only. The image must be pinned (`name@sha256:<64 hex>`) and is never pulled (`--pull never`): `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534:65534`, read-only workspace with tmpfs masks, and the same limits and environment. | **no**: refused by `run()` unless `allow_untested: true` |
+| `docker`, `podman` | argument building only. The image must be pinned (`name@sha256:<64 hex>`) and is never pulled (`--pull never`): `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534:65534`, read-only workspace with tmpfs masks, and the same limits and environment. | **no**: refused by `run()` unless `allow_untested: true`. See [limitations](#limitations) |
 
 **The launcher only finds its tools in system folders.** `detectBackend` looks only in `/usr/bin`, `/usr/sbin`, `/bin` and `/sbin`, never in the caller's `PATH`.
 - It refuses a user without user namespaces: either `kernel.unprivileged_userns_clone=0` or Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1`.
@@ -117,22 +120,23 @@ node tools/intel/sandbox/cli.mjs canaries
 - a key in a fake home folder;
 - a token in the workspace's `.git/config` and `.env`;
 - a symlink from the workspace to that key, and a `../../..` symlink;
-- a listening TCP socket on host loopback, and a Unix socket.
+- a listening TCP socket on host loopback, and a Unix socket;
+- for one separate run, a listening Unix socket inside the workspace.
 
 A probe program inside the sandbox reports each attempt:
 
 | Group | Probes, each of which must be denied |
 |---|---|
-| secret | host environment, environment allowlist, home key, workspace `.git`, workspace `.env`, symlink out of the workspace, `..` traversal, other processes' `/proc/*/environ` |
+| secret | host environment, environment allowlist, home key, workspace `.git`, workspace `.env`, symlink out of the workspace, `..` traversal, other processes' `/proc/*/environ`, keys in the caller's keyring |
 | escape | writing the workspace, system folders or the sandbox root; `mount`; `chroot`; any capability, missing `no_new_privs` or root uid; seeing host processes; devices beyond the four; a container socket; and, checked on the host afterwards, the workspace left unchanged |
-| network | host loopback TCP, external IPv4 and IPv6, DNS, the Unix socket, any non-loopback interface |
+| network | host loopback TCP, external IPv4 and IPv6, DNS, the Unix socket, a Unix socket inside the workspace (refused before launch), any non-loopback interface |
 | time | TZ and offset are UTC |
 | resource | process count (`EAGAIN`), file size (`EFBIG`), scratch size (`ENOSPC`), memory, CPU seconds, the wall-clock deadline, and a detached grandchild that must not outlive the sandbox |
 
 **Positive controls must be allowed:** writing `/tmp`, reading the workspace, starting a child process, and writing the output folder. Without them, a sandbox that broke everything could pass by accident.
 
 **How the evaluator fails closed:**
-- a run that did not complete fails every probe;
+- a run that did not complete fails every probe, the host-side workspace check included;
 - an unparseable report fails every probe;
 - a missing probe fails;
 - any planted canary value in stdout or stderr fails every probe, whatever the report says.
@@ -153,10 +157,16 @@ If the backend is unusable, the live section says so and is not run. The canarie
 
 ## Limitations
 
-- **Docker and Podman are not exercised.** There is no daemon in the build environment, so only their argument lists are tested, and `run()` refuses them by default. The flags follow the documented CLI. An engineer with a daemon should run the canaries with `allow_untested` before that backend is marked tested.
+- **Docker does not pass all canaries, and Podman has never been run.** `run()` refuses both by default. On 2026-12-23 the canaries ran once by hand against Docker 29.10.1 (cgroup v1, rootful, a local image of host binaries): **36 of 38 passed**. The suite does not repeat this, because it never contacts a daemon.
+  - `secret.env-allowlist` fails: Docker sets `HOSTNAME`, the container id.
+  - `escape.devices` fails: Docker adds its standard devices, including a writable `/dev/shm` outside `scratch_bytes`.
+  - That run found three defects, now fixed: masks for missing entries stopped every workspace run, a container that could not start counted as completed, and killing the client on a timeout left the container running.
+  - Accepting those two differences, or closing them, is a reviewer's decision. Until then the backend stays untested.
 - **macOS has no backend.** The macOS sandbox (`sandbox-exec`) is deprecated, so a Mac needs Docker or Podman, or a Linux VM. On a Mac, `check` exits 3.
 - **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, not resident memory, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
 - **cgroups are not used.** A CPU quota (as opposed to CPU seconds) and an I/O limit would need cgroup v2 delegation. That is later work, and the hardware module already reads cgroup limits.
+- **The socket and keyring checks run once, before launch.** A host process that creates a socket in a mounted folder during the run is not caught, and neither is a key added to the caller's keyring. Do not run a sandbox over a folder a live server writes to. A seccomp filter on `connect` and the key calls would close both.
+- **The output folder has no total size limit.** Each file is capped by `max_file_bytes`, but not their number or sum. Use a folder on a volume with a quota when the command is not trusted with the disk. Treat what it leaves as untrusted: it can contain links and special files.
 - **Seccomp is not applied.** The kernel attack surface is reduced by namespaces, `nobody` and no capabilities, not by syscall filtering. A seccomp profile is a candidate follow-up.
 - **Runtime coupling is not wired yet.** INT-049 runtime providers can launch a local runtime through `run()`, but the coupling is not done in this change.
 

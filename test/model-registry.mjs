@@ -231,6 +231,9 @@ const detail = await getModelPublic(db, walletActive.version_id);
 check("model detail carries its params and its transition history",
   detail.params.pillar_weights && detail.transitions.length === 1 && detail.transitions[0].to_state === "active");
 
+check("legacy models withhold under their own rules: no asset abstention contract is attached to them",
+  (await Promise.all(pub.filter((m) => m.legacy).map((m) => getModelPublic(db, m.version_id)))).every((m) => !("abstention_contract" in m)));
+
 // ── 7. wallet parity, non-circular (#176) ───────────────────────────────────
 // Three independent copies: this frozen literal, the registry's literal document
 // (model-registry.js does not import score.js), and the constants score.js exports.

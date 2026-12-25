@@ -51,7 +51,8 @@
       "bucket": "logical bucket name",
       "key": "object key, any string",
       "size": "byte length",
-      "sha256": "recomputed from the bytes read"
+      "sha256": "recomputed from the bytes read",
+      "metadata": "{custom, http}: the object's customMetadata and the httpMetadata fields that are set, as strings; restored with the object"
     },
     "order": "ascending by bucket, then key (code point)",
     "stored_checksum": "when the store reports a sha256 checksum for an object it must equal the recomputed digest (object_checksum_mismatch otherwise)",
@@ -59,10 +60,10 @@
   },
   "manifest": {
     "path": "manifest.json",
-    "schema_id": "intel-backup-manifest/1",
+    "schema_id": "intel-backup-manifest/2",
     "encoding": "canonical JSON followed by one newline",
     "fields": {
-      "schema": "intel-backup-manifest/1",
+      "schema": "intel-backup-manifest/2",
       "created_at": "ISO-8601 string passed in by the caller (never read from the clock, so the same input gives the same bytes)",
       "source": "{environment, d1, r2}: names of the source environment and its resources",
       "policy": "{orphans}: error, warn or ignore for objects no declared reference points at",
@@ -103,7 +104,7 @@
   },
   "codes": {
     "manifest_malformed": "error: manifest missing, not an object, or a required field has the wrong shape",
-    "manifest_schema_unsupported": "error: schema is not intel-backup-manifest/1",
+    "manifest_schema_unsupported": "error: schema is not intel-backup-manifest/2",
     "manifest_hash_mismatch": "error: manifest_sha256 does not match the recomputed hash",
     "manifest_not_pinned": "warning: the bundle was restored without the hash recorded out of band, so it was checked only against itself",
     "manifest_pin_mismatch": "error: manifest_sha256 differs from the hash recorded out of band",
@@ -127,6 +128,7 @@
     "object_unexpected": "error: an object or bundle file that the manifest does not name",
     "object_digest_mismatch": "error: recomputed sha256 differs from the manifest",
     "object_size_mismatch": "error: byte length differs from the manifest or the listing",
+    "object_metadata_mismatch": "error: a restored object's metadata differs from the manifest",
     "object_checksum_mismatch": "error: the store's recorded checksum differs from the recomputed digest (source corruption)",
     "r2_list_incomplete": "error: a bucket reported a truncated listing without a new cursor",
     "bucket_missing": "error: the target (or restored store map) has no store for a bucket the manifest lists",

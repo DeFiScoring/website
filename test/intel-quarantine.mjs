@@ -9,9 +9,14 @@ import { fileURLToPath } from "node:url";
 import {
   QUARANTINE_CONTRACT_VERSION, QUARANTINE_PREFIX, DEFAULT_MAX_BYTES, REASONS, IDENTITIES, LOCAL_CLIENT_IDENTITIES,
   ACTIONS, POLICY, PROVENANCE_FIELDS, PROVENANCE_REQUIRED, PROVENANCE_TUPLE, EXPECT_FIELDS, PATTERNS,
-  createQuarantine, defaultQuarantinePolicy, memoryObjects, memoryManifest, r2Objects, sha256Hex, validateProvenance, keyFor,
+  createQuarantine, defaultQuarantinePolicy, memoryObjects, memoryManifest as realManifest, r2Objects, sha256Hex, validateProvenance, keyFor,
   MAX_BYTES_HARD_CAP, STORE_ERROR_DETAILS, INCIDENT_REASONS, IDENTITY_REQUIRED, provenanceId,
 } from "../tools/intel/lib/quarantine.js";
+import { d1BackedManifest } from "./fixtures/intel/pipeline/d1-backed.mjs";
+
+// INTEL_STORES=d1 runs every case below on the D1 manifest and the real intel
+// migrations instead of the in-memory one (test/intel-pipeline.mjs does so).
+const memoryManifest = process.env.INTEL_STORES === "d1" ? d1BackedManifest : realManifest;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];

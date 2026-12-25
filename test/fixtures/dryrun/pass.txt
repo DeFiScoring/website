@@ -1,22 +1,44 @@
 
- ⛅️ wrangler 4.173.1
+ ⛅️ wrangler 4.176.0
 ────────────────────
-[custom build] Running: bundle exec jekyll build
+
+Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+[custom build] Running: bundle exec jekyll build && node scripts/release-assets.mjs check-publish --site _site
 [custom build] Configuration file: <repo>/_config.yml
-[custom build] 
-[custom build] 
-[custom build] 
-[custom build] 
-[custom build] 
-[custom build] 
-✨ Read 2349 files from the assets directory <repo>/_site
-Total Upload: 488.66 KiB / gzip: 121.68 KiB
+[custom build]
+[custom build]             Source: <repo>
+[custom build]        Destination: <repo>/_site
+[custom build]  Incremental build: disabled. Enable with --incremental
+[custom build]       Generating...
+[custom build]
+[custom build]        Jekyll Feed: Generating feed for posts
+[custom build]
+[custom build]          AutoPages: Disabled/Not configured in site.config.
+[custom build]         Pagination: Disabled in site.config.
+[custom build]
+[custom build]                     done in 1.89 seconds.
+[custom build]  Auto-regeneration: disabled. Use --watch to enable.
+[custom build]
+[custom build] ✓ _site: 2551 files, all inside the publish manifest
+[custom build]
+✨ Read 2707 files from the assets directory <repo>/_site
+Total Upload: 1208.81 KiB / gzip: 311.13 KiB
 Your Worker has access to the following bindings:
-Binding                                                                            Resource                  
-env.PROFILE_CACHE (5ff718ea7c8d4df1b23b2924dec9bf91)                               KV Namespace              
-env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                                  KV Namespace              
-env.HEALTH_DB (defi_health)                                                        D1 Database               
-env.AI                                                                             AI                        
-env.ASSETS                                                                         Assets                    
+Binding                                                                            Resource
+env.PROFILE_CACHE (5ff718ea7c8d4df1b23b2924dec9bf91)                               KV Namespace
+env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                                  KV Namespace
+env.HEALTH_DB (defi_health)                                                        D1 Database
+env.AI                                                                             AI
+env.ASSETS                                                                         Assets
 
 --dry-run: exiting now.
+▲ [WARNING] USE `cf`, THE CLOUDFLARE CLI
+
+  `cf` 1.0 is now Cloudflare's recommended default CLI.
+  Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+  For Workers, `cf` offers typed configuration and reusable builds.
+
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+  Each option requires explicit user approval before running or installing `cf` or changing the project.
+  Read the docs at https://developers.cloudflare.com/cf/
+  Set WRANGLER_HIDE_BANNER=true to hide the Wrangler banner.
