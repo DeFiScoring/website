@@ -242,6 +242,8 @@ try {
   r = await activate(owner, support);
   check("the verifier activates it", r.status === 200 && r.body.link.status === "active", r);
   check("what they signed names the account", new RegExp("Confirm that I verified the person behind account " + support.id).test(r.statement), r.statement);
+  { const s = async (to) => (await post("/api/admin/step-up/challenge", owner, { action: "roles.revoke", resource: { principal_id: support.id }, payload: { identity_link: to, version: 2 }, summary: "Read a report" })).body.statement;
+    check("… and so does ending a link, whatever the page calls it", new RegExp("Change: Revoke the verified identity of account " + support.id).test(await s("revoked")) && /Change: Suspend the verified identity/.test(await s("suspended"))); }
   check("the step-up works once", (await post(`${I}/${support.id}/activate`, owner, { reason: "again", step_up_grant: r.grant })).status === 403);
 
   // ---- the session must use the passkey ----------------------------------------------

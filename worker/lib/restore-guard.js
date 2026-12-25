@@ -22,7 +22,7 @@
 //
 // No caller in the worker: an explicit owner step after a restore.
 import { verifyAuditChain, buildAuditRow, commitAudited, AuditError } from "./audit.js";
-import { reapplyRevocationsAfterRestore } from "./roles.js";
+import { reapplyRevocationsAfterRestore, endPrincipalAccess } from "./roles.js";
 import { reapplyCredentialEndsAfterRestore } from "./chain/credentials.js";
 import { endpointUpdateStatements } from "./provider-registry.js";
 import { recoveryAuditRow } from "./owner.js";
@@ -62,9 +62,61 @@ export async function runRestoreGuards(env, { now = Date.now(), request = null }
   const roles = await reapplyRevocationsAfterRestore(env, { now, request });
   const credentials = await reapplyCredentialEndsAfterRestore(env, { now, request });
   const recovery = await reapplyRecoveryAfterRestore(env, { now, request });
+  const accounts = await reapplyAccountEndsAfterRestore(env, { now, request });
   const endpoints = await reapplyEndpointEndsAfterRestore(env, { now, request });
   const identity = await reapplyIdentityLinksAfterRestore(env, { now, request });
-  return { ok: !roles.refused && !recovery.needs_owner_decision.length, trust, roles, credentials, recovery, endpoints, identity };
+  const undecided = [roles, recovery, accounts].some((x) => x.needs_owner_decision?.length);
+  return { ok: !roles.refused && !undecided, trust, roles, credentials, recovery, endpoints, accounts, identity };
+}
+
+/**
+ * Accounts after a restore (call only after checkAuditTrust passed): the
+ * newest succeeded `user.patch` row holds an account's last audited suspension
+ * and admin flag. A restored account that was suspended, or no longer an
+ * admin, is lowered to that again, with its sessions and step-up grants
+ * ended. Nothing is ever raised: an account suspended in the backup and
+ * reinstated since stays suspended, for the owner to lift. When no one else
+ * could administer the site, the lowering is left to the owner; the account's
+ * sessions still end.
+ */
+export async function reapplyAccountEndsAfterRestore(env, { now = Date.now(), request = null } = {}) {
+  const db = env.HEALTH_DB, out = { suspended: [], admin_removed: [], needs_owner_decision: [] }, last = new Map();
+  const rows = (await db.prepare(
+    "SELECT chain_seq, target_id, created_at, after_json FROM admin_audit_log WHERE action = 'user.patch' AND outcome = 'succeeded' AND chain_seq IS NOT NULL ORDER BY chain_seq"
+  ).all()).results || [];
+  for (const r of rows) last.set(String(r.target_id), r);
+  for (const [id, r] of last) {
+    let want = null; try { want = JSON.parse(r.after_json); } catch { want = null; }
+    const cur = want && await db.prepare("SELECT id, is_admin, suspended_at FROM users WHERE id = ?").bind(id).first();
+    if (!cur) continue;
+    const next = {};
+    if (want.suspended_at != null && cur.suspended_at == null) next.suspended_at = want.suspended_at;
+    if (want.is_admin === 0 && cur.is_admin === 1) next.is_admin = 0;
+    if (!Object.keys(next).length) continue;
+    const ends = endPrincipalAccess(db, id);
+    const left = (refused) => out.needs_owner_decision.push({ user_id: id, by_audit_seq: r.chain_seq, refused, access_ended: true });
+    // The owner role has its own trigger (migration 0031); the older admin flag has none.
+    if (cur.is_admin === 1 && cur.suspended_at == null && !(await db.prepare(
+      `SELECT 1 FROM users u WHERE u.id <> ? AND u.suspended_at IS NULL AND (u.is_admin = 1 OR EXISTS (
+         SELECT 1 FROM role_assignments a WHERE a.principal_id = u.id AND a.role_id = 'owner' AND a.status = 'active')) LIMIT 1`
+    ).bind(id).first())) { await db.batch(ends); left("last_admin"); continue; }
+    const row = buildAuditRow(env, {
+      actor: { id: "system:restore-guard", role: "system" }, action: "user.restore_guard", targetId: id,
+      before: { is_admin: cur.is_admin, suspended_at: cur.suspended_at }, after: { is_admin: cur.is_admin, suspended_at: cur.suspended_at, ...next, by_audit_seq: r.chain_seq },
+      reason: `restored account was less restricted; user.patch at ${r.created_at} re-applied`, request, now,
+    });
+    try {
+      await commitAudited(env, row, [
+        db.prepare(`UPDATE users SET ${Object.keys(next).map((k) => k + " = ?").join(", ")} WHERE id = ?`).bind(...Object.values(next), id), ...ends,
+      ]);
+    } catch (e) {
+      if (!(e instanceof AuditError && e.code === "last_owner")) throw e;
+      await db.batch(ends); left("last_owner"); continue;
+    }
+    if ("suspended_at" in next) out.suspended.push({ user_id: id, by_audit_seq: r.chain_seq });
+    if ("is_admin" in next) out.admin_removed.push({ user_id: id, by_audit_seq: r.chain_seq });
+  }
+  return out;
 }
 
 // Lowering only: retired outranks quarantined, which outranks every serving state.

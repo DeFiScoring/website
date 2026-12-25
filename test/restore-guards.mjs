@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { D1 } from "./d1.mjs";
 import { loadAssignments, revokeRole } from "../worker/lib/roles.js";
 import { authorize } from "../worker/lib/permissions.js";
-import { verifyAuditChain } from "../worker/lib/audit.js";
+import { verifyAuditChain, buildAuditRow, commitAudited } from "../worker/lib/audit.js";
 import { addCredential, verifyCredential, activateCredential, retireCredential, revokeCredential, resolveCredential } from "../worker/lib/chain/credentials.js";
 import { runRestoreGuards, checkAuditTrust } from "../worker/lib/restore-guard.js";
 import { readFileSync } from "node:fs";
@@ -235,6 +235,69 @@ check("guarded: the retired reference cannot be raised again", raised === "inval
   e2.HEALTH_DB.db.exec("DROP TABLE owner_recovery_notices; DROP TABLE owner_recovery_requests;");   // as before migration 0080
   const noStore = await runRestoreGuards(e2, { now: tick() });
   check("without the recovery table the recovery guard is skipped", noStore.recovery.skipped === "no_recovery_store" && noStore.ok, noStore.recovery);
+}
+// ---- accounts and role changes (#243): suspension, the admin flag, expiry and scope ----
+{
+  const N0 = 2_000_000_000_000;
+  const world = async ({ owner2 = true } = {}) => {
+    const e = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" }, d = e.HEALTH_DB;
+    const u = async (id, n, is_admin, suspended_at = null) => {
+      await d.prepare("INSERT INTO users (id, primary_wallet, is_admin, suspended_at, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, wallet(n), is_admin, suspended_at, N0, N0).run();
+      await d.prepare("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)").bind("s_" + id, id, wallet(n), N0, N0 + 864e5, N0).run();
+    };
+    const a = (id, p, role, scope = null, expires = null) => d.prepare("INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, reason) VALUES (?, ?, ?, ?, 'active', 'fixture', ?, ?, 'fixture')")
+      .bind(id, p, role, scope && JSON.stringify(scope), N0, expires).run();
+    // What the live database recorded after the backup.
+    const log = (action, target, after) => commitAudited(e, buildAuditRow(e, { actor: { id: "x_owner", role: "owner" }, action, targetId: target, before: null, after, reason: "fixture", now: N0 + 1000 }), []);
+    await u("x_owner", 0xd1, 0); await a("xa_owner", "x_owner", "owner");
+    if (owner2) { await u("x_owner2", 0xd2, 0); await a("xa_owner2", "x_owner2", "owner"); }
+    const col = async (id) => d.prepare("SELECT is_admin, suspended_at FROM users WHERE id = ?").bind(id).first();
+    const ra = async (id) => d.prepare("SELECT status, scope_json, expires_at FROM role_assignments WHERE id = ?").bind(id).first();
+    const sessions = async (id) => (await d.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = ?").bind(id).first()).n;
+    return { e, d, u, a, log, col, ra, sessions };
+  };
+  {
+    const w = await world();
+    await w.u("x_susp", 0xd3, 0); await w.log("user.patch", "x_susp", { is_admin: 0, suspended_at: N0 + 500 });
+    await w.u("x_adm", 0xd4, 1); await w.log("user.patch", "x_adm", { is_admin: 0, suspended_at: null });
+    await w.u("x_back", 0xd5, 0); await w.log("user.patch", "x_back", { is_admin: 0, suspended_at: N0 + 500 }); await w.log("user.patch", "x_back", { is_admin: 0, suspended_at: null });
+    await w.u("x_kept", 0xd6, 0, N0 - 5); await w.log("user.patch", "x_kept", { is_admin: 1, suspended_at: null });
+    await w.a("xr_exp", "x_susp", "analyst"); await w.log("role.change", "xr_exp", { principal_id: "x_susp", role_id: "analyst", scope: null, expires_at: N0 + 9000, status: "active" });
+    await w.a("xr_scope", "x_back", "infra_operator", { env: ["preview", "production"] }); await w.log("role.change", "xr_scope", { principal_id: "x_back", role_id: "infra_operator", scope: { env: "preview" }, expires_at: null, status: "active" });
+    await w.a("xr_wide", "x_adm", "infra_operator", { env: "preview" }, N0 + 100); await w.log("role.change", "xr_wide", { principal_id: "x_adm", role_id: "infra_operator", scope: null, expires_at: N0 + 9000, status: "active" });
+    const r = await runRestoreGuards(w.e, { now: N0 + 5000 });
+    check("accounts: a suspension made after the backup is applied again, with its recorded time, and the sessions end",
+      r.ok && (await w.col("x_susp")).suspended_at === N0 + 500 && (await w.sessions("x_susp")) === 0 && r.accounts.suspended.map((x) => x.user_id).join() === "x_susp", r.accounts);
+    check("accounts: an admin flag removed after the backup is removed again", (await w.col("x_adm")).is_admin === 0 && (await w.sessions("x_adm")) === 0, r.accounts);
+    check("accounts: the newest record decides, and nothing is raised", (await w.col("x_back")).suspended_at === null && (await w.col("x_kept")).suspended_at === N0 - 5 && (await w.col("x_kept")).is_admin === 0);
+    check("roles: a later expiry or narrower scope is applied again; a wider one is not", (await w.ra("xr_exp")).expires_at === N0 + 9000 && (await w.ra("xr_scope")).scope_json === '{"env":"preview"}' &&
+      (await w.ra("xr_wide")).scope_json === '{"env":"preview"}' && (await w.ra("xr_wide")).expires_at === N0 + 100, r.roles);
+    const n = async () => (await w.d.prepare("SELECT COUNT(*) n FROM admin_audit_log").first()).n, before = await n();
+    const again = await runRestoreGuards(w.e, { now: N0 + 6000 });
+    check("accounts and role changes: a second run changes nothing and the audit chain verifies", again.ok && (await n()) === before &&
+      verifyAuditChain((await w.d.prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL").all()).results).ok, again);
+  }
+  {
+    const w = await world({ owner2: false });
+    await w.log("role.revoke", "xa_owner", { principal_id: "x_owner", role_id: "owner", status: "revoked" });
+    await w.u("x_susp", 0xd3, 0); await w.log("user.patch", "x_susp", { is_admin: 0, suspended_at: N0 + 500 });
+    await w.a("xr_two", "x_susp", "infra_operator", { env: "production" }); await w.log("role.change", "xr_two", { principal_id: "x_susp", role_id: "infra_operator", scope: { env: "preview" }, expires_at: null, status: "active" });
+    const r = await runRestoreGuards(w.e, { now: N0 + 5000 });
+    const why = r.roles.needs_owner_decision.map((x) => x.assignment_id + ":" + x.refused).sort().join();
+    check("a revocation the last-owner guard refuses is reported, and everything after it still runs", !r.ok && why === "xa_owner:last_owner,xr_two:scope_differs" &&
+      (await w.sessions("x_owner")) === 0 && (await w.col("x_susp")).suspended_at === N0 + 500, r);
+  }
+  {
+    const w = await world({ owner2: false });
+    await w.log("user.patch", "x_owner", { is_admin: 0, suspended_at: N0 + 500 });
+    const r = await runRestoreGuards(w.e, { now: N0 + 5000 });
+    check("suspending the only owner again is left to the owner; the sessions end", !r.ok && r.accounts.needs_owner_decision[0]?.refused === "last_owner" && (await w.sessions("x_owner")) === 0, r.accounts);
+    const l = await world({ owner2: false });
+    await l.d.prepare("UPDATE users SET is_admin = 1 WHERE id = 'x_owner'").run();
+    await l.log("user.patch", "x_owner", { is_admin: 0, suspended_at: null });
+    const q = await runRestoreGuards(l.e, { now: N0 + 5000 });
+    check("so is removing the only admin flag", !q.ok && q.accounts.needs_owner_decision[0]?.refused === "last_admin" && (await l.col("x_owner")).is_admin === 1, q.accounts);
+  }
 }
 check("no network request was attempted", fetched === 0, fetched);
 

@@ -47,6 +47,9 @@ export async function requireAdmin(request, env) {
  * The caller as a principal for authorize(): the session user, the legacy
  * flag, and (outside legacy mode) their live staff permission assignments (lib/roles.js). Expired
  * assignments met here are marked expired with an audit row.
+ * Staff permissions are used only from a session signed with the account's
+ * primary wallet, the wallet step-up asks for (#242). An email or Google
+ * session, or one from another linked wallet, holds none.
  * Returns { user, session, principal, mode } or a 401 Response.
  */
 export async function requirePrincipal(request, env) {
@@ -57,7 +60,10 @@ export async function requirePrincipal(request, env) {
   if (mode !== "legacy") {
     const now = Date.now();
     await expireDue(env, auth.user.id, now).catch(() => {});
-    principal.assignments = await loadAssignments(env.HEALTH_DB, auth.user.id);
+    const held = await loadAssignments(env.HEALTH_DB, auth.user.id);
+    const primary = auth.user.primary_wallet, used = auth.session.wallet_address;
+    if (primary && used && primary.toLowerCase() === used.toLowerCase()) principal.assignments = held;
+    else if (held.length) principal.withheld = "primary_wallet_session_required";
   }
   // The verified identity link (#238). Null, and no read, while it is not required.
   const link = await identityGate(env, { principalId: auth.user.id, sessionId: auth.session.id });
@@ -79,7 +85,7 @@ export function checkActions(auth, actions, resource = {}) {
     if (d.identity_link_warning) {
       console.warn("[identity] would refuse", JSON.stringify({ action, principal: auth.principal.id, reason: d.identity_link_warning }));
     }
-    if (!d.allow) return forbidden(d.reason);
+    if (!d.allow) return forbidden(auth.principal.withheld || d.reason);
   }
   return null;
 }
