@@ -13,7 +13,7 @@
 //   purpose?: deposit|withdrawal|repayment, on_behalf_of?, received_amount?,
 //   traced?: boolean (false = trace coverage missing) }
 
-import { dec, str } from './loan-health.js';
+import { dec, str, strExact } from './loan-health.js';
 import { hashOf } from './pi-hash.js';
 
 const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
@@ -44,6 +44,16 @@ export function movementProblems(m) {
   if (m.from == null || m.to == null) p.push('missing origin or destination');
   if (m.kind === 'swap_leg' && !validRoute(m)) p.push('missing route ID');
   return p;
+}
+
+/**
+ * What arrived, when a token takes a fee on transfer: { got, lost } in exact
+ * units, or null when it does not reconcile. More received than sent is not a
+ * fee, it is unexplained value.
+ */
+function arrival(m) {
+  const sent = dec(m.amount), got = dec(m.received_amount ?? m.amount);
+  return sent === null || got === null || got < 0n || got > sent ? null : { got, lost: sent - got };
 }
 
 export function reconcile({ members, movements, branch }) {
@@ -94,7 +104,11 @@ export function reconcile({ members, movements, branch }) {
       if (Array.isArray(m.route_candidates) && m.route_candidates.length > 1) { out.quarantine.push({ ref: k, reason: `ambiguous route: ${m.route_candidates.length} viable routes` }); blockRoute(m); continue; }
       out.legs.push({ ref: k, route_id: m.route_id, from: m.from, to: m.to, asset_id: m.asset_id, amount: m.amount });
       if (!routes.has(m.route_id)) routes.set(m.route_id, []);
-      routes.get(m.route_id).push(m);
+      // The member received what arrived, not what the pool sent.
+      if (m.received_amount != null && inBook(m.to)) {
+        if (!arrival(m)) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); blockRoute(m); }
+        routes.get(m.route_id).push({ ...m, amount: m.received_amount });
+      } else routes.get(m.route_id).push(m);
       continue;
     }
     const f = inBook(m.from), t = inBook(m.to);
@@ -112,15 +126,19 @@ export function reconcile({ members, movements, branch }) {
     }
     if (f && t) {
       const recv = m.received_amount ?? m.amount;
-      const sent = dec(m.amount), got = dec(recv);
-      // More received than sent is not a fee: it is unexplained value, quarantined.
-      if (sent === null || got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
-      const lost = sent - got;
+      const a = arrival(m);
+      if (!a) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
       out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
-      if (lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: str(lost, 2), kind: 'fee_on_transfer' });
+      if (a.lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: strExact(a.lost), kind: 'fee_on_transfer' });
       continue;
     }
-    if (!f && t && m.purpose === 'deposit') { out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'external_deposit' }); continue; }
+    if (!f && t && m.purpose === 'deposit') {
+      // The book gained what arrived. A fee taken on the way in was the sender's cost.
+      const a = arrival(m);
+      if (!a) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: 'external_deposit', ...(a.lost > 0n ? { sent: m.amount } : {}) });
+      continue;
+    }
     if (f && !t && m.purpose === 'withdrawal') { out.withdrawals.push({ ref: k, asset_id: m.asset_id, amount: m.amount }); continue; }
     out.unresolved.push({ ref: k, direction: f ? 'out' : t ? 'in' : 'none', asset_id: m.asset_id, amount: m.amount, reason: 'economic purpose not established' });
   }
