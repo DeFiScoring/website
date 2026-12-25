@@ -445,6 +445,13 @@ const untouched = async (w) => (await w.all()).every((i) => i.version === 1 && i
   w.db.db.exec("UPDATE role_assignments SET status = 'revoked' WHERE principal_id = 'ana'");
   r = [await call("ana", "GET", "/api/v1/reports"), await call("ana", "GET", `/api/v1/reports/${id}`), await call("ana", "GET", `/api/v1/reports/${id}/download?format=pdf`), await verify(), await call("ana", "GET", P)];
   check("a reviewer who lost the role can no longer list, open, download or rebuild it", r[0].body.matched === 0 && r.slice(1).map((x) => x.status).join() === "404,404,404,403", r);
+  const mine = w.sql("SELECT id FROM report_records WHERE owner_user_id = 'ben'")[0].id;
+  const [guard] = w.sql("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%a stored report cannot be changed%'");
+  w.db.db.exec(`DROP TRIGGER ${guard.name}`);
+  w.sql("UPDATE report_records SET expires_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", mine);
+  r = [(await call("ben", "GET", P)).body.reports.find((x) => x.report_id === mine).status, await call("ben", "GET", `/api/v1/reports/${mine}/download?format=pdf`), await make("ben", await version(), { request_key: "report-key-0002" })];
+  w.db.db.exec(guard.sql);
+  check("past its retention date but not purged: shown as expired, and not given again", r[0] === "expired" && r[1].status === 410 && r[2].status === 410 && r[2].body.error === "expired", r);
   r = [await call("ana", "DELETE", `/api/v1/reports/${id}`), (await call("ben", "GET", P)).body.reports[0]];
   check("deleting it stays possible, and the incident says so", r[0].status === 200 && r[1].status === "deleted", r);
 }

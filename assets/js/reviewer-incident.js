@@ -139,9 +139,9 @@
   }
 
   /* ---------- reports ---------- */
-  var REPORT_STATUS = { hash_mismatch: "Does not match its record. Do not rely on it.", deleted: "Deleted by the person who made it.", missing: "Not found." };
+  var REPORT_STATUS = { hash_mismatch: "Does not match its record. Do not rely on it.", deleted: "Deleted by the person who made it.", expired: "No longer kept.", missing: "Not found." };
   var CANNOT = { reports_off: "Reports are not switched on.", retention_not_set: "Reports cannot be saved yet: how long to keep them is not decided.", no_snapshots: "This incident has no published ratings to report on." };
-  var FAILED = { attribution_not_reproduced: "the attribution shown here could not be reproduced, so no report was made", input_missing: "a record it needs is gone", report_limit_reached: "you have too many reports; delete one first", stale_version: "someone else changed this incident first; load it again" };
+  var FAILED = { deleted: "that report was deleted; try again for a new one", expired: "that report is no longer kept; try again for a new one", attribution_not_reproduced: "the attribution shown here could not be reproduced, so no report was made", input_missing: "a record it needs is gone", report_limit_reached: "you have too many reports; delete one first", stale_version: "someone else changed this incident first; load it again" };
   function reports(r, apiBase) {
     if (!r) return '<p data-reports="unavailable">Reports could not be loaded.</p>';
     var list = r.reports || [];
@@ -305,7 +305,7 @@
       say("Report made and attached to this incident.");
       return;
     }
-    if (r.body.error === "deleted") state.reportKey = null;
+    if (r.status === 410) state.reportKey = null;
     doc.getElementById("ri-rep-msg").innerHTML = '<p class="ri-error" data-report-failed>' + (r.status === 0 ? "No answer: it is not known whether the report was made. Try again; it will not be made twice."
       : "No report was attached: " + esc(FAILED[r.body.error] || CANNOT[r.body.error] || r.body.error || r.status) + ".") + "</p>";
     say(r.status === 0 ? "No answer. Try again." : "No report was attached.");

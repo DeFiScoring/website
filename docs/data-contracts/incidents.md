@@ -194,7 +194,8 @@ Test: `test/review-incidents-a11y.cjs`.
 - **Who:** the reviewer who made it can list, download, rebuild and delete it at
   `/api/v1/reports`, as long as they are a reviewer for that subject. After that it is
   a 404, and the account export lists it without its content. Other reviewers see that
-  it exists. A deleted or expired report is shown as `deleted`.
+  it exists. A report past its retention
+  date is shown as `expired`, and as `deleted` once it is purged.
 
 ## To turn it on (owner)
 

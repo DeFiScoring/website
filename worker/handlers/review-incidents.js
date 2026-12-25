@@ -157,6 +157,7 @@ async function makeReport(env, store, { incident, body, version, session, evalua
     report: { id: report.id, content_hash: report.content_hash, created_at: report.created_at, expires_at: report.expires_at } } });
   let report = await records.byKey(session.user_id, key);
   if (report?.deleted_at) return no(410, "deleted", { report_id: report.id });
+  if (report && Date.parse(report.expires_at) <= now) return no(410, "expired", { report_id: report.id });
   if (report && report.inputs.incident_id !== incident.id) return no(409, "request_key_reused");
   if (report && incident.reports.some((r) => r.report_id === report.id)) return answer(report, false, incident);
   if (version !== incident.version) {
