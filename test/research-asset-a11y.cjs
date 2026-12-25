@@ -113,6 +113,8 @@ async function focus(browser, base, vp) {
   await settled(page);
   ok(`${vp.name} deep link: focus on the heading`, await focusOnH1(page));
   ok(`${vp.name} focused heading is the view's title`, /Aurelia/.test(await page.evaluate(() => document.activeElement.textContent)));
+  const ring = await page.evaluate(() => { const c = getComputedStyle(document.activeElement); return [c.outlineStyle, c.boxShadow]; });
+  ok(`${vp.name} focused heading draws no ring: it is where reading starts, not a control`, ring.join() === "none,none", ring);
   await page.goto(base + `/research/asset/?id=${ID.FLX}`);
   await settled(page);
   await page.goBack();
