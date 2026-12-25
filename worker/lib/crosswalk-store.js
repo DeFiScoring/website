@@ -44,13 +44,15 @@ export class CrosswalkStoreError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-/** True when migration 0058 has been applied to this database. */
+/**
+ * True when migration 0058 has been applied to this database. The statement
+ * fails when a table is missing, and looks up a row id no table has, so it
+ * scans nothing. Asking sqlite_master scans the whole schema.
+ */
 export async function storeAvailable(db) {
   try {
-    const row = await db.prepare(
-      `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${STORE_TABLES.map(() => '?').join(',')})`,
-    ).bind(...STORE_TABLES).first();
-    return Number(row?.n) === STORE_TABLES.length;
+    await db.prepare(`SELECT 1 FROM ${STORE_TABLES.join(', ')} WHERE ${STORE_TABLES.map((t) => `${t}.rowid = 0`).join(' AND ')} LIMIT 0`).first();
+    return true;
   } catch { return false; }
 }
 
@@ -245,6 +247,17 @@ export async function openFindings(db, { knownAt = Number.MAX_SAFE_INTEGER, prov
       observed_at: r.observed_at, last_observed_at: r.last_observed_at, recorded_at: r.recorded_at, first_run_id: r.first_run_id,
     })),
   };
+}
+
+/**
+ * Registry ids that may not be ranked as known at `knownAt`: every subject an
+ * open mapping conflict names (#154, #153). A failed read throws. No table →
+ * `status: 'unavailable'`, which a caller must not read as "nothing blocked".
+ */
+export async function blockedSubjects(db, { knownAt } = {}) {
+  const open = await openFindings(db, knownAt === undefined ? {} : { knownAt });
+  if (open.status !== 'ok') return { status: open.status, subjects: [] };
+  return { status: 'ok', subjects: [...new Set(open.findings.filter((f) => f.type === 'mapping-conflict').flatMap((f) => f.subjects))].sort() };
 }
 
 /**

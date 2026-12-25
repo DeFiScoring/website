@@ -128,6 +128,8 @@ A **subject review** (`validateSubjectReview`) records that a reviewer searched 
 | `review_stale` | No event; the latest review is past its review-by date | "No external loss event was recorded at the last review on <date>; that review is past its review-by date." |
 | `not_reviewed` | No event and no review recorded by `as_of` | "This subject has not been reviewed for external loss events." |
 
+A review without a readable review date and review-by date, or dated after the question, does not count. Of two reviews with the same date, the one that expires first counts.
+
 No answer states or implies that a subject without a recorded event is safe. Nothing derives a rate, frequency or probability from event counts; the relation of events to outcomes and calibration belongs to #249.
 
 ## 9. Coverage

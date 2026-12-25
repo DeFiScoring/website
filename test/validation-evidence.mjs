@@ -117,10 +117,10 @@ check("verify: another schema is refused", v({ ...EV, schema: "x/1", digest: dig
 // ── Browser lists from the workflows ─────────────────────────────────────────
 const wf = (f) => load(fs.readFileSync(path.join(ROOT, ".github/workflows", f), "utf8"));
 const TESTS = wf("tests.yml"), DEPLOY = wf("deploy.yml"), PAGES = wf("pages.yml");
-const prList = browserScripts(TESTS, "jekyll-build");
+const prList = browserScripts(TESTS, "site-build");
 check("browser list: the pull-request job's scripts are read from tests.yml (17 or more)", prList.length >= 17 && prList.some((b) => b.id === "test/onboarding-a11y.cjs"), prList.map((b) => b.id));
 check("browser list: no step in the pull-request browser job has continue-on-error",
-  (TESTS.jobs["jekyll-build"].steps || []).every((st) => st["continue-on-error"] === undefined), null);
+  (TESTS.jobs["site-build"].steps || []).every((st) => st["continue-on-error"] === undefined), null);
 {
   const fake = { jobs: { j: { steps: [{ run: "node test/a-a11y.cjs" }, { run: "node test/b-a11y.cjs", "continue-on-error": true }, { run: "node test/unit.mjs" }, { run: 'SITE_DIR="$X" node test/a-a11y.cjs' }] } } };
   const got = browserScripts(fake, "j");
@@ -131,15 +131,15 @@ check("browser list: no step in the pull-request browser job has continue-on-err
 // start without its evidence. Each edit below must be noticed.
 {
   const covered = (d, t) => {
-    const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:jekyll-build/.test(st.run || ""));
-    const ver = b.steps[at], stamp = b.steps.findIndex((st) => /release\.json/.test(st.run || ""));
+    const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:site-build/.test(st.run || ""));
+    const ver = b.steps[at], stamp = b.steps.findIndex((st) => /check-dryrun\.mjs --run/.test(st.run || ""));   // builds and stamps (#79)
     const dl = b.steps.findIndex((st) => (st.with?.["artifact-ids"] || "") === "${{ needs.browser.outputs.site_evidence_artifact_id }}" && st.with["digest-mismatch"] === "error");
-    const outs = t.on.workflow_call.outputs || {}, site = t.jobs["jekyll-build"];
+    const outs = t.on.workflow_call.outputs || {}, site = t.jobs["site-build"];
     return j.uses === "./.github/workflows/tests.yml" && j.with?.scope === "site" && !j.secrets && j.if === "${{ !inputs.verify_only }}" &&
       [].concat(b.needs).includes("browser") && dl >= 0 && at > dl && at < stamp && !ver.if && !ver["continue-on-error"] &&
       /--sha "\$GITHUB_SHA"/.test(ver.run) && /--lockfile package-lock\.json/.test(ver.run) && /--digest "\$EVIDENCE_DIGEST"/.test(ver.run) && /--run-id "\$GITHUB_RUN_ID"/.test(ver.run) &&
       /--attempt "\$EVIDENCE_ATTEMPT"/.test(ver.run) && /--require-prereq job\b/.test(ver.run) && ver.env?.EVIDENCE_DIGEST === "${{ needs.browser.outputs.site_evidence_digest }}" &&
-      ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.jekyll-build.outputs.evidence_${k} }}` && site.outputs?.[`evidence_${k}`]) &&
+      ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.site-build.outputs.evidence_${k} }}` && site.outputs?.[`evidence_${k}`]) &&
       !site.if && /tests-site-\{0\}', github\.run_id/.test(t.concurrency.group);
   };
   check(`deploy: all ${prList.length} pull-request browser scripts run on the commit being deployed, and build verifies their evidence first`, covered(DEPLOY, TESTS), DEPLOY.jobs.browser);
@@ -148,7 +148,7 @@ check("browser list: no step in the pull-request browser job has continue-on-err
   check("deploy: removing the browser job, its evidence check or its own concurrency group is noticed", [
     (d) => { delete d.jobs.browser; }, (d) => { d.jobs.build.needs = ["test"]; }, (d) => { d.jobs.browser.with.scope = "all"; },
     (d) => { verStep(d)["continue-on-error"] = true; }, (d) => { verStep(d).run = verStep(d).run.replace(/--require-browser-from \S+/, ""); },
-    (d, t) => { t.concurrency.group = "tests-${{ github.ref }}"; }, (d, t) => { t.jobs["jekyll-build"].if = "false"; },
+    (d, t) => { t.concurrency.group = "tests-${{ github.ref }}"; }, (d, t) => { t.jobs["site-build"].if = "false"; },
   ].every((f) => !edit(f)));
   const CI = wf("ci.yml");
   check("pull requests: ci.yml calls tests.yml with no scope, so both jobs and Tests result always run",
@@ -171,7 +171,7 @@ const runOf = (st) => String(st?.run || "");
   const dl = stepIndex(b, (st) => /download-artifact/.test(st.uses || "") && /needs\.test\.outputs\.evidence_artifact_id/.test(st.with?.["artifact-ids"] || ""));
   const ver = stepIndex(b, (st) => /validation-evidence\.mjs verify/.test(runOf(st)));
   const build = stepIndex(b, (st) => /check-dryrun\.mjs --run/.test(runOf(st)));
-  const stamp = stepIndex(b, (st) => /release\.json/.test(runOf(st)));
+  const stamp = build;   // the site build inside the dry-run writes the stamp (#79)
   check("deploy build: downloads the evidence by id and verifies it before stamping or building anything",
     b.needs === "test" || [].concat(b.needs).includes("test") ? dl >= 0 && ver > dl && ver < stamp && ver < build : false, { dl, ver, stamp, build });
   const vr = runOf(b.steps[ver]);
@@ -190,7 +190,7 @@ const runOf = (st) => String(st?.run || "");
     suite >= 0 && w > suite && ver > w && ver < dist && /--sha "\$REVISION"/.test(runOf(b.steps[ver])) && b.steps[ver].env?.REVISION === "${{ steps.rev.outputs.revision }}" &&
     /--suites-from runner/.test(runOf(b.steps[ver])) && b.outputs?.validation_evidence, { w, ver, dist, suite });
 }
-for (const job of ["worker-tests", "jekyll-build"]) {
+for (const job of ["worker-tests", "site-build"]) {
   const j = TESTS.jobs[job];
   const w = stepIndex(j, (st) => /validation-evidence\.mjs write/.test(runOf(st)));
   const up = stepIndex(j, (st) => /upload-artifact/.test(st.uses || "") && /validation-evidence/.test(st.with?.name || ""));

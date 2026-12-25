@@ -62,7 +62,7 @@ The registry is an append-only log, `{ version, log }`. State is a pure function
 - it is frozen in the log;
 - time must not go backwards.
 
-**Qualification needs measured evidence.** The registry records the evaluation run's digest. It cannot judge the run; INT-054 (#1122) and INT-064 (#1132) produce and qualify those runs. Evidence marked `synthetic: true` is accepted only in `test` mode, so a model "qualified" on fixtures can never be selected in `operational` mode.
+**Qualification needs measured evidence.** The run must have been measured before the `qualify` event, and one run digest qualifies one model version. The registry records the evaluation run's digest. It cannot judge the run; INT-054 (#1122) and INT-064 (#1132) produce and qualify those runs. Evidence marked `synthetic: true` is accepted only in `test` mode, so a model "qualified" on fixtures can never be selected in `operational` mode.
 
 ## Selection
 
