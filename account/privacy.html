@@ -2,96 +2,83 @@
 layout: default
 title: Privacy Preferences
 permalink: /account/privacy/
-description: "Granular telemetry consent and data sharing toggles for your DeFiScoring usage."
+description: "Choose whether this browser shares usage data with DeFi Scoring."
 sitemap: false
 ---
 
 <div class="privacy-page">
 
+  <p><a class="privacy-page__back" href="/account/"><span aria-hidden="true">←</span> Account &amp; Privacy</a></p>
   <h1>Privacy preferences</h1>
-  <div class="meta">All settings persist in your browser's <code>localStorage</code> and apply immediately. Nothing is sent to our servers when you toggle them.</div>
+  <p class="meta">Saved in this browser only. Set it again on each device you use.</p>
 
   <div class="pref-row">
     <div class="pref-row__copy">
-      <h3>Anonymized usage telemetry
-        <span class="pref-status" id="status-intel" data-on="false">off</span>
-        <span class="saved-flash" id="flash-intel">saved</span>
-      </h3>
-      <p>Send anonymized event pings (score render, profiler run, approvals scan) so we can publish aggregate market-intel charts. Your wallet address is hashed (sha256 + HMAC) before it ever reaches our database.</p>
-      <small>Storage key: <code>defi:intel:consent</code></small>
+      <div class="pref-row__title">
+        <h2><label for="pref-usage">Share usage data</label></h2>
+        <span class="pref-status" id="pref-usage-state"></span>
+      </div>
+      <p id="pref-usage-about">Off unless you turn it on. We add the data to daily totals, so that we can publish market reports.</p>
+      <p id="pref-usage-sent">While it is on and a wallet is connected, running the risk profiler sends us the profile you chose and your result. An approvals scan sends us the network, how many approvals it found and how many of them are unlimited. Each report also carries a code made from your wallet address (a hash), not the address itself. We delete each report after 180 days and keep the totals.</p>
+      <p class="pref-note" id="pref-usage-note" role="status"></p>
+      <noscript><p>Turn on JavaScript to change this. Without JavaScript, no usage data is shared.</p></noscript>
     </div>
-    <label class="switch">
-      <input type="checkbox" id="toggle-intel">
+    <span class="switch">
+      <input type="checkbox" role="switch" id="pref-usage" aria-describedby="pref-usage-about pref-usage-sent" autocomplete="off" disabled>
       <span class="switch-slider"></span>
-    </label>
-  </div>
-
-  <div class="pref-row">
-    <div class="pref-row__copy">
-      <h3>Share anonymized wallet snapshots with research
-        <span class="pref-status" id="status-snapshots" data-on="false">off</span>
-        <span class="saved-flash" id="flash-snapshots">saved</span>
-      </h3>
-      <p>Optional: share periodic anonymized portfolio snapshots (token mix, position sizes — never the address) with the DeFiScoring research team. Default off. Revoking triggers a delete job that purges your snapshots within 24 hours.</p>
-      <small>Storage key: <code>defi:research:consent</code></small>
-    </div>
-    <label class="switch">
-      <input type="checkbox" id="toggle-snapshots">
-      <span class="switch-slider"></span>
-    </label>
+    </span>
   </div>
 
   <div class="legal-note">
-    <strong>Your rights:</strong> You can request a full export of any data tied to your wallet at any time via
-    <code>GET /api/account/export?address=0x…</code>, or by emailing
+    <strong>Your rights:</strong> to get a copy of the data tied to your wallet, or to have it deleted, email
     <a href="mailto:privacy@defiscoring.com">privacy@defiscoring.com</a>.
-    Signed-in users can delete their account from the dashboard; otherwise email us a signed message and we honour deletion within 30 days.
+    For a deletion, include a message signed with that wallet. We delete the data within 30 days.
+    When you are signed in, you can also download your account data on the <a href="/account/">account page</a>.
   </div>
 
 </div>
 
+<script src="{{ '/assets/js/market-data-logger.js' | relative_url }}" defer></script>
 <script>
-(function () {
-  var TOGGLES = [
-    { id: "intel",      key: "defi:intel:consent",    eventName: "defi:intel:consent-changed" },
-    { id: "snapshots",  key: "defi:research:consent", eventName: "defi:research:consent-changed" }
-  ];
+// The choice is read and stored by market-data-logger.js, the script that sends
+// the data, so this page cannot show something else than what is in force.
+document.addEventListener("DOMContentLoaded", function () {
+  var intel = window.DefiIntel;
+  var input = document.getElementById("pref-usage");
+  var state = document.getElementById("pref-usage-state");
+  var note  = document.getElementById("pref-usage-note");
 
-  function read(key) {
-    try { return localStorage.getItem(key) === "granted"; }
-    catch (_) { return false; }
-  }
-  function write(key, on) {
-    try { localStorage.setItem(key, on ? "granted" : "denied"); }
-    catch (_) { /* private mode etc. — silently ignore */ }
-  }
-  function paint(t) {
-    var input  = document.getElementById("toggle-" + t.id);
-    var status = document.getElementById("status-" + t.id);
-    var on = read(t.key);
-    if (input)  input.checked = on;
-    if (status) {
-      status.dataset.on = String(on);
-      status.textContent = on ? "on" : "off";
-    }
-  }
-  function flash(id) {
-    var el = document.getElementById("flash-" + id);
-    if (!el) return;
-    el.classList.add("show");
-    setTimeout(function () { el.classList.remove("show"); }, 1200);
+  // Left by an earlier version of this page. Nothing ever read it.
+  try { localStorage.removeItem("defi:research:consent"); } catch (_) { /* storage is blocked, so there is nothing to remove */ }
+
+  if (!intel) {
+    // A switch drawn as off would claim a state that was never read.
+    input.parentNode.hidden = true;
+    state.dataset.on = "false";
+    state.textContent = "Unavailable";
+    note.textContent = "This setting could not be loaded. Reload the page to try again.";
+    return;
   }
 
-  TOGGLES.forEach(function (t) {
-    paint(t);
-    var input = document.getElementById("toggle-" + t.id);
-    if (!input) return;
-    input.addEventListener("change", function () {
-      write(t.key, input.checked);
-      paint(t);
-      flash(t.id);
-      try { window.dispatchEvent(new CustomEvent(t.eventName, { detail: { granted: input.checked } })); } catch (_) {}
-    });
+  function paint() {
+    var on = intel.getConsent() === "on";
+    input.checked = on;
+    state.dataset.on = String(on);
+    state.textContent = on ? "On" : "Off";
+    return on;
+  }
+
+  paint();
+  input.disabled = false;
+  input.addEventListener("change", function () {
+    var wanted = input.checked;
+    intel.setConsent(wanted ? "on" : "off");
+    var on = paint();
+    note.textContent = on !== wanted
+      ? "Your browser did not save this. Sharing is still " + (on ? "on" : "off") + ". Allow this site to store data, then try again."
+      : on ? "Saved. This browser now shares usage data." : "Saved. This browser does not share usage data.";
   });
-})();
+  // Changed in another tab, or by the dashboard's question.
+  window.addEventListener("storage", function () { paint(); });
+});
 </script>
