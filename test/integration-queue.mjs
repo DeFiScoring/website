@@ -6,14 +6,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { queue, readQueue, gitFacts } from "../scripts/integration-queue.mjs";
+import { queue, readQueue, gitFacts, mergeConflicts } from "../scripts/integration-queue.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let pass = 0, total = 0;
 const check = (name, ok, detail) => { total++; if (ok) pass++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `  →  ${JSON.stringify(detail)}`}`); };
 const codes = (r) => r.problems.map((p) => p.code).join();
 
-const BASE = { migrations: { "0001_a.sql": "b1", "0003_c.sql": "b3" }, slots: ["0001", "0002", "0003"], routes: [{ route: "/api/v1/x", method: "GET", owner_issue: 1 }], suites: ["one"], deferred: ["wait"], known: ["one", "wait", "helper"] };
+const BASE = { migrations: { "0001_a.sql": "b1", "0003_c.sql": "b3" }, slots: ["0001", "0002", "0003"], routes: [{ route: "/api/v1/x", method: "GET", owner_issue: 1 }], tables: [{ name: "t_base", owner_issue: 1, migration: "0001" }], suites: ["one"], deferred: ["wait"], known: ["one", "wait", "helper"] };
 const pr = (number, files = {}, over = {}) => ({
   number, changed: [...Object.keys(files).map((f) => `migrations/${f}`), ...(over.touch ?? [])],
   migrations: { ...BASE.migrations, ...files }, index: { slots: over.slots ?? Object.keys(files), routes: over.routes ?? [] }, suites: over.suites ?? [], deferred: over.deferred ?? [],
@@ -91,6 +91,46 @@ const pr = (number, files = {}, over = {}) => ({
     check("git: a base that does not resolve stops the report", /base absent/.test(threw ?? ""), threw);
     const broken = commit("broken", () => put("docs/contract-index.json", "{"));
     check("git: a head whose index does not parse is a problem, not an empty index", gitFacts(dir, broken, "base").error === "a JSON file does not parse");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/* ---------- names, tables and owners ---------- */
+{
+  const index = (number, index, was = {}) => ({ ...pr(number, {}, { touch: ["docs/contract-index.json"] }), index: { slots: [], routes: [], tables: [], ...index }, was });
+  const table = (owner_issue, migration = "0004", name = "t_new") => ({ tables: [{ name, owner_issue, migration }] });
+  check("one new table with one owner and migration in two pull requests is not a conflict", queue(BASE, [index(10, table(5)), index(11, table(5))]).ok);
+  const owners = queue(BASE, [index(10, table(5)), index(11, table(6))]);
+  check("one new table with two owners is a conflict that names both", codes(owners) === "table-collision" && owners.problems[0].prs.join() === "10,11", owners.problems);
+  check("one new table created by two migrations is a conflict", codes(queue(BASE, [index(10, table(5)), index(11, table(5, "0005"))])) === "table-collision");
+  const base1 = { routes: [{ route: "/api/v1/x", method: "GET", owner_issue: 1 }], tables: [{ name: "t_base", owner_issue: 1 }] };
+  const taken = queue(BASE, [index(10, { routes: [{ route: "/api/v1/x", owner_issue: 9 }], ...table(9, "0001", "t_base") }, base1)]);
+  check("changing the owner of a route or table on the base is refused", codes(taken) === "owner-changed,owner-changed", taken.problems);
+  const old = { routes: [{ route: "/api/v1/x", owner_issue: 7 }], tables: [{ name: "t_base", owner_issue: 7 }] };
+  check("an older branch that still carries a former owner is not a change", queue(BASE, [index(10, old, old)]).ok);
+  const odd = { ...pr(10), changed: ["migrations/0004-Bad.sql"], misnamed: ["0004-Bad.sql"] };
+  check("a migration with a malformed name is refused, not skipped", codes(queue(BASE, [odd])) === "slot-name");
+  check("a malformed name the pull request did not add is not its problem", queue(BASE, [{ ...pr(10), misnamed: ["0004-Bad.sql"] }]).ok);
+}
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "integration-queue-merge-"));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" }, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const branch = (name, from, files) => { git("checkout", "-qB", name, from); for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } git("add", "-A"); git("commit", "-qm", name); return git("rev-parse", "HEAD"); };
+  const INDEX = JSON.stringify({ migrations: [], routes: [], tables: [] });
+  try {
+    git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "root");
+    const start = branch("start", "HEAD", { "a.txt": "1\n2\n3\n", "b.txt": "1\n", "docs/contract-index.json": INDEX, "migrations/0001_a.sql": "SELECT 1;\n" });
+    const x = branch("x", start, { "a.txt": "x\n2\n3\n" }), y = branch("y", start, { "a.txt": "y\n2\n3\n" });
+    const far = branch("far", start, { "a.txt": "1\n2\nfar\n" }), stack = branch("stack", x, { "a.txt": "x\n2\nstack\n" });
+    const stale = branch("stale", start, { "b.txt": "stale\n" }), stale2 = branch("stale2", start, { "b.txt": "stale2\n" });
+    const odd = branch("odd", start, { "migrations/2_bad.sql": "SELECT 2;\n" });
+    git("branch", "-f", "base", branch("next", start, { "b.txt": "next\n" }));
+    const list = (...h) => h.map((head, i) => ({ number: i + 1, state: "open", head })), before = git("status", "--porcelain") + git("for-each-ref");
+    const told = (...h) => JSON.stringify(mergeConflicts(dir, list(...h), "base"));
+    check("merges: two branches that change one line differently are named with the file", told(x, y) === '[{"prs":[1,2],"files":["a.txt"]}]', told(x, y));
+    check("merges: different lines of one file, and a stack, need nothing", told(x, far) === "[]" && told(x, stack) === "[]", [told(x, far), told(x, stack)]);
+    check("merges: a branch that conflicts with the base is named once, not in every pair", told(stale, stale2) === '[{"prs":[1],"files":["b.txt"]},{"prs":[2],"files":["b.txt"]}]', told(stale, stale2));
+    check("merges: a closed pull request is not read, and no branch or file changes", mergeConflicts(dir, [{ number: 1, state: "closed", head: x }, { number: 2, state: "open", head: y }], "base").length === 0 && before === git("status", "--porcelain") + git("for-each-ref"));
+    check("git: a malformed migration name is read from the branch", codes(readQueue(dir, list(odd), "base")) === "slot-name");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 

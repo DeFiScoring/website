@@ -56,7 +56,14 @@ The command exits 1 on a conflict:
 | `slot-unrecorded` | A migration without an entry in that pull request's index |
 | `base-edited` | A migration on `main` is changed or removed |
 | `route-collision` | One new route with two owner issues |
+| `slot-name` | A migration whose file name is not `NNNN_name.sql` |
+| `table-collision` | One new table with two owners or two migrations |
+| `owner-changed` | A pull request changes the owner of a route or table on `main` |
 | `head-unreadable` | The pull request's commit is not in the clone; fetch it |
 
 Pull requests stacked on each other carry the same file. That is one request,
 not a conflict.
+
+Add `--merges` (about a minute) to list the pull requests that git cannot merge
+with `main` or with each other. Whoever merges second resolves them, so they do
+not change the exit code.

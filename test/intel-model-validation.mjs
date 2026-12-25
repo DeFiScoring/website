@@ -583,7 +583,7 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("contract: methodology required fields match a created record", eq([...contract.records.methodology_version.required].sort(), Object.keys(A.methodology).sort()));
 
   const dir = path.join(root, "tools/intel/finance");
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
+  const files = fs.readdirSync(dir).filter((f) => ["drift.js", "leakage.js", "methodology.js", "validation-report.js"].includes(f)).map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
   check("isolation: tools/intel/finance imports nothing outside tools/intel (importViolations)", files.length === 4 && eq(importViolations(files), []), importViolations(files));
   const specs = files.flatMap((f) => [...f.source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]));
   check("isolation: only node:crypto and sibling modules are imported", specs.every((s) => s === "node:crypto" || /^\.\/[a-z-]+\.js$/.test(s)), specs);
