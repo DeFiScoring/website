@@ -6,3 +6,5 @@
 - **Drift.** Re-running the same version reports drift, not progress.
 - Runs evaluated by their own operator or subject, incomplete runs and edited runs are rejected. Synthetic or mock runs never count as qualifying.
 - Fixture-only, offline; nothing runs in CI. Status: provisional.
+- Cohorts that repeat the same content, a run compared with itself, and a candidate measured before its baseline are rejected. Impossible dates are rejected too.
+- The command-line tools refuse input files that repeat a JSON key.

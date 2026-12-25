@@ -181,7 +181,7 @@ const a1 = args(g1, BASELINE);
   check("evidence assessed with another contract does not count under the accepted one", under(invented).contract_status === "qualified" && !qualifiedUnder(accepted, under(invented)) && qualifiedUnder(accepted, under(accepted)) && !qualifiedUnder(CONTRACT, under(accepted)));
   const digest = g1.digest, now = "2026-12-20T00:00:00Z";
   const a = assess({ contract: accepted, subject: digest, evidence: gateEvidence(digest), now, datasets: new Set([DATASET]), operators: ["ops-a"] });
-  check("promotion and INT-064 agree on when a policy is in force", policyAccepted(accepted) && promoteLevel({ contract: accepted, assessment: a, current: null, target: "L0" }).ok
+  check("promotion and INT-064 agree on when a policy is in force", policyAccepted(accepted) && promoteLevel({ contract: accepted, assessment: a, current: null, target: "L0", subject: digest, now }).ok
     && !policyAccepted(CONTRACT) && promoteLevel({ contract: CONTRACT, assessment: a, current: null, target: "L0" }).reason === "contract_provisional" && !policyAccepted({ ...CONTRACT, status: "qualified" }) && !policyAccepted(null));
   check("the committed policy is still provisional, so no promotion can take effect", CONTRACT.status === "provisional" && promote(newLog("effective"), approve(a1), NOW).refusal === "decision_not_effective");
 }

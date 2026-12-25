@@ -19,3 +19,4 @@
 - `receiptFromObservation()` maps a worker observation or a #245 archive entry
   onto a `history-receipt/1` receipt. Fields the envelope lacks are explicit
   unknowns (#746).
+- A reconstruction response now states the `as_of` of the item it rebuilds.
