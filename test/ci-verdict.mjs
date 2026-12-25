@@ -199,7 +199,7 @@ const goodFiles = () => ({
   "pages.yml": "on:\n  pull_request:\n  push:\njobs: {}\n",
   "attest.yml": "on:\n  pull_request:\n    paths: [x]\njobs: {}\n",
   "deploy.yml": "on:\n  push:\njobs: {}\n",
-  "intel-coverage.yml": "on:\n  pull_request:\n  push:\njobs: {}\n",
+  "intel-coverage.yml": "on:\n  push:\njobs: {}\n",
   "intel-infrastructure.yml": "on:\n  pull_request:\n    paths: [x]\n  workflow_dispatch:\njobs: {}\n",
 });
 const shape = (mut, rules = RULES) => { const f = goodFiles(); mut?.(f); return codes(checkWorkflowShape({ files: f, rules, load })); };
@@ -221,7 +221,7 @@ check("shape: a called workflow sharing ci.yml's concurrency group fails", shape
 check("shape: a new pull_request workflow outside the verdict and not listed as uncovered fails", shape((f) => { f["new.yml"] = "on: pull_request\njobs: {}\n"; }).includes("workflow-not-covered"));
 check("shape: a merge_group workflow outside the verdict fails too", shape((f) => { f["new.yml"] = "on:\n  merge_group:\njobs: {}\n"; }).includes("workflow-not-covered"));
 check("shape: an uncovered entry for a deleted workflow fails", shape((f) => { delete f["deploy.yml"]; }).includes("uncovered-stale"));
-check("shape: a pull_request workflow left out of the rules fails, e.g. the coverage workflow (#1077)", shape(null, { ...RULES, uncovered: RULES.uncovered.filter((u) => u.workflow !== "intel-coverage.yml") }).includes("workflow-not-covered"));
+check("shape: a pull_request workflow left out of the rules fails, e.g. the Pages workflow (#572)", shape(null, { ...RULES, uncovered: RULES.uncovered.filter((u) => u.workflow !== "pages.yml") }).includes("workflow-not-covered"));
 check("shape: a missing ci.yml is reported", shape((f) => { delete f["ci.yml"]; }).includes("verdict-workflow-missing"));
 check("shape: invalid YAML is reported", shape((f) => { f["tests.yml"] = "on: [\n"; }).includes("yaml-error"));
 
@@ -230,6 +230,12 @@ check("shape: a verdict workflow on pull_request_target fails (#131)", shape(edi
 
 // The real tree: ci.yml exists (#572) and must conform exactly.
 const realShape = checkWorkflowShape({ files: readWorkflows(ROOT), rules: RULES, load });
+{
+  // The coverage records repeat npm test. They run on main only (owner decision,
+  // 2026-12-24); npm test itself stays on every pull request through ci.yml.
+  const on = load(readWorkflows(ROOT)["intel-coverage.yml"]).on;
+  check("real tree: the coverage workflow runs on push to main only (#1077)", JSON.stringify(on) === '{"push":{"branches":["main"]}}', on);
+}
 check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
