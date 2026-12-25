@@ -231,7 +231,7 @@ export function evaluateNative(d, P, { as_of }) {
   if (!known(M) || M.state !== 'assessed' || !Array.isArray(M.steps) || !M.steps.length || M.steps.some((s) => !s) || !nonNegative(M.max_drawdown)) push('market_liquidity', 'insufficient', null, { reason: after(M) ? 'fact_after_evaluation_time' : 'depth_not_measured' });
   else if (age(M) > P.liquidity.max_age_days) push('market_liquidity', 'stale', null, { reason: 'depth_stale', as_of: M.as_of });
   else {
-    ladder = M.steps.map((s) => ({ notional: s.notional, state: s.state, best_cost_bps: s.state === 'assessed' ? s.best_cost_bps : null, venues_quoting: s.venues_quoting ?? null }));
+    ladder = M.steps.map((s) => ({ notional: fin(s.notional) ? s.notional : null, state: s.state, best_cost_bps: s.state === 'assessed' && fin(s.best_cost_bps) ? s.best_cost_bps : null, venues_quoting: fin(s.venues_quoting) ? s.venues_quoting : null }));
     const ref = M.steps.find((s) => s.notional === P.liquidity.reference_notional);
     if (!ref) push('market_liquidity', 'insufficient', null, { reason: 'reference_size_not_on_ladder', ladder });
     else if (!usableStep(ref)) push('market_liquidity', 'insufficient', null, { reason: 'reference_step_unreadable', ladder });
@@ -241,13 +241,13 @@ export function evaluateNative(d, P, { as_of }) {
       // An unknown venue share adds no severity, so it must lower confidence and be named (never read as a spread market).
       if (!fin(M.top_venue_share)) { lower = Math.max(lower, 1); notes.push('venue_share_unknown'); }
       push('market_liquidity', 'assessed', Math.max(costSev, venueSev, M.max_drawdown / P.liquidity.full_severity_drawdown * 100),
-        { reference_notional: ref.notional, reference_state: ref.state, top_venue_share: M.top_venue_share ?? null, max_drawdown: M.max_drawdown, ladder, as_of: M.as_of, source: M.source });
+        { reference_notional: ref.notional, reference_state: ref.state, top_venue_share: fin(M.top_venue_share) ? M.top_venue_share : null, max_drawdown: M.max_drawdown, ladder, as_of: M.as_of, source: M.source });
     }
   }
 
   return {
     ...base, subject_state: 'assessable', dimensions: dims, factors, notes: [...new Set(notes)], ladder,
-    confidence_level: LEVELS[Math.max(0, 2 - lower)], display: { market_cap_usd: d.market_cap_usd ?? null },
+    confidence_level: LEVELS[Math.max(0, 2 - lower)], display: { market_cap_usd: fin(d.market_cap_usd) ? d.market_cap_usd : null },
   };
 }
 

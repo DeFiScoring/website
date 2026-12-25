@@ -374,8 +374,7 @@ function measuredLimitProblems(l) {
 // ── review-queue hand-off (S14, worker/lib/review-queue.js) ─────────────────
 // Requests use the review queue's create-request shape:
 //   { type, subject_id, cause_ref, reason, due_at, source, links }
-// A breach has type "model_monitoring_breach", which ITEM_TYPES does not list
-// yet (requested from S14). The cause is the indicator and the version, so a
+// A breach has type "model_monitoring_breach". The cause is the indicator and the version, so a
 // breach that persists across publications stays one open item; the item
 // names the first breached window. Review-by overdue uses the existing
 // "model_card_review_due" type.
@@ -424,7 +423,32 @@ export function reviewQueueSink(items, createItem, now) {
   return { submit: (r) => { const res = createItem(items, r, now); if (res.created) items.push(res.item); return res; } };
 }
 
-/** Stand-in sink with the queue's dedupe rule (type|subject|cause while open), for producers tested before S14 adds the breach type. */
+/**
+ * The monitoring step after one publication: for every model version in the
+ * snapshot, compute the indicators from stored rows, store them, and hand each
+ * breach to the review queue. Rows are stored before anything is queued, and a
+ * rerun adds neither rows nor items, so a run that stopped half-way is simply
+ * run again. It reads the snapshot and never changes it.
+ *   limits: { <indicator>: { max | min, source } } — with none, every value reads "limit not set".
+ */
+export async function monitorPublication(db, { snapshot_id, limits = {}, sink, at }) {
+  if (typeof sink?.submit !== 'function') throw new GovernanceError('review_sink_required');
+  if (!at) throw new GovernanceError('at_required');
+  await snapshotRow(db, snapshot_id);
+  const { results } = await db.prepare('SELECT DISTINCT version_id FROM risk_snapshot_items WHERE snapshot_id = ? AND version_id IS NOT NULL ORDER BY version_id').bind(snapshot_id).all();
+  const versions = [];
+  for (const { version_id } of results) {
+    const review = await latestReview(db, version_id);
+    const keys = await db.prepare(`SELECT DISTINCT f.feature_key FROM risk_snapshot_items i JOIN evaluation_inputs ei ON ei.evaluation_id = i.evaluation_id
+       JOIN features f ON f.feature_id = ei.feature_id WHERE i.snapshot_id = ? AND i.version_id = ? ORDER BY f.feature_key`).bind(snapshot_id, version_id).all();
+    const evaluated = evaluateIndicators(await computeIndicators(db, { snapshot_id, version_id, reference_window: review?.reference_window ?? null, feature_keys: keys.results.map((r) => r.feature_key) }), limits);
+    await recordIndicators(db, evaluated, { at });
+    versions.push({ version_id, indicators: evaluated, items: await submitReviewRequests(breachRequests(evaluated), sink) });
+  }
+  return { snapshot_id, versions };
+}
+
+/** Stand-in sink with the queue's dedupe rule (type|subject|cause while open), for tests that need no queue. */
 export function memorySink() {
   const items = [];
   return {
