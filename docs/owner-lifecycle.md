@@ -159,11 +159,12 @@ ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `REC
 ## Not in this slice
 
 - **Running recovery anywhere.** It needs the waiting period (owner), the request-table migration slot (S03), the
-  recovery audit actions (owner of `audit.js`), and routes and notice delivery (S03).
+  recovery audit actions (owner of `audit.js`), and notice delivery (S03).
 - **Break-glass.** It is not built; see the owner decisions above.
 - **Identity-link requirement** for "verified" owners. This needs #238; "unlink identity" becomes a guarded path
   once identity links are modelled.
-- **Route wiring** and the account-deletion preflight in `worker/index.js`, deferred via #200.
+- **Turning the routes on.** They are in `worker/handlers/admin/governance.js` and answer 404 until
+  `ADMIN_ROLES_API_ENABLED` is `"true"`. The account-deletion check is on (`accountDeletionRefusal`).
 - **Retiring the implicit flag on row creation** (`worker/lib/auth.js`, at cut-over, requested). Per the issue's
   rollout, the legacy path stays until the designated owner completes the ceremony and the rehearsal on a
   non-production environment. `threat_model.md` and `SECRETS.md` now describe the ceremony and mark the legacy path
