@@ -37,6 +37,12 @@ const RISK_RUN_DELETES = [
   ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
 ];
 
+// Stored reports (migration 0072, #234). The history follows its report row.
+const REPORT_RECORD_DELETES = [
+  ["report_records", "DELETE FROM report_records WHERE owner_user_id = ?"],
+  ["report_record_events", "DELETE FROM report_record_events WHERE owner_user_id = ?"],
+];
+
 // Pro reports (migration 0070, #779 to #782). The member's own books go with
 // everything in them. In another owner's book only the member's access and
 // consents are removed: that owner's approval record keeps an opaque id.
@@ -73,14 +79,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064, 0066 and 0070 data atomically before the route revokes
+ * Delete migration 0060, 0064, 0066, 0070 and 0072 data atomically before the route revokes
  * the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -136,6 +142,7 @@ export const USER_SCOPED = [
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
+  ...REPORT_RECORD_DELETES,
   ...PRO_REPORT_DELETES,
 ];
 

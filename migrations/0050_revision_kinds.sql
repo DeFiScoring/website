@@ -1,6 +1,6 @@
--- PROPOSED (#252). Not a migration: S03 allocates the slot on #200 (0021 is
--- on main, so the S05-098 in-place edit is no longer possible).
--- Exercised by test/model-history.mjs against the node:sqlite D1 shim.
+-- 0050 revision kinds (#252). Slot allocated by session 03 on #200; moved from
+-- test/fixtures/model-history/, header rewritten and the no_replace trigger added.
+-- Exercised by test/model-history.mjs.
 --
 -- Why a revision was published, as a code (S10's REVISION_REASONS). A
 -- separate append-only table, not a column on risk_snapshots: snapshots are
@@ -20,3 +20,7 @@ WHEN (SELECT revision_of FROM risk_snapshots WHERE snapshot_id = NEW.snapshot_id
 BEGIN SELECT RAISE(ABORT, 'risk_snapshot_revision_kinds: only a published revision has a kind'); END;
 CREATE TRIGGER IF NOT EXISTS risk_snapshot_revision_kinds_no_update BEFORE UPDATE ON risk_snapshot_revision_kinds BEGIN SELECT RAISE(ABORT, 'risk_snapshot_revision_kinds: append-only'); END;
 CREATE TRIGGER IF NOT EXISTS risk_snapshot_revision_kinds_no_delete BEFORE DELETE ON risk_snapshot_revision_kinds BEGIN SELECT RAISE(ABORT, 'risk_snapshot_revision_kinds: append-only'); END;
+-- INSERT OR REPLACE deletes the stored row without firing the delete trigger.
+CREATE TRIGGER IF NOT EXISTS risk_snapshot_revision_kinds_no_replace BEFORE INSERT ON risk_snapshot_revision_kinds
+WHEN EXISTS (SELECT 1 FROM risk_snapshot_revision_kinds WHERE snapshot_id = NEW.snapshot_id)
+BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: risk_snapshot_revision_kinds (append-only, this row is already recorded)'); END;

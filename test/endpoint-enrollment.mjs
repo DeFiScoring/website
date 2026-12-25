@@ -174,6 +174,8 @@ check("the active registry configuration agrees with the canary transition",
 check("canary endpoint is routable for its verified capability", await routableFor(H));
 r = await increase(env, P, H, { reason: "canary healthy" });
 check("increase 1 → serving 1000 bps", r.state === "serving" && (await bps(H)) === 1000);
+check("an increase on an old shadow report is refused and changes nothing",
+  (await code(() => increase(env, P, H, { reason: "later", now: Date.now() + 1e12 }))) === "shadow_report_stale" && (await bps(H)) === 1000);
 r = await increase(env, P, H, { reason: "still healthy" });
 check("increase 2 → serving 5000 bps", (await bps(H)) === 5000);
 check("the infrastructure operator cannot roll back (owner only)", (await code(() => rollBack(env, O, H, { reason: "role" }))) === "forbidden");
@@ -497,6 +499,31 @@ delete env.STEP_UP_ENFORCE;
   check("probe: an adapter's own wrong_network refusal is recorded as wrong_genesis / wrong_network, not identity_unavailable",
     JSON.stringify([g.identity.problems, n.identity.problems, u.identity.problems]) === JSON.stringify([["wrong_genesis"], ["wrong_network"], ["identity_unavailable"]]),
     [g.identity.problems, n.identity.problems, u.identity.problems]);
+}
+
+// ---- shadow evidence must be a real comparison, and recent -----------------------------------
+{
+  await run("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES ('fx-evid', 'fx-evid', 'https_rpc', 'designated_owner', 0, 0)");
+  const E = "EVID", shadow = (o = {}) => runShadow(env, O, E, { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples(), ...o });
+  await register(env, O, spec(E, "fx-evid"), { reason: "evidence cases" });
+  await startVerification(env, O, E, { reason: "checks" });
+  await recordVerification(env, O, E, sim(), { reason: "probe" });
+  check("shadow: an endpoint cannot be its own reference", (await code(() => shadow({ referenceEndpointId: E }))) === "reference_is_candidate" && (await code(() => shadow({ candidate: reference }))) === "reference_is_candidate");
+  const same = await shadow({ samples: Array.from({ length: 25 }, () => samples(1)[0]) });
+  check("shadow: one question asked 25 times is one sample and does not pass", !same.passed && same.samples === 1, same);
+  const bare = (s) => ({ ...s, getBalanceAt: async (q) => ({ ...(await s.getBalanceAt(q)), block: null }) });
+  const noHash = await shadow({ candidate: bare(sim()) });
+  check("shadow: candidate answers with no block hash are errors, not agreement", !noHash.passed && noHash.errors === 25, noHash);
+  const noRef = await shadow({ reference: bare(sim()) });
+  check("shadow: samples whose reference has no block hash are not counted", !noRef.passed && noRef.samples === 0, noRef);
+  check("shadow: a full comparison passes", (await shadow()).passed);
+
+  // Quarantine and re-verify: the report from before no longer supports an approval.
+  await quarantine(env, P, E, { reason: "maintenance" });
+  await startVerification(env, O, E, { reason: "return", now: Date.now() + 10 });
+  await recordVerification(env, O, E, sim(), { reason: "probe" });
+  const canary = async () => code(async () => approveCanary(env, P, E, { reason: "back", stepUpGrant: await stepUp(P, "traffic.allocate", E, { kind: "approve_canary", from_bps: 0, to_bps: 100 }) }));
+  check("canary: a shadow report from before the latest verification is refused", (await canary()) === "shadow_report_predates_verification", await canary());
 }
 
 // ---- summary for the console, policy table, audit chain ------------------------------------

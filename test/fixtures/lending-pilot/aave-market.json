@@ -220,7 +220,7 @@
    "debt_reserve": "USDC",
    "collateral_reserve": "WETH",
    "debt_to_cover": "1000000000",
-   "collateral_seized": "350000000000000000",
+   "collateral_seized": "350000000000000000", "receive_a_token": true,
    "hash": "fx-h-20999900"
   }
  ],

@@ -52,7 +52,7 @@ registry:
 
 - An endpoint that the registry has quarantined, retired, seen on the wrong network, or that lost the
   capability is **excluded**, however fresh the cached policy (`status: degraded`).
-- If `revocation.asOf` is missing or older than `maxRevocationAgeMs` (default 5 min), the result is
+- If `revocation.asOf` is missing, or further than `maxRevocationAgeMs` (default 5 min) from now in either direction, the result is
   `fail_closed` and the router serves nothing.
 - `no_policy` when the scope has no active revision; `no_eligible_endpoint` when nothing remains.
 
