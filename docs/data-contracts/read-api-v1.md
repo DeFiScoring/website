@@ -229,6 +229,28 @@ Reproduce with `node test/read-api-v1.mjs`; it prints a `MEASURE` line. Syntheti
 
 The list loads names, labels, published deployments, lifecycle events and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
 
+**Rows read** come from D1 itself, in the local Cloudflare runtime. The shim
+cannot report them. Reproduce with `node scripts/measure-read-api.mjs` (about
+15 seconds). Synthetic assets, one published ranking:
+
+| Request | Bytes, 25 | Statements, 25 | Rows read, 25 | Bytes, 100 | Statements, 100 | Rows read, 100 |
+|---|---:|---:|---:|---:|---:|---:|
+| Asset list, whole catalogue | 30301 | 7 | 254 | 119480 | 7 | 1004 |
+| Asset list, 10 per page | 12639 | 7 | 254 | 12662 | 7 | 1004 |
+| Asset search | 13696 | 7 | 254 | 13697 | 7 | 1004 |
+| One asset | 2443 | 14 | 20 | 2443 | 14 | 20 |
+| Ranking, whole cohort | 17790 | 8 | 229 | 65949 | 8 | 904 |
+| Ranking, 10 per page | 8369 | 8 | 229 | 8376 | 8 | 904 |
+| Ranking by snapshot id | 17836 | 8 | 229 | 65995 | 8 | 904 |
+| One capitalization | 1447 | 6 | 19 | 1447 | 6 | 56 |
+| Capitalization history | 738 | 2 | 28 | 738 | 2 | 103 |
+
+The first measurement read 435 rows more for every check that a table exists,
+because it asked `sqlite_master`, which has no index. One asset made that check
+five times and read 2,195 rows; it now reads 20. The checks now name the table
+instead, and `test/read-api-v1.mjs` and `test/read-api-v1-caps.mjs` fail if a public read asks
+`sqlite_master` again.
+
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
 ## Router registration and exposure policy

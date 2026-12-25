@@ -426,8 +426,11 @@ async function coverageRows(db, snapshotId) {
   return results.length ? results : null;
 }
 
+// `name` is always one of this file's own table names, never request input.
+// LIMIT 0 reads no row; asking sqlite_master reads the whole schema (#157).
 async function tableExists(db, name) {
-  return !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first());
+  try { await db.prepare(`SELECT 1 FROM ${name} LIMIT 0`).first(); return true; }
+  catch (e) { if (/no such table/i.test(String(e && e.message))) return false; throw e; }
 }
 
 async function obsRow(db, table, id) {
