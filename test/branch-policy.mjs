@@ -24,7 +24,9 @@ check("policy: the one required check is CI verdict, from GitHub Actions", POLIC
   POLICY.required_checks[0].producer === "github-actions" && POLICY.required_checks[0].integration_id === ACTIONS_APP_ID);
 check("policy: its name is the verdict name in .github/ci-verdict.json", POLICY.required_checks[0].name === readRules(ROOT).verdict_name && POLICY.required_checks[0].job === readRules(ROOT).verdict_job);
 check("policy: Workers Builds is listed as not required", POLICY.not_required.some((n) => n.name === "Workers Builds: defiscoring"));
-check("policy: owner decisions stay open (approvals, up to date vs queue) and the queue is off", POLICY.required_approvals.decision === "owner" && POLICY.strict_up_to_date.decision === "owner" && POLICY.merge_queue.enabled === false);
+check("policy: approvals stay an open owner decision", POLICY.required_approvals.decision === "owner" && POLICY.required_approvals.value === null, POLICY.required_approvals);
+check("policy: the owner keeps up-to-date branches off (2026-12-23, replacing 2026-12-16) and the queue off (#549)", POLICY.strict_up_to_date.value === false && POLICY.strict_up_to_date.decision === "owner" &&
+  POLICY.strict_up_to_date.decided_on === "2026-12-23" && POLICY.merge_queue.enabled === false, POLICY.strict_up_to_date);
 const bad = (mut) => { const p = clone(POLICY); mut(p); return codes(validatePolicy(p)); };
 check("policy rejects: a check not pinned to GitHub Actions", bad((p) => { p.required_checks[0].integration_id = 1; }).includes("check-not-pinned-to-actions"));
 check("policy rejects: a name both required and not required", bad((p) => { p.not_required.push({ name: "CI verdict", reason: "conflicting entry here" }); }).includes("required-and-not-required"));
@@ -57,12 +59,12 @@ check("compare (today): main-unprotected, no pull-request rule, CI verdict missi
   got.find((x) => x.code === "protection-unreadable").level === "unknown", got);
 const RULESET = [
   { type: "pull_request", parameters: { required_approving_review_count: 0 } },
-  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: "CI verdict", integration_id: ACTIONS_APP_ID }] } },
+  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "CI verdict", integration_id: ACTIONS_APP_ID }] } },
   { type: "non_fast_forward" }, { type: "deletion" },
 ];
 const PROTECTED = { name: "main", protected: true, protection: { enabled: true, required_status_checks: { enforcement_level: "everyone", contexts: ["CI verdict"], checks: [{ context: "CI verdict", app_id: ACTIONS_APP_ID }] } } };
 got = compare({ policy: POLICY, branch: PROTECTED, rules: RULESET });
-check("compare: a ruleset with the pull-request rule, CI verdict from Actions, up to date, no force push or deletion → no finding", got.length === 0, got);
+check("compare: a ruleset with the pull-request rule, CI verdict from Actions, up to date off as agreed, no force push or deletion → no finding", got.length === 0, got);
 got = compare({ policy: POLICY, branch: PROTECTED, rules: RULESET, protection: TODAY.protection });
 check("compare: an unreadable protection endpoint is unknown, never matching", codes(got).join() === "protection-unreadable" && got[0].level === "unknown", got);
 {
@@ -75,9 +77,16 @@ check("compare: an unreadable protection endpoint is unknown, never matching", c
   r[1].parameters.required_status_checks = [{ context: "CI verdict", integration_id: ACTIONS_APP_ID }, { context: "Workers Builds: defiscoring", integration_id: 5 }];
   got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: r });
   check("compare: Workers Builds required → attention", codes(got).join() === "not-required-is-required:Workers Builds: defiscoring", got);
-  const s = clone(RULESET); s[1].parameters.strict_required_status_checks_policy = false;
+  const s = clone(RULESET); s[1].parameters.strict_required_status_checks_policy = true;
   got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: s });
-  check("compare: not up to date and no merge queue → attention", codes(got).join() === "not-up-to-date-and-no-queue", got);
+  check("compare: up to date turned on against the recorded decision → attention", codes(got).join() === "up-to-date-on-but-not-agreed", got);
+  s[1].parameters.strict_required_status_checks_policy = false;
+  for (const value of [null, true]) {
+    got = compare({ policy: { ...POLICY, strict_up_to_date: { value, decision: "owner" } }, branch: { ...PROTECTED, protection: { enabled: false } }, rules: s });
+    check(`compare: a policy of ${value} with neither up to date nor a queue → attention`, codes(got).join() === "not-up-to-date-and-no-queue", got);
+  }
+  got = compare({ policy: { ...POLICY, strict_up_to_date: { value: null, decision: "owner" } }, branch: { ...PROTECTED, protection: { enabled: false } }, rules: s });
+  check("compare: …and with the decision still open, the same", codes(got).join() === "not-up-to-date-and-no-queue", got);
   got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: [...s, { type: "merge_queue" }] });
   check("compare: a merge queue the policy has not agreed → attention", codes(got).join() === "merge-queue-on-but-not-agreed", got);
   got = compare({ policy: POLICY, branch: { ...PROTECTED, protection: { enabled: false } }, rules: RULESET.slice(0, 2) });

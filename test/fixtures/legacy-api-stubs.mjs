@@ -71,6 +71,8 @@ export function installStubs() { globalThis.fetch = async (input, init) => {
       { id: "v2", created: nowSec() - 90 * DAY, space: { id: "uniswap" } },
     ] } });
   }
+  // The public RPC nodes the wallet read falls back to: an empty answer, as an unreachable node gives.
+  if (["ethereum-rpc", "arbitrum-one-rpc", "polygon-bor-rpc"].some((h) => host === `${h}.publicnode.com`)) return J({}, 503);
   unexpected.push(u);
   return J({});
 };
