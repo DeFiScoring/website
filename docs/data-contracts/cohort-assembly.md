@@ -9,7 +9,7 @@ Nothing calls these modules in production. There is no route, no cron entry and 
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`.
+4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 
@@ -34,6 +34,7 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | No inclusion decision | `pending` |
 | Excluded or unranked by policy | `excluded`, with the policy's reason |
 | Included, and a wrapper, receipt or bridged copy of another asset with evidence | `excluded`, `duplicate-representation`; `inputs.represents` names the other asset |
+| Included, with primary class `rwa` | `excluded`, `separate-rwa-cohort`, with or without usable inputs. It is ranked only in the RWA cohorts (#171); owner decision, 2026-12-23. A stablecoin that also carries the `rwa` label is ranked here, once |
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
@@ -51,7 +52,9 @@ An open correction request that no steward has marked disputed does not withhold
 - **Several deployments.** A figure that names a chain is one leg and never stands for the whole. The whole-asset figure must agree exactly with the legs. It may be the net figure (equal to the native legs) or the gross one (the bridged legs are then subtracted as amounted entries under the #164 contract).
 - A missing leg, two deployments on one chain, a mismatch or a missing escrow figure withholds the row.
 
-**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. A slot for that table has to be requested on #200.
+**The rule stays strict** (owner decision, 2026-12-23): a source's whole-asset figure never replaces a missing leg or escrow balance.
+
+**Escrow balances** are read from `escrow_observations` ([contract](escrow-observations.md)). The table is empty: no account is approved and no collector exists. Until both change, every asset with a bridged deployment is withheld.
 
 ## The gate
 
@@ -60,7 +63,7 @@ An open correction request that no steward has marked disputed does not withhold
 | Gate | Needs |
 |---|---|
 | `integrity`, `completeness` | Rows and header match the content hash; the crawl is complete; at least one ranked row. |
-| `reconciliation` | Every ranked row recomputes from the stored rows it cites. |
+| `reconciliation` | Every ranked row recomputes from the stored rows it cites, and every bridged leg equals the escrow rows it cites. |
 | `source-rights` | Each cited source is cleared by the licence register for both `page` and `api` at the time of publication. |
 | `coverage` | Every ranked cap is attributed to a chain and the chains add up to the cohort. |
 | `numeric` | A recorded threshold with a `decision_ref` for `entity_coverage` (min), `withheld_rate` (max) and `unexplained_rank_changes` (max), and a measured value that meets it. **All three are unset.** |

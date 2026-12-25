@@ -187,8 +187,8 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
     /e\.high_risk === true/.test(rs) && /e\.band/.test(rs) && scan.sites.every((s) => s.file !== "assets/js/risk-scanner.js"), scan.sites.filter((s) => s.file === "assets/js/risk-scanner.js"));
   check("the Worker exposure band is protocol-score.js band() (80/50 unchanged)",
     protocolBand(80) === "green" && protocolBand(79) === "yellow" && protocolBand(50) === "yellow" && protocolBand(49) === "red");
-  check("worker/index.js sets high_risk on each exposure from the Worker's own cut-off",
-    /high_risk:\s*typeof sc\.score === "number" && sc\.score < 60/.test(read("worker/index.js")));
+  check("worker/handlers/exposure.js sets high_risk on each exposure from the Worker's own cut-off",
+    /high_risk:\s*typeof sc\.score === "number" && sc\.score < 60/.test(read("worker/handlers/exposure.js")));
 }
 
 // ── synthetic scripts fail the scan ────────────────────────────────────────
@@ -206,8 +206,8 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const changed = scan.sites.map((s) => s.site === "assets/js/ai-auditor.js#bandFor" ? { ...s, cutoffs: [79, 50] } : s);
   const ch = inventoryProblems({ ...scan, sites: changed }, inv);
   check("a changed cut-off fails", ch.some((p) => p.startsWith("cut-offs differ for assets/js/ai-auditor.js#bandFor")), ch);
-  const stale = inventoryProblems({ ...scan, sites: scan.sites.filter((s) => s.site !== "assets/js/profiler.js#localSummary") }, inv);
-  check("a removed scorer leaves a stale entry that fails", stale.some((p) => p.startsWith("stale inventory entry assets/js/profiler.js#localSummary")), stale);
+  const stale = inventoryProblems({ ...scan, sites: scan.sites.filter((s) => s.site !== "assets/js/ai-auditor.js#bandFor") }, inv);
+  check("a removed scorer leaves a stale entry that fails", stale.some((p) => p.startsWith("stale inventory entry assets/js/ai-auditor.js#bandFor")), stale);
   const table = inventoryProblems(merged({ file: "assets/js/new-module.js", text: "var ROWS = [{ grade: 'A', floor: 700 }, { grade: 'B', floor: 300 }];\n" }), inv);
   check("an unlisted band table fails", table.some((p) => p.startsWith("unlisted band table in assets/js/new-module.js")), table);
   const moved = inventoryProblems({ ...scan, tables: scan.tables.map((t) => t.file === "assets/js/rwa-grade-bands.js" ? { ...t, floors: [800, 740, 700, 650, 600, 550, 500] } : t) }, inv);
@@ -333,7 +333,13 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const good = await run(base);
   check("alignment: eligible allocation preserves the existing local formula and AI fallback", good.score === 100 && good.source === "local" && requests === 1);
   const src = functionSource(read("assets/js/dashboard-risk.js"), "bandFor");
-  const bandFor = new Function(`${src}; return bandFor;`)();
+  const bandFor = new Function("window", `${src}; return bandFor;`)(box.window);
+  check("alignment: the label and the sentence read one table: dashboard-risk.js holds no cut-off, and every value from 0 to 100 keeps its sentence",
+    !scanSource("assets/js/dashboard-risk.js", read("assets/js/dashboard-risk.js")).sites.length &&
+    Array.from({ length: 101 }, (_, i) => i).every((i) => box.window.DefiProfiler.alignmentRow(i).summary("X", []).startsWith(
+      i >= 85 ? "Your portfolio is closely aligned" : i >= 65 ? "Slight drift" : i >= 40 ? "Meaningful drift" : "Portfolio is significantly off")));
+  const page = read("dashboard/risk-profiler.html");
+  check("alignment: the risk page loads the table before the script that reads it", page.indexOf("/assets/js/profiler.js") > 0 && page.indexOf("/assets/js/profiler.js") < page.indexOf("/assets/js/dashboard-risk.js"));
   check("alignment: all 101 values keep the target labels without wallet-credit classes",
     Array.from({ length: 101 }, (_, i) => i).every(i => {
       const b = bandFor(i);
@@ -373,7 +379,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const open = {
     private_copy: count("private_copy"),
     typed_cutoff: count("typed_cutoff"),
-    unregistered: count("unregistered"),
+    unregistered: count("unregistered") + Object.values(inv.shared_tables).filter((t) => t.state === "unregistered").length,
     severity_conflict_files: Object.values(inv.severity_label_files).filter((v) => v.startsWith("conflict")).length,
     band_class_conflict_files: Object.values(inv.wallet_band_class_files).filter((v) => v.startsWith("conflict")).length,
     unregistered_scale_maps: inv.scale_maps.filter((m) => m.state === "unregistered").length,
@@ -386,7 +392,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
   // scale map, one composite); it was removed on the owner's decision of
   // 2026-12-18, so both counts are 0.
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);

@@ -1,9 +1,9 @@
 /* DeFi Scoring – health-score.js
  *
  * Drives the #defi-health widget defined by _includes/health-score.html.
- * Computes the 300–850 score by POSTing the connected wallet to the Worker
- * /api/health-score endpoint, then renders gauge, pillar breakdown,
- * adjustments list, and a Chart.js trend line (D1-backed history).
+ * Reads the 300–850 score from GET /api/wallet-score (#180), then renders the
+ * gauge, pillar breakdown, adjustments list, and a Chart.js trend line from
+ * GET /api/health-score/{wallet}/history. No page includes the widget today.
  */
 (function () {
   if (window.__defiHealthInit) return;
@@ -192,12 +192,7 @@
     const base = (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
     setNotice("Computing your DeFi Health Score across Aave, Uniswap V3, Snapshot, and Etherscan…");
     try {
-      const res = await fetch(base + "/api/health-score", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallet }),
-      });
-      const data = await res.json();
+      const { data } = await read(base + "/api/wallet-score?wallet=" + encodeURIComponent(wallet));
       if (!data.success) throw new Error(data.error || "compute failed");
       // #173: the current engine withholds a number for a wallet with no
       // on-chain footprint or when every source failed. Show that, not a gauge.
@@ -206,6 +201,12 @@
         setNotice(data.explanation || (data.reason === "data_unavailable"
           ? "None of our data sources answered for this wallet, so no score was computed. Try again later."
           : "This wallet has no on-chain history yet, so there is nothing to score."));
+        return;
+      }
+      // #820: a price feed has stopped, so this is not a current score.
+      if (data.current_score_hold) {
+        $("defi-health-body").hidden = true;
+        setNotice("Current scores are paused because a price feed has stopped. Your score history is unaffected. Try again later.");
         return;
       }
       setNotice(null);
@@ -220,23 +221,38 @@
       bandEl.className = "defi-health__band defi-health__band--" + meta.key;
       renderBreakdown(data.pillars);
       renderAdjustments(data.adjustments);
-      renderChart(data.history || []);
+      loadHistory(base, wallet).then(renderChart);
       $("defi-health-methodology").textContent = data.methodology || "";
       // `band` was never defined here, so every successful render threw at
       // this line and the widget reported "Couldn't compute score".
       setShareLink(data.score, meta.label, wallet);
       // Anonymized telemetry (no-op unless the user opted in via the consent banner).
       if (window.DefiIntel) window.DefiIntel.log("score_render", { defiScore: data.score, metadata: { band: meta.key } });
-      if (!data.persisted) {
-        // Surface, but don't block: D1 might not be configured yet.
+      if (!data.scan_scope || !data.scan_scope.persisted) {
+        // Surface, but don't block: a partial scan is never stored.
         const note = $("defi-health-notice");
         note.hidden = false;
         note.className = "defi-health__notice";
-        note.textContent = "Note: score history isn't being persisted (D1 not configured on the Worker yet).";
+        note.textContent = data.status === "partial"
+          ? "Some data sources did not answer, so this score is incomplete and is not added to the history."
+          : "This score was not added to the history.";
       }
     } catch (e) {
       setNotice("Couldn't compute score: " + e.message, true);
     }
+  }
+
+  async function read(url) {
+    const res = await fetch(url);
+    return { ok: res.ok, data: await res.json() };
+  }
+
+  // The trend is extra: when it cannot be read, the score still shows.
+  async function loadHistory(base, wallet) {
+    try {
+      const { ok, data } = await read(base + "/api/health-score/" + encodeURIComponent(wallet) + "/history?days=30");
+      return (ok && data.history) || [];
+    } catch (e) { return []; }
   }
 
   function setConnectedUI(addr) {

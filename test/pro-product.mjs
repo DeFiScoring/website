@@ -19,7 +19,7 @@ import { PLAN_FIXTURES, ADMISSION } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
-import { publicStatus, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
+import { publicStatus, correctionsView, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
 import { previewModel, defaultLayout } from "../assets/js/pro/composer.js";
 
 const results = [];
@@ -132,6 +132,22 @@ check("#812 first seen never becomes wallet creation", /not wallet creation/.tes
 check("#812 allowances read-only; delegation version history recorded", sm.allowances.every((a) => a.read_only) && sm.contexts.length === 3);
 check("#812 execution-context change invalidates a comparison", !L2.comparable("2026-01-01", "2026-12-01").ok && L2.comparable("2026-07-01", "2026-12-01").ok);
 check("#812 monitored address is not verified ownership; history never complete", sm.address_kind === "monitored_address" && sm.history_complete === false);
+{
+  const mk = "aave-v3:ethereum", ledger = (...rows) => { const L = createLedger("0xm"); for (const [kind, result, at] of rows) L.record({ kind, market: mk, from: "2026-01-01", to: at, result, at }); return L.marketCoverage([mk])[0]; };
+  const both = [["borrowing", "observed", "2026-12-01"], ["liquidation", "observed_zero", "2026-12-02"]];
+  check("#812 borrowing found and no liquidations is an assessed market, never a true zero", ledger(...both).state === "assessed" && ledger(...both.slice().reverse()).state === "assessed", ledger(...both));
+  const liq = ledger(["liquidation", "observed_zero", "2026-12-01"]);
+  check("#812 no liquidations alone does not say there was no borrowing", liq.state === "unknown" && liq.reason === "borrowing_not_scanned", liq);
+  const later = ledger(["borrowing", "observed_zero", "2026-12-01"], ["borrowing", "partial", "2026-12-05"]);
+  check("#812 a later partial read leaves the last complete result and its date, and is shown", later.state === "observed_zero" && later.last_success === "2026-12-01" && later.reason === "later_read_partial", later);
+  const early = ledger(["borrowing", "failed", "2026-11-01"], ["borrowing", "observed", "2026-12-01"]);
+  check("#812 a failed read before the last success is not reported as later", early.state === "assessed" && early.reason === undefined, early);
+  const june = createLedger("0xj"); june.setContext({ context: "eoa", at: "2026-06-01" });
+  const vague = createLedger("0xv"); vague.setContext({ context: "eoa", at: "2026-01-01" }); vague.setContext({ context: "unknown", at: "2026-05-01" }); vague.setContext({ context: "eoa", at: "2026-06-01" });
+  check("#812 a window is comparable only when the account type is known for all of it",
+    [createLedger("0xn"), june].every((L) => L.comparable("2026-01-01", "2026-12-01").reason === "execution_context_unknown") && june.comparable("2026-07-01", "2026-12-01").ok
+    && !vague.comparable("2026-02-01", "2026-12-01").ok && vague.comparable("2026-05-15", "2026-05-20").reason === "execution_context_unknown" && vague.comparable("2026-07-01", "2026-12-01").ok);
+}
 // Counts and omission reasons match the Pro preview.
 const ledgerRows = L2.marketCoverage().map((c) => ({ id: c.market, kind: "holding", status: c.state === "assessed" || c.state === "observed_zero" ? "assessed" : "missing", reason: c.reason, value: "0" }));
 const lrev = buildRevision({ book_id: "bk_l", audience: "owner", currency: "USD", cutoff: NOW, observed_at: NOW, model: { id: "ledger", version: "1" }, positions: ledgerRows }).revision;
@@ -205,6 +221,27 @@ const lt2 = lookThroughClaims([{ id: "h", wrapper: "pos", units: "1" }], { pos: 
   { to: "ETH", units: "1" }, { to: "ETH", units: "2", kind: "pending_withdrawal" }, { to: "USDC", units: "30", kind: "fee_receivable" },
   { to: "USDC", units: "100", kind: "margin_restricted" }, { to: "SYN", units: "5", status: "inaccessible", reason: "leg_inaccessible" },
 ] } }, { ETH: { price: "2000" }, USDC: { price: "1" } });
+{
+  // Missing is not zero: a position nobody could read never comes back as a complete value (#815).
+  const A = { ETH: { price: "2000" } }, eth = { to: "ETH", units: "1", kind: "principal" };
+  const one = (w, h = {}) => { try { return lookThroughClaims([{ id: "h", wrapper: "v", units: "10", ...h }], { v: w }, A); } catch (e) { return { threw: e.message, unresolved: [] }; } };
+  const gap = (r, reason) => r.conclusion === "withheld" && r.unresolved.length === 1 && r.unresolved[0].reason === reason && r.unresolved[0].holding === "h" && r.nav === "0";
+  const cases = [
+    ["a wrapper with no legs", one({ total_units: "10", legs: [] }), "no_legs"],
+    ["a wrapper whose legs were not read", one({ total_units: "10" }), "no_legs"],
+    ["a wrapper with no supply", one({ total_units: "0", legs: [eth] }), "no_supply"],
+    ["a wrapper whose supply was not read", one({ total_units: null, legs: [eth] }), "no_supply"],
+    ["more units than the wrapper issued", one({ total_units: "10", legs: [eth] }, { units: "20" }), "units_exceed_supply"],
+    ["a holding whose units were not read", one({ total_units: "10", legs: [eth] }, { units: null }), "no_units"],
+    ["a leg whose units were not read", one({ total_units: "10", legs: [{ ...eth, units: null }] }), "no_units"],
+    ["a leg of a kind this trace does not know", one({ total_units: "10", legs: [{ ...eth, kind: "queued_exit" }] }), "unknown_kind"],
+  ];
+  for (const [name, r, reason] of cases) check(`${name} is unresolved value, never zero or cash`, gap(r, reason), r);
+  const mixed = one({ total_units: "10", legs: [eth, { ...eth, units: null }] });
+  check("the legs that were read still count beside the one that was not", mixed.nav === "2000" && mixed.conclusion === "withheld", mixed);
+  const zero = one({ total_units: "10", legs: [{ ...eth, units: "0" }] });
+  check("a leg read as zero is a known zero", zero.nav === "0" && zero.conclusion === "complete", zero);
+}
 const av = availability(lt2.rows);
 check("#815 pending withdrawal, LP fees and restricted margin are never cash now", av.available_now === "2000" && av.pending === "4000" && av.receivable === "30" && av.restricted === "100");
 check("#815 inaccessible leg stops its conclusion", lt2.conclusion === "withheld" && lt2.unresolved[0].reason === "leg_inaccessible");
@@ -265,6 +302,7 @@ check("#817 report creation and personal PDF/CSV/JSON are explicit Pro benefits"
 check("#817 restricted features shown as separate permissions; full Enterprise label", row("sign").cells.enterprise === "separate" && cmp.plans.find((p) => p.id === "enterprise").label === "Enterprise");
 check("#817 local exports remain available on every plan", ["free", "pro", "plus", "enterprise"].every((p) => row("rwa_local_export").cells[p] === "included"));
 for (const [label, ctx] of [["Free", { account: { id: "u", plan: "free" } }], ["solo Pro", { account: { id: "u", plan: "pro" } }], ["Plus", { account: { id: "u", plan: "plus" } }], ["restricted enterprise", { account: { id: "u", plan: "enterprise" }, sources: [{ id: "s", permits: ["client"] }] }]]) {
+  ctx.flags = { pro_reports: true };
   const plan = ctx.account.plan;
   const tableSays = row("create").cells[plan] === "included";
   const btn = reportButton(ctx).enabled;
@@ -295,13 +333,13 @@ check("#817 no paid operation starts from a disabled capability", reportButton({
   const trial = billingState({ plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z" }, { now: NOW });
   check("#817 expiring trial warns with days left; unknown end date is said", trial.state === "trial" && trial.days_left === 2 && /ends in 2 days/.test(trial.message) && /unknown/.test(billingState({ plan: "pro", status: "trialing" }, { now: NOW }).message));
   check("#817 seats: ok, full, over and unknown", seatState({ total: 5, used: 3 }).available === 2 && seatState({ total: 5, used: 5 }).state === "full" && seatState({ total: 5, used: 7 }).state === "over" && /Nobody is removed automatically/.test(seatState({ total: 5, used: 7 }).message) && seatState({ total: "5", used: 1 }).state === "unknown" && seatState(null).state === "not_applicable");
-  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, seats: { total: 5, used: 9 } }, "create").ok === true);
+  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, flags: { pro_reports: true }, seats: { total: 5, used: 9 } }, "create").ok === true);
   check("#817 AI usage not offered on Pro, separate note that reports use no AI", aiUsage(null).state === "not_offered" && /built without AI/.test(aiUsage(null).note));
   check("#817 AI usage within allowance: remaining and no extra charge", (() => { const a = aiUsage({ included: 200, used: 57 }); return a.state === "available" && a.remaining === 143 && a.cost === "none"; })());
   check("#817 AI usage beyond allowance with no unit price: cost unknown, never zero", (() => { const a = aiUsage({ included: 200, used: 230 }); return a.state === "exhausted" && a.extra === 30 && a.cost === "unknown"; })());
   check("#817 AI usage beyond allowance with a unit price: exact integer cost", aiUsage({ included: 200, used: 230, unit_cost_nano: 2_000_000 }).cost.nano_usd === 60_000_000);
   check("#817 unreadable AI usage pauses the assistant only", (() => { const a = aiUsage({ included: 200 }); return a.state === "unknown" && /reports are unaffected/.test(a.message); })());
-  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, ai: { included: 200, used: 999 } }).enabled === true);
+  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true }, ai: { included: 200, used: 999 } }).enabled === true);
   check("#817 two-plan comparison at any pair equals the full table's cells", ["free", "pro", "plus", "enterprise"].every((a) => ["free", "pro", "plus", "enterprise"].every((b) => { const t = comparisonRows([a, b]); return t.plans.length === 2 && t.rows.every((r) => r.cells[a] === row(r.action).cells[a] && r.cells[b] === row(r.action).cells[b]); })));
   // Every screen fixture: the button and the server agree, and billing never contradicts the capability plan state.
   const mismatches = [];
@@ -500,7 +538,19 @@ check("#820 healthy site, stopped feed → interruption with last verified time"
 const sd = scoreDisplay({ value: 72, as_of: "2026-12-10T10:00:00Z" }, ps);
 check("#820 current scores suppressed on cards, charts, badges and embeds", !sd.show_value && sd.surfaces.join() === "card,chart,badge,embed");
 check("#820 missing health evidence is unknown, never operational", ps.components.find((c) => c.component === "issued_reports").state === "unknown" && publicStatus({}, { now: NOW }).components.every((c) => c.state === "unknown"));
-check("#820 corrected public result links its replacement and states the limitation", /replacement|research/.test(correctionLink({ replaced_by: "asset-1@v2", corrected_at: NOW }).replacement) && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+check("#820 corrected public result links its replacement and states the limitation", correctionLink({ replaced_by: "asset-1", corrected_at: NOW }).replacement === "/research/asset/?id=asset-1" && correctionLink({ asset_id: "asset-1", replaced_by: "snap 2" }).replacement === "/research/rating/?id=asset-1&snapshot=snap%202" && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+const none = publicStatus({ site: ok }, { now: NOW }), slow = publicStatus({ price_feeds: { ...ok, state: "degraded" }, scoring: ok }, { now: NOW });
+check("#820 no evidence is not called a pause: the banner says it cannot tell, and scores stay suppressed", none.cause === "unknown" && none.suppress_current_scores && !/paused/i.test(none.banner) && !/paused/i.test(scoreDisplay({ value: 72 }, none).text) && !scoreDisplay({ value: 72 }, none).show_value);
+check("#820 a degraded feed is not called a pause either", slow.cause === "degraded" && !/paused/i.test(slow.banner) && /Last verified 2026-12-10T11:55:00Z/.test(slow.banner));
+check("#820 all evidence current: no banner", publicStatus({ price_feeds: ok, scoring: ok }, { now: NOW }).banner === null);
+{
+  const entry = { state: "accepted", field: "display_name", subject: { subject_id: "ast_x" }, recorded_at: NOW, reason_category: "applied-as-requested", reporter_kind: "self-declared-issuer", links: { before: "/api/v1/b", after: "/api/v1/a" } };
+  const v = correctionsView({ ok: true, data: [entry], meta: { coverage: { accepted: 2, rejected: 1 } } });
+  check("#820 corrections log: a decision in words, with the record before and after", v.state === "list" && v.rows[0].decision === "Corrected" && v.rows[0].field === "Display name" && v.rows[0].reason === "applied as requested" && v.rows[0].before === "/api/v1/b");
+  check("#820 corrections log: a shortened list says how many there are", v.text === "The 1 most recent of 3 decisions.", v.text);
+  check("#820 corrections log: the reporter is not described", !/issuer|reporter/.test(JSON.stringify(v)));
+  check("#820 corrections log: unreadable is never 'no corrections'", [null, { ok: false, error: { kind: "network" } }, { ok: true, data: {} }].every((a) => correctionsView(a).state === "unavailable") && correctionsView({ ok: true, data: [] }).state === "empty");
+}
 check("#820 public status never reveals a private scope", !JSON.stringify(ps).match(/book|wallet|0x[0-9a-f]{6}/i));
 check("#820 reusable recovery states with safe return", ["403", "404", "offline", "stale", "rate_limited", "unsupported", "unavailable", "superseded"].every((c) => RECOVERY_STATES[c]) && recoveryFor(404, { returnTo: "https://evil.test" }).return_to === "/dashboard/" && recoveryFor("weird").code === "unknown");
 

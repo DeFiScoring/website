@@ -115,6 +115,13 @@ const faultyDb = (db, how, times = Infinity) => {
     out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${rest}`)), ...fast });
     check(`a badge labelled "${rest}" passes`, out.ok, failedNames(out));
   }
+  // #820: scores are held while the site is not up to date.
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score Paused last 2026-12-20", { [STATUS_HEADER]: "stale" })), ...fast });
+  check("a held badge, marked stale and dated, passes", out.ok && /^held: /.test(badgeCheck(out).detail), badgeCheck(out).detail);
+  for (const [label, headers] of [["DeFi Score Paused last 2026-12-20", {}], ["DeFi Score Paused", { [STATUS_HEADER]: "stale" }], ["DeFi Score Paused last 712", { [STATUS_HEADER]: "stale" }], ["DeFi Score Paused last date unknown", { [STATUS_HEADER]: "stale" }]]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label, headers)), ...fast });
+    check(`a paused badge without its marker or its date ("${label}"${headers[STATUS_HEADER] ? ", marked" : ""}) fails badge-svg, and only that`, failedNames(out).join() === "badge-svg" && /a paused badge needs/.test(badgeCheck(out).detail), badgeCheck(out).detail);
+  }
   for (const label of ["DeFi Score — 712", "DeFi Score — no scan yet 712", "712 Good", "DeFi Score"]) {
     out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
     check(`a label that is neither a score nor the unscored state ("${label}") fails badge-svg, and only that`,

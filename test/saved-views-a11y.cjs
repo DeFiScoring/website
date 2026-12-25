@@ -169,7 +169,7 @@ async function menu(browser, base, vp) {
   await page.click('[data-vw-open="vw_old"]');
   await page.waitForSelector('[data-banner="migrated"]');
   const mig = await page.textContent('[data-banner="migrated"]');
-  ok(`${vp.name} migrated: lists renamed filters and the dropped one; link goes to the migrated URL; focus on it`, /rating_band/.test(mig) && /severity_desc/.test(mig) && /“chain” is no longer a filter/.test(mig) &&
+  ok(`${vp.name} migrated: lists renamed filters and the dropped one; link goes to the migrated URL; focus on it`, /rating_band/.test(mig) && /severity_desc/.test(mig) && /“network” is no longer a filter/.test(mig) &&
     (await page.getAttribute("[data-vw-go]", "href")) === "/research/?band=elevated&sort=-severity&view=vw_old" && (await page.evaluate(() => document.activeElement.hasAttribute("data-vw-go"))));
   const before = page.url();
   await page.click('[data-vw-open="vw_gone"]');
@@ -260,6 +260,20 @@ async function listPage(browser, base, vp) {
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   ok(`${vp.name} list: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
+  await ctx.close();
+
+  // A portfolio is pinned to a stored run: the copy must name that run and send no date.
+  const LKT = "lkt_" + "a".repeat(32), withBook = clone(F.answer);
+  withBook.views.push({ ...withBook.views.find((v) => v.id === "vw_pinned"), id: "vw_book", kind: "portfolio", name: "Book", params: { id: "prt_demo_1" }, params_schema_version: 1, pinned_as_of: "2026-05-01", pinned_snapshot_id: LKT });
+  const book = stub({ answer: withBook });
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", book));
+  await page.waitForSelector('[data-view-id="vw_book"]');
+  ok(`${vp.name} list: a pinned portfolio links to its stored run`, await page.getAttribute('[data-view-id="vw_book"] th a', "href") === `/research/portfolio/?id=prt_demo_1&run=${LKT}&view=vw_book`);
+  await page.click('[data-view-id="vw_book"] summary');
+  await page.click('[data-duplicate="vw_book"]');
+  await page.waitForFunction(() => document.querySelectorAll(".sv-table tbody tr").length === 7);
+  const copy = writes(book).find((c) => c.method === "POST").body;
+  ok(`${vp.name} duplicate: a pinned portfolio keeps its run and sends no date`, copy.params.run === LKT && copy.params.id === "prt_demo_1" && copy.as_of === null && copy.pin_mode === "pinned", copy);
   await ctx.close();
 
   const brokenPin = clone(F.answer);

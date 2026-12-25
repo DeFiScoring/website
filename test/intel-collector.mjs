@@ -208,7 +208,7 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
 
   // The real INT-013 handler, with a header-only batch: route, auth, header and provenance.
   const stored = [];
-  const env = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_QUARANTINE: { put() {}, get() {} } };
+  const env = { INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_QUARANTINE: { put() {}, get() {} }, INTEL_PROCESSING: { send() {} } };
   const handler = createIngestHandler({
     registry: empty, keyring, nonces: memoryNonceStore(), now: () => Date.parse(NOW), sink: () => {},
     quarantine: () => ({ put: async (o) => { stored.push(o); return { ok: true, created: true, digest: "sha256:" + "0".repeat(64), key: "q/1" }; } }),

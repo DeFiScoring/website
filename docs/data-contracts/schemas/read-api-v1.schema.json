@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://defiscoring.com/schemas/read-api-v1.schema.json",
   "title": "DeFi Scoring read API v1 (beta)",
-  "description": "Envelope, directory item, ranking row, capitalization detail, history point and correction entry schemas for /api/v1 (#157, #158, #166). Uses only: type, required, properties, additionalProperties, enum, items, pattern, $defs, $ref.",
+  "description": "Envelope, directory item, excluded entry, registry change, ranking row, capitalization detail, history point and correction entry schemas for /api/v1 (#157, #158, #166). Uses only: type, required, properties, additionalProperties, enum, items, pattern, $defs, $ref.",
   "$defs": {
     "iso": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
     "id": { "type": "string", "pattern": "^(ast|col|dep|ent|prt)_[0-9a-hjkmnp-tv-z]{26}$" },
@@ -74,6 +74,35 @@
         }
       }
     },
+    "excludedEntry": {
+      "description": "One subject in GET /api/v1/excluded (#157): why it is not ranked, under which policy, and since when.",
+      "type": "object", "additionalProperties": false,
+      "required": ["subject", "status", "reasons", "policy_version", "decided_at", "class", "chains"],
+      "properties": {
+        "subject": { "$ref": "#/$defs/subject" },
+        "status": { "type": "string", "enum": ["excluded", "unranked"] },
+        "reasons": { "type": "array", "items": { "type": "string", "enum": ["identity-unresolved", "ticker-clone-impersonation", "duplicate-representation", "class-unassigned", "class-unsupported", "insufficient-independent-sources", "supply-not-attributable", "stale-data", "licensing-restriction", "not-evaluated", "steward-decision"] } },
+        "policy_version": { "type": "string" },
+        "decided_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
+        "class": { "type": ["string", "null"] },
+        "chains": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } }
+      }
+    },
+    "registryChange": {
+      "description": "One lifecycle event in GET /api/v1/registry/changes (#156, #157), in sequence order. `subject_id` repeats `subject.subject_id`.",
+      "type": "object", "additionalProperties": false,
+      "required": ["seq", "op", "subject", "subject_id", "reason", "effective_at", "recorded_at", "evidence_locator"],
+      "properties": {
+        "seq": { "type": "integer" },
+        "op": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+        "subject": { "$ref": "#/$defs/subject" },
+        "subject_id": { "$ref": "#/$defs/id" },
+        "reason": { "type": "string" },
+        "effective_at": { "$ref": "#/$defs/iso" },
+        "recorded_at": { "$ref": "#/$defs/iso" },
+        "evidence_locator": { "type": "string" }
+      }
+    },
     "tombstone": {
       "type": "object", "required": ["subject", "id", "status", "tombstone", "null_reasons"],
       "properties": {
@@ -123,6 +152,35 @@
         { "required": ["indicative_value"], "not": { "required": ["circulating_market_cap"] } }
       ]
     },
+    "executedSales": {
+      "description": "Executed sales of a collection over a stated window (#172). Evidence beside indicative_value, never part of it. A part without a usable observation has status and reason and no figure.",
+      "type": "object", "additionalProperties": false, "required": ["status", "reason", "observed_at", "source_id"],
+      "properties": {
+        "status": {"type": "string", "enum": ["observed", "observed-zero", "unavailable", "stale", "rejected-input", "unit-mismatch", "withheld"]},
+        "reason": {"type": ["string", "null"]},
+        "observed_at": {"type": ["string", "null"]},
+        "source_id": {"type": ["string", "null"]},
+        "window": {"type": ["string", "null"]},
+        "count": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"},
+        "volume": {"type": ["object", "null"], "additionalProperties": false, "required": ["value", "unit"], "properties": {"value": {"type": "string"}, "unit": {"type": ["string", "null"]}}},
+        "average_to_floor": {"type": ["string", "null"]},
+        "wash_trading_flag": {"type": "null"}
+      }
+    },
+    "bidDepth": {
+      "description": "Executable bids at stated fractions of the floor (#172). absorbable_floor_sales is how many floor-priced sales the bids could take. A part without a usable observation has status and reason and no figure.",
+      "type": "object", "additionalProperties": false, "required": ["status", "reason", "observed_at", "source_id"],
+      "properties": {
+        "status": {"type": "string", "enum": ["observed", "observed-zero", "unavailable", "stale", "rejected-input", "unit-mismatch", "withheld"]},
+        "reason": {"type": ["string", "null"]},
+        "observed_at": {"type": ["string", "null"]},
+        "source_id": {"type": ["string", "null"]},
+        "unit": {"type": "string"},
+        "levels": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["level", "min_price", "quantity", "value"], "properties": {"level": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"}, "min_price": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"}, "quantity": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"}, "value": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"}}}},
+        "absorbable_floor_sales": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"},
+        "exceeds_eligible_supply": {"type": "boolean"}
+      }
+    },
     "rankStatus": { "type": "string", "enum": ["ranked", "withheld", "excluded", "tombstoned", "pending", "not-catalogued"] },
     "rankingRow": {
       "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
@@ -130,13 +188,14 @@
         { "$ref": "#/$defs/capOrIndicative" },
         {
           "type": "object", "additionalProperties": false,
-          "required": ["subject", "canonical_path", "ticker", "display_name", "class", "null_reasons", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
+          "required": ["subject", "canonical_path", "ticker", "display_name", "class", "chains", "null_reasons", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
           "properties": {
             "subject": { "$ref": "#/$defs/subject" },
             "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
             "ticker": { "type": ["string", "null"] },
             "display_name": { "type": ["string", "null"] },
             "class": { "type": ["string", "null"] },
+            "chains": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } },
             "null_reasons": { "$ref": "#/$defs/null_reasons" },
             "rank": { "type": ["integer", "null"] },
             "rank_status": { "$ref": "#/$defs/rankStatus" },
@@ -144,7 +203,7 @@
             "previous_rank": { "type": ["integer", "null"] },
             "reason": { "type": ["string", "null"] },
             "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-            "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" },
             "inputs": {
           "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id", "price_source_id", "price_observed_at", "supply_source_id", "supply_observed_at", "fx_source_id", "fx_observed_at"],
           "properties": {
@@ -188,7 +247,7 @@
         "rank_status": { "$ref": "#/$defs/rankStatus" },
         "reason": { "type": ["string", "null"] },
         "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-        "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+        "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" },
         "price": { "$ref": "#/$defs/observationSummary" },
         "supply": { "$ref": "#/$defs/observationSummary" },
         "fx": { "$ref": "#/$defs/observationSummary" },

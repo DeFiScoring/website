@@ -957,6 +957,12 @@ const currentSection = () => mandateSection;
       ]
     }
   ]);
+  var DEBT_HELD_CONSTANT = Object.freeze({
+    key: "debt_held_constant",
+    value: "true",
+    unit: "flag",
+    source: "lending positions: the shock moves the collateral; the debt asset is not recorded, so its value does not move"
+  });
   function canonicalJson(v) {
     if (v === null || typeof v !== "object") return JSON.stringify(v);
     if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";

@@ -358,6 +358,16 @@ check("replaying the traced read at its block reproduces the input", replay.ok &
 const viaStandby = await stub("D").getBalanceAt(req, {});
 check("another eligible endpoint at the same checkpoint gives the same input (equal score)", viaStandby.value === r.value && viaStandby.block.hash === r.block.hash);
 
+// ---- a revocation time in the future, and rejecting twice --------------------------------
+check("a revocation snapshot dated in the future is not fresh → fail_closed",
+  resolveEffective({ revision: active, registry, revocation: { asOf: T + 10 * 60 * 1000 }, now: T }).status === "fail_closed");
+{
+  const count = async () => (await db.prepare("SELECT COUNT(*) n FROM routing_events WHERE kind = 'rejected'").first()).n;
+  const was = await count();
+  const again = await reject(db, { revisionId: loser, actor: bob, reason: "again", now: tick() }).then(() => null, (e) => e.code);
+  check("rejecting a rejected revision is refused and records no second event", again === "not_rejectable" && was > 0 && (await count()) === was, { again, was });
+}
+
 // ---- outbox completeness ------------------------------------------------------------
 const ev = (await db.prepare("SELECT kind, COUNT(*) n FROM routing_events GROUP BY kind").all()).results;
 const evm = Object.fromEntries(ev.map((x) => [x.kind, x.n]));

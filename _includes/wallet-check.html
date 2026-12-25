@@ -37,5 +37,5 @@
   </div>
 </div>
 
-<script src="{{ '/assets/js/wallet-connect.js' | relative_url }}" defer></script>
+{% unless page.layout == 'dashboard' %}<script src="{{ '/assets/js/wallet-connect.js' | relative_url }}" defer></script>{% endunless %}
 <script src="{{ '/assets/js/risk-scanner.js' | relative_url }}" defer></script>
