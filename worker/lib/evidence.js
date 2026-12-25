@@ -494,7 +494,7 @@ export function sourcesPayload(docs, register) {
   return { evidence_items_version: EVIDENCE_ITEMS_VERSION, sources, licence_register: register?.register_version ?? null };
 }
 
-// ── storage (proposed tables: test/fixtures/evidence-items/proposed-evidence-items.sql) ──
+// ── storage (migration 0049) ──
 // Both tables are append-only. A review decision is a new row; a replacement
 // item names the old one in supersedes_id. Nothing is updated in place.
 

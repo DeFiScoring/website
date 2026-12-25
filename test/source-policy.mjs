@@ -4,6 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SOURCE_POLICY_V1, SOURCE_POLICIES, PENDING, VERDICTS, selectInputs, sourcePolicyAt, uncalibrated } from "../worker/lib/source-policy.js";
 import { DATASETS } from "../worker/lib/freshness.js";
+import { SELECTION_VERSION, SELECTION_URL } from "../worker/lib/cohort-selection.js";
+import { EXPANSION_VERSION, RECORDED_STEPS, RECORDED_MIN_PERIODS } from "../worker/lib/cohort-expansion.js";
+import { COVERAGE_RULES_VERSION } from "../worker/lib/coverage.js";
+import { resolvePublished } from "./lib/published-url.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -172,6 +176,24 @@ const S = () => [supply("src:chain", "1000000", { attribution: "chain_derived" }
   check("policy page: circulating definition lists its exclusions", ["treasury", "locked", "burned", "bridge-escrowed"].every((w) => page.includes(w)));
   check("policy page: every verdict is documented", Object.values(VERDICTS).every((v) => page.includes("`" + v + "`")));
   check("policy page: placeholders are named as such", page.includes("to be set after baseline measurement") && page.includes("tolerance_bps") && page.includes("divergence_bps"));
+}
+
+// ---- the page the API links to, for readers without an account (#161, #167, #169, #170) ----
+{
+  const page = resolvePublished(root, "/methodology/capitalization/"), t = page ? page.text : "";
+  check("public page: /methodology/capitalization/ is published, not under the excluded docs/", !!page && !page.file.startsWith("docs/"));
+  const eff = new Date(SOURCE_POLICY_V1.effective_from).toISOString().slice(0, 10);
+  check("public page: names the version of each rule in force", [`Source hierarchy version ${SOURCE_POLICY_V1.version}. Effective ${eff}.`, `Selection version ${SELECTION_VERSION}.`, `Expansion version ${EXPANSION_VERSION}.`, `Coverage rules version ${COVERAGE_RULES_VERSION}.`].every((x) => t.includes(x)));
+  const row = (v) => (t.split("\n").find((l) => l.startsWith(`| \`${v}\` |`)) || "").split(" | ")[1];
+  const computed = ["adequate", "single-source", "divergent-definitions"]; // stale inputs are withheld in 1.0.0 and restricted ones are not published
+  check("public page: every verdict, and whether a figure is shown", Object.values(VERDICTS).every((v) => row(v) && row(v).startsWith("yes") === computed.includes(v)) && SOURCE_POLICY_V1.stale === "withhold", Object.values(VERDICTS).map((v) => [v, row(v)]));
+  const word = { venue: "trading venue", aggregator: "aggregator", oracle: "oracle", issuer_nav: "the issuer's stated net asset value" };
+  check("public page: the price order per class is the policy's", [["default", "Most assets"], ["stablecoin", "Stablecoins"], ["rwa", "Real-world assets"]].every(([k, label]) => t.includes(`| ${label} | ${SOURCE_POLICY_V1.price.tiers[k].map((x) => word[x]).join(", then ")} |`)));
+  check("public page: the number of independent sources, the steps and the period match the code", t.includes(`fewer than ${SOURCE_POLICY_V1.price.min_independent_groups} independent sources`)
+    && t.includes(`The list grows in steps: ${RECORDED_STEPS.join(", then ")}.`) && t.includes(`on ${RECORDED_MIN_PERIODS} consecutive daily snapshots`));
+  check("public page: unset limits are said to be unset, and no live ranking is claimed", uncalibrated(SOURCE_POLICY_V1).length === 2 && /are to be set after a baseline measurement/.test(t) && /No live ranking is published yet/.test(t));
+  const urls = [SELECTION_URL, ...["rankings", "coverage", "models", "history"].map((f) => readFileSync(path.join(root, `worker/handlers/v1/${f}.js`), "utf8").match(/const METHODOLOGY_URL = '([^']+)'/)[1])];
+  check("API: each methodology link opens a published page and section", urls.every((u) => { const r = resolvePublished(root, u); return r && r.anchorOk && !r.file.startsWith("docs/"); }), urls);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -290,7 +290,7 @@ export async function reject(db, { revisionId, actor, reason, now = Date.now() }
   const res = await db.batch([
     db.prepare("UPDATE routing_revisions SET status = 'rejected' WHERE id = ? AND status IN ('proposed','approved')").bind(revisionId),
     eventStmt(db, scope, { kind: "rejected", revisionId, actor: who, reason: why, now,
-      guard: { sql: "EXISTS (SELECT 1 FROM routing_revisions WHERE id = ? AND status = 'rejected')", binds: [revisionId] } }),
+      guard: { sql: "changes() = 1", binds: [] } }),   // only if this call rejected it
   ]);
   if (!res[0].meta.changes) throw new RoutingError("not_rejectable", rev.status);
   return getRevision(db, revisionId);
@@ -460,12 +460,12 @@ export const routingAdmin = Object.freeze({
 /**
  * What may serve right now: the desired (cached) revision filtered by the live
  * registry. `revocation.asOf` is when the registry/revocation state was last
- * confirmed; when it is older than `maxRevocationAgeMs` the answer is
+ * confirmed; when it is further than `maxRevocationAgeMs` from now, past or future, the answer is
  * `fail_closed` — a stale view might still list an endpoint that was revoked.
  */
 export function resolveEffective({ revision, registry, revocation, now = Date.now(), maxRevocationAgeMs = DEFAULT_MAX_REVOCATION_AGE_MS, profile = "production" }) {
   if (!revision) return { status: "no_policy", primaries: [], standbys: [], excluded: [] };
-  if (!revocation || !Number.isFinite(revocation.asOf) || now - revocation.asOf > maxRevocationAgeMs) {
+  if (!revocation || !Number.isFinite(revocation.asOf) || Math.abs(now - revocation.asOf) > maxRevocationAgeMs) {
     return { status: "fail_closed", reason: "revocation_state_stale", desiredRevisionId: revision.id, primaries: [], standbys: [], excluded: [] };
   }
   const scope = { env: revision.env, chainId: revision.chain_id, capability: revision.capability, workload: revision.workload };
