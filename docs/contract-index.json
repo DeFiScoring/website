@@ -620,7 +620,7 @@
    "status": "main",
    "owner_issue": 243,
    "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8032275680); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
-   "sha256": "e8a0a5270471363f65d3cba148a2efede9106aa9d14cc4f9dbf6f83ddbf4ce05"
+   "sha256": "290a81dcd24d81b28a37eac5eed7dc8097b89f884321d4b1006257c2229fb39a"
   }
  ],
  "tables": [
