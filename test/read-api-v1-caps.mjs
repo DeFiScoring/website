@@ -450,9 +450,17 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("fdv, snapshot id: a licence-withheld value names reason licence", lic.body.data.null_reasons.fully_diluted_valuation === "licence", lic.body.data.null_reasons);
   const plain = await g(cap(X) + bySnap(s1.snapshot_id), end), held = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["price", MEASURE_KEY] });
   const rkHeld = await g(rank, end, { withheldFields: ["price", MEASURE_KEY] }), rkPlain = await g(rank, end);
-  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache; the rankings bytes do not depend on it",
+  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache, and the rankings bytes and ETag with it",
     held.body.data.price.value === null && held.body.data[MEASURE_KEY].value === null && held.text !== plain.text && held.headers.get("etag") !== plain.headers.get("etag") &&
-    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text === rkPlain.text, [seen(plain), seen(held)]);
+    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text !== rkPlain.text && rkHeld.headers.get("etag") !== rkPlain.headers.get("etag"), [seen(plain), seen(held)]);
+  // Every route that serves the value withholds it, not only the detail (#114).
+  const hist = `/api/v1/assets/${X}/capitalization/history`, histHeld = await g(hist, end, { withheldFields: [MEASURE_KEY] }), histPlain = await g(hist, end);
+  const values = (b) => b.body.data.map((x) => x[MEASURE_KEY].value).filter((v) => v !== null);
+  for (const [name, withheld, open] of [["ranking", rkHeld, rkPlain], ["history", histHeld, histPlain]]) {
+    check(`licence: the ${name} serves no value, says why, and keeps every row and rank`,
+      values(open).length > 0 && values(withheld).length === 0 && withheld.body.data.every((x) => x[MEASURE_KEY].reason === "licence") && values(open).every((v) => !withheld.text.includes(`"${v}"`)) &&
+      JSON.stringify(withheld.body.data.map((x) => [x.snapshot_id, x.subject, x.rank])) === JSON.stringify(open.body.data.map((x) => [x.snapshot_id, x.subject, x.rank])), withheld.body.data[0]);
+  }
 
   const contract = fs.readFileSync(path.join(root, "docs/data-contracts/read-api-v1.md"), "utf8");
   check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
