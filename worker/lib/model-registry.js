@@ -20,10 +20,11 @@
  * must not carry contact details or links.
  */
 
+import { onboardingProblems } from './asset-bands.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems, aggregationProblems, onboardingProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
