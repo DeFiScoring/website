@@ -123,6 +123,26 @@ const states = (s) => s.points.map((p) => p.state[0]).join("");
     lin.excluded_observation_ids.length === 3 && lin.excluded_observation_ids.every((x) => x.reasons.join() === FLAGS.LIFECYCLE_BREAK) && lin.excluded.reasons.lifecycle_break === 3, lin);
 }
 
+{
+  // Two prints with one time: which is listed last must not decide the series.
+  const two = (a, b) => [ob(0, 100), ob(1, a, { observation_id: "obs:b" }), ob(1, b, { observation_id: "obs:a" }), ob(2, 102)];
+  const both = (obs) => [buildReturnSeries(spec(3), obs), buildReturnSeries(spec(3), [...obs].reverse())];
+  const [s, t] = both(two(101, 151)), [same, rev] = both(two(101, "101.0"));
+  check("same time, two values: the point is excluded as conflicting_value in either order, and no return crosses it",
+    states(s) === "ueu" && s.points[1].flags.join() === "conflicting_value" && s.returns.length === 0 && s.excluded_reasons.conflicting_value === 1 && JSON.stringify(s) === JSON.stringify(t), s.points[1]);
+  check("same time, one value: the point is used once and the same observation is linked in either order",
+    states(same) === "uuu" && same.points[1].observation_id === "obs:a" && JSON.stringify(same) === JSON.stringify(rev), same.points[1]);
+}
+{
+  const edge = (o = {}) => ({ id: "edge:r", kind: "redenominated_to", from: "asset:a", to: "asset:a2", ratio: "1000", effective_at: at(2), ...o });
+  const obs = [ob(0, 1000), ob(1, 1010), ob(2, 1.02, { subject_id: "asset:a2" }), ob(3, 1.03, { subject_id: "asset:a2" })];
+  const run = (edges) => buildReturnSeries(spec(4, { lifecycle_edges: edges }), obs);
+  const bad = [[edge({ effective_at: "soon" })], [edge(), edge({ id: "edge:x", ratio: "100" })], [edge(), edge({ id: "edge:y", to: "asset:other" })]].map(run);
+  check("an edge with no readable date, or two edges that disagree, excludes the points they would have scaled",
+    bad.every((s) => s.points.filter((p) => p.subject_id === "asset:a").every((p) => p.state === "excluded" && p.flags.includes(FLAGS.LIFECYCLE_BREAK))), bad.map((s) => states(s)));
+  check("the same edge listed twice still applies once", states(run([edge(), edge({ id: "edge:copy" })])) === "aauu" && run([edge(), edge()]).points[0].value === 1);
+}
+
 /* ---------- no volume data ---------- */
 {
   const s = buildReturnSeries(spec(4), [100, 1, 101, 102].map((v, i) => ob(i, v)));

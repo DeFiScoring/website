@@ -11,13 +11,16 @@
  * Times are ISO strings or epoch milliseconds; durations are seconds.
  */
 
-export const OUTCOMES_VERSION = '0.1.1-draft';
+import { createHash } from 'node:crypto';
+
+export const OUTCOMES_VERSION = '0.1.2-draft';
 
 export const OUTCOME_DEFINITIONS = Object.freeze({
   peg_loss: {
     question: 'Did a pegged asset trade away from its reference beyond a threshold for at least a stated duration?',
     source: 'Reference price series named per subject in the class card (market_feed); the reference is the peg target.',
     threshold: { deviation: null, min_duration_seconds: null },
+    duration: 'Continuous for at least min_duration_seconds.',
     horizon: 'P30D',
     classes: ['stablecoin', 'derivative_position'],
     exclusions: ['assets without a stated peg target', 'intentional re-pegs announced in advance with dated evidence'],
@@ -26,6 +29,7 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Did the price fall from its running peak by more than a threshold within a stated window?',
     source: 'Reference price series (market_feed).',
     threshold: { decline: null, window_seconds: null },
+    duration: 'No minimum: the first sample at or beyond the threshold starts the event, and it ends at the last such sample.',
     horizon: 'P30D',
     classes: ['native_crypto', 'protocol_token', 'rwa', 'nft_collection', 'derivative_position'],
     exclusions: ['pegged assets (use peg_loss)', 'redenominations and splits with dated evidence'],
@@ -35,6 +39,7 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Was redemption or withdrawal gated, paused or suspended?',
     source: 'Dated, sourced evidence (issuer notice, contract event, filing), reviewed; never derived from price.',
     threshold: { min_duration_seconds: 0 },
+    duration: 'No minimum: any confirmed suspension counts, from its dated start.',
     horizon: 'P30D',
     classes: ['stablecoin', 'rwa', 'derivative_position'],
     exclusions: ['scheduled maintenance windows announced in advance with dated evidence'],
@@ -43,11 +48,19 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Did executable depth at a stated trade size fall by more than a threshold within a window?',
     source: 'Depth at the stated trade size from venue order books or pool state (indexer / node_rpc).',
     threshold: { drop: null, window_seconds: null, trade_size_usd: null },
+    duration: 'No minimum: the first sample at or beyond the threshold starts the event, and it ends at the last such sample.',
     horizon: 'P30D',
     classes: ['native_crypto', 'protocol_token', 'stablecoin', 'rwa', 'derivative_position', 'nft_collection'],
     exclusions: ['venue outages recorded as unavailable observations (not a fall to zero)'],
   },
 });
+
+const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordered(v[k])])) : v);
+/**
+ * Hash of the definitions as written. The version is typed by hand, so a test
+ * pins the pair: a changed definition under an old version fails.
+ */
+export const definitionsHash = (defs = OUTCOME_DEFINITIONS) => 'sha256:' + createHash('sha256').update(JSON.stringify(ordered(defs))).digest('hex');
 
 export const EVENT_STATES = Object.freeze(['confirmed', 'candidate', 'disputed', 'not_applicable', 'censored']);
 
@@ -228,14 +241,20 @@ export function warningMetrics({ warnings, events, abstentions = [], horizon_sec
 
 /**
  * Calibration rule: a probability for a cell may be shown only with at least
- * `min_events` events, and always with its horizon. Otherwise: counts only.
+ * `min_events` events, and always with its horizon and data range. Otherwise:
+ * counts only. `events` counts subjects with an event, so it can never exceed
+ * the subjects at risk; a cell where it does was counted wrongly and is refused.
  */
-export function calibrationCell({ events, subjects_at_risk, horizon, min_events }) {
+export function calibrationCell({ events, subjects_at_risk, horizon, data_range, min_events }) {
   if (!horizon) throw new Error('horizon_required');
-  if (!Number.isInteger(min_events) || events < min_events) {
-    return { status: 'insufficient_events', horizon, counts: { events, subjects_at_risk }, probability: null };
+  if (!data_range || !(ms(data_range.start) <= ms(data_range.end))) throw new Error('data_range_required');
+  const count = (n) => Number.isInteger(n) && n >= 0;
+  if (!count(events) || !count(subjects_at_risk) || events > subjects_at_risk) throw new Error('invalid_counts');
+  const range = { start: iso(data_range.start), end: iso(data_range.end) };
+  if (!Number.isInteger(min_events) || events === 0 || events < min_events) {
+    return { status: 'insufficient_events', horizon, data_range: range, counts: { events, subjects_at_risk }, probability: null };
   }
-  return { status: 'estimated', horizon, counts: { events, subjects_at_risk }, probability: events / subjects_at_risk, note: 'Historical frequency over the stated horizon; not a forecast.' };
+  return { status: 'estimated', horizon, data_range: range, counts: { events, subjects_at_risk }, probability: events / subjects_at_risk, note: 'Historical frequency over the stated horizon; not a forecast.' };
 }
 
 /** Agreement between two labellers on the same evidence set (share of identical labels), with disagreements kept. */

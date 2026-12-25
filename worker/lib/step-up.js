@@ -186,6 +186,18 @@ export function payloadDigest(action, resource = {}, payload = {}) {
 const iso = (ms) => new Date(ms).toISOString();
 function oneLine(s, max = 200) { return String(s ?? "").replace(/[\r\n\t]+/g, " ").slice(0, max); }
 
+/**
+ * The change in words, from the same values as the digest, for the actions the
+ * console can take. Null for any other action: its payload may hold something
+ * that must not be stored in a statement, so the caller's summary is used.
+ */
+export function describeChange(action, resource = {}, payload = {}) {
+  if (action === "users.admin_flag" && typeof payload.is_admin === "boolean") {
+    return (payload.is_admin ? "Give admin access to account " : "Remove admin access from account ") + String(resource.user_id);
+  }
+  return null;
+}
+
 /** The human-readable statement the principal signs. */
 export function buildStatement({ action, principalId, wallet, digest, summary, nonce, issuedAt, expiresAt, env }) {
   return [

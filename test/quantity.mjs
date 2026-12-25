@@ -105,6 +105,18 @@ for (const { quantity, label } of owners) {
   seen.set(k, quantity);
 }
 check("no label string is shared between two quantities, pillar tiers, the absent-score label, protocol bands or RWA grades/tiers (beyond the recorded RWA tier clash)", clashes.length === 0, clashes);
+// #178: one label for an absent score, in every script that shows one. The
+// legacy API value "unscored" is a key, not a label, and stays.
+{
+  const SYNONYM = /(["'`>])(not rated|no score|unrated|no rating|Unscored)(["'`<])/g;
+  const synonyms = (src) => [...src.matchAll(SYNONYM)].map((m) => m[2]).concat([...src.matchAll(/(["'`>])(not rated|no score|unrated|no rating)(["'`<])/gi)].map((m) => m[2]));
+  const uncommented = (src) => src.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
+  const files = ["assets/js", "worker"].flatMap((d) => fs.readdirSync(path.join(root, d), { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`));
+  const found = files.flatMap((f) => synonyms(uncommented(read(f))).map((w) => `${f}: ${w}`));
+  check(`#178 no script (${files.length}) shows an absent score under another label than "${UNKNOWN_BAND.label}"`, files.length > 100 && found.length === 0, found);
+  check("#178 the scan finds each synonym, as a string or as text in a tag, and leaves the API key alone",
+    synonyms('a("Not rated")').length > 0 && synonyms("<b>no score</b>").length > 0 && synonyms("x = `Unscored`").length > 0 && synonyms('band === "unscored"').length === 0 && synonyms('"No score yet, nothing was read"').length === 0);
+}
 check("wallet_creditworthiness labels are the wallet band labels, by reference",
   JSON.stringify(QUANTITIES.wallet_creditworthiness.labels) === JSON.stringify(BANDS.map((b) => b.label)));
 check("#174 must_not_compare_with is symmetric: if A must not be compared with B, B must not be compared with A",
