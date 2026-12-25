@@ -106,7 +106,7 @@ the response is built, so an older cache entry gets it too.
 |---|---|---|
 | `/api/portfolio`, `/api/onchain-snapshot` | each token or position (the amount) | `chain_index` from Alchemy and Moralis; `chain_state` for native balances and `balanceOf` reads |
 | the same, and `/api/defi` | `fx` | `market_feed`; `null` for US dollars, which need no rate |
-| `/api/nfts` | each chain and collection | `chain_index` for who holds what; `floor_evidence_type` is `marketplace` when a floor is known |
+| `/api/nfts` | each chain and collection | `chain_index` for who holds what; `floor_evidence_type` is `marketplace` and `floor_sub_kind` is `listed_ask` when a floor is known |
 
 A source without an entry gets `null`, never a guess. The protocol score
 response does not carry the field yet.
