@@ -99,6 +99,41 @@ ok(valueObjectProblems({ status: "insufficient", value: null }).some((p) => /no 
 ok(freshnessProblems({ status: "observed", as_of: "2026-12-09T12:10:00Z" }, { stale_after_ms: 1, withhold_after_ms: 2 }, Date.parse("2026-12-09T12:00:00Z")).some((p) => /invalid-age/.test(p)),
    "an as_of beyond clock skew in the future is invalid-age");
 
+console.log("evidence that proves less than it seems (#246)");
+{
+  const LATE = "2099-01-01T00:00:00.000Z";
+  const change = (fn) => { const b = clone(pass); fn(b); return evaluate(b); };
+  const row = (b) => b.gates.top25_reconciliation.rows[0];
+  const outage = (condition, output) => (b) => { b.gates.no_fabrication.cases.push({ path: "asset", condition, output }); };
+  const refused = [
+    ["provenance", "a snapshot dated after the evaluation", (b) => { b.gates.provenance.snapshots[0].as_of = LATE; }, "after the evaluation"],
+    ["provenance", "a value beside an insufficient status", (b) => { Object.assign(b.gates.provenance.snapshots[0].items[0], { status: "insufficient" }); }, "carries value"],
+    ["top25_reconciliation", "a price dated after the evaluation", (b) => { row(b).capitalization.price.as_of = LATE; }, "after the evaluation"],
+    ["top25_reconciliation", "one row with no word on the other 24", (b) => { const g = b.gates.top25_reconciliation; g.rows = g.rows.slice(0, 1); delete g.eligible_rows; }, "eligible_rows"],
+    ["top25_reconciliation", "an eligible count that differs from the rows", (b) => { b.gates.top25_reconciliation.eligible_rows = 25; }, "eligible_rows"],
+    ["top25_reconciliation", "one asset ranked twice", (b) => { const g = b.gates.top25_reconciliation; g.rows[1] = { ...clone(g.rows[0]), rank: 2 }; }, "more than once"],
+    ["top25_reconciliation", "a price and a supply both below zero", (b) => { const c = row(b).capitalization; c.price.value = "-1"; c.supply.value = "-1"; c.value = "1"; }, "below zero"],
+    ["no_fabrication", "a score beside insufficient", outage("partial", { status: "insufficient", value: null, score: 700, reason: "x" }), "score 700 beside insufficient"],
+    ["no_fabrication", "a score beside conflicting", outage("conflicting", { status: "conflicting", value: null, score: 700, reason: "x" }), "score 700 beside conflicting"],
+    ["no_fabrication", "a stale answer with no status", outage("stale", { score: 700 }), "no status"],
+    ["no_fabrication", "a stale value dated after the evaluation", outage("stale", { status: "stale", value: 1, as_of: LATE, source: "x" }), "after the evaluation"],
+    ["control_plane", "no list of mutations", (b) => { delete b.gates.control_plane.mutations; }, "no list of mutations"],
+    ["control_plane", "a route that does not say whether it changes anything", (b) => { b.gates.control_plane.routes.push({ method: "POST", path: "/api/admin/x" }); }, "does not say"],
+    ["control_plane", "an audit row dated after the evaluation", (b) => { b.gates.control_plane.mutations[0].audit_rows[0].at = LATE; }, "after the evaluation"],
+    ["workflows", "a failing run after a passing one", (b) => { const g = b.gates.workflows; const r = clone(g.runs.find((x) => x.viewport === "390")); r.steps[0].reached = false; g.runs.push(r); }, "unreachable"],
+  ];
+  for (const [gate, name, fn, match] of refused) {
+    const g = change(fn).gates[gate];
+    ok(g.status === "fail" && g.failures.join(" | ").includes(match), `${gate}: ${name} fails`, JSON.stringify(g));
+  }
+  ok(change((b) => { b.gates.control_plane.mutations = []; }).gates.control_plane.status === "pass", "an empty list of mutations says there were none");
+  ok(change((b) => { b.gates.provenance.snapshots[0].as_of = "2026-12-09T12:04:00.000Z"; }).gates.provenance.status === "pass", "five minutes of clock skew are allowed");
+  for (const c of CONTRACTS) {
+    const r = change((b) => { b.contracts[c] = {}; });
+    ok(r.contracts[c].status === "fail" && r.blocking.includes(`contract:${c}`), `contract ${c}: nothing to check is not a pass`);
+  }
+}
+
 console.log("CLI");
 {
   const cli = path.join(root, "scripts", "release-gates.mjs");
@@ -124,6 +159,17 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   ok(G.every((g) => good.gates[g.key].producer === GATE_POLICY[g.key].producer
     && good.notes.includes(`${g.key}: no evidence producer yet (${GATE_POLICY[g.key].producer_issue})`) === (GATE_POLICY[g.key].producer === null)),
     "the artifact names each gate's producer and notes each gate that has none", good.notes);
+  const early = candidateArtifact(dated(pass, "2099-01-01T00:00:00.000Z"), { commit: SHA });
+  ok(early.result === "fail" && G.every((g) => early.gates[g.key].status === "error"), "evidence dated after the evaluation is an evaluation error");
+  const noContract = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), contracts: undefined }, { commit: SHA });
+  ok(noContract.result === "fail" && CONTRACTS.every((c) => noContract.blocking.includes(`contract:${c}`)), "a candidate with no contract evidence blocks");
+  const fewer = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+  fewer.gates.no_fabrication.cases = fewer.gates.no_fabrication.cases.filter((c) => c.path !== "nft");
+  const gap = candidateArtifact(fewer, { commit: SHA });
+  ok(gap.gates.no_fabrication.status === "error" && gap.gates.no_fabrication.failures.some((f) => f.startsWith("path nft:")), "an outage path nobody tried blocks", JSON.stringify(gap.gates.no_fabrication.failures));
+  fewer.gates.no_fabrication.not_covered = [{ path: "nft", reason: "not shipped" }, { condition: "error", reason: "same handler as timeout" }, { condition: "empty", reason: "not shipped" }];
+  const named = candidateArtifact(fewer, { commit: SHA });
+  ok(named.gates.no_fabrication.status === "pass" && named.gates.no_fabrication.not_covered.length === 3, "named with a reason, it passes and the report shows it");
   const other = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: "1234567" });
   ok(other.result === "fail" && other.blocking.includes("candidate"), "evidence produced for another commit blocks");
   const none = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), {});
