@@ -10,7 +10,7 @@ Each limit below is configuration (`RETURN_SERIES_CONFIG.limits`). The shipped v
 
 | Flag | Definition | Required inputs | Failure mode it catches | Owner |
 |---|---|---|---|---|
-| `repeated_stale` | The primary source's value is identical to the previous interval's more than `repeated_stale_max_repeats` times in a row. The prints past the allowance are excluded. | price per interval | a feed that stopped updating and repeats its last value | #512; limits from the #146 baseline |
+| `repeated_stale` | The primary source's value is identical to the previous interval's more than `repeated_stale_max_repeats` times in a row. `1.0` and `1.00` are the same value. The prints past the allowance are excluded. | price per interval | a feed that stopped updating and repeats its last value | #512; limits from the #146 baseline |
 | `thin_liquidity` | The interval's traded volume is below `thin_liquidity_min_volume`. The print is excluded. | volume per interval | a print set by one small trade | #512; volume source from #195 |
 | `venue_outage_gap` | No primary-source observation in an interval. The point is a gap with value `null`. Consecutive gaps form one run. | price per interval | an outage bridged by a carried value | #512 |
 | `inflated_volume` | Volume divided by depth at the print exceeds `inflated_volume_max_turnover`. This flags the **volume** (`volume_flags`); the price stays used. | volume and depth per interval | wash or reported volume inflating liquidity features | #512; depth source from #195 |
@@ -27,14 +27,15 @@ The ordering of sources and the disagreement rule for published values stay with
 - **Point states:**
   - `used`: a usable print;
   - `adjusted`: a usable print with `applied_ratio` and `edge_ids`;
-  - `excluded`: a print removed by a flag, with `flags[]` and value `null`;
+  - `excluded`: a print removed by a flag, with `flags[]` and value `null`. A value that is not a positive decimal, or that leaves the number range once a ratio is applied, has the flag `unusable_value`;
   - `gap`: no print, value `null`, flag `venue_outage_gap`.
 - **Stored values.** Each point keeps `stored_value_text` unchanged. A ratio is applied to a copy on read: a stored row is never rescaled.
 - **Lifecycle.** The series is expressed in the last successor (`expressed_in`). The ratio is the edge's: units of `to` per unit of `from`, multiplied along the chain. A price per old unit is divided by it.
   - A `migrated_to` edge with no ratio keeps units (1:1).
   - A `redenominated_to` edge must state its ratio. If the ratio is missing, non-numeric or not positive, every point before the edge is `excluded` with `lifecycle_break`. It is never taken as 1:1, which would book the redenomination as a market loss. (Added 2026-12-16, residual verification.)
-  - The same applies to an edge with no readable `effective_at`, an edge dated before the one that leads to it, and two edges from one subject that disagree. The same edge listed twice applies once.
-- **Returns.** Log returns are computed only between **adjacent** intervals that are both usable. A gap or an excluded point is never bridged, and no value is carried forward.
+  - The same applies to an edge with no readable `effective_at`, an edge dated before the one that leads to it, and two edges from one subject that disagree. The same edge listed twice applies once. The order in which edges are listed never decides. When two edges from one subject name different successors, no print of either successor is used.
+- **Returns.** Log returns are computed only between **adjacent** intervals that are both usable. A gap or an excluded point is never bridged, and no value is carried forward. Volatility needs a positive `periods_per_year`; without one it is `insufficient` (`periods_per_year_invalid`).
+- **Limits.** A figure exactly at a limit is within it. Figures are compared to 10 decimals, so binary rounding cannot push one over (1.1 against 1.0 is 0.1 away). Another source's price of zero or less is not a price and takes no part in the cross-source check.
 - **Series states:** `sufficient` when usable points reach `min_points`. Otherwise `insufficient`, with `insufficient_reason` (`min_points_unset` while the limit is `null`, or `usable_<n>_of_<min>`).
 - **Flag states**, per series:
   - `evaluated`, with `points_checked`;
