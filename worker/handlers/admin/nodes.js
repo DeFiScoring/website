@@ -24,6 +24,7 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 async function readBody(request) { try { return await request.json(); } catch { return {}; } }
+const schemaMissing = (e) => /no such (table|column)/i.test(String((e && e.message) || ""));
 async function guarded(fn) {
   try { return await fn(); }
   catch (e) {
@@ -33,7 +34,7 @@ async function guarded(fn) {
     if (e instanceof EnrollmentError) return json({ success: false, error: e.code, detail: e.detail || undefined }, e.status);
     // A database without the registry migrations (0017, 0035, 0038) has no answer to give. Say so: an
     // empty list would read as "no nodes".
-    if (/no such (table|column)/i.test(String((e && e.message) || ""))) return json({ success: false, error: "registry_unavailable" }, 503);
+    if (schemaMissing(e)) return json({ success: false, error: "registry_unavailable" }, 503);
     throw e;
   }
 }
