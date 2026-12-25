@@ -52,6 +52,7 @@
   font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 12px;
   background: var(--ds-cyan); color: var(--tok-bg); border: 1px solid transparent; font-weight: 600;
 }
+a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-decoration: none; }
 .rs-btn--ghost { background: none; color: var(--ds-text); border-color: var(--ds-border-hi); font-weight: 500; }
 .rs-count { margin: 0 0 8px; color: var(--ds-text-dim); font-size: 13px; }
 
@@ -62,7 +63,8 @@
 .rs-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rs-table tbody th { font-weight: 600; }
 .rs-sub { display: block; font-size: 11px; color: var(--ds-text-dim); font-weight: 400; overflow-wrap: anywhere; }
-.rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.ra-lead .rs-id, .ra-rating__meta .rs-id, .ra-facts .rs-id, .rr-meta dd { overflow-wrap: anywhere; }
 .rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
 .rs-sev { font-variant-numeric: tabular-nums; font-weight: 700; }
 .rs-band { display: block; font-size: 11px; }
@@ -86,7 +88,7 @@ html { scroll-padding-top: 88px; }
 .rs-table th[aria-sort="descending"] .rs-sort::after { content: "\25BC"; font-size: 9px; }
 .rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   /* Stacked rows: the header stays visible as a "Sort by" bar, so the sort
      buttons a keyboard reaches are never invisible (#139). Cells keep their
      data-label, so hidden non-sortable headers lose nothing. */
@@ -105,11 +107,11 @@ html { scroll-padding-top: 88px; }
   .rs-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
   .rs-table .rs-secondary { display: none; }
   .rs-table tr > [data-label="Rank"], .rs-table tr > [data-label="Asset"] { display: inline-block; vertical-align: top; }
-  .rs-table tr > [data-label="Rank"] { width: 4.5em; }
-  .rs-table tr > [data-label="Asset"] { width: calc(100% - 5em); }
+  .rs-table tr > [data-label="Rank"] { width: 7em; }
+  .rs-table tr > [data-label="Asset"] { width: calc(100% - 7.5em); }
   .rs-more { display: block; }
 }
-.rs-historical { padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
+.rs-historical { overflow-wrap: anywhere; padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
 
 /* ---- Asset detail (#218) ---- */
 #ra-body > section { margin-top: 22px; }
@@ -123,7 +125,7 @@ html { scroll-padding-top: 88px; }
 .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .ra-lead { max-width: 75ch; }
 .ra-scroll { overflow-x: auto; max-width: 100%; }
-.ra-table td, .ra-table th { overflow-wrap: anywhere; }
+.ra-table td, .ra-table th { overflow-wrap: anywhere; min-width: 88px; }
 .ra-filter { border: 1px solid var(--ds-border); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .ra-filter legend { font-size: 12px; color: var(--ds-text-dim); padding: 0 4px; }
 .ra-tl { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--ds-border-hi); }
@@ -135,13 +137,14 @@ html { scroll-padding-top: 88px; }
 .ra-attr { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
 .ra-disambig li { margin-bottom: 6px; }
 .ra-asof { max-width: 260px; }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .ra-table thead { position: static; width: auto; height: auto; clip: auto; clip-path: none; }
   .ra-table, .ra-table tbody, .ra-table tr, .ra-table caption { display: table-row-group; }
   .ra-table { display: table; }
   .ra-table caption { display: table-caption; }
   .ra-table tr { display: table-row; border: 0; padding: 0; margin: 0; }
-  .ra-table th, .ra-table td { display: table-cell; padding: 6px; }
+  /* The table scrolls inside its own region: a floor keeps cells from wrapping one letter a line. */
+  .ra-table th, .ra-table td { display: table-cell; padding: 6px; min-width: 104px; }
 }
 
 /* ---- Compare (#219) ---- */
@@ -169,7 +172,7 @@ html { scroll-padding-top: 88px; }
 
 /* ---- Compare tray on the index (#219) ---- */
 .rs-pick { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--ds-text-dim); cursor: pointer; }
-.rs-pick input { width: 16px; height: 16px; margin: 0; }
+.rs-pick input { width: 24px; height: 24px; margin: 0; }
 .rs-tray { position: sticky; bottom: 0; z-index: 3; margin-top: 12px; padding: 10px 12px; background: var(--ds-bg); border: 1px solid var(--ds-cyan); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rs-tray[hidden] { display: none; }
 .rs-tray-h { font-size: 14px; margin: 0; }
@@ -181,11 +184,20 @@ html { scroll-padding-top: 88px; }
 /* Rating citation (#220): compact summary, full text one activation away. */
 .defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
 .defi-cite__d { display: inline; }
-.defi-cite__d > summary { display: inline; cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
+.defi-cite__d > summary { cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
 .defi-cite__d > summary::-webkit-details-marker { display: none; }
 .defi-cite__subject { text-transform: capitalize; }
 .defi-cite__full { display: block; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--ds-border); color: var(--ds-text); overflow-wrap: anywhere; max-width: 60ch; }
 .defi-cite__link, .defi-cite__method { white-space: nowrap; }
+/* Touch targets of at least 24 by 24 CSS px (WCAG 2.5.8): inline text links in
+   a table cell are otherwise 13 to 16 px high. */
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary { min-height: 24px; min-width: 24px; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary { display: inline-flex; align-items: center; }
+.defi-cite__d > summary { flex-wrap: wrap; column-gap: .3em; }
+a.rs-sub { display: flex; align-items: center; width: fit-content; }
+.rs-more summary { line-height: 24px; }
+.defi-cite { row-gap: 0; }
+.rs-pick { min-height: 24px; }
 .ra-cite { margin-top: 8px; }
 .rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .rr-meta dt { color: var(--ds-text-dim); }
@@ -391,3 +403,7 @@ html { scroll-padding-top: 88px; }
 .ai-days label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .ai-days input { width: 20px; height: 20px; }
 #ai-q .rs-field input, #ai-q .rs-field select { min-height: 44px; }
+/* An unnamed asset is titled by its identifier, which has no break points. */
+.rs-page h1 { overflow-wrap: anywhere; }
+.ra-inputs { margin: 0; padding: 0; list-style: none; }
+.ra-inputs li + li { margin-top: 8px; }

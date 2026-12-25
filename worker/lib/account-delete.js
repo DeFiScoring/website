@@ -16,6 +16,8 @@
 // The handler keeps authentication, the response shape and the cookie; it
 // calls accountWallets(), eraseAccountRiskData() and eraseAccount().
 
+import { issuedObjectKey } from "./pro/issuance.js";
+
 const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
 const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
 
@@ -46,14 +48,56 @@ const RISK_RUN_DELETES = [
   ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
 ];
 
+// Stored reports (migration 0072, #234). The history follows its report row.
+const REPORT_RECORD_DELETES = [
+  ["report_records", "DELETE FROM report_records WHERE owner_user_id = ?"],
+  ["report_record_events", "DELETE FROM report_record_events WHERE owner_user_id = ?"],
+];
+
+// Pro reports (migration 0070, #779 to #782). The member's own books go with
+// everything in them. In another owner's book only the member's access and
+// consents are removed: that owner's approval record keeps an opaque id.
+// pro_revocation_log is kept whole. It holds opaque ids, and a restore needs
+// every entry to keep withdrawn access closed (#751).
+const inUserBooks = "book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?1)";
+const inUserIssued = `artifact_id IN (SELECT artifact_id FROM pro_issued WHERE ${inUserBooks})`;
+const inUserSchedules = `schedule_id IN (SELECT schedule_id FROM pro_schedules WHERE owner_user_id = ?1 OR ${inUserBooks})`;
+// Opens the approval history of these books, and only these, for deletion.
+const MARK_ERASING = "UPDATE pro_books SET erasing = 1 WHERE owner_user_id = ?1";
+const PRO_REPORT_DELETES = [
+  ["pro_notices", `DELETE FROM pro_notices WHERE correction_id IN (SELECT correction_id FROM pro_corrections WHERE ${inUserIssued})`],
+  ["pro_corrections", `DELETE FROM pro_corrections WHERE ${inUserIssued}`],
+  ["pro_access_receipts", `DELETE FROM pro_access_receipts WHERE grant_id IN (SELECT grant_id FROM pro_access_grants WHERE ${inUserBooks})`],
+  ["pro_access_grants", `DELETE FROM pro_access_grants WHERE ${inUserBooks}`],
+  ["pro_issued", `DELETE FROM pro_issued WHERE ${inUserBooks}`],
+  ["pro_issue_jobs", `DELETE FROM pro_issue_jobs WHERE ${inUserBooks}`],
+  ["pro_review_events", `DELETE FROM pro_review_events WHERE review_id IN (SELECT review_id FROM pro_reviews WHERE ${inUserBooks})`],
+  ["pro_reviews", `DELETE FROM pro_reviews WHERE ${inUserBooks}`],
+  ["pro_schedule_periods", `DELETE FROM pro_schedule_periods WHERE ${inUserSchedules}`],
+  ["pro_schedules", `DELETE FROM pro_schedules WHERE owner_user_id = ?1 OR ${inUserBooks}`],
+  ["pro_consent_receipts", `DELETE FROM pro_consent_receipts WHERE user_id = ?1 OR ${inUserBooks}`],
+  ["pro_mandates", `DELETE FROM pro_mandates WHERE user_id = ?1 OR ${inUserBooks}`],
+  ["pro_books", "DELETE FROM pro_books WHERE owner_user_id = ?1"],
+];
+
+/** Remove the archived copies of the member's books. Throws when a file may be left behind. */
+async function eraseIssuedFiles(db, r2, userId) {
+  const { results } = await db.prepare(`SELECT job_id, book_id, formats FROM pro_issue_jobs WHERE archive = 1 AND ${inUserBooks}`).bind(userId).all();
+  if (!results.length) return;
+  if (typeof r2?.delete !== "function") throw new Error("Report archive unavailable");
+  // Jobs, not issued copies: a job that failed late can leave a file without a copy row.
+  for (const job of results) for (const format of JSON.parse(job.formats)) await r2.delete(issuedObjectKey(job, format));
+}
+
 /**
- * Delete migration 0060, 0064, 0066, 0071 and 0075 data atomically before the route revokes the
- * session. Each migration is checked on its own, so an installation that has
- * some and still awaits the others can delete accounts.
+ * Delete migration 0060, 0064, 0066, 0070, 0071, 0072 and 0075 data atomically before the
+ * route revokes the session. Each migration is checked on its own, so an installation that
+ * has one and still awaits another can delete accounts. Archived report files
+ * go first: while one cannot be removed, the account stays so its owner can retry.
  */
-export async function eraseAccountRiskData(db, userId) {
+export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ALERT_ACK_DELETES, SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES]) {
+  for (const group of [ALERT_ACK_DELETES, SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -62,7 +106,9 @@ export async function eraseAccountRiskData(db, userId) {
     present.push(...group);
   }
   if (!present.length) return {};
-  const results = await db.batch(present.map(([, sql]) => db.prepare(sql).bind(userId)));
+  const marks = present.includes(PRO_REPORT_DELETES[0]) ? [db.prepare(MARK_ERASING).bind(userId)] : [];
+  if (marks.length) await eraseIssuedFiles(db, r2, userId);
+  const results = (await db.batch([...marks, ...present.map(([, sql]) => db.prepare(sql).bind(userId))])).slice(marks.length);
   return Object.fromEntries(present.map(([table], i) => [table, results[i].meta.changes]));
 }
 
@@ -109,6 +155,8 @@ export const USER_SCOPED = [
   ...SUBJECT_ALERT_DELETES,
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
+  ...REPORT_RECORD_DELETES,
+  ...PRO_REPORT_DELETES,
 ];
 
 // Tables that predate the user model and key on the address itself; erased
@@ -122,6 +170,7 @@ export const WALLET_SCOPED = [
 // Tables that reference a user but are deliberately not erased here.
 export const RETAINED = {
   users: "deleted last, by eraseAccount itself",
+  pro_revocation_log: "opaque ids of withdrawn access; a restore replays it so access stays closed (#751)",
 };
 
 /** Every wallet the account has proved it owns: linked wallets and the primary. Throws when they cannot be read. */
@@ -165,6 +214,7 @@ export async function eraseAccount(db, { userId, wallets = [], intelSalt = null 
     }
   };
 
+  if (tables?.has("pro_books")) await db.prepare(MARK_ERASING).bind(userId).run().catch(() => {}); // the deletes below report a failure
   for (const [label, sql] of USER_SCOPED) await run(label, sql, [userId]);
   for (const w of wallets) for (const [label, sql] of WALLET_SCOPED) await run(label, sql, [w]);
 

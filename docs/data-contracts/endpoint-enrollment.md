@@ -32,7 +32,8 @@ in the table is refused with `invalid_transition`. For example, registered → c
    `health:<ref>`), any evidence rows, the step-up consumption, and the durable audit row (`node.transition`).
    The registry write is a compare-and-swap on the version. If it loses, a batch guard aborts the whole batch,
    audit row included, and the result is 409 `version_conflict`.
-2. **Approvals that add traffic** need a passing shadow report younger than `max_report_age_ms`, an approver who is
+2. **Approvals that add traffic**, increases included, need a passing shadow report younger than `max_report_age_ms`
+   and newer than the latest start of verification (`shadow_report_predates_verification`), an approver who is
    not the registrant, `traffic.allocate`, and step-up whenever the routing class is enforced.
 3. **Verification** checks identity against the chain's expected network id and genesis hash, then probes each
    declared capability through the adapter: latest/finalized head, `state_at_block` balance at the finalized block,
@@ -40,12 +41,12 @@ in the table is refused with `invalid_transition`. For example, registered → c
    yet and are never marked verified. A pass needs correct identity and at least one verified capability. Every
    capability's verdict is recorded, and a failed capability never becomes routable.
 4. **Shadow** sends the same read-only requests to the candidate and the reference at finalized blocks, comparing
-   block hash and balance. Nothing the candidate returns is served: the test drives 500 user reads through the
+   block hash and balance. An answer without a block hash is an error, and an endpoint cannot be its own reference. Nothing the candidate returns is served: the test drives 500 user reads through the
    routing-policy router (#258) with a revision that wrongly lists the shadow endpoint as a primary, and asserts on
    each result's `routing.servedEndpointId` (never the shadow endpoint), on the router's exclusion reasons
    (`state_shadow`, `no_traffic_allocation`), and that the shadow adapter is never called, even when the reference
    is down. A mutation (the same registry with the endpoint routable) serves it, so the check is not vacuous. The report is checked against stored criteria:
-   minimum samples, zero finalized mismatches, maximum error ratio and maximum head lag. The seeded values are
+   minimum samples (a repeated question counts once), zero finalized mismatches, maximum error ratio and maximum head lag. The seeded values are
    provisional (`provisional = 1`); the real numbers come after baseline measurement under #209.
 5. **The automatic guard** quarantines a shadow, canary or serving endpoint on `finalized_divergence`,
    `wrong_network` or `unhealthy`, with no human action. It writes an `endpoint_events` row for operators. A

@@ -25,8 +25,21 @@ Amounts are integer nano-USD (10⁻⁹ USD). Rounding happens only on the statem
 |---|---|---|
 | E1 | Pro creates, saves, reopens and exports (PDF, CSV, JSON) its own reports with **zero AI balance**. No report action consumes tokens | `plan-rights` 35; `I17` |
 | E2 | Cache hits, deterministic scenarios, alert evaluation, MCP reads and local files never consume hosted tokens | `plan-rights`; `I17` |
-| E3 | A hosted run is a separate opt-in. It is allowed only with a reservation, so only against an accepted price | `plan-rights`; `I17` |
+| E3 | Hosted entitlement requires separate opt-in. A run starts only after a hold verifies that entitlement and the accepted price | `integration-pi-s36` 3.5–3.5b; `payer-ledger-do` |
 | E4 | The statement lists the subscription, API data quota, held amounts, billed usage, credits and invoices as separate lines | `usage-statement`; `I17` |
+
+#### Hosted authorization and reservation (#1020)
+
+1. `PayerLedger.hostedEntitlement(scope)` reads the current server-controlled record for the payer, member and book and calls `decide` for `hosted_specialist_run` in the `entitlement` phase. It writes no hold and can run before price acceptance. An allowed decision returns `entitlement_ref`, a hash binding the payer, member, book, membership version and compiled plan hash to the current account kind, policy version, feature flag, opt-in and authority version. It also binds the ledger's consent withdrawal generation.
+2. `PayerLedger.reserve` requires `scope.entitlement_ref` and a separate price acceptance. In the payer's serialized operation, it recomputes the decision against current authority before posting the hold. The hold journal entry records the reference. Replaying a hold that has not started, or starting dispatch, also requires current authority for the recorded reference. A plan or policy change or consent withdrawal invalidates an earlier decision. Granting consent again requires a fresh decision.
+
+In the private SQLite Durable Object, the server-side controller writes the record with `set_hosted_authority` and obtains a reference with `hosted_entitlement`. Authority versions must increase when account, policy, flag or consent state changes. Reserve requests supply the reference and scope only. Missing authority denies the request. The authority table persists independently of financial snapshots, and restored legacy holds without a reference can be canceled or expire.
+
+Membership, policy version, caps and tariff still come from the trusted `PAYER_LEDGER_AUTHORITIES` binding. The object checks the member and the membership version itself, so the request carries no permission field. `hosted_entitlement` needs the same binding, places no hold and saves nothing.
+
+Once a job has started, a replayed reservation only reports it. If the member has withdrawn by then, the coordinator makes no further model call and settles the run as undelivered: nothing is charged and the hold is released. An attempt with an unknown outcome is reconciled first.
+
+Enabling hosted runs requires a production workflow binding and a trusted producer for authority records.
 
 ### Price acceptance
 

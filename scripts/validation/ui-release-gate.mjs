@@ -15,8 +15,11 @@
  *
  * The seed is generated from docs/design/issue-713/pass3/Coverage3.dc.html on
  * this revision (#905 holds the design-side register). Design status and
- * frames come from there; every implementation, test and release field starts
- * empty, because none has been observed.
+ * frames come from there. The owner of a row is the issue that delivers it
+ * (coverage.json). Capability and flag come from the route registry, or from
+ * ISSUE_CAPABILITY for a check with no route of its own. Implementation, test
+ * and release fields start empty, because no reviewer has recorded one.
+ * Widths and failures come from the emulated route sweep.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +27,17 @@ import { fileURLToPath } from 'node:url';
 export const GATE_VERSION = 'ui-release-gate/1';
 export const MAP_PATH = 'docs/validation/ui-release-gate.json';
 export const COVERAGE_SOURCE = 'docs/design/issue-713/pass3/Coverage3.dc.html';
+export const REGISTER_SOURCES = {
+  coverage: 'docs/design/issue-713/coverage.json',
+  registry: 'docs/validation/route-coverage/routes.json',
+  sweep: 'docs/validation/route-coverage/sweep.json',
+};
+/** Release wave of each design issue, in the route registry's words. A routed check takes its route's wave instead. */
+export const ISSUE_CAPABILITY = {
+  717: 'public', 718: 'member', 719: 'member', 720: 'pro', 721: 'member', 722: 'public', 723: 'advisor', 724: 'report', 725: 'billing',
+  726: 'developer', 727: 'developer', 728: 'public', 729: 'wallet', 730: 'pro', 731: 'advisor', 732: 'advisor', 733: 'pro', 734: 'advisor',
+  735: 'member', 736: 'billing', 737: 'developer', 738: 'ai', 739: 'admin', 740: 'admin', 741: 'public', 742: 'internal',
+};
 
 export const EXPECTED_IDS = Array.from({ length: 203 }, (_, i) => 'U' + String(i + 1).padStart(3, '0'));
 export const ROLES = ['pro_owner', 'borrower', 'advisor', 'reviewer', 'restricted_client', 'partner', 'publisher', 'operator', 'signed_out_visitor'];
@@ -178,12 +192,22 @@ export function parseCoverage(html) {
   return [...seen.values()];
 }
 
-/** Seed rows: design status from the coverage page; nothing else observed. */
-export function seedMap(html) {
-  const parsed = parseCoverage(html);
-  const rows = parsed.map((p) => ({
+/** Owner, capability and flag of every check, by id. An unknown issue or route stays null, so the gate fails on it. */
+export function ownership({ coverage, registry } = {}) {
+  const routes = new Map((registry?.routes ?? []).map((r) => [r.route, r]));
+  return new Map((coverage?.entries ?? []).map((e) => {
+    const route = String(e.entry ?? '').startsWith('/') ? routes.get(e.entry.split(' · ')[0]) : null;
+    return [e.id, { owner: ISSUE_CAPABILITY[e.issue] ? `#${e.issue}` : null, capability: route?.workflow ?? ISSUE_CAPABILITY[e.issue] ?? null, flag: route?.flag ?? null }];
+  }));
+}
+
+/** Seed rows: design status from the coverage page, ownership from the registers; nothing else observed. */
+export function seedMap(html, sources = {}) {
+  const owned = ownership(sources);
+  const rows = parseCoverage(html).map((p) => ({
     ...p,
     capability: null, owner: null, flag: null, plan: null, sample_data: null,
+    ...owned.get(p.id),
     impl_pr: null, test: null, reviewer: null,
     stages: {
       design_complete: p.design_status.startsWith('Designed · phone and desktop'),
@@ -195,20 +219,61 @@ export function seedMap(html) {
   return {
     version: GATE_VERSION, issue: 833, source: COVERAGE_SOURCE,
     supplementary: [],
-    note: 'Seeded from the design coverage page. Implementation, test, reviewer and release fields are empty because none has been observed. Supplementary UI tickets are added as rows when a surface is introduced.',
+    note: 'Seeded from the design coverage page. An owner is the issue that delivers the check, not a person. Implementation, test, reviewer and release fields are empty because no reviewer has recorded one. Supplementary UI tickets are added as rows when a surface is introduced.',
     rows,
   };
 }
 
-/** The device matrix on this revision: emulated widths only, everything else unrun. */
-export function seedDevices() {
+/* What a sweep finding means. S2 stops some people from using the page, S3 makes it harder. */
+const PROBES = [
+  { id: 'overflow', severity: 'S2', text: 'The page scrolls sideways', fails: (r) => r.overflow },
+  { id: 'script-error', severity: 'S2', text: 'A script error is thrown', fails: (r) => r.errors?.length > 0 },
+  { id: 'loading', severity: 'S2', text: 'A loading message never resolves', fails: (r) => r.loading?.length > 0 && r.route !== '/dashboard/states-gallery/' },
+  { id: 'unnamed-control', severity: 'S2', text: 'A control has no accessible name', fails: (r) => r.unnamed?.length > 0 || r.unlabelled?.length > 0 },
+  { id: 'chart-alternative', severity: 'S2', text: 'A chart has no text alternative', fails: (r) => r.charts?.length > 0 },
+  { id: 'contrast', severity: 'S3', text: 'Text contrast is below WCAG AA', fails: (r) => r.lowContrastCount > 0 },
+  { id: 'main', severity: 'S3', text: 'The page has no main landmark', fails: (r) => !r.main },
+  { id: 'h1', severity: 'S3', text: 'The page does not have exactly one main heading', fails: (r) => r.h1?.length !== 1 },
+  { id: 'skip-link', severity: 'S3', text: 'The first Tab stop is not a skip link', fails: (r) => !r.skip },
+];
+export const SWEEP_SHOTS = 'docs/validation/route-coverage/failures';
+
+/** One failure per route and probe, reproducible from the sweep. Its owner is the route's first issue in the registry. */
+export function sweepFailures(sweep, registry) {
+  const routes = new Map((registry?.routes ?? []).map((r) => [r.route, r]));
+  const out = new Map();
+  for (const r of sweep?.results ?? []) for (const probe of PROBES) {
+    if (!probe.fails(r)) continue;
+    const id = `${probe.id}:${r.route}`;
+    if (!out.has(id)) {
+      const issue = routes.get(r.route)?.tickets?.map((t) => /^#\d+/.exec(t)?.[0]).find(Boolean) ?? null;
+      out.set(id, {
+        id, route: r.route, severity: probe.severity, finding: probe.text, owner: issue ?? '#833',
+        fixture: `route-coverage-sweep.cjs, stubbed API, persona ${r.persona}, width ${r.viewport}`,
+        artifact: { kind: 'screenshot', path: `${SWEEP_SHOTS}/${r.shot}` },
+        retest: `ONLY='^${r.route}$' node scripts/validation/route-coverage-sweep.cjs`, seen: [],
+      });
+    }
+    out.get(id).seen.push(`${r.persona}@${r.viewport}`);
+  }
+  return [...out.values()].sort((a, b) => (a.severity + a.id).localeCompare(b.severity + b.id));
+}
+
+/** The device matrix on this revision: emulated widths from the sweep, everything else unrun. */
+export function seedDevices(sweep = null) {
   const unrun = (why) => ({ result: 'unrun', why });
+  const swept = (w) => {
+    const rows = (sweep?.results ?? []).filter((r) => r.viewport === String(w));
+    if (!rows.length) return unrun('not in the emulated sweep');
+    const bad = [...new Set(rows.filter((r) => PROBES.some((p) => p.severity === 'S2' && p.fails(r))).map((r) => r.route))];
+    return { result: bad.length ? 'fail' : 'pass', evidence_kind: 'emulated_browser', loads: rows.length, routes_with_s2_findings: bad };
+  };
   return {
-    viewports: Object.fromEntries(VIEWPORTS.map((w) => [w, unrun('no live candidate route under test; prototype emulation is not end-to-end evidence')])),
+    viewports: Object.fromEntries(VIEWPORTS.map((w) => [w, swept(w)])),
     checks: {
       ios_safari: unrun('no real device available'),
       android_chrome: unrun('no real device available'),
-      keyboard_only: unrun('prototype keyboard checks exist (scripts/validation/risk-pro-browser.mjs) but no live candidate'),
+      keyboard_only: unrun('the sweep walks the first 15 Tab stops of every route in emulation; no full keyboard journey is recorded'),
       text_zoom: unrun('no live candidate'),
       reduced_motion: unrun('no live candidate'),
       interruption: unrun('no live candidate'),
@@ -228,15 +293,22 @@ export function summary(map, devices) {
     routes_without_owner: probs.filter((p) => p.code === 'route_without_owner').length,
     unassigned_capability: map.rows.filter((r) => !r.capability).length,
     device_unrun: dev.unrun.length, device_problems: dev.problems.length,
-    release: 'blocked: no row is implemented, tested or assigned to a capability',
+    release: 'blocked: no row is implemented or tested',
   };
 }
 
+/** The whole committed file, built from the design page, the registers and the sweep. */
+export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
+  const [coverage, registry, sweep] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
+  const map = seedMap(read(COVERAGE_SOURCE), { coverage, registry });
+  const devices = seedDevices(sweep);
+  const failures = sweepFailures(sweep, registry);
+  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };
+}
+
 function main(argv) {
-  const map = seedMap(readFileSync(COVERAGE_SOURCE, 'utf8'));
-  const devices = seedDevices();
-  const sum = summary(map, devices);
-  if (argv.includes('--write')) writeFileSync(MAP_PATH, JSON.stringify({ ...map, devices, failures: [], summary: sum }, null, 2) + '\n');
-  console.log(JSON.stringify(sum, null, 2));
+  const gate = buildGate();
+  if (argv.includes('--write')) writeFileSync(MAP_PATH, JSON.stringify(gate, null, 2) + '\n');
+  console.log(JSON.stringify(gate.summary, null, 2));
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv.slice(2));

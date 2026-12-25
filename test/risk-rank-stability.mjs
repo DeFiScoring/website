@@ -55,7 +55,10 @@ const cohort = {
   check("financial index publication remains a separate decision", m.financial_index === "separate_decision_not_taken" && rankAt(cohort, D2).label === "informational_capitalisation_ranking");
   const tie = rankAt({ members: [{ id: "X", listed_from: D1 }, { id: "Y", listed_from: D1 }, { id: "Z", listed_from: D1 }], prices: { X: { [D1]: 2 }, Y: { [D1]: 1 }, Z: { [D1]: 1 } },
     supply: [{ id: "X", date: D1, kind: "circulating", amount: 50, known_at: D1 }, { id: "Y", date: D1, kind: "circulating", amount: 100, known_at: D1 }, { id: "Z", date: D1, kind: "circulating", amount: 90, known_at: D1 }] }, D1);
-  check("rank ties share a rank (competition ranking)", tie.ranked.map((x) => x.rank).join() === "1,1,3", tie.ranked);
+  check("equal caps get distinct ranks, id ascending", tie.ranked.map((x) => `${x.id}:${x.rank}`).join() === "X:1,Y:2,Z:3", tie.ranked);
+  const at = (y, z) => ({ ranked: [{ id: "Y", cap: y, rank: y >= z ? 1 : 2 }, { id: "Z", cap: z, rank: y >= z ? 2 : 1 }], unrankable: [] });
+  check("leaving a tie is not a rank reversal, in either direction", stability(at(5, 5), at(4, 5)).reversals === 0 && stability(at(4, 5), at(5, 5)).reversals === 0);
+  check("a real change of order still is one", stability(at(6, 5), at(4, 5)).reversals === 1);
   const stable = sensitivityMatrix(cohort, { supply_kinds: ["circulating"], cutoffs: [D2, D2], price_date: D2, published_at: D2 });
   check("identical choices are stable", stable.decision.state === "order_stable");
 }
