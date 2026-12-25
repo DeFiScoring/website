@@ -2,18 +2,20 @@
 // them through the #205 interface (#206). Test-only.
 //
 // #206 asks that "a managed-provider adapter driven by datasets exported from
-// the same fixture chain returns the same values". The managed-provider
-// adapter belongs to S06 (#199/#205) and does not exist yet, so this module
-// stops one step short of it:
+// the same fixture chain returns the same values". Under the Cloudflare-only
+// policy the managed provider is the Ethereum gateway: the strict reader (#787)
+// over the HTTPS RPC adapter (#212). Both are production code; only the wire is
+// replaced here:
 //   * exportDataset(chain, { addresses }) writes the finalized part of a
 //     fixture chain as plain JSON (blocks, balances, nonces, token calls, logs);
 //   * createDatasetAdapter(iface, dataset) serves that JSON through the real
 //     interface's defineAdapter, the way a managed provider answers from its
 //     own index;
+//   * datasetTransport(dataset) answers standard JSON-RPC from that JSON, so the
+//     production adapter does its own encoding, identity check and pinning;
 //   * parity(a, b, queries) compares two adapters on the same reads.
-// When S06's managed adapter exists, driving it from a dataset and calling
-// parity() against the simulator adapter is the remaining step. Nothing here
-// invents that adapter or its wire format.
+// This shows that the adapter reads correctly. It says nothing about how a real
+// gateway behaves; that needs the live qualification run (#787).
 //
 // Only finalized blocks are exported: a managed index is only trusted below
 // finality, and a reorg above it would make the export disagree with the chain.
@@ -133,6 +135,60 @@ export function createDatasetAdapter(iface, dataset, { endpointId = "dataset:" +
     clock,
     ...(attemptId ? { attemptId } : {}),
   });
+}
+
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+/**
+ * A JSON-RPC transport for createHttpsRpcAdapter that answers from a dataset.
+ * It never opens a socket. Anything the dataset lacks is a JSON-RPC error, or
+ * a null block, never a zero. `seen` lists the methods that were called.
+ */
+export function datasetTransport(dataset) {
+  if (!dataset || dataset.format !== DATASET_FORMAT) throw new Error("unknown_dataset_format");
+  if (dataset.family !== "evm") throw new Error("json_rpc_needs_an_evm_dataset");
+  const hex = (n) => "0x" + BigInt(n).toString(16);
+  const topic = (a) => "0x" + a.slice(2).toLowerCase().padStart(64, "0");
+  const last = dataset.finalized.number;
+  const fail = (code, message) => { throw Object.assign(new Error(message), { rpc: code }); };
+  const at = (tag) => {
+    if (tag === "latest" || tag === "finalized") return last;
+    if (typeof tag !== "string" || !/^0x[0-9a-f]+$/.test(tag)) return fail(-32602, "invalid block tag");
+    return Number(BigInt(tag));
+  };
+  const known = (n) => (n <= last ? n : fail(-32000, "header not found"));
+  const account = (a) => dataset.accounts[String(a).toLowerCase()] ?? fail(-32000, "account not in dataset");
+  const block = (b) => (b ? { number: hex(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: hex(b.timestamp) } : null);
+  const seen = [];
+  const methods = {
+    eth_chainId: () => hex(dataset.network_id.replace("eip155:", "")),
+    eth_blockNumber: () => hex(last),
+    eth_getBlockByNumber: ([tag]) => block(dataset.blocks[at(tag)]),
+    eth_getBlockByHash: ([hash]) => block(dataset.blocks.find((b) => b.hash === hash)),
+    eth_getBalance: ([a, tag]) => hex(account(a).balance[known(at(tag))]),
+    eth_getTransactionCount: ([a, tag]) => hex(account(a).nonce[known(at(tag))]),
+    eth_call: ([{ to, data }, tag]) => {
+      const n = known(at(tag));
+      if (String(to).toLowerCase() !== dataset.token.address.toLowerCase()) fail(-32000, "contract not in dataset");
+      const fn = SELECTORS[data.slice(0, 10)];
+      if (fn === "balanceOf") return word(account("0x" + data.slice(-40)).token_balance[n]);
+      if (fn === "totalSupply") return word(dataset.token.total_supply[n]);
+      if (fn === "decimals") return word(dataset.token.decimals);
+      return fail(3, "execution reverted");
+    },
+    eth_getLogs: ([{ fromBlock, toBlock, address }]) => {
+      const from = at(fromBlock), to = known(at(toBlock));
+      return dataset.logs.filter((l) => l.blockNumber >= from && l.blockNumber <= to && (!address || l.address.toLowerCase() === address.toLowerCase()))
+        .map((l) => ({ address: l.address, blockNumber: hex(l.blockNumber), blockHash: l.blockHash, logIndex: hex(l.logIndex),
+          topics: [TRANSFER_TOPIC, topic(l.from), topic(l.to)], data: word(l.amount), removed: false }));
+    },
+  };
+  const one = ({ id, method, params }) => {
+    seen.push(method);
+    try { return { jsonrpc: "2.0", id, result: (methods[method] ?? (() => fail(-32601, "method not found")))(params) }; }
+    catch (e) { if (!e.rpc) throw e; return { jsonrpc: "2.0", id, error: { code: e.rpc, message: e.message } }; }
+  };
+  return { seen, async send(body) { return Array.isArray(body) ? body.map(one) : one(body); } };
 }
 
 /**

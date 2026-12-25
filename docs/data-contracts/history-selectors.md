@@ -1,7 +1,7 @@
 # Observed, available and restated histories (#746, evidence G3)
 
 - **Module:** `validation/lib/history-selectors.js` (pure: no I/O, clock or network).
-- **Tests:** `test/history-selectors.mjs` (38 checks).
+- **Tests:** `test/history-selectors.mjs`.
 - **Fixture:** `validation/fixtures/history-selectors/case-0955.json`.
 - **Replay command:** `node scripts/validation/history-replay.mjs <fixture> [--threshold N] [--json]`.
 
@@ -31,7 +31,7 @@ It must also stop duplicate deliveries of one economic claim from counting as co
 | `access[] { observer, at, proof, recorded_at }` | Evidence that a named observer could read it, and when that evidence itself was recorded. |
 | `identity.mapped_at` | When the subject's identity mapping was learned. |
 
-An unknown time (`null`) never satisfies a "by the cutoff" test. Duplicate deliveries share a `digest`; they are one receipt and are reported. A history keeps a delivery it could have seen by its own cutoff in preference to a later one.
+An unknown time (`null`) never satisfies a "by the cutoff" test. Duplicate deliveries share a `digest` and the same reading (subject, metric, kind, unit, effective time, value, and the receipt a correction revises); they are one receipt and are reported. The digest alone is not enough, because one raw payload can carry many assets. A history keeps a delivery it could have used in preference to one it could not: by its own cutoff and, for `as_operated`, through a manifest in service.
 
 ## Selectors
 

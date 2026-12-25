@@ -16,7 +16,7 @@ body{margin:0;background:#0A0A0A}
 </helmet>
 <dc-import name="P08" vw="1440" vh="900" scenario="{{ scenario }}" hint-size="1440px,900px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry","expired","nosections","exportfail","noexceptions"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() { return { scenario: this.props.scenario ?? 'default' }; }
 }

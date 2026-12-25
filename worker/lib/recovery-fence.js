@@ -23,8 +23,9 @@
 // window between the two. Two things close it:
 //   1. commit-time check: `fencedCommit` re-reads the record immediately before
 //      the commit and compares its version with the lease's;
-//   2. stamping: every committed row carries the generation it was written
-//      under. A stale writer that slipped through the window leaves rows with
+//   2. journalling: `fencedManifest` records each change and its generation in
+//      the control record, in the same step as the lease check, before D1 is
+//      touched. A stale writer that slipped through the window leaves rows with
 //      an old generation, which reconciliation finds and quarantines, and the
 //      publication gate never serves.
 // Queued work, delayed callbacks and cache (KV) entries carry the generation
@@ -43,23 +44,152 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
   ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
 
 /**
+ * The control record's operations over a small synchronous store, written once
+ * so the in-memory record used by tests and the Durable Object
+ * (worker/do/recovery-control-do.js) cannot drift apart.
+ *
+ *   store.record()           the record, or null when none was ever created
+ *   store.saveRecord(r)
+ *   store.effects(ref)       [{ ref, kind, key, generation, writer, state, created }]
+ *   store.allEffects()
+ *   store.saveEffect(e)      upsert on (ref, kind, generation)
+ *
+ * The effects are the write journal. D1 cannot hold it: a restore would
+ * rewind it, and evidence_objects has no generation column. Each caller must
+ * run one operation without interleaving another (a Durable Object does).
+ */
+export function controlOperations(store) {
+  const known = () => {
+    const r = store.record();
+    // No record is lost authority, never "generation 1, open".
+    if (!r) throw new Error("control record not initialised");
+    return r;
+  };
+  return {
+    initialise({ by, at }) {
+      if (store.record()) return { ok: false, error: "already_initialised" };
+      store.saveRecord({ generation: 1, state: FENCE_STATE.OPEN, version: 1, leases: {}, history: [{ step: "initialise", by, at, generation: 1 }] });
+      return { ok: true };
+    },
+    get: () => known(),
+    cas(expectedVersion, next) {
+      const r = known();
+      if (r.version !== expectedVersion) return false;
+      store.saveRecord({ ...next, version: r.version + 1 });
+      return true;
+    },
+    /** Check the lease and note the effect in one step, before D1 is touched. */
+    begin({ lease, ref, kind, key = null }) {
+      const r = known();
+      const refused = leaseProblem(r, lease);
+      if (refused) return { ok: false, error: refused };
+      const prior = store.effects(ref).find((e) => e.kind === kind && e.generation === r.generation);
+      if (prior?.state !== "done") store.saveEffect({ ref, kind, key, generation: r.generation, writer: lease.writer, state: "started", created: null });
+      return { ok: true, generation: r.generation };
+    },
+    /** The effect reached D1. `created` false: another writer's row was already there. */
+    finish({ ref, kind, generation, created }) {
+      known();
+      const prior = store.effects(ref).find((e) => e.kind === kind && e.generation === generation);
+      if (!prior) return { ok: false, error: "effect_not_started" };
+      if (prior.state !== "done") store.saveEffect({ ...prior, state: "done", created: created !== false });
+      return { ok: true };
+    },
+    effects(ref) { known(); return ref == null ? store.allEffects() : store.effects(ref); },
+  };
+}
+
+function leaseProblem(r, lease) {
+  if (!lease || lease.generation !== r.generation) return "stale_generation";
+  if (r.state !== FENCE_STATE.OPEN && r.state !== FENCE_STATE.QUIESCED) return `fenced:${r.state}`;
+  return r.leases[lease.writer] ? null : "lease_revoked";
+}
+
+/**
  * In-memory stand-in for the control record (a Durable Object in
  * production). get() returns a copy; cas(expectedVersion, next) succeeds only
  * when nobody wrote in between. `available` simulates losing the record.
  */
 export function createControlRecord(initial = {}) {
   let rec = { generation: 1, state: FENCE_STATE.OPEN, version: 1, leases: {}, history: [], ...initial };
+  const journal = new Map();
   let available = true;
-  const copy = () => structuredClone(rec);
+  const ops = controlOperations({
+    record: () => structuredClone(rec),
+    saveRecord: (r) => { rec = structuredClone(r); },
+    effects: (ref) => [...journal.values()].filter((e) => e.ref === ref).map((e) => ({ ...e })),
+    allEffects: () => [...journal.values()].map((e) => ({ ...e })),
+    saveEffect: (e) => { journal.set(`${e.ref}|${e.kind}|${e.generation}`, { ...e }); },
+  });
+  const call = (name) => async (...args) => {
+    if (!available) throw new Error("control record unavailable");
+    return ops[name](...args);
+  };
   return {
-    async get() { if (!available) throw new Error("control record unavailable"); return copy(); },
-    async cas(expectedVersion, next) {
-      if (!available) throw new Error("control record unavailable");
-      if (rec.version !== expectedVersion) return false;
-      rec = { ...structuredClone(next), version: rec.version + 1 };
-      return true;
-    },
+    get: call("get"), cas: call("cas"), begin: call("begin"), finish: call("finish"), effects: call("effects"),
     setAvailable(v) { available = !!v; },
+  };
+}
+
+const EFFECT = Object.freeze({ WRITE: "write", EXPIRE: "expire" });
+const expiryOf = (effects) => effects.findLast((e) => e.kind === EFFECT.EXPIRE && e.state === "done");
+
+/**
+ * An evidence manifest (worker/lib/evidence-store.js) whose changes pass the
+ * fence. This is the mutation boundary: the effect is journalled, with its
+ * generation, in the same step that checks the lease, and only then written to
+ * D1. A writer that pauses in between leaves a row whose old generation is on
+ * record, so reconciliation quarantines it.
+ *
+ * get() also reads the journal. A restore can lose a tombstone, or the whole
+ * row of an object that was stored and expired after the restore point. Either
+ * way the ref still reads as expired, so the store never recreates it.
+ */
+export function fencedManifest(manifest, control, lease) {
+  const change = async (ref, kind, apply, key) => {
+    const b = await control.begin({ lease, ref, kind, key });
+    if (!b.ok) throw new Error(b.error);
+    // If this throws, the outcome is unknown and the effect stays "started".
+    const out = await apply();
+    await control.finish({ ref, kind, generation: b.generation, created: out });
+    return out;
+  };
+  return {
+    async get(ref) {
+      const [row, effects] = [await manifest.get(ref), await control.effects(ref)];
+      if (row?.state === "expired") {
+        // The tombstone landed but its acknowledgement was lost.
+        for (const e of effects) if (e.kind === EFFECT.EXPIRE && e.state === "started") await control.finish({ ref, kind: e.kind, generation: e.generation });
+        return row;
+      }
+      return expiryOf(effects) ? { key: effects.find((e) => e.key)?.key ?? null, ...row, ref, state: "expired", tombstone_lost: true } : row;
+    },
+    insertIfAbsent: (row) => change(row.ref, EFFECT.WRITE, () => manifest.insertIfAbsent(row), row.key),
+    tombstone: (ref, t) => change(ref, EFFECT.EXPIRE, () => manifest.tombstone(ref, t)),
+  };
+}
+
+/** Rows as D1 returns them, each with the generation the journal recorded (null: never journalled). */
+export async function withGenerations(control, rows) {
+  const byRef = Map.groupBy((await control.effects()).filter((e) => e.kind === EFFECT.WRITE && e.created !== false), (e) => e.ref);
+  return rows.map((row) => {
+    const mine = byRef.get(row.ref) || [];
+    const done = mine.filter((e) => e.state === "done");
+    const generations = (done.length ? done : mine).map((e) => e.generation);
+    return { ...row, generation: generations.length ? Math.max(...generations) : null };
+  });
+}
+
+/** What the journal knows and the restored rows do not: writes lost, tombstones lost, outcomes unknown. */
+export async function restoreGaps(control, rows) {
+  const state = new Map(rows.map((r) => [r.ref, r.state]));
+  const effects = await control.effects();
+  const refs = (f) => [...new Set(effects.filter(f).map((e) => e.ref))].sort();
+  const expired = new Set(refs((e) => e.kind === EFFECT.EXPIRE && e.state === "done"));
+  return {
+    lost_writes: refs((e) => e.kind === EFFECT.WRITE && e.state === "done" && e.created && !state.has(e.ref) && !expired.has(e.ref)),
+    lost_tombstones: [...expired].filter((ref) => state.get(ref) !== "expired"),
+    unknown_outcomes: effects.filter((e) => e.state === "started").map(({ ref, kind, generation, writer }) => ({ ref, kind, generation, writer, row_present: state.has(ref) })),
   };
 }
 
@@ -103,9 +233,8 @@ export async function releaseLease(control, writer) {
 export async function fencedCommit(control, lease, commit) {
   let r;
   try { r = await control.get(); } catch { return { ok: false, error: "authority_unavailable" }; }
-  if (!lease || lease.generation !== r.generation) return { ok: false, error: "stale_generation" };
-  if (r.state !== FENCE_STATE.OPEN && r.state !== FENCE_STATE.QUIESCED) return { ok: false, error: `fenced:${r.state}` };
-  if (!r.leases[lease.writer]) return { ok: false, error: "lease_revoked" };
+  const refused = leaseProblem(r, lease);
+  if (refused) return { ok: false, error: refused };
   await commit({ generation: r.generation });
   return { ok: true, generation: r.generation };
 }

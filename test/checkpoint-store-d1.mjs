@@ -24,6 +24,7 @@ import { validatePolicy } from "../worker/lib/chain/finality.js";
 import { createCheckpointer, createMemoryStore, logDataset, lineage, canonicalRows } from "../worker/lib/chain/checkpoint.js";
 import { createD1CheckpointStore, CheckpointStoreError } from "../worker/lib/chain/checkpoint-store-d1.js";
 import { D1 } from "./d1.mjs";
+import { HASHED, tinyAdapter, tinyPolicy } from "./lib/tiny-chain.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -254,6 +255,21 @@ const same = (a, b) => JSON.stringify(a, (_k, v) => (typeof v === "bigint" ? "bi
   check("applied keys and events are append-only in the database", evRows > 0 && ro.every((m) => /append-only/.test(m)), { evRows, ro });
   const noLoad = await createD1CheckpointStore(db, "x").commit(createMemoryStore()).then(() => null, (e) => e.code);
   check("commit before load is refused (load_first)", noLoad === "load_first", noLoad);
+}
+
+// ---- a chain that leaves a branch and returns to it, across restarts ------------------------
+{
+  const db = new TxD1("./migrations"), ref = { c: HASHED(8) };
+  const life = async () => {
+    const d1 = createD1CheckpointStore(db, "fx", { clock: () => 1 }), store = await d1.load();
+    const cp = createCheckpointer({ chainId: "fx", policy: tinyPolicy, sources: [{ id: "s", adapter: tinyAdapter(ref) }], readClass: "interactive", store });
+    for (let i = 0; i < 4; i++) { await cp.round(); await d1.commit(store); }
+  };
+  await life(); ref.c = HASHED(9, "b", 6); await life(); ref.c = HASHED(10); await life();
+  const rows = (await db.prepare("SELECT number, block_hash FROM chain_observations WHERE chain_id = 'fx' AND number >= 6 ORDER BY number").all()).results;
+  check("A→B→A across restarts: the blocks returned to have their rows in the database", rows.map((r) => r.block_hash).join() === "a6,a7,a8,a9", rows);
+  const gone = (await db.prepare("SELECT block_hash FROM chain_observations_orphaned WHERE chain_id = 'fx' ORDER BY seq").all()).results.map((r) => r.block_hash);
+  check("A→B→A across restarts: both departures stay recorded as orphaned", ["a6", "a7", "b6", "b7", "b8"].every((h) => gone.includes(h)), gone);
 }
 
 check("no network request was attempted", fetched === 0, fetched);

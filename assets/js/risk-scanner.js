@@ -205,7 +205,9 @@
     });
   }
 
-  if (document.readyState === "loading") {
+  // Deferred scripts run while readyState is "interactive": wait for all of
+  // them, because wallet-connect.js can come after this one.
+  if (document.readyState !== "complete") {
     document.addEventListener("DOMContentLoaded", init);
   } else {
     init();

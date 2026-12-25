@@ -156,6 +156,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Needs the commits before the newest schema change, which the shallow
+      # checkout does not have. Runs after npm test so the suites above see the
+      # same shallow repository as deploy.yml and pages.yml.
+      - name: Previous Worker on the new schema, this Worker on the previous one (#82)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          git fetch --no-tags --unshallow origin
+          node --no-warnings --import ./test/lib/net-guard.mjs test/worker-schema-compat.mjs
+
       # The #215 node readiness report as an artifact and in the job summary
       # (session 08's request on #200). npm test already gates on the suite;
       # this run only writes the report. The suite checks that neither file
@@ -400,6 +409,15 @@ jobs:
 
       - name: Design network admission test modes (browser, #739)
         run: node test/prototype-713-o24-test-modes.cjs
+
+      - name: Design P15 protocol research boards (browser, #730)
+        run: node test/prototype-713-p15.cjs
+
+      - name: "#713 prototype: way back, empty, failure and recovery states (browser, #713)"
+        run: node test/prototype-713-states.cjs
+
+      - name: "#713 prototype: keyboard focus, links, print and export files (browser, #713)"
+        run: node test/prototype-713-focus.cjs
 
       - name: Design P26 methodology and recovery boards (browser, #741)
         run: node test/prototype-713-t26.cjs

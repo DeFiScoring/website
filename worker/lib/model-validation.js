@@ -6,18 +6,23 @@
 // and a gate that composes with model-registry transition() the same way
 // model-monitoring reviewGateFor does.
 //
-// Fail closed: until the owner records the #527 decision, the gate refuses
-// with `validation_policy_unset`. Nothing here decides who validates.
+// Fail closed: without a recorded #527 decision the gate refuses with
+// `validation_policy_unset`. The recorded decision is
+// docs/models/validation-policy.json. Nothing here decides who validates.
 // Identities are opaque hashes (sha256:<hex>), never names or contacts.
 // A validation is an internal governance record: it is never presented as
 // certification, compliance, regulatory approval or underwriting suitability.
 //
-// Pure functions plus one optional D1 loader. Proposed storage:
-// test/fixtures/model-validation/proposed-model-validation.sql (no slot yet).
+// Pure functions plus the D1 loader (migration 0065). promote() calls
+// promotionValidationMissing() once the governance cutover (#526) is recorded.
 
-import { TIERS, refusedWordHits } from './model-monitoring.js';
+import { TIERS, refusedWordHits, latestReview } from './model-monitoring.js';
+import RECORDED_POLICY from '../../docs/models/validation-policy.json' with { type: 'json' };
 
-export const MODEL_VALIDATION_VERSION = '0.1.0';
+export const MODEL_VALIDATION_VERSION = '0.2.0';
+
+/** The owner's recorded #527 decision. */
+export const VALIDATION_POLICY = RECORDED_POLICY;
 
 /** The four #527 options, weakest first. A stronger level satisfies a weaker requirement. */
 export const INDEPENDENCE_LEVELS = Object.freeze(['second_role', 'separate_person', 'external_reviewer', 'review_group']);
@@ -141,6 +146,9 @@ export function policyProblems(policy) {
   return p;
 }
 
+/** The record that governs. Equal times: the later row, so a failure recorded in the same second as a pass is not lost. */
+const governing = (records) => records.reduce((a, b) => (ms(b.at) >= ms(a.at) ? b : a));
+
 /**
  * The gate. `version` is { version_id, params_hash, author_ref }. Returns a
  * list of missing items; empty means promotion may proceed on validation.
@@ -160,7 +168,7 @@ export function validationMissing({ policy, tier, version, records = [], now, ou
     const why = [...new Set(mine.flatMap((r) => validationRecordProblems(r, { outcome_tests_permitted })))];
     return [`validation_record_invalid (${why.join(', ')})`];
   }
-  const latest = [...wellFormed].sort((a, b) => ms(b.at) - ms(a.at))[0];
+  const latest = governing(wellFormed);
   const out = [];
   if (latest.params_hash !== version.params_hash) out.push('validation_stale_params');
   if (version.author_ref && latest.validator_ref === version.author_ref) out.push('validator_is_author');
@@ -169,7 +177,10 @@ export function validationMissing({ policy, tier, version, records = [], now, ou
   const missingScopes = req.scopes.filter((s) => !latest.scopes.includes(s));
   if (missingScopes.length) out.push(`scope_insufficient (${missingScopes.join(', ')})`);
   const t = now == null ? null : ms(now);
+  if (t != null && ms(latest.at) > t) out.push('validation_in_future');
   if (t != null && latest.valid_until && ms(latest.valid_until) <= t) out.push('validation_expired');
+  // An unset review period is not "never expires": the record must then carry its own expiry.
+  if (req.max_age_days == null && !latest.valid_until) out.push('validation_expiry_unset (#527 review period)');
   if (t != null && req.max_age_days != null && t - ms(latest.at) > req.max_age_days * 86400000) out.push('validation_too_old');
   return out;
 }
@@ -178,7 +189,7 @@ export function validationMissing({ policy, tier, version, records = [], now, ou
  * Compose with model-registry transition() like reviewGateFor: the base
  * gate's findings, plus validation findings when the version leaves canary
  * (the only edge into active). `lookup(row)` supplies { policy, tier,
- * version, records, now } — from D1 once a slot exists, or fixtures.
+ * version, records, now }, from D1 or fixtures.
  */
 export function validationGateFor(baseGate, lookup) {
   return async (row) => {
@@ -196,10 +207,9 @@ export function validationStatement({ policy, records = [], version_id }) {
   if (!policy || policy.decided !== true) {
     return 'Not independently validated: who validates a model is not yet decided (#527). Not validated against outcomes.';
   }
-  const mine = records.filter((r) => r?.version_id === version_id && validationRecordProblems(r).length === 0)
-    .sort((a, b) => ms(b.at) - ms(a.at));
+  const mine = records.filter((r) => r?.version_id === version_id && validationRecordProblems(r).length === 0);
   if (!mine.length) return 'Not independently validated. Not validated against outcomes.';
-  const r = mine[0];
+  const r = governing(mine);
   const who = { second_role: 'internally by a second role', separate_person: 'by a person who did not author it',
     external_reviewer: 'by an external methodology reviewer', review_group: 'by the standing review group' }[r.independence];
   const what = r.scopes.filter((s) => s !== 'outcome_test').map((s) => s.replace(/_/g, ' ')).join(', ');
@@ -208,7 +218,7 @@ export function validationStatement({ policy, records = [], version_id }) {
   return `Reviewed ${who} on ${r.at.slice(0, 10)} (${what}); ${verdict}.${outcome}`;
 }
 
-// ── storage (proposed table; no migration slot yet) ─────────────────────────
+// ── storage (migration 0065) ───────────────────────────────────────────────
 
 export class ValidationError extends Error {
   constructor(code, detail) { super(detail ? `${code}: ${detail}` : code); this.code = code; }
@@ -238,4 +248,24 @@ export async function validationRecordsFor(db, version_id) {
     quorum: x.quorum_json ? JSON.parse(x.quorum_json) : undefined, minutes_ref: x.minutes_ref ?? undefined,
     at: x.at, valid_until: x.valid_until ?? undefined,
   }));
+}
+
+/**
+ * What still blocks promotion on validation, read from D1. A version created
+ * before the cutover is exempt, as in activationMissing (#526). A missing
+ * table is a refusal, never a pass.
+ */
+export async function promotionValidationMissing(db, version_id, { cutover_at, now, policy = VALIDATION_POLICY }) {
+  const v = await db.prepare('SELECT version_id, params_hash, created_at FROM model_versions WHERE version_id = ?').bind(version_id).first();
+  if (!v) return ['version_not_found'];
+  if (cutover_at && ms(v.created_at) < ms(cutover_at)) return [];
+  let records;
+  try { records = await validationRecordsFor(db, version_id); }
+  catch (e) {
+    if (/no such table/i.test(String(e?.message))) return ['validation_store_missing (migration 0065)'];
+    throw e;
+  }
+  const review = await latestReview(db, version_id);
+  // The registry stores bare hex; records carry the sha256: prefix.
+  return validationMissing({ policy, tier: review?.tier ?? null, version: { version_id, params_hash: `sha256:${v.params_hash}` }, records, now });
 }

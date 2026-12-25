@@ -37,7 +37,7 @@ H.requireBuilt("dashboard/reports/index.html");
   const api = (plan, { capsStatus = 200 } = {}) => (u, route) => {
     calls.push({ method: route.request().method(), path: u.pathname, body: route.request().postData() });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
-    if (u.pathname === "/api/v2/reports/capabilities") return capsStatus === 200 ? json(200, caps.resolveCapabilities({ account: { id: "u1", plan, plan_status: "active" } })) : json(capsStatus, { error: "x" });
+    if (u.pathname === "/api/v2/reports/capabilities") return capsStatus === 200 ? json(200, caps.resolveCapabilities({ account: { id: "u1", plan, plan_status: "active" }, flags: { pro_reports: true } })) : json(capsStatus, { error: "x" });
     if (u.pathname === "/api/auth/me") return json(200, { user: { id: "u1" } });
     return json(404, { error: "stubbed" });
   };
@@ -206,7 +206,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Blank report" }).click().catch(() => null);
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" }, flags: { pro_reports: true } })) }));
     await page.reload(); await page.waitForSelector("#pro-library h2");
     await page.locator("[data-open]").first().click();
     await page.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
@@ -227,7 +227,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Lending stress" }).click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" }, flags: { pro_reports: true } })) }));
     await page.reload(); await page.waitForSelector("#pro-library h2");
     await page.locator("[data-open]").first().click();
     await page.waitForTimeout(300);

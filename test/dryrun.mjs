@@ -7,8 +7,8 @@
 //                                 built _site/; the Tests workflow runs this
 //                                 right after its own dry-run)
 //
-// Fixture logs are real wrangler 4.173.1 output (paths replaced by <repo> /
-// <tmp>), except fallback-3.90.0.txt, which is the #130 job log as quoted there.
+// Fixture logs are real wrangler 4.176.0 output (paths replaced by <repo> /
+// <tmp>, environment variable rows left out), except fallback-3.90.0.txt, which is the #130 job log as quoted there.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +41,7 @@ check("parseJsonc: block comments and trailing commas",
 let r = run(fx("pass.txt"), 0);
 check("positive: recorded dry-run of this commit passes", r.ok && r.state === "pass", r.problems);
 check("positive: CLI version and bundle size read from the log",
-  r.cli === "4.173.1" && r.size && /KiB/.test(r.size.total) && /KiB/.test(r.size.gzip), { cli: r.cli, size: r.size });
+  r.cli === "4.176.0" && r.size && /KiB/.test(r.size.total) && /KiB/.test(r.size.gzip), { cli: r.cli, size: r.size });
 
 // ---- the three negative fixtures #131 names, each with its own message ----
 const unknown = run(fx("unknown.txt"), 0);
@@ -59,7 +59,7 @@ check("negative: the three messages are distinct",
 // ---- the other states ----
 r = run(fx("fallback-3.90.0.txt"), 1);
 check("fail-version: the #130 fallback (wrangler 3.90.0, Missing entry-point) is reported as a version mismatch first",
-  r.state === "fail-version" && /ran wrangler 3\.90\.0, package-lock.json has 4\.173\.1/.test(msgs(r)) && /entry point/.test(msgs(r)), r.problems);
+  r.state === "fail-version" && /ran wrangler 3\.90\.0, package-lock.json has 4\.176\.0/.test(msgs(r)) && /entry point/.test(msgs(r)), r.problems);
 r = run(fx("sitebuild.txt"), 1);
 check("fail-site-build: a failing build.command is a site-build failure, not a missing assets directory",
   r.state === "fail-site-build" && /static site build .* failed with exit 3/.test(msgs(r)) && !/assets/.test(msgs(r)), r.problems);
@@ -76,7 +76,7 @@ check("fail-unknown: non-zero exit with nothing recognised still fails", !r.ok &
 
 // ---- summary ----
 const md = summaryMarkdown(run(fx("pass.txt"), 0));
-check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\.173\.1`/.test(md) && /\| Node \|/.test(md) && /Bundle/.test(md) && /Output digest/.test(md), md);
+check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\.176\.0`/.test(md) && /\| Node \|/.test(md) && /Bundle/.test(md) && /Output digest/.test(md), md);
 
 // ---- the workflow: one credential-free job that builds once and dry-runs ----
 const tests = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
