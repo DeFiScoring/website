@@ -87,6 +87,9 @@ export const SEED_STAGES = [
   // Job state (0016), registry (0018) and lineage (0020) tables, so the
   // migrations after 0021 are compared against rows in them too (#594).
   { after: 21, file: "populated-0021.sql" },
+  // One published risk snapshot with its item and pointer (0021), so 0047 adds
+  // its triggers and columns over existing rows (#179).
+  { after: 26, file: "populated-0026.sql" },
   // Observation and derived-row tables (0027), so 0042's guards are created
   // over existing cap/fdv rows (#82).
   { after: 27, file: "populated-0027.sql" },

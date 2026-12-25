@@ -13,7 +13,7 @@ import { contentHash, assertInvariants, loadCitedObservations, persistSnapshot, 
 import { reconcileSnapshot, explainShadowDiff } from './cohort-selection.js';
 import { loadCitedEscrows, unbackedLegs } from './escrow.js';
 import { withheldRate } from './cohort-expansion.js';
-import { computeCoverage, ALL_CHAINS } from './coverage.js';
+import { computeCoverage, persistCoverage, ALL_CHAINS } from './coverage.js';
 import { derivedDecision, registerProblems } from './licence-register.js';
 import { parseDecimal } from './cap-math.js';
 
@@ -176,6 +176,10 @@ export async function loadPublicationObservations(db, rows) {
  * Publish, or restate with { restates, note }. The cited observations and the
  * previous snapshot are read here, not taken from the caller. A refusal
  * writes nothing.
+ *
+ * The snapshot's coverage rows (#167) are stored with it. If that write fails
+ * after the snapshot was stored, the error is thrown, and running the same
+ * publication again stores the missing rows and nothing else.
  */
 export async function publishSnapshot(db, built, records, { now, restates = null, note = null } = {}) {
   const gate = await evaluatePublication({
@@ -185,5 +189,9 @@ export async function publishSnapshot(db, built, records, { now, restates = null
   });
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
   const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
-  return { ...write, gate };
+  if (write.result !== 'applied' && write.result !== 'no-op') return { ...write, gate };
+  const { chains, legs, references } = records.coverage ?? {};
+  const metrics = computeCoverage({ header: built.header, rows: built.rows, chains, legs, references });
+  const stored = await persistCoverage(db, { ...built.header, snapshot_id: write.snapshot_id }, metrics, { now });
+  return { ...write, gate, coverage: stored.result };
 }

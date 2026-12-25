@@ -1,6 +1,6 @@
--- PROPOSED (#184, evidence half). Not a migration: S03 allocates the slot on #200.
--- Exercised by test/evidence.mjs against the node:sqlite D1 shim, after the
--- migrations on main. Additive; references evidence_objects (0032) and adds
+-- 0049 evidence items and their reviews (#184). Slot allocated by session 03 on
+-- #200; moved from test/fixtures/evidence-items/, header rewritten and the no_replace triggers added.
+-- Exercised by test/evidence.mjs. Additive; references evidence_objects (0032) and adds
 -- no source registry (the documentation fields wait on the #200 ruling).
 --
 -- evidence_items: one row per submitted item, never updated or deleted.
@@ -46,3 +46,10 @@ CREATE TRIGGER IF NOT EXISTS evidence_items_no_update BEFORE UPDATE ON evidence_
 CREATE TRIGGER IF NOT EXISTS evidence_items_no_delete BEFORE DELETE ON evidence_items BEGIN SELECT RAISE(ABORT, 'evidence_items: append-only'); END;
 CREATE TRIGGER IF NOT EXISTS evidence_item_reviews_no_update BEFORE UPDATE ON evidence_item_reviews BEGIN SELECT RAISE(ABORT, 'evidence_item_reviews: append-only'); END;
 CREATE TRIGGER IF NOT EXISTS evidence_item_reviews_no_delete BEFORE DELETE ON evidence_item_reviews BEGIN SELECT RAISE(ABORT, 'evidence_item_reviews: append-only'); END;
+-- INSERT OR REPLACE deletes the stored row without firing the delete trigger.
+CREATE TRIGGER IF NOT EXISTS evidence_items_no_replace BEFORE INSERT ON evidence_items
+WHEN EXISTS (SELECT 1 FROM evidence_items WHERE item_id = NEW.item_id)
+BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: evidence_items (append-only, this row is already recorded)'); END;
+CREATE TRIGGER IF NOT EXISTS evidence_item_reviews_no_replace BEFORE INSERT ON evidence_item_reviews
+WHEN EXISTS (SELECT 1 FROM evidence_item_reviews WHERE review_id = NEW.review_id)
+BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: evidence_item_reviews (append-only, this row is already recorded)'); END;

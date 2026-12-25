@@ -249,6 +249,9 @@ await attempt("protocol critical condition", async () => {
   check("#525 route: GET /api/score/{slug} states the subject and condition only once the slug is mapped; nothing else changes",
     !("subject" in before) && !("critical_condition" in before) && /^prt_/.test(subject?.subject_id || "") && critical_condition?.state === "none_recorded" && same(rest, before), { before: Object.keys(before), after: Object.keys(after) });
   check("#525 route: the stored copies hold neither key", [...env.DEFI_CACHE.m.entries()].filter(([k]) => /aave-v3/.test(k)).every(([, v]) => !/critical_condition|"subject"/.test(v)));
+  check("#156 route: an upper-case slug states the same subject", same((await get("/api/score/AAVE-V3", 62)).body.subject, subject));
+  check("#156 route: an unknown protocol (404) and an invalid slug (400) state no subject",
+    !("subject" in (await get("/api/score/not-a-protocol", 63)).body) && !("subject" in (await get("/api/score/aave_v3", 64)).body));
 });
 await attempt("non-object body", async () => {
   check("a non-object body is refused", [null, undefined, "x", []].every((b) => thrown(() => protocolAdditive(b)) instanceof TypeError && thrown(() => walletAdditive(b)) instanceof TypeError));
