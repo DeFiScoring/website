@@ -180,7 +180,7 @@ export function parseCoverage(html) {
   for (const m of html.matchAll(/<tr><th scope="row"><div>(U\d{3})<\/div><\/th>(.*?)<\/tr>/gs)) {
     const tds = [...m[2].matchAll(/<td>(.*?)<\/td>/gs)].map((x) => x[1]);
     if (tds.length !== 8 || seen.has(m[1])) continue;
-    const [roleCell, surfaceCell, phone, desktop, , , status, test] = tds;
+    const [roleCell, surfaceCell, phone, desktop, back, recovery, status, test] = tds;
     const [role, entry] = strip(roleCell).split(' | ');
     seen.set(m[1], {
       id: m[1], role: role ?? null,
@@ -189,6 +189,7 @@ export function parseCoverage(html) {
       surface: strip(surfaceCell).split(' | ')[0],
       design_status: strip(status), design_test: strip(test),
       frames: { phone: frames(phone), desktop: frames(desktop) },
+      back_path: strip(back), recovery: strip(recovery),
     });
   }
   return [...seen.values()];
@@ -203,13 +204,37 @@ export function ownership({ coverage, registry } = {}) {
   }));
 }
 
+/**
+ * Where the coverage board and docs/design/issue-713/coverage.json disagree about a check, or a check
+ * lacks a frame, a way back, a recovery case or a recorded result. Empty means the two lists agree row by row.
+ */
+export function coverageProblems(rows, coverage) {
+  const listed = new Map((coverage?.entries ?? []).map((e) => [e.id, e]));
+  const out = [];
+  for (const r of rows) {
+    const e = listed.get(r.id);
+    listed.delete(r.id);
+    if (!e) { out.push({ code: 'not_in_coverage_list', id: r.id }); continue; }
+    if (e.status !== r.design_status || e.test !== r.design_test) out.push({ code: 'status_differs', id: r.id });
+    if (!e.phone?.length || !e.desktop?.length || e.unresolved?.length) out.push({ code: 'frame_missing', id: r.id });
+    if (!nonEmpty(r.back_path)) out.push({ code: 'back_path_missing', id: r.id });
+    if (!nonEmpty(r.recovery)) out.push({ code: 'recovery_missing', id: r.id });
+    if (!nonEmpty(r.design_test)) out.push({ code: 'result_missing', id: r.id });
+  }
+  for (const id of listed.keys()) out.push({ code: 'not_on_the_board', id });
+  return out;
+}
+
 /** Seed rows: design status from the coverage page, ownership from the registers; nothing else observed. */
 export function seedMap(html, sources = {}) {
   const owned = ownership(sources);
+  // The board abbreviates frame names; the coverage list resolves each one to a page.
+  const listed = new Map((sources.coverage?.entries ?? []).map((e) => [e.id, { frames: { phone: e.phone, desktop: e.desktop } }]));
   const rows = parseCoverage(html).map((p) => ({
     ...p,
     capability: null, owner: null, flag: null, plan: null, sample_data: null,
     ...owned.get(p.id),
+    ...listed.get(p.id),
     impl_pr: null, test: null, reviewer: null,
     stages: {
       design_complete: p.design_status.startsWith('Designed · phone and desktop'),
@@ -318,9 +343,10 @@ export function summary(map, devices) {
 export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
   const [coverage, registry, sweep, mobile] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
   const map = addSupplementary(seedMap(read(COVERAGE_SOURCE), { coverage, registry }), SUPPLEMENTARY_PATHS.map((p) => JSON.parse(read(p))));
+  const unreconciled = coverageProblems(parseCoverage(read(COVERAGE_SOURCE)), coverage);
   const devices = seedDevices(sweep, mobile);
   const failures = sweepFailures(sweep, registry);
-  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };
+  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length, unreconciled: unreconciled.length } };
 }
 
 function main(argv) {

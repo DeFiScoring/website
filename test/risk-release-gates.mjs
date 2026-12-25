@@ -150,6 +150,17 @@ const registry = JSON.parse(readFileSync(V2.REGISTER_SOURCES.registry, 'utf8'));
   const routed = gate.rows.filter((r) => r.route), page = (r) => wave.get(r.route.split(' · ')[0]);   // "/admin/ · Health" is a tab of /admin/
   check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => page(r)?.workflow === r.capability && (page(r).flag ?? null) === r.flag),
     routed.filter((r) => page(r)?.workflow !== r.capability).map((r) => r.id));
+  const board = V2.parseCoverage(html), listed = gate.rows.filter((r) => /^U\d/.test(r.id));
+  check('V2: the map and the coverage list agree on all 203 checks: frames that exist, a way back, a recovery case and a result', V2.coverageProblems(board, coverage).length === 0 && gate.summary.unreconciled === 0
+    && listed.length === 203 && listed.every((r) => r.frames.phone.length && r.frames.desktop.length && r.back_path && r.recovery && r.design_test
+      && [...r.frames.phone, ...r.frames.desktop].every((f) => existsSync(`docs/design/issue-713/${f}.dc.html`))), V2.coverageProblems(board, coverage).slice(0, 5));
+  {
+    const list = clone(coverage), rows = clone(board);
+    list.entries[0].status = 'Gap'; list.entries[1].phone = []; list.entries.splice(2, 1); list.entries.push({ ...list.entries[5], id: 'U999' });
+    rows.find((r) => r.id === list.entries[4].id).recovery = '';
+    check('V2: a different status, no phone frame, a check on only one side and an empty recovery case are each named',
+      V2.coverageProblems(rows, list).map((p) => p.code).sort().join() === 'frame_missing,not_in_coverage_list,not_on_the_board,recovery_missing,status_differs', V2.coverageProblems(rows, list));
+  }
   const bad = clone(coverage); bad.entries[0].issue = 999;
   const owned = V2.ownership({ coverage: bad, registry }).get(bad.entries[0].id);
   check('V2: a check of an unregistered issue gets no owner', owned.owner === null, owned);
