@@ -24,4 +24,6 @@ Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/5`); test `t
 
 - `transferCeiling` and `retentionBuffer` return `state: "invalid_input"`, the `fields` and no figure for a missing, unreadable or negative input, and the ceiling also for a missing rules version. A notional is a size. Before, a short position given as a negative notional lowered the requirement and raised the ceiling.
 - `tracePtLoop` stops at an edge of another kind (`unknown_edge_kind`) and names edges it never reached (`edges_not_reached`). Before, it passed over both and called the trace complete.
+- It also stops at an edge whose amount is missing, unreadable or negative (`unusable_amount`), and gives no value without a face of zero or more (`unresolved_face`). Before, a negative borrow counted as a negative debt and raised `net`.
+- `stressMatched` returns `invalid_input` for text that is not a number, as version 4 already promised, and accepts part days.
 - Without a discount from 0 to 1 (`unresolved_discount`), or when `expired` is not stated (`unresolved_expiry_unknown`), `pt_value` and `net` are null.

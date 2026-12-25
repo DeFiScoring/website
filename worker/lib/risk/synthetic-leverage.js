@@ -88,17 +88,13 @@ export function retentionBuffer({ notional, retention_rate, remaining_margin, re
  * A missing, negative or non-numeric input gives `state: "invalid_input"` and no figure.
  */
 export function stressMatched({ underlying_qty, long_qty, short_qty, price, funding_rate_per_day, days, margin, custodian_claim, release_delay_days, settlement_due_days }) {
-  const invalid = [];
-  for (const [k, v] of Object.entries({ long_qty: long_qty ?? underlying_qty, short_qty: short_qty ?? underlying_qty, price, margin, custodian_claim })) {
-    if (v == null || q(v).cmp(0) < 0) invalid.push(k);
-  }
-  if (funding_rate_per_day == null) invalid.push("funding_rate_per_day");
+  const invalid = unusable({ long_qty: long_qty ?? underlying_qty, short_qty: short_qty ?? underlying_qty, price, margin, custodian_claim, funding_rate_per_day }, ["funding_rate_per_day"]);
   // Days are compared as numbers; text would compare "10" before "9".
-  for (const [k, v] of Object.entries({ days, release_delay_days, settlement_due_days })) if (!Number.isFinite(v) || v < 0) invalid.push(k);
+  for (const [k, v] of Object.entries({ days, release_delay_days, settlement_due_days })) if (!Number.isFinite(v) || v < 0 || !num(String(v))) invalid.push(k);
   if (invalid.length) return { state: "invalid_input", fields: invalid, gross_exposure: null, net_directional: null, margin_after_funding: null, custodian: null, default_forecast: null, disclaimer: SCENARIO_DISCLAIMER };
   const longQ = q(long_qty ?? underlying_qty), shortQ = q(short_qty ?? underlying_qty);
   const longN = longQ.mul(price), shortN = shortQ.mul(price);
-  const funding = shortN.mul(funding_rate_per_day).mul(days);
+  const funding = shortN.mul(funding_rate_per_day).mul(String(days));
   const owed = funding.max(0), receivable = ZERO.sub(funding).max(0);
   const marginAfter = q(margin).sub(owed);
   const custodianAvailable = release_delay_days <= settlement_due_days ? q(custodian_claim) : ZERO;
@@ -144,6 +140,8 @@ export function tracePtLoop({ edges, face_per_pt = "1", discount, expired, conve
     }
     const e = outs[0], k = `${e.from}->${e.to}#${e.kind}`;
     if (!["buy", "borrow", "collateral"].includes(e.kind)) { unresolved = { at_edge: k, amount: null, reason: "unknown_edge_kind" }; break; }
+    // An unknown debt is not zero, and a negative one is not a repayment.
+    if (unusable({ a: e.amount }).length) { unresolved = { at_edge: k, amount: null, reason: "unusable_amount" }; break; }
     if (seen.has(k)) { unresolved = { at_edge: k, amount: q(e.amount).toString(), reason: "repeated_edge" }; break; }
     seen.add(k); steps++;
     if (e.kind === "buy") pt = pt.add(e.amount);
@@ -158,14 +156,16 @@ export function tracePtLoop({ edges, face_per_pt = "1", discount, expired, conve
     unresolved = { reason: "edges_not_reached", edges: edges.map((x) => `${x.from}->${x.to}#${x.kind}`).filter((k) => !seen.has(k)), amount: null };
   }
   const off = num(discount), discountKnown = off !== null && off.cmp(0) >= 0 && off.cmp(1) <= 0;
+  const face = unusable({ a: face_per_pt }).length ? null : q(face_per_pt);
   let ptValue, valueState;
-  if (typeof expired !== "boolean") { ptValue = null; valueState = "unresolved_expiry_unknown"; }
+  if (!face) { ptValue = null; valueState = "unresolved_face"; }
+  else if (typeof expired !== "boolean") { ptValue = null; valueState = "unresolved_expiry_unknown"; }
   else if (!expired && !discountKnown) { ptValue = null; valueState = "unresolved_discount"; }
   else if (expired) {
     if (conversion_evidence) { ptValue = pt.mul(face_per_pt); valueState = "redeemable_at_face"; }
     else { ptValue = null; valueState = "unresolved_missing_conversion_evidence"; }
   } else { ptValue = pt.mul(face_per_pt).mul(q(1).sub(discount)); valueState = "discounted_to_maturity"; }
-  return { pt_units: pt.toString(), underlying_at_face: pt.mul(face_per_pt).toString(), maturity_discount: expired === true ? "0" : discountKnown ? off.toString() : null,
+  return { pt_units: pt.toString(), underlying_at_face: face && pt.mul(face).toString(), maturity_discount: expired === true ? "0" : discountKnown ? off.toString() : null,
     pt_value: ptValue == null ? null : ptValue.toString(), value_state: valueState, debt: debt.toString(),
     net: ptValue == null ? null : ptValue.sub(debt).toString(), unresolved, complete: unresolved === null };
 }

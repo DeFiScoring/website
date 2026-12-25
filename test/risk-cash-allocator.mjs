@@ -282,6 +282,29 @@ const case2 = (over = {}) => ({
   }
   check(`the range is exactly what trying every value gives (${open} open bills, ${against} worse than the low-end allocation, ${wide} not narrowed)`, !bad && open > 300 && against > 10, bad);
 }
+{
+  // A shared limit that is itself a range, against every whole value of it.
+  let seed = 520, bad = null, open = 0; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let run = 0; run < 500 && !bad; run++) {
+    const sources = Array.from({ length: 2 + rnd(2) }, (_, i) => ({ id: `s${i}`, kind: "cash", amount: rnd(3) ? String(rnd(8)) : { low: String(rnd(3)), high: String(3 + rnd(5)) }, available_at: D(1 + rnd(4)), ...(rnd(3) ? { resource_id: "q" } : {}) }));
+    const bills = Array.from({ length: 1 + rnd(3) }, (_, i) => ({ id: `b${i}`, category: "a", amount: String(1 + rnd(9)), due_at: D(1 + rnd(5), 17) }));
+    const low = rnd(6), high = low + rnd(6), book = (cap) => ({ currency: "USD", sources, bills, resources: { q: { cap } } });
+    const got = allocate(book({ low: String(low), high: String(high) })), each = Array.from({ length: high - low + 1 }, (_, k) => allocate(book(String(low + k))));
+    got.bills.forEach((b, j) => {
+      const l = Math.min(...each.map((x) => Number(x.bills[j].shortfall_range.low))), h = Math.max(...each.map((x) => Number(x.bills[j].shortfall_range.high)));
+      if (h > l) open++;
+      if (Number(b.shortfall_range.low) !== l || Number(b.shortfall_range.high) !== h) bad = { run, b, l, h };
+    });
+  }
+  check(`a shared limit given as a range covers every value of it (${open} open bills)`, !bad && open > 100, bad);
+  const one = { currency: "USD", sources: [{ id: "a", kind: "cash", amount: "10", resource_id: "q" }, { id: "b", kind: "cash", amount: "2" }], bills: [{ id: "x", category: "a", amount: "5", due_at: D(2) }] };
+  const refused = ["-3", "many", { low: "5", high: "1" }, { low: "1" }].map((cap) => allocate({ ...one, resources: { q: { cap } } }));
+  check("a shared limit that is negative, unreadable or crossed pays nothing, and says so", refused.every((r) => r.bills[0].covered === "2" && r.excluded_sources[0].id === "a" && r.excluded_sources[0].reason === "invalid_resource_cap" && !r.shared_resources.length), refused[0]);
+  const cash = (...xs) => settledCashAt(xs.map((x) => ({ kind: "cash", ...x })), D(5));
+  check("settled cash: a repeat counts once, two different listings count as nothing", cash({ id: "a", amount: "10" }, { amount: "10", id: "a" }, { id: "b", amount: "1" }) === "11" && cash({ id: "a", amount: "10" }, { id: "a", amount: "9" }, { id: "b", amount: "1" }) === "1");
+  check("settled cash: a fee stays with its source; an unknown amount counts at its low end", cash({ id: "a", amount: "1", fee: "5" }, { id: "b", amount: "10" }) === "10" && cash({ id: "a", amount: null }, { id: "b", amount: { low: "3", high: "9" }, fee: "1" }) === "2");
+  check("settled cash: an unreadable date or amount counts as nothing", cash({ id: "a", amount: "10", available_at: "soon" }, { id: "b", amount: "-4" }, { id: "c", amount: "1" }) === "1");
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -34,4 +34,6 @@ Each canonical source id is counted once; a repeat listing lands in `excluded_so
 - `status` follows the range. A bill is covered only when no value leaves it short.
 - `covered`, `shortfall`, `sources` and `remaining` are one allocation, with every unknown amount at its low end. `shortfall` can therefore be below `shortfall_range.high`.
 - Unknown amounts behind a shared limit are tried at both ends, up to 256 cases. Above that, or with an unknown facility on a resource without a declared cap, the result carries `range_not_narrowed: true`: no bill is promised cover, and the range is wider than it need be.
+- A shared limit (`resources[id].cap`) may be a range `{low, high}`, and the bills' ranges cover it. With a negative or unreadable limit, the sources that draw on it pay nothing (`invalid_resource_cap`).
+- `settledCashAt()` gives the least that is certainly there. A source listed twice counts once, conflicting or unreadable listings count as nothing, a range counts at its low end, and a fee never takes from another source's money.
 - Cash that belongs to a scenario is `covered_conditional`, never `covered_settled`.

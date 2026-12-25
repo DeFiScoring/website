@@ -182,6 +182,18 @@ function check(name, cond, detail) {
   check("one rebate listed twice counts once", reb([row, { ...row }]).buffer === "0" && reb([row, { ...row, id: "r2" }]).buffer === "50");
   check("one rebate id with two amounts, or two receipt states, is refused in either order", [[row, { ...row, amount: "51" }], [{ ...row, amount: "51" }, row], [row, { ...row, reconciled_receipt: false }]].every((x) => reb(x).state === "conflicting_rebate" && reb(x).buffer === null));
 }
+{
+  const base = { underlying_qty: "1", price: "100", funding_rate_per_day: "0.01", days: 1, margin: "10", custodian_claim: "5", release_delay_days: 1, settlement_due_days: 2 };
+  const bad = [["price", "abc"], ["funding_rate_per_day", "x"], ["margin", "1e3"], ["days", 1e-9]].map(([k, v]) => [k, stressMatched({ ...base, [k]: v })]);
+  check("a stress input that is not a number is named, never a crash", bad.every(([k, r]) => r.state === "invalid_input" && r.fields.join() === k && r.margin_after_funding === null), bad);
+  check("part of a day accrues part of the funding: 100 × 1% × 1.5 = 1.5; a negative rate is still allowed", stressMatched({ ...base, days: 1.5 }).funding_cost === "3/2" && stressMatched({ ...base, funding_rate_per_day: "-0.01" }).funding_credit_unreconciled === "1");
+  const loop = (edges, o = {}) => tracePtLoop({ edges, discount: "0.1", expired: false, start: "a", ...o });
+  const buy = { from: "a", to: "b", kind: "buy", amount: "10" };
+  const odd = [null, undefined, "-5", "lots"].map((amount) => loop([buy, { from: "b", to: "c", kind: "borrow", amount }]));
+  check("a loan whose amount is unknown or negative stops the trace; it is not a debt of zero, nor below it", odd.every((r) => !r.complete && r.unresolved.reason === "unusable_amount" && r.unresolved.at_edge === "b->c#borrow" && r.debt === "0"), odd);
+  const face = ["-1", null, "par"].map((face_per_pt) => loop([buy], { face_per_pt }));
+  check("without a usable face value there is no value", face.every((r) => r.pt_value === null && r.net === null && r.underlying_at_face === null && r.value_state === "unresolved_face"), face);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

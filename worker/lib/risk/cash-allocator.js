@@ -46,14 +46,23 @@ function settledFrom(s) {
   return s.available_at ?? null;
 }
 
-/** Settled bank cash at an instant (no allocation): cash plus bank-credited receipts net of fees. */
+/**
+ * Settled bank cash at an instant (no allocation): cash plus bank-credited
+ * receipts net of fees. The least that is certainly there: a source counts
+ * once, one id listed with different terms or an unreadable source counts as
+ * nothing, a range counts at its low end, and a fee never takes from another
+ * source's money.
+ */
 export function settledCashAt(sources, at, { scenarios = [] } = {}) {
+  const listed = new Map();
+  for (const s of sources) listed.set(s.id, (listed.get(s.id) ?? []).concat([s]));
   let total = ZERO;
-  for (const s of sources) {
+  for (const [s, ...rest] of listed.values()) {
+    if (rest.some((x) => canonical(x) !== canonical(s)) || sourceProblem(s, s.currency)) continue;
     if (s.kind !== "cash" && s.kind !== "receipt") continue;
     if (s.scenario && !scenarios.includes(s.scenario)) continue;
-    const from = settledFrom(s);
-    if (from && t(from) <= t(at)) total = total.add(Q.of(s.amount).sub(s.fee ?? "0"));
+    const from = settledFrom(s), low = s.amount == null ? ZERO : Q.of(typeof s.amount === "object" && !(s.amount instanceof Q) ? s.amount.low : s.amount);
+    if (from && t(from) <= t(at)) total = total.add(low.sub(s.fee ?? "0").max(ZERO));
   }
   return total.toString();
 }
@@ -145,6 +154,14 @@ function eligible(src, bill) {
   return true;
 }
 
+/** The key a bound function gets for a shared resource's own limit; no source id has it. */
+const limitOf = (g) => `\u0000${g}`;
+/** A resource's declared limit at the bound, or null when none is declared. */
+const capAt = (input, g, b) => {
+  const c = input.resources?.[g]?.cap;
+  return c == null ? null : Q.of(typeof c === "object" && !(c instanceof Q) ? c[b] : c);
+};
+
 function allocateBound(input, bound, scenarios, priority) {
   const bills = orderBills(input.bills, priority);
   const excludedBills = bills.filter((b) => b.beneficiary_eligible === false).map((b) => ({ id: b.id, reason: "recipient_ineligible" }));
@@ -164,8 +181,8 @@ function allocateBound(input, bound, scenarios, priority) {
   const flow = Array.from({ length: n }, () => new Array(n).fill(ZERO));
   groups.forEach((g, k) => {
     const members = caps.filter((c) => c.resource_id === g);
-    const declared = input.resources?.[g]?.cap;
-    cap[S][ro + k] = declared != null ? Q.of(declared) : members.reduce((a, c) => a.max(c.cap), ZERO);
+    const declared = capAt(input, g, typeof bound === "function" ? bound(limitOf(g)) : bound);
+    cap[S][ro + k] = declared ?? members.reduce((a, c) => a.max(c.cap), ZERO);
   });
   caps.forEach((c, i) => { if (c.resource_id) cap[ro + groups.indexOf(c.resource_id)][so + i] = c.cap; else cap[S][so + i] = c.cap; });
   live.forEach((b, j) => caps.forEach((c, i) => { if (!c.backing && eligible(c, b)) cap[so + i][bo + j] = c.cap; }));
@@ -205,12 +222,15 @@ const readable = (v) => v == null || (typeof v === "string" && Number.isFinite(t
 const amountOf = (v) => { try { const x = Q.of(v); return x.cmp(ZERO) >= 0 ? x : null; } catch { return null; } };
 
 /** Why a source cannot be used as stated, or null. An unknown amount (null, or a low to high range) is allowed. */
+/** [low, high] of an amount or a { low, high } range, or null when it is negative, unreadable or crossed. */
+const rangeOf = (a) => {
+  const [low, high] = typeof a === "object" && !(a instanceof Q) ? [amountOf(a.low), amountOf(a.high)] : [amountOf(a), amountOf(a)];
+  return low && high && low.cmp(high) <= 0 ? [low, high] : null;
+};
 function sourceProblem(s, currency) {
   if (s.currency != null && s.currency !== currency) return "other_currency";
   if (![s.available_at, s.bank_credit_at].every(readable)) return "invalid_date";
-  const a = stated(s);
-  const [low, high] = a != null && typeof a === "object" && !(a instanceof Q) ? [amountOf(a.low), amountOf(a.high)] : [amountOf(a ?? "0"), amountOf(a ?? "0")];
-  if (!low || !high || low.cmp(high) > 0 || !amountOf(s.fee ?? "0")) return "invalid_amount";
+  if (!rangeOf(stated(s) ?? "0") || !amountOf(s.fee ?? "0")) return "invalid_amount";
   return null;
 }
 
@@ -230,6 +250,10 @@ function checkedInput(input) {
   }
   const problems = new Map();
   for (const s of input.sources) { const reason = sourceProblem(s, input.currency); if (reason && !problems.has(s.id)) problems.set(s.id, reason); }
+  for (const s of input.sources) {
+    const c = s.resource_id ? input.resources?.[s.resource_id]?.cap : null;
+    if (c != null && !problems.has(s.id) && !rangeOf(c)) problems.set(s.id, "invalid_resource_cap");
+  }
   // Every listing of the id goes: another listing of it is not a second opinion.
   return { input: { ...input, sources: input.sources.filter((s) => !problems.has(s.id)) }, unusable: [...problems].map(([id, reason]) => ({ id, reason })) };
 }
