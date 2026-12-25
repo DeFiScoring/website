@@ -29,7 +29,7 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 **The manifest (`aave-replay-manifest/1`)**
 - It pins:
   - chain 1, market `aave-v3-ethereum-core`, cutoff block **21,000,000** with its hash;
-  - pool, addresses provider, implementation id and code hash with its valid block range, the ABI digest and the rounding mode;
+  - pool, addresses provider, implementation id, contract version and code hash with its valid block range, the ABI digest and the rounding mode;
   - per reserve: decimals, asset mode, category, LTV and LT, and the metadata observation;
   - one oracle round per reserve;
   - a starting state at block 20,999,000, with scaled balances and indices;
@@ -37,7 +37,8 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 - `sealManifest` deep-freezes the manifest and digests it.
 - `replay(sealed)` takes only the sealed manifest, so a second run from stored data makes no source call. It gives the same `run_digest`.
 
-**The arithmetic (Aave V3.0)**
+**The arithmetic (Aave V3.0, the fixture's version)**
+- The manifest names the contract version. 3.0 to 3.7 are supported, each with its own rules: see [aave-contract-versions.md](aave-contract-versions.md). The steps below are those of 3.0 to 3.4.
 - Supply, withdraw and aToken transfer: `scaled ± rayDiv(amount, liquidityIndex)`.
 - Borrow and repay: `scaled ± rayDiv(amount, variableBorrowIndex)`.
 - Accrual arrives as `index_update` events. A balance is `rayMul(scaled, index)`.
@@ -79,14 +80,15 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 
 **Coverage.** `reconciliation_coverage` counts the balances and says how many were compared with a direct read. A replay with no reads can be `complete` with `compared: 0`, so read both fields.
 
-**The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. Collateral with a zero threshold is left out of the collateral total, as in Aave V3, so it does not lower the LTV.
+**The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. To 3.5, collateral with a zero threshold is left out of the collateral total, so it does not lower the LTV. From 3.5 no legs are given, because `position-math.js` rounds as 3.0 to 3.4 do.
 
 **The liquidation boundary.** `liquidationBounds(sealed, run, { rules: "aave-v3.0", account, debt_reserve, collateral_reserve, debt_to_cover })` says whether the pool's rules allow a liquidation at the cutoff and how large it may be.
-- It is allowed below a health factor of 1, for collateral in use with a threshold above 0.
-- Up to half the debt may be repaid above 0.95, and all of it at or below 0.95.
+- `rules` must be those of the manifest's own version, `aave-v3.0` to `aave-v3.7`.
+- It is allowed below a health factor of 1, for collateral in use.
+- How much may be repaid depends on the version. From 3.3 a call may also be refused for what it leaves behind.
 - If the account holds less collateral than the debt takes, all of it goes and less debt is repaid.
-- Only the Aave V3.0 rules are computed. Another rule set, or a reserve without `liquidation_bonus_bps` and `liquidation_protocol_fee_bps`, is withheld. The committed fixture states no such terms.
-- The rules were written from the published V3.0 logic and checked against an oracle in the test. They have not been compared with a deployed contract.
+- A reserve without `liquidation_bonus_bps` and `liquidation_protocol_fee_bps` is withheld. The committed fixture states no such terms.
+- The rules give the numbers that the published contracts gave on synthetic positions. They have not been compared with a deployed contract.
 
 **The independent check.** `scripts/oracle/lending_position_oracle.py` reconstructs the same positions from the same manifests, from events to LTV and health factor. It shares no code with the modules. `test/lib/lending-position-checks.mjs` compares the two on the fixture, on positions one unit below, at and above the threshold, and on 250 seeded manifests (`ORACLE_SEED`, `ORACLE_RANDOM`). All inputs are synthetic, so this checks the arithmetic, not a live position.
 
@@ -98,7 +100,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | `unknown_upgrade` | global: an upgrade to an unpinned code hash, or a valid range that does not hold every replayed block |
 | `missing_reserve_price` | the reserve and its holders |
 | `pruned_starting_state` | global |
-| `unsupported_asset_mode` | the reserve and its holders (`standard` in eMode category 0 is the only supported mode) |
+| `unsupported_asset_mode` | the reserve and its holders (siloed borrowing, isolation without a ceiling, or a category with no definition) |
 | `incomplete_predecessor_range` | global: the log ranges must cover start+1 through the cutoff |
 
 **Governance.**
@@ -118,7 +120,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 
 **Exclusions.**
 - The fixture does not check a liquidation's eligibility, because no price is pinned at the liquidation block.
-- It models neither eMode, isolation or siloed modes (they are refused), stable-rate debt, reserve-factor minting, nor Aave 3.1+ directional rounding.
+- It models neither siloed borrowing (refused) nor reserve-factor minting.
 - A real run needs an admitted Ethereum source (#785), the Gateway gates (#786), qualified reads (#787) and #747/#175/#179.
 
 ## C8 #792: shared repricing vs periodic alerts
