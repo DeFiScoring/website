@@ -79,15 +79,21 @@ defi:
 research_entry: false
 
 # Pro reports (#743, #809). Shows the Reports item in the dashboard sidebar.
-# The page itself only creates reports when /api/v2/reports/capabilities
-# allows it, so the flag controls discoverability, not access. Off until the
-# owner releases it and S03 routes /api/v2/reports (#200).
-# Rollback: set false.
+# It also selects the pricing row, and it is the plan right itself (#1019):
+# the Worker reads the same name from PRO_REPORT_FLAGS, and
+# test/report-entitlement.mjs fails when the two differ. Off until the owner
+# releases it (docs/data-contracts/entitlements.md).
+# Rollback: set both false.
 pro_reports: false
 
 # Responsive product shell (#809): phone bottom bar with Overview, Positions,
 # Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
 pro_shell: false
+
+# Stress lab (#231). Builds /dashboard/stress-lab/ and links it in the sidebar.
+# Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
+# releases both. Rollback: set false.
+stress_lab: false
 
 # Build settings
 plugins:

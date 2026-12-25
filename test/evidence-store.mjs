@@ -95,6 +95,17 @@ for (const [name, theirs, want] of [["the same bytes", BODY, "stored"], ["differ
   check("wallet-scoped responses are not stored in M1", wallet.state === OBJECT_STATE.REJECTED && wallet.reason === "wallet_scoped_not_stored", wallet);
 }
 
+/* ---------- a known secret value, encoded or in the envelope (#1352) ---------- */
+{
+  const s = mk(), known = ["ab+Cd", "9_known=="].join("/"), pct = encodeURIComponent(known);
+  const put = (x) => putObject(s, { body: BODY, request: REQ, envelope: ENV, secrets: [known], ...x }, { now: NOW });
+  const got = [await put({ body: `echo ${pct}` }), await put({ body: JSON.stringify({ m: known }).replaceAll("/", "\\/") }), await put({ envelope: { ...ENV, definition: known } }),
+    await put({ envelope: { ...ENV, definition: pct } }), await put({ request: { ...REQ, url: `https://node.synthetic.invalid/p/${pct}` } })];
+  check("a known secret is refused in a body, an envelope or a request, encoded or not",
+    got.map((r) => r.reason).join() === "credential_in_body,credential_in_body,credential_in_envelope,credential_in_envelope,credential_in_request", got);
+  check("…and nothing is written", s.bucket.keys().length === 0 && s.manifest.all().length === 0, s.bucket.keys());
+}
+
 /* ---------- a key in a URL path echoed by a body or an envelope (#1352) ---------- */
 {
   const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
