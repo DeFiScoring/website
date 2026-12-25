@@ -68,14 +68,30 @@ const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
 const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "changed"];
 // Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
-// Test code and what it compares against, in any letter case: folders, and names
-// such as a.test.js, a_test.mjs, login.cy.js, a.snap and a.golden.json.
-const TEST_PATH = /(?:^|\/)(?:tests?|specs?|e2e|cypress|playwright|__tests__|__mocks__|__snapshots__|fixtures|testdata)\/|[._-](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$|\.snap$|\.golden(?:\.[^/]+)?$/i;
-export const isTestPath = (p) => TEST_PATH.test(p);
-// Text that ships with a change but repairs nothing by itself. A lockfile is
-// not listed: a dependency change there does change what runs.
-const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:readme|licen[cs]e|notice|changelog|authors|contributing)(?:\.[a-z]+)?$|(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierignore|eslintignore)$/i;
-export const isProsePath = (p) => !isTestPath(p) && PROSE_PATH.test(p);
+// Test code and what it compares against, by the usual conventions of the
+// common languages. Folders and suffixes are read in any letter case; Java-style
+// class names are not, or "Latest.java" would be a test.
+const TEST_PATHS = [
+  /(?:^|\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|testdata|test-d|androidTest|integrationTest)\//i,
+  /^specs?\//i,
+  /[._-](?:test|cy|e2e)\.[cm]?[jt]sx?$|[._]spec\.[cm]?[jt]sx?$|\.test-d\.tsx?$|\.test\.sh$/i,
+  /_test\.(?:py|go|rb|exs?)$|_spec\.rb$|(?:^|\/)(?:test_[^/]*|conftest)\.py$|\.feature$/i,
+  /[a-z0-9]Tests?\.(?:java|kt|cs|swift|scala|php)$/,
+  /\.snap$|\.golden(?:\.[^/]+)?$/i,
+];
+export const isTestPath = (p) => TEST_PATHS.some((re) => re.test(p));
+// Files that a program, a build or a package manager reads, whatever folder or
+// text-like name they have. A lockfile counts as code too: a dependency change
+// there does change what runs.
+const READ_BY_PROGRAMS = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|sh|sql|css|scss|toml)$|(?:^|\/)(?:package(?:-lock)?\.json|CMakeLists\.txt|robots\.txt|(?:requirements|constraints)[^/]*\.txt)$/i;
+// Text and repository housekeeping, which repair nothing by themselves.
+const PROSE_PATHS = [
+  /^_changelog\/|^docs\/|\.(?:mdx?|txt|rst|adoc)$/i,
+  /(?:^|\/)(?:readme|licen[cs]e|copying|notice|news|install|changelog|authors|contributors|contributing|citation)(?:[.-][a-z0-9.]+)?$/i,
+  /(?:^|\/)\.(?:gitignore|gitattributes|gitkeep|mailmap|git-blame-ignore-revs|editorconfig|prettierignore|eslintignore)$/i,
+  /(?:^|\/)\.(?:vscode|idea)\/|^\.github\/(?:ISSUE_TEMPLATE\/|FUNDING\.yml$|CODEOWNERS$)/i,
+];
+export const isProsePath = (p) => !isTestPath(p) && !READ_BY_PROGRAMS.test(p) && PROSE_PATHS.some((re) => re.test(p));
 const isCodeFile = (f) => !isTestPath(f.path) && !isProsePath(f.path);
 const codeFiles = (files) => files.filter(isCodeFile).map((f) => f.path);
 // At least one line of something that runs. A rename, a mode change or prose
@@ -264,7 +280,7 @@ export function describe() {
       "changed files belong to the linked pull request (repository, number, head commit)",
       "all links share one repository and one failure kind",
     ],
-    test_paths: String(TEST_PATH),
+    test_paths: TEST_PATHS.map(String),
     refusal_codes: REFUSAL_CODES,
     rejection_codes: REJECTION_CODES,
     candidate_codes: CANDIDATE_CODES,
