@@ -2214,6 +2214,41 @@
    "status": "planned",
    "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
    "pr": 1218
+  },
+  {
+   "route": "/api/admin/incidents",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, audit.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/models",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, model.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes/{id}",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/universe",
+   "method": "GET",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
   }
  ],
  "contracts": [
