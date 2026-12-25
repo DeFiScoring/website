@@ -52,17 +52,33 @@ function firstFailure(order) {
 // those need. Found by leaving earlier files out one at a time, latest
 // first; a file something kept already needs is not tried. Then the earlier
 // files that cannot be applied after it are added (below).
+//
+// Trying latest first means the files before the one left out are always the
+// full history. One database holds that history with a savepoint before each
+// file, so a try goes back to its savepoint and applies only the files after
+// it, not the whole history again.
 function prerequisites() {
   const needs = {};
-  for (const f of files) {
-    let kept = files.slice(0, files.indexOf(f));
-    for (const e of [...kept].reverse()) {
-      if (kept.some((x) => needs[x].includes(e))) continue;
-      const without = kept.filter((x) => x !== e);
-      if (!firstFailure([...without, f])) kept = without;
+  const db = new DatabaseSync(":memory:");
+  const applies = (order) => { try { for (const f of order) db.exec(sql[f]); return true; } catch { return false; } };
+  let depth = 0; // db holds files[0..depth), with savepoint s<i> before file i
+  const goTo = (i) => {
+    if (i < depth) { db.exec(`ROLLBACK TO s${i}`); db.exec(`RELEASE s${i}`); depth = i; }
+    for (; depth < i; depth++) { db.exec(`SAVEPOINT s${depth}`); db.exec(sql[files[depth]]); }
+  };
+  try {
+    for (const [at, f] of files.entries()) {
+      let kept = files.slice(0, at);
+      for (const e of [...kept].reverse()) {
+        if (kept.some((x) => needs[x].includes(e))) continue;
+        goTo(files.indexOf(e));
+        db.exec("SAVEPOINT attempt");
+        if (applies([...kept.slice(kept.indexOf(e) + 1), f])) kept = kept.filter((x) => x !== e);
+        db.exec("ROLLBACK TO attempt"); db.exec("RELEASE attempt");
+      }
+      needs[f] = kept;
     }
-    needs[f] = kept;
-  }
+  } finally { db.close(); }
   // An earlier file can also be needed first because it cannot be applied
   // after this one: 0015 rebuilds users, which SQLite refuses once 0031's
   // triggers on role_assignments name users. Applied after the file (and
