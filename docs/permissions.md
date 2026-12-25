@@ -131,6 +131,10 @@ built.
   granted to an account without a primary wallet (409 `primary_wallet_required`).
 - **Concurrent changes.** A role change or revocation decided on a row that changed meanwhile answers 409
   `version_conflict` and stores neither the change nor an audit row.
+- An audited change is checked once more when it is saved (`commitAudited`). If the
+  person was suspended, or lost every role and the admin flag, after the request
+  was allowed, the answer is 403 `access_ended`: nothing is stored and no outside
+  service is called. The outcome of a call already made is always recorded.
 - **Expiry** is checked on every request, so it never waits for the session to
   expire. The first request that meets an expired assignment marks it
   `expired`, with an audit row by `system:expiry`.
