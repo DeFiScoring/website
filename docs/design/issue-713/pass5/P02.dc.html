@@ -150,12 +150,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           <sc-if value="{{ wide }}" hint-placeholder-val="{{ false }}">
             <table style="width: 100%; border-collapse: collapse; font-size: 14px">
               <thead><tr><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Old path</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">New entry</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Role</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Flag</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Back goes to</th></tr></thead>
-              <tbody><sc-for list="{{ routes }}" as="r" hint-placeholder-count="37"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500"><code>{{ r.old }}</code></th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.entry }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.role }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.flag }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.back }}</td></tr></sc-for></tbody>
+              <tbody><sc-for list="{{ routes }}" as="r" hint-placeholder-count="38"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500"><code>{{ r.old }}</code></th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.entry }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.role }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.flag }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.back }}</td></tr></sc-for></tbody>
             </table>
           </sc-if>
           <sc-if value="{{ narrow }}" hint-placeholder-val="{{ true }}">
             <ul style="margin: 0; padding: 0; list-style: none">
-              <sc-for list="{{ routes }}" as="r" hint-placeholder-count="37"><li style="border-bottom: 1px solid #26262E; padding: 8px 0; display: flex; flex-direction: column; gap: 2px"><code style="word-break: break-all; font-size: 14px">{{ r.old }}</code><span>→ {{ r.entry }}</span><span style="margin: 0; font-size: 14px; color: #A3A3B2">{{ r.role }} · flag {{ r.flag }} · back: {{ r.back }}</span></li></sc-for>
+              <sc-for list="{{ routes }}" as="r" hint-placeholder-count="38"><li style="border-bottom: 1px solid #26262E; padding: 8px 0; display: flex; flex-direction: column; gap: 2px"><code style="word-break: break-all; font-size: 14px">{{ r.old }}</code><span>→ {{ r.entry }}</span><span style="margin: 0; font-size: 14px; color: #A3A3B2">{{ r.role }} · flag {{ r.flag }} · back: {{ r.back }}</span></li></sc-for>
             </ul>
           </sc-if>
         </section>
@@ -261,6 +261,7 @@ class Component extends DCLogic {
       ['/dashboard/score/', 'More › Research › Wallet scoring', 'Member', 'none', R],
       ['/dashboard/audits/', 'More › Research › Audit directory', 'Member', 'none', R],
       ['/dashboard/risk-profiler/', risk + 'Risk Profiler', 'Member', 'none', R],
+      ['/dashboard/stress-lab/', risk + 'Stress lab', 'Member', 'stress_lab', R],
       ['/dashboard/risk-chatbot/', risk + 'AI Risk Advisor', 'Member', 'none', R],
       ['/dashboard/scanner/', risk + 'Wallet Scanner', 'Member', 'none', R],
       ['/dashboard/approvals/', risk + 'Token Approvals', 'Member', 'none', R],
