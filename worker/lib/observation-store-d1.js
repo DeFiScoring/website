@@ -15,11 +15,13 @@
  * and its caller retries: no partial write, no lost restatement.
  */
 
-import { paramsHash as hashOf } from './model-registry.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
 /** Row id: sha256 of (obs_key, revision). Stable under replay. */
 export function observationIdFor(key, revision) {
-  return hashOf({ obs_key: key, revision });
+  // The canonical JSON of the pair; written here so ingestion does not load the rating modules.
+  return bytesToHex(sha256(utf8ToBytes(JSON.stringify({ obs_key: key, revision }))));
 }
 
 function toStoreRow(r) {
@@ -56,6 +58,15 @@ export function d1ObservationStore(db) {
   }
   async function loadAll() {
     const { results } = await db.prepare('SELECT * FROM observations ORDER BY obs_key, revision').all();
+    return results.map(toStoreRow);
+  }
+
+  // Chain rows of one height range. The table is still read once, but only these rows leave D1.
+  async function loadChain({ chain_id, from_block, to_block }) {
+    const { results } = await db.prepare(
+      `SELECT * FROM observations WHERE evidence_type = 'chain_state' AND json_extract(envelope_json, '$.chain_id') = ?
+         AND json_extract(envelope_json, '$.block_number') BETWEEN ? AND ? ORDER BY obs_key, revision`,
+    ).bind(chain_id, from_block, to_block).all();
     return results.map(toStoreRow);
   }
 
@@ -110,8 +121,8 @@ export function d1ObservationStore(db) {
             'INSERT INTO observation_dead_letters (run_id, attempt_id, ingested_at, reason, raw_ref, detail, record_json) VALUES (?,?,?,?,?,?,?)',
           ).bind(rec.run_id, rec.attempt_id, rec.ingested_at, rec.reason, rec.raw_ref ?? null, rec.detail ?? null, JSON.stringify(rec)));
         },
-        async scan(pred) {
-          for (const r of await loadAll()) {
+        async scan(pred, chain = null) {
+          for (const r of chain ? await loadChain(chain) : await loadAll()) {
             if (!byKey.has(r.key)) byKey.set(r.key, []);
             const rows = byKey.get(r.key);
             if (!rows.some((x) => x.revision === r.revision)) rows.push(r);

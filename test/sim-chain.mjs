@@ -39,8 +39,8 @@ const A = "0x00000000000000000000000000000000000000a1";
 const B = "0x00000000000000000000000000000000000000b2";
 const C = "0x00000000000000000000000000000000000000c3";
 
-function evmScript(seed = "s1") {
-  const chain = createChain({ profile: "evm", seed, clock: createClock(1_700_000_000) });
+function evmScript(seed = "s1", networkId) {
+  const chain = createChain({ profile: "evm", seed, networkId, clock: createClock(1_700_000_000) });
   chain.fund(A, 1000n).mint(A, 500n).advance(1);           // 1
   chain.transfer(A, B, 120n).pay(A, B, 10n).advance(1);    // 2
   chain.advance(3);                                         // 3..5
@@ -294,10 +294,9 @@ async function readAll(ad, chain) {
       check("#205 interface: two endpoints agree at the same finalized block (value and hash)", p.ok && q.ok && p.value === q.value && p.block.hash === q.block.hash, { p, q });
 
       // #206: an exported dataset served through the interface answers like the simulator.
-      // The managed-provider adapter that will consume it is S06's (#199/#205); this is
-      // the dataset half, so parity with that adapter is one parity() call once it exists.
+      // The same dataset, served as JSON-RPC, also drives the production gateway reader below.
       {
-        const { exportDataset, createDatasetAdapter, parity, DATASET_FORMAT } = await import("./sim/export-dataset.mjs");
+        const { exportDataset, createDatasetAdapter, datasetTransport, parity, DATASET_FORMAT } = await import("./sim/export-dataset.mjs");
         const ec = evmScript("export");
         const ds = exportDataset(ec, { addresses: [A, B, C] });
         const bytes = JSON.stringify(ds);
@@ -327,6 +326,47 @@ async function readAll(ad, chain) {
           !miss.ok && miss.error.code === "unavailable" && !("value" in miss) && !above.ok && above.error.code === "unavailable", [miss, above]);
         const bad = await parity(sim, createSimulator205Adapter(iface, createEndpoint(ec, { id: "sim-div", divergeFrom: 4, capabilities: { archive: true } }), { expected: expectedOf(ec) }), qs);
         check("#206 export: parity() reports a divergent source (it is not vacuous)", !bad.equal && bad.diffs.length > 0, bad.compared);
+        // The managed gateway: strict reader (#787) over the HTTPS RPC adapter (#212), both production code.
+        {
+          const { createHttpsRpcAdapter } = await import("../worker/lib/chain/adapters/https-rpc.js");
+          const { createStrictReader } = await import("../worker/lib/chain/strict-gateway.js");
+          const sc = evmScript("export", "eip155:11155111");
+          const sds = JSON.parse(JSON.stringify(exportDataset(sc, { addresses: [A, B, C] })));
+          const managed = (dataset, expected = expectedOf(sc)) => {
+            const transport = datasetTransport(dataset);
+            const { adapter } = createHttpsRpcAdapter({ endpointId: "cf-gateway:sepolia", expected, transport });
+            const reader = createStrictReader({ adapter, network: "sepolia", sleep: async () => {} });
+            return { transport, reader, view: Object.fromEntries(Object.keys(iface.OPERATIONS).map((op) => [op, (req) => reader.read(op, req)])) };
+          };
+          const simS = createSimulator205Adapter(iface, createEndpoint(sc, { id: "sim-gw", capabilities: { archive: true } }), { expected: expectedOf(sc) });
+          const shimEp = createEndpoint(sc, { id: "https-shim", capabilities: { archive: true } });
+          const httpsFake = createHttpsRpcAdapter({ endpointId: "https-shim", expected: expectedOf(sc),
+            transport: { send: async (b) => (Array.isArray(b) ? b.map((r) => handleRpc(shimEp, r)) : handleRpc(shimEp, b)) } }).adapter;
+          const sq = qs.map(([op, r]) => [op, r.blockHash ? { blockHash: sds.blocks[ds.blocks.findIndex((b) => b.hash === r.blockHash)].hash } : r]);
+          const gw = managed(sds);
+          const mp = await parity(simS, gw.view, sq);
+          check(`#206 managed gateway: ${mp.compared} finalized reads through the production adapter equal the simulator's`,
+            mp.equal && mp.answered === mp.compared && mp.compared === qs.length, { answered: mp.answered, diffs: mp.diffs.slice(0, 3) });
+          const hp = await parity(httpsFake, gw.view, sq);
+          check(`#212 the scoped HTTPS adapter on the shim agrees with the managed gateway on the same ${hp.compared} reads`, hp.equal && hp.answered === hp.compared, { answered: hp.answered, diffs: hp.diffs.slice(0, 3) });
+          check("#206 managed gateway: the reads really went over JSON-RPC, by read method", ["eth_chainId", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs"].every((m) => gw.transport.seen.includes(m)), [...new Set(gw.transport.seen)]);
+          // One changed value, block hash or missing log must show up, each at the reads it touches.
+          for (const [name, edit, op] of [
+            ["a token balance", (d) => { d.accounts[B].token_balance[4] = String(BigInt(d.accounts[B].token_balance[4]) + 1n); }, "callAt"],
+            ["a nonce", (d) => { d.accounts[A].nonce[5] = 9; }, "getNonceAt"],
+            ["a block hash", (d) => { d.blocks[3].hash = "0x" + "ab".repeat(32); }, "getBlock"],
+            ["a missing log", (d) => { d.logs.pop(); }, "getLogs"],
+          ]) {
+            const d = JSON.parse(JSON.stringify(sds)); edit(d);
+            const r = await parity(simS, managed(d).view, sq);
+            check(`#206 managed gateway: ${name} that differs is reported`, !r.equal && r.diffs.some((x) => x.op === op), r.diffs.length);
+          }
+          const other = await managed(sds, { networkId: "eip155:11155111", genesisHash: "0x" + "cd".repeat(32) }).view.getBalanceAt({ address: A, block: 2 });
+          check("#206 managed gateway: a dataset from another genesis serves no data", !other.ok && other.error.code === "wrong_network", other);
+          const lost = await gw.view.getBalanceAt({ address: "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4", block: 3 });
+          const past = await gw.view.getBlock({ block: sds.finalized.number + 1 });
+          check("#206 managed gateway: what the dataset lacks is an error, never a zero", !lost.ok && !("value" in lost) && !past.ok && !("value" in past), [lost, past]);
+        }
         const u = createChain({ profile: "utxo", seed: "export-u", confirmations: 2 });
         u.fund("addr-a", 900n).advance(1); u.pay("addr-a", "addr-b", 300n).advance(4);
         const uds = exportDataset(u, { addresses: ["addr-a", "addr-b"] });

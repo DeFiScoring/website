@@ -31,7 +31,7 @@ import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
 import { authenticateApiKey, createApiKey } from "../worker/lib/api-keys.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { compilePlan, planStillValid } from "../worker/lib/agent-plan.js";
 import * as PA from "../worker/lib/reliability/publication-authority.js";
 import * as RF from "../worker/lib/reliability/restore-fencing.js";
@@ -282,20 +282,20 @@ section("main · [48] failures in export and deletion are non-sensitive");
  * ===================================================================== */
 section("main · [23] tenant checks in the usage ledger and plan compiler");
 {
-  const L = new PayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  const L = fixturePayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
   // The price acceptance covers exactly the scope reserved (#860), so a refusal
   // below is about the tenant and not about a missing acceptance.
   const accepted = (s) => ({ ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id, payer_id: "pay_secauthz_1",
     max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: 2_000 } });
   const scope = (o = {}) => accepted({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "r1", policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
     permission: true, quote_expires_at: 2_000, period: "2026-12", max_nano: 1_000_000n, plan_hash: "plan-x", ...o });
-  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", L.reserve({ key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
-  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", L.reserve({ key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
-  check(23, "ledger: a stale membership version is refused", L.reserve({ key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
+  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", reserveFixture(L, { key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
+  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", reserveFixture(L, { key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
+  check(23, "ledger: a stale membership version is refused", reserveFixture(L, { key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
   check(23, "ledger: dispatch/settle/refund of a job key this payer never reserved are refused",
     L.dispatch("k-other-payer").code === "no_reservation" && L.settle("k-other-payer", { nano: 1n, accepted_digest: "d" }, 1_000).code === "no_reservation" && L.refund("k-other-payer", "rf", 1n, 1_000).code === "not_settled", null);
-  const L2 = new PayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
-  const mine = L.reserve({ key: "shared-key", scope: scope(), now: 1_000 });
+  const L2 = fixturePayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  const mine = reserveFixture(L, { key: "shared-key", scope: scope(), now: 1_000 });
   check(23, "ledger: control: this payer's own member and book can reserve", mine.ok === true, mine);
   check(23, "ledger: one payer's job is invisible to another payer's ledger (same key)", L2.dispatch("shared-key").code === "no_reservation", null);
 

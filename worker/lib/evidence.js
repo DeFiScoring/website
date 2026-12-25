@@ -90,13 +90,13 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 
 // Credentials must never reach a locator, a log line or a stored envelope.
 const CREDENTIAL_PATTERNS = [
-  /[?&;][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
+  /[?&;#][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
   // Alchemy-style key in the path (an address segment is not a key). The text
   // can be a body, an envelope or a sentence, so whatever follows the key is
   // irrelevant (#1352), and JSON may write the slashes as "\/", with more
   // backslashes when nested.
-  /\/v[23]\\*\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}/,
-  /\/nft\/v3\/[A-Za-z0-9_-]{16,}/,
+  /\/v[23](?:\\*\/)+(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}/,
+  /\/nft\/v3(?:\\*\/)+[A-Za-z0-9_-]{16,}/,
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
   /\/\/[^/\s:@]+:[^/\s@]+@/,                      // user:password@host
@@ -107,6 +107,11 @@ const CREDENTIAL_PATTERNS = [
   // A secret-named JSON field with a literal value. 0x-hex (addresses,
   // hashes) and an already redacted value are not credentials.
   /"[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*"(?!0x[0-9a-fA-F]*")(?!<redacted>")[^"]{6,}"/i,
+  // The same field holding a list, and a header kept as a [name, value] pair.
+  /["'][\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)["']\s*(?::\s*\[|,)\s*["'](?!0x[0-9a-fA-F]*["'])(?!<redacted>["'])(?=[^"']*\d)[^"'\s]{16,}["']/i,
+  // A setting written as NAME=value or name: value. The value must be long and
+  // hold a digit, so prose about a key is not one.
+  /(?:^|[\s"'`({[])[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)\s*[=:]\s*(?!0x[0-9a-fA-F]+\b)(?=[\w+/.~-]*\d)[\w+/.~-]{16,}/i,
   // The same field in single quotes, e.g. a printed object in an error text.
   /'[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)'\s*:\s*'(?!0x[0-9a-fA-F]*')(?!<redacted>')[^']{6,}'/i,
   // An Authorization header kept as a JSON field.
@@ -132,17 +137,38 @@ function decodeLayer(s) {
 }
 const MAX_LAYERS = 4;
 
-// True when the text holds a credential as written or under up to MAX_LAYERS
+// True when test(text) holds for the text as written or under up to MAX_LAYERS
 // layers of encoding. Decoding only adds matches: every layer is checked.
-export function containsCredential(s) {
+function atAnyLayer(s, test) {
   if (typeof s !== "string") return false;
   for (let layer = 0, text = s; ; layer++) {
-    if (CREDENTIAL_PATTERNS.some((re) => re.test(text))) return true;
+    if (test(text)) return true;
     if (layer === MAX_LAYERS) return false;
     const next = decodeLayer(text);
     if (next === text) return false;
     text = next;
   }
+}
+
+/** True when the text holds something shaped like a credential. */
+export function containsCredential(s) {
+  return atAnyLayer(s, (text) => CREDENTIAL_PATTERNS.some((re) => re.test(text)));
+}
+
+/** True when the text holds one of these known secret values (6 characters or more), encoded or not. */
+export function containsSecretValue(s, secrets) {
+  const known = (secrets || []).filter((x) => typeof x === "string" && x.length >= 6);
+  return known.length > 0 && atAnyLayer(s, (text) => known.some((x) => text.includes(x)));
+}
+
+const SECRET_PARAM = /(^|[_-])(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)$/i;
+const SECRET_PARAM_CAMEL = /[a-z0-9](Key|Token|Secret|Password|Passwd|Auth|Signature|Sig)$/;
+const ADDRESS_SEGMENT = /^0x[0-9a-fA-F]{40}$/;
+function maskKeySegment(segment) {
+  let s = segment;
+  try { s = decodeURIComponent(segment); } catch { /* keep it as written */ }
+  // An address stays: two wallets must not share one identity.
+  return ADDRESS_SEGMENT.test(s) || !/^[A-Za-z0-9_-]{16,}/.test(s) ? segment : "<key>" + s.replace(/^[A-Za-z0-9_-]+/, "");
 }
 
 // Request identity without credentials: method, host, path with key-like
@@ -151,10 +177,9 @@ export function containsCredential(s) {
 export function safeLocator(method, url) {
   const u = new URL(url);
   const path = u.pathname
-    .replace(/\/(v[23])\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$)/, "/$1/<key>") // keep address segments: two wallets must not share one identity
-    .replace(/\/nft\/v3\/[A-Za-z0-9_-]{16,}/, "/nft/v3/<key>");
+    .replace(/(\/v[23]\/+)([^/]+)/g, (m, lead, segment) => lead + maskKeySegment(segment));
   const params = [...u.searchParams.entries()]
-    .filter(([k]) => !/(^|[_-])(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|auth|signature|sig)$/i.test(k))
+    .filter(([k]) => !SECRET_PARAM.test(k) && !SECRET_PARAM_CAMEL.test(k))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const q = params.length ? "?" + params.map(([k, v]) => `${k}=${v}`).join("&") : "";
   return `${String(method || "GET").toUpperCase()} ${u.host}${path}${q}`;
@@ -494,7 +519,7 @@ export function sourcesPayload(docs, register) {
   return { evidence_items_version: EVIDENCE_ITEMS_VERSION, sources, licence_register: register?.register_version ?? null };
 }
 
-// ── storage (proposed tables: test/fixtures/evidence-items/proposed-evidence-items.sql) ──
+// ── storage (migration 0049) ──
 // Both tables are append-only. A review decision is a new row; a replacement
 // item names the old one in supersedes_id. Nothing is updated in place.
 
