@@ -21,8 +21,7 @@ import { verifyAuditChain, buildAuditRow, commitAudited, AuditError } from "../w
 import {
   STEP_UP_POLICY, STEP_UP_CLASSES, CHALLENGE_TTL_MS, STEP_UP_FRESHNESS, STEP_UP_FAILURE_STATES, stepUpAvailability,
   isEnforced, enabledMethods, freshnessMs, payloadDigest, canonical, issueChallenge, verifyChallenge, checkStepUp,
-  checkTwoPerson, StepUpError,
-} from "../worker/lib/step-up.js";
+  checkTwoPerson, StepUpError, describeChange } from "../worker/lib/step-up.js";
 import worker from "../worker/index.js";
 import { handleAdminRoleGrant, handleAdminRoleRevoke } from "../worker/handlers/admin/roles.js";
 import { handleAdminStepUpChallenge, handleAdminStepUpVerify, handleAdminStepUpCancel } from "../worker/handlers/admin/step-up.js";
@@ -94,6 +93,25 @@ check("two-person: proposer's own approval refused where configured",
   checkTwoPerson("model.promote", { proposerId: "a", approverId: "b" }).ok &&
   checkTwoPerson("model.promote", { proposerId: "a" }).error === "second_approver_required" &&
   checkTwoPerson("roles.grant", { proposerId: "a", approverId: "a" }).ok);
+
+// The signed words come from the change, never from the page.
+{
+  const d = describeChange, A = "acc_1";
+  for (const [name, got, want] of [
+    ["a role grant", d("roles.grant", { principal_id: A }, { role_id: "auditor", scope: null, expires_at: null }), "Give role auditor to account acc_1, all scopes, no expiry"],
+    ["a limited role grant", d("roles.grant", { principal_id: A }, { role_id: "infra_operator", scope: '{"env":"preview"}', expires_at: 1900000000000 }), 'Give role infra_operator to account acc_1, scope {"env":"preview"}, expires 2030-03-17T17:46:40.000Z'],
+    ["the first owner", d("roles.grant", { principal_id: A }, { role_id: "owner", bootstrap: true }), "Give role owner to account acc_1 (first owner)"],
+    ["a role change", d("roles.grant", { assignment_id: "ra_1" }, { expires_at: null }), "Change role assignment ra_1: no expiry"],
+    ["a role change of scope", d("roles.grant", { assignment_id: "ra_1" }, { scope_json: null }), "Change role assignment ra_1: all scopes"],
+    ["a revocation", d("roles.revoke", { assignment_id: "ra_1" }, {}), "Revoke role assignment ra_1"],
+    ["revoking every role", d("roles.revoke", { principal_id: A }, { all: true }), "Revoke every role of account acc_1"],
+    ["a recovery", d("recovery.execute", { request_id: "rec_1" }, { beneficiary_id: "acc_2", kind: "compromised_key", subject_owner_id: A }), "Complete owner recovery rec_1 (compromised_key): owner role to account acc_2, replacing account acc_1"],
+    ["an endpoint change", d("traffic.allocate", { endpoint_id: "E1" }, { kind: "increase", from_bps: 0, to_bps: 9 }), "traffic.allocate on endpoint_id E1 (details: only in the digest)"],
+  ]) check("statement: " + name + " is described from the change", got === want, got);
+  check("statement: an unexpected field is not left out silently", /details: only in the digest/.test(d("roles.grant", { principal_id: A }, { role_id: "auditor", scope: null, expires_at: null, extra: 1 })) &&
+    /details: only in the digest/.test(d("roles.revoke", { principal_id: A }, { all: "yes" })));
+  check("statement: an id cannot write words of its own", !/reading/.test(d("roles.revoke", { assignment_id: "ra_1 (reading a report)" }, {})));
+}
 
 // ---- part 2: real worker --------------------------------------------------------------
 // A fixture freshness value: the real one is an owner decision (#242).

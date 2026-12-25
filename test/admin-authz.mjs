@@ -33,10 +33,10 @@ import fs from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
-import { eip191Digest } from "../worker/lib/auth.js";
+import { eip191Digest, signSessionToken } from "../worker/lib/auth.js";
 import { ROLES, MATRIX, PERMISSIONS, CONSOLE_SECTIONS, consoleView, authorize, RETIRE_PERMISSION } from "../worker/lib/permissions.js";
 import { STEP_UP_POLICY, policyFor, checkStepUp, issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
-import { revokeAllRoles } from "../worker/lib/roles.js";
+import { revokeAllRoles, changeRole, loadAssignments } from "../worker/lib/roles.js";
 import { handleAdminRoleGrant, handleAdminRoleRevoke, handleAdminRolesMe } from "../worker/handlers/admin/roles.js";
 import { handleAdminCredentialAdd } from "../worker/handlers/admin/credentials.js";
 import { GOVERNANCE_ROUTES } from "../worker/handlers/admin/governance.js";
@@ -382,6 +382,44 @@ const assign = (p, role, extra = {}) => db.prepare(
     }
   }
 
+  {
+    // Staff permissions work only from the primary wallet's session, whatever other way in the account has.
+    const o = byRole.owner, second = addrFor(n++), at = Date.now();
+    const as = async (label, wallet) => {
+      const id = "ses_" + label;
+      await db.prepare("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, o.id, wallet, at, at + 36e5, at).run();
+      return "ds_session=" + signSessionToken(id, env.SESSION_HMAC_KEY);
+    };
+    await db.prepare("INSERT INTO wallet_connections (user_id, wallet_address, is_primary, connected_at, last_seen_at, signature, message_hash) VALUES (?, ?, 0, ?, 1, 'fixture', 'fixture')").bind(o.id, second, at).run();
+    for (const [label, wallet] of [["email", null], ["second", second]]) {
+      const cookie = await as(label, wallet);
+      const list = await call("/api/admin/audit", { cookie }), grant = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie, method: "POST", body: { principal_id: customer.id, role_id: "analyst", reason: "fixture" } });
+      const me = await direct(handleAdminRolesMe, "/api/admin/roles/me", { cookie });
+      check(`an owner's session from ${label === "email" ? "email or Google" : "another linked wallet"} holds no staff permission`, list.status === 403 && /primary_wallet_session_required/.test(list.text) && grant.status === 403 && !me.json.permissions.length, [list, grant.json, me.json]);
+    }
+    check("…and the primary wallet's session still does", (await call("/api/admin/audit", { cookie: o.cookie })).status === 200);
+    await db.prepare("DELETE FROM sessions WHERE id IN ('ses_email', 'ses_second')").run();
+    await db.prepare("DELETE FROM wallet_connections WHERE wallet_address = ?").bind(second).run();
+
+    // A change decided on a row that moved meanwhile is not stored, and not recorded as made.
+    const t = await signIn(n++); await assign(t, "analyst");
+    const a = await db.prepare("SELECT * FROM role_assignments WHERE principal_id = ?").bind(t.id).first();
+    const rows = async () => (await db.prepare("SELECT COUNT(*) c FROM admin_audit_log WHERE target_id = ? AND outcome = 'succeeded'").bind(a.id).first()).c;
+    let raced = false;
+    const racing = { ...env, HEALTH_DB: { prepare: (s) => db.prepare(s), batch: async (x) => { if (!raced) { raced = true; await db.prepare("UPDATE role_assignments SET expires_at = ? WHERE id = ?").bind(at + 5e6, a.id).run(); } return db.batch(x); } } };
+    const actorPrincipal = { id: o.id, assignments: await loadAssignments(db, o.id) }, actor = { id: o.id, primary_wallet: o.address, role: "owner" };
+    let code = null;
+    try { await changeRole(racing, { actor, actorPrincipal, assignmentId: a.id, expiresAt: at + 9e6, reason: "fixture", mode: "roles" }); } catch (e) { code = e.code; }
+    check("a role changed by someone else meanwhile → version_conflict, no audit row, their change kept", code === "version_conflict" && (await rows()) === 0 && (await db.prepare("SELECT expires_at FROM role_assignments WHERE id = ?").bind(a.id).first()).expires_at === at + 5e6, code);
+    for (const [label, body] of [["a text expiry", { role_id: "auditor", expires_at: "0xffffffffffff" }], ["an inherited object name as role", { role_id: "constructor" }]]) {
+      const r = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: o.cookie, method: "POST", body: { principal_id: t.id, reason: "fixture", ...body } });
+      check(`role grant: ${label} → 400`, r.status === 400, [r.status, r.json]);
+    }
+    const mail = "u_mail_only"; await db.prepare("INSERT INTO users (id, created_at, last_login_at) VALUES (?, ?, ?)").bind(mail, at, at).run();
+    const noWallet = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: o.cookie, method: "POST", body: { principal_id: mail, role_id: "analyst", reason: "fixture" } });
+    check("role grant: an account without a primary wallet is refused, because it could not use the role", noWallet.status === 409 && noWallet.json.error === "primary_wallet_required", noWallet.json);
+    await db.prepare("DELETE FROM users WHERE id = ?").bind(mail).run();
+  }
   // Identity (#238), the part that needs no owner decision: email is never an authorization source.
   {
     const asMe = async (p) => (await direct(handleAdminRolesMe, "/api/admin/roles/me", { cookie: p.cookie })).json.permissions.join();
