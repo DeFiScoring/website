@@ -62,6 +62,9 @@
   }
   function labels(assets) { var L = {}; (assets || []).forEach(function (a) { L[a.asset_id] = a.label || a.asset_id; }); return L; }
 
+  // A body cell names its column: rows stack into labelled cards on a phone (research.css).
+  function cell(label, html, attrs) { return "<td" + (attrs || "") + ' data-label="' + label + '">' + html + "</td>"; }
+
   // validateImport ok-result → preview html.
   function preview(res, L, decisions) {
     L = L || {}; decisions = decisions || { choices: {}, merge: {} };
@@ -83,10 +86,10 @@
       var row = p.provenance && p.provenance.row, d = dupRow[row];
       var note = p.asset_id == null ? "Unrecognised contract: kept without an asset, left out of priced totals" :
         d ? "Same asset as row" + (d.rows.length > 2 ? "s " : " ") + d.rows.filter(function (r) { return r !== row; }).join(", ") : "";
-      t += '<tr data-row="' + esc(row) + '"' + (p.asset_id == null ? ' data-unknown' : "") + (d ? ' data-duplicate="' + esc(d.key) + '"' : "") + '><th scope="row">' + esc(row) + "</th>" +
-        "<td><code>" + esc(shortRef(p.raw_ref)) + "</code>" + (p.label ? '<span class="pf-src">' + esc(p.label) + "</span>" : "") + "</td>" +
-        "<td>" + (p.asset_id ? esc(L[p.asset_id] || p.asset_id) : '<span class="pf-none">not recognised</span>') + "</td><td>" + esc(p.chain || "") + "</td>" +
-        '<td class="pf-num" data-quantity="' + esc(p.quantity) + '">' + esc(p.quantity) + "</td><td>" + esc(note) + "</td></tr>";
+      t += '<tr data-row="' + esc(row) + '"' + (p.asset_id == null ? ' data-unknown' : "") + (d ? ' data-duplicate="' + esc(d.key) + '"' : "") + '><th scope="row" data-label="Row">' + esc(row) + "</th>" +
+        cell("As written", "<code>" + esc(shortRef(p.raw_ref)) + "</code>" + (p.label ? '<span class="pf-src">' + esc(p.label) + "</span>" : ""), " data-wide") +
+        cell("Asset", p.asset_id ? esc(L[p.asset_id] || p.asset_id) : '<span class="pf-none">not recognised</span>') + cell("Chain", esc(p.chain || "")) +
+        cell("Quantity", esc(p.quantity), ' class="pf-num" data-quantity="' + esc(p.quantity) + '"') + cell("Note", esc(note), " data-wide") + "</tr>";
     });
     h += '<section aria-labelledby="pi-pos-h" data-section="positions"><h2 id="pi-pos-h">Positions</h2>' + t + "</tbody></table></div></section>";
 
@@ -101,8 +104,8 @@
     });
     dups.forEach(function (d) {
       var qs = (res.positions || []).filter(function (p) { return d.rows.indexOf(p.provenance && p.provenance.row) >= 0; }).map(function (p) { return p.quantity; });
-      q += '<div class="tr-field"><label><input type="checkbox" name="merge" value="' + esc(d.key) + '"' + (decisions.merge[d.key] ? " checked" : "") + "> Rows " + esc(d.rows.join(" and ")) +
-        " are the same asset (" + esc(L[d.key] || d.key) + "). Merge them into one lot of <strong data-merged=\"" + esc(addDec(qs)) + '">' + esc(addDec(qs)) + "</strong>.</label>" +
+      q += '<div class="tr-field"><label><input type="checkbox" name="merge" value="' + esc(d.key) + '"' + (decisions.merge[d.key] ? " checked" : "") + "> <span>Rows " + esc(d.rows.join(" and ")) +
+        " are the same asset (" + esc(L[d.key] || d.key) + "). Merge them into one lot of <strong data-merged=\"" + esc(addDec(qs)) + '">' + esc(addDec(qs)) + "</strong>.</span></label>" +
         '<p class="pi-note">Leave unticked to go back and fix the file. Both rows stay listed as sources either way.</p></div>';
     });
     if (q) h += '<section aria-labelledby="pi-q-h" data-section="decisions"><h2 id="pi-q-h">Your decisions</h2>' + q + "</section>";
@@ -124,7 +127,7 @@
     if (b.error === "invalid_row" || b.error === "unsupported_chain") {
       return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' + esc((b.rows || []).length) + " row" + ((b.rows || []).length === 1 ? " needs" : "s need") + " fixing in the file:</p></div>" +
         '<div class="pf-scroll" role="region" tabindex="0" aria-label="Rows to fix"><table class="pf-table"><caption>Rows to fix</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Problem</th></tr></thead><tbody>' +
-        (b.rows || []).map(function (x) { return '<tr data-row-error="' + esc(x.row) + '"><th scope="row">' + esc(x.row) + "</th><td>" + esc(x.field) + "</td><td>" + esc(CODE[x.code] || String(x.code).replace(/_/g, " ")) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+        (b.rows || []).map(function (x) { return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", esc(x.field)) + cell("Problem", esc(CODE[x.code] || String(x.code).replace(/_/g, " ")), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
     }
     if (b.error === "invalid_format") return '<div class="pi-error" role="alert" data-refusal="invalid_format"><p><strong>The file could not be read.</strong> ' +
       esc(b.reason === "unknown_columns" ? "Unknown column" + ((b.columns || []).length === 1 ? "" : "s") + ": " + (b.columns || []).join(", ") + ". Allowed: asset_id, chain, contract, symbol, quantity, label, as_of." :

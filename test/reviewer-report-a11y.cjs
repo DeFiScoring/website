@@ -9,7 +9,8 @@
 // is the stored record (fetched blob equals the stored object), regenerate
 // differs / identical / not retained. Verify: format errors focus the field,
 // known, not recognised, service missing; no account needed. Keyboard only;
-// no horizontal overflow; no browser storage. Notes meet 4.5:1.
+// no horizontal overflow, also with the two full hashes of a regeneration; no
+// browser storage. Values are on screen beside their names; notes meet 4.5:1.
 //
 // Not part of `npm test`. Locally: npm run build && node test/reviewer-report-a11y.cjs
 "use strict";
@@ -18,7 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/report/index.html");
 const T = H.counter();
@@ -91,6 +92,8 @@ async function report(browser, base, vp) {
   ok(`${vp.name} current: announced`, await heard(page, "reviewer-report", /Report opened\. Hash verified\./));
   ok(`${vp.name} one h1; sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#rr-body h2", (l) => l.map((h) => h.id))).join() === "rr-in-h,rr-snap-h,rr-ver-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  const held = await tableCells(page, "#rr-body .pf-table");
+  ok(`${vp.name} holdings: every value and status on screen beside its asset`, held.tables === 1 && held.cells === 12 && !held.problems.length, held);
   const pale = await lowContrast(page, ["#rr-body .ri-note", "#rr-body .pf-facts dt"]);
   ok(`${vp.name} text contrast: notes at least 4.5:1`, !pale.length, pale);
   // The download is the stored record.
@@ -101,6 +104,8 @@ async function report(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForSelector('[data-regen-result="differs"]');
   ok(`${vp.name} regenerate: differences listed, announced`, /\/holdings\/total_usd/.test(await page.textContent("#rr-regen")) && (await heard(page, "reviewer-report", /1 difference/)));
+  const diff = await tableCells(page, "#rr-regen .pf-table");
+  ok(`${vp.name} regenerate: stored and regenerated values on screen, the hashes wrap`, diff.tables === 1 && !diff.problems.length && (await H.horizontalOverflow(page)) <= 0, [diff, await H.horizontalOverflow(page)]);
   ok(`${vp.name} read-only reads: one GET, one POST regenerate`, st.calls.filter((c) => c.startsWith("POST")).length === 1);
   ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
   await ctx.close();

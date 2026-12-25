@@ -266,7 +266,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 
 /* ---- portfolio exposure (#224) ---- */
 .pf-summary .pf-subtotal { margin: .25rem 0; }
-.pf-big { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pf-big { font-size: clamp(1.25rem, 7vw, 1.75rem); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pf-note, .pf-src, .pf-basis, .pf-once { color: var(--ds-text-dim); font-size: .875rem; }
 .pf-src, .pf-basis, .pf-once { display: block; font-weight: 400; }
 .pf-facts { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin: .75rem 0; }
@@ -275,7 +275,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .pf-facts dd { margin: 0; overflow-wrap: anywhere; }
 .pf-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .pf-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
-.pf-table { border-collapse: collapse; width: 100%; min-width: 34rem; }
+.pf-table { border-collapse: collapse; width: 100%; }
 .pf-table caption { text-align: left; font-weight: 600; padding: .25rem 0; }
 .pf-table th, .pf-table td { border-bottom: 1px solid var(--defi-border); padding: .4rem .5rem; text-align: left; vertical-align: top; }
 .pf-table .pf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -286,13 +286,29 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .pf-st[data-status="stale"], .pf-st[data-status="insufficient"] { color: var(--tok-status-warn); }
 .pf-st[data-status="unavailable"] { color: var(--ds-text-dim); border-style: dashed; }
 .pf-st[data-status="error"] { color: var(--tok-status-bad); background: var(--ds-surface-2); font-weight: 600; }
-.pf-paths summary { font-weight: 400; font-size: .8125rem; cursor: pointer; }
+.pf-paths summary { font-weight: 400; font-size: .8125rem; line-height: 24px; cursor: pointer; }
 .pf-paths ul { margin: .25rem 0 0; padding-left: 1rem; font-weight: 400; font-size: .8125rem; }
 .pf-disclaimer { border-left: 4px solid var(--ds-gold); padding: .5rem .75rem; background: var(--ds-surface-2); color: var(--ds-text); font-weight: 600; }
 .pf-unc li { margin: .2rem 0; overflow-wrap: anywhere; }
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
 .pf-rules-wrap:empty { display: none; }
+/* Phones and 200% zoom: every row of the exposure and import tables is a card.
+   Each value sits under its own column name, so nothing is off screen beside
+   the name it belongs to. A field takes a whole line when its text needs one,
+   and a figure never breaks. */
+@media (max-width: 760px) {
+  .pf-scroll > .pf-table, .pf-scroll > .pf-table > caption, .pf-scroll > .pf-table > tbody, .pf-scroll > .pf-table > tfoot { display: block; }
+  .pf-scroll > .pf-table > thead { display: none; }
+  .pf-scroll > .pf-table > caption { padding: 0 0 8px; }
+  .pf-scroll > .pf-table tr { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: 10px; }
+  .pf-scroll > .pf-table th, .pf-scroll > .pf-table td { flex: 1 1 7rem; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .pf-scroll > .pf-table th, .pf-scroll > .pf-table td[data-wide], .pf-scroll > .pf-table td[colspan] { flex-basis: 100%; }
+  .pf-scroll > .pf-table .pf-num { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+  .pf-scroll > .pf-table td:empty { display: none; }
+  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
+  .pf-scroll > .pf-table tr:has(> td[colspan]) { padding: 0; border: 0; }
+}
 
 /* ---- portfolio import preview (#224/#229) ---- */
 #portfolio-import textarea { display: block; width: 100%; max-width: 40rem; font-family: ui-monospace, monospace; }
@@ -300,6 +316,13 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 #pi-out code { overflow-wrap: anywhere; word-break: break-all; }
 .pi-note { color: var(--ds-text-dim); font-size: .875rem; }
 .pi-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
+/* On a card the row number is its title, and a row that needs attention is
+   marked at the edge as well as in its note. */
+@media (max-width: 760px) {
+  #pi-out .pf-table th[data-label]::before { display: inline; content: attr(data-label) " "; color: inherit; font: inherit; letter-spacing: normal; text-transform: none; }
+  #pi-out tr[data-unknown], #pi-out tr[data-duplicate] { border-left: 4px solid var(--tok-status-warn); }
+  #pi-out tr[data-row-error] { border-left: 4px solid var(--tok-status-bad); }
+}
 .pi-codes { border: 1px solid var(--defi-border); padding: .5rem .75rem; margin: .5rem 0; min-width: 0; }
 .pi-codes legend { white-space: normal; }
 .pi-codes label { display: block; padding: .3rem 0; min-height: 24px; overflow-wrap: anywhere; }
@@ -319,6 +342,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 #reviewer-incident textarea, #reviewer-incident input[type="date"] { display: block; width: 100%; max-width: 32rem; }
 #report-verify input { display: block; width: 100%; max-width: 40rem; font-family: ui-monospace, monospace; }
 #rr-body code, #rv-out code { overflow-wrap: anywhere; word-break: break-all; }
+#rr-regen { overflow-wrap: anywhere; }
 
 /* ---- registry record panel (#157/#166 read API) ---- */
 .rg-panel { margin-top: 2rem; border-top: 1px solid var(--defi-border); padding-top: 1rem; }

@@ -11,8 +11,8 @@
 // sent), disposition recorded (If-Match sent, history grows, focus moves,
 // announced), stale version (entries kept, reload), out of scope (refusal
 // shown and recorded), replay (match and differs), reopen, broken chain.
-// Keyboard only; no horizontal overflow; no browser storage. Notes meet
-// 4.5:1.
+// Keyboard only; no horizontal overflow; no browser storage. Every figure of
+// both attribution tables is on screen beside its cause; notes meet 4.5:1.
 //
 // Not part of `npm test` (needs _site/ and a browser). Locally:
 // npm run build && node test/reviewer-incident-a11y.cjs
@@ -22,7 +22,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/incident/index.html");
 const T = H.counter();
@@ -123,6 +123,8 @@ async function flow(browser, base, vp) {
   ok(`${vp.name} loaded: announced with the change`, await heard(page, /Incident Acknowledged\. Rating change −40\./), await live(page));
   ok(`${vp.name} loaded: one h1, sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#ri-body h2", (l) => l.map((h) => h.id))).join() === "ri-attr-h,ri-act-h,ri-hist-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  const cells = await tableCells(page, "#ri-body .pf-table");
+  ok(`${vp.name} attribution tables: every figure on screen beside its cause`, cells.tables === 2 && cells.cells >= 8 && !cells.problems.length, cells);
   const pale = await lowContrast(page, ["#ri-body .ri-note", "#ri-body .ri-when", "#ri-body .pf-facts dt"]);
   ok(`${vp.name} text contrast: notes and dates at least 4.5:1`, !pale.length, pale);
 

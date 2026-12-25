@@ -9,7 +9,9 @@
 // and merge by keyboard, confirm sends choices and the merge once, to the run that was previewed;
 // refusals (invalid rows, unsupported chain, unknown columns, too large
 // without any upload), signed-out, service missing, no portfolio chosen.
-// No horizontal overflow; no browser storage.
+// No horizontal overflow; no browser storage. Below 760px each previewed row
+// and each row to fix is a card: every name and value on screen with its
+// column name, the row's marker beside it (also at 320px).
 //
 // Not part of `npm test`. Locally: npm run build && node test/portfolio-import-a11y.cjs
 "use strict";
@@ -18,7 +20,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/import/index.html");
 const T = H.counter();
@@ -84,8 +86,31 @@ async function run(browser, base, vp) {
   ok(`${vp.name} preview: unknown kept, duplicates flagged, quantities exact`, !!(await page.$('tr[data-row="4"][data-unknown]')) && (await page.$$("tr[data-duplicate]")).length === 2 && (await page.textContent('tr[data-row="2"] [data-quantity]')) === "0.25");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
 
+  const phone = vp.width <= 760;
+  // The edge that marks a card: drawn in the status colour on phones, absent in the wide table.
+  const marked = (sel) => page.$$eval(sel, (l) => l.map((r) => parseFloat(getComputedStyle(r).borderLeftWidth) >= 3));
+  const checkTable = async (what, name, sel, cells, columns) => {
+    const t = await tableCells(page, "#pi-out .pf-table");
+    ok(`${name} ${what}: every name and value on screen${phone ? ", in cards that name each value's column" : " under a visible header row"}`,
+      t.tables === 1 && t.cells === cells && t.stacked === (phone ? 1 : 0) && !t.problems.length, t);
+    ok(`${name} ${what}: rows that need attention are marked${phone ? " at the card's edge and" : ""} in words`, (await marked(sel)).every((m) => m === phone) &&
+      (await page.$$eval(sel, (l, re) => l.length > 0 && l.every((r) => new RegExp(re).test(r.textContent)), columns)));
+  };
+  const at320 = async (fn) => {
+    if (vp.width !== 390) return;
+    await page.setViewportSize({ width: 320, height: 700 });
+    await fn();
+    ok("320px import: no horizontal page overflow", (await H.horizontalOverflow(page)) <= 0);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+  };
+  // 4 rows of 6 cells; the last row has no note, and a card leaves an empty field out.
+  const previewed = (name) => checkTable("preview", name, "tr[data-unknown], tr[data-duplicate]", 24 - (phone ? 1 : 0), "Unrecognised contract: kept|Same asset as row");
+  await previewed(vp.name);
+  await at320(() => previewed("320px"));
   const pale = await lowContrast(page, ["#pi-out .pi-note", "#pi-out .pf-src", "#pi-paste-hint"]);
   ok(`${vp.name} text contrast: hints, labels and the file fingerprint at least 4.5:1`, !pale.length, pale);
+  const line = await page.$eval("[data-merged]", (m) => { const a = m.getBoundingClientRect(), s = m.parentElement.getBoundingClientRect(); return m.parentElement.tagName === "SPAN" && a.left >= s.left && a.right <= s.right + 1; });
+  ok(`${vp.name} merge: the merged quantity reads as part of its sentence`, line);
 
   // Confirm while blocked: list of decisions, focus on it, nothing sent.
   await page.focus("[data-confirm]");
@@ -124,6 +149,11 @@ async function run(browser, base, vp) {
       (await page.evaluate(() => document.activeElement.hasAttribute("data-refusal"))) && !s2.calls.some((c) => c.path.endsWith("/confirm")));
     const dim = await lowContrast(page, ["#pi-out .pi-error"]);
     ok(`${vp.name} ${k}: the message is readable (at least 4.5:1)`, !dim.length, dim);
+    if (k === "invalid_row") {
+      const fixes = (name) => checkTable("rows to fix", name, "tr[data-row-error]", 12, "quantity|asset_id|contract");
+      await fixes(vp.name);
+      await at320(() => fixes("320px"));
+    }
     await ctx.close();
   }
   const s3 = stub();

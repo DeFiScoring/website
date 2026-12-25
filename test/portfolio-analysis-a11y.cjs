@@ -12,7 +12,9 @@
 // interaction, a rule with coverage lost reads "No data since" and is not
 // styled as breached, keyboard reach of scroll regions and route details, the
 // load announcement, no horizontal overflow, no browser storage written.
-// Contrast of the disclaimer, every position status and the grey notes.
+// Contrast of the disclaimer, every position status and the grey notes; below
+// 760px every table row is a card, so each name and value is on screen with
+// its column name (also at 320px).
 // #230 look-through states on variants of the same payload: all held
 // directly, relationships unavailable (partial), stale relationships, cycle
 // shown and cut, depth limit, bridge unknown, issuer unknown, custodian and
@@ -27,7 +29,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/index.html");
 const T = H.counter();
@@ -212,6 +214,16 @@ async function loaded(browser, base, vp) {
 
   const pale = await lowContrast(page, ["[data-disclaimer]", ".pf-st", ".pf-note", ".pf-src", ".pf-once", ".pf-basis", ".pf-facts dt"]);
   ok(`${vp.name} text contrast: disclaimer, statuses and notes at least 4.5:1`, !pale.length, pale);
+
+  const cells = await tableCells(page, "#pf-body .pf-table");
+  ok(`${vp.name} tables: every name and value on screen${vp.width <= 760 ? ", in cards that name each value's column" : " under a visible header row"}`,
+    cells.tables === 7 && cells.cells > 60 && cells.stacked === (vp.width <= 760 ? 7 : 0) && !cells.problems.length, cells);
+  if (vp.width === 390) {
+    await page.setViewportSize({ width: 320, height: 700 });
+    const small = await tableCells(page, "#pf-body .pf-table");
+    ok("320px tables: every name and value on screen", small.stacked === 7 && !small.problems.length, small);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+  }
 
   // Rule chips: only this portfolio's; coverage lost reads No data, not breached.
   await page.waitForSelector("[data-rule-id]", { timeout: 5000 });

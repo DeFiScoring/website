@@ -1,5 +1,6 @@
 // What a reader can really see on a rendered page, for the browser suites:
-// text contrast (WCAG 1.4.3).
+// text contrast (WCAG 1.4.3) and table cells that are on screen with the name
+// of their column.
 "use strict";
 
 // The selectors whose text is below `min` against the colour behind it, as
@@ -25,4 +26,27 @@ const lowContrast = (page, selectors, min = 4.5) => page.evaluate(([sels, least]
   });
 }, [selectors, min]);
 
-module.exports = { lowContrast };
+// Problems in the tables matched by `selector`: a cell past the right edge of
+// the screen, or, where the header row is hidden and rows are stacked, a value
+// that does not print its column's name. `stacked` counts tables without a
+// visible header row; `cells` is what was looked at.
+const tableCells = (page, selector) => page.evaluate((sel) => {
+  const W = document.documentElement.clientWidth, out = { tables: 0, stacked: 0, cells: 0, problems: [] };
+  document.querySelectorAll(sel).forEach((t) => {
+    if (!t.getClientRects().length) return;
+    const heads = [...t.querySelectorAll("thead th")], stacked = !heads.some((h) => h.getClientRects().length);
+    out.tables++; out.stacked += stacked ? 1 : 0;
+    [...t.tBodies, t.tFoot].filter(Boolean).flatMap((b) => [...b.rows]).forEach((row) => [...row.cells].forEach((c, i) => {
+      if (!c.getClientRects().length) { if (c.textContent.trim()) out.problems.push(`hidden: ${c.textContent.trim().slice(0, 40)}`); return; }
+      out.cells++;
+      const what = c.textContent.trim().slice(0, 40), r = c.getBoundingClientRect();
+      if (r.right > W + 1 || c.scrollWidth > c.clientWidth + 1) out.problems.push(`off screen: ${what}`);
+      if (!stacked || c.colSpan > 1) return;
+      const said = getComputedStyle(c, "::before").content.replace(/^"|"$/g, "").trim();
+      if (said !== heads[i].textContent.trim()) out.problems.push(`"${what}" is labelled "${said}", its column is "${heads[i].textContent.trim()}"`);
+    }));
+  });
+  return out;
+}, selector);
+
+module.exports = { lowContrast, tableCells };

@@ -119,6 +119,9 @@
 
   /* ---------- render ---------- */
   // Through the shared table (#535): complete lists in the analysis's own order, not sortable.
+  // Its cells carry their column name, which research.css prints when rows stack into cards;
+  // WIDE marks a column whose text needs a whole line there.
+  var WIDE = { "data-wide": "" };
   function table(label, spec) {
     return root.DefiTable.html(Object.assign({ className: "pf-table", plain: true, complete: true, region: { className: "pf-scroll", label: label } }, spec));
   }
@@ -174,7 +177,7 @@
         { key: "position", label: "Position", rowHeader: true, cell: function (l) { return esc(positionName(a, l.position_id)) + '<span class="pf-src">' + esc(l.source_id) + "</span>"; } },
         { key: "chain", label: "Chain", cell: function (l) { return esc(l.chain); } },
         { key: "underlying", label: "Underlying", cell: function (l) { return assetLink(a, l.underlying_id, name(L, l.underlying_id)); } },
-        { key: "route", label: "Route", cell: function (l) { return esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>"); } },
+        { key: "route", label: "Route", attrs: WIDE, cell: function (l) { return esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>"); } },
         num("value", "Value", function (l) { return l.value == null ? '<span class="pf-none">no value</span>' : esc(money(l.value, ccy)); }),
         { key: "status", label: "Status", cell: function (l) {
           var s = statusView(l.status);
@@ -277,14 +280,14 @@
         { key: "key", label: "Assumption", rowHeader: true, cell: function (x) { return esc(x.key.replace(/_/g, " ")); } },
         { key: "value", label: "Value", cell: function (x) { return esc(x.key === "asset_id" ? name(L, x.value) : x.value + (x.unit ? " (" + x.unit + ")" : "")); } },
         { key: "range", label: "Range", cell: function (x) { return esc(x.low != null ? x.low + " to " + x.high : "fixed"); } },
-        { key: "source", label: "Source", attrs: function (x) { return /provisional/.test(x.source || "") ? { "data-provisional": "" } : null; }, cell: function (x) { return esc(x.source); } },
+        { key: "source", label: "Source", attrs: function (x) { return Object.assign({}, WIDE, /provisional/.test(x.source || "") ? { "data-provisional": "" } : null); }, cell: function (x) { return esc(x.source); } },
       ] });
     h += table("Scenario results", { id: "pf-results", caption: { text: "Results" }, rows: s.results || [], empty: "No results.",
       rowAttrs: function (r) { return { "data-metric": r.metric }; },
       columns: [
         { key: "metric", label: "Result", rowHeader: true, cell: function (r) { return esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")); } },
         num("value", "Value", function (r) { return esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)); }),
-        { key: "range", label: "Range and basis", cell: function (r) {
+        { key: "range", label: "Range and basis", attrs: WIDE, cell: function (r) {
           // A share over a zero total has no value (scenarios contract 2.0.0, #567):
           // say so, never show 0%. One undefined bound is named in place of a number.
           var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
