@@ -115,6 +115,14 @@ export const CLASS_MAPPINGS = Object.freeze({
 const round = (x, dp = 9) => Math.round(x * 10 ** dp) / 10 ** dp;
 const finite = (x) => typeof x === 'number' && Number.isFinite(x);
 
+// ln(b / a) for two positive finite numbers. The quotient of extreme prices can leave the
+// number range although its logarithm does not.
+const logReturn = (a, b) => { const r = b / a; return finite(r) && r > 0 ? Math.log(r) : Math.log(b) - Math.log(a); };
+
+// A cost that is not a number is no estimate: the venue is withheld, never read as costless.
+const venueSteps = (steps, meta) => (steps.some((s) => s.state === 'assessed' && !finite(s.cost_bps))
+  ? { state: 'insufficient', reason: 'cost_not_computable' } : { state: 'assessed', ...meta, steps });
+
 function ladderProblem(ladder) {
   if (!Array.isArray(ladder) || ladder.length < MIN_LADDER_STEPS) return 'ladder_too_short';
   if (ladder.some((x) => !finite(x) || x <= 0) || ladder.some((x, i) => i && x <= ladder[i - 1])) return 'ladder_not_increasing';
@@ -130,15 +138,19 @@ export function exitCostOrderBook({ bids, mid }, ladder) {
   if (lp) return { state: 'insufficient', reason: lp };
   if (!finite(mid) || mid <= 0 || !Array.isArray(bids) || !bids.length) return { state: 'insufficient', reason: 'depth_required' };
   const book = [...bids].filter((b) => finite(b.price) && finite(b.size) && b.price > 0 && b.size > 0).sort((a, b) => b.price - a.price);
+  // No buyer bids above the mid of the same book: the two were not observed together, and the
+  // exit would look better than free.
+  if (book.length && book[0].price > mid) return { state: 'insufficient', reason: 'bid_above_mid' };
   const depth = book.reduce((s, b) => s + b.size, 0);
   const steps = ladder.map((notional) => {
     let qty = notional / mid, proceeds = 0;
-    const want = qty;
-    for (const b of book) { const take = Math.min(qty, b.size); proceeds += take * b.price; qty -= take; if (qty <= 1e-12) break; }
-    if (qty > 1e-12) return { notional, state: 'insufficient_depth', filled_fraction: round(depth / want, 9) };
+    // Rounding dust, relative to the size: a fixed amount is dust for one token and a fortune for another.
+    const want = qty, dust = want * 1e-12;
+    for (const b of book) { const take = Math.min(qty, b.size); proceeds += take * b.price; qty -= take; if (qty <= dust) break; }
+    if (qty > dust) return { notional, state: 'insufficient_depth', filled_fraction: round(depth / want, 9) };
     return { notional, state: 'assessed', cost_bps: round((1 - proceeds / (want * mid)) * 1e4, 6) };
   });
-  return { state: 'assessed', venue_kind: 'order_book', steps };
+  return venueSteps(steps, { venue_kind: 'order_book' });
 }
 
 /** Constant-product pool (x·y = k): cost to sell notional/mid base units, fee as a fraction. */
@@ -152,7 +164,7 @@ export function exitCostConstantProduct({ reserve_base, reserve_quote, fee = 0 }
     const out = (reserve_quote * dxf) / (reserve_base + dxf);
     return { notional, state: 'assessed', cost_bps: round((1 - out / (dx * mid)) * 1e4, 6) };
   });
-  return { state: 'assessed', venue_kind: 'constant_product', mid, steps };
+  return venueSteps(steps, { venue_kind: 'constant_product', mid });
 }
 
 /**
@@ -191,8 +203,9 @@ function fromSeries(fn, series, opts) {
  */
 export function realizedVolatility(prices, { periods_per_year }) {
   if (isSeriesInput(prices)) return fromSeries(seriesVolatility, prices, { periods_per_year });
-  if (!Array.isArray(prices) || prices.length < 3 || prices.some((p) => !finite(p) || p <= 0) || !finite(periods_per_year)) return { state: 'insufficient', reason: 'need_three_positive_prices' };
-  const r = prices.slice(1).map((p, i) => Math.log(p / prices[i]));
+  if (!Array.isArray(prices) || prices.length < 3 || prices.some((p) => !finite(p) || p <= 0) ) return { state: 'insufficient', reason: 'need_three_positive_prices' };
+  if (!finite(periods_per_year) || periods_per_year <= 0) return { state: 'insufficient', reason: 'periods_per_year_invalid' };
+  const r = prices.slice(1).map((p, i) => logReturn(prices[i], p));
   const mean = r.reduce((s, x) => s + x, 0) / r.length;
   const variance = r.reduce((s, x) => s + (x - mean) ** 2, 0) / (r.length - 1);
   return { state: 'assessed', realized_volatility: Math.sqrt(variance) * Math.sqrt(periods_per_year), returns: r.length };
@@ -217,7 +230,10 @@ export function maxDrawdown(prices) {
 /** Pegged assets: largest absolute deviation from the reference value, as a fraction. */
 export function maxPegDeviation(prices, reference_value) {
   if (!Array.isArray(prices) || !prices.length || !finite(reference_value) || reference_value <= 0) return { state: 'insufficient', reason: 'need_prices_and_reference' };
-  return { state: 'assessed', max_peg_deviation: round(Math.max(...prices.map((p) => Math.abs(p / reference_value - 1))), 12) };
+  // Zero is a price (nobody pays anything). A missing or negative one is not, and hides what happened then.
+  if (prices.some((p) => !finite(p) || p < 0)) return { state: 'insufficient', reason: 'price_unreadable' };
+  const max = prices.reduce((m, p) => Math.max(m, Math.abs(p / reference_value - 1)), 0);
+  return finite(max * 1e12) ? { state: 'assessed', max_peg_deviation: round(max, 12) } : { state: 'insufficient', reason: 'deviation_not_computable' };
 }
 
 /**
@@ -261,14 +277,17 @@ export function topNShare(balances, { n, excluded = [], chain_namespace = null, 
   const ex = new Set(excluded.map((e) => holderKey(e.address, chain_namespace, checksum)));
   const holders = new Map();
   for (const b of balances) {
-    if (!(finite(b.amount) && b.amount > 0)) continue;
     const k = holderKey(b.address, chain_namespace, checksum);
     if (ex.has(k)) continue;
+    // The holder with the unreadable balance may be the largest one: skipping it would understate the share.
+    if (!finite(b.amount) || b.amount < 0) return { state: 'insufficient', reason: 'balance_unreadable', holder: k };
+    if (b.amount === 0) continue;
     if (holders.has(k) && holders.get(k) !== b.amount) return { state: 'insufficient', reason: 'conflicting_balances_for_one_holder', holder: k };
     holders.set(k, b.amount);
   }
   const kept = [...holders.values()].sort((a, b) => b - a);
   const total = kept.reduce((s, x) => s + x, 0);
+  if (!finite(total)) return { state: 'insufficient', reason: 'share_not_computable' };
   if (!total || kept.length < n) return { state: 'insufficient', reason: 'too_few_holders', holders: kept.length };
   return { state: 'assessed', share: round(kept.slice(0, n).reduce((s, x) => s + x, 0) / total, 12), n, holders: kept.length,
     address_policy: chain_namespace || 'exact_unspecified_chain',
@@ -314,7 +333,9 @@ export function observationQuality(obs, { as_of, max_age_seconds, max_spread, mi
   const sources = [...new Set(fresh.map((o) => o.source))];
   if (!fresh.length) return { state: known.length ? 'stale' : 'insufficient', source_count: 0, feeds: 'confidence', ...(future_observations ? { future_observations } : {}) };
   const vals = fresh.map((o) => o.value), lo = Math.min(...vals), hi = Math.max(...vals);
-  const spread = round((hi - lo) / lo, 12);
+  // Relative to the smaller magnitude. Values of different sign, or zero against anything else, agree on nothing.
+  const relative = lo === hi ? 0 : lo > 0 || hi < 0 ? (hi - lo) / Math.min(Math.abs(lo), Math.abs(hi)) : Infinity;
+  const spread = finite(relative * 1e12) ? round(relative, 12) : null;
   if (sources.length < min_sources) return { state: 'insufficient', reason: 'too_few_sources', source_count: sources.length, spread, feeds: 'confidence' };
-  return { state: spread > max_spread ? 'conflicting' : 'assessed', source_count: sources.length, spread, feeds: 'confidence' };
+  return { state: spread === null || spread > max_spread ? 'conflicting' : 'assessed', source_count: sources.length, spread, feeds: 'confidence' };
 }

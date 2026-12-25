@@ -351,8 +351,10 @@ function wellFormed(r, action, outcome) {
   // step_up_grants is its own log, and the consumption is audited with the
   // stepped-up mutation.
   const SELF_STATE = ["StepUpChallenge", "StepUpVerify", "StepUpCancel"];
+  // Dispatchers that only choose one of the handlers above.
+  const DISPATCH = ["Governance"];
   const exported = handlerSrc.flatMap(([f, src]) => [...src.matchAll(/export async function handleAdmin(\w+)\(/g)].map((m) => [f, m[1], src]));
-  const groups = [...READS, ...DIRECT, ...IN_LIB, ...SELF_STATE];
+  const groups = [...READS, ...DIRECT, ...IN_LIB, ...SELF_STATE, ...DISPATCH];
   check(`coverage: all ${exported.length} admin handlers are classified once`, new Set(groups).size === groups.length
     && JSON.stringify(exported.map(([, n]) => n).sort()) === JSON.stringify([...groups].sort()),
     { unclassified: exported.map(([, n]) => n).filter((n) => !groups.includes(n)), gone: groups.filter((n) => !exported.some(([, e]) => e === n)) });
