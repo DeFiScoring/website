@@ -578,7 +578,7 @@ const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology.md describes request-time (wallet) and snapshot (asset) publication separately",
   /computed at request time/i.test(meth) && /published snapshot/i.test(meth) && /revision/i.test(meth));
 
-// ── (k) contradicting evidence withholds; a rating names its inputs (#184, #179) ─
+// ── (k) contradicting evidence withholds (#184); publication times (#179) ─
 {
   const { recordEvidenceItem, reviewEvidenceItem, contradictionsAsOf } = await import("../worker/lib/evidence.js");
   const { ratingOf } = await import("../worker/lib/ratings-in-force.js");
@@ -638,10 +638,6 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
   check("(k) a publication dated before its as-of, or with an unreadable as-of, is refused",
     await refusedCode(() => job(T(43, 12), { ...p4, published_at: T(43, 11) }), "published_before_as_of") && await refusedCode(() => job(T(43, 12), { ...p4, published_at: "soon" }), "published_before_as_of") &&
     await refusedCode(() => job("zzz", p4), "as_of_invalid"));
-  const ghost = { subject_type: "asset", subject_id: "asset:synthetic/no-inputs" };
-  const made = () => [{ key: "peg", state: "assessed", severity: 5, as_of: T(43, 11) }, { key: "concentration", state: "assessed", severity: 5, as_of: T(43, 11) }];
-  const g = await job(T(43, 12), { cohort_id: "no-inputs", subjects: [ghost], evaluators: { "stablecoin-risk": made } });
-  check("(k) a rating whose evaluation names no stored input fails the run", g.state === "failed" && g.problems.join() === `rating_without_inputs:asset|${ghost.subject_id}`, g);
   const row = await publicOf(r3, other);
   check("(k) a list row says that an override applies, and nothing when none does", ratingOf({ ...row, overrides: [{ override_id: "ovr_x" }] }).overridden === true && !("overridden" in ratingOf(row)));
 }

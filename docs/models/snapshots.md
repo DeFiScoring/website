@@ -11,7 +11,7 @@ Status: draft (#179). Schema: [`migrations/0021_risk_snapshots.sql`](../../migra
 4. Apply bands and abstention (#178).
 5. Record a deterministic evaluation.
 
-`publishCohort` then validates the whole cohort: exactly one item per subject, a primary reason on every withheld item, direction and horizon on every rating, each item agreeing with its stored evaluation, and at least one stored input behind every rating (`rating_without_inputs`). Only a valid cohort is written. The snapshot row, its items and the pointer event that makes it current go in one batch.
+`publishCohort` then validates the whole cohort: exactly one item per subject, a primary reason on every withheld item, direction and horizon on every rating, and each item agreeing with its stored evaluation. Only a valid cohort is written. The snapshot row, its items and the pointer event that makes it current go in one batch.
 
 `runPublicationJob` refuses an unreadable as-of (`as_of_invalid`) and a publication time before the as-of (`published_before_as_of`). An accepted, unresolved, material contradiction withholds the dimension it names; see [evidence-items.md](../data-contracts/evidence-items.md).
 

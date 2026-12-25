@@ -343,8 +343,6 @@ export async function validateCohort(db, { subjects, items, as_of }) {
       const ev = await db.prepare('SELECT * FROM model_evaluations WHERE evaluation_id = ?').bind(it.evaluation_id).first();
       if (!ev) { problems.push(`evaluation_missing:${k}`); continue; }
       if (ev.subject_type !== it.subject_type || ev.subject_id !== it.subject_id || ev.version_id !== it.version_id || ev.as_of !== as_of) problems.push(`evaluation_mismatch:${k}`);
-      // #179: a rating names what it was computed from. An evaluation with no stored input cannot be traced or recomputed.
-      if (d.state === 'rated' && !(await db.prepare('SELECT 1 FROM evaluation_inputs WHERE evaluation_id = ? LIMIT 1').bind(it.evaluation_id).first())) problems.push(`rating_without_inputs:${k}`);
       const out = JSON.parse(ev.output_json);
       const stored = Object.fromEntries(out.dimensions.map((x) => [x.key, x.severity]));
       for (const dim of d.dimensions || []) {
