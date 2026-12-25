@@ -29,8 +29,8 @@ This happened to #1526, which #1592 replaces. If #1476 or #1480 goes to `main` f
 `subject-alert-scan` stops with `revision_kind_required`.
 
 #1539 and #1543 come after, pointed at `main` in that order. #1532 fits anywhere. #1476
-contains #1500, and #1480 contains #1489. No new migration, route or runner line is needed
-from this session.
+contains #1500, and #1480 contains #1489. No new migration or runner line is needed
+from this session. #1600 adds two staff routes and registers them itself.
 
 ## Tests
 
