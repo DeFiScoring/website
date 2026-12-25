@@ -613,6 +613,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0088",
+   "file": "0088_endpoint_health.sql",
+   "status": "main",
+   "owner_issue": 209,
+   "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
+   "sha256": "2c37605cc88b5d2502976ee2ee96d9e4f5597de8b66b9919b6db4753f3f1c026"
   }
  ],
  "tables": [
@@ -1144,6 +1152,12 @@
    "name": "endpoint_events",
    "owner_issue": 214,
    "migration": "0035",
+   "status": "implemented"
+  },
+  {
+   "name": "endpoint_health_daily",
+   "owner_issue": 209,
+   "migration": "0088",
    "status": "implemented"
   },
   {

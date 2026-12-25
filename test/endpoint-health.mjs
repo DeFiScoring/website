@@ -16,7 +16,6 @@ import {
 } from "../worker/lib/chain/health.js";
 import { createD1HealthStore, dayOf, HealthStoreError } from "../worker/lib/chain/health-store-d1.js";
 import { D1 } from "./d1.mjs";
-import { readFileSync } from "node:fs";
 
 const results = [];
 // Capture every console stream production modules could log to, for the leak scan below.
@@ -373,9 +372,8 @@ check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 
   check("non-EVM: a lagging source's finalized pointer trails by its lag", pb.ok && pb.finalized != null && pb.finalized?.number === pa.finalized?.number - 2, [pa.finalized, pb.finalized]);
 }
 
-// ---- D1 storage (proposed schema, on the shim over the real migrations) -------------------------
+// ---- D1 storage (migration 0088, on the shim over the real migrations) ---------------------------
 const hdb = new D1("./migrations");
-hdb.db.exec(readFileSync(new URL("./fixtures/endpoint-health/proposed-endpoint-health.sql", import.meta.url), "utf8"));
 const hstore = createD1HealthStore(hdb);
 const T0 = Date.UTC(2026, 11, 15, 10, 0, 0);
 await hstore.recordSnapshot(view, T0);
@@ -388,7 +386,7 @@ check(`D1 store: every fixture's seven metric groups and health round-trip exact
 const unprobedRow = await hstore.latest("unprobed");
 check("D1 store: a never-probed endpoint is stored as unknown with no metrics, never healthy", unprobedRow.health === "unknown" && unprobedRow.metrics.last_verified === null && unprobedRow.metrics.head_lag_blocks === null, unprobedRow);
 // Bounded growth: 500 snapshots in one day stay one row per endpoint; three days → three rows.
-for (let i = 1; i <= 500; i++) await hstore.recordSnapshot(view.filter((v) => v.endpoint_id === "lagging"), T0 + i * 60_000 % 3_600_000 + 1);
+for (let i = 1; i <= 500; i++) await hstore.recordSnapshot(view.filter((v) => v.endpoint_id === "lagging"), T0 + i * 60_000);
 check("D1 store: 500 more snapshots in one day keep one row per endpoint per day (snapshots counted, not rows)",
   (await hstore.footprint("lagging")) === 1 && (await hstore.latest("lagging")).snapshots === 501, await hstore.footprint("lagging"));
 for (const d of [1, 2]) for (let i = 0; i < 50; i++) await hstore.recordSnapshot(view, T0 + d * 86_400_000 + i * 1000);
@@ -422,7 +420,7 @@ let refused = null;
 try { await hstore.recordSnapshot([{ ...by["in-sync"], endpoint_id: "https://node.example.invalid/rpc" }], D2); } catch (e) { refused = e instanceof HealthStoreError ? e.code : String(e); }
 let schemaRefused = false;
 try { await hdb.prepare("INSERT INTO endpoint_health_daily (endpoint_id, day, snapshots, health, worst_health, observed_at) VALUES (?, ?, 1, 'healthy', 'healthy', 0)").bind("https://node.example.invalid", "2026-12-15").run(); } catch { schemaRefused = true; }
-check("D1 store: a URL-shaped endpoint id is refused by the store and again by the proposed schema", refused === "location_shaped_id" && schemaRefused, { refused, schemaRefused });
+check("D1 store: a URL-shaped endpoint id is refused by the store and again by the schema", refused === "location_shaped_id" && schemaRefused, { refused, schemaRefused });
 const allRows = JSON.stringify((await hdb.prepare("SELECT * FROM endpoint_health_daily").all()).results);
 check("D1 store: stored rows carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(allRows), null);
 

@@ -2,13 +2,13 @@
 // ----------------------------------------------------------------------------
 // Durable, bounded storage for endpoint health aggregates (#209 §2).
 // Contract: docs/data-contracts/endpoint-health.md
-// Schema: PROPOSED in test/fixtures/endpoint-health/proposed-endpoint-health.sql;
-// a migration slot is requested from S03 (#200). Nothing in production calls
-// this module until that slot lands and a scheduled probe is wired (S07).
+// Schema: migrations/0088_endpoint_health.sql. Nothing in production writes the
+// table: no cron or route calls this module's writers, and starting a probe is
+// an owner decision. The admin node routes read it through health-view.js.
 //
 //   const store = createD1HealthStore(env.HEALTH_DB);
-//   const rows = adminHealthView(recorder, registryRows, thresholdsFor, now);
-//   await store.recordSnapshot(rows, now);           // one upsert per endpoint, one batch
+//   await recordHealthSnapshot({ recorder, endpoints, thresholdsFor, store, now });  // never throws
+//   await store.recordSnapshot(rows, now);           // the raw write: one upsert per endpoint, one batch
 //   await store.prune({ retentionDays, now });       // retention: owner decision (#193)
 //
 // Storage is one row per (endpoint, UTC day). A snapshot folds into it:
@@ -17,16 +17,18 @@
 //     replayed snapshot cannot move the row backwards;
 //   * maxima (head and finalized lag, reorg depth, p95 per class) and the
 //     worst health of the day accumulate whatever the order;
-//   * `snapshots` counts the folds.
+//   * `snapshots` counts the folds; writing the newest snapshot again does not
+//     count twice, so a retry after a lost answer is safe.
 // Growth is therefore one row per endpoint per day whatever the probe or
 // request rate, and `prune` removes days older than the retention window.
 //
 // Registry ids only: a row never holds a locator, URL, host or credential.
-// The admin view this stores already carries none; values that look like a
-// URL are refused before writing, and the schema refuses them again.
+// The admin view this stores already carries none; values shaped like a
+// location are refused before writing, and the schema refuses them again.
 // ----------------------------------------------------------------------------
 
-import { HEALTH_STATES, FALLBACK_STATES } from "./health.js";
+import { HEALTH_STATES, FALLBACK_STATES, LATENCY_CLASSES, adminHealthView } from "./health.js";
+import { ERROR_CODES } from "./interface.js";
 
 export const HEALTH_TABLE = "endpoint_health_daily";
 const WORST = { healthy: 0, unknown: 1, degraded: 2, unhealthy: 3 };
@@ -41,24 +43,38 @@ export function dayOf(ms) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-const looksLikeLocation = (v) => typeof v === "string" && /[a-z][a-z0-9+.-]*:\/\/|\/|\blocalhost\b|\b\d{1,3}(?:\.\d{1,3}){3}\b/i.test(v);
+/** A URL, path, IP address, localhost or a credential reference (bind:NAME). */
+export const looksLikeLocation = (v) => typeof v === "string" && /\/|localhost|^bind:|\d\.\d+\.\d+\.\d/i.test(v);
+const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+export const isRegistryId = (v) => typeof v === "string" && ID.test(v) && !looksLikeLocation(v);
+export const isBlockHash = (v) => typeof v === "string" && /^[A-Za-z0-9]{1,128}$/.test(v);
+/** A reason is a code, or code:detail. No dots, so never a host name. */
+const REASON = /^[a-z0-9_]{1,40}(?::[a-z0-9_]{1,40})?$/;
 const json = (v) => JSON.stringify(v ?? null);
 
 /** One admin-view row ({ endpoint_id, chain_id, health, reasons, metrics }) → column values. */
 export function snapshotColumns(row, now) {
   if (!row || typeof row.endpoint_id !== "string" || !row.endpoint_id) throw new HealthStoreError("endpoint_id_required");
   for (const [k, v] of [["endpoint_id", row.endpoint_id], ["chain_id", row.chain_id]]) {
-    if (looksLikeLocation(v)) throw new HealthStoreError("location_shaped_id", { field: k });
+    if (v != null && !isRegistryId(v)) throw new HealthStoreError("location_shaped_id", { field: k });
   }
   if (!HEALTH_STATES.includes(row.health)) throw new HealthStoreError("health_state_invalid", { endpoint_id: row.endpoint_id });
   const m = row.metrics || null;
   const reasons = (row.reasons || []).map(String);
-  if (reasons.some(looksLikeLocation)) throw new HealthStoreError("location_shaped_reason", { endpoint_id: row.endpoint_id });
+  if (!reasons.every((x) => REASON.test(x) && !looksLikeLocation(x))) throw new HealthStoreError("location_shaped_reason", { endpoint_id: row.endpoint_id });
   const lat = m ? m.latency || {} : {};
   const p95 = Object.fromEntries(Object.entries(lat).filter(([, v]) => v && v.p95_ms != null).map(([k, v]) => [k, v.p95_ms]));
   const fb = m && m.fallback ? m.fallback.state : null;
   if (fb != null && !FALLBACK_STATES.includes(fb)) throw new HealthStoreError("fallback_state_invalid", { endpoint_id: row.endpoint_id });
   const div = m && m.divergence ? m.divergence.latest : null;
+  // Closed key sets keep the row bounded; hashes and ids are checked by shape.
+  const by = m && m.errors ? m.errors.by_code || {} : {};
+  const lv = m ? m.last_verified : null;
+  const bad = (f) => { throw new HealthStoreError("value_invalid", { endpoint_id: row.endpoint_id, field: f }); };
+  if (!Object.keys(lat).every((k) => LATENCY_CLASSES.includes(k))) bad("latency");
+  if (!Object.keys(by).every((k) => ERROR_CODES.includes(k))) bad("errors");
+  if (lv && lv.hash != null && !isBlockHash(lv.hash)) bad("last_verified");
+  if (div && ([div.endpoint_hash, div.reference_hash].some((h) => h != null && !isBlockHash(h)) || (div.reference_endpoint != null && !isRegistryId(div.reference_endpoint)))) bad("divergence");
   return {
     endpoint_id: row.endpoint_id, day: dayOf(now), chain_id: row.chain_id ?? (m ? m.chain_id : null) ?? null,
     health: row.health, reasons_json: json(reasons),
@@ -73,9 +89,9 @@ export function snapshotColumns(row, now) {
     errors_total: m && m.errors ? m.errors.total : null,
     requests: m && m.errors ? m.errors.requests : null,
     error_rate: m && m.errors ? m.errors.rate : null,
-    error_by_code_json: json(m && m.errors ? m.errors.by_code : {}),
+    error_by_code_json: json(by),
     divergence_count: m && m.divergence ? m.divergence.count : null,
-    divergence_latest_json: div ? json(div) : null,
+    divergence_latest_json: div ? json({ block: div.block, endpoint_hash: div.endpoint_hash, reference_hash: div.reference_hash, reference_endpoint: div.reference_endpoint, at: div.at }) : null,
     fallback_state: fb, last_switch_at: m && m.fallback ? m.fallback.last_switch_at : null,
     probed_at: m ? m.probed_at : null, probe_ok: m ? (m.probe_ok == null ? null : m.probe_ok ? 1 : 0) : null,
     observed_at: now,
@@ -100,7 +116,7 @@ INSERT INTO ${HEALTH_TABLE} (endpoint_id, day, snapshots, worst_health, max_head
   reorg_depth_max, max_p95_json, ${LATEST.join(", ")})
 VALUES (?, ?, 1, ?, ?, ?, ?, ?, ${LATEST.map(() => "?").join(", ")})
 ON CONFLICT (endpoint_id, day) DO UPDATE SET
-  snapshots = ${HEALTH_TABLE}.snapshots + 1,
+  snapshots = ${HEALTH_TABLE}.snapshots + (excluded.observed_at <> ${HEALTH_TABLE}.observed_at),
   worst_health = ${worstSql(`${HEALTH_TABLE}.worst_health`, "excluded.worst_health")},
   max_head_lag_blocks = ${maxOf("max_head_lag_blocks")},
   max_finalized_lag_blocks = ${maxOf("max_finalized_lag_blocks")},
@@ -174,4 +190,48 @@ export function createD1HealthStore(db) {
   }
 
   return { recordSnapshot, latest, history, prune, footprint };
+}
+
+const causeText = (e) => `${(e && e.message) || e} ${(e && e.cause && e.cause.message) || ""}`;
+/** The table is not there: migration 0088 has not been applied. */
+export const isMissingTable = (e) => new RegExp(`no such table: (?:main\\.)?${HEALTH_TABLE}`, "i").test(causeText(e));
+
+/**
+ * Take one snapshot of the recorder and store it. For a caller whose own work
+ * must go on: it never throws and always says what happened.
+ *   → { ok, written, attempts, refused: [{ index, code }], error }
+ * A row the store refuses is left out and listed by its index; the others are
+ * still written. `error` is null or one of:
+ *   snapshot_failed  the snapshot could not be built
+ *   table_missing    migration 0088 is not applied (not retried)
+ *   write_refused    the schema refused a value (not retried)
+ *   write_failed     every one of `attempts` tries failed
+ * The database's message is not returned or logged.
+ * NOT wired: no cron or route calls it.
+ */
+export async function recordHealthSnapshot({ recorder, endpoints, thresholdsFor, store, now, attempts = 3, backoffMs = 100, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const out = { ok: false, written: 0, attempts: 0, refused: [], error: null };
+  const good = [];
+  try {
+    dayOf(now);
+    adminHealthView(recorder, endpoints, thresholdsFor, now).forEach((row, index) => {
+      try { snapshotColumns(row, now); good.push(row); }
+      catch (e) { out.refused.push({ index, code: e instanceof HealthStoreError ? e.code : "row_invalid" }); }
+    });
+  } catch { return { ...out, error: "snapshot_failed" }; }
+  const tries = Math.min(5, Math.max(1, Math.trunc(attempts) || 1));
+  while (good.length && out.attempts < tries) {
+    out.attempts++;
+    try {
+      out.written = (await store.recordSnapshot(good, now)).written;
+      out.error = null;
+      break;
+    } catch (e) {
+      out.error = isMissingTable(e) ? "table_missing" : /constraint/i.test(causeText(e)) ? "write_refused" : "write_failed";
+      if (out.error !== "write_failed") break;
+      if (out.attempts < tries) { try { await sleep(backoffMs * out.attempts); } catch { /* try again at once */ } }
+    }
+  }
+  out.ok = !out.error && !out.refused.length;
+  return out;
 }
