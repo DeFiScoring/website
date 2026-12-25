@@ -1,7 +1,7 @@
 import { optionalSession } from "../lib/auth.js";
 import { json } from "../lib/json-response.js";
 import { getSubscription, tierLimit } from "../lib/tiers.js";
-import { scoreAndPersistWallet } from "./wallet-score.js";
+import { scoreAndPersistWallet, heldScore } from "./wallet-score.js";
 
 /* ------------------------------ Health Score ------------------------------- */
 //
@@ -81,7 +81,7 @@ export async function handleHealthScore(request, env) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
       const history = await fetchHistory(env, walletLower, body.history_limit || 30);
-      return json({ ...hit, history, cached: true });
+      return json({ ...hit, history, cached: true, ...(await heldScore(env, hit)) });
     }
   }
 
@@ -108,7 +108,9 @@ export async function handleHealthScore(request, env) {
     const { history, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
-  return json(payload);
+  // #820: added after the cache write, so a cached score is held or shown by
+  // the feed's state now, not by its state when the score was stored.
+  return json({ ...payload, ...(await heldScore(env, payload)) });
 }
 
 export async function handleHealthHistory(wallet, env, url, request) {

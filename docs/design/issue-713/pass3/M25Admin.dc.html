@@ -25,7 +25,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
       <a href="M25Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: restricted admin and denials</a>
       <a href="M25Registry.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Model registry</a>
-      <a href="M25Usage.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost console</a>
+      <a href="{{ usageHref }}" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost console</a>
       <a href="O24Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Source operations (Health)</a>
     </nav>
     <header style="display: flex; flex-direction: column; gap: 6px">
@@ -361,7 +361,7 @@ class Component extends DCLogic {
     const own27 = { id: 'TG-27', scope: 'Financial admin · invoice INV-••••204 detail', by: 'Refused by Reviewer 2', state: 'Refused · reason recorded', fg: '#C4C4C4' };
     const grantRows = role === 'auditor' ? [...mine, own29, own27] : role === 'support' ? [...mine, own29] : role === 'finance' ? [own27] : [];
     return {
-      roles, scens, tabs, roleName, tabName, denied, allowed: !denied,
+      roles, scens, tabs, usageHref: 'M25Usage.dc.html?role=' + st.role, roleName, tabName, denied, allowed: !denied,
       denyText: tabName + ' needs ' + denyFor[st.tab] + '.', denyRef: st.denyRef, clock, notReread: moved ? ' · lists were read at 12:02:00 UTC and not re-read' : '',
       grantable, grantAsked: grantAsked ? 'true' : 'false',
       askGrant: () => {

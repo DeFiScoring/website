@@ -116,7 +116,7 @@
         '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
-      var other = snap.measure; // an NFT collection has an indicative value, never a capitalization (#172)
+      var other = snap.measure; // NFT collections (#172) and real-world assets (#171) are not ordered by capitalization
       item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
         : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
@@ -435,7 +435,7 @@
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (window.DefiResearchExport && !noRecord) html.push(window.DefiResearchExport.section(ans));
+      if (!noRecord) html.push(exportSection(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");
@@ -458,6 +458,21 @@
     S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");
   }
 
+  function exportSection(ans) {
+    var s = ans.snapshot;
+    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
+      '<p class="ra-lead">The evidence behind snapshot <span class="rs-id">' + esc(s.snapshot_id) + "</span> (" + esc(String(s.as_of).slice(0, 10)) + ", model " + esc(s.model_version) + ")" +
+      " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
+      (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
+      (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Live: the API's own file, built by this module on the server with the licence register applied.
+      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
+        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
+      }).join(" ") + "</p></section>" :
+      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
+  }
+
   view.addEventListener("change", function (e) {
     if (e.target && e.target.id === "ra-asof") {
       history.pushState(null, "", selfHref({ as_of: e.target.value }));
@@ -471,7 +486,14 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
-  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
+  // The export code loads on the first press (as on the index), so a page view does not carry it.
+  view.addEventListener("click", async function (e) {
+    var b = e.target.closest && e.target.closest("[data-export]");
+    if (!b) return;
+    var X = await SRC.exporter();
+    if (X) X.run(view, b.getAttribute("data-export"));
+    else S.announce(view, "Export failed: the export code did not load. Nothing was exported; press the button to try again.");
+  });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   load().then(function () { SRC.focusHeading(); });

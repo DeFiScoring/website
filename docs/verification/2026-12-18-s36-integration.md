@@ -1,5 +1,7 @@
 # Portfolio intelligence: integration reconciliation (S36, 2026-12-18)
 
+The #862 follow-up passes checks 4.2 and 4.4 by quoting the compiled task manifest at its pinned price revision. An accepted quote now also fails if presented for another plan under a fresh reservation key. The account-to-reservation gap is tracked in #1020. [Analysis-plan verification](../data-contracts/analysis-plan.md)
+
 Session **DFS-20261218-S36**. Parents #715 and #843. Claim: https://github.com/DeFiScoring/website/issues/843#issuecomment-7838595789.
 Base: `main` @ `6aa93c70`. Branch: `claude/magical-meitner-foahp9`.
 

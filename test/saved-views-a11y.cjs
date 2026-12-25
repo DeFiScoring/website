@@ -169,7 +169,7 @@ async function menu(browser, base, vp) {
   await page.click('[data-vw-open="vw_old"]');
   await page.waitForSelector('[data-banner="migrated"]');
   const mig = await page.textContent('[data-banner="migrated"]');
-  ok(`${vp.name} migrated: lists renamed filters and the dropped one; link goes to the migrated URL; focus on it`, /rating_band/.test(mig) && /severity_desc/.test(mig) && /“chain” is no longer a filter/.test(mig) &&
+  ok(`${vp.name} migrated: lists renamed filters and the dropped one; link goes to the migrated URL; focus on it`, /rating_band/.test(mig) && /severity_desc/.test(mig) && /“network” is no longer a filter/.test(mig) &&
     (await page.getAttribute("[data-vw-go]", "href")) === "/research/?band=elevated&sort=-severity&view=vw_old" && (await page.evaluate(() => document.activeElement.hasAttribute("data-vw-go"))));
   const before = page.url();
   await page.click('[data-vw-open="vw_gone"]');
