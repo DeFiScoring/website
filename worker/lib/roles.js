@@ -143,7 +143,11 @@ export async function grantRole(env, { actor, actorPrincipal, request, principal
 async function transition(env, { actor, actorPrincipal, request, assignmentId, reason, mode, now = Date.now(), stepUpGrant = null }, permission, auditAction, patch, stepUpPayload = {}) {
   const db = env.HEALTH_DB;
   const cur = await db.prepare("SELECT * FROM role_assignments WHERE id = ?").bind(assignmentId).first();
-  if (!cur) throw new RoleError("assignment_not_found", 404);
+  if (!cur) {
+    // Only someone who may make the change learns that the assignment does not exist.
+    const may = authorize(actorPrincipal, permission, {}, { mode, now });
+    throw may.allow ? new RoleError("assignment_not_found", 404) : new RoleError("forbidden", 403, may.reason);
+  }
   const decision = authorize(actorPrincipal, permission, { principal_id: cur.principal_id }, { mode, now });
   if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
   if (cur.status !== "active") throw new RoleError("assignment_not_active", 409);

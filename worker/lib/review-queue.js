@@ -24,6 +24,7 @@ export const REVIEW_QUEUE_CONTRACT_VERSION = "1.0.0";
 export const ITEM_TYPES = Object.freeze([
   "evidence_review_due", "override_expiring", "correction_request",
   "reconciliation_finding", "withheld_missing_fact", "model_card_review_due",
+  "model_monitoring_breach",
 ]);
 export const STATE = Object.freeze({ OPEN: "open", CLAIMED: "claimed", RESOLVED: "resolved", DISMISSED: "dismissed" });
 const ACTIVE = new Set([STATE.OPEN, STATE.CLAIMED]);
