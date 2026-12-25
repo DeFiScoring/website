@@ -52,7 +52,7 @@ async function setup() {
     }
   };
   const count = async (t) => (await w.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
-  const tick = (o = {}, e = env) => runSnapshotBuild(e, { now: T + 10 * MIN, declaration: declare(), register: REG, escrows: w.options.escrows, sourcePolicy: FIXTURE_POLICY, ...o });
+  const tick = (o = {}, e = env) => runSnapshotBuild(e, { now: T + 10 * MIN, declaration: declare(), register: REG, sourcePolicy: FIXTURE_POLICY, ...o });
   return { ...w, w, r2, env, crawled, count, tick };
 }
 /** An open correction request that a steward marked disputed at `now`. */
@@ -155,6 +155,8 @@ check("approved and copied: published", p.state === "published" && pub.published
   check("one object, named by the sha256 of its bytes, under replay/", x.r2.keys().length === 1 && x.r2.keys()[0] === `replay/sha256/${p.archive_ref.slice(7, 9)}/${p.archive_ref.slice(7)}` && `sha256:${createHash("sha256").update(raw).digest("hex")}` === p.archive_ref);
   const a = JSON.parse(raw);
   check("the copy holds the input, the header and every row as stored", a.header.content_hash === c.content_hash && a.rows.length === s.rows.length && a.input.members.length === s.rows.length && !("published_at" in a.header) && !("snapshot_id" in a.header));
+  const netted = a.rows.find((r) => r.subject_id === x.ids.bridged);
+  check("a bridged asset is ranked from its stored escrow balances, and the copy cites them", netted.row_status === "ranked" && netted.inputs.netted[0].escrow_obs_ids.length === 2, netted);
   const store = evidenceStoreFromEnv(x.env);
   const v = await verifySnapshotArchive(store, p.archive_ref);
   check("the copy rebuilds the published snapshot by itself", v.ok && v.content_hash === s.header.content_hash, v);

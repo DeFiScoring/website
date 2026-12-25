@@ -41,7 +41,7 @@ A repeated tick changes nothing. If a published snapshot lacks its coverage rows
 
 **Restatements** are not made by this job. A published snapshot is corrected with `publishSnapshot` and `restates`.
 
-**Escrow balances** are not stored yet, so the job passes none and every bridged asset is withheld.
+**Bridged assets** are ranked only from stored [escrow balances](escrow-observations.md). That table is empty, so they are withheld.
 
 ## The copy
 

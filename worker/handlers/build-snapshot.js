@@ -133,7 +133,7 @@ async function buildOne(env, cohort, at, ctx, repairs = null) {
   const universe = await readUniverse(db, { at, knownAt: repairs ? Date.parse(repairs.published_at) : now });
   const assembled = assembleCohort(universe, {
     cohort_id: cohort.cohort_id, size: cohort.size, max_observation_age_s: cohort.max_observation_age_s,
-    sources: declaration.sources, escrows: ctx.escrows, crawl: { complete: true },
+    sources: declaration.sources, crawl: { complete: true },
     ...(ctx.sourcePolicy ? { sourcePolicy: ctx.sourcePolicy } : {}),
   });
   if (assembled.status !== 'assembled') return { ...out, state: 'not-assembled', reason: assembled.reason };
@@ -190,7 +190,7 @@ function detailOf(cohorts) {
 }
 
 /**
- * One tick. opts: { run, now, declaration, register, store, escrows, sourcePolicy }.
+ * One tick. opts: { run, now, declaration, register, store, sourcePolicy }.
  * Returns what runScheduledJob records, and `cohorts` with every result.
  * Waiting for a crawl or for records is a normal outcome, not a failure.
  */
@@ -205,7 +205,7 @@ export async function runSnapshotBuild(env, opts = {}) {
 
   const ctx = {
     db: env.HEALTH_DB, now: opts.now ?? Date.now(), declaration, register: opts.register ?? LICENCES,
-    store: opts.store !== undefined ? opts.store : evidenceStoreFromEnv(env), escrows: opts.escrows ?? [], sourcePolicy: opts.sourcePolicy,
+    store: opts.store !== undefined ? opts.store : evidenceStoreFromEnv(env), sourcePolicy: opts.sourcePolicy,
   };
   const cohorts = [];
   for (const cohort of declaration.cohorts) {
