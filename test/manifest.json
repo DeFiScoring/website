@@ -329,6 +329,7 @@
   {"id": "pro-flows", "file": "test/pro-flows.mjs", "lane": "runner", "prerequisites": [], "owner": "#852", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "pro-news", "file": "test/pro-news.mjs", "lane": "runner", "prerequisites": [], "owner": "#853", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "pro-product", "file": "test/pro-product.mjs", "lane": "runner", "prerequisites": [], "owner": "#816", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
+  {"id": "pro-policies", "file": "test/pro-policies.mjs", "lane": "deferred", "prerequisites": ["node-sqlite"], "owner": "#827", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120, "deferred": {"reason": "passes standalone (migration 0085: policy revisions and limit exceptions, what the database refuses, account export and deletion); runner line requested on #200 by DFS-20261224-S07Q", "issue": "#200"}},
   {"id": "pro-renewal-economics", "file": "test/pro-renewal-economics.mjs", "lane": "runner", "prerequisites": [], "owner": "#831", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "pro-reports", "file": "test/pro-reports.mjs", "lane": "runner", "prerequisites": [], "owner": "#743", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "pro-review", "file": "test/pro-review.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#779", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
