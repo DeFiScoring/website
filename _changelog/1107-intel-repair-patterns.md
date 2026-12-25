@@ -12,3 +12,4 @@
 - A test change with only a document or changelog note beside it is refused as a test-only repair.
 - A "repair" that changes no code (only documents, comments beside tests, or test helpers) is refused as `no_code_change`.
 - More test files are recognised (`e2e/`, `spec/`, `*.snap`, `*_test.*` and others, in any letter case), so changing only those is not a repair.
+- Code whose name resembles a test or a document, such as `product-spec.ts`, `license.ts` or `requirements.txt`, counts as code again. Python, Go, Ruby and Java test files are recognised.
