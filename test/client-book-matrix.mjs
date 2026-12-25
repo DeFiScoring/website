@@ -83,6 +83,8 @@ const ROWS = {
   "DELETE books/:id/members/:ref": { path: "books/{book}/members/reviewer", want: [200, 403, 403, 403, 403, 404, 404] },
   "GET reviews": { path: "reviews", own: true, sees: ["reviewer"] },
   "POST books/:id/reviews": { path: "books/{book}/reviews", body: { revision_digest: D("7"), manifest_digest: D("8") }, want: [201, 201, 403, 403, 403, 404, 404] },
+  // Arrives with #1652; a `later` row is used once the handler has its route.
+  "GET books/:id/reviews": { later: true, path: "books/{book}/reviews", want: [200, 200, 200, 403, 403, 404, 404] },
   "GET reviews/:id": { path: "reviews/{open}", want: [200, 200, 200, 404, 404, 404, 404] },
   "POST reviews/:id/state": { path: "reviews/{open}/state", body: { to: "approved", expected_version: 2, revision_digest: D("a") }, want: [403, 403, 200, 404, 404, 404, 404] },
   "GET books/:id/issued": { path: "books/{book}/issued", want: [200, 200, 200, 200, 403, 404, 404] },
@@ -96,6 +98,7 @@ const ROWS = {
 };
 const source = fs.readFileSync(new URL("../worker/handlers/client-books.js", import.meta.url), "utf8");
 const routes = [...source.slice(source.indexOf("const ROUTES = {")).matchAll(/^ {2}"((?:GET|POST|PUT|PATCH|DELETE) [^"]+)":/gm)].map((m) => m[1]);
+for (const r of Object.keys(ROWS)) if (ROWS[r].later && !routes.includes(r)) delete ROWS[r];
 check("every route of the handler has a row, and every row a route", routes.length > 0 && routes.slice().sort().join() === Object.keys(ROWS).sort().join(), [routes.filter((r) => !ROWS[r]), Object.keys(ROWS).filter((r) => !routes.includes(r))]);
 
 const fill = (s, ids) => s.replace(/\{(\w+)\}/g, (_, k) => ids[k]);
