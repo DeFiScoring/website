@@ -2407,6 +2407,90 @@
    "owner_issue": 241,
    "status": "planned",
    "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles",
+   "method": "GET",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.read; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/me",
+   "method": "GET",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "signed in; the caller's own permissions; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments",
+   "method": "POST",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.grant, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments/{id}",
+   "method": "PATCH",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.grant, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments/{id}/revoke",
+   "method": "POST",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.revoke, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/principals/{id}/revoke-all",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, roles.revoke, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/status",
+   "method": "GET",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, roles.read; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/bootstrap",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "the nominee, once, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "the beneficiary; 503 until the waiting period is set; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/verify",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/cancel",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/complete",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
   }
  ],
  "contracts": [

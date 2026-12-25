@@ -122,6 +122,8 @@ export async function acceptRevision(db, { book_id, policy_id, version, actor, p
   const c = await compare(db, { book_id, policy_id, version, positions, at });
   if (!c.ok) return c;
   if (c.revision.proposed_by === actor) return no(403, "self_approval");
+  // Checked when it was proposed too, but access can end while a proposal waits.
+  if (!(await works(db, c.revision.policy.owner, book_id, time))) return no(409, "policy_owner_has_no_access");
   if (c.dry_run_digest !== dry_run_digest) return no(409, "dry_run_changed", { dry_run_digest: c.dry_run_digest });
   let r;
   try {
@@ -245,5 +247,6 @@ export async function reviewPolicy(db, { book_id, policy_id, actor, positions, a
   const list = await accepted(db, book_id, policy_id), p = inForceAt(list, at);
   if (!p) return none(list, at);
   const evaluation = evaluatePolicy(p.policy, positions, { at });
-  return { ok: true, policy_digest: p.policy_digest, positions_digest: digestOf(positions), ...withExceptions(evaluation, await exceptionsOf(db, book_id, policy_id, p.version), { now: time }) };
+  // A limit accepted after the portfolio's date was not the limit people had then: the answer says so.
+  return { ok: true, policy_digest: p.policy_digest, accepted_at: p.accepted_at, accepted_after_cutoff: Date.parse(p.accepted_at) > Date.parse(at), positions_digest: digestOf(positions), ...withExceptions(evaluation, await exceptionsOf(db, book_id, policy_id, p.version), { now: time }) };
 }
