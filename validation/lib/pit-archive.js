@@ -241,6 +241,25 @@ export function buildArchive(entries) {
   return Object.freeze(archive);
 }
 
+// The last view computed per archive. A ranking reads every subject at one
+// decision time, and rebuilding the same view for each made that quadratic.
+// Only a frozen archive is remembered, so a view can never be out of date.
+const lastView = new WeakMap();
+function latestKnown(archive, t) {
+  const seen = lastView.get(archive);
+  if (seen && seen.t === t) return seen.entries;
+  const latest = new Map();
+  for (const e of archive.entries) {
+    if (e.ingested_at > t) continue;
+    const k = keyOf(e);
+    const cur = latest.get(k);
+    if (!cur || e.ingested_at >= cur.ingested_at) latest.set(k, e);
+  }
+  const entries = [...latest.values()];
+  if (Object.isFrozen(archive) && Object.isFrozen(archive.entries)) lastView.set(archive, { t, entries });
+  return entries;
+}
+
 /**
  * The read guard. Every as-of read goes through this; with `onRead` the
  * walk-forward harness (#248) records which entries a fold touched.
@@ -251,14 +270,7 @@ export function knownAt(archive, T, { onRead = null } = {}) {
     // Nothing was archived yet. Not an empty world: an explicit "before archive".
     return { before_archive: true, entries: [] };
   }
-  const latest = new Map();
-  for (const e of archive.entries) {
-    if (e.ingested_at > t) continue;
-    const k = keyOf(e);
-    const cur = latest.get(k);
-    if (!cur || e.ingested_at >= cur.ingested_at) latest.set(k, e);
-  }
-  const entries = [...latest.values()];
+  const entries = latestKnown(archive, t).slice();
   if (onRead) for (const e of entries) onRead(e, t);
   // Entries carry only backward links (version, supersedes), so an as-of
   // view cannot learn that a later restatement exists.
@@ -283,9 +295,13 @@ export function observationsAsOf(archive, T, filter = {}, opts) {
  *    "unavailable" with its reason, and the last usable value (if any) is
  *    attached only under `carried`, marked stale with its age;
  *  - a usable value older than `max_age_ms` is returned as status "stale";
+ *  - when the caller states no budget, a value from an earlier UTC date is
+ *    "stale"/"no_age_budget": it was carried forward, and nobody said how far
+ *    that is acceptable. `Infinity` states that any age is;
  *  - nothing known at all is "unavailable"/"no_record", not zero.
  */
-export function valueAt(archive, { subject_id, dataset, source = null }, D, { knowledge_time = D, max_age_ms = Infinity, onRead = null } = {}) {
+export function valueAt(archive, { subject_id, dataset, source = null }, D, { knowledge_time = D, max_age_ms = null, onRead = null } = {}) {
+  if (max_age_ms != null && !(max_age_ms >= 0)) throw new RangeError("max_age_ms must be a number of milliseconds, 0 or more");
   const d = isoTime(D, "decision_time");
   const rows = observationsAsOf(archive, knowledge_time, { subject_id, dataset, source, observed_before: d }, { onRead })
     .sort((a, b) => (a.observed_at < b.observed_at ? 1 : a.observed_at > b.observed_at ? -1 : 0));
@@ -301,11 +317,12 @@ export function valueAt(archive, { subject_id, dataset, source = null }, D, { kn
     return out;
   }
   const age = ageOf(latest);
+  const old = max_age_ms == null ? (latest.observed_at.slice(0, 10) < d.slice(0, 10) ? "no_age_budget" : null) : age > max_age_ms ? "older_than_budget" : null;
   return {
-    status: age > max_age_ms ? "stale" : latest.status,
+    status: old ? "stale" : latest.status,
     value: latest.value,
     derived: latest.derived,
-    reason: age > max_age_ms ? "older_than_budget" : latest.reason,
+    reason: old ?? latest.reason,
     as_of: latest.observed_at,
     age_ms: age,
     content_hash: latest.content_hash,

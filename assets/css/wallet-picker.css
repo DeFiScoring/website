@@ -186,7 +186,7 @@
 }
 .defi-toast.is-show { transform: translate(-50%, 0); }
 .defi-toast--ok { border-color: rgba(43, 212, 164, 0.5); color: var(--defi-good); }
-.defi-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--defi-gold); }
+.defi-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--defi-warn); }
 .defi-toast--bad { border-color: rgba(255, 93, 108, 0.5); color: var(--defi-bad); }
 
 /* ---------- Verification overlay (used by alerts page) ---------- */
