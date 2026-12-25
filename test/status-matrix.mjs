@@ -393,6 +393,14 @@ const sc = (v) => ({ score: v == null ? null : { value: v } });
   const g = evaluateRule({ kind: "price", params: { chain: "ethereum", token: "0xtok", threshold: 100, direction: "below" },
     last_value: JSON.stringify({ price: 90 }) }, px(null));
   check("alerts · a not-ready tick keeps the last observed snapshot (held)", g.held === true && g.snapshot.price === 90 && !g.fire, g);
+  // The Alerts page shows `threshold ?? lt ?? 1.5` and `delta ?? drop ?? 50`: a rule fires at what is shown.
+  const at = (params, v) => evaluateRule({ kind: "health_factor", params }, hf(v)).fire;
+  check("alerts · health_factor: a rule stored as { lt: 1.3 } fires below 1.3, not below the default 1.5",
+    !at({ lt: 1.3 }, 1.4) && at({ lt: 1.3 }, 1.29) && at({ threshold: 1.2, lt: 1.4 }, 1.19) && !at({ threshold: 1.2, lt: 1.4 }, 1.3), [1.4, 1.29].map((v) => at({ lt: 1.3 }, v)));
+  check("alerts · health_factor: a setting without a value counts as left out", at({ threshold: null }, 1.4) && !at({ threshold: null }, 1.6), at({ threshold: null }, 1.4));
+  const drop = (params, to) => run("score_change", params, [sc(700), sc(to)])[1];
+  check("alerts · score_change: a rule stored as { drop: 30 } fires on a fall of 30, not on a rise and not only at 50",
+    drop({ drop: 30 }, 665) && !drop({ drop: 30 }, 680) && !drop({ drop: 30 }, 740) && drop({ delta: 60, drop: 30 }, 640) && !drop({ delta: 60, drop: 30 }, 665), [665, 680, 740].map((v) => drop({ drop: 30 }, v)));
 }
 
 // ===== Overlapping refreshes, cache-hit labels, stale model version (S02-028/024/086) ===========

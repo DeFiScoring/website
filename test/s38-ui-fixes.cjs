@@ -163,6 +163,29 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // First-run step 3: the rule it makes is the one it describes, and without an
+  // address that mail can go to it makes none and says so.
+  for (const [name, channels, posts, says] of [
+    ["a confirmed address", [{ id: "c", kind: "email", is_verified: 1 }], 1, /Rule active/],
+    ["an address that is not confirmed", [{ id: "c", kind: "email", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
+    ["no address", [{ id: "c", kind: "telegram", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
+    ["settings that cannot be read", null, 0, /could not be read, so no rule was made/],
+  ]) {
+    const made = [];
+    const { ctx, page } = await open("/account/privacy/", { me: ME.member, api: (u, r) => {
+      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels }) : json(r, 500, { success: false, error: "internal_error" });
+      if (u.pathname === "/api/alerts/rules" && r.request().method() === "POST") { made.push(r.request().postDataJSON()); return json(r, 200, { success: true, id: "r" }); }
+      return json(r, 404, { success: false });
+    } });
+    await ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"in_progress","step":3}'));
+    await page.goto(base + "/dashboard/");
+    await page.click("#ob-create-rule", { timeout: 5000 });
+    const text = await page.waitForFunction(() => document.getElementById("ob-alert-result").textContent.trim(), null, { timeout: 5000 }).then((h) => h.jsonValue(), () => "");
+    ok(`first-run alert, ${name}: ${posts ? "one rule at the value shown" : "no rule, and the reason"}`,
+      says.test(text) && made.length === posts && made.every((m) => m.kind === "health_factor" && JSON.stringify(m.params) === '{"threshold":1.3,"direction":"below"}'), { text, made });
+    await ctx.close();
+  }
+
   // #1038 badge reflow
   {
     const { ctx, page } = await open("/badge/", { width: 320, height: 568 });
