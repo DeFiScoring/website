@@ -399,18 +399,18 @@
   {
    "slot": "0046",
    "file": "0046_model_transition_guards.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 176,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/models/proposed-transition-guards.sql here unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/models/proposed-transition-guards.sql, header rewritten, SQL unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)",
+   "sha256": "0f8379c055aa34eb254f074edf7935ad69504f8e4b28712eab60055551bf2b25"
   },
   {
    "slot": "0047",
    "file": "0047_risk_snapshot_integrity.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 179,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql here unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql, header rewritten, SQL unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events",
+   "sha256": "2e8ef32a6b192089390aa320d24a694475948f47dd71fed1ccf5f00f7523ac36"
   },
   {
    "slot": "0048",
@@ -423,18 +423,18 @@
   {
    "slot": "0049",
    "file": "0049_evidence_items.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 184,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/evidence-items/proposed-evidence-items.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/evidence-items/proposed-evidence-items.sql, header rewritten, SQL unchanged",
+   "sha256": "48cd829e81681a7adb73ed653c822f3e0615be49536d82a5244b700fce8f5774"
   },
   {
    "slot": "0050",
    "file": "0050_revision_kinds.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 252,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-history/proposed-revision-kinds.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/model-history/proposed-revision-kinds.sql, header rewritten, SQL unchanged",
+   "sha256": "e0be9879478aa7d70ebec703081e9e23d7ad9f4080fe90954ddbcabe81fdfe62"
   },
   {
    "slot": "0051",
@@ -1376,19 +1376,19 @@
    "name": "evidence_items",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "evidence_item_reviews",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_snapshot_revision_kinds",
    "owner_issue": 252,
    "migration": "0050",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_deployments",

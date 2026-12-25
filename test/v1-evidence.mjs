@@ -50,7 +50,6 @@ const X = sandbox.window.DefiResearchExport;
 
 // ── a published cohort over collected evidence ───────────────────────────────
 const db = new D1(path.join(root, "migrations"));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
 await setupRegistry(db, root);
 const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manifest.json"), "utf8"));
 const pt = MEMBERS.filter((m) => m.class === "protocol_token");
@@ -64,7 +63,7 @@ async function publish(fresh, asOf, { published_at = asOf, history_days = SYNTHE
   for (const m of pt) cov[m.subject_id] = (await computeAndRecord(db, { subject_type: "asset", subject_id: m.subject_id }, asOf, fopts)).coverage;
   return runPublicationJob(db, { cohort_id: COHORT, familyFor: (c) => FAMILY[c], subjects: MEMBERS.filter((m) => !(drop && m.dropped_in_second)).map((m) => ({ subject_type: "asset", subject_id: m.subject_id })), as_of: asOf, published_at,
     evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days }),
-    ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)" } : {}) });
+    ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)", revision: { revision_kind: "data_correction", actor_role: "data_steward" } } : {}) });
 }
 
 // Overrides on tok_full, recorded before the first as-of: one that expired before it, one in force
