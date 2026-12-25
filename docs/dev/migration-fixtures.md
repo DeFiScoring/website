@@ -24,6 +24,7 @@ and before the next migration.
 | `test/fixtures/migrations/populated-0030.sql` | 0030 | staff role assignments (0029) on the 0010 users, so 0031's last-owner guards are created over existing rows |
 | `test/fixtures/migrations/populated-0034.sql` | 0034 | two risk overrides (one withholding, one revoked cap) with their audit rows and a revocation, so 0048 adds its columns to existing rows |
 | `test/fixtures/migrations/populated-0045.sql` | 0045 | one row in each evidence, model, snapshot, override, ranking and coverage table (0019 to 0045) that 0067 guards |
+| `test/fixtures/migrations/populated-0065.sql` | 0065 | one model validation, so 0082 adds its role guard over an existing row |
 
 ## Runs and their expected versions
 

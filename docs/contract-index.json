@@ -581,6 +581,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0082",
+   "file": "0082_validation_role_guard.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200; trigger only: model_validations (0065) refuses an author or validator that is not a role name, as 0078 does for the other model decision tables",
+   "sha256": "2128ec3fca8c9c4240ff386abb4e2a6bffe4ed90e0b01765591af5ee6d4063dc"
   }
  ],
  "tables": [
