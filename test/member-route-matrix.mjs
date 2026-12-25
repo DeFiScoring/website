@@ -8,6 +8,9 @@
 // and no private text of the first member in the answer. Another member's answer
 // is also the same as for a record that never existed.
 //
+// Last, storage that fails after the session check: the answer must be an error.
+// An empty list or "not found" would be a false statement (#1043).
+//
 // The owner calls every route too, on a fresh copy, so that a wrong path cannot
 // pass as a refusal. Synthetic accounts only.
 import { D1, KV } from "./d1.mjs";
@@ -64,7 +67,7 @@ async function world() {
   run("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, 'usr_a', ?, 'ltr_a', '1', ?, 1)", ids.scenario, ID.portfolio, JSON.stringify({ note: SECRET }));
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name).filter((t) => t !== "sessions");
   const digest = () => JSON.stringify(tables.map((t) => db.db.prepare(`SELECT * FROM "${t}"`).all()));
-  return { db, env, call, ids, digest, a };
+  return { db, env, call, ids, digest, first: digest(), a };
 }
 function needed(db, table) {
   const cols = db.db.prepare(`SELECT name, "notnull" AS nn, dflt_value AS d, type FROM pragma_table_info('${table}')`).all().filter((c) => c.nn && c.d === null && !["id", "portfolio_id"].includes(c.name));
@@ -84,7 +87,7 @@ const ROWS = {
   [`GET ${P}/imports/{run_id}`]: { p: imp }, [`DELETE ${P}/imports/{run_id}`]: { p: imp }, [`POST ${P}/imports/{run_id}/confirm`]: { p: imp, body: {}, own: [200, 400, 409, 422] },
   [`GET ${P}/snapshots`]: { p: pf }, [`POST ${P}/snapshots`]: { p: pf, body: {}, own: [200, 201, 202, 409, 422] },
   [`GET ${P}/snapshots/{job_id}`]: { p: { id: "portfolio", job_id: "run" }, own: [404] },
-  "GET /api/v1/portfolio-capacity": {}, "POST /api/v1/portfolio-capacity": { body: {}, own: [200, 400, 409, 422] },
+  "GET /api/v1/portfolio-capacity": {}, "POST /api/v1/portfolio-capacity": { body: { selection: [W("a1")] }, own: [200, 400, 409, 422] },
   [`GET ${P}/lookthrough`]: { p: pf, own: [200, 404, 409, 422, 503] }, [`GET ${P}/concentration`]: { p: pf, own: [200, 404, 409, 422, 503] },
   "GET /api/v1/scenarios/templates": { public: true },
   "POST /api/v1/scenarios/run": { p: pf, body: { template_id: "peg_loss", template_version: 1, subject: { type: "portfolio", id: "{id}" }, parameters: { asset_id: ID.asset } }, own: [200, 201, 404, 409, 422, 503] },
@@ -100,7 +103,7 @@ const ROWS = {
   "GET /api/v1/alerts/preferences": {}, "PUT /api/v1/alerts/preferences": { body: { timezone: "UTC" }, h: { "if-match": "0" }, own: [200, 400] },
   [`GET ${V}`]: {}, [`POST ${V}`]: { body: { kind: "watchlist", name: "New", params: {}, pin_mode: "live" } },
   [`PATCH ${V}/{id}`]: { p: { id: "view" }, body: { name: "Mine now" } }, [`DELETE ${V}/{id}`]: { p: { id: "view" } }, [`GET ${V}/{id}/changes`]: { p: { id: "view" }, own: [200, 409, 422, 503] },
-  [`POST ${X}`]: { body: { type: "asset", subject: { type: "asset", id: ID.asset } }, own: [201, 400, 404, 409, 422, 503] }, [`GET ${X}`]: {}, [`GET ${X}/verify`]: { public: true },
+  [`POST ${X}`]: { body: { request_key: "matrix-key-1", type: "asset", subject: { type: "asset", id: ID.asset } }, own: [201, 400, 404, 409, 422, 503] }, [`GET ${X}`]: {}, [`GET ${X}/verify`]: { public: true },
   // 500 integrity_check_failed: the record was reached, and its made-up hash was noticed.
   [`GET ${X}/{id}`]: { p: { id: "report" }, own: [500] }, [`DELETE ${X}/{id}`]: { p: { id: "report" } }, [`GET ${X}/{id}/download`]: { p: { id: "report" }, q: "?format=json", own: [500] },
   [`POST ${X}/{id}/verify`]: { p: { id: "report" }, body: {}, own: [200, 409, 422, 503] },
@@ -138,9 +141,17 @@ for (const [route, row] of Object.entries(ROWS)) {
   } else {
     const x = await world(), before = x.db.db.prepare("SELECT * FROM users WHERE id = 'usr_a'").get(), r = await x.call(m, path, { ...o, cookie: b });
     cells++;
-    check(`${route} × another member: only their own records`, r.status < 500 && !r.text.includes(SECRET) && !r.text.includes(x.ids.portfolio) && !(row.refuses && r.status < 300)
+    check(`${route} × another member: only their own records`, (r.status < 500 || (r.status === 503 && (row.own || []).includes(503))) && !r.text.includes(SECRET) && !r.text.includes(x.ids.portfolio) && !(row.refuses && r.status < 300)
       && JSON.stringify(before) === JSON.stringify(x.db.db.prepare("SELECT * FROM users WHERE id = 'usr_a'").get()), r);
   }
+  // Storage that fails after the session check: the answer says so. An empty list or a "not found" would be a false statement (#1043).
+  const f = await world(), [mf, pf2, of] = at(route, row, f.ids), real = f.db;
+  const bad = (sql) => !/\b(sessions|users|subscriptions)\b/.test(sql);
+  const failing = { bind: () => failing, first: async () => { throw new Error("D1_ERROR: storage " + SECRET); }, all: async () => { throw new Error("D1_ERROR: storage " + SECRET); }, run: async () => { throw new Error("D1_ERROR: storage " + SECRET); } };
+  f.env.HEALTH_DB = { prepare: (sql) => (bad(sql) ? failing : real.prepare(sql)), batch: async (list) => { if (list.includes(failing)) throw new Error("D1_ERROR: storage " + SECRET); return real.batch(list); } };
+  const broken = await f.call(mf, pf2, { ...of, cookie: f.a });
+  cells++;
+  check(`${route} × its owner, storage down: says so, and shows no detail`, broken.status >= 500 && !broken.text.includes(SECRET) && !/D1_ERROR|stack/.test(broken.text) && f.digest() === f.first, broken);
   const x = await world(), [m3, p3, o3] = at(route, row, x.ids), mine = await x.call(m3, p3, { ...o3, cookie: x.a });
   cells++;
   check(`${route} × its owner: reached`, (row.own || [200, 201, 202, 204]).includes(mine.status), mine);
