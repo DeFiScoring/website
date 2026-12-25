@@ -58,3 +58,21 @@ The test copies only the stored rows into a fresh database, in shuffled order, a
 ```bash
 node test/admin-incidents-view.mjs
 ```
+
+## Route, switch and page
+
+`GET /api/admin/incidents` is dispatched by `worker/handlers/admin/console-read.js`
+together with `/api/admin/nodes`, `/api/admin/nodes/{id}`, `/api/admin/models`
+and `/api/admin/universe`. All five are unknown paths until
+`ADMIN_CONSOLE_READS_ENABLED` is `"true"` (owner). Each checks its own read
+permission. `model.read` and `universe.read` are held by roles only, so those two
+also need `AUTHZ_MODE` to be `roles`. No node action has a route: the console is
+read-only.
+
+Pages: `/admin/incidents/`, `/admin/models/`, `/admin/universe/`, `/admin/nodes/`.
+
+The history reads the newest 2,000 audit rows. If there are more,
+`sources.audit_rows_from` is the time of the oldest row read, and the page says so.
+A step older than that is not reported as lacking its audit row.
+
+Tests: `test/admin-console-read.mjs`, `test/admin-console-read-a11y.cjs`.
