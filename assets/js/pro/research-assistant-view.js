@@ -12,7 +12,7 @@
 import { esc } from "./export.js";
 import { cmp, figure, missingText, POSITION } from "./stress-lab-view.js";
 
-export const FALLS = Object.freeze(["0.10", "0.15", "0.20", "0.25"]);
+export const FALLS = Object.freeze(["0.15", "0.20", "0.25"]);
 export const DEFAULTS = Object.freeze({ fall: "0.15", asset: "all", detail: "short" });
 const TEMPLATE = { template_id: "price_shock", template_version: 1 };
 const FACT_METRICS = ["total_exposure_before", "affected_exposure", "value_change", "total_exposure_after"];
