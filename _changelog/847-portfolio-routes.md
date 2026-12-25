@@ -8,3 +8,5 @@
 - Fixed: an imported account could be monitored outside the plan's wallet limit.
 - File imports now match a contract to a known asset on the chain the file names.
 - Fixed: changing a portfolio's wallets could start monitoring wallets that the plan was holding back, and moved that portfolio's reads out of the alert lane.
+- Fixed: when two changes to one portfolio overlapped, a wallet that had just been removed, or that the plan no longer allowed, could start being monitored again.
+- A portfolio with an active alert rule is monitored in the alert lane. Creating, pausing or deleting the rule moves it at once, and it returns to that lane after a plan hold ends.

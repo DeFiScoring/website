@@ -272,6 +272,8 @@ Where a wallet's history spans a model change, the trend chart marks the boundar
 
 **Version history.** `2026.11` — Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar. `2026.10` — liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed. `2026.09` — account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark. `2026.08` — the first versioned model: five pillars as documented on this page.
 
+The dates each version was in use, and the coverage and corrections of published ratings, are on the [model and coverage history](/methodology/history/) page. Validation results are on the [model validation](/methodology/validation/) page.
+
 ---
 
 ## 2. Wallet Score Limitations

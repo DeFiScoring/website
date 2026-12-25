@@ -39,6 +39,7 @@ import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
+import { syncAlertLanes } from "../lib/plan-membership-sync.js";
 import { validatePreferences, D1AlertPreferences } from "../lib/alert-preferences.js";
 
 export const ACCOUNT_RISK_ROUTES = Object.freeze([
@@ -228,6 +229,8 @@ async function alertRules(request, env, auth, match, opts) {
   const user = auth.user, method = request.method;
   const svc = rulesServiceFor(env, opts);
   const send = (r) => json(r.body, r.status);
+  // A stored rule on a portfolio decides how its wallets are scheduled (#848).
+  const changed = async (r) => { if (r.status < 300) await syncAlertLanes(env, user.id); return send(r); };
   const limit = async () => tierLimit((await getSubscription(env, user.id)).tier, "alerts.rules");
   let body = {};
   if (method === "POST" || method === "PUT") {
@@ -241,7 +244,7 @@ async function alertRules(request, env, auth, match, opts) {
       return send(await svc.metrics(user, new URL(request.url).searchParams.get("subject_type")));
     case "rules":
       if (method === "GET") return send(await svc.list(user, await limit()));
-      if (method === "POST") return send(await svc.create(user, await limit(), body));
+      if (method === "POST") return changed(await svc.create(user, await limit(), body));
       return methodNotAllowed(["GET", "POST"]);
     case "dry_run":
       if (method !== "POST") return methodNotAllowed(["POST"]);
@@ -250,9 +253,9 @@ async function alertRules(request, env, auth, match, opts) {
       if (method === "PUT") {
         const v = ifMatch(request);
         if (Number.isNaN(v)) return json({ error: "invalid_if_match" }, 400);
-        return send(await svc.update(user, match.id, body, v));
+        return changed(await svc.update(user, match.id, body, v));
       }
-      if (method === "DELETE") return send(await svc.remove(user, match.id));
+      if (method === "DELETE") return changed(await svc.remove(user, match.id));
       return methodNotAllowed(["PUT", "DELETE"]);
     }
     default:
