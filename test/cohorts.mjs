@@ -408,7 +408,7 @@ await cohortsD1Checks(check);
   let clock = Date.UTC(2026, 11, 23), down = () => false, calls = 0;
   Date.now = () => clock;
   const env = { DEFI_CACHE: new KV({ now: () => clock }) };
-  globalThis.fetch = async (u) => (calls++, down(String(u)) ? new Response("down", { status: 503 }) : Response.json({ tvl: 5, chainTvls: {} }));
+  globalThis.fetch = async (u) => (calls++, down(String(u)) ? new Response("down", { status: 503 }) : Response.json(String(u).endsWith("/protocols") ? [] : 5));
   const read = async (q = "") => { const r = await handleProtocols(new Request("https://defiscoring.com/api/protocols" + q), env); return { cc: r.headers.get("cache-control"), b: await r.json() }; };
   try {
     down = () => true;
@@ -434,7 +434,33 @@ await cohortsD1Checks(check);
     check("catalog: only the failed protocol is read again, once a minute", calls === 10, calls);
     clock += 3_000_000; calls = 0;
     const next = await read();
-    check("catalog: the re-reads do not extend the hour of the other figures", next.b.cached === false && calls === next.b.count, { calls, cached: next.b.cached });
+    check("catalog: the re-reads do not extend the hour of the other figures", next.b.cached === false && calls === next.b.count + 1, { calls, cached: next.b.cached });
+
+    // Upstream at its real size: a long list, and a history per protocol that must never be read.
+    const seen = [];
+    let listDown = true;
+    const row = (slug, i) => ({ slug, tvl: i, audits: "2", audit_links: ["https://audit.invalid/" + slug], url: "https://" + slug + ".invalid", chainTvls: { Ethereum: i }, description: "x".repeat(400) });
+    globalThis.fetch = async (u) => {
+      u = String(u); seen.push(u);
+      if (u.endsWith("/protocols")) return listDown ? new Response("down", { status: 503 }) : Response.json([...Array.from({ length: 8000 }, (_, i) => row("other-" + i, i)), row("aave-v3", 7), { ...row("lido", 8), audits: undefined }]);
+      if (u.includes("/tvl/")) return Response.json(u.endsWith("/gmx-v2") ? "Protocol is not in our database" : 1234.5);
+      return Response.json({ tvl: [{ date: 1, totalLiquidityUSD: 5 }], chainTvls: { Ethereum: { tvl: [] } } });
+    };
+    env.DEFI_CACHE = new KV({ now: () => clock });
+    const by = (r, slug) => r.b.protocols.find((p) => p.slug === slug).defillama;
+    const noList = await read();
+    check("catalog without the upstream list: TVL is served, audits are unknown (null, not 0), and the answer is kept one minute", by(noList, "aave-v3").tvlUsd === 1234.5 && by(noList, "aave-v3").audits === null
+      && by(noList, "aave-v3").metadata === "unavailable" && !("enrichment_failed" in noList.b) && noList.cc === "public, max-age=60", [by(noList, "aave-v3"), noList.cc]);
+    listDown = false; clock += 61_000; seen.length = 0;
+    const full = await read();
+    check("catalog: once the list answers, only the list is read again", seen.length === 1 && seen[0].endsWith("/protocols") && by(full, "aave-v3").audits === 2 && by(full, "aave-v3").tvlUsd === 1234.5 && full.cc === "public, max-age=600", seen);
+    check("catalog: an absent audit count, an unlisted protocol and a TVL that is not a number stay unknown", by(full, "lido").audits === null && by(full, "lido").metadata === "read" && by(full, "makerdao").metadata === "not_listed"
+      && by(full, "makerdao").audits === null && by(full, "gmx-v2").tvlUsd === null && by(full, "gmx-v2").missing.join() === "tvl", [by(full, "lido"), by(full, "gmx-v2")]);
+    clock += 4_000_000; seen.length = 0;
+    const cold = await read(), single = await read("?slug=aave-v3");
+    check("catalog: a cold read is one list and one number per protocol, and never the per-protocol history", cold.b.cached === false && seen.filter((u) => u.endsWith("/protocols")).length === 1
+      && seen.filter((u) => u.includes("/tvl/")).length === cold.b.count + 1 && !seen.some((u) => u.includes("/protocol/")), seen);
+    check("catalog: the answer and every cache entry stay small", JSON.stringify(cold.b).length < 50_000 && JSON.stringify(single.b).length < 5_000 && single.b.protocol.defillama.chainTvls.Ethereum === 7, JSON.stringify(cold.b).length);
   } finally { globalThis.fetch = realFetch; Date.now = realNow; }
 }
 
