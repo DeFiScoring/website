@@ -4,15 +4,16 @@
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, paramsHash, canonicalJson } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, lineageChain, resolvedWeightsFor, recordEvaluation } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
-import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage } from "../worker/lib/snapshot.js";
+import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage, previousBand } from "../worker/lib/snapshot.js";
 import { REASON_CODES } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
-import { SNAPSHOT_EVALUATORS } from "../worker/lib/risk-cohort.js";
+import { SNAPSHOT_EVALUATORS, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -107,7 +108,7 @@ const cur = await currentSnapshot(db, COHORT, T(2, 13));
 check("(c) the previous complete snapshot stays current, labelled aged, with its age", cur.snapshot.snapshot_id === b.snapshot_id && cur.status === "current_but_aged" && cur.age_seconds === 25 * 3600 && cur.last_failed_run, cur.status);
 check("(c) the failed run is never readable as a snapshot", (await getSnapshot(db, c.snapshot_id)).status === "unknown_id");
 let ptrRefused = false;
-try { db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run(COHORT, c.snapshot_id, T(2)); } catch (e) { ptrRefused = /only a published snapshot/.test(e.message); }
+try { db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run(COHORT, c.snapshot_id, T(2)); } catch (e) { ptrRefused = /only a (published|complete) snapshot/.test(e.message); }
 check("(c) the schema refuses to point at a failed snapshot", ptrRefused);
 check("(c) an aged-by-time snapshot is reported as such", (await currentSnapshot(db, "x", T(9))).status === "no_snapshot_yet" &&
   (await currentSnapshot(db, COHORT, T(9), 86400)).status === "current_but_aged");
@@ -125,7 +126,8 @@ check("(c) an aged-by-time snapshot is reported as such", (await currentSnapshot
   // Computed after the restatement was ingested: lineage refuses a feature that uses an input ingested after computed_at (#175).
   await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
 }
-const d = await job(asOf0, { revision_of: a.snapshot_id, revision_reason: "feed_b restated its 1 Dec price for stable-06" });
+const d = await job(asOf0, { revision_of: a.snapshot_id, revision_reason: "feed_b restated its 1 Dec price for stable-06",
+  revision: { revision_kind: "source_restatement", actor_role: "data_steward" } });
 check("(d) the correction publishes a new snapshot marked as a revision", d.state === "published" && d.snapshot_id !== a.snapshot_id, d);
 const origNow = await getSnapshot(db, a.snapshot_id);
 check("(d) the original is still readable with its values as published", JSON.stringify(origNow.items.map((x) => x.item_hash)) === JSON.stringify(snapA.items.map((x) => x.item_hash)));
@@ -223,6 +225,7 @@ r = await get(`/api/v1/snapshots/${a.snapshot_id}`);
 body = await r.json();
 check("handler: an older, revised snapshot returns its values plus a superseded marker, not cached immutable",
   body.snapshot.superseded === true && !/immutable/.test(r.headers.get("cache-control")));
+check("handler: the superseded marker changes the ETag, so an unmarked copy is not revalidated (#754)", r.headers.get("etag") === `"${a.snapshot_id}.superseded"`, r.headers.get("etag"));
 r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}`);
 body = await r.json();
 check("handler: an item carries snapshot id, as-of, published-at, model version and a stable URL",
@@ -240,6 +243,7 @@ check("handler: malformed id → 400", r.status === 400);
 r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}/reconstruct`);
 body = await r.json();
 check("handler: reconstruct returns equal:true and the chain", r.status === 200 && body.equal === true && body.chain.features.length === 2);
+check("handler: a reconstruction is not cached as immutable: it repeats an item whose markers can change (#754)", r.headers.get("cache-control") === "public, max-age=300", r.headers.get("cache-control"));
 check("handler: the reconstruct body carries item_hash, content_hash, recomputed_item_hash and hash_equal:true",
   /^[0-9a-f]{64}$/.test(body.item_hash) && /^[0-9a-f]{64}$/.test(body.content_hash) && body.recomputed_item_hash === body.item_hash && body.hash_equal === true && body.integrity === "verified", body);
 {
@@ -351,6 +355,9 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   check("repoint: with a reason and a role it moves the pointer back and returns the transition record",
     rec.kind === "repoint" && rec.from_snapshot_id === a.snapshot_id && rec.to_snapshot_id === b.snapshot_id && rec.reason && rec.actor_role === "model_owner" &&
     (await currentSnapshot(db, COHORT, T(3, 16))).snapshot.snapshot_id === b.snapshot_id);
+  const row = db.db.prepare("SELECT kind, reason, actor_role FROM risk_snapshot_pointer_events ORDER BY event_id DESC LIMIT 1").get();
+  check("repoint: the pointer row itself records the kind, the reason and the role (0047)",
+    row.kind === "repoint" && row.reason === rec.reason && row.actor_role === "model_owner", row);
   const again = await job(asOf3);
   check("repoint sticks: re-running the newer job afterwards does not undo the rollback", again.created === false && (await currentSnapshot(db, COHORT, T(3, 16))).snapshot.snapshot_id === b.snapshot_id);
 }
@@ -380,9 +387,12 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   const C2 = "synthetic-cas";
   const x1 = (await currentSnapshot(db, C2, T(5))).snapshot.snapshot_id;
   const sample = db.db.prepare("SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? LIMIT 1").get(x1);
+  // 0047 refuses both probes. The readers must still catch such rows (a database
+  // where 0047 is not applied yet, or rows from before it), so its guards are dropped here.
+  db.db.exec("DROP TRIGGER risk_snapshot_items_closed; DROP TRIGGER risk_snapshot_pointer_complete;");
   db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
     .run(x1, "asset", "asset:synthetic/intruder", sample.evaluation_id, sample.version_id, sample.as_of, sample.state, sample.item_json, sample.evidence_json, sample.item_hash);
-  check("P2 under 0021: the schema still accepts an item appended to a published snapshot (needs the proposed hardening)", count("risk_snapshot_items") > 0 &&
+  check("P2 without 0047: the 0021 schema accepts an item appended to a published snapshot", count("risk_snapshot_items") > 0 &&
     db.db.prepare("SELECT COUNT(*) n FROM risk_snapshot_items WHERE snapshot_id = ?").get(x1).n === 26);
   const gs = await getSnapshot(db, x1);
   check("P2: getSnapshot answers integrity_error with the count and content-hash problems and serves no item",
@@ -403,15 +413,13 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
     .run(pid, sample.subject_type, sample.subject_id, sample.evaluation_id, sample.version_id, T(6), sample.state, sample.item_json, sample.evidence_json, sample.item_hash);
   db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run("synthetic-partial", pid, T(6));
-  check("P3 under 0021: a 1-of-25 snapshot made current by raw SQL is never served: latest and by-id read integrity_error",
+  check("P3 without 0047: a 1-of-25 snapshot made current by raw SQL is never served: latest and by-id read integrity_error",
     (await currentSnapshot(db, "synthetic-partial", T(6))).status === "integrity_error" && (await getSnapshot(db, pid)).status === "integrity_error");
 }
 
-// ── proposed hardening SQL (slot requested from S03 on #200) ────────────────
+// ── hardening (migration 0047) ────────────────
 {
-  const sql = fs.readFileSync(path.join(root, "test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql"), "utf8");
   const h = new D1(path.join(root, "migrations"));
-  h.db.exec(sql);
   await registerFamily(h, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
   const hv = await registerVersion(h, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
   const mk = (sid, n, cohort = "hc") => {
@@ -434,6 +442,21 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   check("hardening (c): a repoint row needs a reason and an actor role",
     raises(() => h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at, kind) VALUES (?,?,?, 'repoint')").run("hc", "a".repeat(64), T(1)), /needs a reason/) &&
     h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at, kind, reason, actor_role) VALUES (?,?,?, 'repoint', 'rollback', 'model_owner')").run("hc", "a".repeat(64), T(1)).changes === 1);
+  // Without 0047 the library still repoints; the reason is then only in the returned record.
+  {
+    const o = new D1(migrationsWithout(root, "0047_risk_snapshot_integrity.sql"));
+    const names = (await o.prepare("SELECT name FROM pragma_table_info('risk_snapshot_pointer_events')").all()).results.map((r) => r.name);
+    await registerFamily(o, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const ov = await registerVersion(o, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+    for (const a2 of ARTIFACTS) await recordArtifact(o, ov.version_id, a2, GATE_ARTIFACTS[a2], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+    for (const st of ["shadow", "canary", "active"]) await transition(o, ov.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(o) });
+    await recordGateEvent(o, "stablecoin", "passed", { version_id: ov.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+    const ojob = (as_of) => runPublicationJob(o, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor });
+    const q0 = await ojob(T(0, 12)); await ojob(T(1, 12));
+    const r = await repointCurrent(o, COHORT, q0.snapshot_id, { reason: "rollback (synthetic)", actor_role: "model_owner", at: T(1, 13) });
+    check("before 0047 is applied, publishing and repointing still work", !names.includes("kind") && r.reason === "rollback (synthetic)" &&
+      (await currentSnapshot(o, COHORT, T(1, 14))).snapshot.snapshot_id === q0.snapshot_id);
+  }
   // The library publishes, re-runs and repoints unchanged on the hardened schema.
   for (const a2 of ARTIFACTS) await recordArtifact(h, hv.version_id, a2, GATE_ARTIFACTS[a2], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
   for (const st of ["shadow", "canary", "active"]) await transition(h, hv.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(h) });
@@ -564,6 +587,91 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
   const tsnap = await getSnapshot(db, t.snapshot_id);
   check("…no item is rated and no evaluation was recorded under the tampered parameters", count("model_evaluations") === before &&
     (tsnap?.items || []).length === SUBJECTS.length && tsnap.items.every((i) => i.state === "withheld"), { evals: count("model_evaluations") - before, states: (tsnap?.items || []).map((i) => i.state).slice(0, 3) });
+}
+
+// ── #250/#178: hysteresis in the publication path ───────────────────────────
+// Severity alternates one point either side of the High floor (60). The model test family proves
+// the rule on a toy model; this proves the job hands decide() the previously published band.
+{
+  const H = 5, X = [{ subject_type: "asset", subject_id: "asset:synthetic/edge-01" }], EDGE = "synthetic-edge";
+  async function world(h) {
+    const w = new D1(path.join(root, "migrations"));
+    await registerFamily(w, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const mv = await registerVersion(w, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
+      params: { ...PARAMS, hysteresis: h }, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+    for (const a of ARTIFACTS) await recordArtifact(w, mv.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+    for (const st of ["shadow", "canary", "active"]) await transition(w, mv.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(w) });
+    await recordGateEvent(w, "stablecoin", "passed", { version_id: mv.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+    return w;
+  }
+  async function publish(w, day, share, extra = {}) {
+    const at = T(day, 11), S = X[0];
+    for (const [src, val] of [["feed_a", "1.0000"], ["feed_b", "1.0000"]]) await recordObservation(w, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed",
+      evidence: syntheticEvidence("market_feed"), value_text: val, status: "observed", observed_at: at, ingested_at: at });
+    await recordObservation(w, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
+      value_text: share, status: share == null ? "unavailable" : "observed", observed_at: at, ingested_at: at });
+    for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
+      const obs = (await observationsAsOf(w, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === at);
+      const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key, definition_version: "1", unit: metric === "price_usd" ? "USD" : "ratio",
+        window_start: at, window_end: at, computed_at: at, required_sources: sources, min_sources, tolerance: 0.01 }, obs);
+      await recordFeature(w, feature, input_observation_ids);
+    }
+    return republish(w, day, extra);
+  }
+  async function republish(w, day, extra = {}) {
+    const p = await runPublicationJob(w, { cohort_id: EDGE, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: X, as_of: T(day, 12), published_at: T(day, 12), evaluators: EVAL, contextFor, ...extra });
+    const inputs = JSON.parse(w.db.prepare("SELECT item_json FROM risk_snapshot_items WHERE snapshot_id = ?").get(p.snapshot_id).item_json).decision_inputs;
+    return { p, inputs, item: (await getSnapshot(w, p.snapshot_id)).items[0] };
+  }
+  const run = async (w, shares) => { const out = []; for (let d = 0; d < shares.length; d++) out.push(await publish(w, d, shares[d])); return out; };
+  const bands = (r) => r.map((x) => x.item.overall?.band ?? x.item.state);
+
+  const w = await world(H);
+  // high, held at 59 and at the last held point (55), released at 54, held in elevated up to 64, back to high at 65.
+  const r = await run(w, ["0.61", "0.59", "0.61", "0.55", "0.54", "0.60", "0.64", "0.65"]);
+  check("#250 publication: a value moving inside the hysteresis width keeps its published band; one point past the width moves it, both ways",
+    JSON.stringify(bands(r)) === JSON.stringify(["high", "high", "high", "high", "elevated", "elevated", "elevated", "high"]), bands(r));
+  check("…the severity is published as computed, never adjusted to the band", JSON.stringify(r.map((x) => x.item.overall.severity)) === JSON.stringify([61, 59, 61, 55, 54, 60, 64, 65]));
+  check("…the item records the band it was held against, and the first item records none", !("prev_band" in r[0].inputs) && r[1].inputs.prev_band === "high" &&
+    r[5].inputs.prev_band === "elevated", r.map((x) => x.inputs.prev_band));
+  check("…a reader of the item sees the same previous band, and no key when none applied", r[1].item.previous_band === "high" && !("previous_band" in r[0].item) &&
+    (await getItem(w, r[1].p.snapshot_id, "asset", X[0].subject_id)).item.previous_band === "high");
+  check("…a held band carries no change attribution", r[1].item.attribution == null && r[4].item.attribution?.kind === "input_change", r.map((x) => x.item.attribution?.kind));
+  const recon = [], exported = [];
+  for (const x of r) {
+    recon.push(await reconstruct(w, x.p.snapshot_id, "asset", X[0].subject_id, EVAL));
+    exported.push(recomputeFromExport(await evidenceExport(w, x.p.snapshot_id, "asset", X[0].subject_id), evaluator));
+  }
+  check("…every item reconstructs with an equal value and hash, from the store and from the export alone", recon.every((x) => x.equal && x.hash_equal) && exported.every((x) => x.equal), recon.map((x) => [x.equal, x.hash_equal]));
+  const evalBand = JSON.parse(w.db.prepare("SELECT output_json FROM model_evaluations WHERE as_of = ?").get(T(1, 12)).output_json).overall;
+  check("…the stored evaluation keeps the band the table gives (59 is Elevated)", evalBand.band === "elevated" && evalBand.severity === 59, evalBand);
+  const again = await republish(w, 1);
+  check("…re-running an earlier day after later ones returns the same snapshot", again.p.snapshot_id === r[1].p.snapshot_id && again.p.created === false, again.p);
+
+  // A revised day 0 changes the band day 1 was held against. Re-running day 1 must not collide with its stored evaluation.
+  {
+    const S = X[0], at = T(0, 11);
+    const old = w.db.prepare("SELECT feature_id FROM features WHERE feature_key = 'top10_share' AND computed_at = ?").get(at);
+    await recordObservation(w, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: "0.41", status: "observed", observed_at: at, ingested_at: T(0, 12) });
+    const obs = (await observationsAsOf(w, { ...S, metric_key: "top10_share" }, T(0, 12))).filter((o) => o.observed_at === at);
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: at, window_end: at, computed_at: T(0, 12), required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, obs);
+    await recordFeature(w, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
+    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share",
+      revision: { revision_kind: "source_restatement", actor_role: "data_steward" } });
+    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised",
+      revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
+    check("…after day 0 is revised to Elevated, a revised day 1 is held against the revision; the original day 1 still reads High",
+      rev0.item.overall.band === "elevated" && rev1.p.state === "published" && rev1.item.overall.band === "elevated" && rev1.inputs.prev_band === "elevated" &&
+      (await getSnapshot(w, r[1].p.snapshot_id)).items[0].overall.band === "high", [rev0.item.overall, rev1.item.overall]);
+  }
+
+  const gap = await run(await world(H), ["0.61", null, "0.59"]);
+  check("#250 publication: after a withheld day the band is not carried over", gap[1].item.state !== "rated" && gap[2].item.overall.band === "elevated" && !("prev_band" in gap[2].inputs), bands(gap));
+  const zero = await run(await world(0), ["0.61", "0.59", "0.61"]);
+  check("#250 publication: with hysteresis 0 the band follows the table and the stored inputs gain no key", JSON.stringify(bands(zero)) === JSON.stringify(["high", "elevated", "high"]) &&
+    zero.every((x) => !("prev_band" in x.inputs)), bands(zero));
+  const item = { version_id: "v1", item: { state: "rated", overall: { band: "high" } } };
+  check("#250: another version's band is never held (a rollback or promotion starts from its own table)", previousBand(item, "v2", { hysteresis: 5 }) === null && previousBand(item, "v1", { hysteresis: 5 }) === "high");
 }
 
 const failed = results.filter((x) => !x.ok).length;

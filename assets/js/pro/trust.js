@@ -4,9 +4,11 @@
 // privacy-safe: no book, account or private scope ever appears. A reachable
 // site with a stopped feed shows an interruption and the last verified time,
 // and current scores are suppressed on cards, charts, badges and embeds.
-// Missing health evidence is "unknown", never "operational".
+// Missing health evidence is "unknown", never "operational", and never
+// "paused" either: only a feed reported as stopped is described as paused.
 //
 //   publicStatus(health, { now })         → per-component state + suppress_current_scores
+//   correctionsView(answer)               → the public corrections log: list, empty or unavailable
 //   scoreDisplay(score, status)           → what a card/chart/badge/embed may show
 //   correctionLink(result)                → replacement link and prior-copy limitation
 //   RECOVERY_STATES                       reusable 403/404/offline/stale/rate-limited/unsupported/unavailable/superseded
@@ -30,21 +32,56 @@ export function publicStatus(health = {}, { now, staleAfterMs = 15 * 60e3 } = {}
   const feed = comps.find((c) => c.component === "price_feeds");
   const scoring = comps.find((c) => c.component === "scoring");
   const suppress = feed.state !== "operational" || scoring.state !== "operational";
-  return { generated_at: now, components: comps, suppress_current_scores: suppress,
-    banner: suppress ? `Current scores are paused. Last verified ${feed.last_verified_at || "unknown"}.` : null };
+  // Why current scores are suppressed. A stop or a degraded feed is known; with
+  // no evidence the page can only say that it cannot tell.
+  const pair = [feed, scoring];
+  const cause = !suppress ? null : pair.some((c) => c.state === "interrupted") ? "interrupted" : pair.some((c) => c.state === "unknown") ? "unknown" : "degraded";
+  const verified = pair.map((c) => c.last_verified_at).filter(Boolean).sort()[0] || null;
+  const banner = {
+    interrupted: `Current scores are paused. Last verified ${verified || "unknown"}.`,
+    degraded: `Price feeds or scoring are degraded. Last verified ${verified || "unknown"}.`,
+    unknown: "We have no current health evidence for price feeds or scoring, so this page cannot say whether current scores are up to date.",
+  };
+  return { generated_at: now, components: comps, suppress_current_scores: suppress, cause, banner: cause ? banner[cause] : null };
+}
+
+const words = (s) => String(s || "").replace(/[_-]+/g, " ");
+const title = (s) => words(s).replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * The public corrections log (GET /api/v1/corrections, a DefiApi answer) as the
+ * page shows it: { state: list|empty|unavailable, text, rows }. A log that could
+ * not be read is never shown as "no corrections". Reporter kind is left out.
+ */
+export function correctionsView(answer) {
+  if (!answer || !answer.ok || !Array.isArray(answer.data)) {
+    return { state: "unavailable", rows: [], text: answer?.error?.kind === "rate_limited"
+      ? "Too many requests just now. Wait a moment and check again."
+      : "The corrections log could not be read. This does not mean there are no corrections." };
+  }
+  if (!answer.data.length) return { state: "empty", rows: [], text: "No correction request has been decided yet." };
+  const total = (answer.meta?.coverage?.accepted ?? 0) + (answer.meta?.coverage?.rejected ?? 0);
+  const rows = answer.data.map((e) => ({
+    decided_at: e.recorded_at, subject_id: e.subject?.subject_id || e.subject_id, field: title(e.field),
+    decision: e.state === "accepted" ? "Corrected" : e.state === "rejected" ? "Not changed" : title(e.state),
+    reason: e.reason_category ? words(e.reason_category) : null, before: e.links?.before || null, after: e.links?.after || null,
+  }));
+  return { state: "list", rows, text: total > rows.length ? `The ${rows.length} most recent of ${total} decisions.` : `${rows.length} decision${rows.length === 1 ? "" : "s"}, newest first.` };
 }
 
 export function scoreDisplay(score, status) {
   if (status.suppress_current_scores) {
-    return { show_value: false, text: "Score paused — data interrupted", dated: score?.as_of ? `Last verified score from ${score.as_of}` : null, surfaces: ["card", "chart", "badge", "embed"] };
+    return { show_value: false, text: status.cause === "interrupted" ? "Score paused — data interrupted" : status.cause === "degraded" ? "Score not shown — data degraded" : "Score not shown — data status unknown", dated: score?.as_of ? `Last verified score from ${score.as_of}` : null, surfaces: ["card", "chart", "badge", "embed"] };
   }
   if (!score || score.value == null) return { show_value: false, text: "No score" };
   return { show_value: true, text: String(score.value), as_of: score.as_of };
 }
 
+/** result = { replaced_by: snapshot id, asset_id } → the replacing rating record; without an asset_id, replaced_by is the asset. */
 export function correctionLink(result) {
   if (!result.replaced_by) return null;
-  return { replacement: `/research/?id=${encodeURIComponent(result.replaced_by)}`,
+  const e = encodeURIComponent;
+  return { replacement: result.asset_id ? `/research/rating/?id=${e(result.asset_id)}&snapshot=${e(result.replaced_by)}` : `/research/asset/?id=${e(result.replaced_by)}`,
     limitation: "Copies of the earlier result that were already shared or downloaded are not updated automatically.",
     corrected_at: result.corrected_at };
 }

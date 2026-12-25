@@ -65,6 +65,7 @@
     var g = x.rating || {};
     var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of, x.critical_condition);
     var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
+    if (!g.snapshot_id && g.status === "not_published") return NONE("No published rating") + link;
     if (g.value == null) {
       return S.badge(g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient",
         { text: g.status === "partially_assessed" ? "Partially assessed" : "Not scored" }) + '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + citation + link;
@@ -82,7 +83,7 @@
       return x.rank == null ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[x.rank_reason] || x.rank_reason || "") + "</span>"
         : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : ""); }) });
     R.push({ label: "Circulating cap", unit: "USD", key: function (x) { return x.cap_usd; }, cells: ok.map(function (x) {
-      return x.cap_usd == null ? NONE() : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
+      return x.cap_usd == null ? NONE() + (x.cap_note ? '<span class="rs-reason">' + esc(x.cap_note) + "</span>" : "") : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
     R.push({ label: "Overall risk severity", unit: "0–100, higher = more risk", key: function (x) { return x.rating.value; }, cells: ok.map(ratingCell) });
     dimKeys.forEach(function (k) {
       var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
@@ -98,9 +99,9 @@
     R.push({ label: "Coverage", unit: "of required inputs", key: function (x) { return x.rating.coverage; }, cells: ok.map(function (x) { return esc(fmt(x.rating.coverage, "percent") || "n/a"); }) });
     R.push({ label: "Newest evidence", unit: "days before the snapshot", key: function (x) { return x.evidence_age_days; }, cells: ok.map(function (x) {
       return x.evidence_observed_at == null ? NONE("No evidence") : '<span class="num">' + esc(x.evidence_age_days) + " days</span>" + '<span class="rs-sub">observed ' + esc(day(x.evidence_observed_at)) + "</span>"; }) });
-    R.push({ label: "Model version", key: function (x) { return x.model_version; }, cells: ok.map(function (x) { return '<span class="rs-id">' + esc(x.model_version) + "</span>"; }) });
+    R.push({ label: "Model version", key: function (x) { return x.model_version; }, cells: ok.map(function (x) { return x.model_version ? '<span class="rs-id">' + esc(x.model_version) + "</span>" : NONE("No model"); }) });
     R.push({ label: "Rating as of", key: function (x) { return day(x.rating.as_of); }, cells: ok.map(function (x) {
-      return '<time datetime="' + esc(x.rating.as_of) + '">' + esc(String(x.rating.as_of).slice(0, 16).replace("T", " ")) + " UTC</time>"; }) });
+      return !x.rating.as_of ? NONE("Not dated") : '<time datetime="' + esc(x.rating.as_of) + '">' + esc(String(x.rating.as_of).slice(0, 16).replace("T", " ")) + " UTC</time>"; }) });
     return R;
   }
   function differs(r, ok) {
@@ -152,7 +153,8 @@
     var ans = await SRC.compare(q.ids, q.as_of);
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
-      S.render(body, "unavailable", { title: "Comparison", missing: ans.message, rely: "No values are shown rather than guessed.", view: view, action: { label: "Try again", href: location.href } });
+      S.render(body, "unavailable", { title: "Comparison", detail: ans.unserved ? ans.message : undefined, missing: ans.unserved ? undefined : ans.message, rely: "No values are shown rather than guessed.", view: view,
+        action: ans.unserved ? undefined : { label: "Try again", href: location.href } });
       return;
     }
     var shown = ans.subjects.map(function (x) { return x.asset_id; });
