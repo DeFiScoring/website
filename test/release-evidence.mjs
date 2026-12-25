@@ -160,6 +160,19 @@ check("collect: a listing with no runs is ok with zero runs", empty.report.listi
     check(`#585 window: when ${name}, the publisher is unknown, never "never published", and the report says why`,
       id.publisher === "unknown" && /could not be listed/.test(id.reason) && E.findings.some((f) => f.code.startsWith("records-older-") && f.severity === "unknown") && E.records.complete === false, { id, f: E.findings });
   }
+  // A hold: refused deploys leave records too, more than `olderLimit` of them.
+  {
+    const held = [60, 59, 58], g = world({ pages: [[...held.map((id) => named(100 + id, id, B)), named(150, 50, A), named(140, 40, B)]] });
+    const api = g.api, download = g.download, no = (id) => rec(B, "not-published", id, "2026-12-08T12:05:00Z");
+    const w = { ...g, api: async (q) => { const m = /\/actions\/runs\/(\d+)$/.exec(q); return m && held.includes(+m[1]) ? { status: 200, headers: {}, json: { ...run(+m[1], "2026-12-08T12:00:00Z", { head_sha: B }), path: ".github/workflows/deploy.yml" } } : api(q); },
+      download: async (a) => (held.includes(a.id - 100) ? ok(no(a.id - 100)) : download(a)) };
+    const far = await collect(w, { olderLimit: 1 }), fl = buildLedger(far.records), stop = await collect(w, { olderLimit: 1, olderMax: 2 });
+    check("#585 window: past the usual number, the search goes on until it reaches a verified release, and no further",
+      states(far).endsWith("60:present,59:present,58:present,50:present") && far.report.older.unread.map((x) => x.run_id).join() === "40" && fl.rollback_target?.commit === A && identifyPublisher(fl, serving(A), far.report).publisher === "github-actions", { s: states(far), o: far.report.older, t: fl.rollback_target });
+    const sp = identifyPublisher(buildLedger(stop.records), serving(A), stop.report);
+    check("#585 window: the search has an end; the release behind it is unknown and names its run, not never published",
+      states(stop).endsWith("60:present,59:present") && stop.report.older.unread.length === 3 && sp.publisher === "unknown" && /run 50/.test(sp.reason), { s: states(stop), sp });
+  }
   const many = Array.from({ length: 100 }, (_, i) => named(1000 + i, 1000 + i, A, { workflow_run: { id: 1000 + i, head_branch: "feature", head_sha: A } }));
   check("#585 window: the record list is read past its first page", states(await collect(world({ pages: [many, [named(150, 50, A)]] }))) === "92:absent,91:absent,50:present");
 }

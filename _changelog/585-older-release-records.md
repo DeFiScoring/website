@@ -6,3 +6,5 @@
   was named. Older release records are now found by name and read as well.
 - If those records cannot be listed, the publisher is "unknown", not "never
   published".
+- Refused and superseded deploys leave records too. The search goes on past
+  them until it reaches a verified release, up to 100 older records.

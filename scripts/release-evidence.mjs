@@ -217,7 +217,7 @@ export const RECORD_SOURCES = {
 // `older` existed says nothing about it and keeps its former meaning.
 export const olderKnown = (report) => !report?.older || ["ok", "not-needed"].includes(report.older.state);
 
-export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, olderLimit = 20, at = new Date().toISOString() }) {
+export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, olderLimit = 20, olderMax = 100, at = new Date().toISOString() }) {
   const source = RECORD_SOURCES[workflow] ?? { component: null, artifact: "release-record", file: "release-record.json" };
   const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, older: null, runs: [], counts: {} };
   const records = [];
@@ -270,7 +270,10 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
   // 49 of 50 deploys were superseded, and the run that published production
   // was outside (#585). Artifacts are listed by name across all runs, so the
   // older records are found without reading every cancelled run. The newest
-  // `olderLimit` are read; the others are named in `unread`, by commit.
+  // `olderLimit` are read, and then as many as it takes to reach a verified
+  // release: a refused or superseded deploy leaves a record too, so a long hold
+  // would push the release in production past any fixed number. `olderMax` ends
+  // the search; the records not read are named in `unread`, by commit.
   async function olderRecords() {
     const seen = new Set(listed.map((r) => r.id)), byRun = new Map();
     for (let page = 1; ; page++) {
@@ -289,7 +292,7 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
     }
     const unread = []; let taken = 0;
     for (const [id, arts] of [...byRun].sort(([a], [b]) => b - a)) {
-      if (taken >= olderLimit) { unread.push({ run_id: id, head_sha: arts[0].workflow_run.head_sha ?? null }); continue; }
+      if (taken >= olderMax || (taken >= olderLimit && records.some((r) => r.end_state === "published-verified"))) { unread.push({ run_id: id, head_sha: arts[0].workflow_run.head_sha ?? null }); continue; }
       const one = (await api(`/repos/${repo}/actions/runs/${id}`)) ?? { error: "API returned nothing" };
       const state = classifyHttp(one);
       if (state !== "ok") return { state, detail: `run ${id}: ${one.error ?? `HTTP ${one.status}`}`, unread: [] };
