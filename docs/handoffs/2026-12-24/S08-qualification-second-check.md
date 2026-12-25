@@ -46,7 +46,6 @@ The changelog note `_changelog/791-lending-pilot-second-check.md` lists every fi
 
 ## Open points, not changed
 
-- **Queue retries (#788).** The simulated queue treats `max_retries: 5` as five deliveries in total. Cloudflare may count five retries after the first delivery. Check its documentation before configuring a real queue.
 - **Aave reconciliation (#790).** A one-unit rounding difference that was explained at one read is reported as unreconciled at a later read with no operation between. It fails closed, and a test asks for that.
 
 ## Next

@@ -98,10 +98,10 @@
     "r2_objects": 33,
     "r2_bytes": 74413,
     "queue_messages": 33,
-    "queue_deliveries": 46,
+    "queue_deliveries": 47,
     "queue_bytes": 9939,
     "max_queue_depth": 30,
-    "retry_amplification": "1.394"
+    "retry_amplification": "1.424"
   },
   "cost": {
     "basis": "one test network, forward ingestion only; prices from docs/architecture/load-prices.json",
