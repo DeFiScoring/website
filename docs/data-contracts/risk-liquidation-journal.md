@@ -14,3 +14,10 @@ A threshold crossing is not an execution; this kernel keeps the steps apart.
 ## Residual additions (S15, 2026-12-16)
 
 `evaluateSale` returns `amount`, `repay`, `gas` and `swap_fee` (amount × fee, in collateral units). `applyLiquidation(j, e, { sale })` journals an executed sale with entries for the collateral sold, proceeds, repayment, gas and the venue fee, plus a `settlements` record where proceeds = repay + gas + liquidator profit. A sale whose amount differs from the collateral the liquidator was paid, or whose repayment differs from the event's, gets outcome `unreconciled` and leaves the journal unchanged. `report` adds `sale_proceeds`, `fees_paid` (debt units), `swap_fees` (collateral units), `liquidator_profit` and `settlements_reconcile`.
+
+## Refused inputs (2026-12-25)
+
+- `openJournal` refuses terms no market can have, by name: a close factor or liquidation threshold outside 0 to 1, a negative bonus, a treasury share outside 0 to 1, or a negative position. Before, a close factor above 1 could take the debt below zero.
+- An applied event id with another amount gives `conflicting_event`. Before, it read as a harmless `duplicate`. An event without an id is refused.
+- `report` lists an id requested with two amounts in `unsettled_repay.conflicting_ids` and counts neither. Before, the last one listed counted.
+- A negative gas cost is refused. At a price of zero an event is `ineligible` with `price_zero`.

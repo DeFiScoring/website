@@ -133,6 +133,49 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   check("4/45 in raw units rounds down by less than one unit, and the remainder is visible", t.d !== 1n && Q.of(String(tFloor)).cmp(t) < 0 && t.sub(String(tFloor)).cmp(1) < 0);
 }
 
+// Terms and inputs that cannot be right (#762): refused by name, never used.
+{
+  const refused = (fn, name) => { try { fn(); return false; } catch (e) { return e.message.includes(name); } };
+  check("a rule whose terms no market can have is refused, and names the term", [["close_factor", "2"], ["close_factor", "0"], ["liquidation_threshold", "1.1"], ["bonus", "-0.1"], ["treasury_share_of_bonus", "3"], ["treasury_share_of_bonus", "-1"]].every(([k, v]) => refused(() => openJournal(POS, { ...RULE, [k]: v }), k)));
+  check("so is a negative position; the ends of each range are allowed", ["collateral", "debt", "price"].every((k) => refused(() => openJournal({ ...POS, [k]: "-1" }, RULE), k)) && !!openJournal(POS, { ...RULE, close_factor: "1", liquidation_threshold: "1", bonus: "0", treasury_share_of_bonus: "1" }));
+  const j = applyLiquidation(openJournal(POS, RULE), { id: "e1", repay: "100" }).journal;
+  const same = applyLiquidation(j, { id: "e1", repay: "100.0" }), other = applyLiquidation(j, { id: "e1", repay: "200" });
+  check("an applied id with another amount is a conflict, not a harmless repeat; neither changes the journal", same.outcome === "duplicate" && other.outcome === "conflicting_event" && same.journal === j && other.journal === j, [same.outcome, other.outcome]);
+  check("an event without an id is refused, so two of them cannot pass as one", refused(() => applyLiquidation(j, { repay: "10" }), "own id"));
+  const ask = (...rows) => report(openJournal(POS, RULE), { requested: rows.map(([id, repay]) => ({ id, repay })) }).unsettled_repay;
+  const both = [ask(["a", "100"], ["a", "300"], ["b", "50"]), ask(["a", "300"], ["a", "100"], ["b", "50"])];
+  check("one id asked for with two amounts is listed and in no total, in either order", both.every((x) => is(x.value, "50") && x.conflicting_ids.join() === "a") && !("conflicting_ids" in ask(["a", "100"], ["a", "100"])), both.map((x) => String(x.value)));
+  check("a gas cost below zero cannot make a sale pay", refused(() => evaluateSale({ pool: POOL, amount: "1", repay: "95", gas: "-20" }), "gas"));
+  const zero = applyLiquidation(openJournal({ ...POS, price: "0" }, RULE), { id: "z", repay: "10" });
+  check("at a price of zero nothing can be seized, and the whole debt is the deficit", zero.outcome === "ineligible" && zero.reason === "price_zero" && is(report(zero.journal).recognized_deficit.value, "800"), zero.reason);
+}
+// Random histories against the plain fractions above.
+{
+  let seed = 762, bad = null; const seen = {};
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const less = (a, b) => a[0] * b[1] < b[0] * a[1], one = F(1), str = (x) => R.s(x);
+  for (let run = 0; run < 800 && !bad; run++) {
+    const t = { close: F(1 + rnd(10), 10), lt: F(50 + rnd(51), 100), bonus: F(rnd(30), 100), share: F(rnd(11), 10) };
+    let C = F(1 + rnd(50)), Dt = F(1 + rnd(3000)); const P = F(1 + rnd(100)), start = C; let taken = F(0);
+    let j = openJournal({ collateral: str(C), debt: str(Dt), price: str(P) }, { version: "v", close_factor: str(t.close), liquidation_threshold: str(t.lt), bonus: str(t.bonus), treasury_share_of_bonus: str(t.share) });
+    const done = new Map();
+    for (let k = 0; k < 8 && !bad; k++) {
+      const id = "e" + rnd(6), rep = F(1 + rnd(900), 1 + rnd(3)), seized = R.div(R.mul(rep, R.add(one, t.bonus)), P);
+      let want;
+      if (done.has(id)) want = done.get(id) === str(rep) ? "duplicate" : "conflicting_event";
+      else {
+        const healthy = Dt[0] === 0n || !less(R.mul(R.mul(C, P), t.lt), Dt);
+        want = healthy || less(R.mul(Dt, t.close), rep) || less(C, seized) ? "ineligible" : "executed";
+      }
+      const got = applyLiquidation(j, { id, repay: str(rep) }); seen[want] = (seen[want] ?? 0) + 1; j = got.journal;
+      if (want === "executed") { C = R.sub(C, seized); Dt = R.sub(Dt, rep); taken = R.add(taken, seized); done.set(id, str(rep)); }
+      const owed = R.sub(Dt, R.mul(C, P)), rp = report(j);
+      if (got.outcome !== want || !is(j.position.collateral, str(C)) || !is(j.position.debt, str(Dt)) || Dt[0] < 0n || str(R.add(C, taken)) !== str(start) || !is(rp.recognized_deficit.value, owed[0] > 0n ? str(owed) : "0")) bad = { run, k, want, got: got.outcome, debt: str(Dt) };
+    }
+  }
+  check(`800 random histories give the reference's outcome, balances and deficit (${Object.entries(seen).map(([k, n]) => `${n} ${k}`).join(", ")})`, !bad && ["executed", "ineligible", "duplicate", "conflicting_event"].every((k) => seen[k] > 50), bad ?? seen);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
