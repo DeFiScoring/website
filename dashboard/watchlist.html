@@ -21,28 +21,28 @@ sitemap: false
 
 <div id="wl-main" style="display:none">
   <div class="defi-card" style="margin-bottom:18px">
-    <form id="wl-add-form" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-      <div class="defi-form-group" style="flex:2;min-width:280px">
+    <!-- novalidate: the script checks the address, so every reason a wallet
+         was not added is said in the same place and the same words. -->
+    <form id="wl-add-form" novalidate style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <div class="defi-form-group" style="flex:2;min-width:min(280px,100%)">
         <label for="wl-address">Wallet address</label>
-        <input class="defi-input" id="wl-address" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" required aria-describedby="wl-error">
+        <input class="defi-input" id="wl-address" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="wl-error">
       </div>
       <div class="defi-form-group" style="flex:1;min-width:160px">
         <label for="wl-label">Label (optional)</label>
         <input class="defi-input" id="wl-label" placeholder="e.g. Treasury" maxlength="80">
       </div>
-      <div class="defi-form-group" style="flex:0 0 auto">
-        <label>&nbsp;</label>
-        <button type="submit" class="defi-btn defi-btn--primary">Watch wallet</button>
-      </div>
+      <button type="submit" class="defi-btn defi-btn--primary" style="min-height:44px">Watch wallet</button>
     </form>
-    <p id="wl-error" class="defi-card__delta" role="alert" style="margin-top:8px"></p>
-    <div id="wl-quota" class="defi-card__delta" style="margin-top:8px;color:var(--defi-text-dim)"></div>
+    <p id="wl-error" role="alert" style="margin:10px 0 0;font-size:13px;color:var(--defi-bad)"></p>
+    <!-- "N of LIMIT watched", from /api/quota; empty when that could not be read. -->
+    <p id="wl-quota" style="margin:10px 0 0;font-size:13px;color:var(--defi-text-dim)"></p>
   </div>
 
   <div class="defi-card">
     <div id="wl-empty" style="display:none;color:var(--defi-text-dim);padding:14px 0">
       No watched wallets yet. Add one above — its score will start accruing history automatically.
     </div>
-    <div id="wl-table" style="overflow-x:auto"></div>
+    <div id="wl-table" class="defi-cards-box"></div>
   </div>
 </div>

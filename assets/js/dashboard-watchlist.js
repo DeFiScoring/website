@@ -13,15 +13,27 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function toast(msg, kind) {
-    if (window.DefiToast) window.DefiToast(msg, kind);
-    else console.log("[watchlist]", kind, msg);
-  }
+  function short(wallet) { return wallet.slice(0, 6) + "…" + wallet.slice(-4); }
+
+  // Never rejects: no answer at all is __status 0.
   async function api(path, opts) {
-    var res = await fetch(API + path, Object.assign({ credentials: "include" }, opts || {}));
-    var j; try { j = await res.json(); } catch (e) { j = { success: false, error: "bad_response" }; }
+    var res, j;
+    try { res = await fetch(API + path, Object.assign({ credentials: "include" }, opts || {})); }
+    catch (e) { return { success: false, error: "no_answer", __status: 0 }; }
+    try { j = await res.json(); } catch (e) { j = { success: false, error: "bad_response" }; }
     j.__status = res.status;
     return j;
+  }
+
+  // Why a change failed, in words: whyNot(r, "the wallet", "added"). The code
+  // stays in the console. No answer is not a refusal: the change may have
+  // reached the server.
+  function whyNot(r, what, done) {
+    console.warn("[watchlist]", r.__status, r.error);
+    if (!r.__status) return "No answer from DeFi Scoring, so we can't tell whether " + what + " was " + done + ". Check your connection and try again.";
+    return what[0].toUpperCase() + what.slice(1) + " was not " + done + (r.__status === 401
+      ? " because your session has ended. Sign in again first."
+      : " because of a problem on our side. Try again in a few minutes.");
   }
 
   function chip(entry) {
@@ -46,16 +58,66 @@
   // "date unavailable", never today; a wallet with no score has nothing to date.
   var METHODOLOGY_URL = "/methodology/#model-versioning";
   function scoredCell(entry) {
-    if (entry.score == null) return '<td style="color:var(--defi-text-dim)">—</td>';
+    if (entry.score == null) return '<td role="cell" data-label="Last scored" style="color:var(--defi-text-dim)">—</td>';
     var d = entry.scored_at ? new Date(entry.scored_at) : null;
     var ok = d && !isNaN(d.getTime());
-    return '<td style="color:var(--defi-text-dim)" data-as-of="' + (ok ? d.toISOString() : "") + '">' + (ok ? esc(d.toLocaleDateString()) : "date unavailable") + "</td>";
+    return '<td role="cell" data-label="Last scored" style="color:var(--defi-text-dim)" data-as-of="' + (ok ? d.toISOString() : "") + '">' + (ok ? esc(d.toLocaleDateString()) : "date unavailable") + "</td>";
+  }
+
+  /* ---------- the list ---------- */
+
+  var entries = []; // the wallets on show, in the order of the rows
+
+  // One row, or with `asking` the same row at the second step of Remove.
+  function actionCell(entry, asking) {
+    var name = esc(short(entry.wallet));
+    if (!asking) return '<button type="button" class="defi-btn defi-btn--ghost" data-wl-remove="' + esc(entry.id) + '" aria-label="Remove ' + name + '">Remove</button>';
+    // tabindex: a click on the question itself must not take focus out of it.
+    return '<div role="group" tabindex="-1" aria-label="Remove ' + name + '?" style="white-space:nowrap">' +
+      '<div style="margin-bottom:8px">Remove ' + name + "?</div>" +
+      '<button type="button" class="defi-btn defi-btn--ghost" data-wl-confirm>Remove</button>' +
+      '<button type="button" class="defi-btn defi-btn--ghost" data-wl-keep style="margin-left:10px">Keep</button></div>';
+  }
+
+  function paint() {
+    $("#wl-empty").style.display = entries.length ? "none" : "";
+    var rows = entries.map(function (e) {
+      var name = esc(short(e.wallet));
+      return '<tr role="row">' +
+        '<td role="cell" data-label="Wallet" style="white-space:nowrap"><a href="/dashboard/score/?wallet=' + esc(e.wallet) + '" aria-label="' + name + ', open this wallet\'s score" style="font-family:var(--defi-font-mono)">' + name + "</a></td>" +
+        '<td role="cell" data-label="Label" style="overflow-wrap:anywhere">' + esc(e.label || "") + "</td>" +
+        '<td role="cell" data-label="Latest score">' + chip(e) + "</td>" +
+        scoredCell(e) +
+        '<td role="cell">' + actionCell(e) + "</td>" +
+        "</tr>";
+    }).join("");
+    $("#wl-table").innerHTML = entries.length
+      ? '<table class="defi-table" role="table" aria-label="Watched wallets">' +
+        // What is left over goes to the label. The last column fits the question
+        // of Remove, so that asking it does not move the others.
+        '<colgroup><col style="width:110px"><col><col style="width:190px"><col style="width:125px"><col style="width:190px"></colgroup>' +
+        '<thead role="rowgroup"><tr role="row">' +
+        ["Wallet", "Label", "Latest score", "Last scored"].map(function (h) { return '<th role="columnheader">' + h + "</th>"; }).join("") +
+        '<th role="columnheader" aria-label="Actions"></th></tr></thead><tbody role="rowgroup">' + rows + "</tbody></table>" +
+        '<p style="color:var(--defi-text-dim);font-size:13px">Each score is a wallet score from 300 to 850, as of the date beside it. <a href="' + METHODOLOGY_URL + '">How it is calculated</a></p>'
+      : "";
+  }
+
+  // "5 of 5 watched". A count that could not be read is left out, never guessed.
+  var quotaRead = 0;
+  async function showQuota() {
+    var read = ++quotaRead;
+    var r = await api("/api/quota");
+    if (read !== quotaRead) return; // a later read answers for this one
+    var q = (r.success && r.quotas && r.quotas["watchlist.size"]) || {};
+    var known = q.status === "known" && typeof q.used === "number" && typeof q.limit === "number";
+    $("#wl-quota").textContent = !known ? ""
+      : q.used > q.limit ? q.used.toLocaleString() + " watched. Your plan includes " + q.limit.toLocaleString() + "."
+      : q.used.toLocaleString() + " of " + q.limit.toLocaleString() + " watched";
   }
 
   async function render() {
-    var list;
-    try { list = await api("/api/watched-wallets"); }
-    catch (e) { list = { success: false, error: "network_error", __status: 0 }; }
+    var list = await api("/api/watched-wallets");
     if (list.__status === 401) {
       $("#wl-signin-required").style.display = "";
       $("#wl-unavailable").style.display = "none";
@@ -72,71 +134,129 @@
     }
     $("#wl-unavailable").style.display = "none";
     $("#wl-main").style.display = "";
-    var entries = list.entries || [];
-    $("#wl-empty").style.display = entries.length ? "none" : "";
-    var rows = entries.map(function (e) {
-      var short = e.wallet.slice(0, 6) + "…" + e.wallet.slice(-4);
-      return "<tr>" +
-        '<td><a href="/dashboard/score/?wallet=' + esc(e.wallet) + '" style="font-family:var(--defi-font-mono)">' + esc(short) + "</a></td>" +
-        "<td>" + esc(e.label || "") + "</td>" +
-        "<td>" + chip(e) + "</td>" +
-        scoredCell(e) +
-        '<td><button type="button" class="defi-btn defi-btn--ghost" data-wl-remove="' + esc(e.id) + '">Remove</button></td>' +
-        "</tr>";
-    }).join("");
-    $("#wl-table").innerHTML = entries.length
-      ? '<table class="defi-table"><thead><tr><th>Wallet</th><th>Label</th><th>Latest score</th><th>Last scored</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>" +
-        '<p style="color:var(--defi-text-dim);font-size:13px">Each score is a wallet score from 300 to 850, as of the date beside it. <a href="' + METHODOLOGY_URL + '">How it is calculated</a></p>'
-      : "";
+    entries = list.entries;
+    paint();
+    showQuota();
+  }
+
+  /* ---------- add ---------- */
+
+  function clearError() {
+    $("#wl-address").removeAttribute("aria-invalid");
+    $("#wl-error").textContent = "";
+  }
+  // Next to the form, with what was typed left in place (#809). When the
+  // address itself is the problem it is marked and gets focus back.
+  function addFailed(message, isAddress, link) {
+    $("#wl-error").replaceChildren(message, link || "");
+    if (!isAddress) return;
+    $("#wl-address").setAttribute("aria-invalid", "true");
+    $("#wl-address").focus();
   }
 
   async function onAdd(ev) {
     ev.preventDefault();
+    var button = ev.target.querySelector("button[type=submit]");
+    if (button.getAttribute("aria-disabled")) return; // the last one is still being added
     var wallet = $("#wl-address").value.trim();
     var label = $("#wl-label").value.trim();
+    var notAnAddress = "That is not a wallet address. Enter 0x followed by 40 characters (0 to 9, a to f). Watching an address does not mean you own it.";
+    clearError();
+    if (!wallet) return addFailed("Enter the address of the wallet you want to watch.", true);
+    if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) return addFailed(notAnAddress, true);
+
+    button.setAttribute("aria-disabled", "true");
+    button.textContent = "Adding…";
     var r = await api("/api/watched-wallets", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ wallet: wallet, label: label || null }),
     });
-    var address = $("#wl-address");
-    var error = $("#wl-error");
-    if (!r.success) {
-      // #809: a rejected watch keeps what was typed, the page's route and
-      // filters, and returns focus to the field that needs fixing.
-      if (r.error === "invalid_wallet_address") {
-        address.setAttribute("aria-invalid", "true");
-        error.textContent = "That is not a wallet address. Enter 0x followed by 40 hexadecimal characters. Watching an address does not mean you own it.";
-        address.focus();
-      } else if (r.error === "watchlist_limit_reached") {
-        toast("Watchlist full on your tier (" + r.current + "/" + r.limit + ") — upgrade to watch more.", "warn");
-      } else if (r.error === "already_watching") {
-        toast("You're already watching that wallet.", "warn");
-      } else {
-        toast("Couldn't add: " + r.error, "bad");
-      }
-      return;
+    button.removeAttribute("aria-disabled");
+    button.textContent = "Watch wallet";
+
+    if (r.success) {
+      $("#wl-address").value = ""; $("#wl-label").value = "";
+      window.DefiToast("Watching " + short(wallet) + ". Its score is updated automatically.", "ok");
+      return render();
     }
-    address.removeAttribute("aria-invalid");
-    error.textContent = "";
-    address.value = ""; $("#wl-label").value = "";
-    toast("Watching " + wallet.slice(0, 8) + "… — first automatic scan lands within the day.", "ok");
-    render();
+    if (r.error === "invalid_wallet_address") return addFailed(notAnAddress, true);
+    if (r.error === "already_watching") return addFailed("You already watch " + short(wallet) + ", so nothing was added.", true);
+    if (r.error === "watchlist_limit_reached") {
+      var tier = r.current_tier ? r.current_tier[0].toUpperCase() + r.current_tier.slice(1) + " " : "";
+      var plans = document.createElement("a");
+      plans.href = "/pricing/";
+      plans.textContent = "See plans";
+      return addFailed("Your " + tier + "plan includes " + r.limit + " watched wallets and you have " + r.current + ", so nothing was added. Remove one to make room, or choose a larger plan. ", false, plans);
+    }
+    addFailed(whyNot(r, "the wallet", "added"));
   }
 
-  document.addEventListener("click", async function (ev) {
-    var btn = ev.target.closest("[data-wl-remove]");
-    if (!btn) return;
-    var r = await api("/api/watched-wallets/" + btn.getAttribute("data-wl-remove"), { method: "DELETE" });
-    if (r.success) { toast("Removed.", "ok"); render(); }
-    else toast("Couldn't remove: " + r.error, "bad");
-  });
+  /* ---------- remove, in two steps ---------- */
+
+  var removing = false, askedAt = 0;
+
+  function cellOf(index) { return $("#wl-table tbody").rows[index].cells[4]; }
+  // Back to the single button, in whichever row is asking.
+  function stopAsking(focus) {
+    var open = $("#wl-table [data-wl-confirm]");
+    if (!open) return;
+    var index = open.closest("tr").sectionRowIndex;
+    cellOf(index).innerHTML = actionCell(entries[index]);
+    if (focus) cellOf(index).firstChild.focus();
+  }
+  function startAsking(index) {
+    stopAsking();
+    cellOf(index).innerHTML = actionCell(entries[index], true);
+    $("#wl-table [data-wl-confirm]").focus();
+    askedAt = Date.now();
+  }
+
+  async function remove(button) {
+    var entry = entries[button.closest("tr").sectionRowIndex];
+    var name = short(entry.wallet);
+    removing = true;
+    button.textContent = "Removing…";
+    var r = await api("/api/watched-wallets/" + encodeURIComponent(entry.id), { method: "DELETE" });
+    removing = false;
+    // Already gone (removed in another tab) is what was asked for.
+    if (!r.success && r.__status !== 404) {
+      stopAsking(true);
+      return window.DefiToast(whyNot(r, name, "removed"), "bad");
+    }
+    var index = Math.max(0, entries.findIndex(function (e) { return e.id === entry.id; }));
+    entries = entries.filter(function (e) { return e.id !== entry.id; });
+    paint();
+    // The next wallet, the one before it, or the form when none are left.
+    if (entries.length) cellOf(Math.min(index, entries.length - 1)).firstChild.focus();
+    else $("#wl-address").focus();
+    window.DefiToast(r.success ? "Stopped watching " + name + "." : name + " was already removed.", "ok");
+    showQuota();
+  }
+
+  /* ---------- wire up ---------- */
 
   document.addEventListener("DOMContentLoaded", function () {
-    var form = $("#wl-add-form");
+    var form = $("#wl-add-form"), table = $("#wl-table"), retry = $("#wl-retry");
     if (form) form.addEventListener("submit", onAdd);
-    var retry = $("#wl-retry");
+    if (form) $("#wl-address").addEventListener("input", clearError);
     if (retry) retry.addEventListener("click", function () { render(); });
+    if (table) {
+      table.addEventListener("click", function (ev) {
+        var b = ev.target.closest("button");
+        if (!b || removing) return;
+        if (b.hasAttribute("data-wl-remove")) startAsking(b.closest("tr").sectionRowIndex);
+        // The second half of a double click is not an answer to the question.
+        else if (b.hasAttribute("data-wl-confirm")) { if (Date.now() - askedAt > 500) remove(b); }
+        else if (b.hasAttribute("data-wl-keep")) stopAsking(true);
+      });
+      table.addEventListener("keydown", function (ev) {
+        if (!ev.target.closest("[role=group]")) return;
+        if (ev.key === "Escape") { ev.preventDefault(); if (!removing) stopAsking(true); }
+        // A held Enter key must not run through both steps.
+        else if (ev.repeat && ev.key !== "Tab") ev.preventDefault();
+      });
+    }
     render();
   });
 })();

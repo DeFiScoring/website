@@ -106,6 +106,13 @@ regressed.
   cooling-down state. A rule that is armed, matching and still silent is the
   state that confuses people most, so it must not read as "not firing".
 
+`/dashboard/watchlist/`:
+
+- "N of LIMIT watched" stands under the form. One wallet more than the plan
+  includes is refused right there, with the plan's number and **See plans**.
+- Remove asks first, in the row: "Remove 0x1234…abcd?" with **Remove** and
+  **Keep**. The next wallet, or the form after the last one, then has focus.
+
 ## 8. Chrome
 
 Sidebar shows `Curated dossiers · not live feeds` on the RWA group and

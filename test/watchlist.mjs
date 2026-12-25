@@ -136,6 +136,8 @@ function makeCall(env, jar) {
   check("6th wallet on free tier hits the cap with an upgrade path",
     over.status === 402 && over.json.error === "watchlist_limit_reached" &&
     over.json.limit === 5 && over.json.upgrade_url === "/pricing/", over.json);
+  check("and carries what the page says about it: the plan, its limit and the count",
+    over.json.current_tier === "free" && over.json.current === 5, over.json);
 
   const again = await callA("POST", "/api/watched-wallets", { wallet: "0x" + "60".padStart(40, "0") });
   check("a wallet already watched is named as such, also at the cap",
@@ -147,6 +149,9 @@ function makeCall(env, jar) {
   check("quota reports watchlist cardinality (no longer 'not shipped')",
     JSON.stringify(quota.json).includes('"watchlist.size"') &&
     JSON.stringify(quota.json).includes("5"), wl ?? quota.json);
+  const size = quota.json?.quotas?.["watchlist.size"];
+  check("\"N of LIMIT watched\": quota gives the count and the limit, marked as known",
+    size?.used === 5 && size.limit === 5 && size.status === "known", size);
 
   // ---- watched wallets join the re-score queue
   // TARGET has no alert rules — before this feature the rescorer could not
