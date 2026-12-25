@@ -191,6 +191,9 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Credential references (#210): every change passes the one hook in
     // lib/chain/credentials.js (credentials.rotate + step-up + audit).
     handleAdminCredentialAdd: "addCredential", handleAdminCredentialOperation: "applyCredentialOperation",
+    // Governance dispatcher (#239, #243): answers only through the handlers in GOVERNANCE_ROUTES, each linted
+    // here by its own name; test/admin-authz.mjs sends every principal to every one.
+    handleAdminGovernance: "route.handle",
     // Read-only console views (#244): GET only, then requirePermission with the module's exported
     // READ_ACTION (universe-read.js readOnlyGate). The action is checked below: declared, read-only.
     handleAdminUniverseRead: "readOnlyGate", handleAdminModelsRead: "readOnlyGate", handleAdminIncidentsRead: "readOnlyGate",
