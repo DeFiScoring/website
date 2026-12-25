@@ -29,7 +29,7 @@ const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custod
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
   "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage"];
-const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
+const PUBLIC = ["", "account", "account/privacy", "admin", "admin/incidents", "admin/models", "admin/nodes", "admin/universe", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
   "pricing", "privacy", "terms", "trust",
@@ -66,7 +66,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
 
   // ---- never published
   const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
-    "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "_config.yml",
+    "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "wrangler.analysis-workflow.jsonc", "_config.yml",
     "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
     "_changelog"];  // per-PR changelog notes (#598)
   check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));

@@ -8,6 +8,23 @@ table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
 thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.by-wallet,.by-wallet .id{font-size:8pt}
+.scoped-loans{table-layout:fixed;font-size:9pt}
+.scoped-loans td.num{white-space:normal}
+@media screen and (max-width:550px){
+  .scoped-loans,.scoped-loans tbody{display:block}
+  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .scoped-loans colgroup{display:none}
+  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .scoped-loans td{display:block;text-align:left}
+  .scoped-loans td::before{display:block;font-weight:600}
+  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
+  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
+  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
+  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
+  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
+  .scoped-loans td[colspan]::before{content:none}
+}
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
 caption{text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
@@ -20,6 +37,7 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 <p class="omitted" data-left-out="baseline_loans">Not in this report's layout, so left out of every format: loans at the cutoff (loans section).</p>
 <p class="omitted">Sections omitted from this report: Loans (not included), Scenario comparison (not included), Incidents (not included), Notes (not included).</p>
 <p>Period 2026-11 · Cutoff 2026-12-10T13:00:00Z · Observed 2026-12-10T13:00:00Z · Currency USD · Mode current</p>
+
 <p class="id">Revision rev_85b49eb468c3d56a8955f8d4 · sha256:85b49eb468c3d56a8955f8d4281c3e368e388b3f6e6d8532957195ff6d088c8a</p></header>
 <main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 0 of 0 assessed.</p></section><section><h2>Exposure</h2><table><caption>Positions (0 of 0 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody></tbody></table>
 <table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody></tbody></table><div class="attached"><h3>Treasury cash coverage schedule</h3>

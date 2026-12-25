@@ -213,14 +213,26 @@ async function citedObservations(db, rows) {
   return out;
 }
 
-// #217: the registry's ticker, display name and primary class for each row, so
+// #217: the registry's ticker, display name, primary class and chains for each row, so
 // a reader of the ranking can name a subject without one request per row. Same
 // rules as the directory (assets.js namesAt / classify), read at the snapshot's
 // own time with its publication as the knowledge cutoff: a name recorded later
 // does not change an earlier snapshot's body. One statement per table whatever
 // the page size. Null with a reason when nothing is recorded, when the
 // registry tables are absent, or under a source licence.
-const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class']);
+const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class', 'chains']);
+// The chains a subject is deployed on, by the rule of the ?chain= filter below,
+// so a filter built from the rows selects what the parameter selects.
+const DEPLOYED = `provisional = 0 AND status <> 'withdrawn'`;
+async function chainsOf(db, h) {
+  const { results } = await db.prepare(
+    `SELECT DISTINCT asset_id, chain_namespace || ':' || chain_reference AS chain FROM registry_deployments
+      WHERE asset_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?) AND ${DEPLOYED} AND ${R.AS_OF_SQL} ORDER BY asset_id, chain`,
+  ).bind(h.snapshot_id, ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
+  const by = new Map();
+  for (const x of results) { if (!by.has(x.asset_id)) by.set(x.asset_id, []); by.get(x.asset_id).push(x.chain); }
+  return by;
+}
 async function displayFields(ctx, h) {
   const read = async (table, where, order) => {
     const { results } = await ctx.db.prepare(
@@ -231,19 +243,21 @@ async function displayFields(ctx, h) {
     for (const r of results) { if (!by.has(r.subject_id)) by.set(r.subject_id, []); by.get(r.subject_id).push(r); }
     return by;
   };
-  let names, labels;
+  let names, labels, chains;
   try {
-    [names, labels] = await Promise.all([
+    [names, labels, chains] = await Promise.all([
       read('registry_names', "state <> 'disputed' AND ", 'recorded_at DESC, id DESC'),
       read('registry_labels', '', 'id'),
+      chainsOf(ctx.db, h),
     ]);
   } catch (e) {
     if (!/no such table/i.test(String(e?.message || e))) throw e;
-    names = labels = null;
+    names = labels = chains = null;
   }
   return (subjectId) => {
     const name = (kind) => names?.get(subjectId)?.find((r) => r.name_kind === kind)?.value ?? null;
-    const out = { ticker: name('ticker'), display_name: name('display_name'), class: labels ? classify(labels.get(subjectId) || []).primary : null };
+    const out = { ticker: name('ticker'), display_name: name('display_name'), class: labels ? classify(labels.get(subjectId) || []).primary : null,
+      chains: chains ? chains.get(subjectId) || [] : null };
     const nulls = {};
     for (const f of DISPLAY_FIELDS) {
       if (ctx.withheld.has(f)) { out[f] = null; nulls[f] = 'licence'; }
@@ -338,7 +352,7 @@ async function filteredSubjects(db, h, f) {
   }
   if (f.chain) {
     const { results } = await db.prepare(`SELECT DISTINCT asset_id FROM registry_deployments
-      WHERE provisional = 0 AND status <> 'withdrawn' AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
+      WHERE ${DEPLOYED} AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
     and(new Set(results.map((r) => r.asset_id)));
   }
   return keep;

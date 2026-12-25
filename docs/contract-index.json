@@ -575,6 +575,14 @@
    "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
   },
   {
+   "slot": "0069",
+   "file": "0069_portfolio_views.sql",
+   "status": "main",
+   "owner_issue": 847,
+   "note": "claimed by DFS-20261223-S06N on #200 (issuecomment-8012332649); portfolio snapshot jobs and sealed views, append-only; additive",
+   "sha256": "8e14f41ae26ba77ce63c1ac277b12dae82e76b3c7d29cb3c5362a3192eeb50d9"
+  },
+  {
    "slot": "0070",
    "file": "0070_pro_reports.sql",
    "status": "main",
@@ -589,6 +597,14 @@
    "owner_issue": 234,
    "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8013282353); report_records and report_record_events: stored reports with their inputs, hash and history; triggers keep a stored report fixed; additive, written only when REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS are set, both unset",
    "sha256": "083adca97f5919bc8e8a7783a00014c605606c094a66d8305e2ea6b02d24b18d"
+  },
+  {
+   "slot": "0074",
+   "file": "0074_escrow_observations.sql",
+   "status": "main",
+   "owner_issue": 164,
+   "note": "claimed by DFS-20261223-S04 on #200 (issuecomment-8013517101); 0065-0073 are claimed by other open work; escrow_observations: balances locked behind bridged deployments, append-only, empty until a collector exists; additive",
+   "sha256": "503285a58a025d36e7e8eb5563e4a3fb6b92186f983549d956fdb2180c25373c"
   },
   {
    "slot": "0078",
@@ -1674,6 +1690,24 @@
    "owner_issue": 231,
    "migration": "0066",
    "status": "implemented"
+  },
+  {
+   "name": "portfolio_view_jobs",
+   "owner_issue": 847,
+   "migration": "0069",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_views",
+   "owner_issue": 847,
+   "migration": "0069",
+   "status": "implemented"
+  },
+  {
+   "name": "escrow_observations",
+   "owner_issue": 164,
+   "migration": "0074",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -1817,6 +1851,14 @@
    "pr": null,
    "status": "implemented",
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/ratings",
+   "method": "GET",
+   "owner_issue": 217,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#217)"
   },
   {
    "route": "/api/v1/assets/{id}/timeline",
@@ -2052,6 +2094,13 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/status",
+   "method": "GET",
+   "owner_issue": 820,
+   "status": "planned",
+   "note": "public; declared in STATUS_ROUTES (worker/handlers/v1/status.js), not in V1_ROUTES, and dispatched by handleV1 only when PUBLIC_STATUS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Contract: docs/data-contracts/public-status.md. Activation: the variable set (owner)"
+  },
+  {
    "route": "/api/v1/views",
    "method": "GET",
    "owner_issue": 233,
@@ -2178,6 +2227,118 @@
    "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
   },
   {
+   "route": "/api/v1/portfolios",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}",
+   "method": "DELETE",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members/revert",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}",
+   "method": "DELETE",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}/confirm",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots/{job_id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolio-capacity",
+   "method": "GET",
+   "owner_issue": 1024,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolio-capacity",
+   "method": "POST",
+   "owner_issue": 1024,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
    "route": "/api/admin/universe/changes",
    "method": "POST",
    "owner_issue": 241,
@@ -2192,6 +2353,41 @@
    "status": "planned",
    "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
    "pr": 1218
+  },
+  {
+   "route": "/api/admin/incidents",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, audit.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/models",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, model.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes/{id}",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/universe",
+   "method": "GET",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
   }
  ],
  "contracts": [
@@ -5882,6 +6078,14 @@
    "pr": 1467,
    "status": "requested",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-e2e",
+   "test": "test/pro-e2e.mjs",
+   "pr": 1472,
+   "status": "requested",
+   "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
   },
   {
    "file": "test/run.mjs",
