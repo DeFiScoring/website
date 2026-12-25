@@ -82,8 +82,9 @@ function sameRoute(href, viewPath) {
 
 const testedEngines = (report) => (report.engines || []).filter((e) => e.status === "tested").map((e) => e.engine);
 // A failure row belongs to the workflow viewport it was measured for. 640×400
-// is the desktop page at 200% zoom, so it counts against the desktop run.
-const viewportOf = (label) => (String(label).startsWith("390") ? "390" : "desktop");
+// is the desktop page at 200% zoom, so it counts against the desktop run; the
+// 320 layout pass is a phone, the 768 one is not.
+const viewportOf = (label) => (/^(390|320)/.test(String(label)) ? "390" : "desktop");
 
 // Failure rows for a run that tested too little. They go into report.failures,
 // so the run exits 1 like any other failure.

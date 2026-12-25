@@ -28,6 +28,7 @@ import { groupJobs, project } from "../worker/lib/shared-observation.js";
 import * as A from "../worker/lib/agent-plan.js";
 import * as P from "../worker/lib/usage-pricebook.js";
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import * as B from "../worker/lib/pro/books.js";
 import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js";
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
@@ -177,7 +178,6 @@ section("T5 authenticated portfolio endpoints reject cross-tenant identifiers");
 {
   check("T5 a membership change under another tenant is refused as not_found", M.applyChange(book, { op: "join", chain: 1, address: ADDR.N, source: "watched", effective_at: T0, known_at: T0 }, { tenant_id: OTHER, expected_version: book.version }).code === "not_found");
   const db = new D1(path.join(here, "..", "migrations"));
-  db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8")); // proposed tables, not migrated
   const NOW = "2026-12-16T00:00:00Z";
   await B.createBook(db, { book_id: "bk_a", org_id: "org_a", owner_user_id: "usr_a", kind: "personal", purpose: "personal_review", now: NOW });
   await B.createBook(db, { book_id: "bk_b", org_id: "org_b", owner_user_id: "usr_b", kind: "personal", purpose: "personal_review", now: NOW });
@@ -287,7 +287,7 @@ section("T10 a chart selection resolves to the cited economic transaction");
 /* ═════════════ shared usage fixtures ═════════════ */
 const NOWU = Date.parse("2026-12-15T12:00:00Z");
 const M20 = "@cf/openai/gpt-oss-20b";
-const mkLedger = (L, o = {}) => new L({ payer_id: "pay_fixture", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n, ...o });
+const mkLedger = (Ledger, o = {}) => fixturePayerLedger({ payer_id: "pay_fixture", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n, ...o }, { Ledger });
 const scope0 = (o = {}) => ({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: P.PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
   permission: true, quote_expires_at: NOWU + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const scope = (o = {}) => accepted(scope0(o));
@@ -296,7 +296,8 @@ const scope = (o = {}) => accepted(scope0(o));
 const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 
-const dispatched = (L, key, o = {}) => { const r = L.reserve({ key, scope: scope(o), now: NOWU }); L.allocate(key, [{ task: "portfolio", max_nano: r.job.max_nano }]); L.dispatch(key); return r; };
+const reserve = (ledger, args) => typeof ledger.hostedEntitlement === "function" ? reserveFixture(ledger, args) : ledger.reserve(args);
+const dispatched = (L, key, o = {}) => { const r = reserve(L, { key, scope: scope(o), now: NOWU }); L.allocate(key, [{ task: "portfolio", max_nano: r.job.max_nano }]); L.dispatch(key); return r; };
 
 /* ═════════════ T11 #856 ═════════════ */
 section("T11 plan changes do not turn included usage into billed usage");
@@ -360,7 +361,7 @@ section("T12 price-book revisions apply only from their effective date");
 /* ═════════════ T13 #858 ═════════════ */
 section("T13 concurrent requests cannot reserve the same budget twice");
 async function race(L, n, keyOf) {
-  return Promise.all(Array.from({ length: n }, (_, i) => Promise.resolve().then(() => L.reserve({ key: keyOf(i), scope: scope({ max_nano: 12_000_000n }), now: NOWU }))));
+  return Promise.all(Array.from({ length: n }, (_, i) => Promise.resolve().then(() => reserve(L, { key: keyOf(i), scope: scope({ max_nano: 12_000_000n }), now: NOWU }))));
 }
 for (const [label, root] of [["main", path.join(here, "..")], ["S15", S15], ["#898", LEDGER898]]) {
   const mod = await load(root, "worker/lib/usage-ledger.js");
@@ -394,10 +395,10 @@ for (const [label, root] of [["main", path.join(here, "..")], ["S15", S15], ["#8
   const L = mkLedger(mod.PayerLedger); dispatched(L, "q_dup");
   const priced = { nano: 400_000n, accepted_digest: "d", rate_revision: P.PRICE_BOOK.revision, callback_id: "cb_1" };
   const results = await Promise.all(Array.from({ length: 6 }, () => Promise.resolve().then(() => L.settle("q_dup", priced, NOWU))));
-  check(`T14 (${label}) six deliveries of one callback capture once`, results.filter((r) => r.charged_nano > 0n).length === 1 && L.journal.filter((e) => e.kind === "capture").length === 1 && L.statement().exact_nano === 2_000_000n, results);
+  check(`T14 (${label}) six deliveries of one callback capture once`, results.filter((r) => r.charged_nano > 0n && !r.duplicate).length === 1 && L.journal.filter((e) => e.kind === "capture").length === 1 && L.statement().exact_nano === 2_000_000n, results);
   const other = L.settle("q_dup", { ...priced, callback_id: "cb_2" }, NOWU);
   check(`T14 (${label}) a second callback id for a settled job cannot capture again`, !(other.charged_nano > 0n) && L.journal.filter((e) => e.kind === "capture").length === 1, other);
-  const L2 = mkLedger(mod.PayerLedger); L2.reserve({ key: "q_early", scope: scope(), now: NOWU }); L2.allocate("q_early", [{ task: "portfolio", max_nano: 22_950_000n }]);
+  const L2 = mkLedger(mod.PayerLedger); reserve(L2, { key: "q_early", scope: scope(), now: NOWU }); L2.allocate("q_early", [{ task: "portfolio", max_nano: 22_950_000n }]);
   L2.settle("q_early", { ...priced, callback_id: "cb_early" }, NOWU);
   L2.dispatch("q_early");
   const real = L2.settle("q_early", { ...priced, callback_id: "cb_early" }, NOWU);
@@ -424,7 +425,7 @@ section("T15 estimate, maximum and receipt stay consistent after cancellation");
     const q = ST.buildQuote(tasks, { payer_id: "pay_fixture", book_id: "book_north", tariff_multiplier: 5, remaining_allowance_nano: 60_000_000n, now: NOWU }).quote;
     check("T15 the quote's estimate is at most its maximum", BigInt(q.estimate.nano) <= BigInt(q.maximum.nano), q);
     const L = mkLedger(SL.PayerLedger);
-    const r = L.reserve({ key: "q_cancel", scope: scope({ max_nano: BigInt(q.maximum.nano) }), now: NOWU });
+    const r = reserve(L, { key: "q_cancel", scope: scope({ max_nano: BigInt(q.maximum.nano) }), now: NOWU });
     const c = L.cancel("q_cancel", NOWU);
     const rec = ST.buildReceipt(q, { lines: [], taskOf: () => null, settle: c, price_version: q.rate_revision });
     check("T15 canceled before dispatch: zero billed, the whole maximum released", r.ok && c.charged_nano === 0n && c.released_nano === BigInt(q.maximum.nano));

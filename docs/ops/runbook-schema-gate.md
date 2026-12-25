@@ -1,5 +1,12 @@
 # Runbook C: set `D1_SCHEMA_READY_THROUGH`, then turn on `--require`
 
+> **Replaced by the evidence manifest (#550).** `deploy.yml` no longer reads
+> `D1_SCHEMA_READY_THROUGH`. After migrating, follow "Evidence manifest" in
+> `docs/release-publisher.md` §7: take a read-only dump, write
+> `release/d1-evidence.json`, and merge it through a reviewed pull request.
+> The steps below are kept for the record.
+
+
 **Who runs it:** the designated owner. **Issues:** DeFiScoring/website#550,
 DeFiScoring/website#82. Prepared 2026-12-19; the variable was **not** set and
 the workflow was **not** changed.

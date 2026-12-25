@@ -8,10 +8,10 @@
   "partial": 4,
   "gap": 0,
   "not_recorded": {
-   "back": 18,
-   "empty": 57,
-   "failure": 24,
-   "recovery": 57
+   "back": 0,
+   "empty": 0,
+   "failure": 0,
+   "recovery": 0
   },
   "no_phone_frame": 0,
   "no_desktop_frame": 0,
@@ -56,21 +56,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U034",
-     "U035",
-     "U036",
-     "U037"
-    ],
-    "failure": [
-     "U037"
-    ],
-    "recovery": [
-     "U034",
-     "U035",
-     "U036",
-     "U037"
-    ]
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass1/DeskOverview",
@@ -81,7 +69,9 @@
     "pass3/T26Status",
     "pass5/P01",
     "pass5/P01_1440",
-    "pass5/P01_320"
+    "pass5/P01_320",
+    "pass5/P03",
+    "pass5/P03_1440"
    ]
   },
   "718": {
@@ -97,22 +87,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U038",
-     "U039",
-     "U040",
-     "U041"
-    ],
-    "failure": [
-     "U039",
-     "U041"
-    ],
-    "recovery": [
-     "U038",
-     "U039",
-     "U040",
-     "U041"
-    ]
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass1/DeskOverview",
@@ -142,23 +119,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U002",
-     "U006",
-     "U042",
-     "U043",
-     "U044",
-     "U045"
-    ],
+    "empty": [],
     "failure": [],
-    "recovery": [
-     "U002",
-     "U006",
-     "U042",
-     "U043",
-     "U044",
-     "U045"
-    ]
+    "recovery": []
    },
    "boards": [
     "pass1/DeskOverview",
@@ -187,19 +150,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U046",
-     "U047",
-     "U048",
-     "U050"
-    ],
+    "empty": [],
     "failure": [],
-    "recovery": [
-     "U046",
-     "U047",
-     "U048",
-     "U050"
-    ]
+    "recovery": []
    },
    "boards": [
     "pass1/DeskOverview",
@@ -225,31 +178,19 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U005",
-     "U051",
-     "U053",
-     "U054",
-     "U055",
-     "U056"
-    ],
+    "empty": [],
     "failure": [],
-    "recovery": [
-     "U005",
-     "U051",
-     "U053",
-     "U054",
-     "U055",
-     "U056"
-    ]
+    "recovery": []
    },
    "boards": [
     "pass1/Alerts",
     "pass1/Evidence",
     "pass3/K4AWatchDesk",
     "pass3/K4AWatchPhone",
+    "pass3/T26Status",
     "pass5/P05",
     "pass5/P05_1440",
+    "pass5/P06",
     "pass5/P06_1440"
    ]
   },
@@ -266,21 +207,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U057",
-     "U058",
-     "U059",
-     "U060",
-     "U061"
-    ],
+    "empty": [],
     "failure": [],
-    "recovery": [
-     "U057",
-     "U058",
-     "U059",
-     "U060",
-     "U061"
-    ]
+    "recovery": []
    },
    "boards": [
     "pass1/DeskOverview",
@@ -291,6 +220,8 @@
     "pass3/K4AWatchPhone",
     "pass3/T26Methods",
     "pass3/T26Status",
+    "pass5/P03",
+    "pass5/P03_1440",
     "pass5/P06",
     "pass5/P06_1440"
    ]
@@ -307,40 +238,17 @@
    "no_desktop": [],
    "tested": 0,
    "not_recorded": {
-    "back": [
-     "U062",
-     "U064",
-     "U065",
-     "U066",
-     "U067"
-    ],
-    "empty": [
-     "U062",
-     "U064",
-     "U065",
-     "U066",
-     "U067"
-    ],
-    "failure": [
-     "U062",
-     "U064",
-     "U065",
-     "U066",
-     "U067"
-    ],
-    "recovery": [
-     "U062",
-     "U064",
-     "U065",
-     "U066",
-     "U067"
-    ]
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass2/AdvisorDesk",
     "pass2/Main",
     "pass3/K4CReviewPhone",
     "pass3/K4CSetupDesk",
+    "pass3/V19Desk",
     "pass4/A07Desk",
     "pass4/A07Phone"
    ]
@@ -358,35 +266,9 @@
    "tested": 0,
    "not_recorded": {
     "back": [],
-    "empty": [
-     "U020",
-     "U068",
-     "U069",
-     "U070",
-     "U071",
-     "U072",
-     "U073",
-     "U074",
-     "U075",
-     "U076"
-    ],
-    "failure": [
-     "U068",
-     "U070",
-     "U072"
-    ],
-    "recovery": [
-     "U020",
-     "U068",
-     "U069",
-     "U070",
-     "U071",
-     "U072",
-     "U073",
-     "U074",
-     "U075",
-     "U076"
-    ]
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass1/Report",
@@ -413,30 +295,10 @@
    "no_desktop": [],
    "tested": 0,
    "not_recorded": {
-    "back": [
-     "U077",
-     "U078",
-     "U079",
-     "U080"
-    ],
-    "empty": [
-     "U077",
-     "U078",
-     "U079",
-     "U080"
-    ],
-    "failure": [
-     "U077",
-     "U078",
-     "U079",
-     "U080"
-    ],
-    "recovery": [
-     "U077",
-     "U078",
-     "U079",
-     "U080"
-    ]
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass2/PlansDesk",
@@ -458,34 +320,10 @@
    "no_desktop": [],
    "tested": 0,
    "not_recorded": {
-    "back": [
-     "U081",
-     "U082",
-     "U084",
-     "U085",
-     "U086"
-    ],
-    "empty": [
-     "U081",
-     "U082",
-     "U084",
-     "U085",
-     "U086"
-    ],
-    "failure": [
-     "U081",
-     "U082",
-     "U084",
-     "U085",
-     "U086"
-    ],
-    "recovery": [
-     "U081",
-     "U082",
-     "U084",
-     "U085",
-     "U086"
-    ]
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass2/DevDesk",
@@ -493,6 +331,7 @@
     "pass3/G22Embed",
     "pass3/G22Phone",
     "pass3/K4CPlansDevPhone",
+    "pass3/T26Methods",
     "pass4/D10Phone"
    ]
   },
@@ -508,30 +347,10 @@
    "no_desktop": [],
    "tested": 0,
    "not_recorded": {
-    "back": [
-     "U087",
-     "U090",
-     "U091",
-     "U092"
-    ],
-    "empty": [
-     "U087",
-     "U090",
-     "U091",
-     "U092"
-    ],
-    "failure": [
-     "U087",
-     "U090",
-     "U091",
-     "U092"
-    ],
-    "recovery": [
-     "U087",
-     "U090",
-     "U091",
-     "U092"
-    ]
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
    },
    "boards": [
     "pass2/Connections",
@@ -925,14 +744,12 @@
    "desktop": [
     "pass5/P01_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "No wallet needed",
-   "recovery": null,
+   "back": "Not applicable: Landing is the first public screen; no earlier screen",
+   "empty": "Not applicable: Fixed public page; it has no user data that could be empty",
+   "failure": "Landing failed to render; not a risk event, not a zero",
+   "recovery": "Retry reloads the landing and gives the time and reading date",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -946,19 +763,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Main"
+    "pass1/Main",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Missing exposure shown",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Not applicable: Sample book is a fixed fixture of three positions",
+   "failure": "Sample view failed; last good reading kept with its date",
+   "recovery": "Retry reloads the sample and states the time and reading date",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -979,14 +796,12 @@
    "desktop": [
     "pass5/P01_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Invalid, other chain",
-   "recovery": null,
+   "back": "Explore sample portfolio returns from a result to the landing",
+   "empty": "Address has no Aave V3 Core positions; observed, not zero",
+   "failure": "Invalid address, checks paused, or no connection",
+   "recovery": "Try again reconnects and states when it loaded",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1005,15 +820,12 @@
    "desktop": [
     "pass3/T26Status"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header link back to the journey hub",
+   "empty": "Not applicable: Fixed list: 1 supported and 24 unsupported networks",
+   "failure": "Network list could not be checked; last list kept with its date",
+   "recovery": "Try again reloads the network list and states when",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1036,14 +848,12 @@
     "pass5/P02_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Dismiss and reopen",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No book, position or watched address yet",
+   "failure": "Connection lost while adding an address; nothing sent",
+   "recovery": "Try again reconnects; getting started returns with scope kept",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1062,15 +872,12 @@
    "desktop": [
     "pass3/I20Desk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header link to the hub, or explore without signing in",
+   "empty": "Not applicable: Email code is always offered, so options are never empty",
+   "failure": "Code does not match, sign-in paused, or no connection",
+   "recovery": "Use a recovery code or reconnect, with the result stated",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1084,19 +891,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/PhoneNav"
+    "pass1/PhoneNav",
+    "pass5/P02"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P02_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Back links on detail screens",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Link opens a view with no book, position or address yet",
+   "failure": "Link not permitted for this role; no details shown",
+   "recovery": "Return to Overview, or Retry with the same filters kept",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1115,15 +922,12 @@
    "desktop": [
     "pass3/W14Desk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar or side navigation; hub link on the wallet boards",
+   "empty": "No linked wallets; a public address can be watched instead",
+   "failure": "Ownership proof refused, or the wallet is already linked",
+   "recovery": "Open the linked wallet or enter another address; nothing added",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1137,19 +941,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Stale at 12:02, missing price, unsupported",
-   "recovery": null,
+   "back": "Overview is a top-level tab; tab bar on phone, side rail on desktop",
+   "empty": "No positions or watched addresses yet; not a zero exposure",
+   "failure": "View failed to render; last good reading dated 12:00:00 UTC",
+   "recovery": "Retry loads the view and says when it was retried",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1175,14 +979,12 @@
     "pass3/K4AWatchDesk",
     "pass5/P02_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Invalid address, other chain",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop; watch form has Cancel",
+   "empty": "No watched addresses yet; add one, nothing counted as zero",
+   "failure": "Invalid address, or connection lost while adding; entry is kept",
+   "recovery": "Correct the address and watch it, or Try again after a lost connection",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1196,19 +998,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Unknown not zero",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No positions in the book; no total is drawn and it is not zero",
+   "failure": "Totals paused when stale; no totals when the view fails",
+   "recovery": "Retry reloads the summary with totals dated 12:00:00 UTC",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1222,19 +1024,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "P-02, P-03 queue",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "Nothing in the review queue; data gaps stay listed",
+   "failure": "Queue row goes stale with its last dated reading, or view fails",
+   "recovery": "Retry loads the queues again and gives the time",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1256,14 +1058,12 @@
     "pass5/P03_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Unknown buffers after known",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "Nothing measured to sort; unmeasured rows never sorted as zero",
+   "failure": "Current buffer hidden when stale; list withheld if the view fails",
+   "recovery": "Retry loads the list and its sort control again",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1286,14 +1086,12 @@
     "pass5/P03_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Governance not observed",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No change since your last look; same reading, nothing to attribute",
+   "failure": "Change cannot be computed or compared; cause and time are given",
+   "recovery": "Retry loads the change summary again and gives the time",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1307,19 +1105,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Stress"
+    "pass1/Stress",
+    "pass5/P04"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P04_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Frozen inputs",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop; phone also has a back arrow",
+   "empty": "No open position in this book, so no loan or collateral to show",
+   "failure": "Collateral withheld when its price is missing; or the view fails",
+   "recovery": "Retry reloads the detail; Reset inputs restores the priced values",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1333,19 +1131,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Stress"
+    "pass1/Stress",
+    "pass5/P04"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P04_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Invalid input",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No open position, so no health factor or LTV; not a zero",
+   "failure": "Input not usable or price missing; HF and LTV are withheld",
+   "recovery": "Reset inputs restores HF 1.25 and LTV 64.00%",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1364,14 +1162,12 @@
    "desktop": [
     "pass3/F18Desk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Single-price control disabled",
-   "recovery": null,
+   "back": "Back to Position from the scenario book",
+   "empty": "Book has no holdings, so there is nothing to shock; blank, not 0",
+   "failure": "A price read failed; scenario uses known values and says so",
+   "recovery": "Retry the price read; the holding is valued again with a time",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1418,14 +1214,12 @@
     "pass5/P04_1440",
     "pass3/K4AStressDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "No debt state",
-   "recovery": null,
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No open position; separate from a position with no debt",
+   "failure": "Unusable debt value is refused, not read as zero debt",
+   "recovery": "Reset inputs restores the $8,000 debt and HF 1.25",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1445,14 +1239,12 @@
    "desktop": [
     "pass5/P05_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Retraction, duplicate, interrupted feed",
-   "recovery": null,
+   "back": "Phone tab bar, desktop left rail; Overview is one press away",
+   "empty": "No alert rules and no incidents yet; P-02 and P-03 not monitored",
+   "failure": "View failed to load, offline, or readings interrupted",
+   "recovery": "Retry or Try again reloads alerts and says so",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1472,14 +1264,12 @@
    "desktop": [
     "pass5/P05_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Test preview, no-data rule",
-   "recovery": null,
+   "back": "Inbox tab on phone; tab bar or left rail to other areas",
+   "empty": "No alert rules yet, with Create a rule",
+   "failure": "Rule cannot be evaluated when an input is missing; not shown as clear",
+   "recovery": "Try again reloads the rule form; the entered threshold is kept",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1524,14 +1314,12 @@
    "desktop": [
     "pass5/P05_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Empty state before 12:05",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No incidents yet, and that is not the same as no risk",
+   "failure": "Inbox failed to load, or monitoring interrupted",
+   "recovery": "Retry reloads the inbox and states the result",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1552,14 +1340,12 @@
     "pass5/P05_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Retracted event struck through",
-   "recovery": null,
+   "back": "Inbox tab on phone; inbox beside the timeline and rail on desktop",
+   "empty": "No incidents yet",
+   "failure": "Incident view failed to load; not a risk event, not zero",
+   "recovery": "Retry reopens the incident with its full timeline",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1575,20 +1361,20 @@
    "phone": [
     "pass1/Alerts",
     "pass1/Evidence",
-    "pass5/P05"
+    "pass5/P05",
+    "pass5/P06"
    ],
    "desktop": [
     "pass5/P05_1440",
-    "pass5/P06_1440"
+    "pass5/P06_1440",
+    "pass3/T26Status"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Replacement linked",
-   "recovery": null,
+   "back": "Inbox tab, tab bar or left rail",
+   "empty": "No corrections to this record",
+   "failure": "EX-103 withdrawn because its block was replaced",
+   "recovery": "Follow the replacement opens EX-104",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1610,14 +1396,12 @@
     "pass5/P05_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Acknowledge only",
-   "recovery": null,
+   "back": "Inbox tab, tab bar or left rail; Cancel closes reassign",
+   "empty": "No incidents yet, so nothing to acknowledge",
+   "failure": "Escalation stops with no backup after Reviewer 1; INC-7 stays open",
+   "recovery": "Owner acknowledges after escalation stopped; result is timed",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1640,14 +1424,12 @@
     "pass3/K4AStressDesk",
     "pass5/P06_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Scales never combined",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No scale term matches the search; Clear search restores the list",
+   "failure": "Scores view failed to load; not a zero",
+   "recovery": "Retry reloads the page with both scale definitions",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1669,14 +1451,12 @@
     "pass5/P06_1440",
     "pass3/K4AWatchDesk"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Model unchanged",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record for this position, so nothing to compare",
+   "failure": "Comparison withheld: the two readings used different models",
+   "recovery": "Re-run both readings with hf-demo.1, then compare",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1690,19 +1470,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Evidence"
+    "pass1/Evidence",
+    "pass5/P06"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P06_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Full values on demand",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record for this position",
+   "failure": "A required input could not be read, or the view failed to load",
+   "recovery": "Retry reloads the evidence record with its date",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1723,14 +1503,12 @@
     "pass5/P06_1440",
     "pass3/T26Status"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "EX-103 retracted",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No corrections to this record",
+   "failure": "Corrections could not be loaded; never shown as normal",
+   "recovery": "Retry reloads the record with its correction row",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1744,19 +1522,21 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Evidence"
+    "pass1/Evidence",
+    "pass5/P03",
+    "pass5/P06"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440",
+    "pass5/P06_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Missing governance",
-   "recovery": null,
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record; the score stays withheld",
+   "failure": "Insufficient coverage: required input missing, score withheld",
+   "recovery": "Check again for the missing price; result dated, value withheld",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1770,21 +1550,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Hub link in the workspace header",
+   "empty": "No client books yet; create a client alias to start one",
+   "failure": "Client books did not load; no book is shown as active",
+   "recovery": "Try again reloads the client books and states the time",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1823,21 +1601,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Stay on Book North, or the Hub link",
+   "empty": "No active book, so there is nothing to switch to",
+   "failure": "Switched to a book with expired consent; positions hidden",
+   "recovery": "Switch to Book North restores an allowed book",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1858,16 +1634,12 @@
     "pass2/AdvisorDesk",
     "pass4/A07Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Hub link in the workspace header",
+   "empty": "Nothing is assigned in this book",
+   "failure": "Assignments did not load; owners are not shown",
+   "recovery": "Try again reloads the assignment queue",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1881,21 +1653,21 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone",
+    "pass3/K4CReviewPhone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk",
+    "pass3/V19Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Hub link, or Back to the journey hub",
+   "empty": "Nothing is waiting for review",
+   "failure": "Queue unavailable; no out-of-date order is shown",
+   "recovery": "Retry loads the queue again with its 4 items",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1909,21 +1681,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Hub link; Back to the hub when access is refused",
+   "empty": "No report has been issued to this viewer yet",
+   "failure": "No access to this report; its existence is not revealed",
+   "recovery": "Ask for access, with a stated result",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1946,14 +1716,12 @@
     "pass3/S17Dossier",
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Failed render, expired link",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No reports or drafts yet; export toolkit still available",
+   "failure": "Server render failed; nothing issued, draft kept",
+   "recovery": "Retry render completes; the draft was not changed",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -1975,15 +1743,12 @@
     "pass5/P08_1440",
     "pass3/K4BTemplates"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No house templates saved yet; built-in ones are listed",
+   "failure": "House templates did not load (TPL-503); built-ins still work",
+   "recovery": "Retry loading house templates; draft unchanged",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2004,14 +1769,12 @@
    "desktop": [
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Toggle, reorder",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No sections chosen; turn one on to see the report",
+   "failure": "No connection; nothing sent, what you entered is kept",
+   "recovery": "Try again reopens the editor with the draft unchanged",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2034,15 +1797,12 @@
     "pass5/P08_1440",
     "pass3/K4BTemplates"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Not applicable: Every report has a client ID, so there is always a field to redact",
+   "failure": "One field could not be classified; it is withheld",
+   "recovery": "Keep the note withheld; the client copy is cleared to continue",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2063,14 +1823,12 @@
    "desktop": [
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Pinned EX-104",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Nothing to preview: every section is off",
+   "failure": "Render failed; nothing issued and the draft is kept",
+   "recovery": "Retry render restores the preview at the same frozen time",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2093,15 +1851,12 @@
     "pass3/K4BPrint",
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Nothing to print: every section is off in this draft",
+   "failure": "Print layout failed (RND-500); the draft is saved",
+   "recovery": "Retry render: rendered on attempt 2, same frozen version",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2124,14 +1879,12 @@
    "desktop": [
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Unknown values left empty with reason",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No sections chosen; the files still list all 3 positions",
+   "failure": "The file was not made; nothing was saved or uploaded",
+   "recovery": "Make the file again; same frozen draft, stated result",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2153,14 +1906,12 @@
     "pass5/P08_1440",
     "pass3/K4BPrint"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Complete assessment blocked",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No coverage exceptions: every position was assessed",
+   "failure": "Render failed; the packet was not issued",
+   "recovery": "Retry render, then issue the exceptions-only report",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2183,14 +1934,12 @@
     "pass3/K4BTemplates",
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Disabled without consent",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No consent recorded, so no archive can be requested",
+   "failure": "Consent withdrawn or expired; no new archive",
+   "recovery": "Record new consent; the consent gate is met again",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2214,14 +1963,12 @@
     "pass3/K4BPrint",
     "pass5/P08_1440"
    ],
-   "back": "Tab bar or back link (pass 1)",
-   "empty": null,
-   "failure": "Retry action not drawn",
-   "recovery": null,
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No render job or attempts yet",
+   "failure": "Job RJ-31 failed, attempt 1 of 3; the draft is saved",
+   "recovery": "Retry render succeeds; after 3 failures, hand to a reviewer",
    "unresolved": [],
    "open": [
-    "empty state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2264,16 +2011,12 @@
    "desktop": [
     "pass2/PlansDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar or side navigation; the pass 2 phone board has a back link",
+   "empty": "No plans listed; current plan and access unchanged",
+   "failure": "Plans page failed to load; no plan facts shown",
+   "recovery": "Retry reloads the page and states the time it recovered",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2287,22 +2030,20 @@
    "status": "Partial",
    "test": "Untested",
    "phone": [
-    "pass2/PlansPhone"
+    "pass2/PlansPhone",
+    "pass5/P09"
    ],
    "desktop": [
-    "pass2/PlansDesk"
+    "pass2/PlansDesk",
+    "pass5/P09_1440"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar or side navigation; the pass 2 phone board has a back link",
+   "empty": "No plan features listed; unset ones say [NOT SET]",
+   "failure": "Plans page failed to load; no entitlement is shown or guessed",
+   "recovery": "Retry reloads the feature rows and states the time",
    "unresolved": [],
    "open": [
     "partial",
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2323,16 +2064,12 @@
     "pass2/PlansDesk",
     "pass5/P09_1440"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar or side navigation; the preview can be hidden again",
+   "empty": "Nothing over the Pro limits, so the downgrade removes nothing",
+   "failure": "Plans page failed to load; no downgrade impact is shown",
+   "recovery": "Retry reloads the page; the downgrade preview can be opened again",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2353,16 +2090,12 @@
     "pass2/PlansDesk",
     "pass5/P09_1440"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Tab bar or side navigation",
+   "empty": "No API requests used yet this month: a counted 0",
+   "failure": "Usage could not be loaded: Unavailable, not 0; limit still applies",
+   "recovery": "Retry loading usage; the figure returns with its load time",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2382,16 +2115,12 @@
    "desktop": [
     "pass2/DevDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links: Plans, Hub",
+   "empty": "No request yet; create a key first (401 without one)",
+   "failure": "Request refused: 429, 422 or 503, with null and never 0",
+   "recovery": "After a 429, wait 30 s and retry; the 200 response is shown",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2412,16 +2141,12 @@
    "desktop": [
     "pass2/DevDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links: Plans, Hub",
+   "empty": "No sandbox key yet; create a read-only key",
+   "failure": "Key revoked: calls fail at once with 401",
+   "recovery": "Create a new key; the old one stays revoked",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2465,16 +2190,12 @@
    "desktop": [
     "pass2/DevDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links: Plans, Hub",
+   "empty": "No response yet; send a request or create a key",
+   "failure": "422, 429 and 503 each give a reason and value null, never 0",
+   "recovery": "Retry after a 429 gives a 200; a 503 can be checked again",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2494,18 +2215,15 @@
    "desktop": [
     "pass2/DevDesk",
     "pass2/Embed",
-    "pass3/G22Embed"
+    "pass3/G22Embed",
+    "pass3/T26Methods"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links: Hub on phone; Portal and Hub on desktop",
+   "empty": "Not applicable: A method link is a fixed reference beside a rating, not a list",
+   "failure": "The link has no model card; nothing is invented in its place",
+   "recovery": "Open the model index, or report the broken link",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2519,21 +2237,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Embed"
+    "pass2/Embed",
+    "pass3/K4CPlansDevPhone"
    ],
    "desktop": [
-    "pass2/Embed"
+    "pass2/Embed",
+    "pass3/G22Embed"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links: Hub on phone; Portal and Hub on desktop",
+   "empty": "No value to show: Unavailable with the reason, not 0",
+   "failure": "Retracted or stale: the value is withheld and dated",
+   "recovery": "The corrected value replaces the retracted one and names both records",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2554,16 +2270,12 @@
     "pass4/M11Desk",
     "pass3/K4CSetupDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links to the hub or workspace",
+   "empty": "Nothing connected yet: choose client, scope and end date",
+   "failure": "The ChatGPT grant ended, or external sharing is off",
+   "recovery": "Start a new grant with a fresh preview; nothing carries over",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2631,16 +2343,12 @@
    "desktop": [
     "pass4/M11Desk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Cancel · issue nothing; returns to setup with choices kept",
+   "empty": "Nothing would leave: external sharing is off",
+   "failure": "Approval got no reply: no grant issued and nothing shared",
+   "recovery": "Retry approval; one grant is made and its end date is shown",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2658,18 +2366,15 @@
     "pass4/M11Phone"
    ],
    "desktop": [
-    "pass4/M11Desk"
+    "pass4/M11Desk",
+    "pass3/K4CSetupDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Keep it cancels the revoke; header link to the grant or hub",
+   "empty": "No reads yet; nothing has left DeFi Scoring",
+   "failure": "Offline: cannot revoke; the grant is unchanged and dated",
+   "recovery": "Reconnect: the grant list is current again and revoke is available",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2690,16 +2395,12 @@
     "pass4/M11Desk",
     "pass3/K4CSetupDesk"
    ],
-   "back": null,
-   "empty": null,
-   "failure": null,
-   "recovery": null,
+   "back": "Header links to the hub or workspace",
+   "empty": "Not applicable: The setting is always either on or off",
+   "failure": "Internal only was not saved; the previous setting still applies",
+   "recovery": "Retry the change; the saved setting and time are shown",
    "unresolved": [],
    "open": [
-    "back path not recorded",
-    "empty state not recorded",
-    "failure state not recorded",
-    "recovery state not recorded",
     "untested with people or devices"
    ]
   },
@@ -2997,8 +2698,8 @@
    ],
    "back": "Back arrow to Main.dc.html on phone; Journey hub link on desktop",
    "empty": "Empty new address: Not scored, no onchain history (observed), not a zero score",
-   "failure": "Source failure: every pillar Unavailable and Not scored, nothing counted as 50 or 0. Missing governance: strict shows Insufficient coverage, legacy neutral 50 (626) shown only as the existing behaviour",
-   "recovery": "Retry the read leads to Recovered (block 24,000,012, score 629); a stale score is withheld until a newer block",
+   "failure": "Source failure: every pillar Unavailable and Not scored, nothing counted as 50 or 0. Missing governance: strict shows Insufficient coverage, legacy neutral 50 (562) shown only as the existing behaviour",
+   "recovery": "Retry the read leads to Recovered (block 24,000,012): Portfolio Health was not re-read, so the score stays withheld; a stale score is withheld until a newer block",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3116,8 +2817,8 @@
     "pass3/W14Desk"
    ],
    "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
-   "empty": "Real zero: GV-1 answered 0 votes, sub-score 30, wallet credit 615 (comparison table)",
-   "failure": "GV-1 not answering since 11:20:00: Unavailable, strict score withheld, legacy neutral 50 (626) shown only as the existing behaviour",
+   "empty": "Real zero: GV-1 answered 0 votes, sub-score 30, wallet credit 551 (comparison table)",
+   "failure": "GV-1 not answering since 11:20:00: Unavailable, strict score withheld, legacy neutral 50 (562) shown only as the existing behaviour",
    "recovery": "Source answers and the strict score returns",
    "unresolved": [],
    "open": [
@@ -3917,7 +3618,7 @@
    "desktop": [
     "pass3/S17Nft"
    ],
-   "back": "Back to the RWA dossier (C-017 · 1–15 Dec) and the Journey hub",
+   "back": "Back to the RWA dossier in the client and period it was opened from, and the Journey hub",
    "empty": "NC-4 with no sales: not estimated, not zero (desktop)",
    "failure": "MS-1 listings unavailable, stale at 12:02 (phone depth withheld too), thin-market abstention, NC-3 unsupported",
    "recovery": "Retry the MS-1 read leads to the recovered state (desktop)",
@@ -4192,7 +3893,7 @@
    "back": "Queue list (selection kept), Journey hub",
    "empty": "Empty queue with today's disposition counts and a link to the library",
    "failure": "Queue unavailable; conflict when another reviewer acted first; blocked item (consent expired) cannot be approved",
-   "recovery": "Retry; Reload item (draft comment kept); escalate or reject the blocked item",
+   "recovery": "Retry; Reload item (draft comment kept); request changes on, escalate or reject the blocked item",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4724,7 +4425,7 @@
    ],
    "back": "Stage list",
    "empty": "Free seats read 'Free seat · Available under EC-0193'",
-   "failure": "Inviting a 4th person shows a gold capacity warning and never queues silently; the analyst view has the controls disabled",
+   "failure": "Inviting a 4th person shows a gold capacity warning and never queues silently; the analyst view shows no seats, plan or contract details",
    "recovery": "Free a seat, or request more through a quote change ([PRORATION RULE])",
    "unresolved": [],
    "open": [
@@ -5380,7 +5081,7 @@
    "back": "Same page",
    "empty": "Each group shows 'not reviewed' or the review time; at the restored clock all are reviewed at 12:12:05",
    "failure": "DL-01 chain ID 11155111, DL-02 config rev 13, DL-03 missing observed_at; none published",
-   "recovery": "Mark reviewed (messages stay held); requeue only through the reviewed flow",
+   "recovery": "Mark reviewed (messages stay held); requeue and discard are not designed",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -5735,7 +5436,8 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass3/M25Phone"
+    "pass3/M25Phone",
+    "pass3/M25Review"
    ],
    "desktop": [
     "pass3/M25Registry"
@@ -5931,6 +5633,7 @@
     "pass3/T26Phone"
    ],
    "desktop": [
+    "pass3/T26Methods",
     "pass3/T26Status",
     "pass3/T26Help"
    ],

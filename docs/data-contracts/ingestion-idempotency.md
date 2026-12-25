@@ -21,7 +21,9 @@ Each rule below names the fixture in `test/ingest-contract.mjs` that proves it.
    - block N is first read with one hash, and the tip then regresses by one block;
    - after the tip returns to N, re-reading block N gives a replacement hash, which is a new key applied once;
    - `reconcileReorg` keeps the replaced row and marks it `orphaned` with `reorg:<run>:<canonical hash>`, and `latestOf` returns the canonical block;
-   - a second replay changes nothing.
+   - a second replay changes nothing;
+   - if the chain returns to the first block, its last revision is appended again as current (`canonical_again`). Row states only move forward, so the orphaned row stays;
+   - a page's own `block` counts too, so a replacement with no observations still retires the old rows. A block that names no `chain_id` uses the one chain the source has at that height, and is refused if there are several.
 
    Per-chain finality depth comes from #115.
 9. **Restatements.** Different content under an existing key becomes a new revision `n+1` with `supersedes` set to the previous hash, `reason: "restatement"` and its own ingestion time. The previous revision is kept and marked `superseded`. A published snapshot references exact `(key, revision, content_hash)` triples and is never rewritten. Fixture `restated-tvl` (dataset `restatement`): the first and restated TVL are both kept as two revisions with distinct ingestion times. The published snapshot is byte-identical before and after, and re-reading the restated value is a duplicate. A correction back to an earlier value is still a new revision.
@@ -69,5 +71,6 @@ Every replayed request must match its dataset. The suite fails if any request is
 ## Not in this version
 
 - The migration (#175 table, #200 slot).
-- Wiring into scheduled jobs (session 07, #142–#146).
+- Adapters. Forward ingestion and backfill both have the `contract` sink ([`ingest.md`](ingest.md#the-contract-sink)), but no real adapter supplies envelopes yet.
+- Late marking through the sink. It passes no published as-of, so no row is flagged `late` until the authoritative cohort record is decided (#198).
 - Exporting to `pit-archive/1` JSONL, offered to #245.
