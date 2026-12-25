@@ -11,6 +11,7 @@ import { handleSavedViews } from "../../worker/handlers/saved-views.js";
 import { signSessionToken } from "../../worker/lib/auth.js";
 import { collectAccountExport } from "../../worker/lib/account-export.js";
 import { eraseAccountRiskData } from "../../worker/lib/account-delete.js";
+import { D1PortfolioStore } from "../../worker/lib/portfolio-store-d1.js";
 
 const require = createRequire(import.meta.url);
 const KEY = "test-session-key", DAY = 86_400_000;
@@ -143,6 +144,33 @@ export async function savedViewChecks(check, ROOT) {
   check("changes: a text filter cannot be applied to a snapshot, and the answer says so", (await n(saved.q)).filters_not_applied.join() === "q" && (await n(saved.b)).filters_not_applied.length === 0);
   check("changes: a pinned view and a screen without snapshots are refused, not counted", (await call("GET", `/${pin.body.id}/changes`)).body.error === "not_live" &&
     (await call("GET", `/${(await call("POST", "", { kind: "watchlist", name: "W", params: {} })).body.id}/changes`)).body.error === "changes_not_available");
+
+  /* ---------- a portfolio pinned to one stored run ---------- */
+  {
+    const p = fresh(), view = caller(p), PF = "prt_" + "a".repeat(26), PB = "prt_" + "b".repeat(26), AST = "ast_" + "1".repeat(26);
+    for (const [x, u] of [[PF, "usr_a"], [PB, "usr_b"]]) p.db.prepare("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, ?, 'Fixture', 'USD', 1, 1)").run(x, u);
+    const store = new D1PortfolioStore(p, { clock: () => clock });
+    const run = (u, x, value, as_of) => store.saveLookthroughRun(u, x, { rows: [{ position_id: "p1", source_id: "s1", chain: "ethereum", asset_id: AST, quantity: "1", read: "ok", value }],
+      graph: { registry_version: "reg_1", graph: { [AST]: { label: "One" } } }, price_snapshot_id: "snap_1", as_of });
+    const first = await run("usr_a", PF, "100", "2026-11-20T23:00:00Z"), theirs = await run("usr_b", PB, "7", "2026-11-20T00:00:00Z");
+    await run("usr_a", PF, "200", "2026-11-24T00:00:00Z");
+    const body = (o = {}) => ({ kind: "portfolio", name: "Pinned book", params: { id: PF, run: first.lookthrough_id }, pin_mode: "pinned", ...o });
+    const ok = await view("POST", "", body());
+    check("portfolio pin: stores the named run and its date, not the newest one", first.ok && ok.status === 201 && ok.body.pinned_snapshot_id === first.lookthrough_id && ok.body.pinned_as_of === "2026-11-20" && ok.body.retained === true && !("run" in ok.body.params), ok);
+    check("portfolio pin: opening it gives the page address with that run", V.open("portfolio", ok.body).href === `/research/portfolio/?id=${PF}&run=${first.lookthrough_id}`, V.open("portfolio", ok.body));
+    const f = async (o) => { const r = await view("POST", "", body({ name: "X", ...o })); return [r.status, r.body.error, (r.body.fields || []).join()].join(" ").trim(); };
+    const refusals = [await f({ params: { id: PF } }), await f({ params: { run: first.lookthrough_id } }), await f({ params: { id: PF, run: "latest" } }), await f({ as_of: "2026-11-20" }), await f({ params: { id: PF, run: first.lookthrough_id, depth: "1" } })];
+    check("portfolio pin: a missing or malformed run or portfolio, or a date or depth beside the run, is refused by name", refusals.join("|") === "400 invalid_params run|400 invalid_params id|400 invalid_params run|400 invalid_params as_of|400 invalid_params depth", refusals);
+    const stolen = [await f({ params: { id: PB, run: theirs.lookthrough_id } }), await f({ params: { id: PF, run: theirs.lookthrough_id } }), await f({ params: { id: PF, run: "lkt_" + "0".repeat(32) } })];
+    check("portfolio pin: another account's run and a run that does not exist are the same 410, and nothing is saved", stolen.every((x) => x === "410 snapshot_not_retained") && count(p) === 1, stolen);
+    check("portfolio pin: it has no change count", (await view("GET", `/${ok.body.id}/changes`)).body.error === "not_live");
+    p.db.prepare("DELETE FROM portfolio_lookthrough_runs WHERE lookthrough_id = ?").run(first.lookthrough_id);
+    const lostRun = (await view("GET", "")).body.views[0];
+    check("portfolio pin: when the run is gone it reads retained: false and names no other run", lostRun.retained === false && lostRun.nearest_retained_as_of === null && lostRun.pinned_snapshot_id === first.lookthrough_id, lostRun);
+    p.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE scenario_runs; DROP TABLE portfolio_exposures; DROP TABLE portfolio_lookthrough_runs");
+    const listed = await view("GET", "");
+    check("portfolio pin: without migration 0066 the list still loads and a pin is refused", listed.status === 200 && listed.body.views[0].retained === false && await f() === "410 snapshot_not_retained", listed);
+  }
 
   /* ---------- quota, export, deletion ---------- */
   const q = fresh(), small = caller(q, 1);
