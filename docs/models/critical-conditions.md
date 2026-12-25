@@ -64,7 +64,7 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 ## Not yet done
 
 - The vocabulary is a draft. People still have to review it against the class cards.
-- The ranking and watchlist payloads, and the ranking export, do not carry the field, so those citations say nothing about conditions.
+- The ranking API (`/api/v1/rankings`) serves no rating, and the asset watchlist has no API route yet. There is nothing to attach a condition to, so those citations say nothing about conditions. Whoever adds a rating to either payload adds `critical_condition` beside it; the pages already read that field.
 - Automatic detection is out of scope (#188–#191, #201).
 
 History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time. 2026-12-23, storage (migration 0048), citation, research export and the legacy protocol score.

@@ -28,6 +28,15 @@ const M20 = "@cf/openai/gpt-oss-20b", M120 = "@cf/openai/gpt-oss-120b", REV = P.
 const CLOCK = Date.parse("2026-12-15T12:02:00Z"); // the simulated clock of the #713 boards
 
 const plain = (v) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x instanceof Map ? Object.fromEntries(x) : x)));
+const sampleLedger = (init) => new PayerLedger(init, { readHostedAuthority: ({ member_id, book_id }) =>
+  member_id === "m_owner" && book_id === "book_north" ? {
+    account_kind: "pro", policy_version: init.policy_version, flag: true, hosted_opt_in: true, version: 1,
+  } : null });
+const reserveSample = (ledger, key, scope, now) => {
+  const auth = ledger.hostedEntitlement(scope);
+  if (!auth.ok) throw new Error(`Synthetic entitlement refused: ${auth.code}`);
+  return ledger.reserve({ key, scope: { ...scope, entitlement_ref: auth.entitlement_ref }, now });
+};
 
 export function build() {
   // ── #856 plan rights for a Pro account with no AI balance ────────────────
@@ -39,7 +48,7 @@ export function build() {
     ["hosted_specialist_run", "Hosted AI review"],
   ];
   const right = (kind, [action, label], flag) => {
-    const d = PR.decide(kind, action, { flag, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: false, legacy_used_today: 0 });
+    const d = PR.decide(kind, action, { flag, flags: { pro_reports: flag }, ai_balance_nano: 0n, hosted_opt_in: true, reservation_ok: false, legacy_used_today: 0 });
     return { action, label, allowed: d.allowed, consumes: d.consumes, reason: d.reason, host_fees: d.host_fees ?? null };
   };
   const reports = actions.filter(([action]) => action.startsWith("report_"));
@@ -77,12 +86,12 @@ export function build() {
     expired: A.acceptQuote(quote, { member_id: "m_owner", tariff_revision: "t5", now: Date.parse(quote.expires_at), confirmed: true, shown_digest: digest }).code,
   };
 
-  const L = new PayerLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+  const L = sampleLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
     caps: { payer: 100_000_000n, members: { m_owner: 60_000_000n }, books: { book_north: 100_000_000n } } });
   L.setCeiling("member:m_owner", 50_000_000n);
   const scope = { member_id: "m_owner", book_id: "book_north", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 4,
-    current_membership_version: 4, permission: true, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: "plan-north", acceptance: acc.acceptance };
-  const held = L.reserve({ key: "run-001", scope, now: CLOCK });
+    current_membership_version: 4, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: BigInt(quote.maximum.nano), plan_hash: "plan-north", acceptance: acc.acceptance };
+  const held = reserveSample(L, "run-001", scope, CLOCK);
   L.allocate("run-001", [{ task: "all", max_nano: BigInt(quote.maximum.nano) }]); L.dispatch("run-001");
   const rc = (id, task, model, i, o, extra = {}) => ({ request_id: id, attempt: 1, model, status: "complete", usage: { prompt_tokens: i, completion_tokens: o, source: "provider" }, rate_revision: REV, task, ...extra });
   const receipts = [rc("r1", "portfolio", M20, 2000, 350), rc("r2", "trade_flow", M20, 2000, 350, { status: "retried" }), rc("r2", "trade_flow", M20, 2000, 350, { attempt: 2 }), rc("r3", "source", M20, 2000, 350), rc("r4", "editor", M120, 3000, 450)];
@@ -93,8 +102,8 @@ export function build() {
 
   // A second accepted run that was cancelled before dispatch, and a third whose outcome is pending reconciliation.
   const small = (key, n) => ({ ...scope, max_nano: n, acceptance: { ...acc.acceptance, ref: `quote-${key}`, max_nano: String(n) } });
-  L.reserve({ key: "run-002", scope: small("run-002", 4_000_000n), now: CLOCK + 120_000 }); L.cancel("run-002", CLOCK + 150_000);
-  L.reserve({ key: "run-003", scope: small("run-003", 6_000_000n), now: CLOCK + 180_000 }); L.allocate("run-003", [{ task: "all", max_nano: 6_000_000n }]); L.dispatch("run-003"); L.markUncertain("run-003");
+  reserveSample(L, "run-002", small("run-002", 4_000_000n), CLOCK + 120_000); L.cancel("run-002", CLOCK + 150_000);
+  reserveSample(L, "run-003", small("run-003", 6_000_000n), CLOCK + 180_000); L.allocate("run-003", [{ task: "all", max_nano: 6_000_000n }]); L.dispatch("run-003"); L.markUncertain("run-003");
   L.refund("run-001", "rf-001", 1_000_000n, CLOCK + 240_000);
 
   // ── #860 statement (payer view and a viewer who is not the payer) ────────
@@ -106,19 +115,19 @@ export function build() {
 
   // ── #860 personal ceiling ────────────────────────────────────────────────
   const ceiling = { id: "member:m_owner", nano: L.caps.ceilings["member:m_owner"], used: L.ceilingUsed("member:m_owner") };
-  const probe = L.reserve({ key: "probe", scope: small("probe", 31_000_000n), now: CLOCK + 300_000 });
+  const probe = reserveSample(L, "probe", small("probe", 31_000_000n), CLOCK + 300_000);
 
   // ── #861 recurring review with its own monthly AI ceiling ────────────────
   const consent = { consent_id: "rc-north-weekly", version: 3, book_id: "book_north", payer_id: "pay_north", models: [M20, M120], max_per_run_nano: "22950000",
     period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", data_categories: ["positions", "flows"],
     rate_revision: REV, book_version: "bv-4" };
   const racc = A.acceptRecurring(consent, { member_id: "m_owner", tariff_revision: "t5", now: Date.parse("2026-12-01T09:00:00Z"), confirmed: true });
-  const RL = new PayerLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+  const RL = sampleLedger({ payer_id: "pay_north", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
     caps: { payer: 200_000_000n, members: { m_owner: 200_000_000n }, books: { book_north: 200_000_000n } } });
   RL.setCeiling(A.ceilingIdFor(consent), BigInt(consent.period_ceiling_nano));
   const st = R.emptyScheduleState();
   const env = (now) => ({ grants_ok: true, plan_ok: true, book_version: "bv-4", billing_evidence_ok: true, data_ok: true, budget_ok: true, now,
-    reserve: (key, max) => RL.reserve({ key, scope: { ...scope, max_nano: max, acceptance: racc.acceptance, ceiling_id: A.ceilingIdFor(consent), quote_expires_at: racc.acceptance.expires_at }, now }) });
+    reserve: (key, max) => reserveSample(RL, key, { ...scope, max_nano: max, acceptance: racc.acceptance, ceiling_id: A.ceilingIdFor(consent), quote_expires_at: racc.acceptance.expires_at }, now) });
   const weeks = ["2026-12-07", "2026-12-14", "2026-12-21"].map((d) => Date.parse(d + "T07:30:00Z"));
   const ticks = weeks.map((t) => {
     const o = R.tick(st, consent, env(t));

@@ -105,9 +105,11 @@ export function createHaController({
     const r = await N.get(nodeId).adapter.getBlock({ block: n });
     return r.ok ? r.value.hash : null;
   }
+  // A lease that has run out is over, whether or not tick() has seen it yet.
+  const leased = (i) => i.leaseUntil >= clock();
   function eligible(id) {
     const i = I.get(id);
-    return !!i && i.state === "online" && !isRevoked(i.cred) && !draining(id);
+    return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id);
   }
   async function standbyFresh(id) {
     const f = await finalizedOf(I.get(id).node);
@@ -116,6 +118,14 @@ export function createHaController({
 
   async function promote(reason, { exclude = new Set() } = {}) {
     const prev = route.serving;
+    // Freshness reads take time. If another promotion settled the route in the
+    // meantime and its instance still stands, this one has nothing left to do.
+    const startEpoch = route.epoch;
+    const settled = () => {
+      if (route.epoch === startEpoch || !route.serving || exclude.has(route.serving) || !eligible(route.serving)) return false;
+      log("promotion_superseded", { reason, serving: route.serving, epoch: route.epoch });
+      return true;
+    };
     const prevSite = prev ? siteOf(prev) : null;
     const prevNode = prev ? I.get(prev).node : null;
     const cands = [...I.keys()].filter((id) => !exclude.has(id) && eligible(id));
@@ -123,13 +133,19 @@ export function createHaController({
     const rank = (id) => [id === route.preferred ? 0 : 1, I.get(id).node === prevNode ? 0 : 1];
     cands.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || (a < b ? -1 : 1); });
     for (const id of cands) {
-      if (!(await standbyFresh(id))) { log("standby_stale", { instance: id }); continue; }
+      const fresh = await standbyFresh(id);
+      if (settled()) return route.serving;
+      if (!fresh) { log("standby_stale", { instance: id }); continue; }
+      // The read took time: the instance or the routing may have changed.
+      if (route.routing !== "enabled") break;
+      if (!eligible(id)) { log("standby_lost", { instance: id }); continue; }
       route.serving = id; route.epoch++;
       I.get(id).session.epoch = route.epoch;
       persist();
       log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite, independence: prev != null ? independence(id, prev) : null });
       return id;
     }
+    if (settled()) return route.serving;
     route.serving = null; route.epoch++;
     persist();
     log("no_eligible_instance", { from: prev, reason, epoch: route.epoch });
@@ -160,10 +176,11 @@ export function createHaController({
       i.version = v; i.state = "online"; i.session = { id: `${id}/s${++seq}`, epoch: null }; i.leaseUntil = clock() + leaseSeconds;
       persist();
       log("connected", { instance: id, session: i.session.id });
-      if (!route.serving && route.routing === "enabled") await promote("first_eligible");
+      // A new session on the serving instance needs a new epoch: the old one is fenced.
+      if (route.routing === "enabled" && (!route.serving || route.serving === id)) await promote(route.serving ? "reconnected" : "first_eligible");
       return { ok: true, session: i.session.id };
     },
-    heartbeat(id) { const i = I.get(id); if (i.state === "online") i.leaseUntil = clock() + leaseSeconds; },
+    heartbeat(id) { const i = I.get(id); if (i.state === "online" && leased(i)) i.leaseUntil = clock() + leaseSeconds; },
     /** Evaluate leases at the current clock (the caller's clock has already moved). */
     async tick() {
       for (const [id, i] of I) {
@@ -201,7 +218,7 @@ export function createHaController({
       if (!id) return { ok: false, reason: "no_eligible_instance" };
       const i = I.get(id);
       const cp = checkpoint();
-      const req = { id: `r${++reqSeq}`, key, instance: id, node: i.node, session: i.session.id, epoch: i.session.epoch, checkpoint: cp.number };
+      const req = { id: `r${++reqSeq}`, key, instance: id, node: i.node, session: i.session.id, epoch: i.session.epoch, checkpoint: cp.number, checkpoint_hash: cp.hash };
       requests.set(req.id, req); i.inFlight.add(req.id);
       return { ok: true, ...req };
     },
@@ -212,23 +229,28 @@ export function createHaController({
       const i = I.get(req.instance);
       i.inFlight.delete(reqId);
       const okKey = `${req.key}@${req.checkpoint}`;
-      // A draining instance may finish the reads it already holds in its own session.
-      const drainingOwnSession = draining(req.instance) && i.session && i.session.id === req.session;
-      if (req.epoch !== route.epoch && !drainingOwnSession) {
-        log("reply_rejected", { request: reqId, reason: "fenced_epoch", epoch: req.epoch, current: route.epoch });
-        return { ok: false, reason: "fenced_epoch" };
-      }
-      if (!i.session || i.session.id !== req.session || i.state !== "online") { log("reply_rejected", { request: reqId, reason: "session_closed" }); return { ok: false, reason: "session_closed" }; }
-      if (isRevoked(i.cred)) { log("reply_rejected", { request: reqId, reason: "credential_revoked" }); return { ok: false, reason: "credential_revoked" }; }
-      if (observations.has(okKey)) { log("reply_rejected", { request: reqId, reason: "duplicate" }); return { ok: false, reason: "duplicate" }; }
+      const refusal = () => {
+        // A draining instance may finish the reads it already holds in its own session.
+        const drainingOwnSession = draining(req.instance) && i.session && i.session.id === req.session;
+        if (req.epoch !== route.epoch && !drainingOwnSession) return { reason: "fenced_epoch", epoch: req.epoch, current: route.epoch };
+        if (!i.session || i.session.id !== req.session || i.state !== "online") return { reason: "session_closed" };
+        if (!leased(i)) return { reason: "lease_expired" };
+        if (isRevoked(i.cred)) return { reason: "credential_revoked" };
+        if (observations.has(okKey)) return { reason: "duplicate" };
+        return null;
+      };
+      const rejected = (d) => { log("reply_rejected", { request: reqId, ...d }); return { ok: false, reason: d.reason }; };
+      const before = refusal();
+      if (before) return rejected(before);
       const r = await readValue(N.get(req.node).adapter, req.key, req.checkpoint);
       if (!r.ok) return { ok: false, reason: r.error.code };
-      // The reply must be pinned to the canonical checkpoint block, not merely to its number.
+      // Everything above can change while the node answers, so it is checked again.
+      const after = refusal();
+      if (after) return rejected(after);
+      // The reply must be pinned to the canonical block the read was sent for, not
+      // merely to its number, and also when the checkpoint has moved on since.
       const cp = checkpoint();
-      if (cp.number === req.checkpoint && r.block.hash !== cp.hash) {
-        log("reply_rejected", { request: reqId, reason: "checkpoint_hash_mismatch" });
-        return { ok: false, reason: "checkpoint_hash_mismatch" };
-      }
+      if (r.block.hash !== req.checkpoint_hash || (cp.number === req.checkpoint && r.block.hash !== cp.hash)) return rejected({ reason: "checkpoint_hash_mismatch" });
       const obs = { key: req.key, checkpoint: req.checkpoint, checkpoint_hash: r.block.hash, value: r.value, node: req.node, instance: req.instance, session: req.session, epoch: req.epoch };
       observations.set(okKey, obs); acceptCount.set(okKey, (acceptCount.get(okKey) || 0) + 1);
       return { ok: true, ...obs };
@@ -271,6 +293,7 @@ export function createHaController({
     },
     async failback(id) {
       const i = I.get(id);
+      if (route.routing !== "enabled") { log("failback_refused", { instance: id, reason: "routing_disabled" }); return { ok: false, reason: "routing_disabled" }; }
       if (!eligible(id)) return { ok: false, reason: isRevoked(i.cred) ? "credential_revoked" : "not_eligible" };
       const idr = await identityOk(i.node);
       if (!idr.ok) return { ok: false, reason: "identity_" + idr.reason };
@@ -282,6 +305,7 @@ export function createHaController({
       if (!mine || mine !== cp.hash || (servingHash != null && servingHash !== mine)) {
         log("failback_refused", { instance: id, reason: "parity_mismatch" }); return { ok: false, reason: "parity_mismatch" };
       }
+      if (route.routing !== "enabled" || !eligible(id)) { log("failback_refused", { instance: id, reason: "changed_during_check" }); return { ok: false, reason: "changed_during_check" }; }
       const prev = route.serving; route.serving = id; route.epoch++; i.session.epoch = route.epoch;
       persist();
       log("failback", { instance: id, from: prev, epoch: route.epoch, evidence: { checkpoint: cp.number, hash: mine } });
@@ -297,6 +321,9 @@ export function createHaController({
     snapshot() { return { preferred: route.preferred, instances: [...I].map(([id, i]) => ({ id, version: i.version })) }; },
     /** Restore a configuration: routing starts disabled, revocations (in the credential store) are untouched. */
     async restore(snap) {
+      // Checked before anything changes, so a refused restore leaves no half of it.
+      const unknown = [snap.preferred, ...snap.instances.map((s) => s.id)].filter((x) => x != null && !I.has(x));
+      if (unknown.length) throw new Error("restore names unknown instances: " + [...new Set(unknown)].join(", "));
       route.preferred = snap.preferred;
       for (const s of snap.instances) I.get(s.id).version = s.version;
       route.serving = null; route.epoch++; route.routing = "disabled";

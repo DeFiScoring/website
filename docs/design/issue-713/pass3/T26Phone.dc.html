@@ -13,14 +13,14 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,h2:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
   <header style="padding: 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 2px">
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
       <h1 style="margin: 0; font-size: 19px">DeFi Scoring</h1>
-      <a href="Main.dc.html" style="font-size: 14px; min-height: 44px; display: flex; align-items: center">Hub</a>
+      <a href="Main.dc.html" style="font-size: 14px; min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: flex-end">Hub</a>
     </div>
     <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · clock {{ clock }} UTC</div>
   </header>
@@ -39,9 +39,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         <sc-if value="{{ icLock }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg></sc-if>
         <sc-if value="{{ icWarn }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18v.5"></path></svg></sc-if>
         <sc-if value="{{ icInfo }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg></sc-if>
-        <h2 id="st" style="margin: 0; font-size: 22px">{{ title }}</h2>
+        <h2 id="st" tabindex="-1" style="margin: 0; font-size: 22px">{{ title }}</h2>
       </div>
-      <p style="margin: 0">{{ body }}</p>
+      <p role="{{ bodyRole }}" style="margin: 0">{{ body }}</p>
       <sc-for list="{{ facts }}" as="f" hint-placeholder-count="3">
         <div style="display: flex; gap: 10px; border-top: 1px solid #222; padding-top: 6px; font-size: 15px"><span style="flex: 0 0 110px; color: #A3A3A3">{{ f.k }}</span><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{ f.v }}</span></div>
       </sc-for>
@@ -66,7 +66,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
     <sc-if value="{{ isReport }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="rp" style="display: flex; flex-direction: column; gap: 10px">
-        <h2 id="rp" style="margin: 0; font-size: 22px">Report an issue</h2>
+        <h2 id="rp" tabindex="-1" style="margin: 0; font-size: 22px">Report an issue</h2>
         <span style="align-self: flex-start; font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px; overflow-wrap: anywhere">/dashboard/report-issue/ · Existing route · behaviour not verified</span>
         <button type="button" onClick="{{ toggleNet }}" aria-pressed="{{ netOff }}" style="align-self: flex-start; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ netFg }}; background: {{ netBg }}; border: 1px solid {{ netBd }}">Simulate: offline when sending</button>
         <sc-if value="{{ rEdit }}" hint-placeholder-val="{{ true }}">
@@ -94,7 +94,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         </sc-if>
         <sc-if value="{{ rFail }}" hint-placeholder-val="{{ false }}">
           <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
-            <strong>Not sent: you appear to be offline</strong>
+            <strong id="nsent" tabindex="-1">Not sent: you appear to be offline</strong>
             <span>Your text is kept in this tab. Nothing was sent.</span>
             <span style="color: #F5F5F5; overflow-wrap: anywhere">Kept: “{{ keptText }}”</span>
             <button type="button" onClick="{{ resend }}" style="min-height: 48px; font: inherit; font-weight: 600; background: #00F5FF; color: #0A0A0A; border: 0; border-radius: 6px; cursor: pointer">Try sending again</button>
@@ -102,7 +102,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         </sc-if>
         <sc-if value="{{ rSent }}" hint-placeholder-val="{{ false }}">
           <div role="status" style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-            <strong>Report SUP-231 received</strong>
+            <strong id="rsent" tabindex="-1">Report SUP-231 received</strong>
             <span style="overflow-wrap: anywhere">{{ sentLine }}</span>
             <span style="font-size: 14px; color: #A3A3A3">Reply time [SLA HOURS]. This is not an incident notice; check the status page for service problems.</span>
             <button type="button" onClick="{{ again }}" style="min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">Report another issue</button>
@@ -113,7 +113,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
     <sc-if value="{{ isPol }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="pp" style="display: flex; flex-direction: column; gap: 10px">
-        <h2 id="pp" style="margin: 0; font-size: 22px">Policies and contact</h2>
+        <h2 id="pp" tabindex="-1" style="margin: 0; font-size: 22px">Policies and contact</h2>
         <div role="group" aria-label="Policy" style="display: flex; flex-wrap: wrap; gap: 6px">
           <sc-for list="{{ pols }}" as="p" hint-placeholder-count="4">
             <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
@@ -129,6 +129,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
     <section aria-labelledby="nw" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
       <h2 id="nw" style="margin: 0; font-size: 16px">Network support</h2>
+      <sc-if value="{{ netNote }}" hint-placeholder-val="{{ true }}">
+        <p role="status" style="margin: 0; {{ netNoteStyle }}">{{ netNote }}</p>
+      </sc-if>
       <p style="margin: 0">Supported in research mode: <strong>Ethereum / Aave V3 Core</strong>, proposed coverage.</p>
       <details>
         <summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer">Unsupported in research mode (24)</summary>
@@ -143,7 +146,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
       <button type="button" onClick="{{ goReport }}" style="min-height: 44px; font: inherit; text-align: left; background: transparent; color: #E5E5E5; border: 0; padding: 0; cursor: pointer; text-decoration: underline">Report an issue on this phone</button>
       <button type="button" onClick="{{ goPol }}" style="min-height: 44px; font: inherit; text-align: left; background: transparent; color: #E5E5E5; border: 0; padding: 0; cursor: pointer; text-decoration: underline">Privacy, terms, accessibility and contact</button>
       <a href="T26Help.dc.html" style="min-height: 44px; display: flex; align-items: center">Help center articles</a>
-      <a href="T26Status.dc.html" style="min-height: 44px; display: flex; align-items: center">Methodology versions and network support</a>
+      <a href="T26Methods.dc.html" style="min-height: 44px; display: flex; align-items: center">Model methodology and versions</a>
     </section>
     <p style="margin: 0; font-size: 13px; color: #A3A3A3">Every state keeps the header, a way back and one safe action. None of them signs, pays or changes data. Sending a report only sends the text shown.</p>
   </div>
@@ -152,6 +155,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["offline","nf","forbidden","quota","degraded","ok","report","pol"],"default":"offline"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { s: ['offline', 'nf', 'forbidden', 'quota', 'degraded', 'ok', 'report', 'pol'].includes(this.props.scenario) ? this.props.scenario : 'offline', tries: 0, rtext: '', rwhere: 'Overview', rev: '', rdiag: false, rform: 'edit', rtried: false, net: false, pol: 'privacy' }; }
+  at(id) { return () => { const e = document.getElementById(id); if (e) e.focus(); }; }
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
@@ -164,8 +168,8 @@ class Component extends DCLogic {
       offline: { clock: '12:02:00', ic: 'warn', title: 'You are offline', banner: 'No connection since 12:01:40 UTC. Showing the last saved view, dated.',
         body: st.tries === 0 ? 'The live result for P-01 is not shown while offline. The last confirmed value is kept with its time.' : 'Still offline. We will not retry on our own more than once a minute.',
         facts: [['Last value', 'P-01 HF 1.25 · EX-104 · 12:00:00 UTC'], ['Live view', 'Not shown · offline'], ['Attempts', String(st.tries)]],
-        btn: 'Try again', act: () => this.setState(st.tries >= 1 ? { s: 'ok', tries: 0 } : { tries: st.tries + 1 }), links: [['Read offline help', 'T26Help.dc.html']],
-        kept: st.rtext ? 'Your unsent issue report draft stays in this tab: “' + st.rtext.slice(0, 80) + '”.' : 'An unsent issue report draft would stay in this tab until you send it or close the tab.' },
+        btn: 'Try again', act: () => this.setState(st.tries >= 1 ? { s: 'ok', tries: 0 } : { tries: st.tries + 1 }, () => { const h = st.s === 'ok' && document.getElementById('st'); if (h) h.focus(); }), links: [['Read offline help', 'T26Help.dc.html']],
+        kept: st.rform === 'sent' ? 'Report SUP-231 was sent. No unsent draft is kept in this tab.' : st.rtext.trim() ? 'Your unsent issue report draft stays in this tab: “' + st.rtext.slice(0, 80) + '”.' : 'An unsent issue report draft would stay in this tab until you send it or close the tab.' },
       forbidden: { clock: '12:00:18', ic: 'lock', title: 'You do not have access', body: 'This link needs an invitation from the workspace owner. We do not show what it contains.',
         facts: [['Signed in as', 'Member 41'], ['Request', 'Ask the owner to share it with you']],
         link: ['Go to Overview', 'Main.dc.html'], links: [['Sign in with another account', 'I20Phone.dc.html']] },
@@ -198,19 +202,22 @@ class Component extends DCLogic {
     const nc = chip(st.net);
     return {
       isGen: !isReport && !isPol, isReport, isPol,
-      goReport: () => this.setState({ s: 'report' }), goPol: () => this.setState({ s: 'pol' }),
+      goReport: () => this.setState({ s: 'report' }, this.at('rp')), goPol: () => this.setState({ s: 'pol' }, this.at('pp')),
       netOff: nc.on, netFg: nc.fg, netBg: nc.bg, netBd: nc.bd, toggleNet: () => this.setState({ net: !st.net }),
       rEdit: st.rform === 'edit', rFail: st.rform === 'fail', rSent: st.rform === 'sent',
       onText: (e) => this.setState({ rtext: e.target.value }), onWhere: (e) => this.setState({ rwhere: e.target.value }),
       onEv: (e) => this.setState({ rev: e.target.value }), onDiag: () => this.setState({ rdiag: !st.rdiag }),
       invalid: invalid ? 'true' : 'false', taBd: invalid ? '#FACC15' : '#3A3A3A', hintFg: invalid ? '#FACC15' : '#A3A3A3',
       hint: invalid ? 'Describe what happened before sending.' : 'Describe what you saw and what you expected.',
-      send: () => { if (empty) { this.setState({ rtried: true }); return; } this.setState({ rform: st.net ? 'fail' : 'sent', rtried: false }); },
-      resend: () => this.setState({ rform: 'sent', net: false }),
-      again: () => this.setState({ rform: 'edit', rtext: '', rev: '', rdiag: false, rtried: false }),
+      send: () => { if (empty) { this.setState({ rtried: true }, this.at('pds')); return; } this.setState(st.net ? { rform: 'fail', rtried: false } : { rform: 'sent', rtext: '', rtried: false }, this.at(st.net ? 'nsent' : 'rsent')); },
+      resend: () => this.setState({ rform: 'sent', rtext: '', net: false }, this.at('rsent')),
+      again: () => this.setState({ rform: 'edit', rtext: '', rev: '', rdiag: false, rtried: false }, this.at('rp')),
       keptText: (st.rtext || '').slice(0, 140), rtext: st.rtext, rev: st.rev, rdiag: !!st.rdiag, rwhere: st.rwhere,
       sentLine: 'Page: ' + st.rwhere + (st.rdiag ? ' · diagnostics included' : ' · no diagnostics') + (st.rev ? ' · evidence ' + st.rev : '') + '.',
       pols, polTitle: pl[0], polItems: pl[1].map(([k, v]) => ({ k, v })),
+      netNote: st.s === 'offline' ? 'Network list not checked since the connection was lost at 12:01:40 UTC. This is the saved copy from 12:00:18 UTC and may have changed.' : (st.s === 'ok' ? 'Network list loaded at 12:03:30 UTC: 1 supported, 24 unsupported.' : ''),
+      netNoteStyle: st.s === 'offline' ? 'background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 8px 12px' : 'color: #C4C4C4',
+      bodyRole: st.s === 'offline' ? 'status' : null,
       tabs, clock: s.clock, banner: s.banner || '', title: s.title, body: s.body,
       icLock: s.ic === 'lock', icWarn: s.ic === 'warn', icInfo: s.ic === 'info',
       facts: s.facts.map(([k, v]) => ({ k, v })),

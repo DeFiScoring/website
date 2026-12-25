@@ -43,7 +43,7 @@ export const NFT_MEASURE_KEY = 'indicative_value';
 export const NFT_LABEL = 'Indicative (floor × eligible supply), not market cap';
 export function measureKeyFor(cohort) { return cohort === 'nft' ? NFT_MEASURE_KEY : MEASURE_KEY; }
 function measureTag(cohort) { return cohort === 'nft' ? { measure: 'indicative', label: NFT_LABEL } : {}; }
-const METHODOLOGY_URL = '/docs/data-contracts/capitalization/';
+const METHODOLOGY_URL = '/methodology/capitalization/';
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 const ms = (s) => (s == null ? null : Date.parse(s));
@@ -439,17 +439,18 @@ function cmpDec(a, b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-// Every supply definition/source on record as of the snapshot, the latest per
+// Every supply definition/source on record as of the snapshot and as known when
+// it was published (the cutoff its rows were built with), the latest per
 // (definition, source), and the spread between the smallest and largest in
 // basis points of the smallest (floor). Lists alternatives; never picks one.
-async function divergence(db, subjectId, atMs) {
+async function divergence(db, subjectId, atMs, knownMs) {
   if (!(await tableExists(db, 'supply_observations'))) return null;
   const { results } = await db.prepare(
     `SELECT o.* FROM supply_observations o WHERE o.subject_id = ? AND o.observed_at <= ? AND o.ingested_at <= ?
         AND o.amount_base IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM supply_observations r WHERE r.supersedes = o.obs_id AND r.ingested_at <= ?)
       ORDER BY o.definition, o.source_id, o.observed_at DESC, o.ingested_at DESC`,
-  ).bind(subjectId, atMs, atMs, atMs).all();
+  ).bind(subjectId, atMs, knownMs, knownMs).all();
   const seen = new Set(), latest = [];
   for (const r of results) { const k = `${r.definition}|${r.source_id}`; if (!seen.has(k)) { seen.add(k); latest.push(r); } }
   if (latest.length < 2) return { alternatives: latest.length, entries: latest.map((r) => entry(r)), spread_bps: null };
@@ -533,7 +534,7 @@ async function capitalization(ctx, raw) {
     obsRow(ctx.db, 'fx_observations', inputs.fx_obs_id),
   ]);
   const atMs = ms(r.snapshot_at);
-  const div = await divergence(ctx.db, p.id, atMs);
+  const div = await divergence(ctx.db, p.id, atMs, ms(r.published_at));
   const cap = capFields(r, cohort);
   if (ctx.withheld.has(measureKeyFor(cohort))) { cap.value = null; cap.reason = 'licence'; }
   const detailStatus = r.row_status !== 'ranked' ? 'withheld'
@@ -558,6 +559,7 @@ async function capitalization(ctx, raw) {
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    netting_status: inputs.netting_status ?? null, netting_reason: inputs.netting_reason ?? null,
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
     fully_diluted_valuation: fdv,
