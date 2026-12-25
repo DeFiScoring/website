@@ -8,7 +8,7 @@ dashboard_subtitle: Follow any wallet's score. Watched wallets are re-scored aut
 sitemap: false
 ---
 
-<div id="wl-signin-required" class="defi-empty" style="display:none">
+<div id="wl-signin-required" class="defi-empty" tabindex="-1" style="display:none">
   <h3 style="margin:0 0 8px">Sign in to manage your watchlist</h3>
   <p style="color:var(--defi-text-dim)">Connect a wallet to follow other addresses and track their scores over time.</p>
 </div>
@@ -16,7 +16,8 @@ sitemap: false
 <!-- A failed list read is its own state (#138): never the empty list. -->
 <div id="wl-unavailable" class="defi-empty" role="alert" style="display:none" data-state="unavailable">
   <h3 style="margin:0 0 8px"><span aria-hidden="true">✕</span> Unavailable · Watched wallets</h3>
-  <p style="color:var(--defi-text-dim)">Your watchlist could not be loaded just now. This is not an empty list: the wallets you watch are unchanged. <button type="button" class="defi-btn defi-btn--ghost" id="wl-retry">Try again</button></p>
+  <p style="color:var(--defi-text-dim)">Your watchlist could not be loaded just now. This is not an empty list: the wallets you watch are unchanged.</p>
+  <button type="button" class="defi-btn defi-btn--ghost" id="wl-retry" style="min-height:44px">Try again</button>
 </div>
 
 <div id="wl-main" style="display:none">

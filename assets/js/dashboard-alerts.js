@@ -219,7 +219,7 @@
     var host = $("#" + kind + "-error");
     var ok = !!(r && r.success);
     if (host) host.style.display = ok ? "none" : "";
-    if (ok) return false;
+    if (ok) { if (host) host.innerHTML = ""; return false; }
     $("#" + kind + "-empty").style.display = "none";
     if (kind === "deliveries") $("#deliveries-list").innerHTML = "";
     else {
@@ -231,10 +231,17 @@
     host.innerHTML = expired
       ? "Your session has ended, so your " + what + " could not be loaded. Nothing was deleted. " +
         '<a href="/dashboard/settings/">Sign in again</a> to see them.'
-      : "Your " + what + " could not be loaded just now. Nothing was changed. " +
-        '<button type="button" class="defi-btn defi-btn--ghost" data-alerts-retry>Try again</button>';
+      : '<p style="margin:0 0 14px">Your ' + what + " could not be loaded just now. Nothing was changed.</p>" +
+        '<button type="button" class="defi-btn defi-btn--ghost" style="min-height:44px" data-alerts-retry>Try again</button>';
     var retry = host.querySelector("[data-alerts-retry]");
-    if (retry) retry.addEventListener("click", function () { renderChannels().then(renderRules).then(renderDeliveries); });
+    if (retry) retry.addEventListener("click", async function () {
+      await renderChannels(); await renderRules(); await renderDeliveries();
+      // This button is gone. Focus moves to the one that took its place, or to
+      // the title of the list that is there now.
+      var next = host.querySelector("a, button");
+      (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
+      if (next && next.matches("[data-alerts-retry]")) toast("Your " + what + " still could not be loaded. Try again in a few minutes.", "bad");
+    });
     return true;
   }
 

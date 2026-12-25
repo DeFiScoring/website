@@ -177,6 +177,9 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // Reads again until the answer is the expected one, for two seconds at most.
+  const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
   // #1043 Alerts: a failed load is not an empty list
   const alertsWith = async (status, label) => {
     const { ctx, page } = await open("/dashboard/alerts/", {
@@ -198,6 +201,13 @@ function contrastOf(sel) {
     const { ctx, page } = await alertsWith(503, "unavailable");
     const t = await page.locator("#channels-error").innerText({ timeout: 3000 }).catch(() => "");
     ok("#1043 alerts 503: says nothing changed and offers retry", /could not be loaded just now/.test(t) && (await page.locator("#channels-error [data-alerts-retry]").count()) === 1, t);
+    // The button is replaced each time, so focus is moved: never back to the top.
+    const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
+    await page.focus("#rules-error [data-alerts-retry]");
+    await page.keyboard.press("Enter");
+    const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
+    ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
+      again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
     // Retry after recovery: the real (empty) state replaces the failure.
     await page.unroute("**/*").catch(() => {});
     await page.route("**/*", (r) => {
@@ -213,6 +223,7 @@ function contrastOf(sel) {
     if (canRetry) { await page.click("#channels-error [data-alerts-retry]"); await page.waitForTimeout(600); }
     ok("#1043 alerts retry: failure cleared, true empty state shown",
       canRetry && await page.locator("#channels-error").isHidden() && await page.locator("#channels-empty").isVisible());
+    ok("alerts retry: focus is on the title of the list that loaded", await page.evaluate(() => document.activeElement.textContent) === "Delivery channels");
     await ctx.close();
   }
 
@@ -272,8 +283,6 @@ function contrastOf(sel) {
 
   // Alerts: channels and rules, with the Worker's answers and plan limits.
   const [W1, W2] = ["1", "2"].map((c) => "0x" + c.repeat(40));
-  // Reads again until the answer is the expected one, for two seconds at most.
-  const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
   const HF = "Rule active: health factor below 1.3 for 0x1111\u20261111";
   const someRules = () => [
     { id: "r1", wallet_address: W1, kind: "health_factor", params: { threshold: 1.3, direction: "below" }, channels: ["email", "webhook"], is_active: true, last_value: { hf: 1.62 }, last_fired_at: 1765000000000, updated_at: 1765000000000 },

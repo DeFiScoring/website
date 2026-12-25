@@ -111,10 +111,11 @@ const WL_CASES = [
 ];
 async function watchedWallets(browser, base, vp) {
   for (const c of WL_CASES) {
-    let calls = 0;
+    let calls = 0, back = false;
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
       if (u.pathname !== "/api/watched-wallets") return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
       calls++;
+      if (back) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, count: 1, entries: [{ id: 1, wallet: WL_W, label: null, score: 700, scored_at: "2026-12-01T00:00:00Z" }] }) });
       if (c.status === 0) return route.abort();
       return route.fulfill({ status: c.status, contentType: "application/json", body: typeof c.body === "string" ? c.body : JSON.stringify(c.body) });
     } });
@@ -135,6 +136,14 @@ async function watchedWallets(browser, base, vp) {
         if (hasRetry) { await page.focus("#wl-retry"); await page.keyboard.press("Enter"); }
         await page.waitForTimeout(200);
         ok(`${vp.name}: watched wallets, Try again by keyboard reads the list again`, hasRetry && calls === before + 1, { hasRetry, before, after: calls });
+        const see = () => page.evaluate(() => ({ focus: document.activeElement.id || document.activeElement.getAttribute("aria-label"), alert: document.querySelector(".defi-toast [role=alert]").textContent }));
+        await page.waitForFunction(() => document.querySelector(".defi-toast [role=alert]").textContent, null, { timeout: 3000 }).catch(() => {});
+        const again = await see();
+        ok(`${vp.name}: watched wallets, a second failure is said and focus stays on Try again`, again.focus === "wl-retry" && again.alert === "Your watchlist still could not be loaded. Try again in a few minutes.", again);
+        back = true;
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.activeElement.id !== "wl-retry" && document.activeElement !== document.body, null, { timeout: 3000 }).catch(() => {});
+        ok(`${vp.name}: watched wallets, when the list loads, focus is on the first wallet`, /^0x1111\u20261111, open/.test((await see()).focus), await see());
       }
     }
     ok(`${vp.name}: watched wallets, ${c.name}: no page errors`, errors.length === 0, errors);

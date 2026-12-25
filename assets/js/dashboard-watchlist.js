@@ -240,7 +240,15 @@
     var form = $("#wl-add-form"), table = $("#wl-table"), retry = $("#wl-retry");
     if (form) form.addEventListener("submit", onAdd);
     if (form) $("#wl-address").addEventListener("input", clearError);
-    if (retry) retry.addEventListener("click", function () { render(); });
+    if (retry) retry.addEventListener("click", async function () {
+      await render();
+      // The button goes with its message, so focus moves to what is there now:
+      // the first wallet, the form when there is none, or the request to sign in.
+      var now = ["#wl-table a", "#wl-address", "#wl-signin-required"].map(function (s) { return $(s); })
+        .find(function (e) { return e && e.getClientRects().length; });
+      if (now) now.focus();
+      else window.DefiToast("Your watchlist still could not be loaded. Try again in a few minutes.", "bad");
+    });
     if (table) {
       table.addEventListener("click", function (ev) {
         var b = ev.target.closest("button");

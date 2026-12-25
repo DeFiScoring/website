@@ -30,7 +30,7 @@ sitemap: false
 
   <div class="defi-card" style="margin-bottom:18px">
     <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-      <span>Delivery channels</span>
+      <span tabindex="-1">Delivery channels</span>
       <button type="button" id="channel-new-btn" class="defi-btn defi-btn--ghost">+ Add channel</button>
     </div>
     <!-- Populated once, by assets/js/dashboard-alerts.js, when a webhook
@@ -99,7 +99,7 @@ sitemap: false
   <!-- ────────────────  Rules (when alerts fire)  ──────────────── -->
   <div class="defi-card" style="margin-bottom:18px">
     <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-      <span>Alert rules</span>
+      <span tabindex="-1">Alert rules</span>
       <button type="button" id="rule-new-btn" class="defi-btn defi-btn--ghost">+ Add rule</button>
     </div>
     <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)">
@@ -165,7 +165,7 @@ sitemap: false
 
   <!-- ────────────────  Recent triggers  ──────────────── -->
   <div class="defi-card">
-    <div class="defi-card__title">Recent triggers</div>
+    <div class="defi-card__title"><span tabindex="-1">Recent triggers</span></div>
     <div id="deliveries-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="deliveries-empty" class="defi-empty" style="display:none">
       No alert deliveries yet. When a rule fires, you'll see the audit log here.
