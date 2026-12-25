@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18px;flex:none}
 .t th,.t td{padding:9px 10px;border-bottom:1px solid #222;vertical-align:top;text-align:left}.t thead th{font-weight:500;color:#A3A3A3}.t tbody th{font-weight:600}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -29,7 +29,7 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
         <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 8px">Existing route · behaviour not verified</span><span>/pricing/ Upgrade Plan · /dashboard/settings/ Wallets, Billing &amp; API</span>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 14px">
-        <div style="display: flex; flex-direction: column"><strong>Synthetic Advisory Org 1 · ORG-101 · tenant strict</strong><span style="font-size: 13px; color: #A3A3A3">Enterprise contract EC-0193 (simulated, sample values) · page date 20 Jan 2027 · each stage below has its own simulated date</span></div>
+        <div style="display: flex; flex-direction: column"><strong>Synthetic Advisory Org 1 · ORG-101 · tenant strict</strong><span style="font-size: 13px; color: #A3A3A3">{{ orgLine }}</span></div>
         <div role="group" aria-label="View as" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
           <span style="font-size: 13px; color: #A3A3A3">View as</span>
           <sc-for list="{{ roles }}" as="r" hint-placeholder-count="2">
@@ -37,12 +37,22 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
           </sc-for>
         </div>
         <div style="display: flex; gap: 8px">
-          <a href="B21Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone: plan and invoices</a>
+          <a href="{{ phoneHref }}" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone: plan and invoices</a>
           <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Hub</a>
         </div>
       </div>
     </header>
 
+    <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="nb" style="background: #111; border: 1px solid #3A3A3A; border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+        <h2 id="nb" style="margin: 0; font-size: 20px">Billing details are restricted</h2>
+        <p style="margin: 0">You are Analyst 2, a role without billing access. Plan, invoice and payment details are visible to billing admins only. No amounts or dates are shown here.</p>
+        <button type="button" onClick="{{ ask }}" disabled="{{ asked }}" style="min-height: 44px; font: inherit; font-weight: 600; color: {{ askFg }}; background: {{ askBg }}; border: 0; border-radius: 6px; padding: 0 16px">{{ askLabel }}</button>
+        <sc-if value="{{ asked }}" hint-placeholder-val="{{ false }}"><p id="nbm" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5">Request sent to the billing admins of ORG-101 (simulated). They see who asked and when, nothing else.</p></sc-if>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ admin }}" hint-placeholder-val="{{ true }}">
     <section aria-labelledby="lc" style="display: flex; flex-direction: column; gap: 12px">
       <div><h2 id="lc" style="margin: 0; font-size: 20px">1 · Entitlement lifecycle</h2><p style="margin: 2px 0 0 0; color: #A3A3A3">Pick a stage to see what the buyer sees, its exception path and what comes next.</p></div>
       <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
@@ -61,12 +71,9 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
           <div style="font-size: 13px; color: #A3A3A3">Simulated date {{ d.date }}</div>
           <div role="group" aria-label="Path shown" style="display: flex; flex-wrap: wrap; gap: 6px">
             <sc-for list="{{ paths }}" as="p" hint-placeholder-count="2">
-              <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" disabled="{{ locked }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
+              <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
             </sc-for>
           </div>
-          <sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}">
-            <p role="status" style="margin: 0; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px">Restricted to billing admins. Analyst 2 sees that this stage exists and its date, not amounts, invoice numbers or actions.</p>
-          </sc-if>
           <sc-if value="{{ showNormal }}" hint-placeholder-val="{{ true }}">
             <div style="display: flex; flex-direction: column; gap: 10px">
               <sc-for list="{{ d.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: #E5E5E5">{{ l }}</p></sc-for>
@@ -82,7 +89,7 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
                       <li style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 6px 6px 6px 12px"><span style="display: flex; flex-direction: column"><span style="color: {{ x.fg }}">Seat {{ x.n }} · {{ x.who }}</span><span style="font-size: 13px; color: #A3A3A3">{{ x.note }}</span></span><button type="button" onClick="{{ x.act }}" disabled="{{ x.off }}" aria-label="{{ x.aria }}" style="min-height: 44px; font: inherit; font-size: 14px; color: {{ x.bfg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">{{ x.label }}</button></li>
                     </sc-for>
                   </ul>
-                  <button type="button" onClick="{{ invite }}" disabled="{{ noAdmin }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: {{ adminFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px">Invite Analyst 3 to a seat</button>
+                  <button type="button" onClick="{{ invite }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px">Invite Analyst 3 to a seat</button>
                 </div>
               </sc-if>
               <sc-if value="{{ wAct }}" hint-placeholder-val="{{ false }}">
@@ -142,7 +149,7 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
           <table class="t" style="width: 100%; min-width: 600px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
             <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Manual invoices for EC-0193</caption><thead><tr><th scope="col" style="width: 17%">Invoice</th><th scope="col" style="width: 20%">Service period</th><th scope="col" style="width: 15%">Due</th><th scope="col" style="width: 15%">Amount</th><th scope="col" style="width: 17%">Status</th><th scope="col" style="width: 16%">File</th></tr></thead>
             <tbody>
-              <tr><th scope="row">{{ iv.id1 }}</th><td>{{ iv.p1 }}</td><td>{{ iv.due1 }}</td><td>{{ iv.amt1 }}</td><td>{{ iv.st1 }}</td><td><button type="button" onClick="{{ dlInv }}" disabled="{{ noAdmin }}" style="min-height: 44px; font: inherit; font-size: 14px; color: {{ adminFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">{{ dlLabel }}</button></td></tr>
+              <tr><th scope="row">{{ iv.id1 }}</th><td>{{ iv.p1 }}</td><td>{{ iv.due1 }}</td><td>{{ iv.amt1 }}</td><td>{{ iv.st1 }}</td><td><button type="button" onClick="{{ dlInv }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">{{ dlLabel }}</button></td></tr>
               <tr><th scope="row">{{ iv.id2 }}</th><td>{{ iv.p2 }}</td><td>—</td><td>{{ iv.amt2 }}</td><td>{{ iv.st2 }}</td><td><span style="color: #A3A3A3">No file yet</span></td></tr>
               <tr><th scope="row">Adjustment</th><td>Seats or addresses changed mid-period</td><td>—</td><td>{{ iv.amt3 }}</td><td>Explanation placeholder</td><td><span style="color: #A3A3A3">On next invoice</span></td></tr>
             </tbody>
@@ -177,7 +184,7 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
               <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Contract review items for quote Q-0193</caption><thead><tr><th scope="col" style="width: 22%">Item</th><th scope="col" style="width: 60%">What Q-0193 says</th><th scope="col" style="width: 18%">Reviewed</th></tr></thead>
               <tbody>
                 <sc-for list="{{ review }}" as="rv" hint-placeholder-count="7">
-                  <tr><th scope="row">{{ rv.k }}</th><td>{{ rv.v }}</td><td><label style="min-height: 44px; display: flex; align-items: center; gap: 8px"><input type="checkbox" checked="{{ rv.on }}" onChange="{{ rv.flip }}" disabled="{{ noAdmin }}" aria-label="{{ rv.aria }}">Reviewed</label></td></tr>
+                  <tr><th scope="row">{{ rv.k }}</th><td>{{ rv.v }}</td><td><label style="min-height: 44px; display: flex; align-items: center; gap: 8px"><input type="checkbox" checked="{{ rv.on }}" onChange="{{ rv.flip }}" aria-label="{{ rv.aria }}">Reviewed</label></td></tr>
                 </sc-for>
               </tbody>
             </table>
@@ -245,10 +252,10 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
               <tr><th scope="row">Capacity warning</th><td>3 of 3 seats or 46 of 50 addresses, in words and gold</td><td>Free capacity or request a change</td><td>Clears below the limit</td></tr>
               <tr><th scope="row">Payment issue</th><td>Days overdue; no card fields</td><td>Tell billing the payment was sent, once</td><td>Manual confirmation</td></tr>
               <tr><th scope="row">Suspended</th><td>Read-only, Monitoring interrupted</td><td>Reports, exports, invoices</td><td>Restored; the gap stays dated</td></tr>
-              <tr><th scope="row">Cancellation scheduled</th><td>End date and data-retention impact</td><td>Undo until the end date</td><td>After it: a new quote</td></tr>
+              <tr><th scope="row">Cancellation scheduled</th><td>End date, data-retention impact and what happens to reports</td><td>Undo until the end date</td><td>After it: a new quote</td></tr>
               <tr><th scope="row">Status unavailable</th><td>Unavailable with a reason, never Free, Cancelled or $0</td><td>Retry</td><td>Loads on retry</td></tr>
               <tr><th scope="row">Stale</th><td>Dated figures with the last refresh time</td><td>Refresh</td><td>Current after refresh</td></tr>
-              <tr><th scope="row">No billing role</th><td>Restricted; no amounts, dates or invoice numbers</td><td>Ask a billing admin</td><td>An admin grants the role</td></tr>
+              <tr><th scope="row">No billing role</th><td>Restricted; no plan, invoice, payment, amount or date details</td><td>Ask a billing admin</td><td>An admin grants the role</td></tr>
             </tbody>
           </table>
         </div>
@@ -262,17 +269,36 @@ input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18
           <li>Each create call (trial, quote, payment report, review) takes an Idempotency-Key; a retry returns the first result. Key lifetime [NOT SET].</li>
           <li>Excluded networks travel as status unsupported on their own line in quotes and totals.</li>
           <li>Tenant policy {external_ai: off, webhook_destinations: off} is enforced by the server; the UI mirrors it with the reason.</li>
-          <li>Acceptance: a double click on Request quote makes one request; a failed load never shows Free, Cancelled or $0; suspension shows Monitoring interrupted; the analyst view has no amounts. All untested.</li>
+          <li>Acceptance: a double click on Request quote makes one request; a failed load never shows Free, Cancelled or $0; suspension shows Monitoring interrupted; the analyst view has no plan, invoice, payment, amount or date details. All untested.</li>
         </ul>
       </section>
     </div>
+    </sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"role":{"editor":"enum","options":["admin","analyst"],"default":"admin"},"$preview":{"width":1440,"height":3800}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { stage: 'pay', ex: false, role: 'admin', removed: {}, invited: false, note: '', cap: false, pay: 'idle', undo: false, dl: false, more: false, rv: { chains: true }, sent: false,
+  constructor(p) { super(p); this.state = { stage: 'pay', ex: false, role: this.props.role === 'analyst' ? 'analyst' : 'admin', asked: false, removed: {}, invited: false, note: '', cap: false, pay: 'idle', undo: false, dl: false, more: false, rv: { chains: true }, sent: false,
     fm: { alias: 'Synthetic Advisory Org 1', addr: '50', calls: '100000', base: false, ret: 'std', bd: 'strict', sim: true }, q: 'idle' }; }
+  componentDidMount() { this.keepFocus(); }
+  // a button that switches off or disappears when pressed hands keyboard focus to its result, never to the top of the page
+  keepFocus() {
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button'); if (!b || document.activeElement !== b) return;
+      const box = b.closest('section') || document.getElementById('dc-root'), name = b.textContent;
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (b.isConnected ? !b.disabled : at && at !== document.body) return;
+        const same = b.isConnected ? null : [...document.querySelectorAll('#dc-root button:not([disabled])')].find(x => x.textContent === name);
+        if (same) { same.focus(); return; }
+        const here = box.isConnected ? box : document.getElementById('dc-root');
+        const said = [...here.querySelectorAll('[role=status],[role=alert]')].filter(x => x.textContent.trim());
+        const to = (b.isConnected && said.find(x => b.compareDocumentPosition(x) & 4)) || said[0] || here.querySelector('h1,h2,h3');
+        if (to) { to.tabIndex = -1; to.focus(); }
+      }, 0);
+    }, true);
+  }
   renderVals() {
     const s = this.state, admin = s.role === 'admin', W = '#FACC15';
     const btn = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
@@ -287,7 +313,7 @@ class Component extends DCLogic {
       verify: { name: 'Organization verification', date: '2–4 Dec 2026', out: 'Verified', status: 'Verified 4 Dec', lines: ['An onboarding reviewer (simulated) checked the organization, not a person. No identity documents are collected in this prototype.'],
         facts: [F('Entity reference', 'ENT-SYN-0101 (synthetic) · matched'), F('Billing admin', 'Confirmed by a second admin'), F('Other checks', 'Per [ONBOARDING POLICY]')],
         ex: 'More information needed', exLines: ['The entity reference did not match (simulated). The trial stays pending: nothing is billed and no seat can be assigned.', 'The buyer sees which item failed and replies with a corrected reference; review restarts with the history kept.'], next: 'seat assignment.' },
-      seats: { name: 'Seat assignment', date: '5 Dec 2026', out: used + ' of 3 seats', warn: used >= 3, status: used + ' of 3 assigned', w: 'seats', lines: ['Seats come from the contract: 3 in this sample. Billing admins change them; analysts see the list read-only.'], facts: [],
+      seats: { name: 'Seat assignment', date: '5 Dec 2026', out: used + ' of 3 seats', warn: used >= 3, status: used + ' of 3 assigned', w: 'seats', lines: ['Seats come from the contract: 3 in this sample. Billing admins change them here; other roles see who has access in Settings, under Team.'], facts: [],
         ex: 'No free seat', exLines: ['All 3 seats are assigned, so a 4th invite is blocked with a capacity warning. It is never queued silently.', 'Free a seat or ask for more through a quote change; mid-period seats follow [PRORATION RULE].'], next: 'plan comparison.' },
       compare: { name: 'Plan comparison', date: '8 Dec 2026', out: 'Enterprise chosen', status: 'Enterprise chosen', lines: ['Plus, Enterprise and the proposed Advisor workspace compared entitlement by entitlement (section 3). Enterprise was chosen for contracted capacity.'], facts: [],
         ex: 'Plan data unavailable', exLines: ['If the plan list does not load, cells read Unavailable with the reason. They never fall back to 0, Free or the cheapest plan.'], next: 'request for quote and contract review.' },
@@ -302,7 +328,7 @@ class Component extends DCLogic {
         ex: 'Reported, not confirmed', exLines: ['After the report the status reads Payment reported · awaiting confirmation (case BC-0311). It reads Paid only after a person confirms.'], next: 'manual confirmation, or suspension on 1 Mar 2027.' },
       susp: { name: 'Suspension', date: '1 Mar 2027', out: 'Read-only', warn: true, status: 'Read-only', lines: ['From 1 Mar 2027 00:00 UTC the workspace is read-only. Monitoring interrupted: alerts are not evaluated, so positions can change without a notification.'],
         facts: [F('Still available', 'Dated reports and evidence, local CSV and JSON exports, invoices'), F('Paused', 'New scans, alert evaluation, report issuing, API calls (403 entitlement_suspended)'), F('Data retention', 'Nothing is deleted while suspended; evidence follows [RETENTION RULE]')],
-        ex: 'Seen by an analyst', exLines: ['Analysts see Workspace suspended · ask your billing admin, with no amounts or invoice numbers.'], next: 'payment confirmation and recovery.' },
+        ex: 'Seen by an analyst', exLines: ['Analysts see Read-only and Monitoring interrupted on the screens they work in, and can ask a billing admin. The reason, amounts, dates and invoice numbers stay with billing admins.'], next: 'payment confirmation and recovery.' },
       rec: { name: 'Recovery', date: '3 Mar 2027', out: 'Restored', status: 'Restored 09:12 UTC', lines: ['Payment confirmed by hand 3 Mar 2027 09:12 UTC; case BC-0311 closed and monitoring resumed.', 'The gap from 1 Mar 00:00 to 3 Mar 09:12 UTC stays in history as a gap. It is not backfilled or shown as zero.'],
         facts: [F('INV-2027-0001', 'Paid · recorded 3 Mar 2027'), F('API keys', 'Accepted again from 09:12 UTC'), F('Evidence', 'None was deleted')],
         ex: 'Payment not matched', exLines: ['If the payment cannot be matched the case stays open and the workspace stays read-only. The buyer sees the case number and the next human step.'], next: 'normal service until renewal.' },
@@ -310,20 +336,19 @@ class Component extends DCLogic {
         facts: [F('Renewal quote', 'Request it with the form in section 7, prefilled with the current scope; changes listed line by line'), F('Coverage', 'Ethereum / Aave V3 Core; Base and other chains stay excluded and listed'), F('No decision', 'The contract ends; Cancellation shows the data-retention impact')],
         ex: 'Scope reduced', exLines: ['If a renewal quote lowers capacity or drops a network, each change is listed before review with the data-retention impact of what stops.'], next: 'a renewal quote, or the end of the term.' },
       cancel: { name: 'Cancellation', date: '20 Nov 2027', out: s.undo ? 'Withdrawn' : 'Scheduled', status: s.undo ? 'Withdrawn' : 'Ends 31 Dec 2027', w: 'undo',
-        lines: [s.undo ? 'Cancellation withdrawn. EC-0193 continues to 31 Dec 2027 and the renewal decision is still open. Nothing was stopped or deleted.' : 'Requested 20 Nov 2027 by the Billing admin; effective 31 Dec 2027 23:59 UTC. Everything works until then. Data-retention impact:'],
-        facts: s.undo ? [] : [F('Monitoring and alerts', 'Stop at the end date'), F('API keys', 'Revoked at the end date'), F('Evidence records', 'Kept [RETENTION TERM], then deleted under [RETENTION RULE]'), F('Signed report archive', 'Kept [ARCHIVE TERM]'), F('Local exports', 'On your devices, not affected')],
-        ex: 'After the end date', exLines: ['Reactivating needs a new quote. Evidence still inside [RETENTION TERM] can be restored; deleted records cannot.'], next: s.undo ? 'the renewal decision.' : 'end of service, or undo before 31 Dec 2027.' }
+        lines: [s.undo ? 'Cancellation withdrawn. EC-0193 continues to 31 Dec 2027 and the renewal decision is still open. Nothing was stopped or deleted.' : 'Requested 20 Nov 2027 by the Billing admin; effective 31 Dec 2027 23:59 UTC. Everything works until then. What happens to your data and reports:'],
+        facts: s.undo ? [] : [F('Monitoring and alerts', 'Stop at the end date'), F('API keys', 'Revoked at the end date'), F('Evidence records', 'Kept [RETENTION TERM], then deleted under [RETENTION RULE]'), F('Reports already issued', 'Readable here until 31 Dec 2027 23:59 UTC. After that: [REPORT ACCESS TERM]'), F('New reports', 'Can be issued until the end date. After it no report, correction or reissue can be issued under EC-0193'), F('Your own saved reports', 'Reports in a personal Pro account are not part of EC-0193 and do not change. If a Pro plan ends: [PERSONAL REPORT TERM]'), F('Signed report archive', 'Kept [ARCHIVE TERM]'), F('Local exports', 'On your devices, not affected')],
+        ex: 'After the end date', exLines: ['Reactivating needs a new quote. Evidence still inside [RETENTION TERM] can be restored; deleted records cannot.', 'Reports issued before the end date stay on record. Reading them here follows [REPORT ACCESS TERM]. No new report can be issued until a new contract starts.'], next: s.undo ? 'the renewal decision.' : 'end of service, or undo before 31 Dec 2027.' }
     };
-    const ids = Object.keys(D), cur = D[s.stage], LOCK = ['quote', 'invoice', 'pay', 'susp', 'rec', 'renew', 'cancel'];
-    const stages = ids.map((id, i) => { const g = D[id], on = id === s.stage, lk = !admin && LOCK.includes(id); return { n: i + 1, name: g.name, date: g.date, out: lk ? 'Billing admins only' : g.out, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#F5F5F5', bg: on ? '#F5F5F5' : '#111111', bd: on ? '#F5F5F5' : '#262626', sc: on ? '#404040' : '#A3A3A3', oc: on ? '#404040' : (g.warn && !lk ? W : '#C4C4C4'), pick: () => this.setState({ stage: id, ex: false, note: '' }) }; });
-    const locked = !admin && LOCK.includes(s.stage);
+    const ids = Object.keys(D), cur = D[s.stage];
+    const stages = ids.map((id, i) => { const g = D[id], on = id === s.stage; return { n: i + 1, name: g.name, date: g.date, out: g.out, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#F5F5F5', bg: on ? '#F5F5F5' : '#111111', bd: on ? '#F5F5F5' : '#262626', sc: on ? '#404040' : '#A3A3A3', oc: on ? '#404040' : (g.warn ? W : '#C4C4C4'), pick: () => this.setState({ stage: id, ex: false, note: '' }) }; });
     const paths = ['Normal path', 'Exception · ' + cur.ex].map((label, i) => ({ label, ...btn(s.ex === (i === 1)), pick: () => this.setState({ ex: i === 1 }) }));
-    const seatRows = held.map(x => ({ n: all.indexOf(x) + 1, who: x.who, fg: '#F5F5F5', note: x.self ? 'Your own seat; the only billing admin cannot remove it' : 'Since 5 Dec 2026', label: 'Remove seat', off: !admin || !!x.self, bfg: !admin || x.self ? '#A3A3A3' : '#F5F5F5', act: () => this.setState({ removed: { ...s.removed, [x.id]: true }, cap: false, note: x.who + ' no longer holds a seat. Their past approvals stay in the history.' }) }));
-    if (s.invited) seatRows.push({ n: 0, who: 'Analyst 3 · invite pending', fg: '#F5F5F5', note: 'Holds a free seat until accepted', label: 'Cancel invite', off: !admin, bfg: admin ? '#F5F5F5' : '#A3A3A3', act: () => this.setState({ invited: false, note: 'Invite cancelled; the seat is free again.' }) });
+    const seatRows = held.map(x => ({ n: all.indexOf(x) + 1, who: x.who, fg: '#F5F5F5', note: x.self ? 'Your own seat; the only billing admin cannot remove it' : 'Since 5 Dec 2026', label: 'Remove seat', off: !!x.self, bfg: x.self ? '#A3A3A3' : '#F5F5F5', act: () => this.setState({ removed: { ...s.removed, [x.id]: true }, cap: false, note: x.who + ' no longer holds a seat. Their past approvals stay in the history.' }) }));
+    if (s.invited) seatRows.push({ n: 0, who: 'Analyst 3 · invite pending', fg: '#F5F5F5', note: 'Holds a free seat until accepted', label: 'Cancel invite', off: false, bfg: '#F5F5F5', act: () => this.setState({ invited: false, note: 'Invite cancelled; the seat is free again.' }) });
     while (seatRows.length < 3) seatRows.push({ n: 0, who: 'Free seat', fg: '#C4C4C4', note: 'Available under EC-0193', label: 'No action', off: true, bfg: '#A3A3A3', act: () => {} });
     seatRows.forEach((r, i) => { r.n = i + 1; r.aria = r.label + ' · seat ' + (i + 1) + ', ' + r.who; });
     let msg = '', mb = okB, stageLabel = '', stageOff = false, stageAct = () => {};
-    if (cur.w === 'seats') { msg = !admin ? 'Viewing as Analyst 2: seat changes are for billing admins.' : s.cap ? 'All 3 seats are assigned (sample contract). Free a seat or ask for more through a quote change; mid-period seats follow [PRORATION RULE].' : s.note; mb = s.cap && admin ? warnB : okB; }
+    if (cur.w === 'seats') { msg = s.cap ? 'All 3 seats are assigned (sample contract). Free a seat or ask for more through a quote change; mid-period seats follow [PRORATION RULE].' : s.note; mb = s.cap ? warnB : okB; }
     if (cur.w === 'pay') { if (s.pay === 'idle') { stageLabel = 'Tell billing the payment was sent'; stageAct = () => this.setState({ pay: 'timeout' }); } else if (s.pay === 'timeout') { stageLabel = 'Retry · same request'; msg = 'No answer from billing (simulated timeout). The retry reuses key pay-9e41, so only one case can open.'; mb = warnB; stageAct = () => this.setState({ pay: 'done' }); } else { stageLabel = 'Sent once · case BC-0311'; stageOff = true; msg = 'Case BC-0311 opened once. Status: Payment reported · awaiting confirmation, not Paid.'; } }
     if (cur.w === 'dl') { stageLabel = 'Download INV-2027-0001'; stageAct = () => this.setState({ dl: true }); msg = s.dl ? 'INV-2027-0001.pdf prepared on this device (simulated). Nothing was sent.' : ''; }
     if (cur.w === 'undo') { stageLabel = s.undo ? 'Cancellation withdrawn' : 'Undo cancellation'; stageOff = s.undo; stageAct = () => this.setState({ undo: true }); }
@@ -341,35 +366,37 @@ class Component extends DCLogic {
       ['boundary', 'Data-boundary options', 'Strict: external AI clients and webhook destinations disabled. Standard: AI clients per grant, allowlisted HTTPS webhooks. ORG-101 asked for strict.'],
       ['sla', 'Service levels', 'Support [SUPPORT HOURS]; first response within [SLA HOURS]; other levels [SLA TERMS].'],
       ['price', 'Price and proration', '[QUOTE PRICE]; mid-period changes under [PRORATION RULE]; valid for [QUOTE VALIDITY].'],
-      ['exit', 'Retention and exit', 'Evidence kept [RETENTION TERM], then [RETENTION RULE]; signed report archive [ARCHIVE TERM]; local exports are not affected.']];
+      ['exit', 'Retention and exit', 'Evidence kept [RETENTION TERM], then [RETENTION RULE]; no new reports after the end date; signed report archive [ARCHIVE TERM]; local exports are not affected.']];
     const review = R.map(([id, k, v]) => ({ k, v, aria: 'Reviewed: ' + k, on: !!s.rv[id], flip: () => this.setState({ rv: { ...s.rv, [id]: !s.rv[id] }, sent: false }) }));
-    const done = review.filter(r => r.on).length, rOff = done < R.length || s.sent || !admin;
+    const done = review.filter(r => r.on).length, rOff = done < R.length || s.sent;
     const fm = s.fm, setF = o => this.setState({ fm: { ...fm, ...o }, q: s.q === 'done' ? 'done' : 'idle' });
     const num = v => /^[0-9][0-9,]*$/.test(v.trim()) && Number(v.replace(/,/g, '')) > 0;
     const okA = fm.alias.trim().length > 0, okM = num(fm.addr), okC = num(fm.calls), valid = okA && okM && okC;
     const h = (ok, good, bad) => ok ? { t: good, fg: '#A3A3A3', bd: '#3A3A3A' } : { t: bad, fg: W, bd: W };
-    let quoteLabel = 'Request quote', quoteOff = !valid || !admin, quoteMsg = '', qb = okB;
-    if (s.q === 'timeout') { quoteLabel = 'Retry · same request'; quoteOff = !admin; quoteMsg = 'No answer in time (simulated). Nothing was created twice: the retry reuses key rfq-7c21. The fields stay locked until the retry answers, so the retry sends exactly the same request.'; qb = warnB; }
+    let quoteLabel = 'Request quote', quoteOff = !valid, quoteMsg = '', qb = okB;
+    if (s.q === 'timeout') { quoteLabel = 'Retry · same request'; quoteOff = false; quoteMsg = 'No answer in time (simulated). Nothing was created twice: the retry reuses key rfq-7c21. The fields stay locked until the retry answers, so the retry sends exactly the same request.'; qb = warnB; }
     if (s.q === 'done') { quoteLabel = 'Received · RFQ-0207'; quoteOff = true; quoteMsg = 'RFQ-0207 received once (simulated). A repeat send returns RFQ-0207. The account team replies with a quote; nothing is bought here.'; }
-    if (!admin && s.q === 'idle') quoteMsg = 'Viewing as Analyst 2: only billing admins can request quotes.';
     const lim = (k, v, kind) => ({ k, v, fg: kind === 'p' ? '#A855F7' : kind === 'off' ? '#C4C4C4' : '#E5E5E5', bd: kind === 'p' ? '#A855F7' : '#3A3A3A', bs: kind === 'p' ? 'dashed' : 'solid' });
     return {
       roles: [['admin', 'Billing admin'], ['analyst', 'Analyst 2 · no billing role']].map(([id, label]) => ({ label, ...btn(s.role === id), pick: () => this.setState({ role: id }) })),
-      stages, paths, locked, showNormal: !locked && !s.ex, showEx: !locked && s.ex,
-      d: { n: ids.indexOf(s.stage) + 1, ...cur, status: locked ? 'Restricted' : cur.status, chipFg: cur.warn && !locked ? W : '#E5E5E5', chipBd: cur.warn && !locked ? '#6B5A0A' : '#3A3A3A' },
+      admin, denied: !admin, asked: s.asked, askLabel: s.asked ? 'Asked · waiting for a billing admin' : 'Ask a billing admin', askBg: s.asked ? '#262626' : '#00F5FF', askFg: s.asked ? '#C4C4C4' : '#0A0A0A',
+      ask: () => this.setState({ asked: true }, () => { const h = document.getElementById('nbm'); if (h) h.focus(); }),
+      orgLine: admin ? 'Enterprise contract EC-0193 (simulated, sample values) · page date 20 Jan 2027 · each stage below has its own simulated date' : 'Signed in as Analyst 2 · no billing role',
+      phoneHref: 'B21Phone.dc.html' + (admin ? '' : '?scenario=denied'),
+      stages, paths, showNormal: !s.ex, showEx: s.ex,
+      d: { n: ids.indexOf(s.stage) + 1, ...cur, chipFg: cur.warn ? W : '#E5E5E5', chipBd: cur.warn ? '#6B5A0A' : '#3A3A3A' },
       wSeats: cur.w === 'seats', seatRows, invite: () => { if (s.invited) this.setState({ note: 'Analyst 3 already has a pending invite; it holds one seat.' }); else if (used >= 3) this.setState({ cap: true, note: '' }); else this.setState({ invited: true, cap: false, note: 'Invite sent to Analyst 3 (simulated). The free seat is held for them.' }); },
       wAct: ['pay', 'dl', 'undo'].includes(cur.w), stageLabel, stageOff, stageAct, stageFg: stageOff ? '#A3A3A3' : '#F5F5F5', msg: msg || '', mb,
-      noAdmin: !admin, adminFg: admin ? '#F5F5F5' : '#A3A3A3', ents,
-      dlInv: () => this.setState({ dl: true }), dlLabel: admin ? 'Download PDF' : 'Billing admins only', dlMsg: !admin ? 'Viewing as Analyst 2: invoice numbers, due dates and amounts are hidden.' : s.dl ? 'INV-2027-0001.pdf prepared on this device (simulated). Nothing was sent.' : '',
-      iv: admin ? { id1: 'INV-2027-0001', p1: 'Q1 · 1 Jan – 31 Mar 2027', due1: '31 Jan 2027', amt1: '[Q1 AMOUNT]', st1: 'Issued 1 Jan · due in 11 days', id2: 'INV-2027-0002', p2: 'Q2 · 1 Apr – 30 Jun 2027', amt2: '[Q2 AMOUNT]', st2: 'Not issued · not $0', amt3: '[PRORATION RULE]' }
-        : { id1: 'Q1 invoice', p1: 'Q1 2027', due1: 'Hidden', amt1: 'Hidden', st1: 'Billing role needed', id2: 'Q2 invoice', p2: 'Q2 2027', amt2: 'Hidden', st2: 'Billing role needed', amt3: 'Hidden' },
+      ents,
+      dlInv: () => this.setState({ dl: true }), dlLabel: 'Download PDF', dlMsg: s.dl ? 'INV-2027-0001.pdf prepared on this device (simulated). Nothing was sent.' : '',
+      iv: { id1: 'INV-2027-0001', p1: 'Q1 · 1 Jan – 31 Mar 2027', due1: '31 Jan 2027', amt1: '[Q1 AMOUNT]', st1: 'Issued 1 Jan · due in 11 days', id2: 'INV-2027-0002', p2: 'Q2 · 1 Apr – 30 Jun 2027', amt2: '[Q2 AMOUNT]', st2: 'Not issued · not $0', amt3: '[PRORATION RULE]' },
       review, reviewOff: rOff, reviewFg: rOff ? '#A3A3A3' : '#F5F5F5', reviewLabel: s.sent ? 'Sent once · CR-0193' : 'Send review to the account team', sendReview: () => this.setState({ sent: true }),
       reviewNote: s.sent ? 'Review CR-0193 sent once (simulated). Acceptance happens offline; nothing is signed here.' : done + ' of ' + R.length + ' items reviewed' + (done < R.length ? ' · all must be reviewed before sending' : ''),
       fm: { ...fm, std: fm.ret === 'std', ext: fm.ret === 'ext', strict: fm.bd === 'strict', standard: fm.bd === 'standard' },
       on: { alias: e => setF({ alias: e.target.value }), addr: e => setF({ addr: e.target.value }), calls: e => setF({ calls: e.target.value }), base: () => setF({ base: !fm.base }), sim: () => setF({ sim: !fm.sim }),
         std: () => setF({ ret: 'std' }), ext: () => setF({ ret: 'ext' }), strict: () => setF({ bd: 'strict' }), standard: () => setF({ bd: 'standard' }) },
       er: { a: h(okA, 'An alias for the organization, not a person.', 'Enter an organization alias, not a person’s name.'), m: h(okM, 'Today: 46 of 50 in use.', 'Enter a whole number above 0.'), c: h(okC, 'Today: 61,240 used in January.', 'Enter a whole number above 0.') },
-      sendQuote: () => { if (s.q === 'timeout') this.setState({ q: 'done' }); else if (valid && admin && s.q === 'idle') this.setState({ q: fm.sim ? 'timeout' : 'done' }); },
+      sendQuote: () => { if (s.q === 'timeout') this.setState({ q: 'done' }); else if (valid && s.q === 'idle') this.setState({ q: fm.sim ? 'timeout' : 'done' }); },
       fmLock: s.q === 'timeout', quoteLabel, quoteOff, quoteBg: quoteOff ? '#262626' : '#00F5FF', quoteFg: quoteOff ? '#C4C4C4' : '#0A0A0A', quoteMsg, qb,
       limits: [lim('External AI clients · ChatGPT, Claude, other MCP clients', 'Disabled by tenant policy', 'off'), lim('Webhook destinations · events stay in the in-app inbox', 'Disabled by tenant policy', 'off'), lim('Assisted analysis inside DeFi Scoring · Cloudflare Workers only', 'Proposed', 'p'), lim('Local CSV, JSON and print exports', 'Allowed · stay on the device', 'on')]
     };

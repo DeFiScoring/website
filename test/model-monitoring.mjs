@@ -19,6 +19,7 @@ import { runPublicationJob } from "../worker/lib/snapshot.js";
 import { promote, publishMonitored } from "../worker/lib/model-change.js";
 import { createItem, ITEM_TYPES } from "../worker/lib/review-queue.js";
 import * as M from "../worker/lib/model-monitoring.js";
+import { recordValidation } from "../worker/lib/model-validation.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,6 +89,16 @@ await M.recordVersionReview(db, REVIEW(v1), { at: T(0) });
   e = null;
   try { await transition(db, v1, "active", { actor_role: "model_owner", reason: "a gate that always passes", at: T(0), gate: async () => [] }); } catch (x) { e = x; }
   check("…and so is one with a gate that checks nothing; the version stays in canary", e?.code === "change_control_required" && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary");
+  // promote() alone is not enough: #527 needs a validation record as well.
+  e = null;
+  try { await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) }); } catch (x) { e = x; }
+  check("#527: with the review but no validation record, promote() is refused and the version stays in canary", /validation_missing|no current independent validation/.test(`${e?.code} ${e?.message} ${JSON.stringify(e?.detail ?? e?.reasons ?? "")}`)
+    && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary", e?.message);
+  const hx = (c) => "sha256:" + c.repeat(64);
+  await recordValidation(db, { version_id: v1, params_hash: `sha256:${db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v1).h}`,
+    author_ref: hx("a"), author_role: "risk_research", validator_ref: hx("b"), validator_role: "independent_validator", independence: "separate_person",
+    scopes: ["conceptual_soundness", "implementation_check"], evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }],
+    outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(0), valid_until: T(30) });
 }
 await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) });
 check("the first version of a class is promoted with a changelog entry", (await db.prepare("SELECT previous_version_id, changelog_json FROM model_promotions WHERE version_id = ?").bind(v1).first())?.changelog_json.includes("first version"));

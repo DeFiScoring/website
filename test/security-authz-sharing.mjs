@@ -32,7 +32,7 @@ import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
 import { authenticateApiKey, createApiKey } from "../worker/lib/api-keys.js";
-import { PayerLedger } from "../worker/lib/usage-ledger.js";
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { compilePlan, planStillValid } from "../worker/lib/agent-plan.js";
 import * as PA from "../worker/lib/reliability/publication-authority.js";
 import * as RF from "../worker/lib/reliability/restore-fencing.js";
@@ -106,11 +106,15 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at) VALUES (?, ?, 'asset', ?, 'price', 'above', 2, 1, 'active', 1, ?, ?)", `sar_${tag}`, uid, `ast_target-${tag}`, NOW_MS, NOW_MS);
   r("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES (?, ?, 1, ?)", uid, `{"marker":"prefs-${tag}"}`, NOW_MS);
   r("INSERT INTO saved_views (id, user_id, kind, name, params_json, params_schema_version, pin_mode, created_at, updated_at) VALUES (?, ?, 'index', ?, ?, 1, 'live', ?, ?)", `vw_${tag}`, uid, `view-${tag}`, `{"marker":"params-${tag}"}`, NOW_MS, NOW_MS);
+  // Stored look-through and scenario runs (#230, #231, migration 0066).
+  r("INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at) VALUES (?, ?, ?, '1.0.0', '2026-06-01T00:00:00.000Z', 'USD', 4, 'sha', '[]', '{}', '[]', '[]', '[]', ?, ?)", `lkr-${tag}`, pf, `lkt-${tag}`, `{"marker":"totals-${tag}"}`, NOW_MS);
+  r("INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, path, underlying_id, direct, value, status, bridges_json, lineage_json) VALUES (?, 0, ?, ?, 'ast_fixture', 'ast_fixture', 1, '1', 'ok', '[]', '[]')", `lkr-${tag}`, `leg-${tag}`, `ps-${tag}`);
+  r("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, ?, ?, ?, '1.0.0', ?, ?)", `scn-${tag}`, uid, pf, `lkr-${tag}`, `{"marker":"scenario-${tag}"}`, NOW_MS);
   r("INSERT INTO shared_observation_jobs (job_id, source, network, address, filter, lane, active, interval_ms, next_due_at, created_at) VALUES (?, 'fixture', 'eip155:1', ?, 'all', 'background', 1, 1000, ?, ?)", `obs_${tag}`, w, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observations (obs_id, job_id, kind, observed_at, value_json, content_hash, dedupe_key, recorded_at) VALUES (?, ?, 'chain_read', ?, '{}', 'h', 'k', ?)", `sob_${tag}`, `obs_${tag}`, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observation_subscriptions (job_id, portfolio_id, user_id, account_id, membership_version, alerting, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)", `obs_${tag}`, pf, uid, acct, NOW_MS);
   r("INSERT INTO shared_observation_projections (obs_id, portfolio_id, user_id, membership_version, outcome, alerts_json, projected_at) VALUES (?, ?, ?, 1, 'projected', ?, ?)", `sob_${tag}`, pf, uid, `["proj-${tag}"]`, NOW_MS);
-  return { wallet: w, markers: [`purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
+  return { wallet: w, markers: [`lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
     `ac-${tag}`, `alerts-${tag}@example.com`, `ad-${tag}`, `delivery-${tag}`, `ak-${tag}`, `key-${tag}`, `pf-${tag}`, `book-${tag}`, `ps-${tag}`, `pr-${tag}`, `asset:${tag}-usdc`] };
 }
 
@@ -136,7 +140,8 @@ function rowsOf(h, uid) {
   const left = {};
   for (const t of userTables(h)) { const n = h.one(`SELECT COUNT(*) AS n FROM "${t}" WHERE user_id = ?`, uid).n; if (n) left[t] = n; }
   for (const [t, col, par] of [["api_key_usage", "key_id", "SELECT id FROM api_keys"], ["portfolio_sources", "portfolio_id", "SELECT id FROM portfolios"],
-    ["portfolio_positions", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_import_runs", "portfolio_id", "SELECT id FROM portfolios"]]) {
+    ["portfolio_positions", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_import_runs", "portfolio_id", "SELECT id FROM portfolios"],
+    ["portfolio_lookthrough_runs", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_exposures", "run_id", "SELECT id FROM portfolio_lookthrough_runs"]]) {
     // children of this account's parents, plus orphans left by a parent delete
     const n = h.one(`SELECT COUNT(*) AS n FROM "${t}" WHERE ${col} LIKE ? OR ${col} NOT IN (${par})`, `%-${uid === "usr-secauthz-a" ? "a" : "b"}`).n;
     if (n) left[t] = n;
@@ -266,20 +271,20 @@ section("main · [48] failures in export and deletion are non-sensitive");
  * ===================================================================== */
 section("main · [23] tenant checks in the usage ledger and plan compiler");
 {
-  const L = new PayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  const L = fixturePayerLedger({ payer_id: "pay_secauthz_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
   // The price acceptance covers exactly the scope reserved (#860), so a refusal
   // below is about the tenant and not about a missing acceptance.
   const accepted = (s) => ({ ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id, payer_id: "pay_secauthz_1",
     max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: 2_000 } });
   const scope = (o = {}) => accepted({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "r1", policy_version: "pol-1", membership_version: 1, current_membership_version: 1,
     permission: true, quote_expires_at: 2_000, period: "2026-12", max_nano: 1_000_000n, plan_hash: "plan-x", ...o });
-  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", L.reserve({ key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
-  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", L.reserve({ key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
-  check(23, "ledger: a stale membership version is refused", L.reserve({ key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
+  check(23, "ledger: a book that is not this payer's is refused (no_book_cap)", reserveFixture(L, { key: "k-foreign-book", scope: scope({ book_id: "b-other-tenant" }), now: 1_000 }).code === "no_book_cap", null);
+  check(23, "ledger: a member that is not this payer's is refused (no_member_cap)", reserveFixture(L, { key: "k-foreign-member", scope: scope({ member_id: "m-other-tenant" }), now: 1_000 }).code === "no_member_cap", null);
+  check(23, "ledger: a stale membership version is refused", reserveFixture(L, { key: "k-stale", scope: scope({ membership_version: 0 }), now: 1_000 }).code === "stale_membership", null);
   check(23, "ledger: dispatch/settle/refund of a job key this payer never reserved are refused",
     L.dispatch("k-other-payer").code === "no_reservation" && L.settle("k-other-payer", { nano: 1n, accepted_digest: "d" }, 1_000).code === "no_reservation" && L.refund("k-other-payer", "rf", 1n, 1_000).code === "not_settled", null);
-  const L2 = new PayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
-  const mine = L.reserve({ key: "shared-key", scope: scope(), now: 1_000 });
+  const L2 = fixturePayerLedger({ payer_id: "pay_secauthz_2", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { b1: 100_000_000n } }, policy_version: "pol-1" });
+  const mine = reserveFixture(L, { key: "shared-key", scope: scope(), now: 1_000 });
   check(23, "ledger: control: this payer's own member and book can reserve", mine.ok === true, mine);
   check(23, "ledger: one payer's job is invisible to another payer's ledger (same key)", L2.dispatch("shared-key").code === "no_reservation", null);
 
