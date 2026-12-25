@@ -77,6 +77,9 @@ parser and limits, and an apply that is cut off part-way
 
 ## Preconditions
 
+- [ ] The commit you check out contains this version of the runbook, not
+      `bab31889` itself: before DeFiScoring/website#PRNUM the dump query fails on
+      production, and a committed evidence file breaks the site build.
 - [ ] `wrangler login` (or an API token in the shell) with D1 edit rights on
       the production account. Not the CI deploy token.
 - [ ] A clean checkout of the `main` commit that will be deployed, after
@@ -86,12 +89,14 @@ parser and limits, and an apply that is cut off part-way
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
-      made after the bookmark (sign-ins, alerts, deliveries) is lost.
+      made after the bookmark is lost; "If you restore" below lists what that
+      means.
 - [ ] Old-Worker-on-new-schema compatibility: the Worker serving now runs
-      against the new tables until the deploy in step 7. That pairing is
-      tested by `test/worker-schema-compat.mjs`, a step of the Tests workflow.
-      Confirm it is green on the commit you deploy, and do steps 5 to 7
-      straight after step 4.
+      against the new tables until the deploy in step 7. Check that
+      pairing for the commit <https://defiscoring.com/release.json> names (the
+      Tests workflow checks other old commits, not this one), and expect every
+      check to pass: `node test/worker-schema-compat.mjs --old <that commit>`.
+      Do steps 5 to 7 straight after step 4.
 
 ## 0. Recommended: rehearse on a throwaway remote database (owner)
 
@@ -107,7 +112,7 @@ npx wrangler d1 create defi_health_rehearsal
 Put the `database_id` it prints in place of `<new id>`:
 
 ```bash
-node -e 'require("fs").writeFileSync("../rehearsal.json", JSON.stringify({ name: "rehearsal", compatibility_date: "2026-01-01", d1_databases: [{ binding: "DB", database_name: "defi_health_rehearsal", database_id: process.argv[1], migrations_dir: process.cwd() + "/migrations" }] }))' "<new id>"
+node -e 'require("fs").writeFileSync("../rehearsal.json", JSON.stringify({ name: "rehearsal", account_id: require("fs").readFileSync("wrangler.jsonc", "utf8").match(/"account_id": *"([^"]+)"/)[1], compatibility_date: "2026-01-01", d1_databases: [{ binding: "DB", database_name: "defi_health_rehearsal", database_id: process.argv[1], migrations_dir: process.cwd() + "/migrations" }] }))' "<new id>"
 ```
 
 ```bash
@@ -115,10 +120,11 @@ npx wrangler d1 migrations apply defi_health_rehearsal --remote -c ../rehearsal.
 ```
 
 Expect all 69 files to apply. If one fails, **stop**: it would fail in
-production too. Then remove the database:
+production too. Then remove the database.
+Wrangler asks first: read the name, it must be `defi_health_rehearsal`.
 
 ```bash
-npx wrangler d1 delete defi_health_rehearsal -c ../rehearsal.json
+npx wrangler d1 delete defi_health_rehearsal
 ```
 
 ## 1. Before: read-only checks (owner)
@@ -204,8 +210,9 @@ the 54 files and asks for confirmation. Read the list: it must be exactly
 Do not run `migrate:local`: its output looks the same and it changes nothing
 in production.
 
-If a file fails, wrangler stops at that file. Files before it stay applied
-and recorded. Go to **Rollback**.
+If a file fails, wrangler stops at that file. That file leaves nothing behind;
+files before it stay applied and recorded, and the site keeps working on them.
+Go to **If something fails**. Do not restore by reflex.
 
 ## 5. After: read-only checks (owner)
 
@@ -223,7 +230,7 @@ Expect 2 tables (`review_queue_items`, `review_queue_history`), 4 indexes
 (`review_queue_items_one_active_cause`, `review_queue_items_by_cause`,
 `review_queue_items_by_state`, `review_queue_history_by_ref`) and 3 triggers
 (`review_queue_history_no_update`, `review_queue_history_no_delete`,
-`review_queue_items_no_delete`), plus SQLite's automatic indexes.
+`review_queue_items_no_delete`): exactly 9 rows.
 
 Take the dump again:
 
@@ -289,15 +296,40 @@ data):
 - the deploy run id, its end state and the Worker version id;
 - the first `review-queue` `job_runs` row after the deploy.
 
-## Rollback
+## If something fails
 
 | Failure | Action |
 |---|---|
 | Step 1 or 3 shows something unexpected | Stop. Nothing was written (step 3's `INSERT` is guarded by `NOT EXISTS`). |
 | Step 3 written, step 4 not started | Leave it. The `0014` row matches the table that exists; it is the intended state. To undo it anyway: `npx wrangler d1 execute defi_health --remote --command "DELETE FROM d1_migrations WHERE name = '0014_stripe_events.sql'"`. |
-| A migration in step 4 fails | Do not re-run blindly. Capture the error. Restore to the step 2 bookmark: `npx wrangler d1 time-travel restore defi_health --bookmark=<bookmark>`. Restore is in place and drops every write after the bookmark. Then re-run step 1 and confirm the list is back to 55: the bookmark is older than step 3, so redo step 3 as well. |
-| Migrations applied, the serving Worker misbehaves | Prefer rolling the Worker forward (steps 6 and 7). If that is not possible, restore D1 to the bookmark as above. Do not roll the Worker back to a version older than the schema it needs. The last `published-verified` record names the rollback target. |
+| A migration in step 4 fails | Do not restore, and do not re-run blindly. Capture the error. Run `npx wrangler d1 migrations list defi_health --remote` and take the step 1 dump again. **`pending`, with the failing file first:** leave D1 as it is; fix the cause in a reviewed change to that file (it is not recorded anywhere yet), then do step 4 again. **The failing file is no longer listed** (possible after a timeout or lost connection): it was applied; check for `pending`, then do step 4 again. **`drift`:** stop and follow "When `migrate:remote` failed" in `docs/release-publisher.md` §7. |
+| Migrations applied, the serving Worker misbehaves | Roll the Worker forward (steps 6 and 7). Do not roll the Worker back to a version older than the schema it needs. The last `published-verified` record names the rollback target. Restore D1 only if data was damaged. |
 | Deploy in step 7 fails | D1 stays migrated. Old code on the new schema keeps running. Fix forward, or roll the Worker back to the previous `published-verified` version. Do not roll D1 back only because a deploy failed. |
+
+### If you restore
+
+Only for damaged data. A restore is in place, covers the whole database and
+drops every write after the bookmark, not only the migrations:
+
+- plan changes from Stripe that were already acknowledged (Stripe does not
+  send those again by itself);
+- sign-outs, revoked API keys and unlinked wallets or identities, which come
+  back to life;
+- deleted chatbot leads and marketing opt-outs, which also come back;
+- records of alerts already sent, so an alert can be sent twice.
+
+1. Stop any running deploy and keep `main` frozen.
+2. **Take back the evidence first.** The deploy gate reads only the committed
+   file and cannot see a restore. If `release/d1-evidence.json` is merged,
+   merge its removal; if not, close the pull request. Delete
+   `../after-dump.json`.
+3. Take a file copy (the export in step 2), so the lost writes can be looked up.
+4. `npx wrangler d1 time-travel restore defi_health --bookmark=<bookmark>`.
+   Record the previous bookmark it prints: that is how to undo the restore.
+5. In the Stripe dashboard, resend the events since the bookmark. Re-apply the
+   revocations, deletions and opt-outs from the file copy.
+6. Start again from step 1. The bookmark is older than step 3, so the list is
+   back to 55 and step 3 is needed again.
 
 Time Travel keeps 30 days on Workers Paid and 7 days on Free
 (`docs/architecture/recovery.md`).
