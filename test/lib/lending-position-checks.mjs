@@ -155,7 +155,7 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
     check("#795 a refused borrow, withdrawal, repayment or negative amount changes nothing", throws(() => MO.act(m, { t, who: "new", kind: "borrow", assets: "200" }), /insufficient_liquidity/)
       && throws(() => MO.act(m, { t, who: "s", kind: "withdraw", assets: "500" }), /insufficient_liquidity/) && throws(() => MO.act(m, { t, who: "b", kind: "repay", assets: "5000" }), /repay_exceeds_debt/)
       && throws(() => MO.act(m, { t, who: "s", kind: "supply", assets: "-1" }), /negative_amount/) && snap() === before, [before, snap()]);
-    check("#795 a market with a protocol fee is withheld; the fee is not modelled", MO.openMarket({ ...morpho.markets[0], fee_wad: "100000000000000000" }).reason === "unsupported_market_fee" && !MO.openMarket({ ...morpho.markets[0], fee_wad: "0" }).withheld);
+    check("#795 a market with a protocol fee and no known recipient is withheld", MO.openMarket({ ...morpho.markets[0], fee_wad: "100000000000000000" }).reason === "unsupported_market_fee" && !MO.openMarket({ ...morpho.markets[0], fee_wad: "0" }).withheld);
   }
   {
     const mk = () => { const m = MO.openMarket(morpho.markets[0]); for (const a of morpho.actions.filter((v) => v.market === m.id)) MO.act(m, a); return m; };

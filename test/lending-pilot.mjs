@@ -300,7 +300,7 @@ lendingAdversarialChecks({ check, fx });
     BigInt(lt.nav) === BigInt(lt.direct) + BigInt(lt.vault_value) && sumExp + BigInt(lt.exposure_rounding_gap) === BigInt(lt.nav) && BigInt(lt.exposure_rounding_gap) >= 0n && BigInt(lt.exposure_rounding_gap) < 3n, lt);
   check("#795 m1 exposure has both a direct and a via-vault part, counted once each", BigInt(lt.exposures[m1].direct) > 0n && BigInt(lt.exposures[m1].via_vault) > 0n);
   check("#795 curatorial caps are reported beside allocations, never as exposure", Object.values(lt.allocations_vs_caps).every((x) => x.cap_is_exposure === false) && lt.allocations_vs_caps[m1].cap === "5000000000000" && BigInt(lt.allocations_vs_caps[m1].allocated) < 5_000_000_000_000n);
-  const stale = open(); MO.act(stale[m1], d.actions[3]);
+  const stale = open(); MO.accrue(stale[m1], d.actions[3].t);
   check("#795 look-through refuses markets accrued to different times", MO.lookThrough({ markets: stale, vault: { ...vault, allocations: {} }, holder: "holder-1" }).reason === "markets_not_accrued_to_one_time");
   check("#795 an unknown market configuration is withheld", MO.openMarket({ ...d.markets[0], params: { ...d.markets[0].params, lltv: "1" } }).reason === "unknown_market_configuration");
   check("#795 a vault allocation to an unknown market withholds the look-through", MO.lookThrough({ markets: mk, vault: { ...vault, allocations: { ...vault.allocations, "fx-mkt-unknown": 1n } }, holder: "holder-1" }).reason === "unknown_market_configuration");
