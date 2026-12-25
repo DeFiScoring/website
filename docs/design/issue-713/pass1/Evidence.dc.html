@@ -93,7 +93,7 @@ class Component extends DCLogic {
       hash: full ? H : ab(H, 10), digest: full ? D : ab(D, 15), contract: full ? C : ab(C, 8),
       fullLabel: full ? 'Abbreviate values' : 'Show full values', fullPressed: full ? 'true' : 'false',
       copyLabel: this.state.copied ? 'Copied as text' : 'Copy record as text',
-      corrText: st === 'corrected' ? 'Replaces EX-103 (block 24,000,000, earlier hash 0x51c0…0b7d) at 12:06:40 UTC after the block was replaced. EX-103 is retracted, not deleted.' : 'No corrections to this record.',
+      corrText: st === 'corrected' ? 'Replaces EX-103 (block 24,000,000, earlier hash 0x51c0…0b7d) at 12:00:40 UTC after the block was replaced. EX-103 is retracted, not deleted.' : 'No corrections to this record.',
       toggleFull: () => this.setState({ full: !full }),
       copy: () => {
         const txt = ['EX-104', 'Block 24,000,000', 'Hash ' + H, 'Block time 12:00:00 UTC', 'Read 12:00:18 UTC', 'Status ' + S[0], 'Contract ' + C, 'Model hf-demo.1', 'Digest ' + D].join('\n');

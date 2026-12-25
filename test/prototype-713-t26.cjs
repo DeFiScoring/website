@@ -128,7 +128,7 @@ const BOARDS = {
   {
     let r = await open("T26Methods", "index");
     let t = await r.text();
-    ok("phone index: every entry has a version and an effective-date chip", /hf-demo\.1/.test(t) && /Effective 1 Dec 2026 · simulated/.test(t) && /No effective date · thresholds not measured/.test(t) && (await r.visible(".mh-list")) && !(await r.visible(".mh-card")));
+    ok("phone index: every entry has a version and an effective-date chip", /hf-demo\.1/.test(t) && /Effective 14 Nov 2026 · simulated/.test(t) && /No effective date · thresholds not measured/.test(t) && (await r.visible(".mh-list")) && !(await r.visible(".mh-card")));
     ok("phone index: says how many asset classes are shown and that no composite number exists", /3 of 8 shown here/.test(t) && /No composite number combines them/.test(t));
     await r.btn("Health factor (specimen)").click();
     t = await r.text();
