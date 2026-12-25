@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { deriveCandidate, verifyCandidate, describe } from "./repair-patterns.mjs";
+import { parseUnambiguous } from "./unambiguous-json.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const [cmd, file] = process.argv.slice(2);
@@ -23,7 +24,7 @@ if (cmd === "--write-contract") {
 }
 if (!["derive", "verify"].includes(cmd) || !file) { process.stderr.write("usage: repair-patterns-cli.mjs derive <request.json> | verify <candidate.json> | --write-contract\n"); process.exit(2); }
 let input;
-try { input = JSON.parse(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
+try { input = parseUnambiguous(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
 const out = cmd === "derive" ? deriveCandidate(input ?? {}) : verifyCandidate(input);
 process.stdout.write(JSON.stringify(out, null, 2) + "\n");
 process.exitCode = out.ok ? 0 : 1;

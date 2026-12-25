@@ -215,13 +215,14 @@
         { "$ref": "#/$defs/capOrIndicative" },
         {
           "type": "object", "additionalProperties": false,
-          "required": ["subject", "canonical_path", "ticker", "display_name", "class", "null_reasons", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
+          "required": ["subject", "canonical_path", "ticker", "display_name", "class", "chains", "null_reasons", "rank", "rank_status", "tie", "previous_rank", "reason", "inputs"],
           "properties": {
             "subject": { "$ref": "#/$defs/subject" },
             "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
             "ticker": { "type": ["string", "null"] },
             "display_name": { "type": ["string", "null"] },
             "class": { "type": ["string", "null"] },
+            "chains": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } },
             "null_reasons": { "$ref": "#/$defs/null_reasons" },
             "rank": { "type": ["integer", "null"] },
             "rank_status": { "$ref": "#/$defs/rankStatus" },

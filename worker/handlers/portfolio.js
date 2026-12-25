@@ -18,6 +18,7 @@
 // surfaces are populated from the same scan so they can never disagree.
 // ----------------------------------------------------------------------------
 
+import { evidenceTypeOf } from '../lib/evidence-labels.js';
 import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
 import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
@@ -91,6 +92,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
       valueFiat: priced ? px * t.amount : null,
       ...pricingFields(priced, UNPRICED_NO_CONTRACT_PRICE),
       source: t.source,
+      evidence_type: evidenceTypeOf('token', t.source),
     };
   });
 
@@ -109,6 +111,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     valueFiat: nativePriced ? nativePx * native : null,
     ...pricingFields(nativePriced, UNPRICED_NO_NATIVE_PRICE),
     source: 'native',
+    evidence_type: evidenceTypeOf('token', 'native'),
   }] : [];
 
   const allTokens = [...nativeRow, ...tokenRows];
@@ -162,7 +165,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const fxProbe = await getUsdFxRate(env, requestedFiat);
   if (fxProbe.status !== 'observed') fiat = 'USD';
   const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
-    as_of: fxProbe.as_of, source: fxProbe.source, ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
+    as_of: fxProbe.as_of, source: fxProbe.source, evidence_type: evidenceTypeOf('fx', fxProbe.source), ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
 
   // Batch every native price into one CoinGecko call. The per-chain scan reads
   // out of this map so we never fan out 11 separate /simple/price requests.
@@ -222,6 +225,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
         price_status: t.priceStatus,
         contract: t.contract,
         source: t.source,
+      evidence_type: evidenceTypeOf('token', t.source),
       });
     }
   }

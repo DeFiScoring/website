@@ -27,3 +27,5 @@ runs a live backup job or deploys anything.
   dependencies.
 - New test `test/intel-backup.mjs` (110/110 on the stand-in schema and on the #1143 migrations), with a deferred entry in
   `test/manifest.json`. Runner registration is proposed via #200.
+- Fixed: a backup dropped each object's metadata, so a restored quarantine batch could not be read. Manifest `intel-backup-manifest/2` keeps it, a mismatch is an error, and the rehearsal reads every restored batch back.
+- The rehearsal covers all 30 tables, including the pipeline's state. A quarantined object may be absent only when retention recorded its removal.

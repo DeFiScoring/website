@@ -1,5 +1,5 @@
 {
-  "$comment": "Binding inventory of the internal intelligence Worker (INT-002, #1070). The intelligence Wrangler config (tools/intel/infra/wrangler.jsonc) must declare exactly these bindings, with these resource names, and nothing else; INT-003 (tools/intel/isolation.mjs) enforces it. Resource identifiers stay UNPROVISIONED- placeholders until the designated owner approves provisioning; a placeholder can run under local emulation and can never be deployed. No production identifier belongs here.",
+  "$comment": "Binding inventory of the internal intelligence Workers (INT-002, #1070). bindings is everything the processor, intel-engine, declares (tools/intel/infra/wrangler.jsonc). Each entry of other_workers names its own config and the subset of those bindings it declares (T17). A config must declare exactly its own entry's bindings, with these resource names, and nothing else; INT-003 (tools/intel/isolation.mjs) enforces it. Resource identifiers stay UNPROVISIONED- placeholders until the designated owner approves provisioning; a placeholder can run under local emulation and can never be deployed. No production identifier belongs here.",
   "schema": "intel.bindings.v1",
   "status": "provisional",
   "placeholder_prefix": "UNPROVISIONED-",
@@ -11,10 +11,21 @@
     "routes": [],
     "crons": []
   },
+  "other_workers": [
+    {
+      "name": "intel-ingest",
+      "config": "tools/intel/infra/wrangler.ingest.jsonc",
+      "main": "../worker/ingest.js",
+      "bindings": ["INTEL_QUARANTINE", "INTEL_PROCESSING"],
+      "why": "The only Worker meant to be reached from outside. It holds no database and no evidence, so taking it over can delay or drop work but not read or make evidence (T17)."
+    }
+  ],
+  "planned_workers": {
+    "intel-release": "Serves signed releases to the sync identity. Not built: the release bucket is unbound by the owner's decision of 2026-12-22 until INT-027."
+  },
   "account": {
-    "mode": "separate",
-    "account_id": "UNPROVISIONED-intel-account",
-    "decision": "decided 2026-12-19 by the designated owner: separate account (option A); see docs/intel/architecture.md, Owner decision: account. On 2026-12-20 the owner instead provisioned five intel resources in the existing Default account (#1073); INT-005 refuses every deploy to that account (deployment_hold and the account-boundary denial) until a separately reviewed decision. account_id stays a placeholder."
+    "mode": "shared",
+    "decision": "decided 2026-12-22 by the designated owner: shared account (option B), dedicated intel-* resources in the existing Default account that also holds the production site; supersedes the 2026-12-19 separate-account decision. No account id is recorded (this repository is public): the deploy environment's INTEL_CLOUDFLARE_ACCOUNT_ID supplies it, and INT-003 (preflight) and INT-005 (gate) require it to equal the production site's account. See docs/intel/architecture.md, Owner decision: account."
   },
   "environments": ["intel-production", "intel-staging"],
   "local_environment": "intel-local",
@@ -26,7 +37,6 @@
         "intel-metadata-db": "intel-metadata-db-staging",
         "intel-quarantine": "intel-quarantine-staging",
         "intel-artifact-store": "intel-artifact-store-staging",
-        "intel-release-channel": "intel-release-channel-staging",
         "intel-work-queue": "intel-work-queue-staging",
         "intel-work-queue-dlq": "intel-work-queue-staging-dlq"
       },
@@ -67,20 +77,11 @@
       "public": false
     },
     {
-      "binding": "INTEL_RELEASES",
-      "type": "r2",
-      "resource": "intel-release-channel",
-      "resource_class": "release-channel",
-      "purpose": "Signed release manifests and released objects (INT-027), read by the sync identity only.",
-      "data_classes": ["admitted-knowledge"],
-      "public": false
-    },
-    {
       "binding": "INTEL_PROCESSING",
       "type": "queue-producer",
       "resource": "intel-work-queue",
       "resource_class": "work-queue",
-      "purpose": "Work messages from ingest to the processor (INT-017).",
+      "purpose": "Work messages from ingest to the processor (INT-017). The processor uses it to send lost work and reviewed replays again.",
       "data_classes": []
     },
     {

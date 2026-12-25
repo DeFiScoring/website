@@ -1,0 +1,249 @@
+// Independent oracles and property tests for the portfolio calculations
+// (#849, #850, #851): loan-health.js, flow-reconcile.js, model-compare.js.
+//
+// The oracle works in exact fractions (a pair of BigInts) and shares no code
+// with the modules, which use 18-place fixed point. Cases come from a seeded
+// generator, so a failure prints a seed that reproduces it. All data invented.
+//
+// Standalone: node --import ./test/lib/net-guard.mjs test/quant-oracles.mjs
+import * as L from "../worker/lib/loan-health.js";
+import { reconcile, netPnl } from "../worker/lib/flow-reconcile.js";
+import * as C from "../worker/lib/model-compare.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push(!!cond);
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 900)));
+}
+
+/* ---------- exact fractions ---------- */
+const gcd = (a, b) => { a = a < 0n ? -a : a; while (b) [a, b] = [b, a % b]; return a || 1n; };
+const q = (n, d = 1n) => { if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d); return [n / g, d / g]; };
+const Q = (s) => { const [, sign, i, f = ""] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s); return q(BigInt(sign + i + f), 10n ** BigInt(f.length)); };
+const add = (a, b) => q(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);
+const neg = (a) => [-a[0], a[1]];
+const sub = (a, b) => add(a, neg(b));
+const mul = (a, b) => q(a[0] * b[0], a[1] * b[1]);
+const div = (a, b) => q(a[0] * b[1], a[1] * b[0]);
+const cmp = (a, b) => { const x = a[0] * b[1] - b[0] * a[1]; return x > 0n ? 1 : x < 0n ? -1 : 0; };
+const ZERO = q(0n), ONE = q(1n);
+const sum = (xs) => xs.reduce(add, ZERO);
+/** |shown − exact| ≤ one unit in the last shown place. */
+const near = (shown, exact) => { const p = (shown.split(".")[1] ?? "").length, d = sub(Q(shown), exact); return cmp(d[0] < 0n ? neg(d) : d, q(1n, 10n ** BigInt(p))) <= 0; };
+
+/* ---------- seeded generator ---------- */
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const int = (r, a, b) => a + Math.floor(r() * (b - a + 1));
+const pick = (r, xs) => xs[int(r, 0, xs.length - 1)];
+const shuffle = (r, xs) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = int(r, 0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const amount = (r, places = pick(r, [0, 2, 6, 18]), max = pick(r, [3, 6, 9])) => {
+  const i = String(int(r, 0, 10 ** max)), f = Array.from({ length: places }, () => int(r, 0, 9)).join("");
+  return places ? `${i}.${f}` : i;
+};
+function property(name, runs, body) {
+  for (let seed = 1; seed <= runs; seed++) {
+    let bad;
+    try { bad = body(rng(seed)); } catch (e) { bad = { threw: e.message }; }
+    if (bad) return check(`${name} (${runs} cases)`, false, { seed, ...bad });
+  }
+  check(`${name} (${runs} cases)`, true);
+}
+
+/* ---------- loans (#850) ---------- */
+const TH = ["0.5", "0.75", "0.8", "0.825", "1"];
+function loans(r) {
+  const out = [], owners = ["a", "b", "c"].slice(0, int(r, 1, 3));
+  let id = 0;
+  for (const acct of owners) for (const market of r() < 0.5 ? [null] : ["m1", "m2"]) {
+    const base = { account_id: acct, protocol: "lend", scope: market ? "market" : "account", ...(market ? { market } : {}) };
+    for (let i = int(r, 0, 3); i > 0; i--) out.push({ ...base, claim_id: `c${id++}`, side: "collateral", asset_id: pick(r, ["x", "y"]), value_usd: r() < 0.08 ? null : amount(r, 2, 5), threshold: pick(r, TH) });
+    for (let i = int(r, 0, 2); i > 0; i--) out.push({ ...base, claim_id: `c${id++}`, side: "debt", asset_id: pick(r, ["u", "v"]), value_usd: r() < 0.08 ? null : amount(r, 2, 5) });
+  }
+  return out;
+}
+const scopeOf = (p) => `lend|${p.account_id}|${p.market ? "market:" + p.market : "account"}`;
+function oracleLoans(ps, shock = {}) {
+  const by = new Map();
+  for (const p of ps) { const k = scopeOf(p); if (!by.has(k)) by.set(k, []); by.get(k).push(p); }
+  return new Map([...by].map(([k, rows]) => {
+    const priced = rows.filter((p) => p.value_usd !== null), v = (p) => mul(Q(p.value_usd), add(ONE, Q(shock[p.asset_id] ?? "0")));
+    const w = sum(priced.filter((p) => p.side === "collateral").map((p) => mul(v(p), Q(p.threshold)))), d = sum(priced.filter((p) => p.side === "debt").map(v));
+    const state = priced.length !== rows.length ? "unknown" : d[0] === 0n ? "no_debt" : ["breached", "at_threshold", "healthy"][cmp(w, d) + 1];
+    return [k, { w, d, state }];
+  }));
+}
+property("loans: state, health factor, debt, deficit and buffer match the oracle, shocked or not", 1500, (r) => {
+  const ps = loans(r), shock = r() < 0.5 ? {} : { x: pick(r, ["-0.15", "-0.5", "-1", "0.2"]), u: pick(r, ["0", "0.1", "-0.05"]) };
+  const want = oracleLoans(ps, shock), got = L.portfolioLoans(shuffle(r, ps), { shock });
+  if (got.scopes.length !== want.size) return { scopes: got.scopes.length, want: want.size };
+  for (const s of got.scopes) {
+    const o = want.get(s.scope);
+    if (s.state !== o.state || !near(s.known_debt_usd, o.d) || !near(s.weighted_collateral_usd, o.w)) return { s, state: o.state };
+    const judged = ["breached", "at_threshold", "healthy"].includes(o.state);
+    if ((s.health_factor !== null) !== judged || (judged && !near(s.health_factor, div(o.w, o.d)))) return { s };
+    if (o.state === "breached" && !near(s.deficit_usd, sub(o.d, o.w))) return { s };
+    if (o.state === "healthy" && !near(s.buffer_usd, sub(o.w, o.d))) return { s };
+  }
+  const breached = [...want].filter(([, o]) => o.state === "breached").map(([k]) => k).sort();
+  if (JSON.stringify([...got.breached].sort()) !== JSON.stringify(breached)) return { breached: got.breached, want: breached };
+  if (!near(got.known_debt_usd, sum([...want.values()].map((o) => o.d)))) return { total: got.known_debt_usd };
+  if ((got.coverage === "incomplete") !== [...want.values()].some((o) => o.state === "unknown")) return { coverage: got.coverage };
+  const lead = got.scopes.slice(0, breached.length);
+  if (!lead.every((s) => s.state === "breached")) return { rule: "breaches come first" };
+  for (let i = 1; i < lead.length; i++) { const [a, b] = [want.get(lead[i - 1].scope), want.get(lead[i].scope)]; if (cmp(div(a.w, a.d), div(b.w, b.d)) > 0) return { rule: "worst first" }; }
+});
+property("loans: repeating a claim, or changing the order, changes nothing", 400, (r) => {
+  const ps = loans(r); if (!ps.length) return;
+  const a = L.portfolioLoans(ps), b = L.portfolioLoans([...shuffle(r, ps), pick(r, ps)]);
+  if (JSON.stringify({ ...a, duplicate_claims: 0, exposure: 0 }) !== JSON.stringify({ ...b, duplicate_claims: 0, exposure: 0 })) return { a: a.scopes, b: b.scopes };
+});
+property("loans: another account's collateral never improves a breached one", 400, (r) => {
+  const ps = loans(r), before = L.portfolioLoans(ps), extra = { claim_id: "zz", account_id: "z", protocol: "lend", scope: "account", side: "collateral", asset_id: "x", value_usd: "999999999", threshold: "1" };
+  const after = L.portfolioLoans([...ps, extra]);
+  if (JSON.stringify(before.breached) !== JSON.stringify(after.breached)) return { before: before.breached, after: after.breached };
+});
+{
+  const p = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", ...o });
+  const s = L.scopeHealth([p({ value_usd: "99.9999" }), p({ claim_id: "d", side: "debt", value_usd: "100" })]).scopes[0];
+  check("loans: a breach by 0.0001 is a breach, though its figures round to 1.0000 and 0.00 (the four-place half-up rule)", s.state === "breached" && s.health_factor === "1.0000" && s.deficit_usd === "0.00", s);
+}
+
+/* ---------- movements (#849) ---------- */
+const MEM = ["0x" + "a1".repeat(20), "0x" + "a2".repeat(20), "0x" + "a3".repeat(20)], OUT = ["0x" + "e1".repeat(20), "0x" + "e2".repeat(20)];
+const part = (r, amt) => { const d = 10n ** 18n, whole = Q(amt), k = q(BigInt(int(r, 900, 1000)), 1000n), v = mul(whole, k); const n = (v[0] * d) / v[1]; const s = n.toString().padStart(19, "0"); return s.slice(0, -18) + "." + s.slice(-18); };
+function movements(r) {
+  return Array.from({ length: int(r, 1, 14) }, (_, i) => {
+    const from = pick(r, [...MEM, ...OUT]), to = pick(r, [...MEM, ...OUT]), amt = amount(r);
+    const kind = r() < 0.15 ? "fee" : "transfer";
+    return { chain: "eip155:1", tx_hash: "0x" + (1000 + i).toString(16), event_index: i, kind, from, to, asset_id: pick(r, ["ast_a", "ast_b"]), amount: amt,
+      ...(kind === "transfer" && r() < 0.3 ? { received_amount: part(r, amt) } : {}), ...(kind === "transfer" && r() < 0.6 ? { purpose: MEM.includes(to) ? "deposit" : "withdrawal" } : {}) };
+  });
+}
+const total = (rows, asset, f = "amount") => sum(rows.filter((x) => x.asset_id === asset).map((x) => Q(x[f])));
+property("movements: for each asset, what the book gained equals contributions − withdrawals − costs ± what is unresolved", 1500, (r) => {
+  const ms = movements(r), out = reconcile({ members: MEM, movements: shuffle(r, ms) });
+  if (out.quarantine.length) return { quarantine: out.quarantine };
+  for (const asset of ["ast_a", "ast_b"]) {
+    // The oracle: walk the raw records and add up what member balances did.
+    let gained = ZERO;
+    for (const m of ms.filter((x) => x.asset_id === asset)) {
+      if (MEM.includes(m.from)) gained = sub(gained, Q(m.amount));
+      if (MEM.includes(m.to) && m.kind !== "fee") gained = add(gained, Q(m.received_amount ?? m.amount));
+    }
+    // An unresolved arrival is listed at the amount sent; take the arrival from its record.
+    const byRef = new Map(ms.map((m) => [`${m.chain}:${m.tx_hash}:${m.event_index}`, m]));
+    const un = sum(out.unresolved.filter((u) => u.asset_id === asset).map((u) => { const m = byRef.get(u.ref); return u.direction === "in" && m.kind !== "fee" ? Q(m.received_amount ?? m.amount) : u.direction === "out" ? neg(Q(m.amount)) : ZERO; }));
+    const said = add(sub(sub(total(out.contributions, asset), total(out.withdrawals, asset)), total(out.costs, asset)), un);
+    if (cmp(said, gained) !== 0) return { asset, said: said.map(String), gained: gained.map(String), out };
+  }
+});
+property("movements: delivering any receipt again, in any order, changes no figure", 400, (r) => {
+  const ms = movements(r), a = reconcile({ members: MEM, movements: ms }), again = shuffle(r, [...ms, pick(r, ms), pick(r, ms)]), b = reconcile({ members: MEM.map((x) => x.toUpperCase().replace("0X", "0x")), movements: again });
+  for (const k of ["internal", "contributions", "withdrawals", "unresolved", "costs", "quarantine"]) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return { k, a: a[k], b: b[k] };
+  if (b.duplicates.length !== 2) return { duplicates: b.duplicates };
+});
+property("movements: moving assets between members is never a contribution, withdrawal or gain", 400, (r) => {
+  const ms = movements(r).map((m) => ({ ...m, kind: "transfer", from: pick(r, MEM), to: pick(r, MEM) }));
+  const o = reconcile({ members: MEM, movements: ms });
+  if (o.contributions.length || o.withdrawals.length || o.unresolved.length || o.economic.length) return { o };
+});
+{
+  const mv = (o) => ({ chain: "eip155:1", tx_hash: "0x1", event_index: 0, kind: "transfer", from: MEM[0], to: MEM[1], asset_id: "ast_eth", amount: "1.000", ...o });
+  const one = (o) => reconcile({ members: MEM, movements: [mv(o)] });
+  check("movements: a 0.004 token fee is a cost of 0.004, not 0.00", one({ received_amount: "0.996" }).costs[0].amount === "0.004", one({ received_amount: "0.996" }).costs);
+  const dep = one({ from: OUT[0], purpose: "deposit", amount: "100", received_amount: "98" });
+  check("movements: a deposit counts what arrived and says what was sent", dep.contributions[0].amount === "98" && dep.contributions[0].sent === "100" && dep.costs.length === 0, dep.contributions);
+  check("movements: a deposit that arrives larger than it was sent is quarantined", one({ from: OUT[0], purpose: "deposit", received_amount: "1.1" }).quarantine.length === 1);
+  const leg = (i, o) => mv({ tx_hash: "0x5", event_index: i, kind: "swap_leg", route_id: "r", ...o });
+  const swap = (recv) => reconcile({ members: MEM, movements: [leg(1, { to: OUT[0], amount: "200" }), leg(2, { from: OUT[0], to: MEM[0], asset_id: "ast_tax", amount: "50", received_amount: recv })] });
+  check("movements: a swap into a token with a transfer fee received what arrived", swap("49").economic[0]?.received.amount === "49" && swap("49").legs.some((l) => l.amount === "50"), swap("49").economic);
+  check("movements: a swap that received more than the pool sent is quarantined, not booked", swap("51").economic.length === 0 && swap("51").quarantine.length > 0, swap("51"));
+}
+property("profit: close − start − contributions + withdrawals", 400, (r) => {
+  const a = Array.from({ length: 5 }, () => amount(r, 2, 6)), start = "1" + a[0];
+  const got = netPnl({ start, close: a[1], contributions: [a[2], a[3]], withdrawals: [a[4]] });
+  const want = add(sub(sub(sub(Q(a[1]), Q(start)), Q(a[2])), Q(a[3])), Q(a[4]));
+  if (!got.ok || cmp(Q(got.pnl), want) !== 0) return { got, want: want.map(String) };
+});
+
+/* ---------- returns (#851) ---------- */
+property("linked return: matches the oracle through flows and two currencies with moving rates", 1000, (r) => {
+  const ps = []; let start = "1" + amount(r, 2, 4), g = ONE;
+  for (let i = int(r, 1, 6); i > 0; i--) {
+    const eur = r() < 0.5, end = "1" + amount(r, 2, 4), flow = r() < 0.5 ? "0" : amount(r, 2, 3);
+    // Each period opens where the last one closed, in dollars, at a rate that divides it exactly.
+    const r0 = eur ? pick(r, ["2", "1.25", "0.5"]) : "1", r1 = eur ? pick(r, ["1.1", "1.25", "0.9"]) : "1";
+    const usd = Q(start), local = div(usd, Q(r0)), scaled = (local[0] * 10n ** 18n) / local[1];
+    if (cmp(q(scaled, 10n ** 18n), local) !== 0) return;   // not expressible in 18 places: skip
+    const t = scaled.toString().padStart(19, "0"), s = t.slice(0, -18) + "." + t.slice(-18);
+    ps.push({ start: s, end, flow_after: flow, ...(eur ? { currency: "EUR", fx_start: r0, fx_end: r1 } : {}) });
+    g = mul(g, div(mul(Q(end), Q(r1)), usd));
+    const next = mul(add(Q(end), Q(flow)), Q(r1)), n = (next[0] * 10n ** 18n) / next[1], u = n.toString().padStart(19, "0");
+    start = u.slice(0, -18) + "." + u.slice(-18);
+  }
+  const got = C.linkedReturn(ps);
+  if (!got.ok || !near(got.return_fraction, sub(g, ONE)) || !near(got.return_pct, mul(sub(g, ONE), q(100n)))) return { ps, got, want: Number(g[0] * 10n ** 9n / g[1]) / 1e9 - 1 };
+});
+{
+  const eur = C.linkedReturn([{ start: "100", end: "110", currency: "EUR", fx_start: "1.10", fx_end: "0.99" }]);
+  check("linked return: 10% in euros with the euro down 10% is −1% in dollars", eur.return_pct === "-1.0000", eur);
+  check("linked return: one rate for a whole period is refused, as is a negative one", !C.linkedReturn([{ start: "100", end: "110", currency: "EUR", fx_end: "1.1" }]).ok && !C.linkedReturn([{ start: "100", end: "110", currency: "EUR", fx_start: "-1", fx_end: "1" }]).ok);
+  check("linked return: an unreadable flow is refused, not read as zero", /invalid flow/.test(C.linkedReturn([{ start: "100", end: "110", flow_after: "abc" }, { start: "110", end: "121" }]).reason));
+  check("linked return: losing everything is −100%, and nothing at all is refused", C.linkedReturn([{ start: "100", end: "0" }]).return_pct === "-100.0000" && !C.linkedReturn([]).ok);
+}
+
+/* ---------- rankings and tails (#851) ---------- */
+property("rankings: a reversal is reported for exactly the pairs two metrics order differently", 800, (r) => {
+  const subjects = ["a", "b", "c", "d", "e"].slice(0, int(r, 2, 5));
+  const col = () => Object.fromEntries(subjects.map((s) => [s, r() < 0.12 ? null : pick(r, ["1", "2", "2.0", "3.5", "10", "-4"])]));
+  const res = { leverage: col(), exposure: col() }, got = C.compareRankings(res), want = [];
+  for (let i = 0; i < subjects.length; i++) for (let j = i + 1; j < subjects.length; j++) {
+    const [x, y] = [subjects[i], subjects[j]], v = [res.leverage[x], res.leverage[y], res.exposure[x], res.exposure[y]];
+    if (v.includes(null)) continue;
+    if (cmp(Q(v[0]), Q(v[1])) * cmp(Q(v[2]), Q(v[3])) < 0) want.push([x, y].join());
+  }
+  const pairs = (got.reversals[0]?.pairs ?? []).map((p) => [...p].sort().join()).sort();
+  if (JSON.stringify(pairs) !== JSON.stringify(want.sort())) return { res, pairs, want };
+  if (got.unranked.leverage.join() !== subjects.filter((s) => res.leverage[s] === null).join()) return { unranked: got.unranked };
+  if (got.combined_rank !== null) return { combined: got.combined_rank };
+});
+check("rankings: values that differ past 16 digits are still ordered", C.compareRankings({ m: { a: "1.0000000000000001", b: "1.0000000000000002" } }).orders.m.join() === "b,a");
+{
+  const s = Array.from({ length: 300 }, (_, i) => (i - 150) / 1000);
+  check("tail: the mean of the worst 29% of 300 uses 87 samples", Math.abs(C.tailMeasure(s, "conditional_tail", 0.29).value - s.slice(0, 87).reduce((a, b) => a + b, 0) / 87) < 1e-15);
+  check("tail: a sample that is not a number, a bad share or another metric is refused", !C.tailMeasure([...s, NaN]).ok && !C.tailMeasure([...s, null]).ok && !C.tailMeasure(s, "conditional_tail", 1).ok && !C.tailMeasure(s, "leverage").ok);
+}
+
+/* ---------- joint shock (#851) ---------- */
+property("shock: sales never exceed the asset's depth, and debt = sold + shortfall, against the oracle", 1200, (r) => {
+  const ps = Array.from({ length: int(r, 1, 6) }, (_, i) => ({ id: "p" + i, asset_id: pick(r, ["x", "y", "z"]), debt_asset_id: "u", collateral_units: amount(r, 2, 3), price: amount(r, 2, 2), debt_usd: amount(r, 2, 5), threshold: pick(r, TH) }));
+  const shock = { price_shock: { x: pick(r, ["-0.2", "-0.5", "0.1"]) }, debt_shock: { u: pick(r, ["0", "0.25"]) } }, depth = { x: amount(r, 2, 4), y: amount(r, 2, 4) };
+  const got = C.jointShock(shuffle(r, ps), { ...shock, depth }), left = { x: Q(depth.x), y: Q(depth.y) };
+  if (got.exclusions.length || got.rows.length !== ps.length) return { got };
+  for (const p of ps) {
+    const row = got.rows.find((x) => x.id === p.id), col = mul(mul(Q(p.collateral_units), Q(p.price)), add(ONE, Q(shock.price_shock[p.asset_id] ?? "0"))), debt = mul(Q(p.debt_usd), add(ONE, Q(shock.debt_shock.u)));
+    if (cmp(mul(col, Q(p.threshold)), debt) >= 0) { if (row.driver !== "none" || row.shortfall_usd !== "0.00") return { row }; continue; }
+    if (!left[p.asset_id]) { if (row.shortfall_usd !== null || row.liquidated_usd !== null || !/depth unknown/.test(row.reason)) return { row, rule: "unknown depth" }; continue; }
+    const want = cmp(col, debt) < 0 ? col : debt, sold = cmp(want, left[p.asset_id]) < 0 ? want : left[p.asset_id];
+    left[p.asset_id] = sub(left[p.asset_id], sold);
+    if (!near(row.liquidated_usd, sold) || !near(row.shortfall_usd, sub(debt, sold))) return { row };
+  }
+  for (const a of ["x", "y"]) if (!near(got.depth_remaining[a], left[a]) || left[a][0] < 0n) return { a, got: got.depth_remaining };
+});
+{
+  const p = { id: "1", asset_id: "x", collateral_units: "1", price: "80", debt_usd: "90", threshold: "0.8" };
+  const bad = C.jointShock([p], { price_shock: { x: "-2" }, depth: { x: "100" } });
+  check("shock: a fall of more than 100% is refused, not a negative sale", bad.rows.length === 0 && /shock/.test(bad.exclusions[0].reason) && bad.depth_remaining.x === "100.00", bad);
+  check("shock: a negative price, debt or size, or a threshold over 1, is excluded", ["price", "debt_usd", "collateral_units"].every((k) => C.jointShock([{ ...p, [k]: "-1" }], {}).exclusions.length === 1) && C.jointShock([{ ...p, threshold: "1.2" }], {}).exclusions.length === 1);
+  const none = C.jointShock([p], { depth: { x: null } });
+  check("shock: depth that was not read stays unknown", none.rows[0].shortfall_usd === null && none.depth_remaining.x === null, none);
+  check("shock: depth of zero is a known zero", C.jointShock([p], { depth: { x: "0" } }).rows[0].shortfall_usd === "90.00");
+}
+{
+  const run = (o) => ({ metric: "conditional_tail", snapshot_hash: "s", membership_version: 1, cutoff: 1, price_basis: "p", ...o });
+  check("comparison: a horizon neither run states is named, not treated as equal", C.incompatibilities(run(), run()).includes("horizon missing for conditional_tail") && C.incompatibilities(run({ horizon: "1d" }), run({ horizon: "1d" })).length === 0);
+}
+
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

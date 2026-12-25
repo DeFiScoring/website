@@ -66,6 +66,79 @@ async function fire(env, ...crons) {
 }
 const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, error_class FROM job_runs ORDER BY id").all()).results;
 
+/* ---------- the contract sink: live ingestion through applyBatch (#197) ---------- */
+{
+  const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
+  const row = (i, value, at = T - 60_000) => ({ subject_id: `synthetic-${i}`, envelope: { licence_id: "synthetic-v1", raw_ref: null, status: "observed", unit: "USD",
+    evidence_type: "market_feed", sub_kind: "spot_price", source_id: "synthetic_feed", subject_id: `synthetic-${i}`, dataset: "price_usd", observed_at: iso(at), value, locator: "fixture:contract-sink" } });
+  let pages;
+  const adapters = { env: { id: "env", costPerPage: 1, async fetchObservations(_s, _p, cursor) {
+    const n = Number(cursor || 1), p = pages[n - 1];
+    return { observations: p, status: "ok", nextCursor: n < pages.length ? String(n + 1) : null, asOf: T - 60_000, subrequests: 1 };
+  } } };
+  const sources = [{ source_id: "synthetic_feed", adapter: "env", partitions: ["p"], sink: "contract" }];
+  const mk = () => envOf({ ENVIRONMENT: "production" });
+  const tick = (env, now = T, extra = {}) => runScheduledIngest(env, null, { sources, adapters, now, ...extra });
+  const dump = async (env) => JSON.stringify((await env.HEALTH_DB.prepare("SELECT * FROM observations ORDER BY obs_key, revision").all()).results);
+  const dead = async (env) => (await env.HEALTH_DB.prepare("SELECT reason, run_id FROM observation_dead_letters").all()).results;
+  const five = [1, 2, 3, 4, 5].map((i) => row(i, `${i}.00`));
+
+  pages = [five.slice(0, 3), five.slice(3)];
+  const env = mk();
+  const first = await tick(env), clean = await dump(env);
+  check("contract sink: two pages store five observations and nothing in staging", first.outcome === "ok" && first.written === 5 && JSON.parse(clean).length === 5 && await count(env) === 0, first);
+  const again = [await tick(env, T + 1000), await tick(env, T + 2000)];
+  check("contract sink: the same pages delivered three times leave the table byte-equal", again.every((r) => r.outcome === "ok" && r.written === 0) && await dump(env) === clean, again);
+
+  // The write succeeds and the checkpoint does not: the acknowledgement is lost.
+  const lost = mk();
+  let first1 = true;
+  const { contract } = (await import("../worker/handlers/ingest.js")).SINKS;
+  const lossy = { contract: { id: "contract", async write(e, a) { const w = await contract.write(e, a); if (first1) { first1 = false; throw new Error("acknowledgement lost"); } return w; } } };
+  const l1 = await tick(lost, T, { sinks: lossy }), l2 = await tick(lost, T, { sinks: lossy });
+  check("contract sink: a page stored before its acknowledgement was lost is not stored twice", l1.partitions[0].reason === "sink_failed" && l2.outcome === "ok" && await dump(lost) === clean, { l1, l2 });
+
+  pages = [[row(1, "1.50"), ...five.slice(1, 3)], five.slice(3)];
+  const re = await tick(env, T + 3000);
+  const revs = (await env.HEALTH_DB.prepare("SELECT revision, state, value_text, ingested_at FROM observations WHERE subject_id = 'synthetic-1' ORDER BY revision").all()).results;
+  check("contract sink: a restated value is a second revision; the first is kept, superseded", re.written === 1 && revs.length === 2 && revs[0].value_text === "1.00" && revs[0].state === "superseded" &&
+    revs[1].value_text === "1.50" && revs[1].state === "current" && revs[0].ingested_at !== revs[1].ingested_at, revs);
+
+  pages = [[...Array(9)].map((_, i) => row(i + 1, `${i + 1}.00`)).concat({ malformed: { reason: "malformed_record", detail: "row 10" } })];
+  const bad = mk(), p1 = await tick(bad), st = (await ingestStatus(bad, sources, adapters))[0];
+  check("contract sink: one malformed record in ten → nine stored, one dead letter, and the run is partial, not ok",
+    p1.outcome === "partial" && p1.written === 9 && p1.partitions[0].dead_letters === 1 && (await dead(bad)).map((d) => d.reason).join() === "malformed_record", { p1, d: await dead(bad) });
+  check("contract sink: the partial cycle does not become the last complete as-of", st.state === "partial" && st.error === "dead_letters" && st.last_complete_as_of === null, st);
+  const p2 = await tick(bad, T + 1000);
+  check("contract sink: replaying it adds no second dead letter and still reads partial", p2.outcome === "partial" && p2.written === 0 && (await dead(bad)).length === 1, p2);
+
+  // 5, then 6, then 5 again, with an unchanged as-of each time.
+  const back = mk(), took = [];
+  for (const [i, v] of ["5.00", "6.00", "5.00", "5.00"].entries()) { pages = [[row(1, v)]]; took.push((await tick(back, T + i * 1000)).written); }
+  const backRows = JSON.parse(await dump(back)).map((r) => `${r.revision}:${r.value_text}:${r.state}`).join();
+  check("contract sink: a value restated back to an earlier one is a third revision, and reading it again adds nothing", took.join() === "1,1,1,0" && backRows === "1:5.00:superseded,2:6.00:superseded,3:5.00:current", { took, backRows });
+
+  const other = row(1, "1.00"); other.envelope.source_id = "another_source";
+  pages = [[other]];
+  const mix = mk(), rm = await tick(mix);
+  check("contract sink: a row that names another source is a dead letter, not stored under it", rm.written === 0 && (await dead(mix))[0].reason === "source_mismatch" && await dump(mix) === "[]", rm);
+
+  const hash = (c) => "0x" + c.repeat(64), chainAt = (c, value) => ({ envelope: { licence_id: "synthetic-v1", raw_ref: null, status: "observed", unit: "wei", evidence_type: "chain_state",
+    sub_kind: "account_balance", source_id: "synthetic_feed", subject_id: "synthetic-a", dataset: "native_balance", chain_id: 1, block_number: 1000, block_hash: hash(c), finality: "latest",
+    observed_at: iso(T - 60_000), value, locator: "fixture:contract-sink" } });
+  const live = mk(), seen = [];
+  for (const [i, c] of ["a", "b", "a"].entries()) {
+    pages = [[chainAt(c, c === "a" ? "1" : "2")]];
+    await tick(live, T + i * 1000);
+    seen.push(JSON.parse(await dump(live)).filter((r) => r.state === "current").map((r) => r.value_text).join());
+  }
+  check("contract sink: live ingestion keeps one current row per height through a fork and back", seen.join("|") === "1|2|1", seen);
+
+  pages = [[{ subject_id: "synthetic-1", quantity: "spot_price_usd", value: "1.25", unit: "USD", status: "observed", observed_at: T }]];
+  const raw = mk(), r3 = await tick(raw);
+  check("contract sink: a row without an envelope is a dead letter; no evidence type or licence is invented", r3.outcome === "partial" && r3.written === 0 && (await dead(raw))[0].reason === "missing_envelope" && await dump(raw) === "[]", r3);
+}
+
 /* ---------- off by default, and production only ---------- */
 {
   const wr = fs.readFileSync("wrangler.jsonc", "utf8");

@@ -173,8 +173,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
     && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
     && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
 })());
-check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
-  W["tests.yml"].jobs["jekyll-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
+check("tests.yml site-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
+  W["tests.yml"].jobs["site-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
 
 // ---------------------------------------------------------------- 4. main-only production
 const ctx = (values, failed = false) => ({ failed, lookup: (p) => { if (p in values) return values[p]; if (/^(inputs|vars)\./.test(p)) return null; throw new Error(`no value for ${p}`); } });
@@ -286,6 +286,25 @@ await knownGap("aggregate:pages.yml", "pages.yml: \"Pages result\" runs always()
   const s = W["pages.yml"].jobs[d.id].steps.find((x) => x.run);
   return [/node scripts\/pages-outcome\.mjs --event "\$GITHUB_EVENT_NAME"/.test(s.run) && s.env?.NEEDS === "${{ toJSON(needs) }}", s];
 });
+
+// #572: the Pages build, and its comparison with the Worker's _site/, reach CI
+// verdict through tests.yml, in a step that can fail the job.
+{
+  const covers = (steps) => {
+    const i = steps.findIndex((x) => /node scripts\/parity\.mjs/.test(x.run || "")), s = steps[i];
+    const dry = steps.findIndex((x) => /check-dryrun\.mjs --run/.test(x.run || ""));
+    return !!s && dry >= 0 && dry < i && !s.if && !s["continue-on-error"] && !/\|\|/.test(s.run) &&
+      [/node scripts\/build-site\.mjs --target pages --out "\$RUNNER_TEMP\/pages-dist"/, /node scripts\/publish-manifest\.mjs --dir "\$RUNNER_TEMP\/pages-dist" --target pages/,
+        /node scripts\/parity\.mjs --old _site --new "\$RUNNER_TEMP\/pages-dist"/].every((c) => c.test(s.run));
+  };
+  const steps = W["tests.yml"].jobs["site-build"].steps, at = steps.findIndex((x) => /parity\.mjs/.test(x.run || ""));
+  check("tests.yml: the Pages build, its publish list and parity run in the browser job, inside CI verdict (#572)", covers(steps), steps[at]);
+  const edit = (f) => { const c = structuredClone(steps); f(c); return covers(c); };
+  check("…and the check refuses the step when it is removed, soft-failed, conditional or loses a command",
+    [(c) => c.splice(at, 1), (c) => { c[at]["continue-on-error"] = true; }, (c) => { c[at].if = "github.event_name == 'push'"; },
+      (c) => { c[at].run = c[at].run.replace(/node scripts\/build-site\.mjs[^\n]*/, "true"); },
+      (c) => { c[at].run = c[at].run.replaceAll('"$RUNNER_TEMP/pages-dist"', "dist"); }, (c) => { c[at].run += " || true"; }].every((f) => !edit(f)));
+}
 
 // ---------------------------------------------------------------- 7. head guards, executed
 const A = "a".repeat(40), B = "b".repeat(40);

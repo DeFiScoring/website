@@ -1,0 +1,1863 @@
+{
+ "schema": "rating-stability-study/1",
+ "harness": "0.2.0",
+ "synthetic": true,
+ "note": "Synthetic fixtures. Class thresholds are fixture values: the published ones are unset. This is no statement about any real subject.",
+ "registration_hash": "sha256:1d3d0625a23f8af9106b66c51005ed83d520132f580900aa141b233f2c42a372",
+ "registration": {
+  "data_cutoff": "2026-12-01T00:00:00.000Z",
+  "registered_at": "2026-12-24T00:00:00.000Z",
+  "families": {
+   "native": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "protocol_token": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "rwa": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "nft": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "derivative": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "stablecoin_crypto": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "stablecoin_fiat": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "wallet_loan_pillar": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "wallet_portfolio_pillar": {
+    "tolerance": 1,
+    "materiality": 5
+   },
+   "loan_scope": {
+    "tolerance": 0.001,
+    "materiality": 5
+   }
+  },
+  "discontinuities": [
+   {
+    "threshold": "native.consensus_age_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "protocol_token.incident_review_age_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "rwa.attestation_lapse_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "nft.metadata_age_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "derivative.depeg_age_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "stablecoin_fiat.attestation_age_days",
+    "rationale": "Evidence older than the maximum age on the model card is not used, so the rating is withheld on that day."
+   },
+   {
+    "threshold": "wallet_loan_pillar.health_factor_1",
+    "rationale": "The protocol may liquidate below this line. It is the protocol's rule, not a model choice."
+   },
+   {
+    "threshold": "loan_scope.debt_at_liquidation_line",
+    "rationale": "The protocol may liquidate below this line. It is the protocol's rule, not a model choice."
+   }
+  ]
+ },
+ "heldout": {
+  "cases": 72,
+  "frozen_hash": "sha256:7885795306c64bb07bc7788c325a96cfa40e18f62f9c5b6595ee85c500e3d678"
+ },
+ "models": {
+  "native": {
+   "base": {
+    "score": 39,
+    "review_action": "Moderate risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "native.client_share",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.6599",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "0.66",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "0.6601",
+       "score": 70,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 31,
+       "review_action": true,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 31,
+      "rank": -1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 11,
+      "score_min": 39,
+      "score_max": 70
+     }
+    },
+    {
+     "threshold": "native.venue_share",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.4999",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "0.5",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "0.5001",
+       "score": 60,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 21,
+       "review_action": true,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 21,
+      "rank": -1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 9,
+      "score_min": 39,
+      "score_max": 60
+     }
+    },
+    {
+     "threshold": "native.consensus_age_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "29.99",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "30",
+       "score": 39,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "30.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 9,
+      "score_min": 39,
+      "score_max": 39
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "relabelled",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "consensus",
+     "ok": true
+    },
+    {
+     "field": "concentration",
+     "ok": true
+    },
+    {
+     "field": "liveness",
+     "ok": true
+    },
+    {
+     "field": "custody",
+     "ok": true
+    },
+    {
+     "field": "liquidity",
+     "ok": true
+    }
+   ]
+  },
+  "protocol_token": {
+   "base": {
+    "score": 20,
+    "review_action": "Moderate risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "protocol_token.timelock_seconds",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "86399",
+       "score": 70,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "86400",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "86401",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": -50,
+       "review_action": true,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -50,
+      "rank": 1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 9,
+      "score_min": 20,
+      "score_max": 70
+     }
+    },
+    {
+     "threshold": "protocol_token.protocol_owned_share",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.4999",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "0.5",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "0.5001",
+       "score": 60,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 40,
+       "review_action": true,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 40,
+      "rank": -1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 11,
+      "score_min": 20,
+      "score_max": 60
+     }
+    },
+    {
+     "threshold": "protocol_token.incident_review_age_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "89.99",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "90",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "90.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 12,
+      "score_min": 20,
+      "score_max": 20
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "relabelled",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    },
+    {
+     "relation": "unit_converted",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "supply",
+     "ok": true
+    },
+    {
+     "field": "controls",
+     "ok": true
+    },
+    {
+     "field": "treasury",
+     "ok": true
+    },
+    {
+     "field": "incidents",
+     "ok": true
+    },
+    {
+     "field": "liquidity",
+     "ok": true
+    }
+   ]
+  },
+  "rwa": {
+   "base": {
+    "score": 30,
+    "review_action": "Moderate risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "rwa.attestation_lapse_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "119.99",
+       "score": 30,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "120",
+       "score": 30,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "120.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 7,
+      "score_min": 30,
+      "score_max": 30
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "evidence:legal_claim",
+     "ok": true
+    },
+    {
+     "field": "evidence:issuer_custodian",
+     "ok": true
+    },
+    {
+     "field": "evidence:nav_valuation",
+     "ok": true
+    },
+    {
+     "field": "evidence:reserve_attestation",
+     "ok": true
+    },
+    {
+     "field": "evidence:settlement",
+     "ok": true
+    },
+    {
+     "field": "evidence:gates_recourse",
+     "ok": true
+    }
+   ]
+  },
+  "nft": {
+   "base": {
+    "score": 10,
+    "review_action": "Low risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "nft.metadata_age_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "29.99",
+       "score": 10,
+       "review_action": "Low risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "30",
+       "score": 10,
+       "review_action": "Low risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "30.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 5,
+      "score_min": 10,
+      "score_max": 10
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "relabelled",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "sales",
+     "ok": true
+    },
+    {
+     "field": "holders",
+     "ok": true
+    },
+    {
+     "field": "bids",
+     "ok": true
+    },
+    {
+     "field": "metadata",
+     "ok": true
+    }
+   ]
+  },
+  "derivative": {
+   "base": {
+    "score": 35,
+    "review_action": "Moderate risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "derivative.operator_share",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.3299",
+       "score": 35,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "0.33",
+       "score": 35,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "0.3301",
+       "score": 70,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 35,
+       "review_action": true,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 35,
+      "rank": -1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 5,
+      "score_min": 35,
+      "score_max": 70
+     }
+    },
+    {
+     "threshold": "derivative.depeg_age_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "6.99",
+       "score": 35,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "7",
+       "score": 35,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "7.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 10,
+      "score_min": 35,
+      "score_max": 35
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "unit_converted",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "counterparty",
+     "ok": true
+    },
+    {
+     "field": "slashing",
+     "ok": true
+    },
+    {
+     "field": "depeg",
+     "ok": true
+    }
+   ]
+  },
+  "stablecoin_crypto": {
+   "base": {
+    "score": 47,
+    "review_action": "Elevated risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "stablecoin_crypto.collateral_ratio",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "1.499",
+       "score": 90,
+       "review_action": "Severe risk",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "1.5",
+       "score": 60,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 3
+      },
+      "above": {
+       "value": "1.501",
+       "score": 60,
+       "review_action": "High risk",
+       "abstain": false,
+       "rank": 3
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": -30,
+       "review_action": true,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -30,
+      "rank": 1,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 8,
+      "score_min": 47,
+      "score_max": 90
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "prices",
+     "ok": true
+    },
+    {
+     "field": "collateral",
+     "ok": true
+    },
+    {
+     "field": "redemption",
+     "ok": true
+    }
+   ]
+  },
+  "stablecoin_fiat": {
+   "base": {
+    "score": 20,
+    "review_action": "Moderate risk",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "stablecoin_fiat.attestation_age_days",
+     "kind": "evidence_age",
+     "probes": {
+      "below": {
+       "value": "119.99",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "120",
+       "score": 20,
+       "review_action": "Moderate risk",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "120.01",
+       "score": null,
+       "review_action": "withheld",
+       "abstain": true,
+       "rank": null
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": null,
+       "review_action": true,
+       "abstention": true
+      }
+     },
+     "changes": {
+      "score": null,
+      "rank": null,
+      "review_action": true,
+      "abstention": true
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 7,
+      "score_min": 20,
+      "score_max": 20
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "prices",
+     "ok": true
+    },
+    {
+     "field": "attestations",
+     "ok": true
+    },
+    {
+     "field": "redemption",
+     "ok": true
+    }
+   ]
+  },
+  "wallet_loan_pillar": {
+   "base": {
+    "score": 85,
+    "review_action": "none",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "wallet_loan_pillar.health_factor_1",
+     "kind": "hard_contractual",
+     "probes": {
+      "below": {
+       "value": "0.999",
+       "score": 0,
+       "review_action": "liquidation_penalty",
+       "abstain": false,
+       "rank": 3
+      },
+      "at": {
+       "value": "1",
+       "score": 20,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 3
+      },
+      "above": {
+       "value": "1.001",
+       "score": 20,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 3
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 20,
+       "review_action": true,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 20,
+      "rank": 0,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 13,
+      "score_min": 0,
+      "score_max": 95
+     }
+    },
+    {
+     "threshold": "wallet_loan_pillar.health_factor_1.25",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "1.249",
+       "score": 20,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 3
+      },
+      "at": {
+       "value": "1.25",
+       "score": 40,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "1.251",
+       "score": 40,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 20,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 20,
+      "rank": -1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 13,
+      "score_min": 0,
+      "score_max": 95
+     }
+    },
+    {
+     "threshold": "wallet_loan_pillar.health_factor_1.5",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "1.499",
+       "score": 40,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "1.5",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "1.501",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 25,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 25,
+      "rank": -1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 13,
+      "score_min": 0,
+      "score_max": 95
+     }
+    },
+    {
+     "threshold": "wallet_loan_pillar.health_factor_2",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "1.999",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "2",
+       "score": 85,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "2.001",
+       "score": 85,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 20,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 20,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 13,
+      "score_min": 0,
+      "score_max": 95
+     }
+    },
+    {
+     "threshold": "wallet_loan_pillar.health_factor_3",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "2.999",
+       "score": 85,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "3",
+       "score": 95,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "3.001",
+       "score": 95,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 10,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 10,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 13,
+      "score_min": 0,
+      "score_max": 95
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "positions",
+     "ok": true
+    }
+   ]
+  },
+  "wallet_portfolio_pillar": {
+   "base": {
+    "score": 88,
+    "review_action": "none",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "wallet_portfolio_pillar.top_share_0.4",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.3999",
+       "score": 88,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "0.4",
+       "score": 88,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "0.4001",
+       "score": 80,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": -8,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -8,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 8,
+      "score_min": 50,
+      "score_max": 88
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.top_share_0.6",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.5999",
+       "score": 80,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "0.6",
+       "score": 80,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "0.6001",
+       "score": 73,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": -7,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -7,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 8,
+      "score_min": 50,
+      "score_max": 88
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.top_share_0.8",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.7999",
+       "score": 73,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "0.8",
+       "score": 73,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "0.8001",
+       "score": 63,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": -10,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -10,
+      "rank": 1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 8,
+      "score_min": 50,
+      "score_max": 88
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.top_share_0.95",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "0.9499",
+       "score": 63,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "0.95",
+       "score": 63,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "0.9501",
+       "score": 50,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 3
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": -13,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": -13,
+      "rank": 1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 8,
+      "score_min": 50,
+      "score_max": 88
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.total_usd_50",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "49.99",
+       "score": 53,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 3
+      },
+      "at": {
+       "value": "50",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "above": {
+       "value": "50.01",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 12,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 12,
+      "rank": -1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 1,
+      "score_min": 65,
+      "score_max": 65
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.total_usd_250",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "249.99",
+       "score": 65,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 2
+      },
+      "at": {
+       "value": "250",
+       "score": 78,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "250.01",
+       "score": 78,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 13,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 13,
+      "rank": -1,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 1,
+      "score_min": 78,
+      "score_max": 78
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.total_usd_1000",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "999.99",
+       "score": 78,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "1000",
+       "score": 88,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "1000.01",
+       "score": 88,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 10,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 10,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 1,
+      "score_min": 88,
+      "score_max": 88
+     }
+    },
+    {
+     "threshold": "wallet_portfolio_pillar.total_usd_10000",
+     "kind": "inferred_band",
+     "probes": {
+      "below": {
+       "value": "9999.99",
+       "score": 88,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "10000",
+       "score": 95,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "10000.01",
+       "score": 95,
+       "review_action": "none",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 7,
+       "review_action": false,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": false,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 7,
+      "rank": 0,
+      "review_action": false,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": false,
+     "ok": false,
+     "range": {
+      "points": 1,
+      "score_min": 95,
+      "score_max": 95
+     }
+    }
+   ],
+   "invariance": [],
+   "missing": [
+    {
+     "field": "total_usd",
+     "ok": true
+    }
+   ]
+  },
+  "loan_scope": {
+   "base": {
+    "score": 1.6,
+    "review_action": "healthy",
+    "abstain": false,
+    "missing": []
+   },
+   "sweeps": [
+    {
+     "threshold": "loan_scope.debt_at_liquidation_line",
+     "kind": "hard_contractual",
+     "probes": {
+      "below": {
+       "value": "1599.99",
+       "score": 1,
+       "review_action": "healthy",
+       "abstain": false,
+       "rank": 1
+      },
+      "at": {
+       "value": "1600",
+       "score": 1,
+       "review_action": "at_threshold",
+       "abstain": false,
+       "rank": 1
+      },
+      "above": {
+       "value": "1600.01",
+       "score": 1,
+       "review_action": "breached",
+       "abstain": false,
+       "rank": 1
+      }
+     },
+     "steps": {
+      "below_to_at": {
+       "score": 0,
+       "review_action": true,
+       "abstention": false
+      },
+      "at_to_above": {
+       "score": 0,
+       "review_action": true,
+       "abstention": false
+      }
+     },
+     "changes": {
+      "score": 0,
+      "rank": 0,
+      "review_action": true,
+      "abstention": false
+     },
+     "discontinuous": true,
+     "discontinuity_registered": true,
+     "ok": true,
+     "range": {
+      "points": 11,
+      "score_min": 0.8,
+      "score_max": 1.6
+     }
+    }
+   ],
+   "invariance": [
+    {
+     "relation": "reordered",
+     "ok": true
+    },
+    {
+     "relation": "redelivered",
+     "ok": true
+    },
+    {
+     "relation": "unit_converted",
+     "ok": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "collateral price",
+     "ok": true
+    },
+    {
+     "field": "debt price",
+     "ok": true
+    }
+   ]
+  }
+ },
+ "unexplained_jumps": [
+  "native.client_share",
+  "native.venue_share",
+  "protocol_token.timelock_seconds",
+  "protocol_token.protocol_owned_share",
+  "derivative.operator_share",
+  "stablecoin_crypto.collateral_ratio",
+  "wallet_loan_pillar.health_factor_1.25",
+  "wallet_loan_pillar.health_factor_1.5",
+  "wallet_loan_pillar.health_factor_2",
+  "wallet_loan_pillar.health_factor_3",
+  "wallet_portfolio_pillar.top_share_0.4",
+  "wallet_portfolio_pillar.top_share_0.6",
+  "wallet_portfolio_pillar.top_share_0.8",
+  "wallet_portfolio_pillar.top_share_0.95",
+  "wallet_portfolio_pillar.total_usd_50",
+  "wallet_portfolio_pillar.total_usd_250",
+  "wallet_portfolio_pillar.total_usd_1000",
+  "wallet_portfolio_pillar.total_usd_10000"
+ ],
+ "decision": {
+  "state": "blocked_for_independent_reviewer",
+  "options": [
+   "accept",
+   "revise",
+   "withhold"
+  ],
+  "subject": "each entry in unexplained_jumps"
+ }
+}

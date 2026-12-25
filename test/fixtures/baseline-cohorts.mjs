@@ -59,7 +59,7 @@ export const reserveModel = {
   },
 };
 
-export const ONE_REGIME = { version: "regimes-single-0.1", frozen: true, labels: ["all"], classify: () => "all" };
+export const ONE_REGIME = { version: "regimes-single-0.1", frozen: true, labels: ["all"], params: {}, classify: () => "all" };
 
 export function spec(overrides = {}) {
   return {

@@ -96,8 +96,8 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass2/PlansPhone | U077 U078 | default only |
 | pass2/Tablet | — | default only |
 | pass3/A23Desk | U007 U008 U170 U171 U172 U173 U174 U175 | question=q2, question=q3, question=q4, question=q5, question=q6, question=q7, processing=external |
-| pass3/A23Phone | U007 U008 U170 U171 U172 U173 U174 U175 | scenario=answer, scenario=excluded, scenario=down, scenario=conflict, scenario=stale, scenario=advice, scenario=withdrawn |
-| pass3/B21Desk | U154 U155 U156 U157 U158 U159 U160 U161 | default only |
+| pass3/A23Phone | U007 U008 U170 U171 U172 U173 U174 U175 | scenario=loading, scenario=answer, scenario=excluded, scenario=down, scenario=offline, scenario=conflict, scenario=stale, scenario=advice, scenario=withdrawn |
+| pass3/B21Desk | U154 U155 U156 U157 U158 U159 U160 U161 | role=analyst |
 | pass3/B21Phone | U154 U155 U156 U157 U158 U159 U160 U161 | scenario=pay, scenario=susp, scenario=rec, scenario=renew, scenario=cancel, scenario=none, scenario=err, scenario=stale, scenario=denied |
 | pass3/C16Depeg | U120 U121 U122 U123 U124 | scenario=stale, scenario=recovered, scenario=failed, scenario=empty, scenario=unsupported |
 | pass3/C16Desk | U117 U118 U119 U121 U123 | scenario=stale, scenario=recovered, scenario=oracle, scenario=depth, scenario=unsupported, scenario=denied, scenario=empty |
@@ -115,22 +115,22 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/M25Admin | U027 U028 U029 U030 U031 U033 U193 U194 U202 | default only |
 | pass3/M25Phone | U027 U028 U029 U030 U031 U033 U186 U190 U192 U193 U194 U202 | default only |
 | pass3/M25Registry | U186 U187 U188 U189 U190 U191 | default only |
-| pass3/M25Review | U186 U187 U188 U189 U190 U191 | scenario=self, scenario=blocked, scenario=backtests, scenario=cohorts, scenario=exceptions, scenario=rollback, scenario=rollback-self, scenario=empty, scenario=loading, scenario=stale, scenario=offline, scenario=error, scenario=denied |
-| pass3/M25Usage | U192 | default only |
+| pass3/M25Review | U186 U187 U188 U189 U190 U191 | scenario=self, scenario=blocked, scenario=backtests, scenario=cohorts, scenario=exceptions, scenario=rollback, scenario=rollback-self, scenario=empty, scenario=loading, scenario=stale, scenario=offline, scenario=error, scenario=denied, role=pub1, role=pub2, role=research, role=auditor |
+| pass3/M25Usage | U192 | role=research, role=auditor, role=support, role=publisher |
 | pass3/Main | — | default only |
 | pass3/O24Desk | U032 U176 U177 U178 U179 U180 U181 U182 U183 U184 U185 | clock=normal, clock=stalled, clock=restored, role=auditor, role=none |
-| pass3/O24Incident | U179 U182 U183 U185 | mode=rehearsal, role=reviewer, role=auditor, role=none, progress=start, progress=staged, progress=closed |
+| pass3/O24Incident | U179 U182 U183 U185 | mode=rehearsal, role=reviewer, role=auditor, role=none, progress=opened, progress=start, progress=staged, progress=closed, progress=restored |
 | pass3/O24Phone | U032 U176 U178 U179 U180 U181 U182 U184 U185 | scenario=gap, scenario=clear, scenario=offline, scenario=denied, scenario=recovered |
-| pass3/P15Contract | U021 U112 U113 U114 U116 | scenario=proxy, scenario=oracle, scenario=failed, scenario=stale |
-| pass3/P15Desk | U021 U109 U110 U111 U113 U114 U115 U116 | scenario=frozen, scenario=oracle, scenario=conflict, scenario=notapproved, scenario=proxy, scenario=failed, scenario=stale, scenario=noinc |
-| pass3/P15Phone | U021 U109 U110 U111 U112 U113 U114 U115 U116 | scenario=frozen, scenario=oracle, scenario=conflict, scenario=notapproved, scenario=proxy, scenario=failed, scenario=stale, scenario=noinc |
+| pass3/P15Contract | U021 U112 U113 U114 U116 | scenario=frozen, scenario=proxy, scenario=oracle, scenario=failed, scenario=audfail, scenario=stale, scenario=offline, scenario=loading, scenario=denied |
+| pass3/P15Desk | U021 U109 U110 U111 U113 U114 U115 U116 | scenario=frozen, scenario=oracle, scenario=conflict, scenario=notapproved, scenario=proxy, scenario=failed, scenario=audfail, scenario=stale, scenario=offline, scenario=loading, scenario=denied, scenario=noinc |
+| pass3/P15Phone | U021 U109 U110 U111 U112 U113 U114 U115 U116 | view=aud, view=cmp, scenario=frozen, scenario=oracle, scenario=conflict, scenario=notapproved, scenario=proxy, scenario=failed, scenario=audfail, scenario=stale, scenario=offline, scenario=loading, scenario=denied, scenario=noinc |
 | pass3/Q12Defects | U093 U094 U095 | default only |
 | pass3/Q12Handoff | U093 U094 U095 U096 | default only |
 | pass3/Q12Oracle430 | U093 U094 U095 U096 | step=retracted, step=oracle, step=stale, step=offline, step=recovered |
 | pass3/Q12Pricing320 | U093 U094 | scenario=before, scenario=unavailable, scenario=stale, scenario=recovered |
-| pass3/Q12Report390 | U093 U094 U095 U096 | scenario=before, scenario=render-failed, scenario=stale, scenario=denied, scenario=recovered |
-| pass3/R13Desk | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=mixed |
-| pass3/R13Phone | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=compare |
+| pass3/Q12Report390 | U093 U094 U095 U096 | scenario=before, scenario=render-failed, scenario=feed-failed, scenario=stale, scenario=denied, scenario=recovered |
+| pass3/R13Desk | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=mixed, scenario=loading, scenario=partial, scenario=offline |
+| pass3/R13Phone | U001 U097 U098 U099 U100 U101 U102 | scenario=empty, scenario=failed, scenario=stale, scenario=flag, scenario=denied, scenario=delisted, scenario=compare, scenario=loading, scenario=partial, scenario=offline |
 | pass3/S17Dossier | U011 U012 U013 U014 U015 U016 U017 U018 U019 U125 U126 U127 U130 | default only |
 | pass3/S17Nft | U128 U129 | default only |
 | pass3/S17Phone | U011 U012 U013 U014 U015 U016 U017 U018 U019 U125 U126 U127 U128 U129 U130 | default only |
@@ -337,7 +337,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U187 | Publisher | *area:* Governance | Backtests | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U188 | Publisher | *area:* Governance | Validation cohorts | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U189 | Publisher | *area:* Governance | Model exceptions | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
-| U190 | Publisher | *area:* Governance | Release approval | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
+| U190 | Publisher | *area:* Governance | Release approval | [M25Phone](../../../prototype/713/pass3/M25Phone.html), [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U191 | Publisher | *area:* Governance | Rollback | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U192 | Publisher | *area:* Governance | Credit usage and cost controls | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Usage](../../../prototype/713/pass3/M25Usage.html) | phone and desktop |
 | U193 | Publisher | *area:* Governance | Admin roles | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |

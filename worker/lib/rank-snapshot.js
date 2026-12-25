@@ -458,6 +458,8 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
  * Restate a published snapshot: a new revision linked to the original, with a
  * note (#158). The original keeps its rows and hash and is marked 'restated'.
  * The restating build is checked against its content_hash like any other.
+ * `now` may not lie before the original's publication: a correction dated
+ * earlier would change what a read of the past says was public then.
  */
 export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString(), reconcile = true } = {}) {
   if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
@@ -472,6 +474,9 @@ export async function restateSnapshot(db, originalId, built, { note, now = new D
   }
   if (orig.status !== 'published' && orig.status !== 'superseded') {
     return { result: 'rejected-conflict', reason: `cannot restate a ${orig.status} snapshot` };
+  }
+  if (!(Date.parse(now) >= Date.parse(orig.published_at))) {
+    return { result: 'rejected-conflict', reason: 'a restatement cannot be published before the revision it corrects' };
   }
   if (built.header.cohort_id !== orig.cohort_id || built.header.snapshot_at !== orig.snapshot_at) {
     return { result: 'rejected-conflict', reason: 'a restatement keeps the cohort and snapshot time' };
