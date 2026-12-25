@@ -112,6 +112,26 @@ async function detail(browser, base, vp) {
   ok(n("session ended in the form: not saved, the entry is kept"), (await w.get(A)).status === "dispositioned" && await page.inputValue("#ri-reason") === "new filing");
   ok(n("no page error"), !errors.length, errors);
   await ctx.close();
+  await corrected(browser, base, vp);
+}
+
+// A figure that was restated says so before the attribution, with the published reason as text.
+async function corrected(browser, base, vp) {
+  const n = (s) => `${vp}px correction: ${s}`, w = await world();
+  const [{ T }, { scanReviewIncidents }] = await Promise.all([import("./lib/published-cohort.mjs"), import("../worker/lib/review-incident-scan.js")]);
+  const cur = w.db.db.prepare("SELECT snapshot_id FROM risk_snapshot_pointer_events ORDER BY event_id DESC").get().snapshot_id;
+  await w.publish(2, { [A]: { share: "0.10" } }, { coverage: {}, revision_of: cur, revision_reason: "indexer <b>restated</b> its count", published_at: T(2, 16) });
+  await scanReviewIncidents(w.env, { now: Date.parse(T(2, 17)), evaluators: w.evaluators });
+  const id = w.db.db.prepare("SELECT id FROM review_incidents WHERE subject_id = ? ORDER BY opened_at DESC").get(A).id;
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp, height: 844, api: w.api });
+  await page.goto(`${base}/research/review/incident/?id=${id}`);
+  await page.waitForSelector('[data-published-as="restated"]');
+  const t = await page.textContent('[data-published-as="restated"]');
+  ok(n("said in words, with the reason shown as text"), /^Correction\./.test(t) && t.includes("indexer <b>restated</b> its count") && /not a new observation/.test(t), t);
+  ok(n("it stands before the attribution"), await page.evaluate(() => !!(document.querySelector("[data-published-as]").compareDocumentPosition(document.querySelector("[data-attribution]")) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  ok(n("no sideways scroll, no page error"), !(await H.horizontalOverflow(page)) && !errors.length, errors);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/incident-correction-${vp}.png`, fullPage: true });
+  await ctx.close();
 }
 
 (async () => {

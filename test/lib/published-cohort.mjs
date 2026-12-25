@@ -33,11 +33,24 @@ export async function publishedCohort(subjectIds) {
   for (const s of ["shadow", "canary", "active"]) await transition(db, v1, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
   await recordGateEvent(db, "stablecoin", "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
   const contextFor = (coverage = {}) => async (s) => ({ class: "stablecoin", coverage: coverage[s.subject_id] ?? 1, sources: 2, history_days: 60 });
+  /** A corrected share for the day's cutoff, on record a quarter of an hour after the first. */
+  const restate = async (d, inputs) => {
+    const at = new Date(Date.parse(T(d, 11)) + 15 * 60_000).toISOString();
+    for (const [subject_id, { share }] of Object.entries(inputs)) {
+      const S = { subject_type: "asset", subject_id };
+      await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: share, status: "observed", observed_at: T(d, 11), ingested_at: at });
+      const old = db.db.prepare("SELECT feature_id FROM features WHERE subject_id = ? AND feature_key = 'top10_share' ORDER BY computed_at DESC").get(subject_id);
+      const o = (await observationsAsOf(db, { ...S, metric_key: "top10_share" }, T(d, 12))).filter((x) => x.observed_at === T(d, 11));
+      const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: T(d, 11), window_end: T(d, 11), computed_at: at, required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, o);
+      await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
+    }
+  };
   const w = {
     db, v1, subjects, evaluators: EVALUATORS,
     /** inputs: { [subject_id]: { price, share } }; a null price is recorded as unavailable. */
-    async publish(d, inputs = {}, { coverage, only = subjects, cohort_id = COHORT, published_at } = {}) {
-      for (const S of cohort_id === COHORT ? subjects : []) {
+    async publish(d, inputs = {}, { coverage, only = subjects, cohort_id = COHORT, published_at, revision_of = null, revision_reason = null } = {}) {
+      if (revision_of) await restate(d, inputs);
+      else for (const S of cohort_id === COHORT ? subjects : []) {
         const { price = "0.9990", share = "0.10" } = inputs[S.subject_id] || {};
         const observe = (metric_key, unit, source_id, source_class, value_text) => recordObservation(db, { ...S, metric_key, unit, source_id, source_class, evidence: syntheticEvidence(source_class), value_text,
           status: value_text == null ? "unavailable" : "observed", observed_at: T(d, 11), ingested_at: T(d, 11) });
@@ -49,7 +62,7 @@ export async function publishedCohort(subjectIds) {
           await recordFeature(db, feature, input_observation_ids);
         }
       }
-      const r = await runPublicationJob(db, { cohort_id, family_id: FAM, class_label: "stablecoin", subjects: only, as_of: T(d, 12), published_at: published_at || T(d, 12), evaluators: EVALUATORS, contextFor: contextFor(coverage) });
+      const r = await runPublicationJob(db, { cohort_id, family_id: FAM, class_label: "stablecoin", subjects: only, as_of: T(d, 12), published_at: published_at || T(d, 12), evaluators: EVALUATORS, contextFor: contextFor(coverage), ...(revision_of ? { revision_of, revision_reason } : {}) });
       if (r.state !== "published") throw new Error("the fixture did not publish: " + JSON.stringify(r).slice(0, 400));
       return r.snapshot_id;
     },

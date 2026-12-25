@@ -10,6 +10,7 @@ import { PARAMS } from "./fixtures/snapshot-cohort-25.mjs";
 import { signSessionToken } from "../worker/lib/auth.js";
 import { MATRIX, ROLES } from "../worker/lib/permissions.js";
 import { attribute } from "../worker/lib/incidents.js";
+import { repointCurrent } from "../worker/lib/snapshot.js";
 import { scanReviewIncidents, raise, GROUP_WINDOW_MS } from "../worker/lib/review-incident-scan.js";
 import { scanReviewIncidents as job, REVIEW_INCIDENT_ROUTES, PERMISSION, handleReviewIncidents } from "../worker/handlers/review-incidents.js";
 import { D1IncidentStore } from "../worker/lib/review-incidents-d1.js";
@@ -88,6 +89,26 @@ const sums = (a) => a.model_delta + a.coverage_delta + a.input_delta === a.total
   check("two events on one subject inside the window are one incident", pair.length === 1 && pair[0].events.length === 2, pair);
   await raise(store, w.evaluators, one[2], after(6));
   check("one after the window is another", (await w.of("ast_" + "9".repeat(26))).length === 2);
+}
+{
+  const w = await world([A, B]);
+  const first = await w.publish(1); await w.scan(1);
+  const bad = await w.publish(2, { [A]: { share: "0.75" }, [B]: { share: "0.75" } }); await w.scan(2);
+  const [moved] = await w.of(A);
+  check("the next scheduled figure is not marked as a correction", moved.events.length === 1 && !("published_as" in moved.events[0]), moved.events);
+  const fixed = await w.publish(2, { [A]: { share: "0.10" } }, { revision_of: bad, revision_reason: "indexer_a restated its count", published_at: T(2, 16) });
+  let r = await scanReviewIncidents(w.env, { now: Date.parse(T(2, 17)), evaluators: w.evaluators });
+  const e = (await w.of(A)).flatMap((i) => i.events).at(-1), b = await w.of(B);
+  check("a restated figure is raised as a correction, with what it revises and the published reason", r.attempted === 1 && e.type === "rating_changed" && e.published_as === "restated" && e.revises === bad && e.revision_reason === "indexer_a restated its count" && e.after_snapshot_id === fixed, [r, e]);
+  check("a subject that the revision did not change gets nothing", b.length === 1 && b[0].events.length === 1, b);
+  await repointCurrent(w.db, COHORT, first, { reason: "rollback", actor_role: "model_owner", at: T(3, 12) });
+  r = await w.scan(3);
+  const back = (await w.of(B)).flatMap((i) => i.events).at(-1);
+  check("an earlier snapshot made current again is marked as rolled back, not as a movement", back.published_as === "rolled_back" && back.after_snapshot_id === first && !("revises" in back), [r, back]);
+  await repointCurrent(w.db, COHORT, fixed, { reason: "forward again", actor_role: "model_owner", at: T(4, 12) });
+  await w.scan(4);
+  const again = (await w.of(B)).flatMap((i) => i.events).at(-1);
+  check("and so is a restated one that is put back", again.published_as === "rolled_back" && again.after_snapshot_id === fixed, again);
 }
 function groupedPair(at) {
   const e = (n, t) => ({ id: "override:ovr_" + n + ":expired", type: "override_expired", subject: "ast_" + "9".repeat(26), subject_type: "asset", at: t, severity: "info", override_id: "ovr_" + n });

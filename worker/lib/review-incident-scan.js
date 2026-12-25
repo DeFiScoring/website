@@ -10,7 +10,10 @@
  *   coverage_restored  the reverse. It joins an incident that is still active;
  *                      on its own it opens none. If the band differs from the
  *                      last one published before the gap, it is rating_changed
- * and each recorded override that ran out unrevoked is `override_expired`.
+ * A new snapshot that restates the old one, or an earlier one that was made
+ * current again, is marked `published_as` on each event: the figure changed
+ * because we changed it, which is not a market movement.
+ * Each recorded override that ran out unrevoked is `override_expired`.
  *
  * Customers' alert rules and deliveries are not read: they are private to the
  * account, and what they fire on is these same published records.
@@ -43,8 +46,19 @@ function ratingSeverity(before, after) {
   return by >= 2 ? "critical" : by > 0 ? "warning" : "info";
 }
 
+/**
+ * How the new figure came to be current: null for the next scheduled one,
+ * "restated" for a revision (with its published reason), "rolled_back" when a
+ * snapshot that had been current before was put back.
+ */
+export function publishedAs(after, earlier = []) {
+  const s = after.snapshot;
+  if (earlier.includes(s.snapshot_id)) return { published_as: "rolled_back" };
+  return s.revision_of ? { published_as: "restated", revises: s.revision_of, revision_reason: s.revision_reason ?? null } : null;
+}
+
 /** Events between two published snapshots of one cohort. */
-export function snapshotEvents(before, after, pointer) {
+export function snapshotEvents(before, after, pointer, how = publishedAs(after)) {
   const was = new Map(before.items.map((i) => [key(i.subject), i])), is = new Map(after.items.map((i) => [key(i.subject), i]));
   const events = [];
   for (const k of [...new Set([...was.keys(), ...is.keys()])].sort()) {
@@ -56,7 +70,7 @@ export function snapshotEvents(before, after, pointer) {
     else continue;
     events.push({ id: `pub:${pointer.event_id}:${type}:${k}`, type, subject: s.id, subject_type: s.type, class: (a ?? b).class_label ?? null, at: ms(pointer.at), severity,
       cohort_id: pointer.cohort_id, before_snapshot_id: before.snapshot.snapshot_id, after_snapshot_id: after.snapshot.snapshot_id,
-      reasons: type === "coverage_lost" ? (a ? a.reasons : ["not_in_snapshot"]) : [] });
+      reasons: type === "coverage_lost" ? (a ? a.reasons : ["not_in_snapshot"]) : [], ...how });
   }
   return events;
 }
@@ -171,7 +185,7 @@ async function snapshotPairs(db, store) {
     const seen = await store.cursor(cohort);
     // First run for a cohort: only its latest change. Older history is not turned into incidents.
     const from = seen == null ? list.length - 1 : list.findIndex((p) => p.event_id > seen);
-    if (from >= 0) for (let i = from; i < list.length; i++) pairs.push({ before: list[i - 1] ?? null, pointer: list[i] });
+    if (from >= 0) for (let i = from; i < list.length; i++) pairs.push({ before: list[i - 1] ?? null, pointer: list[i], earlier: list.slice(0, i).map((p) => p.snapshot_id) });
   }
   return pairs.sort((a, b) => a.pointer.event_id - b.pointer.event_id);
 }
@@ -192,14 +206,14 @@ export async function scanReviewIncidents(env, { now = Date.now(), evaluators } 
 
   const pairs = await snapshotPairs(db, store);
   const stopped = new Set();
-  for (const { before, pointer } of pairs.slice(0, POINTERS_PER_RUN)) {
+  for (const { before, pointer, earlier } of pairs.slice(0, POINTERS_PER_RUN)) {
     if (stopped.has(pointer.cohort_id)) continue;
     try {
       if (before && before.snapshot_id !== pointer.snapshot_id) {
         const b = await getSnapshot(db, before.snapshot_id), a = await getSnapshot(db, pointer.snapshot_id);
         // Snapshots are immutable, so one that fails its hashes will fail again: say so and go on.
         if (b.status !== "ok" || a.status !== "ok") fail(`snapshot ${b.status !== "ok" ? before.snapshot_id : pointer.snapshot_id}`, b.status !== "ok" ? b.status : a.status);
-        else for (const e of snapshotEvents(b, a, pointer)) await one(e.type === "coverage_restored" ? await acrossGap(db, e, pointer, a) : e);
+        else for (const e of snapshotEvents(b, a, pointer, publishedAs(a, earlier))) await one(e.type === "coverage_restored" ? await acrossGap(db, e, pointer, a) : e);
       }
       await store.advance(pointer.cohort_id, pointer.event_id, now);
     } catch (e) { stopped.add(pointer.cohort_id); fail(`cohort ${pointer.cohort_id}`, e); }   // the cursor stays: tried again next run
