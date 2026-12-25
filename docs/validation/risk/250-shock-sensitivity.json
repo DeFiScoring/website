@@ -1,0 +1,607 @@
+{
+ "schema": "shock-sensitivity/1",
+ "synthetic": true,
+ "note": "Synthetic fixtures and fixture thresholds. Test scenarios, not forecasts, and no statement about any real subject.",
+ "baseline_model": "class fixtures and wallet score 2026.11",
+ "not_applicable": {
+  "rwa": "The RWA model reads documents, dates and gate events. It has no market price, depth or volatility input."
+ },
+ "scenarios": [
+  {
+   "model": "native",
+   "scenario": "liquidity_withdrawal",
+   "unit": "multiple of trading cost",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 1,
+     "score": 39,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 2,
+     "score": 39,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 4,
+     "score": 39,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 8,
+     "score": 40,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 16,
+     "score": 80,
+     "action": "Severe risk"
+    },
+    {
+     "size": 32,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 61,
+   "largest_step": 40,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "native",
+   "scenario": "volatility_spike",
+   "unit": "largest drawdown",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0.35,
+     "score": 39,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.45,
+     "score": 50,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.55,
+     "score": 61,
+     "action": "High risk"
+    },
+    {
+     "size": 0.65,
+     "score": 72,
+     "action": "High risk"
+    },
+    {
+     "size": 0.75,
+     "score": 83,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.85,
+     "score": 94,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.95,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 61,
+   "largest_step": 11,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "protocol_token",
+   "scenario": "liquidity_withdrawal",
+   "unit": "multiple of trading cost",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 1,
+     "score": 20,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 2,
+     "score": 20,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 4,
+     "score": 20,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 8,
+     "score": 32,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 16,
+     "score": 64,
+     "action": "High risk"
+    },
+    {
+     "size": 32,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 80,
+   "largest_step": 36,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "nft",
+   "scenario": "bid_price_gap",
+   "unit": "fall in every bid",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 10,
+     "action": "Low risk"
+    },
+    {
+     "size": 0.05,
+     "score": 19,
+     "action": "Low risk"
+    },
+    {
+     "size": 0.1,
+     "score": 29,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.2,
+     "score": 48,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.3,
+     "score": 67,
+     "action": "High risk"
+    },
+    {
+     "size": 0.5,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.8,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 90,
+   "largest_step": 33,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "nft",
+   "scenario": "bid_withdrawal",
+   "unit": "share of each bid withdrawn",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 10,
+     "action": "Low risk"
+    },
+    {
+     "size": 0.25,
+     "score": 10,
+     "action": "Low risk"
+    },
+    {
+     "size": 0.5,
+     "score": 10,
+     "action": "Low risk"
+    },
+    {
+     "size": 0.75,
+     "score": 16,
+     "action": "Low risk"
+    },
+    {
+     "size": 1,
+     "score": 80,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 70,
+   "largest_step": 64,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "derivative",
+   "scenario": "peg_deviation",
+   "unit": "discount on the last seven days",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0.004,
+     "score": 35,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.01,
+     "score": 35,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.02,
+     "score": 35,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.04,
+     "score": 40,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.06,
+     "score": 60,
+     "action": "High risk"
+    },
+    {
+     "size": 0.08,
+     "score": 80,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.1,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.2,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 65,
+   "largest_step": 20,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "stablecoin_fiat",
+   "scenario": "peg_deviation",
+   "unit": "fall in every price over the last day",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 20,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.002,
+     "score": 20,
+     "action": "Moderate risk"
+    },
+    {
+     "size": 0.005,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.01,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.02,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.05,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.1,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.3,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 80,
+   "largest_step": 80,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "stablecoin_crypto",
+   "scenario": "peg_deviation",
+   "unit": "fall in every price over the last day",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 47,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.002,
+     "score": 47,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.005,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.01,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.02,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.05,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.1,
+     "score": 100,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.3,
+     "score": 100,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 53,
+   "largest_step": 53,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "stablecoin_crypto",
+   "scenario": "collateral_price_gap",
+   "unit": "fall in collateral value",
+   "higher_score_is": "more risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 47,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.05,
+     "score": 50,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.1,
+     "score": 53,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.2,
+     "score": 59,
+     "action": "Elevated risk"
+    },
+    {
+     "size": 0.3,
+     "score": 90,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.5,
+     "score": 90,
+     "action": "Severe risk"
+    },
+    {
+     "size": 0.8,
+     "score": 90,
+     "action": "Severe risk"
+    }
+   ],
+   "total_move": 43,
+   "largest_step": 31,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "wallet_loan_pillar",
+   "scenario": "collateral_price_gap",
+   "unit": "fall in collateral value",
+   "higher_score_is": "less risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 85,
+     "action": "none"
+    },
+    {
+     "size": 0.05,
+     "score": 85,
+     "action": "none"
+    },
+    {
+     "size": 0.1,
+     "score": 85,
+     "action": "none"
+    },
+    {
+     "size": 0.2,
+     "score": 85,
+     "action": "none"
+    },
+    {
+     "size": 0.3,
+     "score": 65,
+     "action": "none"
+    },
+    {
+     "size": 0.5,
+     "score": 40,
+     "action": "none"
+    },
+    {
+     "size": 0.8,
+     "score": 0,
+     "action": "liquidation_penalty"
+    }
+   ],
+   "total_move": 85,
+   "largest_step": 40,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "wallet_portfolio_pillar",
+   "scenario": "price_gap",
+   "unit": "fall in portfolio value",
+   "higher_score_is": "less risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 88,
+     "action": "none"
+    },
+    {
+     "size": 0.2,
+     "score": 88,
+     "action": "none"
+    },
+    {
+     "size": 0.5,
+     "score": 88,
+     "action": "none"
+    },
+    {
+     "size": 0.8,
+     "score": 88,
+     "action": "none"
+    },
+    {
+     "size": 0.95,
+     "score": 78,
+     "action": "none"
+    },
+    {
+     "size": 0.99,
+     "score": 65,
+     "action": "none"
+    }
+   ],
+   "total_move": 23,
+   "largest_step": 13,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "loan_scope",
+   "scenario": "collateral_price_gap",
+   "unit": "fall in collateral value",
+   "higher_score_is": "less risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 1.6,
+     "action": "healthy"
+    },
+    {
+     "size": 0.05,
+     "score": 1.52,
+     "action": "healthy"
+    },
+    {
+     "size": 0.1,
+     "score": 1.44,
+     "action": "healthy"
+    },
+    {
+     "size": 0.2,
+     "score": 1.28,
+     "action": "healthy"
+    },
+    {
+     "size": 0.3,
+     "score": 1.12,
+     "action": "healthy"
+    },
+    {
+     "size": 0.5,
+     "score": 0.8,
+     "action": "breached"
+    },
+    {
+     "size": 0.8,
+     "score": 0.32,
+     "action": "breached"
+    }
+   ],
+   "total_move": 1.28,
+   "largest_step": 0.48,
+   "withheld_from": null,
+   "problems": []
+  },
+  {
+   "model": "loan_scope",
+   "scenario": "debt_price_spike",
+   "unit": "rise in debt value",
+   "higher_score_is": "less risk",
+   "cells": [
+    {
+     "size": 0,
+     "score": 1.6,
+     "action": "healthy"
+    },
+    {
+     "size": 0.05,
+     "score": 1.5238,
+     "action": "healthy"
+    },
+    {
+     "size": 0.1,
+     "score": 1.4545,
+     "action": "healthy"
+    },
+    {
+     "size": 0.2,
+     "score": 1.3333,
+     "action": "healthy"
+    },
+    {
+     "size": 0.5,
+     "score": 1.0667,
+     "action": "healthy"
+    },
+    {
+     "size": 1,
+     "score": 0.8,
+     "action": "breached"
+    }
+   ],
+   "total_move": 0.8,
+   "largest_step": 0.2667,
+   "withheld_from": null,
+   "problems": []
+  }
+ ]
+}

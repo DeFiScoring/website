@@ -63,7 +63,7 @@ The data-availability tag below applies to each kind's inputs. `transmission`, `
    - arrival after `max_steps` → `step_bound`.
 
    Otherwise the dependent receives `stress × transmission` at `step + 1 + delay`.
-3. A dependent already reached is processed again only when its stress rises by at least `min_increment`. Otherwise the arrival is recorded and stops (`no_material_increase`, or `feedback_below_min_increment` on a cycle).
+3. An arrival counts from the step it arrives. A stronger one still under way does not hide a weaker one that is already there. A dependent already reached passes stress on again only when it rises by at least `min_increment`. Otherwise the arrival is recorded and stops (`no_material_increase`, or `feedback_below_min_increment` on a cycle).
 
 **Termination (tested).** Stress never exceeds 1 and each re-processing raises it by at least `min_increment`. So each node is processed at most `1 + ⌈1 / min_increment⌉` times, whatever the damping, and `max_depth` and `max_steps` bound the rest. The test runs a six-node complete graph in both directions with feedback on: each node is processed at most 21 times at `min_increment` 0.05.
 
@@ -71,11 +71,12 @@ The data-availability tag below applies to each kind's inputs. `transmission`, `
 
 | Field | Meaning |
 |---|---|
-| `directly_affected_value` | sum of exposure on subjects reached in one hop, each subject once (largest exposure among the edges that reached it) |
-| `indirectly_affected_value` | the same for subjects reached in two hops or more |
+| `directly_affected_value` | sum of exposure on subjects reached in one hop by any path, each subject once (largest exposure among the edges that reached it) |
+| `indirectly_affected_value` | the same for subjects reached only in two hops or more |
 | `subjects_reached` | count, excluding the shocked node |
 | `steps_to_reach` | per subject, the earliest step |
-| `liquidity_shortfall` | only where depth evidence exists: `max(0, exposure × stress − depth)` per subject; `null` with a reason when there is none, never 0 |
+| `subjects[].stress_level` | the highest stress that arrived |
+| `liquidity_shortfall` | only where depth evidence exists: `max(0, forced exit − depth)` per subject. The forced exit is the largest `exposure × stress` over the links that reached it, each link's amount with its own stress; `null` with a reason when there is none, never 0 |
 | `subjects[].paths`, `stopped[]`, `cycles[]` | the paths taken, where and why propagation stopped, and the cycles met |
 | `termination` | event count and the bounds in force |
 
@@ -121,6 +122,13 @@ Variants:
 - The return to A at 0.125 is below 0.5 + 0.01, so it is absorbed.
 - A's value is max(100, 40) = 100 and B's is 60.
 - Without damping (transmission 1), the cycle stops after two events because feedback cannot raise stress by `min_increment`.
+
+**Separate reference.** [`scripts/oracle/propagation_oracle.py`](../../../scripts/oracle/propagation_oracle.py) lists every path instead of keeping a queue. The test compares stress, first step, direct or indirect, value and forced exit with its frozen results on 80 graphs without cycles.
+
+**Known limits:**
+- With `min_increment` above 0, a subject's passed-on stress can be up to that much below the highest that arrived. The error can add up along a path.
+- On a graph with cycles and `feedback` off, a weaker arrival that takes another route is not passed on, so a link that only that route could cross is not listed.
+- A path cut at `max_depth` is listed in `stopped`, and a shorter, weaker path through the same subject is not tried again.
 
 ## Comparison with the two simpler alternatives
 

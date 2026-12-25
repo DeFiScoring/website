@@ -105,9 +105,13 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   border: 1px solid var(--defi-border);
   font-weight: 600; letter-spacing: 0.02em;
 }
-.defi-chip--danger  { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
-.defi-chip--warning { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
-.defi-chip--ok      { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
+.defi-chip--danger, .defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
+.defi-chip--warning, .defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
+.defi-chip--ok, .defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
+/* Risk levels are readings, not data status, so they take the severity colours (#533). */
+.defi-chip--risk-high { color: var(--tok-severity-severe); }
+.defi-chip--risk-medium { color: var(--tok-severity-elevated); }
+.defi-chip--risk-low { color: var(--tok-severity-low); }
 .defi-chip--muted   { background: var(--defi-bg-2);       color: var(--defi-text-dim); border-color: var(--defi-border); }
 
 /* Market-intel consent banner — pinned above the dashboard footer. Sits in
@@ -406,8 +410,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   font-variant-numeric: tabular-nums; text-align: right; min-width: 64px;
 }
 .defi-ledger__row.is-base .defi-ledger__amt { color: var(--defi-text); }
-.defi-ledger__row.is-up .defi-ledger__amt { color: var(--defi-good); }
-.defi-ledger__row.is-down .defi-ledger__amt { color: var(--defi-bad); }
+.defi-ledger__row.is-up .defi-ledger__amt { color: var(--tok-direction-up); }
+.defi-ledger__row.is-down .defi-ledger__amt { color: var(--tok-direction-down); }
 /* The clamp reads as neither a bonus nor a penalty, because it is neither —
    it is the scale ending. */
 .defi-ledger__row.is-clamp .defi-ledger__amt { color: var(--defi-warn); }
@@ -431,6 +435,10 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-band--Good, .defi-alignment--slight-drift { background: rgba(0, 245, 255, 0.14); color: var(--defi-accent); }
 .defi-band--Fair, .defi-alignment--drifting { background: rgba(250, 204, 21, 0.15); color: var(--defi-warn); }
 .defi-band--Poor, .defi-alignment--off-target { background: rgba(255, 93, 108, 0.15); color: var(--defi-bad); }
+/* A score band is a risk reading, not a data status (#533). */
+.defi-band--Excellent { color: var(--tok-severity-low); }
+.defi-band--Fair { color: var(--tok-severity-elevated); }
+.defi-band--Poor { color: var(--tok-severity-severe); }
 .defi-heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 /* When the heatmap renders its empty-state placeholder, let it span every
    column so the message reads as a normal sentence instead of one word per
@@ -574,6 +582,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-sidebar { width: 200px; }
   .defi-content { padding: 22px 20px; }
   .defi-topbar { padding: 16px 20px; flex-wrap: wrap; gap: 12px; }
+  .defi-topbar__actions { max-width: 100%; flex-wrap: wrap; }
   .defi-topbar__actions { flex-wrap: wrap; max-width: 100%; }
 }
 

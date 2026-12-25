@@ -1,0 +1,4 @@
+{
+  "$comment": "Published comparison records (#253). Site copy may link a comparative claim only to an id listed here, and test/validation-benchmark.mjs checks each entry with comparisonRecordProblems(). Empty: no comparison has been collected, approved or published.",
+  "records": []
+}

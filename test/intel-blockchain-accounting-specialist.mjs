@@ -283,5 +283,17 @@ check('INT-054 scores all synthetic answers and records the mock evidence status
   assert.equal(benchmark.record.provenance.evidence_status, 'not_capability_evidence');
 });
 
+check('a repeated key in the cited record is refused', () => {
+  const generation = release(ledgerOp, ledger);
+  const [record] = generation.records;
+  record.text = record.text.replace('"operation":', '"operation":"other","operation":'); record.digest = digestOf(record.text);
+  refused(run(ledgerOp, ledger, { generation }), 'invalid_inputs');
+});
+check('a field the tool does not know is refused, not ignored', () => {
+  refused(run(exposureOp, { ...exposure, exchange_rate: '2' }), 'invalid_inputs');
+  const [name] = Object.keys(ledger.tokens);
+  refused(run(ledgerOp, { ...ledger, tokens: { ...ledger.tokens, [name]: { ...ledger.tokens[name], decimal: 6 } } }), 'invalid_inputs');
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;

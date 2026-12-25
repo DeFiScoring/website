@@ -9,7 +9,7 @@ A threshold crossing is not an execution; this kernel keeps the steps apart.
 - **Seizure:** seized = repay(1+bonus)/price. Treasury gets bonus units × treasury share, and the liquidator gets seized − treasury. The journal entries conserve collateral.
 - **`applyLiquidation(journal, {id, repay}, {sale?})`:** returns a new journal and never mutates its input. A repeated event id returns `duplicate`, so nothing is debited twice. An infeasible sale returns `not_executed` with the journal unchanged.
 - **Toy venue:** `swapExactIn` is a constant-product pool. `evaluateSale` applies the positive-profit policy (proceeds − repay − gas > 0). A rejected sale leaves the pool unchanged; missing depth gives `feasible: null`. The pool is not an admitted deployment.
-- **`report(journal, {requested, depth_available})`:** gives independent figures: `eligible_repay`, `feasible`, `executed_repay`, `unsettled_repay`, `live_debt`, `recognized_deficit` = max(0, debt − collateral value), `verified_coverage`, `health_factor`, and `input_hash`. A missing version or depth withholds the dependent figure (`{value: null, withheld}`).
+- **`report(journal, {requested, depth_available})`:** gives independent figures: `eligible_repay`, `feasible`, `executed_repay`, `unsettled_repay`, `live_debt`, `recognized_deficit` = max(0, debt − collateral value), `verified_coverage`, `health_factor`, and `input_hash`. `eligible_repay` is the largest repayment `eligibility` accepts now, so it falls below close factor × debt when the collateral cannot cover the seizure. `unsettled_repay` counts each requested id once, and only if it is eligible now. A missing version or depth withholds the dependent figure (`{value: null, withheld}`).
 
 ## Residual additions (S15, 2026-12-16)
 
