@@ -232,6 +232,7 @@ const SUITES = [
   // Stores on D1, R2 and workerd.
   ["evidence-store", "immutable evidence store: content addressing, create-only, redaction, verify-on-read, no evidence no publication (#196)"],
   ["evidence-runtime", "evidence store through the production D1 manifest and create-only R2 adapters (#196)"],
+  ["workerd-node-controller", "replica controller, dispatch gate and operator notices in a real Worker, with parallel requests, revocations, crashes and restarts (#259, #214, #257)"],
   ["workerd-evidence", "evidence store on workerd's own D1 and R2: conditional put, 0032 triggers, persistence (#196)"],
   ["workerd-runtime", "platform regressions in workerd: the dry-run bundle on populated D1 migrations and runtime behaviour the shim cannot see"],
   ["observation-store-d1", "D1 observation store equals the in-memory reference; one transaction per batch, facts immutable (#175, #197)"],

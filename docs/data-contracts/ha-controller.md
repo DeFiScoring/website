@@ -18,7 +18,7 @@ createHaController({
   expected: { networkId, genesisHash },    // registry (#204)
   checkpoint: () => ({ number, hash }),    // verified finalized checkpoint (#208)
   credentialState: (credRef) => "active" | "revoked",   // #210
-  readValue: async (adapter, key, block) => envelope,   // the scored read
+  readValue: async (adapter, key, block, { instance, session, epoch }) => envelope,   // the scored read, over that instance's session
   clock: () => seconds, minVersion, leaseSeconds, maxStandbyLag,
   store,                                   // persisted route, epoch, drains, session sequence
   drainRequires,                           // "process" | "machine" | "site" (default), from #423 topology data
@@ -53,10 +53,11 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   "Independent" is a level (#423): another process on the same machine, another
   machine on the same site, or another site. The preview names each spare's level,
   and a spare counts only at or above `drainRequires`.
+  It cannot complete while a node is still answering a read (`in_flight`) or while
+  its instance still has the route (`still_serving`). So `readValue` needs a time limit.
 - **Host loss:** losing a machine takes its node and every connector on it at once;
   the route never stays on a lost machine or site. Every promotion records the
   independence of the new instance from the one it replaces.
-  It cannot complete while reads are in flight.
 - **Failback:** needs re-verified identity, a node caught up to the checkpoint,
   and the same hash at the checkpoint.
 - **Restore:** restoring a configuration starts with routing disabled. Revocations
@@ -76,7 +77,13 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
 - **Restore:** a configuration naming an unknown instance is refused before anything changes.
 - **Revocation:** read from the credential store on every connect, reply and
   failback, so a revocation recorded elsewhere is enforced without a `revoke`
-  call.
+  call. `tick` also moves the route away from a revoked instance. `credentialState`
+  is synchronous: the caller must refresh its copy before each action and after
+  each read (`credentials.js` `withCredential` does the check around a read).
+- **After a rotation** the instance keeps the reference it was configured with.
+  Its replies are accepted while that reference is `retiring`, if the caller maps
+  `retiring` to `active`. Once it is `retired`, the instance needs a controller
+  built with the new reference.
 - **Persistence:** route, epoch, preferred instance, routing state, drains and
   the session sequence live in `store`. On a cold restart a saved serving
   pointer is cleared and its epoch fenced. Reads wait for a verified new
@@ -104,6 +111,22 @@ await durable.commit(store);            // one atomic batch per action
 - **Single writer per chain:** each statement is guarded on the commit id that
   only the winning `ha_routes` write sets. A writer that loaded an older
   version gets `version_conflict` and writes nothing.
+- **Results need the fence too.** A read changes no route, so a controller that
+  lost the chain does not notice while it only reads. Store accepted results with
+  `fencedBatch`, which checks the commit id in the same transaction:
+
+  ```js
+  await durable.fencedBatch(({ sql, binds }) => [
+    db.prepare(`INSERT INTO results (key, value) SELECT ?, ? WHERE ${sql}`).bind(key, value, ...binds),
+  ]);   // version_conflict: nothing was written, stop and load again
+  ```
+
+  It needs a commit by this store first (`commit_first`): having loaded the state
+  is not owning it. The controller remembers accepted reads in memory only, so
+  the results table needs its own unique key per (key, checkpoint).
+- **One controller, many requests:** `load`, `commit` and `fencedBatch` of one store
+  run one after another. Hold the controller in a Durable Object. A Worker isolate
+  may not wait for another request's database call.
 - **Commit before acting.** An epoch or session id that was handed out but not
   committed is lost if the process dies, and the next controller uses it again.
   So commit after each action, before anything relies on it. A writer that gets
@@ -124,6 +147,14 @@ await durable.commit(store);            // one atomic batch per action
 - `test/ha-store-d1.mjs` runs on every migration in the D1 shim. It restarts the controller from D1 (epoch, session
   ids, disabled routing and an in-force drain survive), cancels a drain across
   a restart, and injects a failed batch.
+- `test/workerd-node-controller.mjs` runs the controller, this store, the dispatch gate and the
+  operator notices in a test-only Worker (local workerd, `test/fixtures/node-controller/entry.js`),
+  with parallel requests, two controllers for one chain, revocations during a read, and restarts.
+
+## Open owner decision
+
+May a replica whose drain is complete serve again without fresh failback evidence?
+Today it may. See [`docs/decisions/replica-failback-259.md`](../decisions/replica-failback-259.md).
 
 ## Not in this slice
 

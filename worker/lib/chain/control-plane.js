@@ -38,6 +38,9 @@ const isFn = (o, ...names) => !!o && (typeof o === "object" || typeof o === "fun
 
 /** Binding type by duck typing; null if the value is not a binding (plain vars, secrets). */
 export function bindingType(v) {
+  // workerd answers a service binding's every property with an RPC method, so
+  // it looks like each of the types below. No other binding has this name.
+  if (isFn(v, "fetch", "noSuchBindingMethod")) return "service";
   if (isFn(v, "prepare", "batch")) return "d1";
   if (isFn(v, "send", "sendBatch")) return "queue_producer";
   if (isFn(v, "head", "createMultipartUpload")) return "r2";
@@ -151,6 +154,11 @@ export function dispatchGate(observation, desired) {
     if (b && markable.has(b.type)) reasons.push("identity_unverified:" + name);
   }
   for (const name of desired.required_bindings || []) if (!m.bindings.some((b) => b.name === name)) reasons.push("missing_binding:" + name);
+  // Two entries for one name do not say which one stands, and a lookup would see
+  // only one of them: a revoked credential could pass as active.
+  for (const [k, key] of [["bindings", "name"], ["credential_refs", "ref"], ["network_targets", "endpoint"]]) {
+    if ([m, desired].some((x) => new Set((x[k] || []).map((e) => e[key])).size !== (x[k] || []).length)) reasons.push("duplicate_entry:" + k);
+  }
   const dcr = new Map((desired.credential_refs || []).map((c) => [c.ref, c.state]));
   // Only a credential the reviewed manifest calls active may be active; a retired,
   // revoked or unlisted one may not.

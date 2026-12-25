@@ -57,13 +57,20 @@ export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now
   if (!db || typeof db.prepare !== "function") throw new HaStoreError("db_required");
   if (typeof chainId !== "string" || !chainId) throw new HaStoreError("chain_id_required");
   let version = 0;
+  let held = null;        // commit id of this store's own last commit; null until it has one
   let base = null;        // { drains: Map(id -> signature), events: n } as of the last load/commit
+
+  // One at a time: a controller answers requests in parallel, and two saves that
+  // overlap would take each other for another writer.
+  let last = Promise.resolve();
+  const inTurn = (fn) => { const p = last.then(fn); last = p.catch(() => {}); return p; };
 
   return {
     get version() { return version; },
 
     /** The last committed state as a memory store (an empty store if none). */
-    async load() {
+    load: () => inTurn(async () => {
+      held = null;
       const row = await db.prepare("SELECT serving, epoch, preferred, routing, session_seq, version FROM ha_routes WHERE chain_id = ?").bind(chainId).first();
       if (!row) { version = 0; base = { drains: new Map(), events: 0 }; return createMemoryStore(); }
       const drains = (await db.prepare("SELECT instance_id, state, reason, requested_at, forced FROM ha_drains WHERE chain_id = ? ORDER BY instance_id").bind(chainId).all()).results || [];
@@ -76,7 +83,7 @@ export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now
       version = row.version;
       base = { drains: new Map(Object.entries(seed.drains).map(([id, d]) => [id, drainSig(d)])), events: Number(n) || 0 };
       return createMemoryStore(seed);
-    },
+    }),
 
     /** Drain history for this chain, oldest first. */
     async drainHistory() {
@@ -89,7 +96,7 @@ export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now
      * Throws HaStoreError("version_conflict") when another writer committed
      * first; nothing is written then.
      */
-    async commit(store) {
+    commit: (store) => inTurn(async () => {
       if (!base) throw new HaStoreError("load_first");
       const s = store.dump();
       const unknown = Object.keys(s).filter((k) => !HA_STORE_KEYS.includes(k));
@@ -103,7 +110,7 @@ export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now
       if (fields.length) throw new HaStoreError("unknown_field", { fields });
       for (const [id, d] of Object.entries(drains)) {
         if (!DRAIN_STATES.includes(d?.state)) throw new HaStoreError("invalid_drain", { instance: id, state: d?.state });
-        if (typeof d.reason !== "string" || !d.reason || !Number.isSafeInteger(d.requested)) throw new HaStoreError("invalid_drain", { instance: id, fields: ["reason", "requested"] });
+        if (typeof d.reason !== "string" || !d.reason || d.reason.includes("\0") || !Number.isSafeInteger(d.requested)) throw new HaStoreError("invalid_drain", { instance: id, fields: ["reason", "requested"] });
       }
       const now = clock();
       const commitId = newId();
@@ -139,8 +146,23 @@ export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now
       const res = await db.batch(stmts);
       if (!(res[0]?.meta?.changes > 0)) throw new HaStoreError("version_conflict", { loaded: version });
       version = next;
+      held = commitId;
       base = { drains: new Map(Object.entries(drains).map(([id, d]) => [id, drainSig(d)])), events };
       return { version, statements: stmts.length };
-    },
+    }),
+
+    /**
+     * Write results that depend on holding the route. `build({ sql, binds })`
+     * returns the statements; each one must carry that condition. A controller
+     * that lost the chain writes nothing and gets `version_conflict`. Its own
+     * memory cannot tell it that: a read changes no route, so it commits nothing.
+     */
+    fencedBatch: (build) => inTurn(async () => {
+      if (!held) throw new HaStoreError("commit_first");
+      const sql = "EXISTS (SELECT 1 FROM ha_routes WHERE chain_id = ? AND commit_id = ?)", binds = [chainId, held];
+      const res = await db.batch([...build({ sql, binds }), db.prepare(`SELECT ${sql} AS held`).bind(...binds)]);
+      if (res.at(-1).results[0].held !== 1) throw new HaStoreError("version_conflict", { loaded: version });
+      return res.slice(0, -1);
+    }),
   };
 }

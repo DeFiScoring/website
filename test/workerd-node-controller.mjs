@@ -1,0 +1,425 @@
+// The replica controller (#259), the dispatch gate (#257) and the operator
+// notices (#214) in a real Worker: local workerd, Durable Objects, a service
+// binding, and D1 with every migration. Requests run in parallel.
+//
+//   node --import ./test/lib/net-guard.mjs test/workerd-node-controller.mjs
+//
+// The Worker is test/fixtures/node-controller/entry.js; no production config
+// names it. The nodes and the message channel are functions in this process,
+// so a test can hold a reply, revoke a credential meanwhile, and let it go.
+// Synthetic data only; nothing leaves the machine.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { build } from "esbuild";
+import * as H from "../scripts/workerd-harness.mjs";
+import { reconcile } from "../scripts/node-manifest-check.mjs";
+import { addCredential, verifyCredential, activateCredential, retireCredential, revokeCredential } from "../worker/lib/chain/credentials.js";
+import { guard } from "../worker/lib/chain/enrollment.js";
+import { DEFAULT_POLICY } from "../worker/lib/alert-delivery.js";
+
+let pass = 0, fail = 0;
+function check(name, ok, detail) {
+  if (ok) pass++; else fail++;
+  console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 900)));
+}
+const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "workerd-node-controller-"));
+const script = path.join(TMP, "worker.js");
+await build({ entryPoints: [path.join(H.ROOT, "test/fixtures/node-controller/entry.js")], bundle: true, format: "esm", platform: "neutral", external: ["node:*"], outfile: script, logLevel: "silent" });
+
+const PROD = H.readProdConfig();
+const LEASE = DEFAULT_POLICY.sending_lease_ms, G = "0x" + "11".repeat(32), NET = "eip155:999999001";
+const SECRETS = Object.fromEntries(["A1", "A2", "B1", "A1_NEXT"].map((n) => ["FIXTURE_" + n, "fixture-value-" + n.toLowerCase()]));
+const LATEST = path.basename(H.migrationFiles().at(-1)).slice(0, 4);
+const service = "svc:staging/node-reader";
+const desired = (edit = () => {}) => {
+  const d = {
+    schema: "node-control-plane-manifest/1", environment: "staging", activation: "shadow", service_identity: service,
+    bindings: [
+      { name: "HEALTH_DB", type: "d1", ref: "d1:staging/health", scope: ["read:registry"] },
+      { name: "NODE_CACHE", type: "kv", ref: "kv:staging/node-cache", scope: ["read:cache"] },
+      { name: "NODE_RELAY", type: "service", ref: "svc:staging/node-relay", scope: ["read:chain"] },
+      { name: "NOTICE_SENDER", type: "service", ref: "svc:staging/notice-sender", scope: [] },
+    ],
+    required_bindings: ["HEALTH_DB", "NODE_RELAY"], consumers: [], triggers: [], migrations: { latest: LATEST },
+    credential_refs: ["cred:SIM_A1", "cred:SIM_A2", "cred:SIM_B1"].map((ref) => ({ ref, state: "active" })),
+    network_targets: ["node-a", "node-b"].map((n) => ({ endpoint: "ep:staging/" + n, via: "connector" })),
+    allowed: { consumers: [], triggers: [] },
+  };
+  edit(d);
+  return d;
+};
+
+// ---- the outside world ----
+const holds = [];
+/** Hold the next request that matches until release(); `reached` settles when it has arrived, or fails after 10 s. */
+function hold(match) {
+  let release, arrived;
+  const h = { match, gate: new Promise((r) => { release = r; }), reached: null };
+  h.reached = new Promise((ok, no) => {
+    const timer = setTimeout(() => no(new Error("never asked: " + JSON.stringify(match))), 10_000);
+    arrived = () => { clearTimeout(timer); ok(); };
+  });
+  h.reached.catch(() => {});
+  Object.assign(h, { release, arrived });
+  holds.push(h);
+  return h;
+}
+const calls = [];
+const json = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
+async function nodeHost(request) {
+  const q = await request.json();
+  if (q.op === "call") calls.push({ ...q, credential: request.headers.get("authorization") });
+  const i = holds.findIndex((h) => Object.entries(h.match).every(([k, v]) => q[k] === v));
+  if (i >= 0) { const [h] = holds.splice(i, 1); h.arrived(); await h.gate; }
+  const block = (n) => ({ number: n, hash: "a" + n });
+  if (q.op === "identify") return json({ ok: true, value: { networkId: "fx", genesisHash: "a0" } });
+  if (q.op === "head") return json({ ok: true, value: block(5) });
+  if (q.op === "block") return json({ ok: true, value: block(q.block) });
+  if (q.op === "call") return json({ ok: true, value: "7", block: block(q.block) });
+  return json({ ok: true });
+}
+const sent = [];
+let channel = async () => 200;
+async function noticeHost(request) {
+  const m = await request.json();
+  sent.push(m);
+  return new Response("", { status: await channel(m) });
+}
+
+async function boot(name) {
+  const mf = new Miniflare({ ...convertV4MiniflareOptions({
+    name: "node-controller", modules: true, modulesRoot: TMP, scriptPath: script,
+    compatibilityDate: PROD.compatibility_date, compatibilityFlags: PROD.compatibility_flags,
+    d1Databases: { HEALTH_DB: "node-controller-db" }, kvNamespaces: ["NODE_CACHE"],
+    durableObjects: { HA_HOLDER: { className: "HaHolderDO", useSQLite: true } },
+    serviceBindings: { NODE_RELAY: nodeHost, NOTICE_SENDER: noticeHost },
+    bindings: { ...SECRETS, CP_DEPLOYMENT: JSON.stringify({ environment: "staging", activation: "shadow", service_identity: service, consumers: [], triggers: [] }) },
+    outboundService: () => new Response("outbound disabled", { status: 503 }),
+  }), ...H.OFFLINE_RUNTIME_OPTIONS, resourcePersistencePath: path.join(TMP, name) });
+  await mf.ready;
+  const db = await mf.getD1Database("HEALTH_DB");
+  await (await mf.getKVNamespace("NODE_CACHE")).put("cp:identity", "kv:staging/node-cache");
+  const post = async (p, body = {}) => (await mf.dispatchFetch("http://worker.test/" + p, { method: "POST", body: JSON.stringify(body) })).json();
+  const env = { HEALTH_DB: db, AUDIT_ENV: "test", ...SECRETS };
+  return { mf, db, env, post, ha: (holder, op, o = {}) => post("ha/" + holder, { op, ...o }) };
+}
+
+// ---- seeding, through the real library calls ----
+const auth = { user: { id: "test-operator", primary_wallet: "" }, principal: { id: "test-operator", is_admin: 0, assignments: [{ status: "active", role_id: "owner", scope_json: null, expires_at: null }] }, mode: "roles" };
+async function credential(rt, endpointId, ref, secretName) {
+  await addCredential(rt.env, auth, { endpointId, ref, secretName, envClass: "fixture" }, { reason: "test" });
+  await verifyCredential(rt.env, auth, ref, { probe: async () => ({ ok: true, networkId: NET }), reason: "test" });
+  await activateCredential(rt.env, auth, ref, { reason: "test" });
+}
+async function endpoint(db, id) {
+  await db.prepare("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)").bind("p-" + id, "p-" + id).run();
+  await db.prepare(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, locator_ref, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+    VALUES (?, ?, 'fixture-evm', 1, 'serving', 1000, 'bind:fixture', ?, ?, 'pass', 0, 0)`).bind(id, "p-" + id, NET, G).run();
+}
+/** A migrated and seeded database, built once; every group starts from its own copy. */
+async function seed(name) {
+  const rt = await boot(name);
+  const m = await H.applyMigrations(rt.db, H.migrationFiles());
+  if (m.failedAt) throw new Error(`migration ${m.failedAt}: ${m.error}`);
+  await rt.db.batch([
+    rt.db.prepare("CREATE TABLE cp_identity (ref TEXT NOT NULL)"), rt.db.prepare("INSERT INTO cp_identity VALUES ('d1:staging/health')"),
+    rt.db.prepare("CREATE TABLE test_observations (key TEXT, checkpoint INTEGER, value TEXT, instance TEXT, session TEXT, epoch INTEGER, PRIMARY KEY (key, checkpoint))"),
+    rt.db.prepare("INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fixture-evm','evm',?,?,'FIX',0,0)").bind(NET, G),
+  ]);
+  for (const id of ["a1", "a2", "b1"]) { await endpoint(rt.db, id); await credential(rt, id, "cred:SIM_" + id.toUpperCase(), "FIXTURE_" + id.toUpperCase()); }
+  await rt.mf.dispose();
+}
+await seed("seeded");
+const connectAll = async (rt, h) => { for (const id of ["a1", "a2", "b1"]) await rt.ha(h, "connect", { id }); return rt.ha(h, "state"); };
+const row = (rt, key) => rt.db.prepare("SELECT * FROM test_observations WHERE key = ?").bind(key).first();
+const drains = async (rt) => Object.fromEntries((await rt.db.prepare("SELECT instance_id id, state FROM ha_drains").all()).results.map((d) => [d.id, d.state]));
+const history = async (rt) => (await rt.db.prepare("SELECT seq, instance_id id, state FROM ha_drain_events ORDER BY seq").all()).results;
+const routeRow = (rt) => rt.db.prepare("SELECT * FROM ha_routes").first();
+
+async function run(name, fn) {
+  fs.cpSync(path.join(TMP, "seeded"), path.join(TMP, name), { recursive: true });
+  const rt = await boot(name);
+  rt.restart = async () => { await rt.mf.dispose(); Object.assign(rt, await boot(name)); };
+  try { await fn(rt); } catch (e) { check(`${name}: runs to the end`, false, String(e.stack || e)); } finally { for (const h of holds.splice(0)) h.release(); await rt.mf.dispose(); }
+}
+
+// ---- drains ----
+await run("drains", async (rt) => {
+  const s = await connectAll(rt, "X");
+  check("the controller serves from D1 in a Worker", s.route.serving === "a1" && (await routeRow(rt)).serving === "a1", s);
+
+  const flight = hold({ op: "call", key: "k1" });
+  const reading = rt.ha("X", "read", { key: "k1" });
+  await flight.reached;
+  const d1 = await rt.ha("X", "drain", { id: "a1", reason: "os-update" });
+  const early = await rt.ha("X", "complete", { id: "a1" });
+  check("a drain cannot complete while the node is still answering a read", d1.ok && !early.ok && early.reason === "in_flight", { d1, early });
+  flight.release();
+  const got = await reading;
+  check("…the drained instance finishes that read, and it is stored", got.ok && got.stored && got.instance === "a1" && (await row(rt, "k1"))?.instance === "a1", got);
+  const done = await rt.ha("X", "complete", { id: "a1" });
+  check("…and then the drain completes", done.ok && (await drains(rt)).a1 === "complete", done);
+
+  // The route is now on a2 (same node). Hold the handover of its drain.
+  const from = (await rt.ha("X", "state")).route.serving;
+  const check1 = hold({ op: "head", node: "node-b" }); // the spare is checked first
+  const draining = rt.ha("X", "drain", { id: from, reason: "disk" });
+  await check1.reached;
+  const handover = hold({ op: "head" });               // then the next instance is
+  check1.release();
+  await handover.reached;
+  const mid = await rt.ha("X", "complete", { id: from });
+  check("a drain cannot complete while its instance still has the route", !mid.ok && mid.reason === "still_serving", mid);
+  handover.release();
+  const d2 = await draining;
+  check("…the handover then finishes", d2.ok && d2.route.serving && d2.route.serving !== from, d2);
+
+  const odd = await rt.ha("X", "drain", { id: "nobody", reason: "x", force: true });
+  check("a drain of an unknown instance is refused and not stored", !odd.ok && odd.reason === "unknown_instance" && !("nobody" in (await drains(rt))), odd);
+  const nul = await rt.ha("X", "drain", { id: "b1", reason: "\u0000x", force: true });
+  const next = await rt.ha("X", "tick");
+  check("a reason the database cannot hold is refused, and later saves work", !nul.ok && nul.reason === "drain_reason_required" && next.ok, { nul, next });
+});
+
+await run("drain-races", async (rt) => {
+  await connectAll(rt, "X");
+  const all = await Promise.all(["a1", "a2", "b1"].map((id) => rt.ha("X", "drain", { id, reason: "maintenance" })));
+  const open = await drains(rt), h = await history(rt);
+  check("three drains in parallel: at least one instance keeps serving", all.some((r) => r.ok) && Object.keys(open).length < 3 && !(( await routeRow(rt)).serving in open) && (await routeRow(rt)).serving, { all, open });
+  check("…and the database holds each accepted drain once", Object.keys(open).length === all.filter((r) => r.ok).length && h.length === Object.keys(open).length, { open, h });
+
+  const id = Object.keys(open)[0];
+  await Promise.all([rt.ha("X", "cancel", { id }), rt.ha("X", "complete", { id }), rt.ha("X", "cancel", { id }), rt.ha("X", "complete", { id })]).then((r) =>
+    check("cancel and complete in parallel: one of them ends the drain", r.filter((x) => x.ok).length === 1 && r.filter((x) => x.reason === "not_draining").length === 3, r));
+  const h2 = await history(rt), last = h2.filter((e) => e.id === id);
+  check("…with one ending in the history, the same as the current state", last.length === 2 && last[1].state === (await drains(rt))[id], { last, now: await drains(rt) });
+  const same = await rt.ha("X", "commit-twice");
+  check("two saves at once from one controller do not lose the route", same.ok, same);
+
+
+  // Two controllers for one chain ask for a drain at the same moment.
+  const v = (await routeRow(rt)).version;
+  await Promise.all([rt.ha("Y", "state"), rt.ha("Z", "state")]);
+  const two = await Promise.all([rt.ha("Y", "drain", { id: "a1", reason: "y", force: true }), rt.ha("Z", "drain", { id: "b1", reason: "z", force: true })]);
+  const after = await drains(rt), h3 = (await history(rt)).slice(h2.length).filter((e) => e.state === "draining");
+  check("two controllers at once: one drain is stored, the other gets version_conflict",
+    two.filter((r) => r.ok).length === 1 && two.some((r) => r.reason === "version_conflict") && h3.length === 1 && h3[0].id === (two[0].ok ? "a1" : "b1") && (await routeRow(rt)).version === v + 1, { two, after, h3 });
+});
+
+// ---- the fence on stored results ----
+await run("fencing", async (rt) => {
+  await connectAll(rt, "X");
+  const r0 = await rt.ha("X", "read", { key: "k0" });
+  const held = hold({ op: "call", key: "late" });
+  const late = rt.ha("X", "read", { key: "late" });
+  await held.reached;
+  const y = await connectAll(rt, "Y"); // a second controller takes the chain over
+  held.release();
+  const lost = await late;
+  check("a delayed reply through a controller that lost the route is not stored", r0.stored && lost.reason === "version_conflict" && (await row(rt, "late")) === null, { lost });
+  check("the new controller continues above the old epoch and session numbers", y.route.epoch > r0.epoch && (await routeRow(rt)).session_seq === 6, y);
+  const fresh = await Promise.all(Array.from({ length: 6 }, () => rt.ha("Y", "read", { key: "k2" })));
+  check("six parallel reads of one key: one stored row, under the new epoch", fresh.filter((r) => r.stored).length === 1 && fresh.every((r) => r.ok || r.reason === "duplicate") && (await row(rt, "k2")).epoch === y.route.epoch, fresh);
+
+  // X comes back from the database, so it has loaded Y's commit but owns nothing yet.
+  const idle = await rt.ha("X", "read", { key: "k3" });
+  check("a controller that only loaded the state cannot serve or store", !idle.ok && (await row(rt, "k3")) === null, idle);
+
+  // A reply that is late inside one controller: the route moved while the node was silent.
+  const h2 = hold({ op: "call", key: "moved" });
+  const moved = rt.ha("Y", "read", { key: "moved" });
+  await h2.reached;
+  await rt.ha("Y", "failback", { id: "b1" });
+  h2.release();
+  const m = await moved;
+  check("a reply that carries an older epoch is refused; the read is repeated under the new one", m.ok && m.instance === "b1" && m.epoch > y.route.epoch && (await row(rt, "moved")).epoch === m.epoch, m);
+
+  const before = await routeRow(rt);
+  await rt.restart();
+  const cold = await rt.ha("X", "read", { key: "k4" });
+  const again = await connectAll(rt, "X");
+  const now = await routeRow(rt);
+  check("after a restart nothing is served until a new session, and no number is reused",
+    cold.reason === "no_eligible_instance" && again.route.epoch > before.epoch && now.session_seq === before.session_seq + 3 && (await rt.ha("X", "read", { key: "k4" })).stored, { cold, again, before });
+});
+
+// ---- credentials between the check and the read ----
+await run("credentials", async (rt) => {
+  await connectAll(rt, "X");
+  const ask = (key, d = desired()) => rt.post("dispatch", { holder: "X", key, desired: d });
+  const seen = (key) => calls.filter((c) => c.key === key);
+  const first = await ask("c0");
+  check("the gate opens on real bindings, and the read carries this instance's credential", first.stored && seen("c0")[0].credential === SECRETS.FIXTURE_A1, first);
+
+  // Rotation: the old reference stays valid while the overlap lasts.
+  await addCredential(rt.env, auth, { endpointId: "a1", ref: "cred:SIM_A1N", secretName: "FIXTURE_A1_NEXT", envClass: "fixture" }, { reason: "test" });
+  await verifyCredential(rt.env, auth, "cred:SIM_A1N", { probe: async () => ({ ok: true, networkId: NET }), reason: "test" });
+  let h = hold({ op: "call", key: "c1" }), p = rt.ha("X", "read", { key: "c1" });
+  await h.reached;
+  await activateCredential(rt.env, auth, "cred:SIM_A1N", { reason: "test" });
+  h.release();
+  let r = await p;
+  check("rotated during a read: the old credential is still valid, and the reply is stored", r.stored && seen("c1")[0].credential === SECRETS.FIXTURE_A1, r);
+  h = hold({ op: "call", key: "c2" }); p = rt.ha("X", "read", { key: "c2" });
+  await h.reached;
+  check("the next read uses the new credential", seen("c2")[0].credential === SECRETS.FIXTURE_A1_NEXT, seen("c2"));
+  await retireCredential(rt.env, auth, "cred:SIM_A1", { reason: "test" });
+  h.release();
+  r = await p;
+  check("a session opened with a credential that is now retired gives no more results", !r.ok && (await row(rt, "c2")) === null, r);
+
+  const t = await rt.ha("X", "tick");
+  check("the next tick moves the route away from it, with no revoke call", t.route.serving === "a2" && t.events.includes("promoted"), t.route);
+
+  // Revoked after the gate has answered, before the read goes out.
+  const rotated = desired((d) => { d.credential_refs[0].state = "retired"; d.credential_refs.push({ ref: "cred:SIM_A1N", state: "active" }); });
+  h = hold({ op: "after-gate" }); p = ask("c3", rotated);
+  await h.reached;
+  await revokeCredential(rt.env, auth, "cred:SIM_A2", { reason: "test" });
+  h.release();
+  r = await p;
+  check("revoked between the gate and the read: the node is never asked", !r.ok && seen("c3").length === 0 && (await row(rt, "c3")) === null, { r, seen: seen("c3") });
+  const many = await Promise.all(Array.from({ length: 5 }, (_, i) => ask("c4-" + i, rotated)));
+  check("after that the gate stays shut for every parallel request", many.every((x) => x.reason === "gate_closed" && x.gate.reasons.includes("credential_not_active:cred:SIM_A2")) && !calls.some((c) => c.key.startsWith("c4")), many[0]);
+
+  await rt.ha("X", "tick");
+  h = hold({ op: "call", key: "c5" }); p = rt.ha("X", "read", { key: "c5" });
+  await h.reached;
+  await revokeCredential(rt.env, auth, "cred:SIM_B1", { reason: "test" });
+  h.release();
+  r = await p;
+  check("revoked while the node answers: the reply is thrown away", !r.ok && seen("c5").length === 1 && (await row(rt, "c5")) === null, r);
+
+  // A new controller reads the current references; a1 has a live one again.
+  h = hold({ op: "identify" }); p = rt.ha("Y", "connect", { id: "a1" });
+  await h.reached;
+  const other = rt.ha("Y", "connect", { id: "a2" });
+  h.release();
+  const [ok, no] = await Promise.all([p, other]);
+  check("a new controller serves with the rotated credential and refuses the revoked one", ok.ok && no.reason === "credential_revoked" && (await rt.ha("Y", "read", { key: "c6" })).stored && seen("c6")[0].credential === SECRETS.FIXTURE_A1_NEXT, { ok, no });
+});
+
+await run("connect-revoked", async (rt) => {
+  const h = hold({ op: "identify", node: "node-b" }), p = rt.ha("X", "connect", { id: "b1" });
+  await h.reached;
+  await revokeCredential(rt.env, auth, "cred:SIM_B1", { reason: "test" });
+  const other = await rt.ha("X", "connect", { id: "a1" }); // reads the store again
+  h.release();
+  const r = await p;
+  check("revoked while a connector is being identified: no session is opened", other.ok && !r.ok && r.reason === "credential_revoked", r);
+});
+
+// ---- the gate and the manifests ----
+await run("gate", async (rt) => {
+  await connectAll(rt, "X");
+  const seen = await rt.post("observe", { desired: desired() });
+  const rec = reconcile(desired(), structuredClone(seen.manifest));
+  check("the manifest seen from a real Worker matches the reviewed one", rec.status === "ready", { rec, seen });
+  const n = calls.length;
+  const revokedTwice = (first, second) => desired((d) => { d.credential_refs = [{ ref: "cred:SIM_A1", state: first }, { ref: "cred:SIM_A1", state: second }, ...d.credential_refs.slice(1)]; });
+  const cases = {
+    "one credential listed as revoked and as active": [revokedTwice("revoked", "active"), "duplicate_entry:credential_refs"],
+    "the same two entries, the other way round": [revokedTwice("active", "revoked"), "duplicate_entry:credential_refs"],
+    "one target listed with two transports": [desired((d) => { d.network_targets.push({ ...d.network_targets[0], via: "https_relay" }); }), "duplicate_entry:network_targets"],
+    "one binding listed twice": [desired((d) => { d.bindings.push({ ...d.bindings[2], ref: "svc:staging/other" }); }), "duplicate_entry:bindings"],
+    "a credential the review revoked": [desired((d) => { d.credential_refs[0].state = "revoked"; }), "revoked_credential_active:cred:SIM_A1"],
+    "a target the review does not name": [desired((d) => { d.network_targets.pop(); }), "network_targets_differ"],
+    "another activation": [desired((d) => { d.activation = "live"; }), "activation_not_dispatching"],
+  };
+  const answers = await Promise.all(Object.values(cases).map(([d], i) => rt.post("dispatch", { holder: "X", key: "g" + i, desired: d })));
+  Object.entries(cases).forEach(([what, [, reason]], i) => check(`no dispatch with ${what}`, answers[i].reason === "gate_closed" && answers[i].gate.reasons.includes(reason), answers[i]));
+  check("none of them reached a node", calls.length === n, calls.slice(n));
+  const dup = structuredClone(seen.manifest);
+  dup.credential_refs.push({ ref: "cred:SIM_A1", state: "revoked" });
+  check("an observation with one credential twice is blocked", reconcile(desired(), dup).status === "blocked");
+});
+
+// ---- operator notices ----
+await run("notices", async (rt) => {
+  const quarantine = async (id) => { await endpoint(rt.db, id); await guard(rt.env, id, "unhealthy", {}); };
+  const notice = (id) => rt.db.prepare("SELECT n.*, e.delivered_at AS event_at FROM endpoint_events e LEFT JOIN endpoint_notices n ON n.event_id = e.id WHERE e.endpoint_id = ? AND e.kind = 'guard_quarantine'").bind(id).first();
+  const to = (id) => sent.filter((m) => m.content.subject.includes(` ${id} `));
+  const relay = (o) => rt.post("relay", o);
+
+  const ids = ["n1", "n2", "n3", "n4", "n5"];
+  for (const id of ids) await quarantine(id);
+  channel = async () => { await new Promise((r) => setTimeout(r, 15)); return 200; };
+  const runs = await Promise.all(Array.from({ length: 6 }, () => relay({})));
+  check("six runs at once send five notices once each", ids.every((id) => to(id).length === 1) && runs.reduce((n, r) => n + (r.outcomes.sent || 0), 0) === 5, { runs, sent: sent.length });
+  check("…and every notice is recorded as sent", (await Promise.all(ids.map(notice))).every((n) => n.status === "sent" && n.event_at === n.delivered_at));
+
+  // The lease runs out while the first sender is still waiting for an answer.
+  await quarantine("slow");
+  let answer, asked; const waiting = new Promise((r) => { asked = r; });
+  channel = () => { asked(); return new Promise((r) => { answer = r; }); };
+  const first = relay({});
+  await waiting;
+  const inside = await relay({ skew: LEASE / 2 });
+  check("a second sender leaves a claimed notice alone inside the lease", inside.abandoned === 0 && to("slow").length === 1, inside);
+  const second = await Promise.all([relay({ skew: LEASE + 1000 }), relay({ skew: LEASE + 1000 })]);
+  check("when the lease has ended it is written off once, not sent again", second[0].abandoned + second[1].abandoned === 1 && to("slow").length === 1 && (await notice("slow")).reason === "outcome_unknown", second);
+  answer(200);
+  const f = await first;
+  check("the first sender's late answer does not rewrite that", f.outcomes.sent_unrecorded === 1 && (await notice("slow")).status === "failed", f);
+
+  // A definite refusal: four attempts, whatever the number of runs.
+  await quarantine("refused");
+  channel = async () => 403;
+  let skew = 0; const attempts = [];
+  for (let i = 0; i < 7; i++) {
+    await Promise.all([relay({ skew }), relay({ skew }), relay({ skew })]);
+    attempts.push((await notice("refused")).attempt);
+    skew += 2 * DEFAULT_POLICY.backoff_cap_ms;
+  }
+  const n = await notice("refused");
+  check("a refused notice is tried four times in all, then given up for good", attempts.join() === "1,2,3,4,4,4,4" && to("refused").length === 4 && n.status === "failed" && n.reason === "max_attempts", { attempts, n, sent: to("refused").length });
+
+  // Failing senders of each kind, with a good notice behind them.
+  for (const id of ["broken", "silent", "good"]) await quarantine(id);
+  channel = async (m) => (m.content.subject.includes(" broken ") ? Promise.reject(new Error("fixture: connection lost")) : m.content.subject.includes(" silent ") ? new Promise(() => {}) : 200);
+  const mixed = await relay({ timeout: 300 });
+  const st = Object.fromEntries(await Promise.all(["broken", "silent", "good"].map(async (id) => [id, await notice(id)])));
+  check("a sender that never answers ends as outcome unknown, and the run goes on", st.silent.reason === "outcome_unknown" && st.good.status === "sent", { mixed, st });
+  check("a sender that breaks off ends as outcome unknown too, never as sent", st.broken.reason === "outcome_unknown" && st.broken.event_at === null && to("broken").length === 1, st.broken);
+  const list = await rt.post("unresolved");
+  check("what was given up is listed for a person", ["slow", "refused", "silent", "broken"].every((id) => list.some((x) => x.endpoint_id === id && x.status === "failed")), list);
+
+  // The process dies after the channel took the message, before that is recorded.
+  await quarantine("crash");
+  let took; const accepted = new Promise((r) => { took = r; });
+  channel = () => { took(); return new Promise(() => {}); };
+  relay({}).catch(() => {});
+  await accepted;
+  await rt.restart();
+  channel = async () => 200;
+  const soon = await relay({});
+  check("after a crash the claimed notice waits for its lease", soon.abandoned === 0 && (await notice("crash")).status === "sending" && to("crash").length === 1, soon);
+  const later = await relay({ skew: LEASE + 1000 });
+  check("…and is then listed as unknown, not sent twice", later.abandoned === 1 && to("crash").length === 1 && (await notice("crash")).reason === "outcome_unknown", later);
+});
+
+// ---- a restart between every step of a maintenance ----
+await run("restart-steps", async (rt) => {
+  await connectAll(rt, "X");
+  await rt.ha("X", "drain", { id: "a1", reason: "os-update" });
+  await rt.restart();
+  let s = await connectAll(rt, "X");
+  check("a drain is still in force after a restart: the preferred instance is not served", s.route.serving === "a2" && (await drains(rt)).a1 === "draining", s);
+  await rt.ha("X", "cancel", { id: "a1" });
+  await rt.restart();
+  check("a cancelled drain stays cancelled", (await drains(rt)).a1 === "cancelled" && (await connectAll(rt, "X")).route.serving === "a1");
+  await rt.ha("X", "drain", { id: "a1", reason: "disk" });
+  await rt.ha("X", "complete", { id: "a1" });
+  await rt.restart();
+  // Open owner decision: docs/decisions/replica-failback-259.md. This records what happens today.
+  s = await connectAll(rt, "X");
+  check("today: an instance whose drain is complete serves again on reconnect, with no failback evidence",
+    s.route.serving === "a1" && !s.events.includes("failback") && (await drains(rt)).a1 === "complete", s);
+  check("the maintenance history survived every restart", (await history(rt)).map((e) => e.state).join() === "draining,cancelled,draining,complete", await history(rt));
+});
+
+fs.rmSync(TMP, { recursive: true, force: true });
+console.log(`\nworkerd-node-controller: ${pass}/${pass + fail} passed`);
+process.exit(fail ? 1 : 0);

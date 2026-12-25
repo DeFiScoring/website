@@ -39,6 +39,7 @@ if all of the following hold:
 - every required binding is present;
 - the active credentials are exactly those the reviewed manifest calls active:
   no retired, revoked or unlisted one, and none missing;
+- no binding, credential or target is listed twice, in the observation or in the reviewed manifest;
 - the service identity, consumers, triggers and targets are the reviewed ones;
 - at least one target is not the simulator;
 - migrations are at the desired level.
