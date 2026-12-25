@@ -104,6 +104,7 @@ const SAME_SERIES = {
   supply_observations: ['subject_type', 'subject_id', 'definition'],
   fx_observations: ['base', 'quote'],
   tvl_observations: ['subject_type', 'subject_id'],
+  escrow_observations: ['bridged_deployment_id', 'escrow_account'],
   cap_observations: ['subject_type', 'subject_id', 'measure'],
   fdv_observations: ['subject_type', 'subject_id', 'measure'],
 };
@@ -157,6 +158,35 @@ export async function appendSupply(db, o) {
     methodology_ref: o.methodology_ref, chain_ref: o.chain_ref ?? null, block_ref: o.block_ref ?? null,
   };
   await insert(db, 'supply_observations', row);
+  return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
+}
+
+/**
+ * Append the balance locked behind one bridged deployment (#164, migration
+ * 0074). Both deployments must be registered for the same asset, and the
+ * balance must be read on the escrow deployment's chain, in its decimals.
+ */
+export async function appendEscrow(db, o) {
+  const amount = exactString('amount_base', o.amount_base, { integer: true });
+  if (!Number.isInteger(o.decimals) || o.decimals < 0 || o.decimals > 36) fail('decimals must be an integer 0-36');
+  if (!o.block_ref) fail('block_ref is required: an escrow balance is read at a finalized block');
+  const find = (id) => db.prepare('SELECT * FROM registry_deployments WHERE id = ?').bind(id ?? '').first();
+  const [bridged, escrow] = [await find(o.bridged_deployment_id), await find(o.escrow_deployment_id)];
+  if (!bridged || !escrow) fail('bridged_deployment_id and escrow_deployment_id must be registered deployments');
+  if (bridged.id === escrow.id || bridged.asset_id !== escrow.asset_id) fail('the escrow must be another deployment of the same asset');
+  const chain_ref = `${escrow.chain_namespace}:${escrow.chain_reference}`;
+  if (o.chain_ref !== undefined && o.chain_ref !== chain_ref) fail(`the escrow deployment is on ${chain_ref}, not ${o.chain_ref}`);
+  if (escrow.decimals !== null && escrow.decimals !== o.decimals) fail(`the escrow deployment has ${escrow.decimals} decimals, not ${o.decimals}`);
+  const account = String(o.escrow_account ?? '');
+  if (!account.startsWith(`${chain_ref}:`) || !/^[-.%a-zA-Z0-9]{1,128}$/.test(account.slice(chain_ref.length + 1))) fail(`escrow_account must be a CAIP-10 account on ${chain_ref}`);
+  // One spelling per account: a second one would be added as a second balance.
+  const escrow_account = escrow.chain_namespace === 'eip155' ? account.toLowerCase() : account;
+  if (escrow.chain_namespace === 'eip155' && !/:0x[0-9a-f]{40}$/.test(escrow_account)) fail('escrow_account is not an EVM address');
+  const row = {
+    obs_id: newId('eob_'), bridged_deployment_id: bridged.id, escrow_deployment_id: escrow.id, escrow_account,
+    ...common(o, 'amount_base', amount), amount_base: amount, decimals: o.decimals, chain_ref, block_ref: String(o.block_ref),
+  };
+  await insert(db, 'escrow_observations', row);
   return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
 }
 

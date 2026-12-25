@@ -31,7 +31,7 @@ for (const f of ["access-state.js", "asset-watchlist.js", "watch-action.js"]) vm
 const W = sb.window.DefiWatchlist, A = sb.window.DefiAccess, DW = sb.window.DefiWatch;
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const items = F.full.lists.flatMap((l) => l.items);
 check("fixture: two lists, seven items, quota used = item count", F.full.lists.length === 2 && items.length === 7 && F.full.quota.used === 7, F.full.quota);
 check("fixture: each item's rating is the index row's rating object", items.filter((i) => i.rating).every((i) => JSON.stringify(i.rating) === JSON.stringify((rows.find((r) => r.asset_id === i.asset_id) || {}).rating)), null);
