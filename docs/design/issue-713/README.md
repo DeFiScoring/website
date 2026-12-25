@@ -153,8 +153,8 @@ Known limits:
 - Some phone body text is 15 px where the rule is 16 px.
 
 Review of the prompt 12 to 26 boards, 24 Dec 2026 (prompt 15 was reviewed earlier): 79 distinct
-problems, 21 high, 55 medium and 3 low. The high and medium ones are fixed and have cases in
-`test/prototype-713-states.cjs` or `test/prototype-713-focus.cjs`. The 3 low ones are open.
+problems, 21 high, 55 medium and 3 low. All are fixed and have cases in
+`test/prototype-713-states.cjs` or `test/prototype-713-focus.cjs`.
 
 - Decided by the owner, 24 Dec 2026: Member 3 does not see reserve and custody figures. Document IDs
   and dates stay listed (`K4DResearchDesk`, `S17Dossier`, `S17Phone`).

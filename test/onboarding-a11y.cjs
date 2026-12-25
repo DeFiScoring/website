@@ -90,7 +90,7 @@ function apiStub(signedIn) {
         : json(401, { success: false, error: "unauthorized" });
     }
     if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
-    if (u.pathname === "/api/health-score") return json(200, { success: true, score: 640, band: "Fair" });
+    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, { success: true, scored: true, status: "partial", score: 640, score_band: "fair" });
     return json(200, { success: false, error: "stubbed" });
   };
 }
@@ -289,6 +289,8 @@ async function caseStepChange(browser, base, vp) {
     const el = document.getElementById(d.getAttribute("aria-labelledby"));
     return el && d.contains(el) ? el.textContent.trim() : null;
   });
+  const shown = await page.locator("#ob-score-area").innerText();
+  check(`${vp.name}: step 2 shows the score from GET /api/wallet-score, its shared band name, and that it is incomplete`, /640/.test(shown) && /\bFair\b/.test(shown) && /this score is incomplete/.test(shown), shown);
   check(`${vp.name}: step 2 is still labelled by its heading`, label && /score/i.test(label), `label=${label}`);
   await ctx.close();
 }

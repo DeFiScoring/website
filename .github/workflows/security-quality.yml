@@ -3,7 +3,9 @@ name: Security and quality
 # Owner: Session 06 (#469). The job names "Dependency review" and
 # "Source quality" are stable: branch protection and any merge queue key on
 # them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
-# python, ruby, actions); do not add a second CodeQL workflow here.
+# python, actions; ruby left with Jekyll, #79, and default setup stops
+# scanning it once no Ruby source remains); do not add a second CodeQL
+# workflow here.
 # What these checks cover, and each exclusion with its reason:
 # docs/security-quality.md.
 #
@@ -81,7 +83,7 @@ jobs:
         # major of one unit at most (docs/action-updates.md, #574).
         run: node scripts/action-compat.mjs --base HEAD^1
       - name: Check the Dependabot config against the repository
-        # Ecosystems, groups, cooldowns and the Bundler removal condition (#578).
+        # Ecosystems, groups, cooldowns, and no Bundler left behind (#578, #79).
         run: node test/dependabot-config.mjs
       - name: Lint workflow files
         # actionlint 1.7.12 from its release tarball, checked against the

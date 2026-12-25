@@ -75,7 +75,7 @@ const GRADE_RE = />\s*(A\+|A-|A|B-|B|C-|C|D)\s*</;
   check("A: no score, grade or tier rendered", !/\b720\b/.test(A.html) && !GRADE_RE.test(A.html) && !/Low Risk|Moderate Risk|Elevated Risk|High Risk/.test(A.html),
     A.html.slice(0, 300));
   check("A: no hard-coded issuer name appears", !/BlackRock|Securitize/.test(A.html.replace(/data-[a-z-]+="[^"]*"/g, "")));
-  check("A: renders 'Not rated' and 'No RWA protocols returned'", /Not rated/.test(A.html) && /No RWA protocols returned/.test(A.html));
+  check("A: renders 'Not scored' and 'No RWA protocols returned'", /Not scored/.test(A.html) && /No RWA protocols returned/.test(A.html));
   const ev = A.events.find((e) => e.type === "defi:rwa:issuer");
   check("A: downstream event carries issuer null", ev && ev.detail.issuer === null, ev && ev.detail);
 }
@@ -91,7 +91,7 @@ const GRADE_RE = />\s*(A\+|A-|A|B-|B|C-|C|D)\s*</;
   const B = await load({ feed });
   check("B: no issuer assigned from unknown rows", B.api.activeIssuer === null, B.api.activeIssuer);
   check("B: no issuer produced by substring inference ('ondo' in a protocol name)", !/Ondo Finance/.test(B.html), B.html.match(/Ondo[^<]*/));
-  check("B: every table row is 'not rated'", (B.html.match(/not rated/g) || []).length === 4 && !/\b\d{3} · (A|B|C|D)/.test(B.html), B.html.match(/not rated/g));
+  check("B: every table row is 'not scored'", (B.html.match(/>not scored</g) || []).length === 4 && !/\b\d{3} · (A|B|C|D)/.test(B.html), B.html.match(/not scored/gi));
   check("B: missing TVL displays as unavailable, not $0.00", !/\$0\.00/.test(B.html) && /data-status="unavailable">unavailable/.test(B.html));
   const order = B.api.protocols.map((p) => p.slug);
   check("B: ordered by reported TVL, unknown TVL last", order.join(",") === "fixture-big,fixture-blondo,fixture-small,fixture-notvl", order);
@@ -215,8 +215,8 @@ const { lib } = await load({ feed: [] });
   const R = await load({ feed, evidence: EVIDENCE, report: true });
   check("market view picks the first row with an evidence record, issuer from the record", R.api.activeIssuer === "Fixture Issuer One" &&
     R.api.result.status === "observed", { issuer: R.api.activeIssuer, status: R.api.result && R.api.result.status });
-  check("table: evidenced row scored, partial row 'partial evidence', unknown row 'not rated'",
-    /711 · A-/.test(R.html) && /partial evidence/.test(R.html) && /not rated/.test(R.html));
+  check("table: evidenced row scored, partial row 'partial evidence', unknown row 'not scored'",
+    /711 · A-/.test(R.html) && /partial evidence/.test(R.html) && />not scored</.test(R.html));
   check("assetRisk published to the report as observed with its value", R.published.modules.assetRisk &&
     R.published.modules.assetRisk.status === "observed" && R.published.modules.assetRisk.value === 711, R.published.modules.assetRisk);
   check("no holdings published without a wallet", R.published.holdings === null);

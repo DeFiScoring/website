@@ -231,9 +231,9 @@ export function subjectKindOf(ref) {
 
 const STATE_OF = Object.freeze({ value: 'assessed', none: 'observed-none', unknown: 'insufficient', stale: 'stale', conflicting: 'conflicting' });
 
-/** Observations that name a different protocol: another protocol's evidence is never borrowed. */
+/** Observations that do not name this protocol: evidence for another, or for nobody in particular, is never borrowed. */
 function foreign(observations, subject_id) {
-  return (observations || []).filter((o) => o?.protocol_id != null && o.protocol_id !== subject_id).map((o) => o.source_ref ?? null);
+  return (observations || []).filter((o) => o?.protocol_id !== subject_id).map((o) => o.source_ref ?? null);
 }
 
 function unadmitted(observations) {

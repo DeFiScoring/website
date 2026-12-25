@@ -27,6 +27,7 @@
  *    read as absent; an identical concentration observation counts once; halt and
  *    degraded periods of one kind are merged, so a redelivered incident counts once.
  */
+import { incompleteRecords, listOf, hasDate, nonNegative, share, closedInterval, usableStep } from './class-records.js';
 import { topNSum } from './concentration.js';
 
 export const FACTOR_GROUPS = Object.freeze(['consensus_finality', 'concentration', 'liveness', 'custody', 'market_liquidity']);
@@ -143,8 +144,12 @@ export function evaluateNative(d, P, { as_of }) {
 
   // 1. Consensus and finality.
   const C = d.consensus;
-  if (!known(C) || !['probabilistic', 'deterministic'].includes(C.finality) || !fin(C.time_to_finality_seconds) || !Array.isArray(C.reorgs) || !Array.isArray(C.finality_failures)) {
+  const inWindow = (t0) => ms(t0) >= from && ms(t0) <= t;
+  if (!known(C) || !['probabilistic', 'deterministic'].includes(C.finality) || !nonNegative(C.time_to_finality_seconds) || !Array.isArray(C.reorgs) || !Array.isArray(C.finality_failures)) {
     push('consensus_finality', 'insufficient', null, { reason: after(C) ? 'fact_after_evaluation_time' : 'consensus_profile_unknown' });
+  } else if (incompleteRecords(C.reorgs, (r) => hasDate(r.date) && (!inWindow(r.date) || nonNegative(r.depth_blocks))) || incompleteRecords(C.finality_failures, (x) => hasDate(x.date))) {
+    // A reorg or failure that cannot be placed or sized is not "no deep reorg".
+    push('consensus_finality', 'insufficient', null, { reason: 'consensus_record_incomplete' });
   } else if (age(C) > P.consensus.max_age_days) push('consensus_finality', 'stale', null, { reason: 'consensus_profile_stale', as_of: C.as_of });
   else {
     const inWin = (x) => x.date && ms(x.date) >= from && ms(x.date) <= t;
@@ -158,9 +163,13 @@ export function evaluateNative(d, P, { as_of }) {
   // 2. Operator/pool and client concentration. Two sources must agree.
   const K = d.concentration || {};
   // Identical redeliveries collapse; observations dated after the evaluation time are invisible (#621).
-  const obs = once((K.observations || []).filter((o) => known(o) && Array.isArray(o.operator_shares) && o.operator_shares.length));
+  const obs = once(listOf(K.observations).filter((o) => known(o) && Array.isArray(o.operator_shares) && o.operator_shares.length));
   const cl = known(K.clients) ? K.clients : null;
   if (!obs.length || !cl || !Array.isArray(cl.shares) || !cl.shares.length) push('concentration', 'insufficient', null, { reason: !obs.length ? 'operator_distribution_unavailable' : 'client_distribution_unavailable' });
+  // An observation that was supplied but cannot be read may disagree with the others; one dated later is simply not known yet.
+  else if (listOf(K.observations).some((o) => !after(o) && !(known(o) && Array.isArray(o.operator_shares) && o.operator_shares.length))) push('concentration', 'insufficient', null, { reason: 'operator_observation_unreadable' });
+  else if (obs.some((o) => !o.operator_shares.every(share))) push('concentration', 'insufficient', null, { reason: 'operator_distribution_incomplete' });
+  else if (incompleteRecords(cl.shares, (s) => share(s.share))) push('concentration', 'insufficient', null, { reason: 'client_distribution_incomplete' });
   else if (obs.some((o) => age(o) > P.concentration.max_age_days) || age(cl) > P.concentration.max_age_days) push('concentration', 'stale', null, { reason: 'concentration_stale', as_of: [...obs, cl].map((o) => o.as_of).sort()[0] });
   else {
     const tops = obs.map((o) => ({ source: o.source, top: topShare(o.operator_shares, P.concentration.top_n) }));
@@ -187,6 +196,9 @@ export function evaluateNative(d, P, { as_of }) {
   if (!L || !L.source || !L.reviewed_as_of || Number.isNaN(ms(L.reviewed_as_of)) || !Array.isArray(L.incidents)) push('liveness', 'insufficient', null, { reason: 'liveness_review_missing' });
   else if (ms(L.reviewed_as_of) > t) push('liveness', 'insufficient', null, { reason: 'fact_after_evaluation_time' });
   else if ((t - ms(L.reviewed_as_of)) / DAY > P.liveness.review_max_age_days) push('liveness', 'stale', null, { reason: 'liveness_review_stale', as_of: L.reviewed_as_of });
+  // A halt with no start, end or known kind has an unknown length, never zero hours.
+  else if (incompleteRecords(L.incidents, (i) => ['halt', 'degraded'].includes(i.kind) && closedInterval(i))
+    || (L.observation_gaps != null && incompleteRecords(L.observation_gaps, closedInterval) !== 0)) push('liveness', 'insufficient', null, { reason: 'liveness_record_incomplete' });
   else {
     // S05-042: a halt is a fact about the network; a gap in our own observation is not, and never reads as one.
     const h = outageHours(L.incidents, { from, to: t });
@@ -216,12 +228,13 @@ export function evaluateNative(d, P, { as_of }) {
   // 5. Market liquidity at every ladder size. Capitalization is never read.
   const M = d.liquidity;
   let ladder = null;
-  if (!known(M) || M.state !== 'assessed' || !Array.isArray(M.steps) || !M.steps.length || !fin(M.max_drawdown)) push('market_liquidity', 'insufficient', null, { reason: after(M) ? 'fact_after_evaluation_time' : 'depth_not_measured' });
+  if (!known(M) || M.state !== 'assessed' || !Array.isArray(M.steps) || !M.steps.length || M.steps.some((s) => !s) || !nonNegative(M.max_drawdown)) push('market_liquidity', 'insufficient', null, { reason: after(M) ? 'fact_after_evaluation_time' : 'depth_not_measured' });
   else if (age(M) > P.liquidity.max_age_days) push('market_liquidity', 'stale', null, { reason: 'depth_stale', as_of: M.as_of });
   else {
     ladder = M.steps.map((s) => ({ notional: s.notional, state: s.state, best_cost_bps: s.state === 'assessed' ? s.best_cost_bps : null, venues_quoting: s.venues_quoting ?? null }));
     const ref = M.steps.find((s) => s.notional === P.liquidity.reference_notional);
     if (!ref) push('market_liquidity', 'insufficient', null, { reason: 'reference_size_not_on_ladder', ladder });
+    else if (!usableStep(ref)) push('market_liquidity', 'insufficient', null, { reason: 'reference_step_unreadable', ladder });
     else {
       const costSev = ref.state === 'insufficient_depth' ? 100 : ref.best_cost_bps / P.liquidity.full_severity_bps * 100;
       const venueSev = fin(M.top_venue_share) && M.top_venue_share > P.liquidity.venue_share_limit ? P.liquidity.venue_severity : 0;

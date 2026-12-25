@@ -5,7 +5,9 @@ release. Supply `operation`, `evidence_id`, `generation`, `budget_tokens` and an
 INT-052 `rights(record, 'rag')` evaluator. Callers can also supply the held-out
 set. The cited source range must be complete and contain a JSON object with
 `schema: "intel-financial-risk-input/1"`, the matching `operation` and its
-`inputs`. The excerpt digest binds the numeric values to the citation.
+`inputs`. The excerpt digest binds the numeric values to the citation. A number
+that a double cannot hold (an integer past 2^53, or one that would become zero
+or infinite) is refused with `invalid_inputs`.
 
 | Operation | Inputs and result |
 |---|---|

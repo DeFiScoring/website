@@ -210,7 +210,7 @@ function renderCoverage() {
   <fieldset class="pr-card"><legend class="pr-h3">Can two dates be compared as one behaviour?</legend>
     <label class="pr-label" for="pv-from">From</label><input id="pv-from" class="pr-input" type="date" value="${esc(covState.from)}">
     <label class="pr-label" for="pv-to">To</label><input id="pv-to" class="pr-input" type="date" value="${esc(covState.to)}">
-    <p role="status" class="${cmp.ok ? "pr-ok" : "pr-warn"}" id="pv-cmp">${cmp.ok ? "Yes: the account type did not change in this window." : `No: ${esc(cmp.reason || "the account type changed in this window")}.`}</p>
+    <p role="status" class="${cmp.ok ? "pr-ok" : "pr-warn"}" id="pv-cmp">${cmp.ok ? "Yes: the account type did not change in this window." : cmp.reason === "execution_context_unknown" ? "No: the account type was not observed for all of this window." : "No: the account type changed in this window."}</p>
   </fieldset>`;
   $("#pv-fixture").onchange = (e) => { covState.fixture = e.target.value; renderCoverage(); $("#pv-fixture").focus(); };
   $("#pv-from").onchange = (e) => { covState.from = e.target.value; renderCoverage(); $("#pv-from").focus(); say($("#pv-cmp").textContent); };
