@@ -290,6 +290,26 @@
     return state.wallets.slice();
   }
 
+  /* ---------- signing in or out elsewhere (#1043) ----------
+     "Sign in again" leaves the page, and people also sign in from another
+     tab. An ended page asks once more when it is shown again. A page the
+     browser kept in memory (Back) can show a session that has since ended or
+     changed, so it always asks. No clear answer changes nothing. */
+  var rechecking = false;
+  async function recheck(always) {
+    if (rechecking || !state.ready || !(always || state.expired)) return;
+    rechecking = true;
+    try {
+      // A failing server says nothing about the session, and on an ended page
+      // a 401 is no news: neither may redraw anything.
+      var r = await api("/api/auth/me");
+      if (r.success || (always && r.__status === 401)) await refresh();
+    } catch (e) { /* offline: the page keeps what it said */ } finally { rechecking = false; }
+  }
+  global.addEventListener("pageshow", function (e) { if (e.persisted) recheck(true); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") recheck(false); });
+  global.addEventListener("focus", function () { recheck(false); });
+
   function subscribe(cb) {
     if (typeof cb !== "function") return function () {};
     subscribers.push(cb);
