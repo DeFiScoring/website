@@ -27,11 +27,45 @@ accept prices, depth or reserve evidence from the request.
   and not the date, so when two runs share it the first one stored is read.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
-- `data.run` states `run_id`, `as_of`, `currency` and `positions_changed_since`.
+- A portfolio with a wallet that nobody has read yet is `unavailable`, not `empty`.
+- `data.run` states `run_id`, `as_of`, `currency`, `positions_changed_since` and
+  `snapshot`. `snapshot` names the sealed snapshot the run was made from (`job_id`,
+  `view_hash`, `status`, `membership_version`, `superseded`), or is null for a run
+  made another way. `input_run` of a scenario has the same field.
   When holdings changed after the run, a `populated` answer becomes `stale`. For
   a historical read the field is null.
 - A run keeps its positions (holder hashed), the relationships it reached, and
   its currency. It can be recomputed at any depth without the registry.
+
+## From a snapshot to a run
+
+`worker/lib/portfolio-view-run.js` turns one sealed snapshot
+([portfolio-v1.md](portfolio-v1.md#snapshots)) into one stored run. The run's
+`price_snapshot_id` is the snapshot's hash, so every figure leads back to the
+membership version, wallet reads and prices it came from. No route calls it: the
+collector that will read chains does not exist yet.
+
+`sealAndRecord()` seals and records. If the caller stops between the two steps,
+`recordViewRun()` finishes the work. Repeating either one stores nothing more. A
+corrected snapshot gets its own run; the earlier run still opens with `?run=`.
+
+| Input | In the run |
+|---|---|
+| wallet not read, paused or imported | one `unavailable` row |
+| wallet read, no holding | no row: a known zero |
+| asset with no single USD price read by the cutoff, or no token facts | `unpriced` |
+| price more than 24 hours before the cutoff | `stale`, value shown |
+| two different rows for one asset in one wallet, or a row with debt fields | `unavailable` |
+| recorded holding whose wallet the snapshot read | left out: the wallet read stands |
+| recorded holding with no stated holder, when a wallet holds the same asset on that chain | `unavailable`: it may be the same holding |
+| recorded holding confirmed after the cutoff | `unavailable` |
+| inputs from two chain branches, or no relationships | no run |
+
+For such a run, `positions_changed_since` is true after a wallet change, a
+corrected snapshot, or a recorded holding added, replaced or removed.
+
+`test/portfolio-qualification.mjs` runs the whole path through the routes, and
+checks the totals of 1,500 random portfolios against exact fractions.
 
 ## Scenarios
 
