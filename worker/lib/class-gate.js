@@ -91,6 +91,9 @@ export function cardProblems(c) {
   return p;
 }
 
+/** The reason codes a matched exclusion may carry (#186). */
+export const EXCLUSION_REASON_CODES = Object.freeze(['subject_tombstoned', 'subject_excluded', 'subject_model_mismatch']);
+
 export function exclusionsProblems(x) {
   const p = [];
   if (!Array.isArray(x?.items) || !x.items.length) return ['exclusions_empty'];
@@ -101,6 +104,9 @@ export function exclusionsProblems(x) {
     if (!e.description || e.description.length < 10) p.push(`exclusion_description_missing:${e.id}`);
     if (!REASON_CODES.includes(e.reason_code)) p.push(`exclusion_reason_code_unknown:${e.id}`);
     if (e.match !== undefined && matchProblems(e.match).length) p.push(`exclusion_match_invalid:${e.id}`);
+    // decide() publishes an exclusion under one of these codes. An item that names another would be published
+    // as subject_excluded, so its card would state a reason nobody is ever shown.
+    if (e.match !== undefined && !EXCLUSION_REASON_CODES.includes(e.reason_code)) p.push(`exclusion_reason_code_not_publishable:${e.id}`);
   }
   return p;
 }
@@ -115,6 +121,26 @@ export function exclusionsProblems(x) {
 // Facts are a flat object supplied by the class module / registry metadata
 // (S09, S07). An item without `match` is descriptive only: it cannot be
 // matched automatically and still needs the caller's `excluded_by`.
+
+//
+// The class artifacts match on one fact, `exclusion`: the id of the exclusion
+// the class module found, or 'none'. The module holds the rule and the
+// artifact holds the published reason, so neither repeats the other.
+
+// The class modules' names for a finding whose card id is worded differently.
+const FINDING_ID = Object.freeze({ hybrid_without_published_rule: 'hybrid_without_rule' });
+const EXCLUDING_STATES = Object.freeze(['excluded', 'unassigned', 'group_unassigned']);
+
+/**
+ * The `exclusion` fact from a class module's evaluation, for the publication
+ * context: contextFor returns { facts: exclusionFacts(evaluateX(dossier, …)) }.
+ * No evaluation gives no fact, which excludes (fails closed).
+ */
+export function exclusionFacts(evaluation) {
+  if (!evaluation || typeof evaluation.subject_state !== 'string') return {};
+  if (!EXCLUDING_STATES.includes(evaluation.subject_state)) return { exclusion: 'none' };
+  return { exclusion: FINDING_ID[evaluation.reason] ?? evaluation.reason ?? null };
+}
 
 export function matchProblems(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return ['match_not_object'];
@@ -156,6 +182,10 @@ export function matchExclusion(facts, exclusions) {
     if (r === 'match') return { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: false, missing_facts: [] };
     if (r === 'undetermined' && !pending) pending = { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: true, missing_facts: neededFacts(e.match).filter((f) => facts?.[f] == null) };
   }
+  // The class module excluded the subject for a reason the artifact does not list: still excluded, never rated.
+  if (!pending && facts?.exclusion != null && facts.exclusion !== 'none' && (exclusions?.items || []).some((e) => e.match && neededFacts(e.match).includes('exclusion'))) {
+    return { excluded_by: String(facts.exclusion), exclusion_reason: 'subject_excluded', undetermined: true, missing_facts: [] };
+  }
   return pending;
 }
 
@@ -173,6 +203,13 @@ export async function exclusionFor(db, version_id, facts) {
   const r = (await latestArtifacts(db, version_id)).exclusions;
   if (!r) return null;
   return matchExclusion(facts, JSON.parse(r.content_json));
+}
+
+/** The publication context for one version: its own stored exclusions applied, unless the caller already named one. */
+export async function contextWithExclusion(db, version_id, ctx) {
+  if (ctx.excluded_by) return ctx;
+  const e = await exclusionFor(db, version_id, ctx.facts || {});
+  return e ? { ...ctx, excluded_by: e.excluded_by, exclusion_reason: e.exclusion_reason } : ctx;
 }
 
 export function hierarchyProblems(h) {

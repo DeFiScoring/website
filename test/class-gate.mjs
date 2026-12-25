@@ -5,13 +5,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
 import {
   ARTIFACTS, CLASS_TRACKS, CARD_HEADINGS, BANNED_CARD_WORDS, NEGATIVE_FIXTURE_KINDS,
   recordArtifact, gateMissing, gateFor, recordGateEvent, classReadiness, gateStatusTable, renderGateStatusTable,
-  cardProblems, exclusionsProblems, matchExclusion, exclusionFor,
+  cardProblems, exclusionsProblems, matchExclusion, exclusionFor, exclusionFacts,
 } from "../worker/lib/class-gate.js";
-import { decide, REFERENCE_BANDS, HARD_REASONS } from "../worker/lib/asset-bands.js";
+import { decide, REFERENCE_BANDS } from "../worker/lib/asset-bands.js";
+import { runPublicationJob, getSnapshot } from "../worker/lib/snapshot.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -196,27 +199,6 @@ check("gate events and artifacts are append-only", evUpd && artDel);
   check("#186: an unmatched subject is rated as before", outs[2].state === "rated", outs[2]);
   check("#186: without excluded_by, decide() behaves exactly as before (no exclusion_reason read)", JSON.stringify(decideWith(null)) === JSON.stringify(outs[2]));
 
-  // Every class fixture set: each exclusion in every stored class artifacts file withholds with its own reason code
-  // (synthetic match on a fixture fact, since the S09 artifacts carry no machine match yet).
-  const clsDir = path.join(root, "docs/models/classes");
-  const sets = fs.readdirSync(clsDir).flatMap((c) => fs.readdirSync(path.join(clsDir, c)).filter((f) => f.endsWith("artifacts.json")).map((f) => path.join(clsDir, c, f)));
-  const misses = [];
-  let n = 0, withMatch = 0;
-  for (const f of sets) {
-    const ex = JSON.parse(fs.readFileSync(f, "utf8")).exclusions;
-    if (!ex) continue;
-    for (const it of ex.items) {
-      n++;
-      if (it.match !== undefined) withMatch++;
-      const art = { items: ex.items.map((x) => ({ ...x, match: { field: "fixture_exclusion", equals: x.id } })) };
-      const hit = matchExclusion({ fixture_exclusion: it.id }, art);
-      const out = decideWith(hit);
-      if (out.state !== "withheld" || out.reasons[0] !== (HARD_REASONS.includes(it.reason_code) ? it.reason_code : "subject_excluded") || out.dimensions.length) misses.push([path.relative(root, f), it.id, out.reasons]);
-    }
-  }
-  check(`#186: every exclusion in every class artifact set (${sets.length} sets, ${n} exclusions) withholds with its reason code and shows no dimension`, n > 0 && misses.length === 0, misses);
-  console.log(`INFO  class exclusions carrying a machine match today: ${withMatch}/${n} (S09 to add)`);
-
   // Standalone dimensions while the class is not ready.
   const stParams = { ...params, dimensions: { ...params.dimensions, standalone: ["liquidity"] } };
   const r = await classReadiness((await freshDb()).db, "stablecoin");
@@ -224,6 +206,84 @@ check("gate events and artifacts are append-only", evUpd && artDel);
     dimensions: cohort[0].dims, coverage: 1, sources: 2, history_days: 10 }, stParams);
   check("#186: no passed version + standalone declaration: only the declared dimension is shown, overall withheld",
     nr.reasons[0] === "class_model_not_ready" && nr.overall === null && nr.dimensions.map((x) => x.key).join() === "liquidity", nr);
+}
+
+// ── 3c. every class exclusion, published ────────────────────────────────────
+// One dossier per exclusion on every class card. The class module finds the
+// exclusion, the stored artifact gives its reason code, and the publication job
+// withholds the subject. A subject the module does not exclude is not withheld for it.
+{
+  // Literal specifiers, so test/intel-code-graph.mjs can follow them.
+  const [der, nat, nft, tok, rwa, stb] = await Promise.all([
+    import("./fixtures/class-derivative/positions.mjs"),
+    import("./fixtures/class-native/networks.mjs"),
+    import("./fixtures/class-nft/collections.mjs"),
+    import("./fixtures/class-protocol-token/dossiers.mjs"),
+    import("./fixtures/class-rwa/dossiers.mjs"),
+    import("./fixtures/class-stablecoin/dossiers.mjs"),
+  ]);
+  const [mDer, mNat, mNft, mTok, mRwa, mStb] = await Promise.all([
+    import("../worker/lib/class-derivative.js"),
+    import("../worker/lib/class-native.js"),
+    import("../worker/lib/class-nft.js"),
+    import("../worker/lib/class-protocol-token.js"),
+    import("../worker/lib/class-rwa.js"),
+    import("../worker/lib/class-stablecoin.js"),
+  ]);
+  const byReason = (F, get) => Object.fromEntries(F.filter((f) => f.expect?.reason).map((f) => [f.expect.reason, get(f)]));
+  const stbDossier = (g) => { const f = stb.negativesFor(g)[0].dossier; const { excluded_structure: _x, ...rest } = f; return rest; };
+  const stable = (g) => ({ run: (d) => mStb.evaluateStablecoin(d, stb.FIXTURE_PARAMS, { as_of: stb.AS_OF, hybrid_rules: {} }), clean: stbDossier(g),
+    // A structure or evidence label is set by a reviewer on the registry record; the module reads it.
+    cases: { ...Object.fromEntries(["yield_bearing_wrapper", "bridged_representation", "tokenized_fund_share", "no_reserve_evidence", "collateral_unreadable", "no_redemption_path"].map((x) => [x, { ...stbDossier(g), excluded_structure: x }])),
+      identity_not_verified: { ...stbDossier(g), identity_verified: false }, hybrid_without_rule: stb.FIXTURES.find((f) => f.id === "hybrid_without_rule").dossier } });
+  const SETS = {
+    "derivative/artifacts.json": { run: (p) => mDer.evaluatePosition(p, { edges: der.EDGES, ratings: der.RATINGS, P: der.FIXTURE_PARAMS, as_of: der.AS_OF }), clean: der.FIXTURES[0].position,
+      cases: byReason(der.FIXTURES, (f) => f.position) },
+    "native/artifacts.json": { run: (d) => mNat.evaluateNative(d, nat.FIXTURE_PARAMS, { as_of: nat.AS_OF }), clean: nat.pos(),
+      cases: { ...byReason(nat.FIXTURES, (f) => f.dossier), identity_unresolved: nat.pos("ast_x", { network: {} }), not_a_native_asset: nat.pos("ast_x", { labels: { form: "governance_token" } }) } },
+    "nft/artifacts.json": { run: (d) => mNft.evaluateNftCollection(d, nft.FIXTURE_PARAMS, { as_of: nft.AS_OF }), clean: nft.healthy(), cases: byReason(nft.FIXTURES, (f) => f.dossier) },
+    "protocol-token/artifacts.json": { run: (d) => mTok.evaluateProtocolToken(d, tok.FIXTURE_PARAMS, { as_of: tok.AS_OF }), clean: tok.healthy("ok"),
+      cases: { ...byReason(tok.FIXTURES, (f) => f.dossier), routed_to_stablecoin_model: tok.healthy("s", { labels: { class: "protocol_token", design: "stablecoin" } }),
+        subject_ids_not_distinct: tok.healthy("same", { protocol_id: tok.healthy("same").subject_id }), supply_unverifiable: tok.healthy("sup", { supply_verifiable: false }) } },
+    "rwa/artifacts.json": { run: (d) => mRwa.evaluateRwa(d, rwa.FIXTURE_PARAMS, { as_of: rwa.AS_OF }), clean: rwa.complete("rwa_ok"),
+      cases: { ...byReason(rwa.FIXTURES, (f) => f.dossier), structure_unknown: rwa.complete("rwa_u", { labels: { class: "rwa", structure: "unheard_of" } }) } },
+    ...Object.fromEntries(["fiat_backed", "crypto_collateralized", "algorithmic"].map((g) => [`stablecoin/${g}.artifacts.json`, stable(g)])),
+  };
+  const clsDir = path.join(root, "docs/models/classes");
+  const files = fs.readdirSync(clsDir).flatMap((c) => fs.readdirSync(path.join(clsDir, c)).filter((f) => f.endsWith("artifacts.json")).map((f) => `${c}/${f}`));
+  check(`#186: every class artifact file has published cases (${files.length})`, files.sort().join() === Object.keys(SETS).sort().join(), files);
+  const wrong = [], problems = [], cleanWrong = []; let n = 0;
+  for (const file of files) {
+    const art = JSON.parse(fs.readFileSync(path.join(clsDir, file), "utf8")), set = SETS[file], label = art.class_label;
+    problems.push(...exclusionsProblems(art.exclusions).map((p) => `${file}: ${p}`), ...art.exclusions.items.filter((e) => !e.match).map((e) => `${file}: ${e.id} has no match`));
+    const db = new D1(migrations);
+    await registerFamily(db, { family_id: "x-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T0);
+    const v = await registerVersion(db, { family_id: "x-risk", version: "1.0.0", class_label: label, subject_types: ["asset"], params, author_role: "risk_research", card_ref: "docs/models/cards/x.md" }, T0);
+    for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "exclusions" ? art.exclusions : a === "model_card" ? { markdown: GOOD.model_card.markdown.replace("stablecoin", label) } : GOOD[a], signed);
+    for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T0, gate: gateFor(db) });
+    await recordGateEvent(db, label, "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T0 });
+    const cases = { ...Object.fromEntries(art.exclusions.items.map((e) => [e.id, set.run(set.cases[e.id] ?? {})])), clean: set.run(set.clean), unlisted: { subject_state: "excluded", reason: "a_reason_the_card_does_not_list" }, none_given: null };
+    // The rated subject needs a stored input: a rating that names none is refused (#179).
+    const S = { subject_type: "asset", subject_id: "clean" }, M = { ...S, metric_key: "price_usd" };
+    await recordObservation(db, { ...M, unit: "USD", source_id: "feed_a", source_class: "market_feed", evidence: syntheticEvidence("market_feed", "synthetic/clean"), value_text: "1", status: "observed", observed_at: T0, ingested_at: T0 });
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: T0, window_end: T0, computed_at: T0, required_sources: ["feed_a"] }, await observationsAsOf(db, M, T0));
+    await recordFeature(db, feature, input_observation_ids);
+    const p = await runPublicationJob(db, { cohort_id: "exclusions", family_id: "x-risk", class_label: label, as_of: T0, published_at: T0,
+      subjects: Object.keys(cases).map((id) => ({ subject_type: "asset", subject_id: id })), evaluators: { "x-risk": () => params.dimensions.required.map((key) => ({ key, state: "assessed", severity: 10, as_of: T0 })) },
+      contextFor: async (s) => ({ class: label, coverage: 1, sources: 2, history_days: 10, facts: exclusionFacts(cases[s.subject_id]) }) });
+    const items = Object.fromEntries((await getSnapshot(db, p.snapshot_id)).items.map((i) => [i.subject.id, i]));
+    for (const e of art.exclusions.items) {
+      n++;
+      const i = items[e.id];
+      if (!(i.state === "withheld" && i.reasons[0] === e.reason_code && i.overall === null && i.dimensions.length === 0 && exclusionFacts(cases[e.id]).exclusion === e.id)) wrong.push([file, e.id, exclusionFacts(cases[e.id]), i.reasons]);
+    }
+    if (items.clean.state !== "rated" || items.unlisted.reasons[0] !== "subject_excluded" || items.none_given.reasons[0] !== art.exclusions.items[0].reason_code) cleanWrong.push([file, cases.clean, items.clean.reasons, items.unlisted.reasons, items.none_given.reasons]);
+  }
+  check("#186: every class exclusion has a match rule and a reason code that publication can show", problems.length === 0, problems);
+  check(`#186: each of the ${n} exclusions, found by its class module, is published as withheld with the reason code on its card, and shows no dimension`, n > 30 && wrong.length === 0, wrong);
+  check("#186: in each class a subject the module does not exclude is rated; a reason the card does not list and a missing finding both exclude", cleanWrong.length === 0, cleanWrong);
+  check("#186: a matched exclusion cannot name a code publication would replace",
+    exclusionsProblems({ items: [{ id: "x", description: "Synthetic exclusion.", reason_code: "input_stale", match: { field: "exclusion", equals: "x" } }] }).includes("exclusion_reason_code_not_publishable:x"));
 }
 
 // ── 4. card template and guarantee language ─────────────────────────────────
