@@ -9,7 +9,7 @@ Nothing calls these modules in production. There is no route, no cron entry and 
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`.
+4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 

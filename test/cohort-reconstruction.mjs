@@ -15,7 +15,7 @@ import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
 import { evaluatePublication, publishSnapshot, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
 import { buildSnapshot, persistSnapshot, loadSnapshot, loadCitedObservations, replaySnapshot, explainRankChanges } from "../worker/lib/rank-snapshot.js";
 import { reconcileSnapshot, explainShadowDiff } from "../worker/lib/cohort-selection.js";
-import { computeCoverage, ALL_CHAINS } from "../worker/lib/coverage.js";
+import { computeCoverage, coverageSeries, ALL_CHAINS } from "../worker/lib/coverage.js";
 import { UNSET_GATES } from "../worker/lib/cohort-expansion.js";
 import { SOURCE_POLICY_V1, uncalibrated } from "../worker/lib/source-policy.js";
 import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
@@ -200,6 +200,17 @@ for (const [name, o, want] of one) { const g = await gate(o); check(`gate: ${nam
   check("no Worker module but the gate imports the snapshot writers", same(importing, ["lib/publication-gate.js"]), importing);
 }
 
+/** Publishes the same build into a second copy of the world whose first coverage write fails. */
+async function buildLost() {
+  const w2 = await cohortWorld(), n = async (t) => (await w2.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n, counts = async () => ({ snaps: await n("rank_snapshots"), rows: await n("coverage_metrics") });
+  const at = assembleCohort(await readUniverse(w2.db, { at: T, knownAt: PUB }), w2.options), b = await buildSnapshot(at.input), rec = await records(b, at);
+  const broken = { prepare: (sql) => { if (/INSERT INTO coverage_metrics/.test(sql)) throw new Error("fixture: write refused"); return w2.db.prepare(sql); }, batch: (x) => w2.db.batch(x) };
+  let threw = false;
+  try { await publishSnapshot(broken, b, rec, { now: NOW }); } catch { threw = true; }
+  const before = await counts(), again = await publishSnapshot(w2.db, b, rec, { now: NOW });
+  return { threw, before, again: { result: again.result, coverage: again.coverage }, after: await counts() };
+}
+
 /* ------------------------------------- published, then history moves on */
 const p1 = await publishSnapshot(db, c25.b, full, { now: NOW });
 check("publish: with every record present the snapshot is stored as published", p1.result === "applied" && p1.status === "published", p1);
@@ -212,6 +223,19 @@ check("publish: with every record present the snapshot is stored as published", 
   check("coverage: denominator counts ranked, withheld and size-cut assets", e.numerator === "25" && e.denominator === String(eligible), e);
   check("coverage: the cohort sum counts each asset once, and the chains add up to it", cov.invariants.chain_sum_exact && !cov.invariants.unattributed.length && cov.invariants.cohort_cap_sum.replace(".", "") === String(sum), cov.invariants);
   check("coverage: no capitalization share without a licensed reference total", cov.metrics.filter((m) => m.metric === "cap_weighted").every((m) => m.ratio === null));
+  const kept = await coverageSeries(db, { snapshotId: p1.snapshot_id }), key = (m) => `${m.chain}|${m.metric}`;
+  const matches = (m) => { const k = kept.find((x) => key(x) === key(m)); return !!k && ["status", "numerator", "denominator", "ratio"].every((f) => (k[f] ?? null) === (m[f] ?? null)); };
+  check("publish: the coverage rows are stored with the snapshot, one per chain and measure", p1.coverage === "applied" && kept.length === cov.metrics.length && cov.metrics.every(matches)
+    && new Set(kept.map((m) => m.chain)).size > 2, { stored: kept.length, computed: cov.metrics.length });
+  // The review queue lists what may be larger than the cut-off; the size cut is counted from the rows.
+  const reasonsOf = (xs) => { const o = {}; for (const x of xs) { const k = `${x.row_status}:${x.reason}`; o[k] = (o[k] || 0) + 1; } return Object.fromEntries(Object.entries(o).sort()); };
+  const cut = b.rows.filter((r) => r.reason === "outside-cohort-size"), queued = a.selection.queue.filter((q) => q.row_status === "withheld");
+  const left = Object.fromEntries(Object.entries(kept.find((m) => m.chain === ALL_CHAINS && m.metric === "entity").remainder).sort());
+  check("coverage: the stored remainder is the size cut plus the withheld assets of the review queue, reason by reason", cut.length > 0 && queued.length > 0 && same(left, reasonsOf([...cut, ...queued])), { left, expected: reasonsOf([...cut, ...queued]) });
+  // The write of the coverage rows failed after the snapshot was stored.
+  const lost = await buildLost();
+  check("publish: a failed coverage write is an error, and running it again stores only what is missing", lost.threw && lost.before.snaps === 1 && lost.before.rows === 0 && lost.again.result === "no-op"
+    && lost.again.coverage === "applied" && lost.after.snaps === 1 && lost.after.rows === cov.metrics.length, lost);
   check("stored snapshot verifies and equals the build", stored.hash_verified && stored.header.content_hash === b.header.content_hash);
 }
 
@@ -274,6 +298,8 @@ const now2 = await assemble({ knownAt: LATER });
   check("restatement: the first snapshot's approval and reconstruction do not carry over", stale.result === "refused-by-gate"
     && reasons(stale.gate).includes("owner-approval:other-snapshot") && reasons(stale.gate).includes("reconstruction:other-snapshot"), stale);
   const r = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, restates: p1.snapshot_id, note: "test-correction" });
+  check("restatement: the new revision has its own coverage rows, and the first keeps its own", r.coverage === "applied" && (await coverageSeries(db, { snapshotId: r.snapshot_id })).length > 0
+    && (await coverageSeries(db, { snapshotId: p1.snapshot_id })).length > 0, r.coverage);
   check("restatement: published as a new revision with its own records", r.result === "applied" && r.supersedes === p1.snapshot_id, r);
   const first = await loadSnapshot(db, p1.snapshot_id), second = await loadSnapshot(db, r.snapshot_id);
   check("history: the original keeps its rows and hash, marked restated and linked", first.hash_verified && first.header.content_hash === c25.b.header.content_hash
