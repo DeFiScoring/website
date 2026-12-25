@@ -2074,6 +2074,13 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/status",
+   "method": "GET",
+   "owner_issue": 820,
+   "status": "planned",
+   "note": "public; declared in STATUS_ROUTES (worker/handlers/v1/status.js), not in V1_ROUTES, and dispatched by handleV1 only when PUBLIC_STATUS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Contract: docs/data-contracts/public-status.md. Activation: the variable set (owner)"
+  },
+  {
    "route": "/api/v1/views",
    "method": "GET",
    "owner_issue": 233,
