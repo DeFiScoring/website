@@ -89,6 +89,8 @@
     {"method": "GET", "route": "/api/admin/backfill", "sample": "/api/admin/backfill", "handler": "handleAdminBackfill", "module": "worker/handlers/admin/backfill.js"},
     {"method": "GET", "route": "/api/admin/backfill/*", "sample": "/api/admin/backfill/id-1", "handler": "handleAdminBackfill", "module": "worker/handlers/admin/backfill.js"},
     {"method": "POST", "route": "/api/admin/retention/run", "sample": "/api/admin/retention/run", "handler": "handleAdminRetentionRun", "module": "worker/handlers/admin/retention.js"},
+    {"method": "GET", "route": "/api/admin/nodes", "sample": "/api/admin/nodes", "handler": "handleAdminNodesList", "module": "worker/handlers/admin/nodes.js"},
+    {"method": "GET", "route": "/api/admin/nodes/{id}", "sample": "/api/admin/nodes/id-1", "handler": "handleAdminNodeDetail", "module": "worker/handlers/admin/nodes.js"},
     {"method": "POST", "route": "/", "sample": "/", "handler": "handleProfile", "module": "worker/handlers/profile.js"},
     {"method": "POST", "route": "/profile", "sample": "/profile", "handler": "handleProfile", "module": "worker/handlers/profile.js"},
     {"method": "POST", "route": "/api/profile", "sample": "/api/profile", "handler": "handleProfile", "module": "worker/handlers/profile.js"},

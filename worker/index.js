@@ -126,6 +126,7 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay, handleAdminAlertRec
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminNodesList, handleAdminNodeDetail } from "./handlers/admin/nodes.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { handleReportsV2 } from "./handlers/reports-v2.js";
@@ -991,6 +992,14 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Both manual and scheduled paths use the same retention helper.
       return handleAdminRetentionRun(request, env, runRetentionPrune);
+    }
+    // Source enrollment (#214): reads only. Register and the transitions stay
+    // unrouted until the step-up challenge routes are served (#242).
+    if (url.pathname === "/api/admin/nodes" && request.method === "GET") {
+      return handleAdminNodesList(request, env);
+    }
+    if (url.pathname.startsWith("/api/admin/nodes/") && request.method === "GET") {
+      return handleAdminNodeDetail(request, env, url.pathname.slice("/api/admin/nodes/".length).replace(/\/$/, ""));
     }
 
     if (request.method === "POST" && (url.pathname === "/" || url.pathname === "/profile" || url.pathname === "/api/profile")) {

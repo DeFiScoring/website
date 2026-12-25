@@ -134,6 +134,7 @@ const ADMIN = [
   ["GET", "/api/admin/leads"], ["DELETE", "/api/admin/leads/lead%40example.com", { reason: "probe" }],
   ["GET", "/api/admin/audit"], ["GET", "/api/admin/backfill"], ["POST", "/api/admin/backfill", { reason: "probe" }],
   ["POST", "/api/admin/retention/run", { reason: "probe" }],
+  ["GET", "/api/admin/nodes"], ["GET", "/api/admin/nodes/id-1"],
   ["GET", "/api/intel/summary"], ["GET", "/api/intel/export"],
 ];
 

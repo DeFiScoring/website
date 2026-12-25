@@ -9,7 +9,11 @@
  * Verification probes and shadow runs need an adapter for the endpoint, which
  * the scoped HTTPS adapter (#212) and connector (#213) provide; until then they
  * are library calls (worker/lib/chain/enrollment.js) used by tests and the
- * simulator. Route wiring in worker/index.js is deferred through #200.
+ * simulator.
+ *
+ * worker/index.js serves the two GET routes. The POST routes are not served:
+ * they need a step-up grant, and the challenge routes that issue one (#242)
+ * are not served either.
  */
 
 import { requirePermission, requirePrincipal, checkActions, readStepUpGrant } from "../../lib/admin.js";
@@ -27,6 +31,9 @@ async function guarded(fn) {
     // A step-up refusal (required or unavailable) is the library's body, flat, as users.js answers it.
     if (e instanceof EnrollmentError && (e.code === "step_up_required" || e.code === "step_up_unavailable") && e.detail && typeof e.detail === "object") return json(e.detail, e.status);
     if (e instanceof EnrollmentError) return json({ success: false, error: e.code, detail: e.detail || undefined }, e.status);
+    // A database without the registry migrations (0017, 0035, 0038) has no answer to give. Say so: an
+    // empty list would read as "no nodes".
+    if (/no such (table|column)/i.test(String((e && e.message) || ""))) return json({ success: false, error: "registry_unavailable" }, 503);
     throw e;
   }
 }
@@ -34,18 +41,21 @@ async function guarded(fn) {
 export async function handleAdminNodesList(request, env) {
   const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
-  const rows = (await env.HEALTH_DB.prepare(
-    // owner_class (from the provider) and hosting (0038) let the console tell owner
-    // nodes from managed sources; without them it must not claim either (S08-N29).
-    "SELECT e.id, e.provider_id, e.chain_id, e.enrollment_state, e.last_verification, e.traffic_bps, e.version, e.last_verified_at, e.hosting, p.owner_class " +
-    "FROM provider_endpoints e LEFT JOIN providers p ON p.id = e.provider_id ORDER BY e.chain_id, e.priority, e.id"
-  ).all()).results || [];
-  return json({ success: true, endpoints: rows.map((r) => ({ ...r, state: workflowState(r) })) });
+  return guarded(async () => {
+    const rows = (await env.HEALTH_DB.prepare(
+      // owner_class (from the provider) and hosting (0038) let the console tell owner
+      // nodes from managed sources; without them it must not claim either (S08-N29).
+      "SELECT e.id, e.provider_id, e.chain_id, e.enrollment_state, e.last_verification, e.traffic_bps, e.version, e.last_verified_at, e.hosting, p.owner_class " +
+      "FROM provider_endpoints e LEFT JOIN providers p ON p.id = e.provider_id ORDER BY e.chain_id, e.priority, e.id"
+    ).all()).results || [];
+    return json({ success: true, endpoints: rows.map((r) => ({ ...r, state: workflowState(r) })) });
+  });
 }
 
 export async function handleAdminNodeDetail(request, env, endpointId) {
   const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
+  try { endpointId = decodeURIComponent(endpointId); } catch { return json({ success: false, error: "endpoint_not_found" }, 404); }
   return guarded(async () => json({ success: true, endpoint: await endpointSummary(env.HEALTH_DB, endpointId), history: await history(env.HEALTH_DB, endpointId) }));
 }
 

@@ -1,6 +1,6 @@
 # Endpoint enrollment (#214)
 
-Code: `worker/lib/chain/enrollment.js`, `worker/handlers/admin/nodes.js` (not yet routed).
+Code: `worker/lib/chain/enrollment.js`, `worker/handlers/admin/nodes.js`. The Worker serves its two reads, `GET /api/admin/nodes` and `GET /api/admin/nodes/{id}` (`registry.read`). The changes are not served: they need a step-up grant, and the challenge routes (#242) are not served either.
 Schema: `migrations/0035_endpoint_enrollment.sql`. Tests: `test/endpoint-enrollment.mjs`.
 Builds on the registry (#204), durable audit (#236), roles (#239) and step-up (#242).
 
@@ -66,7 +66,7 @@ test reproduces that case.
 ## Not in this slice
 
 - **Routes and the admin UI** (state, allocation, last verified block and hash, health fields; desktop and 390 px
-  keyboard-only). Routes are deferred through #200; the UI belongs to #244. `endpointSummary` returns what the UI needs.
+  keyboard-only). The read routes are served and the change routes are not; the UI belongs to #244. `endpointSummary` returns what the UI needs.
 - **Server-side adapters** for verification and shadow runs against a real endpoint (#212 HTTPS, #213 connector).
   Until then these are library calls driven by simulator adapters (#206).
 - **Health-driven guard input** (#209) and the per-request-key deterministic split, which belongs to the routing

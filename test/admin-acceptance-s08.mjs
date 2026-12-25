@@ -20,7 +20,6 @@ import { verifyAuditChain } from "../worker/lib/audit.js";
 import { issueChallenge, verifyChallenge, checkStepUp } from "../worker/lib/step-up.js";
 import { addCredential, verifyCredential, activateCredential, retireCredential } from "../worker/lib/chain/credentials.js";
 import { handleAdminRoleGrant } from "../worker/handlers/admin/roles.js";
-import { handleAdminNodesList } from "../worker/handlers/admin/nodes.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -94,10 +93,7 @@ for (const role of ["owner", "infra_operator", "auditor"]) {
   check(`S08-013: a signed-in customer cannot grant themselves ${role} (${r.status}, not 2xx)`, r.status >= 400 && r.status !== 401);
 }
 check("S08-013: the customer holds no role after the attempts", (await rolesOf(CUSTOMER.id)).length === 0, await rolesOf(CUSTOMER.id));
-// The node handlers are not wired into worker/index.js yet (router wiring is
-// S03's, #200), so a request through the worker would 404 for want of a route
-// and prove nothing. The handler is called directly, as for role grants above.
-const direct = async (p) => { const r = await handleAdminNodesList(req("/api/admin/nodes", { cookie: p.cookie }), env); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, json: j }; };
+const direct = (p) => call("/api/admin/nodes", { cookie: p.cookie });
 const custOps = await direct(CUSTOMER);
 check("S08-013: a customer session reads Not found on an operations route, not data", (custOps.status === 404 || custOps.status === 403) && !(custOps.json && custOps.json.endpoints), custOps.status);
 // S08-N29: the console needs owner class and hosting to word the fleet honestly.
@@ -105,6 +101,35 @@ const opsList = await direct(OPERATOR);
 const row = opsList.json && opsList.json.endpoints && opsList.json.endpoints.find((x) => x.provider_id === "p-s08");
 check("S08-N29: the nodes list carries the provider's owner_class and the endpoint's hosting (null = not recorded)",
   opsList.status === 200 && row && row.owner_class === "designated_owner" && "hosting" in row && row.hosting === null && !("locator_ref" in row), { status: opsList.status, row });
+
+// ===== #214 node reads, through the Worker ==================================================
+{
+  const nodes = (id = "", opts = {}) => call("/api/admin/nodes" + id, { cookie: OPERATOR.cookie, ...opts });
+  const one = await nodes("/ES08");
+  check("#214: the detail route answers one endpoint with its state and history", one.status === 200 && one.json.endpoint.id === "ES08" && one.json.endpoint.state === "serving" && Array.isArray(one.json.history), one);
+  const raw = JSON.stringify([one.json, opsList.json]);
+  check("#214: neither read carries the locator reference, its host or a secret", !/locator|bind:|FIXTURE_S08/i.test(raw) && ![LOCATOR_HOST, V1, V2, V3].some((x) => raw.includes(x)), raw.slice(0, 300));
+  for (const [what, id] of [["an unknown id", "/nope"], ["a malformed percent escape", "/%E0%A4%A"], ["an encoded slash", "/ES08%2Fretire"]]) {
+    const r = await nodes(id);
+    check(`#214: ${what} is 404 endpoint_not_found`, r.status === 404 && r.json && r.json.error === "endpoint_not_found", r);
+  }
+  const cust = await nodes("/ES08", { cookie: CUSTOMER.cookie }), custNone = await nodes("/nope", { cookie: CUSTOMER.cookie });
+  check("#214: a customer gets the same refusal for an existing and an unknown endpoint", cust.status === 403 && cust.status === custNone.status && JSON.stringify(cust.json) === JSON.stringify(custNone.json), [cust, custNone]);
+
+  // The changes stay unserved, for the Super Admin too: no grant could be issued for them over HTTP.
+  const version = async () => JSON.stringify(await db.prepare("SELECT enrollment_state, traffic_bps, version FROM provider_endpoints WHERE id = 'ES08'").first());
+  const before = await version();
+  const post = [["register", ""], ...["start-verification", "approve-canary", "increase", "roll-back", "quarantine", "retire"].map((op) => [op, "/ES08/" + op])];
+  const served = [];
+  for (const [op, id] of post) { const r = await nodes(id, { method: "POST", body: { reason: "fixture" } }); if (r.status < 400 || (r.json && /^step_up|^invalid_transition/.test(r.json.error || ""))) served.push([op, r]); }
+  check("#214: register and the six transitions are not served, and change nothing", served.length === 0 && (await version()) === before, served);
+
+  // A database whose registry migrations are not applied: an error, never an empty fleet.
+  const old = Object.create(db, { prepare: { value: (sql) => { if (/provider_endpoints/.test(sql)) throw new Error("D1_ERROR: no such table: provider_endpoints"); return db.prepare(sql); } } });
+  const miss = await worker.fetch(req("/api/admin/nodes", { cookie: OPERATOR.cookie }), { ...env, HEALTH_DB: old }, ctx);
+  const missBody = await miss.text();
+  check("#214: without the registry tables the list is 503 registry_unavailable, not an empty list", miss.status === 503 && JSON.parse(missBody).error === "registry_unavailable" && !missBody.includes("endpoints"), missBody);
+}
 
 // ===== S08-015 / S08-016 ====================================================================
 const authOp = await authOf(OPERATOR, envSU);
