@@ -1,4 +1,4 @@
-## Unreleased — Migration runbook: current file list, and the evidence a deploy now needs (#82, #550)
+## Unreleased — Migration runbook: current file list, and the evidence a deploy now needs (#1593, #82, #550)
 
 - `docs/ops/runbook-d1-migrate-and-deploy.md` lists the 53 files pending today
   and says that no release deploys until `release/d1-evidence.json` is merged.
