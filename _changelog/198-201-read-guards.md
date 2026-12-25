@@ -13,9 +13,6 @@
   names the protocols affected in `enrichment_failed`. Their figures stay
   `null`. A complete catalog is unchanged.
 - Removed an unused copy of the catalog reader.
-
-## Unreleased — The protocol catalog answers again, with real TVL (#198)
-
 - `GET /api/protocols` read the full DeFiLlama history of 15 protocols at once,
   up to 27 MB each, and the Worker ran out of resources (error 1102). It now
   reads one number per protocol and one shared list.
