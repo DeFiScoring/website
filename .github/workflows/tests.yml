@@ -619,6 +619,13 @@ jobs:
       - name: "Pro usage page, flag on (browser, #856, #860, #861)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/pro-usage.cjs
 
+      # Replays past failures from their own commits, so it needs the history.
+      # A step here, not a job, because runners are scarce.
+      - name: "Replay of past failures, with the full history (#1108)"
+        run: |
+          git fetch --quiet --unshallow origin
+          node test/intel-regression-fixtures.mjs
+
       - name: "Upload first browser failure (#579)"
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
