@@ -8,13 +8,17 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"dcd397603d082ea0d64120ca5d6bdad5\""
+    "etag": "\"8a0330a0912d9bef26febbe6180d6806\""
   },
   "body": {
     "data": [
       {
         "seq": 1,
         "op": "create-asset",
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6"
+        },
         "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
         "reason": "list A",
         "effective_at": "2023-11-14T22:13:20.000Z",
@@ -24,6 +28,10 @@
       {
         "seq": 2,
         "op": "create-asset",
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_7mvm03n55bqa28jw889c5502rj"
+        },
         "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
         "reason": "list B",
         "effective_at": "2023-11-14T22:13:20.000Z",
@@ -33,6 +41,10 @@
       {
         "seq": 3,
         "op": "rename",
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6"
+        },
         "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
         "reason": "A ticker",
         "effective_at": "2023-11-14T22:13:20.000Z",
@@ -65,6 +77,10 @@
         "reason": "string",
         "recorded_at": "string",
         "seq": "number",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
         "subject_id": "string"
       }
     ],

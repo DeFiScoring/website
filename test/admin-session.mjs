@@ -154,9 +154,9 @@ async function bootPage({ cookie, meOverride } = {}) {
     const r = await call(path, { cookie: page.cookie, method: opts.method, body: opts.body ? JSON.parse(opts.body) : undefined });
     return new Response(r.text, { status: r.status, headers: { "content-type": "application/json" } });
   };
-  const page = { dom, requests, cookie };
+  const page = { dom, requests, cookie, answer: null };
   const sandbox = {
-    document: dom.document, window: {}, fetch: fetchImpl, console,
+    document: dom.document, window: { prompt: () => page.answer }, fetch: fetchImpl, console,
     setTimeout, clearTimeout, Response, URLSearchParams, encodeURIComponent,
   };
   vm.createContext(sandbox);
@@ -240,6 +240,27 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
     pAdmin.requests.some((r) => r.path.startsWith("/api/admin/users")) &&
     pAdmin.dom.el("#users-table tbody").innerHTML.includes("data-user-id"),
     pAdmin.requests);
+
+  // #757: the buttons for a send with no known outcome reach the real route.
+  {
+    await db("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_s', ?, '0x1', 'health_factor', '{}', 1, 1, 1)", regularId);
+    await db("INSERT INTO alert_deliveries (id, rule_id, user_id, fired_at, status, payload_json) VALUES ('d_s', 'r_s', ?, 1000, 'sending', '{}')", regularId);
+    const pAlerts = await bootPage({ cookie: admin.cookie });
+    await pAlerts.clickTab("alerts");
+    const html = pAlerts.dom.el("#alerts-table tbody").innerHTML;
+    check("page: an unconfirmed send offers its two outcomes and no replay", html.includes('data-act="delivered"') && html.includes('data-act="not_delivered"') && !html.includes('data-act="replay"'), html);
+    const click = async (act) => {
+      const btn = { dataset: { act }, disabled: false };
+      pAlerts.dom.listeners.get("#alerts-table tbody:click")({ target: { closest: (s) => (s.startsWith("tr") ? { dataset: { id: "d_s" } } : btn) } });
+      await settle();
+    };
+    const row = () => env.HEALTH_DB.prepare("SELECT status, reason FROM alert_deliveries WHERE id = 'd_s'").first();
+    await click("not_delivered");
+    check("page: cancelling the reason records nothing", (await row()).status === "sending", await row());
+    pAlerts.answer = "fixture: receiver has no record";
+    await click("not_delivered");
+    check("page: with a reason the outcome is recorded", (await row()).reason === "confirmed_not_delivered" && (await row()).status === "failed", await row());
+  }
 
   const pRegular = await bootPage({ cookie: regular.cookie });
   check("page: ordinary user gets 'Admin access only'",

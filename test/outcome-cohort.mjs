@@ -58,6 +58,28 @@ check("one common shock across three positions counts once: 4 events, 2 independ
     dup.balance.event === 4 && C.independentEvents(dup) === 2 && dup.rows.find((r) => r.id === "ep_99").reason === "duplicate_receipt");
 }
 
+{
+  // Duplicate evidence and impossible dates (#748). Each of these used to add an independent event or a second row.
+  const ev = fx.episodes.find((e) => e.id === L.rows.find((r) => r.outcome === "event").id), ref = ev.evidence.find((x) => x.kind === "receipt")?.ref ?? "rcpt-x";
+  const base = { ...clone(ev), evidence: [{ kind: "receipt", ref }] };
+  const own = fx.episodes.filter((e) => e.id !== ev.id).concat(base), I0 = C.independentEvents(C.buildLedger(plan, own));
+  const again = (id, evidence) => C.buildLedger(plan, [...own, { ...clone(base), id, shock_id: null, evidence }]);
+  const second = again("ep_zz1", [{ kind: "receipt", ref: "rcpt-new" }, { kind: "receipt", ref }]), upper = again("ep_zz2", [{ kind: "receipt", ref: ` ${ref.toUpperCase()} ` }]);
+  check("a repeated receipt is a duplicate in any position and in any letter case", [second, upper].every((l) => C.independentEvents(l) === I0 && l.by_reason.duplicate_receipt === 2 && l.balance.balanced), [second.by_reason, upper.by_reason]);
+  check("…while a different receipt is a different episode", C.independentEvents(again("ep_zz3", [{ kind: "receipt", ref: "rcpt-other" }])) === I0 + 1);
+  const twice = C.buildLedger(plan, [...fx.episodes, clone(ev)]);
+  check("the same episode delivered twice is counted once", twice.balance.event === b.event && twice.by_reason.duplicate_id === 1 && twice.balance.balanced, twice.balance);
+  let err = ""; try { C.buildLedger(plan, [...fx.episodes, { ...clone(ev), debt_usd: Number(ev.debt_usd) + 1 }]); } catch (e) { err = e.message; }
+  check("one id with two different contents is refused", /appears twice with different content/.test(err), err);
+  const at = (event_time) => C.outcomeOf(plan, { ...ev, event_time });
+  const end = new Date(Math.min(Date.parse(ev.opened_at) + plan.horizon_days * 86400000, Date.parse(plan.data_end))).toISOString();
+  const step = (t, d) => new Date(Date.parse(t) + d).toISOString();
+  check("an event counts from the moment of opening to the end of the horizon, both included, and not one millisecond outside", at(ev.opened_at) === "event" && at(end) === "event" &&
+    at(step(ev.opened_at, -1)) === "unknown" && at(step(end, 1)) === "unknown" && at(undefined) === "unknown", [at(ev.opened_at), at(end)]);
+  const undated = C.buildLedger(plan, [...fx.episodes, { ...clone(ev), id: "ep_zz4", opened_at: null, evidence: [{ kind: "receipt", ref: "rcpt-undated" }] }]);
+  check("an episode with no opening date is excluded by name, not guessed", undated.by_reason.opening_date_missing === 1 && undated.balance.balanced, undated.by_reason);
+}
+
 // ── blind dual review ──
 const S = C.freezeSample(L, plan);
 check("the frozen sample is deterministic and sized by the plan", S.ids.length === plan.sampling_plan.size && JSON.stringify(C.freezeSample(L, plan)) === JSON.stringify(S));
