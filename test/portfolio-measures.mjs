@@ -159,6 +159,11 @@ const loopy = grossNetExposure([
   { position_id: "a", value: "1", lending: { collateral_value: "2", debt_value: "1", reuse_of: "b", reused_value: "1" } },
   { position_id: "b", value: "1", lending: { collateral_value: "2", debt_value: "1", reuse_of: "a", reused_value: "1" } },
 ]);
+const shared = (b, c) => grossNetExposure([["src", "50", "150", "100"], ["b", "80", "80", "0", b], ["c", "80", "80", "0", c]]
+  .map(([position_id, value, collateral_value, debt_value, reused_value]) => ({ position_id, value, lending: { collateral_value, debt_value, ...(reused_value ? { reuse_of: "src", reused_value } : {}) } })));
+check("gross/net: two positions may share one borrowing up to its size, and not beyond it",
+  shared("60", "40").status === "computed" && D.cmp(shared("60", "40").reused_collateral, "100") === 0
+  && shared("60", "41").status === "withheld" && shared("60", "41").problems.some((x) => x.code === "reused_more_than_borrowed" && x.reused_by.join() === "b,c"), shared("60", "41"));
 check("gross/net: a reuse loop terminates and is reported", loopy.status === "withheld" && loopy.problems.some((p) => p.code === "reuse_cycle"));
 check("gross/net: totals that do not reconcile withhold the figure", grossNetExposure(levLt.legs, { valued_total: "2000.01" }).status === "withheld");
 

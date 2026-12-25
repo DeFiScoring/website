@@ -21,6 +21,15 @@ Prepared by S15 on 2026-12-15, at main `fddc4699` merged into `claude/eloquent-l
 - **#852** Flow explorer at `/dashboard/flows/` (behind `pro_shell`). `scripts/flow-sample.mjs` freezes the reconcile and trace output for simulated movements into `assets/js/pro/flow-sample.js`, with addresses replaced by wallet refs, and `test/pro-flows.mjs` fails if the file is stale. The view model is in `assets/js/pro/flow-view.js`.
 - **#853–#855** New pure modules: `assets/js/pro/news-sources.js` (per-use rights; licensed reporting goes through the licence register), `claim-groups.js` (origin roots, independent observations, no averaging across windows or families, as-known with no look-ahead, holdout scoring) and `news-impact.js` (time-bounded edges, each holding counted once, only admitted deterministic facts change HF, corrections). Synthetic samples are in `news-samples.js`. The view is the **News impact** tab of `/dashboard/dossiers/`. Tested by `test/pro-news.mjs`.
 
+## Updates on 2026-12-23 (#849–#851)
+
+`test/quant-oracles.mjs` checks the three modules against exact fractions, with
+seeded generated cases.
+
+- **#850** No change to the figures. A breach within 0.00005 of the threshold still displays `1.0000`, so read `state`, never the displayed number.
+- **#849** `received_amount` applies to deposits and swap outputs too. A deposit records what arrived, with `sent` when it differs. A token's transfer fee keeps every digit.
+- **#851** `linkedReturn`: a period in another currency carries `fx_start` and `fx_end`; one rate for a whole period is refused. `compareRankings`: each reversal lists its `pairs`; a subject with no value is in `unranked`. `jointShock`: unread depth gives a null shortfall with a `reason`; an impossible input is excluded.
+
 ## Hand-offs
 
 - **S03:** register the eight suites in `test/run.mjs`: `portfolio-membership`, `portfolio-cutoff`, `flow-reconcile`, `loan-health`, `model-compare`, `usage-ledger`, `agent-plan`, and also `licence-register` from #874.
