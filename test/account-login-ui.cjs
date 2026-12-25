@@ -235,7 +235,8 @@ module.exports = async function accountLoginCases(browser, base) {
     dead = false; signedIn = true;
     await page.reload();
     await settingsBecome(live);
-    await page.locator("#ds-signout-btn").click();
+    // Signing out reloads the page: read the buttons on the new one.
+    await Promise.all([page.waitForEvent("load"), page.locator("#ds-signout-btn").click()]);
     await settingsBecome(out);
     assert.equal(signedIn, false);
     enabled = false;
