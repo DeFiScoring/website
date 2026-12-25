@@ -433,7 +433,7 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     else {
       const lev = l.recursive ? loopLeverage(l.ltv, l.loops) : fin(l.stated_leverage) ? l.stated_leverage : null;
       if (!fin(lev) || lev < 1) push('leverage', 'insufficient', null, { reason: 'leverage_not_computable' });
-      else push('leverage', 'assessed', (lev - 1) / (P.leverage.full_severity_leverage - 1) * 100, { leverage: Math.round(lev * 1e6) / 1e6, recursive: !!l.recursive,
+      else push('leverage', 'assessed', (lev - 1) / (P.leverage.full_severity_leverage - 1) * 100, { leverage: fin(lev * 1e6) ? Math.round(lev * 1e6) / 1e6 : lev, recursive: !!l.recursive,
         // Leverage = gross exposure ÷ holder equity, both per unit of equity committed.
         basis: l.recursive ? { numerator: 'gross_exposure', denominator: 'initial_equity', method: 'geometric_loop', ltv: l.ltv, loops: l.loops }
           : { numerator: 'gross_exposure', denominator: 'equity', method: 'stated' },
