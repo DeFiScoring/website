@@ -389,7 +389,7 @@ async function executeRun(run, ctx, readNews, book) {
   const out = {
     status: run.halted ? 'halted' : validationFailed ? 'fallback' : 'complete',
     reason: run.halted ?? null,
-    job_id: run.job_id, calls, deterministic,
+    job_id: run.job_id, plan_hash: plan.plan_hash, calls, deterministic,
     narrative: narrative && !run.halted && !validationFailed ? narrative.text : null,
     narrative_digest: narrative && !run.halted && !validationFailed ? narrative.text_digest : null,
     verification: { ledger_schema: verification.ledger_schema, supported: verification.results.filter((v) => v.class === 'supported')
@@ -402,7 +402,8 @@ async function executeRun(run, ctx, readNews, book) {
     tasks: summarize(run),
   };
   const outputs = records.filter((r) => acceptedIds.has(r.receipt)).map((r) => [r.task, r.receipt, r.result_digest]);
-  const delivered = !run.halted && !validationFailed;
+  // A run with nothing accepted has nothing to deliver: its receipt says "no accepted output", not "not delivered".
+  const delivered = !run.halted && !(validationFailed && anyAccepted);
   const settlement = { nano: anyAccepted ? priced.nano : 0n, accepted_digest: delivered && outputs.length ? hashOf(outputs) : null,
     delivered, partial: acceptedIds.size > 0 && acceptedIds.size < plan.tasks.length, attempts: supersede(run.receipts),
     uncompleted_tasks: [...run.tasks.values()].filter((task) => task.reason === 'uncertain_not_completed').map((task) => task.task),

@@ -33,7 +33,7 @@ export function buildQuote(tasks, ctx) {
   let est = 0n, max = 0n;
   const lines = [];
   for (const t of tasks) {
-    if (!t || typeof t.task !== 'string' || typeof t.model !== 'string') return fail('invalid_quote_tasks');
+    if (!t || typeof t.task !== 'string' || !t.task.trim() || typeof t.model !== 'string') return fail('invalid_quote_tasks');
     if (!Object.hasOwn(book.models ?? {}, t.model)) return fail('model_not_in_price_book', { model: t.model });
     const rate = rateFor(book, t.model);
     if (!rate) return fail('model_not_in_price_book', { model: t.model });

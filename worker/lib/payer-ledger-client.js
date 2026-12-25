@@ -25,6 +25,7 @@ export function payerLedgerClient(namespace, payer) {
     claimAttempt: (key, workflow_id, task) => call('claim_attempt', { key, workflow_id, task }),
     cancel: (key, now) => call('cancel', { key, now }),
     markUncertain: (key) => call('mark_uncertain', { key }),
+    statement: (args) => call('statement', args),
     settle: (key, priced, now) => call('settle', { key, priced, now }),
   };
 }

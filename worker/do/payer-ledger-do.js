@@ -4,8 +4,10 @@
 // object holds each member's plan, switch and hosted-AI opt-in (#1020), so a
 // withdrawal counts at once. D1 is a reporting projection.
 import { PayerLedger } from '../lib/usage-ledger.js';
+import { decide } from '../lib/plan-rights.js';
 import { acceptRecurring } from '../lib/price-acceptance.js';
 import * as reviews from '../lib/recurring-review.js';
+import { buildStatement } from '../lib/usage-statement.js';
 
 const toJson = (v) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? { $n: x.toString() } : x));
 const fromJson = (text) => JSON.parse(text, (_, x) => (x && typeof x === 'object' && Object.keys(x).length === 1 && '$n' in x ? BigInt(x.$n) : x));
@@ -92,7 +94,7 @@ export class PayerLedgerDO {
   apply(payer, authority, op, args, scheduled = false) {
     if (op === 'set_hosted_authority') return this.setHostedAuthority(args);
     const { key, scope, now } = args;
-    if (!['state', 'set_ceiling', 'review_holds', 'hosted_entitlement'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
+    if (!['state', 'statement', 'set_ceiling', 'review_holds', 'hosted_entitlement'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
     if (op === 'recurring') return this.applyReview(payer, authority, args);
     if (['reserve', 'hosted_entitlement'].includes(op) && (!scope || typeof scope !== 'object')) return refused('invalid_scope');
     if (op === 'reserve' && !scheduled && (scope.acceptance?.kind === 'recurring_consent' || key.startsWith('recurring:'))) return refused('recurring_requires_scheduler');
@@ -107,7 +109,7 @@ export class PayerLedgerDO {
     if (!periodId(period)) return refused('wrong_period');
     if (op === 'reserve' && !prior && authority.period !== period) return refused('wrong_period');
     const row = this.sql.exec('SELECT snap FROM ledger_periods WHERE period = ?', period).toArray()[0];
-    if (!row && !['reserve', 'state', 'set_ceiling', 'hosted_entitlement'].includes(op)) return refused('no_reservation');
+    if (!row && !['reserve', 'state', 'statement', 'set_ceiling', 'hosted_entitlement'].includes(op)) return refused('no_reservation');
     if (!row && authority?.period !== period) return refused('wrong_period');
     const ports = { readHostedAuthority: this.readHostedAuthority };
     const L = row ? PayerLedger.restore(JSON.parse(row.snap), ports) : new PayerLedger({ ...authority, payer_id: payer }, ports);
@@ -204,6 +206,12 @@ export class PayerLedgerDO {
         out = { ok: true, ...L.expireHolds(now, { hold_ttl_ms, reconcile_deadline_ms }) };
         break;
       }
+      // Read only. The calling Worker names the viewer; anyone but the payer or its finance role gets no figures.
+      case 'statement': {
+        const { viewer, subscription, api_quota, disputes } = args;
+        if (!viewer || !subscription || !api_quota) return refused('invalid_statement_request');
+        return buildStatement(L, { viewer, subscription, api_quota, disputes });
+      }
       case 'cancel': out = L.cancel(key, now); break;
       case 'refund': out = L.refund(key, args.refund_id, args.nano, now); break;
       case 'adjust': out = L.adjust(key, args.adjustment_id, args.nano, now, args.reason); break;
@@ -246,8 +254,12 @@ export class PayerLedgerDO {
     const { consent, member_id, membership_version, acceptance } = review;
     const member = authority && this.membership(authority, consent);
     const rules = member?.recurring_review;
+    // The same plan decision as a single review: an opt-out, a lapse or the switch pauses the schedule.
+    const hosted = this.readHostedAuthority({ member_id, book_id: consent.book_id });
+    const entitled = hosted !== null && hosted.policy_version === authority?.policy_version
+      && decide(hosted.account_kind, 'hosted_specialist_run', { flag: hosted.flag, hosted_opt_in: hosted.hosted_opt_in, reservation_ok: true }).allowed;
     return { grants_ok: member?.version === membership_version && member?.members?.includes(member_id) === true,
-      plan_ok: rules?.enabled === true, book_version: rules?.book_version, data_ok: consent.data_categories.every((item) => rules?.data_categories?.includes(item)),
+      plan_ok: rules?.enabled === true && entitled, book_version: rules?.book_version, data_ok: consent.data_categories.every((item) => rules?.data_categories?.includes(item)),
       billing_evidence_ok: rules?.billing_evidence_ok === true && typeof rules.rate_revision === 'string',
       rate_revision: rules?.rate_revision, tariff_ok: authority?.tariff_revision === acceptance.tariff_revision };
   }
