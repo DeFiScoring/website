@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj/timeline"
+  },
+  "handler": "handleV1Timeline",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"ca1acffe7c4f0836b5cb8046dfcccd9b\""
+  },
+  "body": {
+    "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_7mvm03n55bqa28jw889c5502rj"
+      },
+      "events": [
+        {
+          "id": "correction:crq_hwqexpqx278cda5cckwcxa5j6d",
+          "type": "correction",
+          "occurred_at": "2026-11-02T02:00:00.000Z",
+          "recorded_at": "2026-11-02T02:00:00.000Z",
+          "snapshot_id": null,
+          "model_version": null,
+          "summary": "Registry field “ticker” corrected from “abc” to “ABD”.",
+          "attribution": null,
+          "evidence_ids": [],
+          "status": "recorded"
+        },
+        {
+          "id": "registry:4",
+          "type": "identifier_event",
+          "occurred_at": "2023-11-15T22:13:20.000Z",
+          "recorded_at": "2023-11-15T22:14:20.000Z",
+          "snapshot_id": null,
+          "model_version": null,
+          "summary": "Name or ticker changed.",
+          "attribution": null,
+          "evidence_ids": [],
+          "status": "recorded"
+        },
+        {
+          "id": "registry:2",
+          "type": "identifier_event",
+          "occurred_at": "2023-11-14T22:13:20.000Z",
+          "recorded_at": "2023-11-14T22:15:20.000Z",
+          "snapshot_id": null,
+          "model_version": null,
+          "summary": "Added to the registry.",
+          "attribution": null,
+          "evidence_ids": [],
+          "status": "recorded"
+        }
+      ],
+      "coverage": {
+        "from": null,
+        "to": null,
+        "gaps": []
+      }
+    },
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": null,
+      "methodology_url": "/methodology/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj/timeline",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "coverage": {
+        "from": "null",
+        "gaps": [
+          "empty"
+        ],
+        "to": "null"
+      },
+      "events": [
+        {
+          "attribution": "null",
+          "evidence_ids": [
+            "empty"
+          ],
+          "id": "string",
+          "model_version": "null",
+          "occurred_at": "string",
+          "recorded_at": "string",
+          "snapshot_id": "null",
+          "status": "string",
+          "summary": "string",
+          "type": "string"
+        }
+      ],
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      }
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "null",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

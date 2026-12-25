@@ -11,5 +11,10 @@
 - The residual checks from 2026-12-16 are applied: the plan must match its
   sealed registration, and a position with a missing status stays in the
   population as `unknown`.
+- An event dated before the position opened, or after the data ends, is no
+  longer a confirmed event.
+- A repeated receipt is a duplicate in any position and any letter case. The
+  same episode delivered twice counts once, and one id with two different
+  contents is refused.
 - Synthetic fixtures only. No empirical benchmark is complete, and no
   reviewer has adjudicated real labels.

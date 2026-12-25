@@ -16,7 +16,7 @@ import { listModelsPublic, getModelPublic } from '../../lib/model-registry.js';
 import { listTransitionsPublic, changelog } from '../../lib/model-change.js';
 
 export const MODELS_READ_VERSION = '1';
-const METHODOLOGY_URL = '/docs/models/registry/';
+const METHODOLOGY_URL = '/methodology/models/';
 const PREFIX = '/api/v1/models';
 const VERSION_ID = /^[a-z0-9][a-z0-9_-]{0,63}@[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$/;
 const FAMILY_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
