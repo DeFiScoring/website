@@ -20,12 +20,12 @@
  *
  * Feature keys are the collector outputs named in docs/models/evidence-manifest.json (#182).
  */
+import { applyContradictions } from './evidence.js';
 import { evaluateProtocolToken } from './class-protocol-token.js';
 import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
-import { applyContradictions } from './evidence.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 import { withholdingBasis, withholdingReason } from './snapshot.js';
 

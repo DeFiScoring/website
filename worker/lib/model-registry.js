@@ -22,9 +22,9 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { containsCredential } from './evidence.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
 import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
-import { containsCredential } from './evidence.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
