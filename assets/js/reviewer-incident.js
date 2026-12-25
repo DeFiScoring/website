@@ -52,7 +52,9 @@
     invalid_transition: "refused: not allowed from that status",
     invalid_follow_up_at: "refused: follow-up date not valid"
   };
-  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened" };
+  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened", create: "Opened", event_added: "Event added", assign: "Assignment changed", replay_attribution: "Attribution replayed" };
+  var EVENT_LABEL = { rating_changed: "Rating changed band", coverage_lost: "Rating lost: data is missing", coverage_restored: "Rating is back", override_expired: "Override expired" };
+  var NO_RATING = { coverage: "This incident says that data went missing. It does not say that the rating changed.", override: "This incident says that an override expired. It does not say that the rating changed." };
 
   /* ---------- attribution ---------- */
   // Through the shared table (#535): complete lists in the stored order, not sortable.
@@ -62,7 +64,8 @@
   function table(t) {
     return root.DefiTable.html(Object.assign({ plain: true, complete: true }, t, { caption: { text: t.caption }, region: { className: "ri-scroll", label: t.label }, tableAttrs: t.status ? { "data-attribution": t.status } : null }));
   }
-  function attribution(a) {
+  function attribution(a, kind) {
+    if (!a && NO_RATING[kind]) return '<p data-attribution="not-asserted">' + NO_RATING[kind] + "</p>";
     if (!a) return '<p data-attribution="none">No attribution is stored for this incident.</p>';
     var h = '<p class="ri-change">Rating <strong>' + esc(a.before && a.before.rating) + " → " + esc(a.after && a.after.rating) + "</strong> (" + esc(signed(a.total_delta)) + "). " +
       "Snapshot " + esc(a.before && a.before.snapshot_id) + " (model " + esc(a.before && a.before.model_version) + ") → " +
@@ -100,6 +103,23 @@
     var rp = r.replayed || {};
     if (rp.status === "unavailable") return '<p data-replay="unavailable">Replay not available: ' + esc(rp.reason || "the model no longer runs") + ". The stored attribution is unchanged.</p>";
     return '<p class="ri-error" data-replay="differs">Replay differs from the stored attribution: total ' + esc(signed((r.stored || {}).total_delta)) + " stored, " + esc(signed(rp.total_delta)) + " replayed. Record this before dispositioning.</p>";
+  }
+
+  /* ---------- events and evidence ---------- */
+  function events(list) {
+    return !(list || []).length ? "" : '<ul data-events>' + list.map(function (e) {
+      return '<li data-event="' + esc(e.type) + '">' + esc(when(e.at)) + ": " + esc(EVENT_LABEL[e.type] || e.type) +
+        ((e.reasons || []).length ? " (" + esc(e.reasons.join(", ").replace(/_/g, " ")) + ")" : "") + "</li>";
+    }).join("") + "</ul>";
+  }
+  function evidence(d) {
+    if (!d) return '<p data-evidence="none">No evidence comparison is recorded for this incident.</p>';
+    var rows = [["added", "Added"], ["removed", "Removed"], ["aged_out", "Now out of date"], ["disagreeing", "Sources disagree"], ["changed", "Value changed"]]
+      .filter(function (r) { return (d[r[0]] || []).length; });
+    if (!rows.length) return '<p data-evidence="same">The same evidence, with the same values, on both sides.</p>';
+    return '<dl class="pf-facts" data-evidence="diff">' + rows.map(function (r) {
+      return '<div><dt>' + r[1] + '</dt><dd data-evidence-kind="' + r[0] + '">' + esc(d[r[0]].join(", ")) + "</dd></div>";
+    }).join("") + "</dl>";
   }
 
   /* ---------- history ---------- */
@@ -167,10 +187,12 @@
       "<div><dt>Kind</dt><dd>" + esc(inc.kind) + (inc.rating_change_asserted ? ", rating changed" : "") + "</dd></div>" +
       "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +
       "<div><dt>Opened</dt><dd>" + esc(when(inc.opened_at)) + "</dd></div>" +
-      "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div></dl>";
+      "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div>" +
+      ("assignee" in inc ? '<div><dt>Assigned to</dt><dd data-assignee>' + esc(inc.assignee || "Nobody") + "</dd></div>" : "") + "</dl>" + events(inc.events) +
+      ("assignee" in inc && inc.status !== "dispositioned" ? '<p><button type="button" class="pf-act" data-assign="' + (inc.assignee ? "release" : "take") + '">' + (inc.assignee ? "Clear the assignment" : "Assign to me") + "</button></p>" : "");
   }
 
-  root.DefiReviewerIncident = { attribution: attribution, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
+  root.DefiReviewerIncident = { attribution: attribution, events: events, evidence: evidence, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -200,8 +222,9 @@
   function draw(v, errs) {
     var inc = state.inc;
     body.innerHTML = header(inc) +
-      '<section aria-labelledby="ri-attr-h" data-section="attribution"><h2 id="ri-attr-h">What changed</h2>' + attribution(inc.attribution) +
-      '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p><div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
+      '<section aria-labelledby="ri-attr-h" data-section="attribution"><h2 id="ri-attr-h">What changed</h2>' + attribution(inc.attribution, inc.kind) +
+      (inc.attribution || !NO_RATING[inc.kind] ? '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p>' : "") + '<div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
+      ("evidence_diff" in inc ? '<section aria-labelledby="ri-ev-h" data-section="evidence"><h2 id="ri-ev-h">Evidence before and after</h2>' + evidence(inc.evidence_diff) + "</section>" : "") +
       '<section aria-labelledby="ri-act-h" data-section="action"><h2 id="ri-act-h">Your decision</h2>' + form(inc, v, errs) + "</section>" +
       '<section aria-labelledby="ri-hist-h" data-section="history"><h2 id="ri-hist-h">History</h2>' + history(state.hist) + "</section>";
     wire();
@@ -211,6 +234,8 @@
     if (f) f.addEventListener("submit", function (ev) { ev.preventDefault(); send(read(f)); });
     var ack = body.querySelector("[data-ack]");
     if (ack) ack.addEventListener("click", function () { send({ type: "acknowledge" }, ack); });
+    var as = body.querySelector("[data-assign]");
+    if (as) as.addEventListener("click", function () { send({ type: "assign", assignee: as.getAttribute("data-assign") === "take" ? "me" : null }, as); });
     var rb = body.querySelector("[data-replay-btn]");
     if (rb) rb.addEventListener("click", replay);
   }
@@ -232,6 +257,7 @@
     var errs = validate(v);
     if (Object.keys(errs).length) { draw(v, errs); doc.getElementById("ri-errsum").focus(); say("Not sent: " + Object.keys(errs).length + " field(s) need attention."); return; }
     var payload = { type: v.type };
+    if (v.type === "assign") payload.assignee = v.assignee;
     if (v.code) payload.code = v.code;
     if (v.reason) payload.reason = v.reason.trim();
     if (v.follow_up) payload.follow_up_at = Date.parse(v.follow_up + "T00:00:00Z");
@@ -269,7 +295,7 @@
       say("Not saved: the server asked for a change.");
       return;
     }
-    banners.innerHTML = '<div class="rs-historical" data-banner="failed" role="status"><strong>Not saved</strong> (' + esc(e || r.status || "no answer") + "). Your entries are kept.</div>";
+    banners.innerHTML = '<div class="rs-historical" data-banner="failed" role="status"><strong>Not saved</strong> (' + esc(e === "assigned_to_other" ? "it is assigned to " + r.body.assignee : e || r.status || "no answer") + "). Your entries are kept.</div>";
     draw(v, {});
     say("Not saved. Your entries are kept.");
     if (focusBack) focusBack.focus();

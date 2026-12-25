@@ -294,7 +294,8 @@ html { scroll-padding-top: 88px; }
 /* ---- reviewer incident (#225) ---- */
 .ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .ri-scroll:focus-visible { outline: 3px solid var(--defi-focus, #1d4ed8); outline-offset: 2px; }
-.ri-change { font-size: 1.05rem; }
+.ri-change { font-size: 1.05rem; overflow-wrap: anywhere; }
+#ri-body dd { overflow-wrap: anywhere; }
 .ri-note { color: var(--defi-muted, #5b6472); font-size: .875rem; }
 .ri-error { color: #991b1b; background: #fef2f2; border-left: 4px solid #991b1b; padding: .5rem .75rem; font-weight: 600; }
 .ri-history { padding-left: 1.25rem; }

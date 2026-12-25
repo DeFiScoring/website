@@ -15,8 +15,47 @@ import { hashOf, rowToItem } from "./review-queue-producers.js";
 
 const ATTEMPTS = 4;   // another writer may take the next history number
 
-export class D1ReviewQueue {
+/** The hash-chained history of 0053, shared by queue items and incidents. */
+export class ReviewHistory {
   constructor(db) { this.db = db; }
+
+  /** Bind values for `entries` ([ref, entry] pairs) as the next rows of the chain. */
+  async next(entries) {
+    const h = await this.db.prepare("SELECT seq, entry_hash FROM review_queue_history ORDER BY seq DESC LIMIT 1").first();
+    let seq = h?.seq ?? 0, prev_hash = h?.entry_hash ?? GENESIS;
+    return entries.map(([ref, entry]) => {
+      const row = [++seq, ref, JSON.stringify(entry), prev_hash, hashOf({ seq, ref, prev_hash, entry })];
+      prev_hash = row[4];
+      return row;
+    });
+  }
+
+  /** Runs `fn` again when another writer took the history number it had read. */
+  async retry(fn) {
+    for (let i = 0; ; i++) {
+      try { return await fn(); } catch (e) {
+        if (i + 1 >= ATTEMPTS || !/UNIQUE/i.test(String(e?.message)) || !/review_queue_history/.test(String(e?.message))) throw e;
+      }
+    }
+  }
+
+  insert(row) {
+    return this.db.prepare("INSERT INTO review_queue_history (seq, ref, entry_json, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?)").bind(...row);
+  }
+
+  /** One entry with no change of state (a refusal). Throws when it cannot be written. */
+  async append(ref, entry) {
+    await this.retry(async () => { const [row] = await this.next([[ref, entry]]); return this.insert(row).run(); });
+  }
+
+  /** Whether this ref already has an entry at or after `since` (rate limit for refusals by non-staff). */
+  async recorded(ref, since) {
+    const r = await this.db.prepare("SELECT entry_json FROM review_queue_history WHERE ref = ? ORDER BY seq DESC LIMIT 1").bind(ref).first();
+    return !!r && JSON.parse(r.entry_json).at >= since;
+  }
+}
+
+export class D1ReviewQueue extends ReviewHistory {
 
   /** Items in the given states (or all). The list filters run on the result. */
   async items(states = null) {
@@ -36,36 +75,10 @@ export class D1ReviewQueue {
       .map((r) => ({ seq: r.seq, ...JSON.parse(r.entry_json) }));
   }
 
-  /** Whether this ref already has an entry at or after `since` (rate limit for refusals by non-staff). */
-  async recorded(ref, since) {
-    const r = await this.db.prepare("SELECT entry_json FROM review_queue_history WHERE ref = ? ORDER BY seq DESC LIMIT 1").bind(ref).first();
-    return !!r && JSON.parse(r.entry_json).at >= since;
-  }
-
-  async #next(ref, entry) {
-    const h = await this.db.prepare("SELECT seq, entry_hash FROM review_queue_history ORDER BY seq DESC LIMIT 1").first();
-    const body = { seq: (h?.seq ?? 0) + 1, ref, prev_hash: h?.entry_hash ?? GENESIS, entry };
-    return [body.seq, body.ref, JSON.stringify(entry), body.prev_hash, hashOf(body)];
-  }
-
-  async #retry(fn) {
-    for (let i = 0; ; i++) {
-      try { return await fn(); } catch (e) {
-        if (i + 1 >= ATTEMPTS || !/UNIQUE/i.test(String(e?.message)) || !/review_queue_history/.test(String(e?.message))) throw e;
-      }
-    }
-  }
-
-  /** One entry with no change of state (a refusal). Throws when it cannot be written. */
-  async append(ref, entry) {
-    await this.#retry(async () => this.db.prepare(
-      "INSERT INTO review_queue_history (seq, ref, entry_json, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?)").bind(...await this.#next(ref, entry)).run());
-  }
-
   /** The changed item with its entry, or false when `from` is no longer the stored version. */
   async change(from, to, entry) {
-    return this.#retry(async () => {
-      const row = await this.#next(`item:${from.id}`, entry);
+    return this.retry(async () => {
+      const [row] = await this.next([[`item:${from.id}`, entry]]);
       const [, upd] = await this.db.batch([
         this.db.prepare(`INSERT INTO review_queue_history (seq, ref, entry_json, prev_hash, entry_hash)
           SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM review_queue_items WHERE id = ? AND version = ?)`).bind(...row, from.id, from.version),

@@ -18,6 +18,7 @@ import { requirePrincipal } from "../lib/admin.js";
 import { authorize } from "../lib/permissions.js";
 import { redactText, REASON_MAX } from "../lib/audit.js";
 import { transition } from "../lib/review-queue.js";
+import { holderAccess } from "../lib/holder-access.js";
 import { parseItemQuery, listItems } from "../lib/reviewer-list.js";
 import { D1ReviewQueue, resolutionProblem } from "../lib/review-queue-d1.js";
 
@@ -45,7 +46,7 @@ export const ITEM_PERMISSION = Object.freeze({
 
 const MAX_BODY = 4 * 1024;
 const REFUSAL_WINDOW_MS = 3600_000;
-const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
+export const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra },
 });
 
@@ -59,7 +60,7 @@ export async function handleReviewQueue(request, env, opts = {}) {
   const now = (opts.now || Date.now)();
   const store = new D1ReviewQueue(env.HEALTH_DB);
   const may = (permission) => authorize(auth.principal, permission, {}, { mode: auth.mode, now }).allow;
-  const caller = { store, now, auth, canRead: may(READ_PERMISSION), authorize: (_role, _action, type) => Object.hasOwn(ITEM_PERMISSION, type) && may(ITEM_PERMISSION[type]) };
+  const caller = { store, now, auth, holderLapsed: holderAccess(env.HEALTH_DB, { mode: auth.mode, now }), canRead: may(READ_PERMISSION), authorize: (_role, _action, type) => Object.hasOwn(ITEM_PERMISSION, type) && may(ITEM_PERMISSION[type]) };
   try {
     if (actions) return request.method === "POST" ? await act(request, env, id, caller) : json({ error: "method_not_allowed" }, 405, { allow: "POST" });
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
@@ -71,41 +72,61 @@ export async function handleReviewQueue(request, env, opts = {}) {
   }
 }
 
-const rows = (items, query, c) => listItems(items, query, { role: c.auth.user.role, user_id: c.auth.user.id, authorize: c.authorize, now: c.now });
+/** The ids of the items whose holder may no longer act on them. */
+async function lapsedHolders(items, c) {
+  const lapsed = new Set();
+  for (const i of items) {
+    if (i.state === "claimed" && i.holder !== c.auth.user.id && Object.hasOwn(ITEM_PERMISSION, i.type) && await c.holderLapsed(i.holder, ITEM_PERMISSION[i.type])) lapsed.add(i.id);
+  }
+  return lapsed;
+}
+const rows = async (items, query, c) => listItems(items, query, { role: c.auth.user.role, user_id: c.auth.user.id, authorize: c.authorize, now: c.now, lapsed: await lapsedHolders(items, c) });
 
 async function list(params, c) {
   const q = parseItemQuery(params);
   if (!q.ok) return json({ error: q.error, field: q.field }, 400);
-  const out = rows(await c.store.items(q.query.state), q.query, c);
+  const out = await rows(await c.store.items(q.query.state), q.query, c);
   return json({ items: out.rows, next_cursor: out.next_cursor, matched: out.matched });
 }
 
 async function one(id, c) {
   const item = await c.store.item(id);
   if (!item) return json({ error: "not_found" }, 404);
-  return json({ item: rows([item], { sort: "age", limit: 1 }, c).rows[0], history: await c.store.history(id) });
+  return json({ item: (await rows([item], { sort: "age", limit: 1 }, c)).rows[0], history: await c.store.history(id) });
+}
+
+/** { body } or { refused: Response }. A page on another site can only send this type after a preflight, which it does not pass. */
+export async function readBody(request, { max = MAX_BODY } = {}) {
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return { refused: json({ error: "json_required" }, 415) };
+  const text = await request.text();
+  if (text.length > max) return { refused: json({ error: "payload_too_large" }, 413) };
+  let body;
+  try { body = JSON.parse(text); } catch { body = null; }
+  return body && typeof body === "object" && !Array.isArray(body) ? { body } : { refused: json({ error: "invalid_json" }, 400) };
+}
+
+/** The version in If-Match, or null. */
+export const ifMatch = (request) => { const m = /^"?(\d{1,15})"?$/.exec(request.headers.get("if-match") || ""); return m ? Number(m[1]) : null; };
+
+/**
+ * An account without a review role tried to act. The log can be neither pruned
+ * nor erased with an account, so it gets one entry an hour for all such
+ * callers, without their id. The Worker log has it.
+ */
+export async function refuseWithoutRole(store, userId, action, now) {
+  console.warn("[review-queue] refused", JSON.stringify({ principal: userId, action: String(action ?? "").slice(0, 20) }));
+  if (!(await store.recorded("refused:no_review_role", now - REFUSAL_WINDOW_MS))) {
+    await store.append("refused:no_review_role", { action: "refused_without_role", actor: null, role: null, at: now, refused: "forbidden" });
+  }
+  return json({ error: "forbidden" }, 403);
 }
 
 async function act(request, env, id, c) {
-  // A page on another site can only send this type after a preflight, which it does not pass.
-  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return json({ error: "json_required" }, 415);
-  const text = await request.text();
-  if (text.length > MAX_BODY) return json({ error: "payload_too_large" }, 413);
-  let body;
-  try { body = JSON.parse(text); } catch { body = null; }
-  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid_json" }, 400);
-
+  const { body, refused } = await readBody(request);
+  if (refused) return refused;
   const user = c.auth.user;
-  if (!c.canRead) {
-    // No review role: the refusal is the same whether or not the item exists.
-    // This log can be neither pruned nor erased with an account, so it gets one
-    // entry an hour for all such callers, without their id. The Worker log has it.
-    console.warn("[review-queue] refused", JSON.stringify({ principal: user.id, action: String(body.type ?? "").slice(0, 20) }));
-    if (!(await c.store.recorded("refused:no_review_role", c.now - REFUSAL_WINDOW_MS))) {
-      await c.store.append("refused:no_review_role", { action: "refused_without_role", actor: null, role: null, at: c.now, refused: "forbidden" });
-    }
-    return json({ error: "forbidden" }, 403);
-  }
+  // The refusal is the same whether or not the item exists.
+  if (!c.canRead) return refuseWithoutRole(c.store, user.id, body.type, c.now);
   const item = await c.store.item(id);
   if (!item) return json({ error: "not_found" }, 404);
 
@@ -116,11 +137,11 @@ async function act(request, env, id, c) {
     reason: body.reason == null ? undefined : redactText(body.reason),
     resolved_by: link && /^[a-z_]{1,40}$/.test(link.kind) && /^[A-Za-z0-9_.:-]{1,80}$/.test(link.id) ? { kind: link.kind, id: link.id } : undefined,
   };
-  const match = /^"?(\d{1,15})"?$/.exec(request.headers.get("if-match") || "");
-  if (!match) return json({ error: "if_match_required" }, 428);
+  const version = ifMatch(request);
+  if (version == null) return json({ error: "if_match_required" }, 428);
 
   const entries = [];
-  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: Number(match[1]),
+  const out = transition(item, action, { actor: { user_id: user.id, role: user.role ?? null }, now: c.now, if_match: version, holder_lapsed: (await lapsedHolders([item], c)).has(id),
     authorize: c.authorize, writeAudit: (e) => { entries.push(e); } });
   const refuse = async (status, error, extra = {}) => {
     await c.store.append(`item:${id}`, { ...entries[0], after: undefined, resolution: undefined, refused: error });
@@ -135,5 +156,5 @@ async function act(request, env, id, c) {
     const cur = await c.store.item(id);
     return refuse(409, "stale_version", { current_version: cur.version, state: cur.state, holder: cur.holder });
   }
-  return json({ item: rows([out.item], { sort: "age", limit: 1 }, c).rows[0] });
+  return json({ item: (await rows([out.item], { sort: "age", limit: 1 }, c)).rows[0] });
 }

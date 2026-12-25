@@ -7,7 +7,8 @@ Status: **fixture-only.** It consists of:
 - UI payload examples: `test/fixtures/reviewer-api/payloads.golden.json`.
 
 The review-queue part has routes since #235 (`review-queue.md`, "Routes").
-Reports and incidents have no D1 adapter, migration or route here.
+Incidents have a D1 store and routes since #232 (`incidents.md`, "Routes").
+Reports have no D1 adapter, migration or route here.
 
 It builds on `report-record.js` (#335), `incidents.js` (#344) and
 `review-queue.js` (#361). This branch carries all three by merge until they land.
@@ -78,7 +79,7 @@ Parameters arrive as `URLSearchParams`. An unknown or repeated parameter, or a b
 
 - Only incidents inside the session's scope are listed or counted in `matched`.
 - A row is a summary: id, status, severity, subject `{ type, id }`, class, kind, times, `age_ms`, `event_count`, attribution status, assignee and version. Events, snapshots, history and disposition text come only from the detail read.
-- **Assignment** is set by `assignIncident` (above). The default policy, `self_only`, lets a reviewer take an unassigned incident and hand it back; assigning someone else needs the owner to choose `any_reviewer` (#232/#225).
+- **Assignment** is set by `assignIncident` (above). The default policy, `self_only`, lets a reviewer take an unassigned incident and hand it back; assigning someone else needs the owner to choose `any_reviewer` (#232/#225). When the assignee may no longer act on the incident (suspended, deleted, or without the role for that subject), another reviewer can clear the assignment or take it; the entry has `takeover: "holder_without_access"`.
 
 **Review queue** (`GET /api/v1/review/items`, #235):
 

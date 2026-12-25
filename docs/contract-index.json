@@ -551,6 +551,14 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
+   "slot": "0073",
+   "file": "0073_review_incidents.sql",
+   "status": "main",
+   "owner_issue": 232,
+   "note": "claimed on #200 (issuecomment-8013319949); reviewer incidents, their events and the scan's place per cohort; history goes into review_queue_history (0053); unused unless REVIEW_INCIDENTS_ENABLED is \"true\"",
+   "sha256": "76ffa1ad650ad1159e9a74b69969db9237781b7203a62b4af919b8cb4d87cd4f"
+  },
+  {
    "slot": "0066",
    "file": "0066_portfolio_risk_runs.sql",
    "status": "main",
@@ -1516,6 +1524,24 @@
    "status": "implemented"
   },
   {
+   "name": "review_incidents",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_events",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_cursors",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
    "name": "portfolio_lookthrough_runs",
    "owner_issue": 230,
    "migration": "0066",
@@ -1876,6 +1902,48 @@
    "status": "planned",
    "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
    "pr": 1009
+  },
+  {
+   "route": "/api/v1/review/history",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/acknowledge",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/actions",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/attribution/replay",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
   },
   {
    "route": "/api/v1/review/items",

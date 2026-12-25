@@ -4,7 +4,7 @@
   "files": {
     "account-login.js": 1,
     "admin-nodes.js": 1,
-    "admin-review-queue.js": 1,
+    "admin-review-common.js": 1,
     "admin.js": 1,
     "ai-auditor.js": 1,
     "api-keys.js": 1,
@@ -53,7 +53,7 @@
   "reasons": {
     "account-login.js": "credentialed",
     "admin-nodes.js": "credentialed",
-    "admin-review-queue.js": "credentialed",
+    "admin-review-common.js": "credentialed",
     "admin.js": "credentialed",
     "ai-auditor.js": "mutating",
     "api-keys.js": "credentialed",

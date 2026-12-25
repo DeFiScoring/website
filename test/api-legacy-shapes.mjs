@@ -198,9 +198,21 @@ const assetAbs = new Set(ASSET_MODULES.map((m) => path.join(root, "worker", m)))
 // other), so the asset-risk modules its handlers reach (#222 evidence) are checked
 // like a direct import: by the guard on its dispatch below.
 const V1_ENTRY = path.join(root, "worker/handlers/v1/index.js");
+// A scheduled job answers no request, so it may read asset-risk records. It counts as
+// one only when every name the router imports from it is used inside scheduled() alone.
+const scheduledAt = indexSrc.search(/^  async scheduled\(/m);
+const outsideJobs = scheduledAt < 0 ? indexSrc : indexSrc.slice(0, scheduledAt) + indexSrc.slice(indexSrc.indexOf("\n  },\n", scheduledAt));
+const jobOnly = (dep) => {
+  const names = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
+    .filter((m) => path.resolve(path.dirname(indexFile), m[2]) === dep)
+    .flatMap((m) => m[1].split(",").map((x) => x.trim().split(/\s+as\s+/).pop()).filter(Boolean));
+  const rest = outsideJobs.replace(/^\s*import\s[^'"]*['"][^'"]+['"];?/gm, "");
+  return names.length > 0 && names.every((n) => !new RegExp(`\\b${n}\\b`).test(rest));
+};
 const viaLegacy = [];
 for (const dep of importsOf(indexFile)) {
   if (assetAbs.has(dep) || dep === V1_ENTRY) continue; // a direct import is checked by its dispatch below
+  if (jobOnly(dep)) continue;
   const seen = new Set(), stack = [dep];
   while (stack.length) {
     const f = stack.pop();
