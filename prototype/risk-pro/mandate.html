@@ -85,7 +85,7 @@ ast_bbb,1</textarea>
 <section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div><button id="decision-pair" type="button" hidden>Download decision comparison</button><div id="attached-report" hidden></div></section>
 </div>
 </main>
-<script type="application/json" id="data">{"at":"2026-12-10T00:00:00Z","prior":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v3","threshold":{"percent":"80","op":"gt"},"schema":"mandate/1"},"next":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v4 (proposed)","threshold":{"percent":"60","op":"gt"},"schema":"mandate/1"},"positions":[{"asset_id":"ast_aaa","position_id":"Issuer A notes","value":"8004","groups":{"issuer":"Issuer A","custodian":"Custodian K","oracle":"Oracle O1","bridge":"none","market":"Market M1","asset":"Issuer A notes"}},{"asset_id":"ast_bbb","position_id":"Issuer B fund","value":"1996","groups":{"issuer":"Issuer B","custodian":"Custodian K","oracle":"Oracle O2","bridge":"Bridge X","market":"Market M2","asset":"Issuer B fund"}}],"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt","excepted":true,"exception":{"id":"EX-12","state":"approved","assigned_to":"Reviewer R-4","expires_at":"2026-12-31T00:00:00Z","trace":[{"at":"2026-12-02","by":"M-2","action":"requested"},{"at":"2026-12-03","by":"R-4","action":"approved"}]}},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"dry":{"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"proposed":{"policy_id":"POL-7","policy_version":"v4 (proposed)","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"3/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"3/5","op":"gt"}],"unassessed":[]},"changes":[{"key":"Issuer A","group_by":"issuer","before":"breach","after":"breach","changed":false},{"key":"Issuer B","group_by":"issuer","before":"clear","after":"clear","changed":false}],"accepted":false},"unknown":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","decisions":[{"key":"Issuer A","state":"indeterminate","reason":"missing_valuation","known_share":"2001/2500","missing_positions":1},{"key":"Issuer B","state":"indeterminate","reason":"missing_valuation","known_share":"499/2500","missing_positions":1},{"key":"Issuer C","state":"indeterminate","reason":"missing_valuation","known_share":"0","missing_positions":1}],"unassessed":["Unpriced vault share"]},"preview":{"value":"Compare a draft investment policy against the current revision and export the decision record."},"evidence_ids":["EV-X7-EXPOSURE","EV-X7-POLICY"],"exactCases":[{"share":"80.00%","state":"clear"},{"share":"80.04%","state":"breach"},{"share":"80.06%","state":"breach"}]}</script>
+<script type="application/json" id="data">{"at":"2026-12-10T00:00:00Z","prior":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v3","threshold":{"percent":"80","op":"gt"},"schema":"mandate/2"},"next":{"id":"POL-7","owner":"Portfolio manager M-2","effective_from":"2026-01-01T00:00:00Z","scope":{"group_by":"issuer"},"denominator":"portfolio_value","severity":"breach","override_expiry_days":30,"required_review":"Risk committee","version":"v4 (proposed)","threshold":{"percent":"60","op":"gt"},"schema":"mandate/2"},"positions":[{"asset_id":"ast_aaa","position_id":"Issuer A notes","value":"8004","groups":{"issuer":"Issuer A","custodian":"Custodian K","oracle":"Oracle O1","bridge":"none","market":"Market M1","asset":"Issuer A notes"}},{"asset_id":"ast_bbb","position_id":"Issuer B fund","value":"1996","groups":{"issuer":"Issuer B","custodian":"Custodian K","oracle":"Oracle O2","bridge":"Bridge X","market":"Market M2","asset":"Issuer B fund"}}],"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","override_expiry_days":30,"required_review":"Risk committee","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt","excepted":true,"exception":{"id":"EX-12","state":"approved","assigned_to":"Reviewer R-4","expires_at":"2026-12-31T00:00:00Z","trace":[{"at":"2026-12-02","by":"M-2","action":"requested"},{"at":"2026-12-03","by":"R-4","role":"Risk committee","action":"approved"}]}},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"dry":{"current":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","override_expiry_days":30,"required_review":"Risk committee","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"4/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"4/5","op":"gt"}],"unassessed":[]},"proposed":{"policy_id":"POL-7","policy_version":"v4 (proposed)","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","override_expiry_days":30,"required_review":"Risk committee","decisions":[{"key":"Issuer A","state":"breach","share":"2001/2500","threshold":"3/5","op":"gt"},{"key":"Issuer B","state":"clear","share":"499/2500","threshold":"3/5","op":"gt"}],"unassessed":[]},"changes":[{"key":"Issuer A","group_by":"issuer","before":"breach","after":"breach","changed":false},{"key":"Issuer B","group_by":"issuer","before":"clear","after":"clear","changed":false}],"accepted":false},"unknown":{"policy_id":"POL-7","policy_version":"v3","group_by":"issuer","denominator":"portfolio_value","at":"2026-12-10T00:00:00Z","override_expiry_days":30,"required_review":"Risk committee","decisions":[{"key":"Issuer A","state":"indeterminate","reason":"missing_valuation","known_share":"2001/2500","missing_positions":1},{"key":"Issuer B","state":"indeterminate","reason":"missing_valuation","known_share":"499/2500","missing_positions":1},{"key":"Issuer C","state":"indeterminate","reason":"missing_valuation","known_share":"0","missing_positions":1}],"unassessed":["Unpriced vault share"]},"preview":{"value":"Compare a draft investment policy against the current revision and export the decision record."},"evidence_ids":["EV-X7-EXPOSURE","EV-X7-POLICY"],"exactCases":[{"share":"80.00%","state":"clear"},{"share":"80.04%","state":"breach"},{"share":"80.06%","state":"breach"}]}</script>
 <script>
 
 const DATA = JSON.parse(document.getElementById("data").textContent);
@@ -127,12 +127,12 @@ const currentSection = () => mandateSection;
     return [a.n * 10n ** BigInt(s - a.s), b.n * 10n ** BigInt(s - b.s), s];
   }
   function format({ n, s }) {
-    const neg = n < 0n;
-    let digits = (neg ? -n : n).toString().padStart(s + 1, "0");
+    const neg2 = n < 0n;
+    let digits = (neg2 ? -n : n).toString().padStart(s + 1, "0");
     let out = s ? digits.slice(0, -s) + "." + digits.slice(-s) : digits;
     if (s) out = out.replace(/0+$/, "").replace(/\.$/, "");
     if (out === "0") return "0";
-    return (neg ? "-" : "") + out;
+    return (neg2 ? "-" : "") + out;
   }
   function mul(a, b) {
     const x = parse(a), y = parse(b);
@@ -193,9 +193,9 @@ const currentSection = () => mandateSection;
   }
   function aoutput(out, instance) {
     abytes(out, void 0, "output");
-    const min = instance.outputLen;
-    if (!(out.length >= min)) {
-      throw new RangeError('"output" expected length >= ' + min);
+    const min2 = instance.outputLen;
+    if (!(out.length >= min2)) {
+      throw new RangeError('"output" expected length >= ' + min2);
     }
   }
   function clean(...arrays) {
@@ -656,12 +656,12 @@ const currentSection = () => mandateSection;
     }
     /** Decimal text at `scale` places, half away from zero; display only. */
     toFixed(scale = 6) {
-      const neg = this.n < 0n, n = neg ? -this.n : this.n, p = 10n ** BigInt(scale);
+      const neg2 = this.n < 0n, n = neg2 ? -this.n : this.n, p = 10n ** BigInt(scale);
       let q3 = n * p / this.d;
       const r = n * p % this.d;
       if (r * 2n >= this.d) q3 += 1n;
       const s = q3.toString().padStart(scale + 1, "0");
-      return (neg && q3 !== 0n ? "-" : "") + (scale ? s.slice(0, -scale) + "." + s.slice(-scale) : s);
+      return (neg2 && q3 !== 0n ? "-" : "") + (scale ? s.slice(0, -scale) + "." + s.slice(-scale) : s);
     }
     toJSON() {
       return this.toString();
@@ -872,8 +872,105 @@ const currentSection = () => mandateSection;
     return { ok: false, error, http, ...detail };
   }
 
+  // worker/lib/scenarios.js
+  var PROVISIONAL = "template:provisional (until #113 parameters)";
+  var TEMPLATES = Object.freeze([
+    {
+      id: "peg_loss",
+      version: 1,
+      status: "active",
+      name: "Peg loss",
+      description: "A pegged asset trades at a stated discount to its peg for the horizon.",
+      horizon: { unit: "days", default: "7", min: "1", max: "90" },
+      parameters: [
+        { key: "asset_id", unit: "canonical asset id", kind: "id", prefix: "ast_" },
+        {
+          key: "discount",
+          unit: "fraction of peg",
+          kind: "decimal",
+          default: "0.05",
+          min: "0",
+          max: "1",
+          range: ["0.02", "0.1"],
+          source: PROVISIONAL
+        }
+      ],
+      not_modelled: [
+        "recovery of the peg within the horizon",
+        "second-order effects on other assets or protocols",
+        "liquidations triggered by the price change",
+        "redemption at par by the issuer"
+      ]
+    },
+    {
+      id: "liquidity_withdrawal",
+      version: 1,
+      status: "active",
+      name: "Liquidity withdrawal",
+      description: "Exit capacity for an asset falls by a stated fraction for the horizon.",
+      horizon: { unit: "days", default: "7", min: "1", max: "90" },
+      parameters: [
+        { key: "asset_id", unit: "canonical asset id", kind: "id", prefix: "ast_" },
+        {
+          key: "withdrawal_fraction",
+          unit: "fraction of depth",
+          kind: "decimal",
+          default: "0.5",
+          min: "0",
+          max: "1",
+          range: ["0.25", "0.75"],
+          source: PROVISIONAL
+        }
+      ],
+      not_modelled: [
+        "price impact or change in value",
+        "other holders competing for the same exit capacity",
+        "issuer redemption gates or queues"
+      ]
+    },
+    {
+      id: "oracle_interruption",
+      version: 1,
+      status: "active",
+      name: "Oracle interruption",
+      description: "A named price feed is stale, or reads below the market by a stated deviation, for the horizon.",
+      horizon: { unit: "hours", default: "24", min: "1", max: "168" },
+      parameters: [
+        { key: "feed_id", unit: "feed id", kind: "id" },
+        { key: "mode", unit: "enum", kind: "enum", values: ["deviation", "stale"], default: "deviation" },
+        {
+          key: "deviation",
+          unit: "fraction below market",
+          kind: "decimal",
+          default: "0.1",
+          min: "0",
+          max: "0.9",
+          range: ["0.05", "0.2"],
+          source: PROVISIONAL
+        }
+      ],
+      not_modelled: [
+        "market price movement while the feed is stale",
+        "keeper or liquidator behaviour",
+        "protocol circuit breakers or fallback oracles",
+        "cascading liquidations across protocols"
+      ]
+    }
+  ]);
+  var DEBT_HELD_CONSTANT = Object.freeze({
+    key: "debt_held_constant",
+    value: "true",
+    unit: "flag",
+    source: "lending positions: the shock moves the collateral; the debt asset is not recorded, so its value does not move"
+  });
+  function canonicalJson(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
+    return "{" + Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => JSON.stringify(k) + ":" + canonicalJson(v[k])).join(",") + "}";
+  }
+
   // worker/lib/risk/mandate.js
-  var MANDATE_VERSION = "mandate/1";
+  var MANDATE_VERSION = "mandate/2";
   var q2 = Q.of;
   var ZERO = q2(0);
   var GROUPS = ["issuer", "custodian", "oracle", "bridge", "market", "asset"];
@@ -892,6 +989,8 @@ const currentSection = () => mandateSection;
     if (!p.owner) errs.push("owner_required");
     if (!p.threshold || !/^\d+(\.\d+)?$/.test(String(p.threshold.percent)) || !["gt", "ge"].includes(p.threshold.op)) errs.push("threshold_invalid");
     if (!["info", "warn", "breach"].includes(p.severity)) errs.push("severity_invalid");
+    if (!Number.isInteger(p.override_expiry_days) || p.override_expiry_days < 0) errs.push("override_expiry_days_invalid");
+    if (typeof p.required_review !== "string" || !p.required_review.trim()) errs.push("required_review_missing");
     if (errs.length) return { ok: false, errors: errs };
     return {
       ok: true,
@@ -939,13 +1038,31 @@ const currentSection = () => mandateSection;
       }
     };
   }
-  function evaluatePolicy(policy, positions, { at }) {
+  function evaluatePolicy(policy, listed, { at }) {
     const by = policy.scope.group_by;
-    const basis = { policy_id: policy.id, policy_version: policy.version, group_by: by, denominator: policy.denominator, at };
+    const basis = {
+      policy_id: policy.id,
+      policy_version: policy.version,
+      group_by: by,
+      denominator: policy.denominator,
+      at,
+      override_expiry_days: policy.override_expiry_days ?? null,
+      required_review: policy.required_review ?? null
+    };
     const cutoff = Date.parse(at);
     if (!Number.isFinite(cutoff)) return { ...basis, state: "indeterminate", reason: "invalid_cutoff", decisions: [] };
     if (Date.parse(policy.effective_from) > cutoff || policy.effective_to && Date.parse(policy.effective_to) <= cutoff)
       return { ...basis, state: "not_effective", decisions: [] };
+    const { positions, unusable } = checkPositions(listed);
+    if (unusable.length) {
+      const keys2 = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+      return {
+        ...basis,
+        decisions: keys2.map((key) => ({ key, state: "indeterminate", reason: unusable[0].reason })),
+        unusable,
+        unassessed: [...new Set(unusable.map((u) => u.position_id))]
+      };
+    }
     const group = (p) => p.assessed === false ? null : p.groups?.[by] || null;
     const unassessed = positions.filter((p) => p.value == null || !group(p)).map((p) => p.position_id);
     const valued = positions.filter((p) => p.value != null);
@@ -970,6 +1087,26 @@ const currentSection = () => mandateSection;
       return { key: k, state: hit(share) ? "breach" : "clear", share: share.toString(), threshold: pct.toString(), op: policy.threshold.op };
     });
     return { ...basis, decisions, unassessed };
+  }
+  function checkPositions(listed) {
+    const byId = /* @__PURE__ */ new Map(), unusable = [];
+    for (const p of listed) {
+      const terms = canonicalJson(p), prior = byId.get(p.position_id);
+      if (!prior) byId.set(p.position_id, { p, terms });
+      else if (prior.terms !== terms) unusable.push({ position_id: p.position_id, reason: "conflicting_position" });
+    }
+    const positions = [...byId.values()].map((x) => x.p);
+    for (const p of positions) {
+      if (p.value == null) continue;
+      let value = null;
+      try {
+        value = q2(p.value);
+      } catch {
+      }
+      if (!value || value.cmp(0) < 0) unusable.push({ position_id: p.position_id, reason: value ? "negative_value" : "invalid_value" });
+    }
+    unusable.sort((a, b) => a.position_id + a.reason < b.position_id + b.reason ? -1 : 1);
+    return { positions, unusable };
   }
   function comparisonRows(original, revised) {
     const rows = /* @__PURE__ */ new Map();

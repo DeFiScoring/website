@@ -39,6 +39,8 @@
  */
 import { positionAmounts, fromRaw } from './univ3-math.js';
 
+import { incompleteRecords, listOf, hasDate, nonNegative } from './class-records.js';
+
 export const POSITION_TYPES = Object.freeze(['receipt', 'lst', 'lp', 'bridged']);
 export const FACTORS = Object.freeze(['counterparty', 'leverage', 'slashing', 'depeg', 'bridge']);
 export const DIMENSIONS = Object.freeze(['underlying', ...FACTORS]);
@@ -287,7 +289,7 @@ export function depegFeature(series, threshold) {
 
 /** Largest single operator share of the validator set. */
 export function operatorConcentration(operators) {
-  const xs = (operators || []).filter((o) => fin(o.stake) && o.stake >= 0);
+  const xs = listOf(operators).filter((o) => o && fin(o.stake) && o.stake >= 0);
   const tot = xs.reduce((s, o) => s + o.stake, 0);
   if (!xs.length || tot <= 0) return null;
   return { top_share: Math.max(...xs.map((o) => o.stake)) / tot, operators: xs.length };
@@ -346,11 +348,17 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
   let lower = 0;
 
   // 1. Look-through: legs for an LP, edges for everything else.
-  let weights;
+  let weights, valuation = null;
+  let lookEdges = [];
   if (p.position_type === 'lp') {
+    // A pool state observed after the evaluation time was not known at it (#621).
+    if (p.pool?.as_of && ms(p.pool.as_of) > ms(as_of)) return { ...base, subject_state: 'unresolved_underlying', reason: 'pool_state_after_evaluation_time', reason_code: 'required_dimension_insufficient', dimensions: [], factors: {}, weights: [], notes };
     const legs = lpLegs(p.pool || {});
     if (!legs) return { ...base, subject_state: 'unresolved_underlying', reason: 'pool_state_unusable', reason_code: 'required_dimension_insufficient', dimensions: [], factors: {}, weights: [], notes };
     weights = legs.filter((l) => l.amount > 0).map((l) => ({ subject_id: l.subject_id, amount: l.amount }));
+    // Both legs come from one pool-state read: name it, so the valuation source is never implied.
+    valuation = { method: 'pool_state', source: p.pool?.source ?? null, as_of: p.pool?.as_of ?? null };
+    if (!dated(p.pool)) { lower++; notes.push('lp_pool_state_unsourced'); }
   } else {
     const index = lookthroughIndex(edges, as_of);
     if (!index.get(p.subject_id)?.length) {
@@ -364,6 +372,7 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     const old = r.edges_used.filter((e) => (t - ms(e.observed_at)) / DAY > P.traversal.max_edge_age_days);
     if (old.length) return { ...base, subject_state: 'withheld', reason: 'exchange_rate_stale', reason_code: 'input_stale', edges: old.map((e) => e.ref), dimensions: [], factors: {}, weights: [], notes };
     weights = r.weights.map((w) => ({ subject_id: w.subject_id, units_per_unit: w.units_per_unit, paths: w.paths }));
+    lookEdges = r.edges_used;
     if (r.depth > 1) { lower++; notes.push('multi_hop_lookthrough'); }
   }
 
@@ -411,7 +420,8 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     if (!dated(c) || !['instant', 'queue', 'none'].includes(c.redemption)) push('counterparty', 'insufficient', null, { reason: 'redemption_path_unknown' });
     else {
       const red = c.redemption === 'instant' ? P.counterparty.instant_severity : c.redemption === 'none' ? P.counterparty.no_redemption_severity
-        : fin(c.queue_days) ? P.counterparty.instant_severity + c.queue_days * P.counterparty.queue_severity_per_day : null;
+        : nonNegative(c.queue_days) ? P.counterparty.instant_severity + c.queue_days * P.counterparty.queue_severity_per_day : null;
+      if (typeof c.eoa_upgrade !== 'boolean') { lower++; notes.push('upgrade_control_unstated'); }
       if (red === null) push('counterparty', 'insufficient', null, { reason: 'queue_length_unknown' });
       else push('counterparty', 'assessed', Math.max(red, c.eoa_upgrade ? P.counterparty.eoa_upgrade_severity : 0), { redemption: c.redemption, queue_days: c.queue_days ?? null, eoa_upgrade: !!c.eoa_upgrade, as_of: c.as_of, source: c.source });
     }
@@ -423,7 +433,11 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     else {
       const lev = l.recursive ? loopLeverage(l.ltv, l.loops) : fin(l.stated_leverage) ? l.stated_leverage : null;
       if (!fin(lev) || lev < 1) push('leverage', 'insufficient', null, { reason: 'leverage_not_computable' });
-      else push('leverage', 'assessed', (lev - 1) / (P.leverage.full_severity_leverage - 1) * 100, { leverage: Math.round(lev * 1e6) / 1e6, recursive: !!l.recursive, as_of: l.as_of, source: l.source });
+      else push('leverage', 'assessed', (lev - 1) / (P.leverage.full_severity_leverage - 1) * 100, { leverage: Math.round(lev * 1e6) / 1e6, recursive: !!l.recursive,
+        // Leverage = gross exposure ÷ holder equity, both per unit of equity committed.
+        basis: l.recursive ? { numerator: 'gross_exposure', denominator: 'initial_equity', method: 'geometric_loop', ltv: l.ltv, loops: l.loops }
+          : { numerator: 'gross_exposure', denominator: 'equity', method: 'stated' },
+        as_of: l.as_of, source: l.source });
     }
   } else push('leverage', 'not_applicable', null);
 
@@ -431,18 +445,24 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
     const s = F.slashing;
     const conc = s && operatorConcentration(s.operators);
     if (!dated(s) || !conc || !Array.isArray(s.history)) push('slashing', 'insufficient', null, { reason: 'validator_set_unknown' });
+    // An operator whose stake cannot be read may be the largest one.
+    else if (incompleteRecords(s.operators, (o) => nonNegative(o.stake))) push('slashing', 'insufficient', null, { reason: 'validator_set_incomplete' });
     else {
       const concSev = conc.top_share > P.slashing.concentration_limit ? P.slashing.concentration_severity : P.slashing.base_severity;
-      const histSev = s.history.length && !s.insurance_covers ? P.slashing.history_severity : P.slashing.base_severity;
+      const histSev = s.history.length && s.insurance_covers !== true ? P.slashing.history_severity : P.slashing.base_severity;
       push('slashing', 'assessed', Math.max(concSev, histSev),
-        { top_operator_share: Math.round(conc.top_share * 1e6) / 1e6, operators: conc.operators, slashing_events: s.history.length, as_of: s.as_of, source: s.source });
+        { top_operator_share: Math.round(conc.top_share * 1e6) / 1e6, operators: conc.operators, slashing_events: s.history.length,
+          // The staking relationship(s) this validator evidence is about: the receipt edges on the look-through path.
+          staking_edges: lookEdges.filter((e) => e.kind === 'receipt_of' || e.kind === 'underlying_of').map((e) => e.ref),
+          as_of: s.as_of, source: s.source });
     }
   } else push('slashing', 'not_applicable', null);
 
   if (app.depeg) {
     const dp = F.depeg;
-    const feat = dp && depegFeature((dp.series || []).filter((x) => x && ms(x.t) <= t), P.depeg.threshold);
+    const feat = dp && depegFeature(listOf(dp.series).filter((x) => x && ms(x.t) <= t), P.depeg.threshold);
     if (!dated(dp) || !feat) push('depeg', 'insufficient', null, { reason: 'discount_series_missing' });
+    else if (incompleteRecords(dp.series, (x) => hasDate(x.t) && fin(x.discount))) push('depeg', 'insufficient', null, { reason: 'discount_series_incomplete' });
     else if (stale(dp, P.depeg.max_age_days)) push('depeg', 'stale', null, { reason: 'discount_series_stale', as_of: dp.as_of });
     else push('depeg', 'assessed', Math.max(feat.max_discount / P.depeg.full_severity_discount * 100, feat.longest_below_days / P.depeg.full_severity_days * 100), { ...feat, as_of: dp.as_of, source: dp.source });
   } else push('depeg', 'not_applicable', null);
@@ -450,21 +470,25 @@ export function evaluatePosition(p, { edges, ratings, P, as_of }) {
   if (app.bridge) {
     const b = F.bridge;
     const smSev = b && P.bridge.security_model_severity[b.security_model];
-    if (!dated(b) || !fin(smSev) || !Array.isArray(b.incidents) || !b.incidents_reviewed_as_of) push('bridge', 'insufficient', null, { reason: 'bridge_security_unknown' });
+    if (!dated(b) || !fin(smSev) || !Array.isArray(b.incidents) || !hasDate(b.incidents_reviewed_as_of)) push('bridge', 'insufficient', null, { reason: 'bridge_security_unknown' });
+    else if (ms(b.incidents_reviewed_as_of) > t) push('bridge', 'insufficient', null, { reason: 'incident_review_after_evaluation_time' });
+    // An incident without a date or source is not "no incident recorded".
+    else if (incompleteRecords(b.incidents, (i) => hasDate(i.date) && i.source)) push('bridge', 'insufficient', null, { reason: 'incident_record_incomplete' });
     // A multisig bridge's signer threshold is its security; unknown is insufficient, never "enough signers".
     else if (b.security_model === 'multisig' && !fin(b.threshold)) push('bridge', 'insufficient', null, { reason: 'multisig_threshold_unknown' });
     else {
-      const recent = b.incidents.filter((i) => i.date && i.source && ms(i.date) <= t && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
-      const incSev = !recent.length ? 0 : recent.some((i) => !i.remediated) ? P.bridge.unremediated_severity : P.bridge.remediated_severity;
+      const recent = b.incidents.filter((i) => ms(i.date) <= t && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
+      const incSev = !recent.length ? 0 : recent.some((i) => i.remediated !== true) ? P.bridge.unremediated_severity : P.bridge.remediated_severity;
       const signers = b.security_model === 'multisig' && fin(b.threshold) && b.threshold < P.bridge.min_signers ? P.bridge.few_signers_severity : 0;
       push('bridge', 'assessed', Math.max(smSev, incSev, signers), {
         security_model: b.security_model, canonical: !!b.canonical, incidents_in_lookback: recent.length,
+        bridge_id: b.bridge_id ?? null, bridge_edges: lookEdges.filter((e) => e.kind === 'bridged_from').map((e) => e.ref),
         statement: recent.length ? null : `No bridge incident recorded as of ${String(b.incidents_reviewed_as_of).slice(0, 10)}.`, as_of: b.as_of, source: b.source,
       });
     }
   } else push('bridge', 'not_applicable', null);
 
-  return { ...base, subject_state: 'assessable', weights, dimensions: dims, factors, notes, confidence_level: LEVELS[Math.max(0, 2 - lower)] };
+  return { ...base, subject_state: 'assessable', weights, ...(valuation ? { valuation } : {}), dimensions: dims, factors, notes, confidence_level: LEVELS[Math.max(0, 2 - lower)] };
 }
 
 /** decide() input for an assessable position; null otherwise. */

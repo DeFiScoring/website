@@ -4,6 +4,7 @@
  "rules": {
   "migration_allocation": "Ask on #200 before using a slot. The first request in that thread keeps a contested slot; a later one moves to the next free number. A slot on main is never renumbered or removed, because production may have applied it (migrations are applied by hand with npm run migrate:remote).",
   "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
+  "worker_routes": "Every route of worker/index.js and the one module that answers it is in docs/worker-routes.json, checked by test/worker-routes.mjs (#532). A new route, or a handler that moves, updates its row there.",
   "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
   "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
   "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one. The change that puts a file in migrations/ sets its entry to main and records the sha256: a file whose entry is still planned (migration-not-promoted) or main without a sha256 (migration-no-checksum) fails the check, because nothing would hold its bytes (#560). The checksums are in the same tree as the migrations, so the checker also compares migrations/ with a trusted base commit (--base or CONTRACT_INDEX_BASE): a file the base has keeps its bytes, name and slot, and only additions pass. tests.yml fetches a pull request's base commit and passes it to npm test; an empty CONTRACT_INDEX_BASE (a push) is no base.",
@@ -398,42 +399,42 @@
   {
    "slot": "0046",
    "file": "0046_model_transition_guards.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 176,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/models/proposed-transition-guards.sql here unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/models/proposed-transition-guards.sql, header rewritten, SQL unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)",
+   "sha256": "0f8379c055aa34eb254f074edf7935ad69504f8e4b28712eab60055551bf2b25"
   },
   {
    "slot": "0047",
    "file": "0047_risk_snapshot_integrity.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 179,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql here unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql, header rewritten, SQL unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events",
+   "sha256": "2e8ef32a6b192089390aa320d24a694475948f47dd71fed1ccf5f00f7523ac36"
   },
   {
    "slot": "0048",
    "file": "0048_override_conditions.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 525,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; critical-condition columns on risk_overrides with the vocabulary as a trigger, and a trigger that refuses unreadable dates (#184)",
+   "sha256": "d20e522a51a046566998e79cc17668f407119af4e4fc747f62172ae1e689e979"
   },
   {
    "slot": "0049",
    "file": "0049_evidence_items.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 184,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/evidence-items/proposed-evidence-items.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/evidence-items/proposed-evidence-items.sql, header rewritten, SQL unchanged",
+   "sha256": "48cd829e81681a7adb73ed653c822f3e0615be49536d82a5244b700fce8f5774"
   },
   {
    "slot": "0050",
    "file": "0050_revision_kinds.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 252,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-history/proposed-revision-kinds.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/model-history/proposed-revision-kinds.sql, header rewritten, SQL unchanged",
+   "sha256": "e0be9879478aa7d70ebec703081e9e23d7ad9f4080fe90954ddbcabe81fdfe62"
   },
   {
    "slot": "0051",
@@ -548,6 +549,70 @@
    "owner_issue": 233,
    "note": "claimed by DFS-20261222-S08 on #200 (issuecomment-7968849520), first free after 0063; saved_views: names and screen parameters, no result data; additive",
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
+  },
+  {
+   "slot": "0065",
+   "file": "0065_model_validations.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
+   "sha256": "47e3b20e8b752a1e4c5a7789f7d077bab9d0d01f735ef9b96ecafde2c6edcc21"
+  },
+  {
+   "slot": "0066",
+   "file": "0066_portfolio_risk_runs.sql",
+   "status": "main",
+   "owner_issue": 230,
+   "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
+   "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
+  },
+  {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
+  },
+  {
+   "slot": "0069",
+   "file": "0069_portfolio_views.sql",
+   "status": "main",
+   "owner_issue": 847,
+   "note": "claimed by DFS-20261223-S06N on #200 (issuecomment-8012332649); portfolio snapshot jobs and sealed views, append-only; additive",
+   "sha256": "8e14f41ae26ba77ce63c1ac277b12dae82e76b3c7d29cb3c5362a3192eeb50d9"
+  },
+  {
+   "slot": "0070",
+   "file": "0070_pro_reports.sql",
+   "status": "main",
+   "owner_issue": 779,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
+   "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
+  },
+  {
+   "slot": "0072",
+   "file": "0072_report_records.sql",
+   "status": "main",
+   "owner_issue": 234,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8013282353); report_records and report_record_events: stored reports with their inputs, hash and history; triggers keep a stored report fixed; additive, written only when REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS are set, both unset",
+   "sha256": "083adca97f5919bc8e8a7783a00014c605606c094a66d8305e2ea6b02d24b18d"
+  },
+  {
+   "slot": "0074",
+   "file": "0074_escrow_observations.sql",
+   "status": "main",
+   "owner_issue": 164,
+   "note": "claimed by DFS-20261223-S04 on #200 (issuecomment-8013517101); 0065-0073 are claimed by other open work; escrow_observations: balances locked behind bridged deployments, append-only, empty until a collector exists; additive",
+   "sha256": "503285a58a025d36e7e8eb5563e4a3fb6b92186f983549d956fdb2180c25373c"
+  },
+  {
+   "slot": "0078",
+   "file": "0078_role_name_guards.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
+   "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   }
  ],
  "tables": [
@@ -1025,73 +1090,73 @@
    "name": "roles",
    "owner_issue": 239,
    "migration": "0029",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "role_assignments",
    "owner_issue": 239,
    "migration": "0029",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "step_up_grants",
    "owner_issue": 242,
    "migration": "0030",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "step_up_consumptions",
    "owner_issue": 242,
    "migration": "0030",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "owner_bootstrap",
    "owner_issue": 243,
    "migration": "0031",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_transitions",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_verifications",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_shadow_reports",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "enrollment_criteria",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "endpoint_events",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "batch_guards",
    "owner_issue": 214,
    "migration": "0035",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "chain_credentials",
    "owner_issue": 210,
    "migration": "0033",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_overrides",
@@ -1343,19 +1408,19 @@
    "name": "evidence_items",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "evidence_item_reviews",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_snapshot_revision_kinds",
    "owner_issue": 252,
    "migration": "0050",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_deployments",
@@ -1501,9 +1566,147 @@
    "status": "implemented"
   },
   {
+   "name": "report_records",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "report_record_events",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_books",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_mandates",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_reviews",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_review_events",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_consent_receipts",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issue_jobs",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issued",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_grants",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_receipts",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_revocation_log",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_corrections",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_notices",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedules",
+   "owner_issue": 782,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedule_periods",
+   "owner_issue": 782,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "model_validations",
+   "owner_issue": 185,
+   "migration": "0065",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_lookthrough_runs",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_exposures",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "scenario_runs",
+   "owner_issue": 231,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_view_jobs",
+   "owner_issue": 847,
+   "migration": "0069",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_views",
+   "owner_issue": 847,
+   "migration": "0069",
+   "status": "implemented"
+  },
+  {
+   "name": "escrow_observations",
+   "owner_issue": 164,
+   "migration": "0074",
    "status": "implemented"
   }
  ],
@@ -1634,6 +1837,46 @@
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
   },
   {
+   "route": "/api/v1/assets/{id}/peers",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/compare",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/ratings",
+   "method": "GET",
+   "owner_issue": 217,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#217)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/timeline",
+   "method": "GET",
+   "owner_issue": 218,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
+  },
+  {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
+  },
+  {
    "route": "/api/v1/coverage",
    "method": "GET",
    "owner_issue": 167,
@@ -1647,24 +1890,56 @@
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/changelog",
+   "method": "GET",
+   "owner_issue": 185,
+   "pr": 331,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
   },
   {
    "route": "/api/v1/models/{id}/transitions",
    "method": "GET",
    "owner_issue": 176,
    "pr": 331,
-   "status": "planned",
-   "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1Models (#176, #185)"
+  },
+  {
+   "route": "/api/v1/models/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/coverage/history",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
+  },
+  {
+   "route": "/api/v1/revisions",
+   "method": "GET",
+   "owner_issue": 252,
+   "pr": 670,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES and dispatched by handleV1History (#252)"
   },
   {
    "route": "/api/v1/snapshots/latest",
@@ -1819,6 +2094,13 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/status",
+   "method": "GET",
+   "owner_issue": 820,
+   "status": "planned",
+   "note": "public; declared in STATUS_ROUTES (worker/handlers/v1/status.js), not in V1_ROUTES, and dispatched by handleV1 only when PUBLIC_STATUS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Contract: docs/data-contracts/public-status.md. Activation: the variable set (owner)"
+  },
+  {
    "route": "/api/v1/views",
    "method": "GET",
    "owner_issue": 233,
@@ -1854,6 +2136,202 @@
    "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
   },
   {
+   "route": "/api/v1/reports",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/verify",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "public; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "DELETE",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/download",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/verify",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/lookthrough",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/concentration",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/templates",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "public; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/run",
+   "method": "POST",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in, paid from pro; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/runs/{id}",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}",
+   "method": "DELETE",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/members/revert",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}",
+   "method": "DELETE",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/imports/{run_id}/confirm",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots",
+   "method": "POST",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/snapshots/{job_id}",
+   "method": "GET",
+   "owner_issue": 847,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolio-capacity",
+   "method": "GET",
+   "owner_issue": 1024,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolio-capacity",
+   "method": "POST",
+   "owner_issue": 1024,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_ROUTES (worker/handlers/portfolio-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migrations 0056, 0059 and 0069 applied, and the variable set (owner / session 03)"
+  },
+  {
    "route": "/api/admin/universe/changes",
    "method": "POST",
    "owner_issue": 241,
@@ -1868,6 +2346,41 @@
    "status": "planned",
    "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
    "pr": 1218
+  },
+  {
+   "route": "/api/admin/incidents",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, audit.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/models",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, model.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/nodes/{id}",
+   "method": "GET",
+   "owner_issue": 244,
+   "status": "planned",
+   "note": "staff, registry.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/universe",
+   "method": "GET",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
   }
  ],
  "contracts": [
@@ -3532,6 +4045,30 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "security-authz-sharing",
+   "test": "test/security-authz-sharing.mjs",
+   "pr": 944,
+   "status": "main",
+   "note": "38 checks; repaired and registered under #240"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-revocation-restore",
+   "test": "test/pro-revocation-restore.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "45 checks; registered under #240 for #751"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "revocation-ledger",
+   "test": "test/revocation-ledger.mjs",
+   "pr": 941,
+   "status": "main",
+   "note": "52 checks; registered under #240 for #531 and #751"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "action-pins",
    "test": "test/action-pins.mjs",
    "pr": 656,
@@ -3849,14 +4386,15 @@
    "file": "worker/index.js",
    "entry": "retire shared-secret POST /api/account/retention/run",
    "pr": 270,
-   "status": "requested",
-   "note": "session 08 deferred list"
+   "status": "carried",
+   "note": "removed by the #127 change that applies docs/handoffs/2026-12-18/S39-retire-retention-token.patch"
   },
   {
    "file": "worker/index.js",
    "entry": "POST /api/admin/step-up/{challenge,verify,cancel}",
    "pr": 340,
-   "status": "requested"
+   "status": "main",
+   "note": "carried by the console step-up pull request (#242)"
   },
   {
    "file": "worker/index.js",
@@ -4634,7 +5172,7 @@
    "file": "test/run.mjs",
    "entry": "membership-store-d1",
    "test": "test/membership-store-d1.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261218-S07: requested on #200 after the 0056 claim; anchor after proof-binding",
    "pr": 973
   },
@@ -4650,7 +5188,7 @@
    "file": "test/run.mjs",
    "entry": "crosswalk-store",
    "test": "test/crosswalk-store.mjs",
-   "status": "requested",
+   "status": "main",
    "pr": 983,
    "note": "DFS-20261218-S14: crosswalk findings and run ledger (#154), migration 0058; line text on #200 issuecomment-7824548349"
   },
@@ -4658,7 +5196,7 @@
    "file": "test/run.mjs",
    "entry": "shared-observation-store-d1",
    "test": "test/shared-observation-store-d1.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261218-S07: requested on #200 after the 0059 claim; anchor after membership-store-d1",
    "pr": 998
   },
@@ -4722,7 +5260,7 @@
    "file": "test/run.mjs",
    "entry": "intel-d1-schema",
    "test": "test/intel-d1-schema.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-architecture (or preview-isolation if #1141 has not landed)",
    "pr": 1143
   },
@@ -4730,7 +5268,7 @@
    "file": "test/run.mjs",
    "entry": "intel-r2-cas",
    "test": "test/intel-r2-cas.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-d1-schema",
    "pr": 1147
   },
@@ -4738,7 +5276,7 @@
    "file": "test/run.mjs",
    "entry": "intel-master-register",
    "test": "test/intel-master-register.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S07: requested on #200; anchor after intel-r2-cas",
    "pr": 1152
   },
@@ -4746,7 +5284,7 @@
    "file": "test/run.mjs",
    "entry": "intel-architecture",
    "test": "test/intel-architecture.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after preview-isolation",
    "pr": 1141
   },
@@ -4754,7 +5292,7 @@
    "file": "test/run.mjs",
    "entry": "intel-resources",
    "test": "test/intel-resources.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-architecture",
    "pr": 1144
   },
@@ -4762,7 +5300,7 @@
    "file": "test/run.mjs",
    "entry": "intel-isolation",
    "test": "test/intel-isolation.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S01: requested on #200; anchor after intel-resources",
    "pr": 1146
   },
@@ -4770,7 +5308,7 @@
    "file": "test/run.mjs",
    "entry": "intel-identities",
    "test": "test/intel-identities.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1142
   },
@@ -4778,7 +5316,7 @@
    "file": "test/run.mjs",
    "entry": "intel-redaction",
    "test": "test/intel-redaction.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-015): requested on #200; anchor: after intel-validate (standalone, offline, no migration, no binding)",
    "pr": 1155
   },
@@ -4786,7 +5324,7 @@
    "file": "test/run.mjs",
    "entry": "intel-ingest",
    "test": "test/intel-ingest.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-013): requested on #200; anchor: after intel-redaction; requires #1148 and #1149 (workerd)",
    "pr": 1157
   },
@@ -4794,15 +5332,39 @@
    "file": "test/run.mjs",
    "entry": "intel-runtime",
    "test": "test/intel-runtime.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1173
   },
   {
    "file": "test/run.mjs",
+   "entry": "intel-repo-index",
+   "test": "test/intel-repo-index.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1334
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-code-graph",
+   "test": "test/intel-code-graph.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1335
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-api-surface",
+   "test": "test/intel-api-surface.mjs",
+   "status": "main",
+   "note": "DFS-20261219-INT-S11: requested on #200; needs git history",
+   "pr": 1336
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-hardware",
    "test": "test/intel-hardware.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1176
   },
@@ -4810,7 +5372,7 @@
    "file": "test/run.mjs",
    "entry": "intel-model-registry",
    "test": "test/intel-model-registry.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding)",
    "pr": 1181
   },
@@ -4818,7 +5380,7 @@
    "file": "test/run.mjs",
    "entry": "intel-sandbox",
    "test": "test/intel-sandbox.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S17: requested on #200; anchor: any (standalone, no migration, no binding; live section needs Linux namespaces, otherwise reported as not run)",
    "pr": 1211
   },
@@ -4826,7 +5388,7 @@
    "file": "test/run.mjs",
    "entry": "intel-validate",
    "test": "test/intel-validate.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "S05 (INT-014): requested on #200; anchor: any (standalone, offline, no migration, no binding)",
    "pr": 1154
   },
@@ -4842,7 +5404,7 @@
    "file": "test/run.mjs",
    "entry": "intel-limits",
    "test": "test/intel-limits.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S02: requested on #200; anchor: after intel-identities (standalone, no migration, no binding)",
    "pr": 1145
   },
@@ -4858,7 +5420,7 @@
    "file": "test/run.mjs",
    "entry": "intel-finmath",
    "test": "test/intel-finmath.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-architecture",
    "pr": 1182
   },
@@ -4874,9 +5436,681 @@
    "file": "test/run.mjs",
    "entry": "intel-chainacct",
    "test": "test/intel-chainacct.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-numref",
    "pr": 1196
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ai-adapter",
+   "test": "test/ai-adapter.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "agent-orchestrator",
+   "test": "test/agent-orchestrator.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-pr-submit",
+   "test": "test/intel-pr-submit.mjs",
+   "pr": 1190,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-qualification-targets",
+   "test": "test/intel-qualification-targets.mjs",
+   "pr": 1331,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-qualification",
+   "test": "test/intel-qualification.mjs",
+   "pr": 1185,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cohort-schedule",
+   "test": "test/cohort-schedule.mjs",
+   "pr": 936,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-patch-verification",
+   "test": "test/intel-patch-verification.mjs",
+   "pr": 1279,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cron-completion",
+   "test": "test/cron-completion.mjs",
+   "pr": 945,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "cross-channel",
+   "test": "test/cross-channel.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "dependency-profiles",
+   "test": "test/dependency-profiles.mjs",
+   "pr": 902,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "deployment-chains",
+   "test": "test/deployment-chains.mjs",
+   "pr": 497,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "dev-keys",
+   "test": "test/dev-keys.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "heldout-eval",
+   "test": "test/heldout-eval.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "history-selectors-oracle",
+   "test": "test/history-selectors-oracle.mjs",
+   "pr": 1030,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-experiment-protocol",
+   "test": "test/intel-experiment-protocol.mjs",
+   "pr": 1200,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-verification-020-024",
+   "test": "test/intel-verification-020-024.mjs",
+   "pr": 1327,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-backup",
+   "test": "test/intel-backup.mjs",
+   "pr": 1158,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-ci-debugging-repair-specialist",
+   "test": "test/intel-ci-debugging-repair-specialist.mjs",
+   "pr": 1276,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failure-fingerprint",
+   "test": "test/intel-failure-fingerprint.mjs",
+   "pr": 1175,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-financial-risk-specialist",
+   "test": "test/intel-financial-risk-specialist.mjs",
+   "pr": 1272,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-curriculum",
+   "test": "test/intel-curriculum.mjs",
+   "pr": 1195,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-longitudinal-eval",
+   "test": "test/intel-longitudinal-eval.mjs",
+   "pr": 1189,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-repair-patterns",
+   "test": "test/intel-repair-patterns.mjs",
+   "pr": 1183,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-research-gaps",
+   "test": "test/intel-research-gaps.mjs",
+   "pr": 1193,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-root-causes",
+   "test": "test/intel-root-causes.mjs",
+   "pr": 1178,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-signature",
+   "test": "test/intel-signature.mjs",
+   "pr": 1148,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-experience-consolidation",
+   "test": "test/intel-experience-consolidation.mjs",
+   "pr": 1199,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-promotion",
+   "test": "test/intel-promotion.mjs",
+   "pr": 1202,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "launch-matrix",
+   "test": "test/launch-matrix.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-desktop-client",
+   "test": "test/mcp-desktop-client.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-server",
+   "test": "test/mcp-server.mjs",
+   "pr": 995,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "offline-packet",
+   "test": "test/offline-packet.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "plan-rights",
+   "test": "test/plan-rights.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-export-parity",
+   "test": "test/pro-export-parity.mjs",
+   "pr": 1029,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-renewal-economics",
+   "test": "test/pro-renewal-economics.mjs",
+   "pr": 1029,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "payer-ledger-do",
+   "test": "test/payer-ledger-do.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-usage",
+   "test": "test/pro-usage.mjs",
+   "pr": 996,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ratings-v2",
+   "test": "test/ratings-v2.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "refusal-metrics",
+   "test": "test/refusal-metrics.mjs",
+   "pr": 903,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "release-evidence-components",
+   "test": "test/release-evidence-components.mjs",
+   "pr": 1001,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-verify-259",
+   "test": "test/reliability-verify-259.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-verify-e",
+   "test": "test/reliability-verify-e.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-regenerate",
+   "test": "test/report-regenerate.mjs",
+   "pr": 900,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-render",
+   "test": "test/report-render.mjs",
+   "pr": 900,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-cap-quality",
+   "test": "test/residual-cap-quality.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-risk-batch2",
+   "test": "test/residual-risk-batch2.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-risk-ledgers",
+   "test": "test/residual-risk-ledgers.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "residual-workflow",
+   "test": "test/residual-workflow.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "restore-coordinated",
+   "test": "test/restore-coordinated.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "routing-acceptance",
+   "test": "test/routing-acceptance.mjs",
+   "pr": 947,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "reliability-ranking-journey",
+   "test": "test/reliability-ranking-journey.mjs",
+   "pr": 1028,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "stress-propagation",
+   "test": "test/stress-propagation.mjs",
+   "pr": 902,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-billing",
+   "test": "test/usage-billing.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-settlement",
+   "test": "test/usage-settlement.mjs",
+   "pr": 994,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "usage-statement",
+   "test": "test/usage-statement.mjs",
+   "pr": 984,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "write-order-d1",
+   "test": "test/write-order-d1.mjs",
+   "pr": 945,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "lookthrough-read",
+   "test": "test/lookthrough-read.mjs",
+   "pr": 896,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-quarantine",
+   "test": "test/intel-quarantine.mjs",
+   "pr": 1149,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failures",
+   "test": "test/intel-failures.mjs",
+   "pr": 1161,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-queue",
+   "test": "test/intel-queue.mjs",
+   "pr": 1160,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-crosswalk",
+   "test": "test/intel-crosswalk.mjs",
+   "pr": 1150,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-rights",
+   "test": "test/intel-rights.mjs",
+   "pr": 1156,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-backfill",
+   "test": "test/intel-backfill.mjs",
+   "pr": 1162,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-context",
+   "test": "test/intel-context.mjs",
+   "pr": 1191,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-blockchain-accounting-specialist",
+   "test": "test/intel-blockchain-accounting-specialist.mjs",
+   "pr": 1273,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-collector",
+   "test": "test/intel-collector.mjs",
+   "pr": 1159,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-routing",
+   "test": "test/intel-routing.mjs",
+   "pr": 1180,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-retrieval",
+   "test": "test/intel-retrieval.mjs",
+   "pr": 1179,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-bench",
+   "test": "test/intel-bench.mjs",
+   "pr": 1187,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-code-index",
+   "test": "test/intel-code-index.mjs",
+   "pr": 1174,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-heldout-datasets",
+   "test": "test/intel-heldout-datasets.mjs",
+   "pr": 1278,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-test-map",
+   "test": "test/intel-test-map.mjs",
+   "pr": 1188,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-admission",
+   "test": "test/intel-admission.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-reviewer-authz",
+   "test": "test/intel-reviewer-authz.mjs",
+   "pr": 1308,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-release-manifest",
+   "test": "test/intel-release-manifest.mjs",
+   "pr": 1309,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-sync",
+   "test": "test/intel-sync.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-revocation",
+   "test": "test/intel-revocation.mjs",
+   "pr": 1311,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-adversarial",
+   "test": "test/intel-adversarial.mjs",
+   "pr": 1312,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-storage",
+   "test": "test/pro-storage.mjs",
+   "pr": 1467,
+   "status": "requested",
+   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pro-e2e",
+   "test": "test/pro-e2e.mjs",
+   "pr": 1472,
+   "status": "requested",
+   "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-release-e2e",
+   "test": "test/intel-release-e2e.mjs",
+   "pr": 1326,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-records-route",
+   "test": "test/report-records-route.mjs",
+   "pr": 1482,
+   "status": "requested",
+   "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-negative-suite",
+   "test": "test/intel-negative-suite.mjs",
+   "pr": 1194,
+   "status": "main",
+   "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
 }

@@ -24,9 +24,10 @@ import { requirePermission, recordAudited, readReason, readStepUpGrant } from ".
 import { checkStepUp } from "../../lib/step-up.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { readBoundedJson } from "../../lib/bounded-json.js";
+import { containsCredential } from "../../lib/evidence.js";
 import { evidenceStoreFromEnv } from "../../lib/evidence-runtime.js";
 import { ComputeRunError, envelopeHash, envelopeProblems, importResult } from "../../lib/compute-run.js";
-import { d1ComputeRunStore, holdsCredential } from "../../lib/compute-run-d1.js";
+import { d1ComputeRunStore } from "../../lib/compute-run-d1.js";
 
 export const PERMISSION = "model.propose";
 export const AUDIT_ACTION = "compute.run.import";
@@ -66,7 +67,7 @@ export async function handleAdminComputeImport(request, env, runId, deps = {}) {
   // The envelope is stored with the run, so it is bounded and its free text must not carry a credential.
   const envelopeText = JSON.stringify(b.envelope);
   if (envelopeText.length > MAX_ENVELOPE_CHARS) return json({ success: false, error: "envelope_too_large" }, 413);
-  if (holdsCredential(envelopeText)) return json({ success: false, error: "credential_in_envelope" }, 400);
+  if (containsCredential(envelopeText)) return json({ success: false, error: "credential_in_envelope" }, 400);
   const content = decodeContent(b.content);
   if (!content) return json({ success: false, error: "content_invalid" }, 400);
 

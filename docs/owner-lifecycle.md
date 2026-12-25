@@ -1,6 +1,6 @@
 # Owner lifecycle (#243)
 
-Version 3 (2026-12-15). History at the end.
+Version 4 (2026-12-23). History at the end.
 
 Code: `worker/lib/owner.js`, `worker/handlers/admin/owner.js`, `worker/lib/roles.js` (revocation).
 Schema: `migrations/0031_owner_lifecycle.sql`; recovery table proposed in
@@ -57,10 +57,14 @@ succeeds.
 Owners whose assignment has an expiry never count towards the invariant. So an owner can lapse with time only when a
 durable owner remains, and expiry can never empty the system.
 
-Account deletion (`handleAccountDelete` in `worker/index.js`) performs several independent deletes. The database
-refuses the final `DELETE FROM users` for the last owner. The handler should also call
-`wouldRemoveLastOwner(db, userId)` first, so it refuses before erasing anything. That one-line preflight is
-deferred to the `worker/index.js` coordination on #200.
+Account deletion (`handleAccountDelete` in `worker/handlers/account-data.js`) performs several independent deletes. The database
+refuses the final `DELETE FROM users` for the last owner. The handler asks `accountDeletionRefusal` first, so the
+last owner gets **409 `last_owner`** with nothing erased and the session intact, and an audit row (`user.delete`,
+failed). An account that has ever held a role, revoked or not, gets **409 `role_records_retained`** the same way,
+because `role_assignments` and `owner_bootstrap` keep a reference to the user. Whether those records may be erased or
+detached is an open owner decision; until it is made, nothing is deleted. If the owner check itself cannot be read, the answer is **503 `owner_check_unavailable`**, also with
+nothing erased. Two owners deleting their accounts at the same moment can both pass this check. The database then
+still refuses the second one's final delete, after its other rows are gone.
 
 **Future migrations:** rebuilding `users` or `role_assignments` (for example `CREATE … AS`, `DROP`, `RENAME`) drops
 these triggers, so the migration must recreate them.

@@ -4,7 +4,7 @@ Contract version: **2** · Modules: `worker/lib/source-monitor.js`, `worker/lib/
 
 The monitor watches upstream feeds separately from the product paths that use them. It is a pure module with an injected `fetch`. It reads upstreams and returns result rows. It imports only the #194 credential-free locator (`safeLocator` from `worker/lib/evidence.js`) — no observation, cohort, score or alert writer (a static check enforces this) — and it holds no binding.
 
-Persistence is in place (see [Persistence](#persistence-source_probe_results)), but nothing calls it yet. The following are later changes, each coordinated with its owner:
+Persistence and the scheduled tick are in place (see [Persistence](#persistence-source_probe_results) and [Scheduled tick](#scheduled-tick)), but nothing calls them yet. The following are later changes, each coordinated with its owner:
 
 - the admin health section (`/api/admin/health`, session 07);
 - the cron entry or separate Worker (#193);
@@ -124,6 +124,22 @@ When several conditions hold, the most severe is reported: `unknown` > `failing`
 Each notice is `{ source_id, kind, state, owner_issue, recovery_action }`. `owner_issue` is `SOURCE_MONITOR_OWNER` (#201). On `opened`, `recovery_action` is the first step for that state, from `SOURCE_RECOVERY`; on `resolved` it is `null`.
 
 Moving between alerting states updates the incident without notifying again. `degraded`, stale data and an unknown licence never open one. The monitor never generates an end-user alert.
+
+## Scheduled tick
+
+`runFeedMonitor(env, { plan, fetch, clock })` in `worker/handlers/feed-monitor.js` runs one tick. It is off unless `FEED_MONITOR_ENABLED` is exactly `1`. No trigger calls it, and the built-in plan is empty.
+
+- **Due.** A probe runs once per `interval_ms`. A `Retry-After` answer holds that source until it has passed.
+- **Budget.** Every attempt of the last 24 hours counts against the source's `daily_budget`. Retries stop when it is spent. A source without a budget is not probed.
+- **Credentials.** A source may name only a `FEED_MONITOR_*` variable. If it is missing, the source reads `not-configured` and nothing is sent.
+- **Incidents.** Open incidents are worked out from the stored results of earlier ticks, so nothing else is stored. `notify` holds one notice when an incident opens and one when it closes. Delivering them is not built.
+- **Storage failure.** If results cannot be read, nothing is requested. If they cannot be stored, the tick fails without a notice and the next tick gives it.
+- **Overlap.** Two ticks running at the same moment could both probe and both notify. The trigger must not overlap.
+- **Retention.** Results older than 30 days are deleted.
+
+`feedMonitorStatus(env, { plan, now, freshness })` returns the per-source rows from stored results, for the admin health view.
+
+A source in the plan may name a `component`, `price_feeds` or `chain_reads`. The public status read uses it ([`public-status.md`](public-status.md), #820).
 
 ## Probe budget
 

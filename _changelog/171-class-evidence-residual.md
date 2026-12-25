@@ -7,8 +7,8 @@ Covers #171, #172 and #187–#192 with synthetic fixtures only. Nothing is publi
   unlisted gap appears or a listed one closes.
 - New class evidence map at `docs/validation/class-evidence/2026-12-16.md`:
   a verdict, source and remedy for each of the 50 checks.
-- Patches under `docs/validation/class-evidence/patches/` for files owned by
-  open PRs (#704, #933, #878). They cover the following:
+- Patches for files that open PRs owned at the time (#704, #933, #878), since
+  applied (see the #190 note). They cover the following:
   - legal priority, instrument and custodian made visible;
   - attestation type and period;
   - evidence without a reviewer not read;

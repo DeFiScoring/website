@@ -72,7 +72,7 @@
   height: 36px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--tok-border);
   color: #9aa5cf;
   text-decoration: none;
   transition: color 120ms ease, background 120ms ease, border-color 120ms ease, transform 120ms ease;
@@ -148,7 +148,7 @@
  *   2px ring for keyboard users without spamming mouse users).
  * ---------------------------------------------------------------------------*/
 :focus-visible {
-  outline: 2px solid #00f5ff;
+  outline: 2px solid var(--tok-accent);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -159,6 +159,6 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #00f5ff;
+  outline: 2px solid var(--tok-accent);
   outline-offset: 2px;
 }

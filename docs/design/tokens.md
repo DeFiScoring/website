@@ -51,27 +51,27 @@ pages; it is in the literal baseline and moves in its own change.
   4.43:1 on the card surface (below 4.5:1).
 - **Light** applies only when the root element carries `data-theme="light"`, and in
   print. Set it on `<html>`: the legacy aliases resolve on the root element. Nothing
-  sets the attribute for visitors yet; that waits for the palette approval below.
+  sets the attribute for visitors yet; switching it on is a separate decision.
 - **Forced colours**: every semantic token becomes `CanvasText`, so the label and the
   mark carry the meaning.
 
-## Value collisions recorded for the owner
+## One colour, one meaning
 
-Today's dark palette uses one colour for different meanings. The names are now
-separate, but these values are still shared, and the check fails on any new one:
+No colour is shared between severity, data status, alert state and direction, in
+either theme. The check fails on any new shared value. Until palette B, four dark
+values were shared: low risk, answered and up were one green, for example.
 
-- `severity-low` = `status-ok` = `direction-up` (`#2bd4a4`)
-- `severity-elevated` = `status-warn` (`#facc15`)
-- `severity-severe` = `status-bad` = `direction-down` (`#ff5d6c`)
-- `status-neutral` = `direction-flat` (`#8b8b99`)
-
-The light proposal shares no value between groups.
+A score band and an audit finding's severity are risk readings, so they use
+`--tok-severity-*`. The legacy names `--defi-good`, `--defi-warn` and `--defi-bad`
+are data status.
 
 ## Not migrated yet
 
-The baseline is 1149 literals in 73 files (1331 before this change). Largest
-remaining: `dashboard.css`, `landing.css` (component rules), `admin.css`,
-`assets/css/color/*.css` (legacy theme files) and inline styles in some scripts.
+The baseline is 1092 literals in 58 files (1331 at the start). Largest
+remaining: `dashboard.css`, `landing.css` (component rules), `admin.css`
+and inline styles in some scripts. A literal moves to a token only when the
+token's role fits the property (a border takes a border token), not just
+because the values are equal today: equal dark values can differ in light.
 The heatmap in `charts-forms.js` keeps its continuous `hsl()` green-to-red scale. It is not
 a Chart.js chart, its band cut-offs belong to #178 and its form to the chart
 catalogue (#534), so it stays in the baseline until those decide it.
@@ -80,19 +80,29 @@ catalogue (#534), so it stays in the baseline until those decide it.
 
 | Option | Dark | Light | Group collisions |
 |---|---|---|---|
-| A: current palette, names separated (in this change) | live values | proposal in `tokens.json` | four recorded (above) |
-| B: A plus distinct dark values per group | new values for `status-ok`, `status-warn`, `status-bad`, `direction-*` | as A | none |
-| C: the research report's slate/navy and teal direction | to be drawn | to be drawn | none by construction |
+| A: the earlier palette, names separated | values before palette B | in `tokens.json` | four |
+| **B: A plus distinct dark values per group (chosen)** | six new values, listed below | as A | none |
+| C: the research report's slate/navy and teal direction | not drawn | not drawn | not known |
+
+| Dark token | A | B |
+|---|---|---|
+| `status-ok` | `#2bd4a4` | `#5eead4` |
+| `status-warn` | `#facc15` | `#fde68a` |
+| `status-bad` | `#ff5d6c` | `#ff8fa3` |
+| `direction-up` | `#2bd4a4` | `#22d3ee` |
+| `direction-down` | `#ff5d6c` | `#e879f9` |
+| `direction-flat` | `#8b8b99` | `#a1a1aa` |
 
 Each option must pass `node scripts/design-tokens.mjs contrast` before it is
 offered. The brand hue is not chosen here.
 
 ## Approval
 
-Status: **proposed**. The designated owner records the chosen option here as
-"Approved by <role>, <date>, option <X>" and sets `palette_status` to `approved` in
-`tokens.json`. Until then the light theme stays opt-in and the dark values are
-unchanged except for the contrast fix above.
+Approved by the designated owner, 2026-12-23, option B.
+
+The approval covers the dark values above and the light values in `tokens.json`. It
+does not switch the light theme on for visitors. Colour-blind readers have not
+tested the palette; every status and band also has a label and a mark.
 
 ## Finding for #138
 

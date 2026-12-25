@@ -82,13 +82,28 @@ export function carriesSecretMaterial(value, depth = 0) {
   return false;
 }
 
-// Every member present now, whether or not it is included in totals.
-function heldMembers(book) {
+/** Every member present at t (default now), whether or not it is included in totals. */
+export function heldMembers(book, t = Infinity) {
   const state = new Map();
-  for (const e of [...book.events].sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
+  for (const e of book.events.filter((x) => x.effective_at <= t).sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
     if (e.op === "remove") state.delete(e.account_id); else state.set(e.account_id, e);
   }
   return [...state.values()];
+}
+
+// Whether a member is off because of the plan, not its owner. The owner's edit
+// of something else (its purpose, whether it is in the totals) leaves the
+// plan's pause in place; an edit that changes nothing but says "off" is theirs.
+function pausedByPlan(book, account_id) {
+  let paused = false, prev = null;
+  const rest = (e) => JSON.stringify([e.source, e.purpose, e.role, e.flags.include, e.flags.proof]);
+  for (const e of book.events.filter((x) => x.account_id === account_id).sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
+    if (e.op === "remove" || e.flags.monitor) paused = false;
+    else if (e.actor === PLAN_REF) paused = true;
+    else paused = paused && rest(e) !== rest(prev);
+    prev = e;
+  }
+  return paused;
 }
 
 function rowToEvent(r) {
@@ -223,9 +238,26 @@ export class D1MembershipStore {
       }
       if (used <= limit || !e.flags.monitor) continue;
       const held = heldMembers(before).find((m) => m.account_id === e.account_id);
-      if (!(held?.source === e.source && held.flags.monitor)) return fail("limit_reached", 402, { quota_key: key, used, limit });
+      if (held?.source === e.source && held.flags.monitor) continue;
+      // Over the plan, what counts is the wallets monitored. Once they fit it,
+      // one of them may join another portfolio or another chain.
+      const on = await this.#monitoredWallets(userId, e.source, wallets);
+      if (on.add(walletOf(e.account_id)).size > limit) return fail("limit_reached", 402, { quota_key: key, used, limit });
     }
     return null;
+  }
+
+  /** The account's own wallets of one source that any of its books monitors. */
+  async #monitoredWallets(userId, source, wallets) {
+    const on = new Set();
+    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    for (const { id } of results) {
+      const { ok, book } = await this.loadBook(userId, id);
+      for (const m of ok ? heldMembers(book) : []) {
+        if (m.source === source && m.flags.monitor && wallets.includes(walletOf(m.account_id))) on.add(walletOf(m.account_id));
+      }
+    }
+    return on;
   }
 
   /**
@@ -235,16 +267,34 @@ export class D1MembershipStore {
    * What does not fit, or is no longer on the account, stops being monitored
    * and keeps its place and history. What this method paused resumes once it
    * fits again; a member the user paused stays paused.
+   * Without a selection, one applied earlier still stands: when the linked
+   * wallets now monitored fit the plan, they are kept and no other resumes.
    * Safe to repeat. Books are written one at a time, so a stale_version from
    * a concurrent edit leaves earlier books applied: run it again.
    */
   async applyPlanCapacity(userId, { selection = null } = {}) {
     const account = await accountWallets(this.db, userId);
-    const chosen = Array.isArray(selection) ? selection.map((w) => String(w).toLowerCase()) : null;
+    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    let chosen = Array.isArray(selection) ? selection.map((w) => String(w).toLowerCase()) : null;
+    const { wallets, used, limit } = account.linked;
+    let standing = null;
+    if (!chosen && used > limit) {
+      const on = new Set();
+      for (const { id } of results) {
+        for (const m of heldMembers((await this.loadBook(userId, id)).book)) {
+          if (m.source !== "linked" || !wallets.includes(walletOf(m.account_id))) continue;
+          if (m.flags.monitor) on.add(walletOf(m.account_id));
+        }
+      }
+      if (on.size <= limit) {
+        standing = on;
+        chosen = [...on, ...wallets.filter((w) => !on.has(w))].slice(0, limit);
+      }
+    }
     const plan = capacityChange({ linked: account.linked.wallets, watched: account.watched.wallets, scheduled: [] }, account.kind, { selection: chosen });
     if (!plan.ok) return fail(plan.code, plan.code === "selection_required" ? 409 : 400, { quota_key: account.linked.key, keep: plan.keep, have: account.linked.used });
-    const active = { linked: new Set(plan.linked.active), watched: new Set(plan.watched.active) };
-    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    const linked = standing ? { active: [...standing], inactive_history_kept: wallets.filter((w) => !standing.has(w)) } : plan.linked;
+    const active = { linked: new Set(linked.active), watched: new Set(plan.watched.active) };
     const now = this.clock(), paused = [], resumed = [];
     for (const { id } of results) {
       const { book } = await this.loadBook(userId, id);
@@ -253,7 +303,7 @@ export class D1MembershipStore {
       for (const m of heldMembers(book)) {
         if (!active[m.source]) continue;   // imported members are not wallets the plan counts
         const fits = active[m.source].has(walletOf(m.account_id));
-        if (fits === m.flags.monitor || (fits && m.actor !== PLAN_REF)) continue;
+        if (fits === m.flags.monitor || (fits && !pausedByPlan(book, m.account_id))) continue;
         const res = applyPure(next, { op: "correct", account_id: m.account_id, source: m.source, purpose: m.purpose, role: m.role,
           flags: { ...m.flags, monitor: fits }, effective_at: Math.max(now, m.effective_at), known_at: now, actor: PLAN_ACTOR },
         { tenant_id: userId, expected_version: next.version });
@@ -266,7 +316,7 @@ export class D1MembershipStore {
       if (!out.ok) return out;
       paused.push(...moved.paused); resumed.push(...moved.resumed);
     }
-    return { ok: true, linked: plan.linked, watched: plan.watched, paused, resumed, deleted: [] };
+    return { ok: true, linked, watched: plan.watched, paused, resumed, deleted: [] };
   }
 
   /** Every removal recorded for this book, from the log kept outside it. */

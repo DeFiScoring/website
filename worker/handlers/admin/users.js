@@ -12,7 +12,7 @@
 
 import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason, readStepUpGrant } from "../../lib/admin.js";
 import { checkStepUp } from "../../lib/step-up.js";
-import { AuditError, auditErrorResponse } from "../../lib/audit.js";
+import { AuditError, auditErrorResponse, redactText } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 
 function json(data, status = 200) {
@@ -135,7 +135,7 @@ export async function handleAdminUserPatch(request, env, userId) {
     binds.push(v);
     after.is_admin = v;
   }
-  const noteText = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 4000) : null;
+  const noteText = typeof body.note === "string" && body.note.trim() ? redactText(body.note.trim().slice(0, 4000)) : null;
   if (!updates.length && !noteText) return json({ success: false, error: "empty_patch" }, 400);
 
   // Changing the admin flag is a role grant: step-up when enforced (#242).
@@ -145,6 +145,9 @@ export async function handleAdminUserPatch(request, env, userId) {
       principal: auth.user, action: "users.admin_flag", resource: { user_id: userId },
       payload: { is_admin: body.is_admin }, grantId: readStepUpGrant(request, body),
     });
+    // The signature names the admin flag only, so nothing else that changes the
+    // account's access may travel with it.
+    if (su.required && typeof body.suspended === "boolean") return json({ success: false, error: "one_change_per_confirmation" }, 400);
     if (su.required && !su.ok) return json(su.body, su.status);
     if (su.required) stepUp = su;
   }

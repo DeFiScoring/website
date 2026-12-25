@@ -1,7 +1,7 @@
 # Observed, available and restated histories (#746, evidence G3)
 
 - **Module:** `validation/lib/history-selectors.js` (pure: no I/O, clock or network).
-- **Tests:** `test/history-selectors.mjs` (38 checks).
+- **Tests:** `test/history-selectors.mjs`.
 - **Fixture:** `validation/fixtures/history-selectors/case-0955.json`.
 - **Replay command:** `node scripts/validation/history-replay.mjs <fixture> [--threshold N] [--json]`.
 
@@ -31,7 +31,7 @@ It must also stop duplicate deliveries of one economic claim from counting as co
 | `access[] { observer, at, proof, recorded_at }` | Evidence that a named observer could read it, and when that evidence itself was recorded. |
 | `identity.mapped_at` | When the subject's identity mapping was learned. |
 
-An unknown time (`null`) never satisfies a "by the cutoff" test. Duplicate deliveries share a `digest`; they are one receipt and are reported.
+An unknown time (`null`) never satisfies a "by the cutoff" test. Duplicate deliveries share a `digest` and the same reading (subject, metric, kind, unit, effective time, value, and the receipt a correction revises); they are one receipt and are reported. The digest alone is not enough, because one raw payload can carry many assets. A history keeps a delivery it could have used in preference to one it could not: by its own cutoff and, for `as_operated`, through a manifest in service.
 
 ## Selectors
 
@@ -58,10 +58,10 @@ For each subject, metric and kind, a history returns the latest effective state.
 
 `replay(fixture, decision)` returns:
 - the three histories, each labelled by `history` and each with its own manifest hash, with withheld claims removed and listed;
-- the contradiction record;
+- the contradiction record, one per history (`history-replay/2`). The rule runs over the receipts that history could know: acquired and admitted by the decision cutoff, accessible to the observer by that cutoff, or admitted by the review cutoff. Later evidence never withholds an earlier input;
 - dependency states at the decision cutoff;
 - decision reversals (restated versus as operated);
-- denominators: receipts, duplicate deliveries, unknown availability, identities learned later, unresolved and contradicted dependencies, decision reversals and withheld claims.
+- denominators: receipts, duplicate deliveries, unknown availability, identities learned later, unresolved and contradicted dependencies, decision reversals and withheld claims (distinct claims, and a count per history).
 
 The command prints the same result, with `--json` for machine-readable output. Its threshold is a fixture stand-in for the decision being replayed, not a model.
 

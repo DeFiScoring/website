@@ -22,7 +22,7 @@
 //
 // Contract: docs/data-contracts/evidence-store.md.
 
-import { safeLocator, containsCredential } from "./evidence.js";
+import { safeLocator, containsCredential, containsSecretValue } from "./evidence.js";
 import { COMMITTABLE_LICENCE_CLASSES } from "./licence-class.js";
 
 export const EVIDENCE_STORE_VERSION = "1";
@@ -109,7 +109,7 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   if (cls === "evidence" && wallet_scoped) return { state: OBJECT_STATE.REJECTED, reason: "wallet_scoped_not_stored" };
   const bytes = toBytes(body);
   const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-  if (containsCredential(text) || secrets.some((s) => s && s.length >= 6 && text.includes(s))) {
+  if (containsCredential(text) || containsSecretValue(text, secrets)) {
     return { state: OBJECT_STATE.REJECTED, reason: "credential_in_body" };
   }
   let identity = null;
@@ -117,9 +117,12 @@ export async function putObject({ bucket, manifest }, input, { now }) {
     // #305's credential-free locator. The body is not part of the stored
     // identity: a POST body can carry a wallet address.
     identity = safeLocator(request.method || "GET", request.url);
-    if (containsCredential(identity) || secrets.some((s) => s && s.length >= 6 && identity.includes(s))) return { state: OBJECT_STATE.REJECTED, reason: "credential_in_request" };
+    if (containsCredential(identity) || containsSecretValue(identity, secrets)) return { state: OBJECT_STATE.REJECTED, reason: "credential_in_request" };
   }
-  if (envelope && containsCredential(JSON.stringify(envelope))) return { state: OBJECT_STATE.REJECTED, reason: "credential_in_envelope" };
+  if (envelope) {
+    const written = JSON.stringify(envelope);
+    if (containsCredential(written) || containsSecretValue(written, secrets)) return { state: OBJECT_STATE.REJECTED, reason: "credential_in_envelope" };
+  }
 
   const hex = await sha256Hex(bytes);
   const key = objectKey(cls, hex);
@@ -139,11 +142,12 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   if (existing && existing.state === OBJECT_STATE.EXPIRED) return { state: OBJECT_STATE.REJECTED, ref, reason: "expired_hash_not_rewritten" };
 
   try {
-    const head = await bucket.head(key);
-    if (!head) await bucket.put(key, bytes, { sha256: hex });
-    else {
-      // Bytes already at the content key (a write whose manifest insert
-      // failed, or something else). Create-only storage cannot replace them,
+    // created: false means the create-only condition failed: another writer
+    // took the key after head() (#755), so nothing of ours was written.
+    const created = !(await bucket.head(key)) && (await bucket.put(key, bytes, { sha256: hex }))?.created !== false;
+    if (!created) {
+      // Bytes already at the content key (that writer, a write whose manifest
+      // insert failed, or something else). Create-only storage cannot replace them,
       // so record a row only if they really are these bytes: otherwise the
       // write would report success for evidence readObject would refuse.
       const obj = await bucket.get(key);

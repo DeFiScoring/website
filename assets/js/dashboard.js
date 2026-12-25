@@ -210,6 +210,19 @@
     };
   }
 
+  // #820: a price feed this score needs has stopped, so there is no current
+  // score to show. Not zero, not empty and not the wallet's fault.
+  function heldScore(wallet, hold) {
+    const at = new Date(hold.last_verified_at || NaN);
+    const explanation = "Current scores are paused because a price feed has stopped. " +
+      (isNaN(at.getTime()) ? "When it was last verified is not recorded." : "It was last verified " + at.toUTCString() + ".") +
+      " Your score history is unaffected.";
+    return {
+      wallet, scored: false, unavailable: true, score: null, band: "Paused", reason: "score_paused",
+      explanation, preliminary: false, model: null, updated_at: null, factors: [], history: [], notice: explanation,
+    };
+  }
+
   window.DefiAPI = {
     apiBase: API_BASE,
     isMock: false,
@@ -228,7 +241,7 @@
           { headers: { "Accept": "application/json" } });
         if (res.ok) {
           const data = await res.json();
-          if (data && data.success) return mapWalletScore(wallet, data);
+          if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);
         } else {
           if (res.status === 401 || res.status === 403) refusal = res.status;
           console.warn("wallet-score HTTP " + res.status);
@@ -288,6 +301,8 @@
         console.warn("remote portfolio unavailable, using on-chain native balances:", e.message);
       }
       const snap = await getSnapshot(wallet);
+      // Every read failed: there is no total, and no "no balance found" (#138).
+      const unread = !!snap.partial && snap.positions.length === 0;
       return {
         wallet,
         // #73: the snapshot path is dollar-denominated; say so, or the
@@ -297,7 +312,10 @@
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
         partial: !!snap.partial,
-        notice: snap.positions.length === 0
+        ...(unread ? { unavailable: true, total_value_usd: null } : {}),
+        notice: unread
+          ? "Your balances could not be read just now. This is not an empty wallet."
+          : snap.positions.length === 0
           ? "No native ETH/MATIC balance found on Ethereum, Arbitrum, or Polygon."
           : "Showing native-token balances only. ERC-20 tokens and DeFi protocol positions require a data-provider integration.",
       };
@@ -350,6 +368,7 @@
     coverageLabel,
   };
   window.userWallet = state.wallet;
+  document.dispatchEvent(new CustomEvent("defi:state-ready")); // wallet-picker.js
 
   document.addEventListener("DOMContentLoaded", () => { bind(); renderWalletUI(); });
 })();

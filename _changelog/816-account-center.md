@@ -18,3 +18,8 @@ Behind `pro_shell`, off. Synthetic data only. Nothing is sent, deleted or switch
 - Company sign-in shows a readiness checklist only. It is never switched on
   from here, and an owner who can sign in by email code is required as the
   recovery path.
+- Consent routes for the server, off behind `consent_center`: a member can
+  read, give and withdraw consent for sync, client sharing, AI and archiving.
+  Each is separate. Giving one for a client book needs the owner role on that
+  book, and withdrawing never does. Server permission for sync and archiving
+  follows the member's own receipts on the next request.

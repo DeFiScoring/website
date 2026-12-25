@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { createStore, ingest, decide, replay, canonicalJson } from '../tools/intel/lib/crosswalk.js';
+import { createStore, ingest, decide, replay, pending, canonicalJson } from '../tools/intel/lib/crosswalk.js';
 import {
   RIGHTS_VERSION, USES, STATES, SOURCES, REQUIRES, REVOCATION_ACTIONS, REASONS, REJECTIONS,
   createLedger, recordRight, recordDerivation, revoke, evaluate, matrix, permits, gate, descendants, splitRecheck,
@@ -214,6 +214,23 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('reasons are declared', USES.every((u) => REASONS.includes(evaluate(L, xw, doc, u, T(4)).reason)));
 }
 
+// ── A denial of a group, one side re-granted after a split, then merged again ─
+{
+  const { xw, add, doc, L } = world();
+  const copy = add('resource', 'copy', 'doc://synthetic/again', 'handbook');
+  const say = (candidate_id, decision, who, at) => decide(xw, { candidate_id, decision, reviewer: who, reason: 'synthetic', at, survivor: doc }, { authorize: () => true });
+  const first = [...xw.candidates.keys()][0];
+  grant(L, xw, doc, 'storage'); grant(L, xw, copy, 'storage', { licence_ref: 'LIC-SYN-002' });
+  say(first, 'merge', 'reviewer-1', T(2));
+  grant(L, xw, doc, 'storage', { state: 'denied', valid_from: T(3), recorded_at: T(3) });
+  say(first, 'split', 'reviewer-2', T(4));
+  grant(L, xw, doc, 'storage', { licence_ref: 'LIC-SYN-003', valid_from: T(5), recorded_at: T(5) });
+  check('after the split only the re-granted side is permitted', evaluate(L, xw, doc, 'storage', T(6)).permitted && evaluate(L, xw, copy, 'storage', T(6)).reason === 'denied');
+  const again = ingest(xw, { kind: 'resource', agent_id: 'collector-a', agent_ref: 'copy', source: { system: 'synthetic', uri: 'doc://synthetic/again' }, source_revision: 'r2', content_digest: dg('handbook'), observed_at: T(6) });
+  check('setup: merged again', say(again.candidates[0], 'merge', 'reviewer-1', T(7)).ok);
+  check('merging them again does not revive the grant that was denied', [doc, copy].every((id) => evaluate(L, xw, id, 'storage', T(8)).reason === 'denied'));
+}
+
 // ── Reviewed splits preserve rights attribution (#1166) ─────────────────────
 {
   const { xw, add, doc, ev, note, L } = world();
@@ -283,6 +300,71 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('a same-time legacy derivation cannot grant rights to a possibly affected side',
     evaluate(only(1, derivation.seq), xw, doc, 'storage', T(4)).permitted
     && !evaluate(only(1, derivation.seq), xw, other, 'storage', T(4)).permitted);
+}
+
+// ── A merge can only tighten rights (regression) ─────────────────────────────
+{
+  const w = world();
+  const copy = w.add('resource', 'copy', 'doc://synthetic/copy', 'handbook', { agent_id: 'collector-b' });
+  const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
+  const merge = (survivor, at) => decide(w.xw, { candidate_id: cand, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at, survivor }, reviewer);
+  grant(w.L, w.xw, w.doc, 'storage');
+  check('before the merge only the granted item is permitted', evaluate(w.L, w.xw, w.doc, 'storage', T(5)).permitted && !evaluate(w.L, w.xw, copy, 'storage', T(5)).permitted);
+  merge(w.doc, T(2));
+  check('an item with no right does not become usable by merging', [w.doc, copy].every((id) => { const r = evaluate(w.L, w.xw, id, 'storage', T(5)); return !r.permitted && r.reason === 'member_not_covered'; }));
+  grant(w.L, w.xw, w.doc, 'storage', { recorded_at: T(3), licence_ref: 'LIC-SYN-GROUP' });
+  check('a grant recorded on the merged group covers every member', [w.doc, copy].every((id) => evaluate(w.L, w.xw, id, 'storage', T(5)).permitted));
+  decide(w.xw, { candidate_id: cand, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(4) }, { authorize: () => true });
+  check('after a split both sides keep the group grant they were given', [w.doc, copy].every((id) => evaluate(w.L, w.xw, id, 'storage', T(5)).permitted));
+}
+{
+  const w = world();
+  const copy = w.add('resource', 'copy', 'doc://synthetic/copy', 'handbook', { agent_id: 'collector-b' });
+  const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
+  grant(w.L, w.xw, w.doc, 'storage');
+  grant(w.L, w.xw, copy, 'storage', { licence_ref: 'LIC-SYN-COPY' });
+  decide(w.xw, { candidate_id: cand, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at: T(2), survivor: w.doc }, reviewer);
+  check('separate grants on each member together cover the group', evaluate(w.L, w.xw, w.doc, 'storage', T(5)).permitted);
+}
+{
+  const w = world();
+  const copy = w.add('knowledge', 'note-copy', 'kb://synthetic/note-copy', 'note-1', { agent_id: 'collector-b' });
+  const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
+  grant(w.L, w.xw, w.doc, 'storage');
+  recordDerivation(w.L, w.xw, { child: w.note, parents: [w.doc], recorded_by: 'rights-steward', recorded_at: T(1) }, steward);
+  check('the derived item inherits', evaluate(w.L, w.xw, w.note, 'storage', T(5)).permitted);
+  decide(w.xw, { candidate_id: cand, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at: T(2), survivor: w.note }, reviewer);
+  check('an item outside the derivation does not inherit by merging', evaluate(w.L, w.xw, copy, 'storage', T(5)).reason === 'member_not_covered');
+}
+
+// ── A re-grant after a merge takes effect (regression) ───────────────────────
+{
+  const w = world();
+  const copy = w.add('resource', 'copy', 'doc://synthetic/copy', 'handbook', { agent_id: 'collector-b' });
+  const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
+  grant(w.L, w.xw, copy, 'storage');
+  revoke(w.L, w.xw, { subject: copy, uses: ['storage'], reason: 'synthetic', revoked_by: 'rights-steward', at: T(2) }, steward);
+  decide(w.xw, { candidate_id: cand, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at: T(3), survivor: w.doc }, reviewer);
+  check('the revocation follows the member into the group', evaluate(w.L, w.xw, w.doc, 'storage', T(4)).reason === 'revoked');
+  const re = grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-NEW', valid_from: T(5), recorded_at: T(5) });
+  check('an accepted re-grant on the group lifts it from its start date', re.ok && evaluate(w.L, w.xw, copy, 'storage', T(6)).permitted && evaluate(w.L, w.xw, copy, 'storage', T(4)).reason === 'revoked');
+  // A later record that starts before the revocation (recordRight refuses one; a hand-made ledger could hold it).
+  const backdated = { ...w.L, log: w.L.log.map((e) => (e === w.L.log.at(-1) ? { ...e, valid_from: T(1) } : e)) };
+  check('a right that starts before the revocation does not lift it', evaluate(backdated, w.xw, copy, 'storage', T(6)).reason === 'revoked');
+  revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic again', revoked_by: 'rights-steward', at: T(7) }, steward);
+  check('a later revocation applies again', evaluate(w.L, w.xw, copy, 'storage', T(8)).reason === 'revoked');
+}
+{
+  const w = world();
+  const copy = w.add('resource', 'copy', 'doc://synthetic/copy', 'handbook', { agent_id: 'collector-b' });
+  const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
+  const by = (decision, at, reviewer_) => decide(w.xw, { candidate_id: cand, decision, reviewer: reviewer_, reason: 'synthetic', at, survivor: w.doc }, { authorize: () => true });
+  by('merge', T(2), 'reviewer-1');
+  grant(w.L, w.xw, w.doc, 'storage', { recorded_at: T(2) });
+  revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic', revoked_by: 'rights-steward', at: T(3) }, steward);
+  by('split', T(4), 'reviewer-2');
+  grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-DOC-ONLY', valid_from: T(5), recorded_at: T(5) });
+  check('a re-grant of one side after a split does not lift the other side', evaluate(w.L, w.xw, w.doc, 'storage', T(6)).permitted && evaluate(w.L, w.xw, copy, 'storage', T(6)).reason === 'revoked');
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

@@ -11,7 +11,7 @@
     "invalid_kind", "invalid_field", "invalid_digest", "invalid_time",
     "unknown_candidate", "already_decided", "reviewer_is_proposer", "reviewer_not_authorized",
     "invalid_decision", "kind_mismatch", "merge_cycle", "missing_reason",
-    "merge_not_active", "already_split", "reviewer_is_merge_reviewer"
+    "merge_not_active", "already_split", "reviewer_is_merge_reviewer", "distinct_conflict", "already_merged"
   ],
   "observation": {
     "required": ["kind", "agent_id", "agent_ref", "source.system", "source.uri", "source_revision", "content_digest", "observed_at"],

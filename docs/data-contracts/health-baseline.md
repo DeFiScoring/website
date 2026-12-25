@@ -2,7 +2,7 @@
 
 Owner: Session 07 (S07-N46). Source: `worker/lib/health-baseline.js`. Test: `test/health-baseline.mjs` (offline, synthetic).
 
-`job-lag.js` says its thresholds are provisional until the one-week baseline #148 asks for has been recorded. This export has the shape that baseline is read in. It reads `job_runs` only and changes nothing. It does not suggest thresholds: observed values sit next to the thresholds in use, and the owner decides.
+`job-lag.js` says its thresholds are provisional until the one-week baseline #148 asks for has been recorded. This export has the shape that baseline is read in. It reads `job_runs` and the daily queue samples, and changes nothing. It does not suggest thresholds: observed values sit next to the thresholds in use, and the owner decides.
 
 ## Window
 
@@ -13,20 +13,24 @@ The window is the 7 whole UTC days before the start of today. A partly elapsed t
 | value | meaning |
 |---|---|
 | `no_instrument` | The day ends before the first `job_runs` row of any job. Recording had not started, so this says nothing about the job. |
-| `disabled` | The job is switched off by configuration (today only `ingest` via `INGEST_ENABLED`) and recorded no run. Expected, not a gap. |
+| `disabled` | The job is switched off by configuration (`DISABLED_JOBS`, or `INGEST_ENABLED` for `ingest`) and recorded no run. Expected, not a gap. |
 | `absent` | Recording was on and the job is enabled, but no run row exists. A real gap. |
 | `partial` | Fewer runs than the cron implies (`expected_runs`). |
 | `full` | At least as many runs as the cron implies. |
 
-Absent coverage is listed in `absent[]` (`{job, day, reason}`) and never reads as zero. `complete` is true only when every job-day of every enabled job is `full`. Observations with nothing to observe are `null`, not `0`. Rows for jobs outside `JOB_CATALOG` are named in `uncatalogued_jobs`.
+Absent coverage is listed in `absent[]` (`{job, day, reason}`) and never reads as zero. `complete` is true only when every job-day of every enabled job is `full` and has a queue sample. Observations with nothing to observe are `null`, not `0`. Rows for jobs outside `JOB_CATALOG` are named in `uncatalogued_jobs`.
 
 ## Per job
 
-- `days[]`: `day`, `coverage`, `expected_runs`, `runs_recorded`, `outcomes` (`ok`/`partial`/`failed`/`skipped`/`aborted`/`running`), `items_attempted`, `items_failed`.
-- `observed`: `runs`, `max_gap_ms` (between consecutive starts), `max_consecutive_failures` (`failed` and `aborted`), `max_duration_ms`.
+- `days[]`: `day`, `coverage`, `expected_runs`, `runs_recorded`, `outcomes` (`ok`/`partial`/`failed`/`skipped`/`aborted`/`running`), `items_attempted`, `items_failed`, `subrequests`, and `queue`: `{ samples, depth_max, lag_ms_max }`, or `null` when no sample was taken.
+- `observed`: `runs`, `max_gap_ms` (between consecutive starts), `max_consecutive_failures` (`failed` and `aborted`), `max_duration_ms`, `max_subrequests`, `max_depth`, `max_lag_ms`. Lag is `null` when nothing was due.
 - `thresholds_in_use`: `not_firing_after_ms`, `consecutive_failures`, `lag_budget_ms`, `provisional: true`.
 
 A silence that runs to the end of the window has no later run, so `max_gap_ms` does not show it. The `absent` days carry that signal.
+
+## Queue samples
+
+`job_runs` has no depth or lag column. After each scheduled run, `worker/lib/scheduled-run.js` adds the queue it saw to one `job_checkpoints` row per job and UTC day (job `queue-samples`, partition `<job>|<day>`), keeping the count and the daily peaks. `pruneJobRuns` removes them with the runs they describe. A failed write is logged and never changes the job's result.
 
 ## Unavailable
 
@@ -40,17 +44,16 @@ With no database, `available` is `false` and `reason` is `no_database`. When `jo
 When the owner wants the real baseline, this read-only query returns exactly the columns `weekBaseline` reads, for the same window (the 7 whole UTC days before today, plus the first-row time used for `no_instrument`). It has no `detail`, `error_class` or `release` column, so no free text leaves the database:
 
 ```sql
-SELECT job, started_at, finished_at, outcome, items_attempted, items_failed
+SELECT job, started_at, finished_at, outcome, items_attempted, items_failed, subrequests_used
 FROM job_runs
 WHERE started_at >= (CAST(strftime('%s', 'now', 'start of day', '-7 days') AS INTEGER) * 1000)
   AND started_at <  (CAST(strftime('%s', 'now', 'start of day') AS INTEGER) * 1000)
 ORDER BY job, started_at;
 SELECT MIN(started_at) AS at FROM job_runs;
+SELECT partition_key, cursor, as_of FROM job_checkpoints WHERE job = 'queue-samples';
 ```
 
 The rows can be loaded into a local D1 (`node:sqlite` via `test/d1.mjs`) and passed to `weekBaseline(env, { now })` offline, with `now` set to the export day.
-
-Not wired to a route. Exposing it (admin JSON or a report-only script) goes through #200 and the admin shell owner (#438).
 
 ## Objectives register
 
@@ -98,3 +101,10 @@ Each refusal names its constraint, with one of these reasons:
 `expansionCostReport(before, after, prices)` reports cost per asset for queue, database and storage on both sides of an expansion, and the change. It follows the same price-sheet rules as `costPerThousand`: the sheet needs a source and a capture date, and a component without a price makes the report `incomplete`, never zero.
 
 All of these run on synthetic figures. The register itself stays `not_yet_set` until the owner approves a measured baseline.
+
+## Reading it
+
+`GET /api/admin/health?view=baseline` returns `{ success, baseline }` for a staff
+session with `health.read`. It is computed on request from `job_runs` and is not
+stored. The baseline #148 asks for is this body, saved after seven full days of
+recorded runs in the deployed Worker (`complete: true`).

@@ -157,6 +157,14 @@ freshness registry (`worker/lib/freshness.js`, #146), currently 3 days; an
 or unavailable score is `score: null, band: null` with its reason, never a
 default band. `summary.by_status` counts rows per status.
 
+The answer itself also has `status`, `reason`, `as_of`, `source` and `coverage`
+(chains read / chains asked, `worker/lib/exposure-status.js`). One failed chain
+is `partial` (`chain_scan_incomplete`). When every chain fails it is
+`unavailable` (`chain_scan_failed`): the empty list then means "not read", not
+"no interactions". Only a complete scan is cached. The scanner page says a
+wallet's protocols are all at 60 or above only when every chain was read and
+every row has a score.
+
 **Conflicting.** When two or more sources report the same quantity, call
 `reconcile(observations, { tolerance })`:
 
@@ -215,16 +223,17 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
 ## A stored score that cannot be read
 
 The badge, the share card and the share page do not compute anything: they
-read the latest stored wallet row. That read has three outcomes, and they are
+read the latest stored wallet row. That read has four outcomes, and they are
 kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
 |---|---|---|---|---|
 | an integer score in 300–850, eligible under #590 | the score and its band | the score card | `public`, 300 s | absent |
+| a score, while a feed it needs is stopped (#820, off by default) | "Paused" and the date | "Paused"; "Last scored" and the date | `no-store` | `stale` |
 | succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
 | could not be made, or stored score is invalid | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
 
-The header is the machine-readable form of the third row. `scripts/smoke.mjs`
+The header is the machine-readable form of the last row. `scripts/smoke.mjs`
 fails its `badge-svg` check on the header or on the word in the label, so a
 release that cannot reach its score history is not reported as verified. The
 answer is HTTP 200, which the script's 5xx retry does not see, so an

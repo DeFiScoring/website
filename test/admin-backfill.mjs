@@ -76,7 +76,21 @@ check("every write left an audit entry (plan, start, pause), and refusals none",
   await env.HEALTH_DB.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT, 'fixture: audit store down'); END;");
   const r = await call("/api/admin/backfill/hist-1/resume", { method: "POST", headers: { cookie } });
   const body = await r.json();
+  const planned = await call("/api/admin/backfill", { method: "POST", body: JSON.stringify({ ...SPEC, id: "hist-2" }), headers: { cookie } });
   await env.HEALTH_DB.exec("DROP TRIGGER fail_audit");
+  const status = async (id) => { const x = await call("/api/admin/backfill/" + id, { headers: { cookie } }); return x.status === 404 ? 404 : (await x.json()).backfill.status; };
+  check("an audit write failure changes nothing: the plan is still paused", (await status("hist-1")) === "paused", await status("hist-1"));
+  const items = (await env.HEALTH_DB.prepare("SELECT (SELECT COUNT(*) FROM work_items WHERE job = 'backfill:hist-2') + (SELECT COUNT(*) FROM job_checkpoints WHERE partition_key LIKE '%hist-2%') AS n").first()).n;
+  check("an audit write failure while planning leaves no plan, checkpoint or work item", planned.status === 503 && (await status("hist-2")) === 404 && items === 0, { status: planned.status, items });
+  // Another writer moves the plan between the read and the commit: refused,
+  // and the loser leaves neither a change nor an audit row.
+  const batch = env.HEALTH_DB.batch;
+  env.HEALTH_DB.batch = async function (st) { env.HEALTH_DB.batch = batch; await this.prepare("UPDATE job_checkpoints SET version = version + 1 WHERE partition_key = 'plan:hist-1'").run(); return batch.call(this, st); };
+  const lost = await call("/api/admin/backfill/hist-1/resume", { method: "POST", headers: { cookie } });
+  env.HEALTH_DB.batch = batch;
+  const lostBody = await lost.json();
+  check("a lost race is 409 version_conflict, changes nothing and leaves no audit row", lost.status === 409 && lostBody.error === "version_conflict" && (await status("hist-1")) === "paused"
+    && (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'backfill.resume'").first()).n === 0, { status: lost.status, lostBody });
   const n = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'backfill.resume'").first()).n;
   check("an audit write failure is a 503 audit_unavailable, not an unrecorded success", r.status === 503 && body.error === "audit_unavailable" && n === 0, { status: r.status, body, n });
 }

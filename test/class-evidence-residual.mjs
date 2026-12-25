@@ -3,15 +3,14 @@
 // Fifty checks: 1–49 are probes below; 50 is the class evidence map
 // (docs/validation/class-evidence/2026-12-16.md), checked here for one row per probe.
 // Each probe returns { ok, detail }. A probe that fails and is listed in
-// KNOWN_GAPS prints a GAP line with the patch or owner item that closes it.
+// KNOWN_GAPS prints a GAP line with the owner item that closes it.
 // Any other failure is a FAIL. A listed gap that now passes is also a FAIL, so
 // the map and this list stay in step with the code. CE_STRICT=1 turns gaps
 // into failures.
 //
 // Inputs are the synthetic fixtures under test/fixtures/class-*. Optional
 // roots (CE_ROOT_<NAME>=<checkout>) rerun every probe against another tree,
-// e.g. a PR head or main with the patches applied, and print which gaps that
-// tree closes. They never fail the run.
+// e.g. a PR head, and print which gaps that tree closes. They never fail the run.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,26 +24,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = path.resolve(here, "..");
 const STRICT = process.env.CE_STRICT === "1";
 
-/** Gaps found on main (2026-12-16). Value: what closes it. */
+/** Gaps still open on main (2026-12-23). Value: what closes it. */
 export const KNOWN_GAPS = {
-  1: "PR #878 (cohort-transforms 2.0.0: chain-observed supply × issuer NAV per token)",
-  5: "patches/rwa-evidence-fields.patch (class-rwa.js, owned by #704)",
-  6: "patches/rwa-evidence-fields.patch",
-  7: "patches/rwa-evidence-fields.patch and patches/stablecoin-evidence-fields.patch",
-  8: "patches/rwa-evidence-fields.patch",
-  12: "patches/rwa-evidence-fields.patch",
-  15: "patches/rwa-evidence-fields.patch",
-  18: "PR #878 plus patches/cohort-curated-asof.patch (against #878's head)",
-  31: "patches/nft-exclusion-review.patch and patches/cohort-curated-asof.patch",
-  38: "patches/derivative-factor-fields.patch (class-derivative.js, owned by #704/#933)",
-  39: "patches/derivative-factor-fields.patch",
-  41: "patches/derivative-factor-fields.patch",
-  42: "patches/derivative-factor-fields.patch",
-  45: "patches/stablecoin-evidence-fields.patch (class-stablecoin.js, owned by #704/#933)",
   46: "owner/research: no redemption ladder (amounts, horizon) is defined for #189",
   47: "owner/research: reserve composition is outside the current model (card limits); needs #184 evidence fields",
   48: "owner decision: severity per freeze-power holder (#189 lists capabilities, not who holds them)",
-  49: "patches/stablecoin-evidence-fields.patch",
 };
 
 const load = async (root, rel) => import(pathToFileURL(path.join(root, rel)).href);

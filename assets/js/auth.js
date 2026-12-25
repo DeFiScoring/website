@@ -47,6 +47,9 @@
       subscription: state.subscription,
       tier: state.subscription ? state.subscription.tier : "free",
       wallets: state.wallets.slice(),
+      // HTTP status of a failed wallet read (0: no answer), else null. With it
+      // set, an empty `wallets` is not "no linked wallets" (#1043).
+      walletsError: state.walletsError == null ? null : state.walletsError,
       primaryWallet: state.user ? state.user.primary_wallet : null,
       error: state.error,
       sessionExpired: state.expired,
@@ -159,9 +162,13 @@
   }
 
   async function fetchWallets() {
+    state.walletsError = null;
     if (!state.user) { state.wallets = []; return; }
-    var r = await api("/api/wallets");
-    state.wallets = (r && r.success) ? (r.wallets || []) : [];
+    var r = null;
+    try { r = await api("/api/wallets"); } catch (e) { state.wallets = []; state.walletsError = 0; throw e; }
+    var ok = !!(r && r.success);
+    state.wallets = ok ? (r.wallets || []) : [];
+    if (!ok) state.walletsError = (r && r.__status) || 0;
   }
 
   async function init() {
@@ -224,8 +231,8 @@
     return snapshot();
   }
 
-  async function signOut() {
-    var result = await api("/api/auth/logout", { method: "POST" });
+  async function signOut(all) {
+    var result = await api("/api/auth/" + (all === "all" ? "sessions/revoke-all" : "logout"), { method: "POST" });
     if (!result.success) throw new Error("sign_out_failed");
     state.user = null;
     state.subscription = null;
@@ -283,6 +290,26 @@
     return state.wallets.slice();
   }
 
+  /* ---------- signing in or out elsewhere (#1043) ----------
+     "Sign in again" leaves the page, and people also sign in from another
+     tab. An ended page asks once more when it is shown again. A page the
+     browser kept in memory (Back) can show a session that has since ended or
+     changed, so it always asks. No clear answer changes nothing. */
+  var rechecking = false;
+  async function recheck(always) {
+    if (rechecking || !state.ready || !(always || state.expired)) return;
+    rechecking = true;
+    try {
+      // A failing server says nothing about the session, and on an ended page
+      // a 401 is no news: neither may redraw anything.
+      var r = await api("/api/auth/me");
+      if (r.success || (always && r.__status === 401)) await refresh();
+    } catch (e) { /* offline: the page keeps what it said */ } finally { rechecking = false; }
+  }
+  global.addEventListener("pageshow", function (e) { if (e.persisted) recheck(true); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") recheck(false); });
+  global.addEventListener("focus", function () { recheck(false); });
+
   function subscribe(cb) {
     if (typeof cb !== "function") return function () {};
     subscribers.push(cb);
@@ -318,6 +345,7 @@
     subscribe: subscribe,
     loginMethods: function () { return api("/api/auth/methods"); },
     identityMethods: function () { return api("/api/auth/identities"); },
+    api: api,
     startEmail: function (email, intent) {
       return api("/api/auth/email/start", { method: "POST", body: JSON.stringify({ email: email, intent: intent }) });
     },

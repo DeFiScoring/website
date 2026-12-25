@@ -8,7 +8,7 @@
     "worker/handlers/billing.js#handleStripeWebhook": { "count": 1, "audience": "stripe", "owner": "billing", "note": "Caller is Stripe after signature verification; the text is shown in Stripe's delivery log. Accepted." },
     "worker/handlers/admin/subscriptions.js#handleAdminSubCancel": { "count": 1, "audience": "admin", "owner": "admin", "note": "Stripe error text to an administrator. Accepted." },
     "worker/handlers/admin/subscriptions.js#handleAdminSubRefund": { "count": 2, "audience": "admin", "owner": "admin", "note": "Stripe error text to an administrator. Accepted." },
-    "worker/handlers/admin/backfill.js#route": { "count": 2, "audience": "admin", "owner": "admin", "note": "Validation messages for a backfill spec. Accepted." },
+    "worker/handlers/admin/backfill.js#route": { "count": 1, "audience": "admin", "owner": "admin", "note": "Validation messages for a backfill spec. Accepted." },
     "worker/handlers/auth-email.js#invalid": { "count": 2, "audience": "public", "owner": "auth", "note": "Returns the message only after comparing it to a fixed code (recent_signin_required, linked_conflict). Safe; listed because the scan is textual." },
     "worker/handlers/auth-siwe.js#handleAuthVerify": { "count": 1, "audience": "public", "owner": "auth", "note": "Returns the message only after comparing it to the fixed code account_unavailable. Safe; listed because the scan is textual." }
   }

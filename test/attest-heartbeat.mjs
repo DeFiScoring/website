@@ -45,6 +45,8 @@ await check("heartbeat only follows scheduled completion with both evidence file
   const ping = steps.find((s) => s.name === "External attestation heartbeat");
   assert.equal(ping.env.ATTEST_HEARTBEAT_URL, "${{ secrets.ATTEST_HEARTBEAT_URL }}");
   for (const condition of ["!cancelled()", "github.event_name == 'schedule'", "steps.evidence-files.outcome == 'success'", "steps.evidence-upload.outcome == 'success'"]) assert.ok(ping.if.includes(condition));
+  // A dispatched run pings only when the outside scheduler started it, on main.
+  assert.ok(ping.if.includes("(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main'))"));
   const guard = steps.find((s) => s.id === "evidence-files");
   assert.ok(guard.run.includes("test -s attestation.json && test -s evidence.json"));
   const upload = steps.find((s) => s.id === "evidence-upload");

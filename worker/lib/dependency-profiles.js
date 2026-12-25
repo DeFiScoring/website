@@ -66,22 +66,26 @@ export const ORACLE_FEATURES = Object.freeze([
   { key: 'market_venues', unit: 'venues behind the corroborated market price', limit: null },
 ]);
 
+// One text per JSON value: the order of keys never matters, the order of a list does.
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+
 /* ---------- facts ---------- */
 
 /**
  * One fact from dated observations.
  * obs: [{ key, value, as_of (ms), source, evidence_id }]; value null means a recorded "none".
+ * An observation with no value at all records nothing and is not visible.
  * Rules: only observations at or before as_of are visible; none visible → unknown;
  * the latest date decides; two sources disagreeing at that date → conflicting,
  * in either order; latest older than max_age_ms → stale.
  */
 export function factState(obs, key, { as_of, max_age_ms = null } = {}) {
-  const visible = (obs || []).filter((o) => o.key === key && Number.isSafeInteger(o.as_of) && o.as_of <= as_of && o.source && o.evidence_id);
+  const visible = (obs || []).filter((o) => o.key === key && o.value !== undefined && Number.isSafeInteger(o.as_of) && o.as_of <= as_of && o.source && o.evidence_id);
   if (!visible.length) return { key, state: 'unknown', value: null, as_of: null, evidence: [] };
   const latest = Math.max(...visible.map((o) => o.as_of));
   const at = visible.filter((o) => o.as_of === latest);
-  const values = [...new Set(at.map((o) => JSON.stringify(o.value)))].sort();
-  const evidence = at.map((o) => ({ evidence_id: o.evidence_id, source: o.source })).sort((a, b) => cmpStr(a.evidence_id, b.evidence_id));
+  const values = [...new Set(at.map((o) => canon(o.value)))].sort();
+  const evidence = at.map((o) => ({ evidence_id: o.evidence_id, source: o.source })).sort((a, b) => cmpStr(a.evidence_id, b.evidence_id) || cmpStr(a.source, b.source));
   if (values.length > 1) return { key, state: 'conflicting', value: null, values: values.map((v) => JSON.parse(v)), as_of: latest, evidence };
   if (max_age_ms != null && as_of - latest > max_age_ms) return { key, state: 'stale', value: JSON.parse(values[0]), as_of: latest, evidence };
   const value = JSON.parse(values[0]);
@@ -134,6 +138,7 @@ function profileState(facts, { gate } = {}) {
 /** Escrowed against minted supply, same token units. escrowed < minted → unreconciled (#164) with the gap. */
 export function reconcileBacking({ escrowed, minted } = {}) {
   if (!D.isDecimal(escrowed ?? '') || !D.isDecimal(minted ?? '')) return { state: 'unknown', reason: 'escrowed or minted supply not observed' };
+  if (D.cmp(escrowed, '0') < 0 || D.cmp(minted, '0') < 0) return { state: 'unknown', reason: 'a supply cannot be negative' };
   if (D.cmp(escrowed, minted) < 0) return { state: 'unreconciled', escrowed: D.normalize(escrowed), minted: D.normalize(minted), gap: D.sub(minted, escrowed) };
   return { state: 'reconciled', escrowed: D.normalize(escrowed), minted: D.normalize(minted), surplus: D.sub(escrowed, minted) };
 }
@@ -142,19 +147,24 @@ export function reconcileBacking({ escrowed, minted } = {}) {
  * Total value of all representations resting on a bridge.
  * view: graphAsOf(...).view; caps: [{ asset_id, value (USD decimal)|null, as_of (ms), source }] (#111 capitalization).
  * Each representation counts once, whatever number of edges or observations;
- * its latest observation at or before as_of is used. Unpriced ones are listed,
- * and their share is shown by count (their value is unknown).
+ * its latest observation at or before as_of is used. Different values at that
+ * date make it `conflicting`: neither is picked. A representation without one
+ * value is listed under `unpriced`, and the share is shown by count.
  */
 export function bridgeExposure(view, bridge_id, caps, { as_of, contract_balance = null } = {}) {
   const reps = [...new Set(view.edges.filter((e) => e.state === 'current' && e.kind === 'depends_on' && e.dependency_type === 'bridge' && e.to === bridge_id).map((e) => e.from))].sort();
   const rows = reps.map((id) => {
-    const seen = (caps || []).filter((c) => c.asset_id === id && Number.isSafeInteger(c.as_of) && c.as_of <= as_of).sort((a, b) => b.as_of - a.as_of);
-    const c = seen[0];
-    return c && D.isDecimal(c.value ?? '') ? { asset_id: id, value: D.normalize(c.value), as_of: c.as_of, source: c.source, status: 'priced' }
-      : { asset_id: id, value: null, as_of: c?.as_of ?? null, source: c?.source ?? null, status: 'unpriced' };
+    const seen = (caps || []).filter((c) => c.asset_id === id && Number.isSafeInteger(c.as_of) && c.as_of <= as_of);
+    const latest = seen.length ? Math.max(...seen.map((c) => c.as_of)) : null;
+    const at = seen.filter((c) => c.as_of === latest).sort((a, b) => cmpStr(String(a.source), String(b.source)));
+    const valued = at.filter((c) => D.isDecimal(c.value ?? '') && D.cmp(c.value, '0') >= 0);
+    const values = [...new Set(valued.map((c) => D.normalize(c.value)))].sort(D.cmp);
+    if (values.length > 1) return { asset_id: id, value: null, values, as_of: latest, source: null, sources: [...new Set(valued.map((c) => c.source))], status: 'conflicting' };
+    return values.length ? { asset_id: id, value: values[0], as_of: latest, source: valued[0].source, status: 'priced' }
+      : { asset_id: id, value: null, as_of: latest, source: at[0]?.source ?? null, status: 'unpriced' };
   });
   const priced = rows.filter((r) => r.status === 'priced');
-  const unpriced = rows.filter((r) => r.status === 'unpriced');
+  const unpriced = rows.filter((r) => r.status !== 'priced');
   return {
     bridge_id, representations: rows,
     total_priced_value: D.sum(priced.map((r) => r.value)),

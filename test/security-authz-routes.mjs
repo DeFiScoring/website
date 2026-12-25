@@ -112,7 +112,7 @@ console.log(`info  A's records: watched=${wwAdd.status}/${wwId ?? "-"} channel=$
 
 /* ---- 2. every protected route refuses with no session ---- */
 const PROTECTED = [
-  ["GET", "/api/auth/identities"], ["GET", "/api/wallets"], ["POST", "/api/wallets/link", {}],
+  ["GET", "/api/auth/identities"], ["DELETE", "/api/auth/identities/google"], ["POST", "/api/auth/sessions/revoke-all", {}], ["GET", "/api/wallets"], ["POST", "/api/wallets/link", {}],
   ["DELETE", "/api/wallets/" + addrFor(40)], ["PATCH", "/api/wallets/" + addrFor(40), { label: "x" }],
   ["GET", "/api/keys"], ["POST", "/api/keys", { name: "x" }], ["DELETE", "/api/keys/" + (keyId ?? "k_none")],
   ["GET", "/api/watched-wallets"], ["POST", "/api/watched-wallets", { address: addrFor(41) }],
@@ -130,11 +130,11 @@ const ADMIN = [
   ["PATCH", "/api/admin/users/" + B.user?.id, { is_admin: 1, reason: "probe" }],
   ["GET", "/api/admin/subscriptions"], ["PATCH", "/api/admin/subscriptions/" + B.user?.id, { tier: "enterprise", reason: "probe" }],
   ["POST", "/api/admin/subscriptions/" + B.user?.id + "/cancel", { reason: "probe" }], ["POST", "/api/admin/subscriptions/" + B.user?.id + "/refund", { reason: "probe" }],
-  ["GET", "/api/admin/alerts/deliveries"], ["POST", "/api/admin/alerts/deliveries/1/replay", { reason: "probe" }],
+  ["GET", "/api/admin/alerts/deliveries"], ["POST", "/api/admin/alerts/deliveries/1/replay", { reason: "probe" }], ["POST", "/api/admin/alerts/deliveries/1/reconcile", { outcome: "delivered", reason: "probe" }],
   ["GET", "/api/admin/leads"], ["DELETE", "/api/admin/leads/lead%40example.com", { reason: "probe" }],
   ["GET", "/api/admin/audit"], ["GET", "/api/admin/backfill"], ["POST", "/api/admin/backfill", { reason: "probe" }],
   ["POST", "/api/admin/retention/run", { reason: "probe" }],
-  ["GET", "/api/intel/summary"], ["GET", "/api/intel/export"], ["POST", "/api/account/retention/run", {}],
+  ["GET", "/api/intel/summary"], ["GET", "/api/intel/export"],
 ];
 
 for (const [method, path, body] of [...PROTECTED, ...ADMIN]) {
@@ -153,6 +153,22 @@ for (const [method, path, body] of ADMIN) {
   const changed = diff(before, snapshot()).filter((t) => !AUTH_BOOKKEEPING.has(t));
   check(`[1,3] ${method} ${path} as a signed-in non-admin → refused (${r.status}), no rows changed`,
     (r.status === 401 || r.status === 403) && changed.length === 0, { status: r.status, changed, body: r.text.slice(0, 160) });
+}
+// #127: the shared-secret retention route is retired. Even the right token,
+// alone or with a session, gets 404 and prunes nothing.
+{
+  const token = "test-" + "a".repeat(32), saved = env.ADMIN_TOKEN;
+  env.ADMIN_TOKEN = token;
+// A row the prune would delete, so "nothing pruned" is not vacuous.
+  env.HEALTH_DB.db.prepare("INSERT INTO intel_events (id, hashed_wallet, event_type, created_at) VALUES ('ret-1', 'fixture', 'score_render', 1)").run();
+  for (const [who, cookie] of [["no session", undefined], ["a signed-in non-admin", B.cookie]]) {
+    const before = snapshot();
+    const r = await call("POST", "/api/account/retention/run", { cookie, headers: { "x-admin-token": token }, body: {} });
+    const changed = diff(before, snapshot()).filter((t) => !AUTH_BOOKKEEPING.has(t));
+    check(`[127] POST /api/account/retention/run with the right shared token and ${who} → 404, no rows changed`, r.status === 404 && changed.length === 0, { status: r.status, changed });
+  }
+  env.HEALTH_DB.db.prepare("DELETE FROM intel_events WHERE id = 'ret-1'").run();
+  env.ADMIN_TOKEN = saved;
 }
 // The admin flag cannot be self-granted through a request field or header.
 {

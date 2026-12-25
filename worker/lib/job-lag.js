@@ -220,13 +220,15 @@ export function parseDisabledJobs(value) {
  * recorded (scheduled_at, outcome), list every UTC slot in [from, to) and
  * its status:
  *   satisfied — at least one run in the slot finished 'ok'
- *   failed    — runs in the slot, none ok (still due)
+ *   skipped   — ran and had nothing to do, or nothing configured to do (not due)
+ *   running   — a run of the slot is still inside its lease at `now` (not due)
+ *   failed    — runs in the slot, none of the above (still due)
  *   missing   — no run in a slot that has ended (still due)
  *   open      — the current slot, not ended yet
  * A duplicate run fills only its own slot; it never satisfies a neighbour,
  * so a dropped run stays due however many extra runs land elsewhere.
  */
-export function slotLedger({ intervalMs, from, to, runs = [] }) {
+export function slotLedger({ intervalMs, from, to, runs = [], now = to }) {
   if (!(intervalMs > 0) || !(to > from)) throw new TypeError("slotLedger: interval and a non-empty range required");
   const first = Math.floor(from / intervalMs) * intervalMs;
   const bySlot = new Map();
@@ -244,6 +246,8 @@ export function slotLedger({ intervalMs, from, to, runs = [] }) {
     const list = bySlot.get(slot) || [];
     duplicates += Math.max(0, list.length - 1);
     const status = list.some((r) => r.outcome === "ok") ? "satisfied"
+      : list.some((r) => r.outcome === "skipped") ? "skipped"
+      : list.some((r) => r.outcome == null && Number(r.lease_expires_at) > now) ? "running"
       : list.length ? "failed"
       : slot + intervalMs > to ? "open" : "missing";
     slots.push({ slot, runs: list.length, status });
@@ -255,6 +259,41 @@ export function slotLedger({ intervalMs, from, to, runs = [] }) {
     oldest_due_slot: due.length ? due[0].slot : null,
     counts: slots.reduce((c, x) => ({ ...c, [x.status]: (c[x.status] || 0) + 1 }), {}),
   };
+}
+
+/**
+ * Expected-slot summary per catalogued job over the last 24 hours (#753), so
+ * a run that never happened is visible even when the next one succeeded.
+ * Slots before the first run ever recorded are left out (nothing was being
+ * recorded). A run still in progress leaves the current slot `open`.
+ * Returns null when job_runs is absent or empty.
+ */
+export async function slotReport(env, { now = Date.now(), windowMs = DAY } = {}) {
+  let runs, first;
+  try {
+    [runs, first] = await Promise.all([
+      env.HEALTH_DB.prepare(
+        `SELECT job, scheduled_at, outcome, lease_expires_at FROM job_runs WHERE started_at >= ? AND scheduled_at IS NOT NULL`,
+      ).bind(now - windowMs - DAY).all().then((r) => r.results || []),
+      env.HEALTH_DB.prepare(`SELECT MIN(started_at) AS at FROM job_runs`).first(),
+    ]);
+  } catch (e) {
+    if (/no such table/i.test(String(e && e.message))) return null;
+    throw e;
+  }
+  if (first?.at == null) return null;
+  const out = {};
+  for (const [job, { interval_ms: intervalMs }] of Object.entries(JOB_CATALOG)) {
+    // Back to the slot the window opens in, so a daily job always has one ended
+    // slot; but only slots that began after recording did.
+    const from = Math.max(Math.floor((now - windowMs) / intervalMs), Math.ceil(Number(first.at) / intervalMs)) * intervalMs;
+    const current = Math.floor(now / intervalMs) * intervalMs;
+    if (!(now > from)) { out[job] = { window: { from, to: now }, counts: {}, duplicates: 0, oldest_due_slot: null }; continue; }
+    const mine = runs.filter((r) => r.job === job && !(r.outcome == null && Number(r.scheduled_at) >= current));
+    const { counts, duplicates, oldest_due_slot } = slotLedger({ intervalMs, from, to: now, runs: mine });
+    out[job] = { window: { from, to: now }, counts, duplicates, oldest_due_slot };
+  }
+  return out;
 }
 
 // One structured log line per run, for Workers logs queries. No subject ids.

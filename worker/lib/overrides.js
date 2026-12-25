@@ -10,9 +10,8 @@
  * Critical conditions (#525): an override may name what happened, as a code
  * from CRITICAL_CONDITIONS, confirmed by a stated evidence type and one of its
  * evidence references. The code travels on the override marker; recording it
- * changes no severity, band or legacy value. Storage needs the additive
- * columns in test/fixtures/overrides/proposed-override-conditions.sql (slot
- * requested on #200): without them a condition is refused, never dropped.
+ * changes no severity, band or legacy value. Storage is migration 0048;
+ * without its columns a condition is refused, never dropped.
  */
 import { canonicalJson } from './model-registry.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -51,7 +50,7 @@ export const CRITICAL_CONDITIONS = Object.freeze([
 ].map(Object.freeze));
 export const CONDITION_CODES = Object.freeze(CRITICAL_CONDITIONS.map((c) => c.code));
 export const CONDITION_STATES = Object.freeze(['none_recorded', 'active', 'review_overdue', 'ended']);
-/** Columns the proposed additive migration adds to risk_overrides. */
+/** Columns migration 0048 adds to risk_overrides. */
 export const CONDITION_COLUMNS = Object.freeze(['condition_code', 'condition_evidence_type', 'condition_evidence_ref', 'conditions_version']);
 
 /** The only wording for absence: never "none" or "safe". */
@@ -217,7 +216,7 @@ export async function createOverride(db, o, { max_seconds, at = new Date().toISO
   // overrides without one are exactly what they were before #525.
   const condition = o.condition_code != null;
   if (condition) {
-    if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (proposed migration not applied)');
+    if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (migration 0048 not applied)');
     Object.assign(record, { condition_code: o.condition_code, condition_evidence_type: o.condition_evidence_type, condition_evidence_ref: o.condition_evidence_ref, conditions_version: CONDITIONS_VERSION });
   }
   const record_hash = hex(canonicalJson(record));
@@ -285,6 +284,16 @@ const SELECT = `SELECT o.*, a.override_id AS audited, a.at AS recorded_at,
 export async function activeOverrides(db, { subject_type, subject_id }, as_of) {
   const { results } = await db.prepare(`${SELECT} WHERE o.subject_type = ? AND o.subject_id = ? ORDER BY o.starts_at, o.override_id`).bind(subject_type, subject_id).all();
   return results.map(rowToPublic).filter((o) => ['active', 'expiring_soon'].includes(overrideState(o, as_of)));
+}
+
+/**
+ * The critical-condition field for a live subject at `now` (#525), from the
+ * overrides in force. For a payload that is computed on request rather than
+ * published in a snapshot. Throws when the overrides cannot be read: the
+ * caller then omits the field, because "none recorded" would be a claim.
+ */
+export async function currentCondition(db, subject, now) {
+  return conditionSummary(applyOverrides([], await activeOverrides(db, subject, now)).markers, now);
 }
 
 /** For the console (#117): every override with its state at `now`. */

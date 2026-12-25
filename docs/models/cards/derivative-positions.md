@@ -49,7 +49,7 @@ Each edge must meet these conditions:
 - It carries an exact ratio. A missing ratio is never read as 1.
 - It has a source and an observation time no older than the maximum edge age. An older edge gives `input_stale`.
 
-Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 1.15. LP legs come from the existing `univ3-math.js` `positionAmounts` function, not from a copy of it.
+Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 1.15. LP legs come from the existing `univ3-math.js` `positionAmounts` function, not from a copy of it. They carry `valuation` (method, source and as-of of the pool state). A pool state without a source and date lowers confidence (`lp_pool_state_unsourced`). One observed after the evaluation time is not used (`pool_state_after_evaluation_time`).
 
 **Traversal bounds.** Traversal has a published maximum depth and a maximum number of edge visits.
 - A cycle gives `unresolved_loop`, listing the cycle's edges.
@@ -59,10 +59,10 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 **The six dimensions:**
 - **underlying:** the worst severity and the worst dimension state over every underlying reached with non-zero weight, from one snapshot. The snapshot id is carried. A position is never rated better than its weakest underlying. A `conflicting` or `stale` underlying dimension passes on as it is.
 - **counterparty:** the redemption path (instant, a queue of known length, or none) and an EOA-held upgrade of the wrapper. A queue of unknown length is `insufficient`.
-- **leverage:** stated leverage, or the geometric sum of a recursive loop at a loan-to-value below 1. Unknown leverage is `insufficient`, never 1×.
-- **slashing:** the largest operator share of the validator set against a limit, plus slashing history not covered by insurance.
+- **leverage:** stated leverage, or the geometric sum of a recursive loop at a loan-to-value below 1. Unknown leverage is `insufficient`, never 1×. The figure carries its `basis`: numerator, denominator and method.
+- **slashing:** the largest operator share of the validator set against a limit, plus slashing history not covered by insurance. It lists the `staking_edges` it applies to.
 - **depeg:** the maximum discount and the longest run above the threshold, both exact on the observation grid. A single observation is not a series. A series older than its maximum age is `stale`.
-- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. A multisig bridge with no stated threshold is `insufficient` (`multisig_threshold_unknown`); an unknown threshold never counts as enough signers. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>."
+- **bridge:** the security model (native, light client, optimistic or multisig), a multisig threshold below the minimum, and a reviewed incident list. A multisig bridge with no stated threshold is `insufficient` (`multisig_threshold_unknown`); an unknown threshold never counts as enough signers. With no incident in the lookback window, the output is the dated statement "No bridge incident recorded as of <date>." The result names the `bridge_id` and the `bridge_edges`; a bridge that is not identified is `null`.
 
 **Applicability matrix.** "yes" means required; "n/a" means `not_applicable`.
 
@@ -76,6 +76,8 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 **Exposure attribution.** `attributeExposure` spreads each holding over its underlyings exactly. One observation key counts once: a token read both as a raw balance and as a classified position is reported as de-duplicated. An unresolvable holding is reported, not dropped or guessed.
 
 **Cohort supply.** `cohortSupply` treats a representation's supply as a claim on its *immediate* underlying. The claim is never added to the canonical supply, and never counted again one layer down: wstETH is a claim on stETH, which is itself a claim on ETH. Claims above the underlying's own supply are a #111 divergence.
+
+- **Incomplete records:** a bridge incident without a date or source, an operator without a readable stake, or a discount point without a value makes the factor `insufficient`; it is never dropped. If nobody stated whether a single key can upgrade the wrapper, confidence is one step lower and the note `upgrade_control_unstated` is shown.
 
 ## Required and optional inputs
 **Required:** the `underlying` dimension and every factor the matrix marks "yes". These outcomes withhold the overall rating:
@@ -147,3 +149,5 @@ Implementation check, not validation: look-through attribution, `cohortSupply`, 
 ## Change history
 - 0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and gate artifacts. Thresholds null. No reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
+- 2026-12-23 (0.1.0-draft, behaviour fix, #191): leverage, slashing, bridge and LP results name what they were read from; an unsourced pool state lowers confidence and one observed after the evaluation time is not used. Thresholds stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #191): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

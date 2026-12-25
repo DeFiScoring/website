@@ -90,6 +90,162 @@ Detail      Sections stack · wide tables scroll inside a focusable region · pe
 Compare     Checks and warnings first · the table scrolls in its own region with the first column pinned · no page scroll
 ```
 
+## The question each step answers
+
+No step needs a wallet, an account or a dialog.
+
+| Step | Question | Fields that answer it |
+|---|---|---|
+| Home | Where can I look up an asset? | The link itself |
+| Index | Which assets are largest, and which have a rating? | `rank`, `rank_status`, `circulating_market_cap`, `rating.value`, `rating.status` |
+| Filter and sort | Which assets fit what I am looking for? | `class`, `rating.band`, `rating.status`, `rank` |
+| Asset | How risky is this asset, as of when, and under which model? | `rating.value`, `rating.band`, `rating.as_of`, `rating.model_version` |
+| Driver | What contributes most to that rating? | `dimensions[].severity`, `.weight`, `.contribution`, `.status` |
+| Evidence item | What was observed, by whom and when? | `evidence[].source`, `.observed_at`, `.ingested_at`, `.status` |
+| Timeline | What changed, and what period is not covered? | `events[].type`, `.occurred_at`, `.record`, `coverage.gaps` |
+| Add to compare | Which assets are true peers? | `peer_group.id`, `peer_group.name`, `definition` |
+| Comparison | Is the comparison fair, and where do the assets differ? | `comparability.checks[]`, `dimensions[].value` |
+| Share | Will someone else see the same thing? | The page address (see "URL parameters") |
+
+## Fields each screen reads
+
+**Served** means a public read route returns the field today. **Demo** means that
+no route serves it: the page reads it from the demo fixture, and with live reads
+on it says "not served" instead of a value. Status words are those of #119 (`docs/state-vocabulary.md`)
+unless the row lists its own.
+
+### Index: `GET /api/v1/rankings/{cohort}`
+
+| Field | Type | Unit | Null | Values | Owner | Source |
+|---|---|---|---|---|---|---|
+| `subject` | object | | no | `subject_type`, `subject_id` | #110 | served |
+| `display_name`, `ticker` | text | | yes, `null_reasons` | | #110 | served |
+| `class` | text | | yes, `null_reasons` | classification codes | #110 | served |
+| `rank` | integer | position in the cohort | yes, `reason` | | #111 | served |
+| `rank_status` | text | | no | `ranked`, `withheld`, `excluded`, `tombstoned`, `pending`, `not-catalogued` | #111 | served |
+| `tie` | boolean | | no | | #111 | served |
+| `circulating_market_cap` | object | USD, exact decimal text | value yes, `reason` | never zero for missing | #111 | served |
+| `indicative_value` | object | USD, exact decimal text | value yes, `reason` | NFT cohort only, never called a market cap | #111 | served |
+| `rating.value` | integer | severity 0–100, higher is more risk | yes, `withheld_reason` | | #112 | demo |
+| `rating.status` | text | | no | `rated`, `partially_assessed`, `withheld` | #112 | demo |
+| `rating.confidence` | text | | yes | `high`, `medium`, `low` | #112 | demo |
+| `rating.coverage` | decimal text | share, 0–1 | yes | | #112 | demo |
+
+`meta.as_of`, `meta.known_at` and `meta.methodology_url` come with every answer.
+
+### Asset and evidence
+
+| Field | Type | Unit | Null | Values | Owner | Source |
+|---|---|---|---|---|---|---|
+| `rating.band` | text | | yes | `low`, `moderate`, `elevated`, `high`, `severe` | #112 | demo |
+| `rating.as_of` | ISO time | UTC | no | | #112 | demo |
+| `rating.model_version` | text | | no | | #113 | demo |
+| `rating.horizon` | ISO duration | | yes | | #112 | demo |
+| `dimensions[].severity` | integer | severity 0–100 | yes, `reason` | | #112 | demo |
+| `dimensions[].weight` | decimal text | share, 0–1 | no | | #113 | demo |
+| `dimensions[].contribution` | decimal text | points | yes | | #112 | demo |
+| `evidence[].id`, `.type`, `.source` | text | | no | | #112 | demo |
+| `evidence[].observed_at`, `.ingested_at` | ISO time | UTC | no | | #112 | demo |
+| `evidence[].status` | text | | no | #119 | #112 | demo |
+
+With live reads on, the asset page also reads `/api/v1/assets/{id}`,
+`/capitalization`, `/capitalization/history`, `/evidence` and `/corrections`.
+Their fields are in `docs/data-contracts/read-api-v1.md`.
+
+### Timeline: `GET /api/v1/assets/{id}/timeline`
+
+| Field | Type | Null | Values | Owner |
+|---|---|---|---|---|
+| `events[].id`, `.type`, `.summary` | text | no | | #112 |
+| `events[].occurred_at`, `.recorded_at` | ISO time | no | | #112 |
+| `events[].snapshot_id`, `.model_version` | text | yes | | #112 |
+| `events[].attribution` | object | yes: no cause was stored | true or false for `model_change`, `input_change`, `coverage_change` | #112 |
+| `events[].evidence_ids[]` | text | no, may be empty | | #112 |
+| `events[].status` | text | no | `recorded` is the only value today | #112 |
+| `coverage.from`, `.to` | ISO time | yes: no rating is published | | #112 |
+| `coverage.gaps[]` | object | no, may be empty | | #112 |
+
+### Peers and comparison: `GET /api/v1/assets/{id}/peers`, `GET /api/v1/compare`
+
+| Field | Type | Null | Values | Owner |
+|---|---|---|---|---|
+| `peer_group` | object | yes, `reason` | `id`, `name` | #113 |
+| `peer_group.definition`, `.definition_url` | text | no | on the peers route | #113 |
+| `subjects[].status` | text | no | `ok`, `not_found`, `tombstoned` | #110 |
+| `comparability.comparable` | boolean | no | true only if every check passes | #113 |
+| `comparability.checks[].key` | text | no | `subject_type`, `peer_group`, `model_version`, `as_of_spread` | #113 |
+| `comparability.checks[].ok`, `.label`, `.detail` | boolean, text, text | no | | #113 |
+
+## Rules that a test can check
+
+**Rating citation**
+
+1. No element shows a rating without its subject type, as-of date and model version beside it.
+2. Every rating has a link to its own record and a link to the methodology.
+3. A rating without a readable date says "date unavailable". It never shows today's date.
+4. A withheld rating shows a reason and no number, in the page, its title and its share text.
+
+`test/rating-citation.mjs` checks these rules for each script that shows a rating.
+
+**Five quantities, five labels**
+
+| Quantity | Label | Unit |
+|---|---|---|
+| Risk severity | "Severity" | 0–100, higher is more risk |
+| Model confidence | "Confidence" | a word, never a percentage |
+| Coverage | "Coverage" | percent of the required inputs |
+| Market size | "Market cap", or the cohort's own measure | USD |
+| Wallet creditworthiness | "Wallet credit score" | 300–850, higher is better |
+
+No two share a label or a unit, and none is converted into another.
+
+**True peers**
+
+- The published peer-group definition decides who is a peer. The page and the reader do not.
+- An asset with no published group says "No peer group is published" and suggests nobody.
+- Assets that are not true peers can still be opened side by side. The page then
+  says "Not true peers" above the table and does not mark differences.
+
+## States and where to see them
+
+Each cell is a state of the built page. The named suite opens it at 1280px and 390px.
+"—" means that the state cannot occur on that screen.
+
+| State | Index | Asset and timeline | Comparison |
+|---|---|---|---|
+| Loading | index suite | asset suite | compare suite |
+| Loaded | `/research/` | Aurelia (AUR) | AUR with Halcyon (HLC) |
+| Empty | an empty snapshot | no evidence yet: MIN | no assets chosen |
+| Zero matches | `?q=zzzz` | — | — |
+| Withheld | the withheld row | FLX | AUR with FLX |
+| Unranked | page 2 | MIN | — |
+| Partial | the demo cohort | TBL26 | AUR with TBL26 |
+| Stale | the Tidewater row | TWC | AUR with TWC |
+| Unavailable | failed snapshot | failed record | failed records |
+| Demo label | every page | every page | every page |
+| Not found | a date before the first snapshot | an unknown identifier | an unknown identifier |
+| Retired identifier | — | link to the successor | link to the comparison with the successor |
+| No peer set | — | CVO | CVO with AUR |
+
+The suites are `test/research-{index,asset,compare}-a11y.cjs`.
+
+## Keyboard and reading order
+
+Read from the built pages in Chromium on 24 December 2026. The order is the same
+at 1280px and 390px, except that each index row has one more control at 390px ("More about …").
+
+| Screen | Order |
+|---|---|
+| Index | breadcrumb → heading → saved views → cohort, snapshot, class, band, status, search → Apply, Clear → downloads → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → compare tray |
+| Asset | breadcrumb → heading → snapshot → watch → **Rating** → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** |
+| Comparison | breadcrumb → heading → saved views → comparability checks and warnings → asset picker → table (each asset: link, watch, remove; then its rating) → link to this view |
+
+- Every list is a table or a list, and every figure is text. No screen depends on a chart.
+- A driver links to its evidence row. Wide tables scroll inside a named region that takes focus.
+- `test/research-journey-a11y.cjs` walks from `/` to the comparison and back by keyboard only.
+
+This is the order in the document. No screen-reader session has been run (#140).
+
 ## Copy for each state
 
 These come from the shared vocabulary in `docs/state-vocabulary.md` (#138).
@@ -137,18 +293,19 @@ so the default `_site/` and every other browser step are unchanged:
 
 ```bash
 printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
-bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
+SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
 SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
 ```
 
 Each run prints one `run:` line (and appends it to the step summary): browser
-and version, Playwright version, builder (`SITE_BUILDER`), flag state and a
+and version, Playwright version, builder (`SITE_BUILDER`, else read from the
+build's release.json: `node-worker` / `node-pages`), flag state and a
 digest of the build it served. The two builds have different digests, so a
 log shows which candidate each result belongs to.
 
 **Activation rule.** The flag is turned on only from a commit whose CI
 control (`--expect-off`) and rehearsal steps are green, on the lockfile's
-Chromium with the Jekyll build, and only by the owner's recorded decision.
+Chromium with the Node build, and only by the owner's recorded decision.
 `test/research-entry.mjs` fails if `research_entry` is true without those
 steps in `tests.yml`, or if any one of them is removed once present. A
 passing rehearsal does not turn the flag on.

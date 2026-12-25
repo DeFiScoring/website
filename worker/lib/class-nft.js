@@ -26,6 +26,8 @@
  */
 import { largestShare } from './concentration.js';
 
+import { incompleteRecords, listOf, nonNegative } from './class-records.js';
+
 export const DIMENSIONS = Object.freeze(['sales_activity', 'ownership_concentration', 'bid_depth', 'metadata_mutability']);
 /** #177 common keys these map to; fungible-token dimensions are not applicable. */
 export const COMMON_KEY_OF = Object.freeze({
@@ -147,12 +149,26 @@ export function bidDepth(levels, quantities) {
   });
 }
 
-/** Holder concentration with escrow, staking and bridge contracts excluded. An identical row delivered twice counts once (#621). */
+/**
+ * Holder concentration with escrow, staking and bridge contracts excluded. An identical row
+ * delivered twice counts once (#621). One holder reported with two counts, or as both excluded
+ * and countable, is conflicting evidence and gives no share (owner decision 2026-12-23, #192).
+ * Identifiers are compared exactly; address case is the collector's to normalize.
+ */
 export function holderConcentration(balances) {
   const seen = new Set();
-  const rows = (balances || []).filter((b) => { if (!b) return false; const k = stable(b); if (seen.has(k)) return false; seen.add(k); return true; });
-  const xs = rows.filter((b) => Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
-  const excluded = rows.filter((b) => EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
+  const rows = listOf(balances).filter((b) => { if (!b) return false; const k = stable(b); if (seen.has(k)) return false; seen.add(k); return true; });
+  const byHolder = new Map(), conflicts = new Set(), repeats = new Set();
+  for (const b of rows) {
+    if (b.holder == null || !Number.isInteger(b.count) || b.count < 0) continue;
+    const first = byHolder.get(b.holder);
+    if (!first) byHolder.set(b.holder, b);
+    else if (first.count !== b.count || EXCLUDED_HOLDER_KINDS.includes(first.kind) !== EXCLUDED_HOLDER_KINDS.includes(b.kind)) conflicts.add(b.holder);
+    else repeats.add(b); // the same balance from a second source
+  }
+  if (conflicts.size) return { conflict: true, top_share: null, conflicting_holders: conflicts.size };
+  const xs = rows.filter((b) => !repeats.has(b) && Number.isInteger(b.count) && b.count > 0 && !EXCLUDED_HOLDER_KINDS.includes(b.kind));
+  const excluded = rows.filter((b) => !repeats.has(b) && EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
   const tot = xs.reduce((s, b) => s + b.count, 0);
   if (!tot) return null;
   // Shared library (#513). Counts are positive integers, so the sum is exact in any order.
@@ -161,7 +177,7 @@ export function holderConcentration(balances) {
 
 /** Floor provenance: per-source floors, with a 0 beside executed sales marked unavailable. Display only. */
 export function floorView(observations, { has_sales, as_of, max_age_days }) {
-  return (observations || []).map((o) => {
+  return listOf(observations).map((o) => {
     if (!dated(o) || !fin(o.floor)) return { source: o?.source ?? null, state: 'unavailable', floor: null, as_of: o?.as_of ?? null };
     if (ms(o.as_of) > ms(as_of)) return { source: o.source, state: 'unavailable', floor: null, as_of: o.as_of, reason: 'observed_after_evaluation_time' };
     if (o.floor === 0 && has_sales) return { source: o.source, state: 'unavailable', floor: null, as_of: o.as_of, reason: 'zero_floor_with_executed_sales' };
@@ -177,6 +193,14 @@ export function holdingsFigure(count, indicative) {
 }
 
 // ── evaluation ───────────────────────────────────────────────────────────────
+
+/** Review state of a collection's inclusion decision: recorded, or `unreviewed`. Never defaulted to confirmed. */
+function reviewOf(d, as_of) {
+  const r = d.review;
+  // A review recorded after the evaluation time is not known yet (#621).
+  if (!r || !r.state || !r.reviewed_at || Number.isNaN(ms(r.reviewed_at)) || ms(r.reviewed_at) > ms(as_of)) return { state: 'unreviewed', reviewed_at: null, reviewer_role: null };
+  return { state: r.state, reviewed_at: r.reviewed_at, reviewer_role: r.reviewer_role ?? null };
+}
 
 function exclusion(d) {
   const id = d.identity || {};
@@ -195,7 +219,8 @@ function exclusion(d) {
 export function evaluateNftCollection(d, P, { as_of }) {
   const base = { subject_id: d.collection_id ?? null, scope: 'collection', statement: COLLECTION_STATEMENT, not_applicable: [...NOT_APPLICABLE] };
   const ex = exclusion(d);
-  if (ex) return { ...base, subject_state: 'excluded', ...ex, dimensions: [], factors: {}, notes: [] };
+  // An exclusion keeps its review state, so a listed exclusion shows whether a person confirmed it.
+  if (ex) return { ...base, subject_state: 'excluded', ...ex, review: reviewOf(d, as_of), dimensions: [], factors: {}, notes: [] };
   const unset = unsetThresholds(P);
   if (unset.length) return { ...base, subject_state: 'withheld', reason: 'class_model_not_ready', reason_code: 'class_model_not_ready', unset, dimensions: [], factors: {}, notes: [] };
 
@@ -215,7 +240,7 @@ export function evaluateNftCollection(d, P, { as_of }) {
 
   // 1. Sales, raw and filtered.
   const S = known(d.sales) ? d.sales : null;
-  const deduped = S && Array.isArray(S.trades) ? dedupeSales(S.trades) : null;
+  const deduped = S && Array.isArray(S.trades) ? dedupeSales(S.trades.filter((x) => x && typeof x === 'object')) : null;
   const inWindow = deduped ? deduped.unique.filter((x) => x && fin(x.price) && x.price > 0 && !Number.isNaN(ms(x.t)) && t - ms(x.t) <= P.window.days * DAY && ms(x.t) <= t) : null;
   let filtered = null;
   if (!S || !inWindow || !Number.isInteger(d.supply) || d.supply <= 0) push('sales_activity', 'insufficient', null, { reason: 'executed_sales_unavailable' });
@@ -238,6 +263,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
     filtered.provenance = { kind: 'derived', derived_from: 'raw', filters: [...WASH_FILTERS],
       parameters: { reward_venues: [...P.wash.reward_venues], zero_fee_min_price: P.wash.zero_fee_min_price }, removed: inWindow.length - w.kept.length };
     const wash = { raw, filtered, gap, flagged: w.flagged, duplicate_records_removed: deduped.duplicates };
+    // A second source that was supplied but cannot be read has not agreed with anything.
+    if (S.cross_check != null && !(known(S.cross_check) && fin(S.cross_check.trade_count))) { lower++; notes.push('sales_cross_check_unreadable'); }
     if (!inWindow.length) {
       push('sales_activity', 'observed_none', P.sales.no_sales_severity, { ...wash, statement: `No executed sale recorded in the ${P.window.days}-day window to ${as_of.slice(0, 10)}.`, as_of: S.as_of, source: S.source });
     } else if (gap > P.wash.withhold_gap) {
@@ -259,6 +286,9 @@ export function evaluateNftCollection(d, P, { as_of }) {
   const conc = H && holderConcentration(H.balances);
   if (!H || !conc) push('ownership_concentration', 'insufficient', null, { reason: 'holder_distribution_unavailable' });
   else if (age(H) > P.concentration.max_age_days) push('ownership_concentration', 'stale', null, { reason: 'holders_stale', as_of: H.as_of });
+  // A holder whose count cannot be read may be the largest one.
+  else if (incompleteRecords(H.balances, (b) => b.holder != null && Number.isInteger(b.count) && b.count >= 0)) push('ownership_concentration', 'insufficient', null, { reason: 'holder_record_incomplete', as_of: H.as_of });
+  else if (conc.conflict) push('ownership_concentration', 'conflicting', null, { reason: 'holder_counts_disagree', conflicting_holders: conc.conflicting_holders, as_of: H.as_of });
   else {
     // S05-059: holder data that does not cover the supply, or is a sample, cannot show the true top holder.
     // Severity uses the upper bound (every unseen item held by one holder); confidence is lowered.
@@ -277,6 +307,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
   const B = known(d.bids) ? d.bids : null;
   if (!B || !Array.isArray(B.levels)) push('bid_depth', 'insufficient', null, { reason: 'bids_unavailable' });
   else if (age(B) > P.bids.max_age_days) push('bid_depth', 'stale', null, { reason: 'bids_stale', as_of: B.as_of });
+  // A collection bid with no price or size leaves the depth unknown; it is not a missing bid.
+  else if (incompleteRecords(B.levels, (l) => isItemBid(l) || (nonNegative(l.price) && Number.isInteger(l.quantity) && l.quantity >= 0))) push('bid_depth', 'insufficient', null, { reason: 'bid_record_incomplete', as_of: B.as_of });
   else {
     const depth = bidDepth(B.levels, P.bids.quantities);
     // S05-058: every depth estimate states its size (quantity rows), its age and how the book was observed.
@@ -301,11 +333,12 @@ export function evaluateNftCollection(d, P, { as_of }) {
   else {
     const controlled = M.storage === 'mutable_host' && M.controller !== 'none' ? P.metadata.controlled_mutable_severity : 0;
     const eoaUpgrade = M.upgradeable && M.controller === 'eoa' ? P.metadata.eoa_upgrade_severity : 0;
+    if (typeof M.upgradeable !== 'boolean') { lower++; notes.push('upgrade_control_unstated'); }
     push('metadata_mutability', 'assessed', Math.max(storageSev, controlled, eoaUpgrade), { storage: M.storage, controller: M.controller, upgradeable: !!M.upgradeable, reveal_pending: !!M.reveal_pending, as_of: M.as_of, source: M.source });
   }
 
   // Marketplace verification is one source's opinion, recorded, never identity.
-  const verified = (d.identity.verified_by || []).map((v) => ({ source: v.source, verified: !!v.verified, kind: 'source_opinion' }));
+  const verified = listOf(d.identity.verified_by).filter(Boolean).map((v) => ({ source: v.source, verified: !!v.verified, kind: 'source_opinion' }));
   const display = {
     floors: floorView(d.floor_observations, { has_sales: !!(inWindow && inWindow.length), as_of, max_age_days: P.floor.max_age_days }),
     marketplace_verification: verified,

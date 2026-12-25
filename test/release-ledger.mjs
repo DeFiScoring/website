@@ -501,13 +501,13 @@ check("attest.yml: the fixtures also run when the record script the ledger impor
   /pull_request:\n\s+paths:\n(?:\s+(?:-|#) .*\n)*?\s+- scripts\/release-record\.mjs\n/.test(wf), wf.slice(0, 1400));
 check("attest.yml: the ledger step is given the fetch report the collect step before it wrote (#585)",
   /release-evidence\.mjs collect [^\n]*--report (\S+)\n[\s\S]*?release-ledger\.mjs [^\n]*--fetch-report \1(\s|$)/.test(wf), wf.slice(wf.indexOf("- name: Collect release records"), wf.indexOf("- name: Release evidence")));
-// The one secret is the external heartbeat URL (#573), read only by the scheduled
+// The one secret is the external heartbeat URL (#573), read only by the hourly
 // completion step; test/workflow-guards.mjs pins that step. Nothing else.
 const secretRefs = [...wf.matchAll(/secrets\.([A-Za-z_]+)/g)].map((m) => m[1]);
 check("attest.yml: only the heartbeat secret, once, and only read permissions",
   JSON.stringify(secretRefs) === '["ATTEST_HEARTBEAT_URL"]' && !/: write/.test(wf) && /actions: read/.test(wf), secretRefs);
-check("attest.yml: the heartbeat step runs only on the schedule, after the evidence files and upload succeeded",
-  /- name: External attestation heartbeat\n\s+if: \$\{\{ !cancelled\(\) && github\.event_name == 'schedule' && steps\.evidence-files\.outcome == 'success' && steps\.evidence-upload\.outcome == 'success' \}\}\n/.test(wf));
+check("attest.yml: the heartbeat step runs only on the schedule or for the outside scheduler's run on main (#573), after the evidence files and upload succeeded",
+  /- name: External attestation heartbeat\n\s+if: \$\{\{ !cancelled\(\) && \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.hourly && github\.ref == 'refs\/heads\/main'\)\) && steps\.evidence-files\.outcome == 'success' && steps\.evidence-upload\.outcome == 'success' \}\}\n/.test(wf));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -4,6 +4,7 @@
 // then through the admin import handler. Every rejection fixture from the issue must be
 // refused with its reason, write nothing and leave the registry untouched.
 // SYNTHETIC DATA ONLY.
+import { readFileSync } from "node:fs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,6 +161,9 @@ await rejects("unknown run id", (e) => { e.run_id = "run-unknown"; }, "unknown_r
 check("envelope: a malformed envelope is refused before any lookup", envelopeProblems({ schema: "x" }).length > 0);
 check("rejection reasons are a closed set and every fixture reason is in it",
   ["output_hash_mismatch", "model_version_mismatch", "environment_digest_mismatch", "output_manifest_truncated", "run_cancelled", "run_expired", "credential_reused", "credential_expired", "conflicting_duplicate"].every((x) => REJECTION_REASONS.includes(x)));
+check("the contract page names every declared rejection reason",
+  REJECTION_REASONS.every((x) => readFileSync(new URL("../docs/data-contracts/compute-run.md", import.meta.url), "utf8").includes("`" + x + "`")),
+  REJECTION_REASONS.filter((x) => !readFileSync(new URL("../docs/data-contracts/compute-run.md", import.meta.url), "utf8").includes("`" + x + "`")));
 
 // --- reuse rule ----------------------------------------------------------------------------------
 {

@@ -238,8 +238,8 @@ export function seedLines() {
   return [
     L('A1', 'fixture', 'synthetic_research', ['docs/decisions/cloudflare-network-admission.json', 'test/gateway-eligibility.mjs'], 'Account-specific rights, review and expiry are unresolved (#785, #786)'),
     L('A2', 'fixture', 'synthetic_research', ['test/strict-gateway.mjs', 'test/ingest-outbox.mjs', 'test/fork-recovery.mjs', 'test/qualification-gaps.mjs'], 'Approved live test access and measured archive, recovery and finality are outstanding (#787–#789)'),
-    L('A3', 'fixture', 'synthetic_research', ['test/lending-pilot.mjs C6'], 'No approved deployment-era snapshot or independently reconciled live position (#790)'),
-    L('A4', 'fixture', 'synthetic_research', ['test/position-math.mjs', 'test/loan-health.mjs', 'test/pro-acceptance.mjs'], 'Repeat the arithmetic reconciliation at the admitted deployment and revision (#791)'),
+    L('A3', 'fixture', 'synthetic_research', ['test/lending-pilot.mjs C6', 'scripts/oracle/lending_position_oracle.py'], 'No approved deployment-era snapshot or independently reconciled live position (#790)'),
+    L('A4', 'fixture', 'synthetic_research', ['test/position-math.mjs', 'test/loan-health.mjs', 'test/pro-acceptance.mjs', 'scripts/oracle/lending_position_oracle.py'], 'Repeat the arithmetic reconciliation at the admitted deployment and revision (#791)'),
     L('A5', 'fixture', 'synthetic_research', ['test/lending-pilot.mjs C8', 'test/fixtures/lending-pilot/alert-scenarios.json'], 'Licensed historical incident replay and actual delivery latency are outstanding (#792)'),
     L('A6', 'fixture', 'synthetic_research', ['test/cost-model.mjs', 'scripts/validation/lending-storage-bench.mjs', 'docs/validation/risk/session-11-lending-qualification.md'], 'Account billing, RPC fees, queue age, retry rates and production timings are unmeasured (#793)'),
     L('A7', 'fixture', 'synthetic_research', ['docs/validation/risk/S4-S5-I5-I6-S8-804-808.md'], null),

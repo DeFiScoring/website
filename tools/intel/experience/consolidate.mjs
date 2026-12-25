@@ -15,8 +15,9 @@
  *               is neither its submitter nor its recorder
  *   rights      intel-rights/1 decisions (INT-023): use `rag` must be granted;
  *               unresolved is denied
- *   notice      intel.revocation-notice.v1 (INT-029): revoked lesson ids and
- *               source ids, with a monotonic sequence
+ *   notice      intel.revocation-notice.v1 (INT-029): the verified payload as
+ *               published, or { schema, sequence, issued_at, revoked[] }. It
+ *               revokes lesson ids and source ids, with a monotonic sequence
  *
  * Guarantees:
  *   - Contradictions stay visible. Two included lessons about the same subject
@@ -31,6 +32,7 @@
  *   - Every exclusion is listed with a reason; nothing is dropped silently.
  */
 import { createHash } from "node:crypto";
+import { adaptNotice, noticeExpired } from "./notice-adapter.mjs";
 
 export const LESSON_SCHEMA = "intel.lesson/1";
 export const GENERATION_SCHEMA = "intel.experience-generation/1";
@@ -93,8 +95,9 @@ export function validateLesson(l) {
   return p;
 }
 
-/** Revoked set from a provisional INT-029 notice: { schema, sequence, issued_at, revoked: [ids] } */
-export function validateNotice(n) {
+/** Problems with a revocation notice: INT-029's published payload, or the flat { schema, sequence, issued_at, revoked: [ids] }. */
+export function validateNotice(raw) {
+  const n = adaptNotice(raw);
   if (n == null) return [];
   const p = [];
   if (!plain(n) || n.schema !== "intel.revocation-notice.v1") p.push("notice: schema intel.revocation-notice.v1");
@@ -102,6 +105,7 @@ export function validateNotice(n) {
     if (!Number.isSafeInteger(n.sequence) || n.sequence < 0) p.push("notice.sequence: non-negative safe integer");
     if (!Array.isArray(n.revoked) || !n.revoked.every((x) => str(x, 200))) p.push("notice.revoked: ids");
     if (typeof n.issued_at !== "string" || !ISO.test(n.issued_at)) p.push("notice.issued_at: ISO");
+    if (n.expires_at !== undefined && !(typeof n.expires_at === "string" && ISO.test(n.expires_at))) p.push("notice.expires_at: ISO");
   }
   return p;
 }
@@ -150,9 +154,10 @@ function entryFrom(l, status) {
  * parent: the previous generation (or null for the first)
  * Returns { ok: true, generation } or { ok: false, refusal }.
  */
-export function build({ lessons = [], admissions = [], rights = () => "unresolved", notice = null, parent = null, built_at, built_by = "unset" } = {}) {
+export function build({ lessons = [], admissions = [], rights = () => "unresolved", notice: suppliedNotice = null, parent = null, built_at, built_by = "unset" } = {}) {
   if (typeof built_at !== "string" || !ISO.test(built_at)) return { ok: false, refusal: "built_at_invalid" };
-  if (validateNotice(notice).length) return { ok: false, refusal: "notice_invalid" };
+  const notice = adaptNotice(suppliedNotice);
+  if (validateNotice(notice).length || noticeExpired(notice, built_at)) return { ok: false, refusal: "notice_invalid" };
   if (parent) {
     if (verifyGeneration(parent).length) return { ok: false, refusal: "parent_invalid" };
     if (parent.built_at > built_at) return { ok: false, refusal: "parent_after_build" };
@@ -205,7 +210,8 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
 }
 
 /** Problems with a generation, optionally against a (newer) revocation notice. Empty = valid. */
-export function verifyGeneration(gen, notice = null) {
+export function verifyGeneration(gen, suppliedNotice = null) {
+  const notice = adaptNotice(suppliedNotice);
   const p = [];
   if (!plain(gen) || gen.schema !== GENERATION_SCHEMA) return ["generation: unknown schema"];
   const noticeProblems = validateNotice(notice);

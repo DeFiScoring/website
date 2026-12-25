@@ -9,6 +9,8 @@
 //   requestControl(state, req)            freeze | replay | checksum_review | staged_recovery, policy-checked
 // ----------------------------------------------------------------------------
 
+import { isAfter } from "./admin-roles.js";
+
 export const CONTROLS_LIVE = false;
 export const NETWORK_KINDS = Object.freeze(["cloudflare_managed_rpc", "blocked_candidate", "simulated_node", "test_chain"]);
 
@@ -32,15 +34,22 @@ export const MAX_REPLAY_BLOCKS = 10000;
  */
 export function requestControl(state, req) {
   const key = `${req.action}|${req.network}|${req.id}`;
-  if (state.requests.has(key)) return { ...state.requests.get(key), duplicate: true };
-  const done = (r) => { state.requests.set(key, r); state.audit.push({ at: req.now, actor: req.actor.id, action: req.action, network: req.network, result: r.status, reviewer: req.reviewer?.id || null }); return r; };
+  // A duplicate is the same request from the same person. The same id with
+  // another actor, reviewer or range is refused and recorded, never answered
+  // with the first request's approval.
+  const same = JSON.stringify([req.actor.id, req.actor.role, req.reviewer?.id || null, req.blocks ?? null, !!req.from_mobile]);
+  const seen = state.requests.get(key);
+  if (seen && seen.same === same) return { ...seen.result, duplicate: true };
+  const done = (r) => { if (!seen) state.requests.set(key, { same, result: r }); state.audit.push({ at: req.now, actor: req.actor.id, action: req.action, network: req.network, result: r.status, reviewer: req.reviewer?.id || null }); return r; };
+  if (seen) return done({ status: "denied", reason: "request_id_reused" });
   const net = state.admission.networks.find((n) => n.network === req.network);
   if (!net) return done({ status: "denied", reason: "unknown_network" });
   if (!(CONTROL_ROLES[req.action] || []).includes(req.actor.role)) return done({ status: "denied", reason: "role_not_permitted" });
   if (req.action === "acknowledge") return done({ status: "acknowledged" });
   if (HIGH_IMPACT.includes(req.action)) {
     if (req.from_mobile) return done({ status: "denied", reason: "high_impact_requires_reviewed_desktop_flow" });
-    if (!(req.actor.elevated_until > req.now)) return done({ status: "denied", reason: "elevation_expired" });
+    // Compared as instants; an unreadable time is not an elevation.
+    if (!isAfter(req.actor.elevated_until, req.now)) return done({ status: "denied", reason: "elevation_expired" });
     if (!req.reviewer || req.reviewer.id === req.actor.id || req.reviewer.role !== "reviewer") return done({ status: "denied", reason: "independent_review_required" });
   }
   if (req.action === "replay") {
@@ -53,10 +62,13 @@ export function requestControl(state, req) {
 
 /** Incident record: affected report generations with original and replacement checksums. */
 export function incidentClosure(incident) {
+  // Closable: something was affected, each generation has a replacement that
+  // differs from the original, and both people are on record.
+  const replaced = (a) => !!a.replacement && a.replacement !== a.original;
   return {
     id: incident.id, kind: incident.kind, network: incident.network, opened_at: incident.opened_at, closed_at: incident.closed_at || null,
-    affected_reports: incident.affected.map((a) => ({ generation: a.generation, original_sha256: a.original, replacement_sha256: a.replacement || null, status: a.replacement ? "replaced" : "pending" })),
+    affected_reports: incident.affected.map((a) => ({ generation: a.generation, original_sha256: a.original, replacement_sha256: a.replacement || null, status: replaced(a) ? "replaced" : "pending" })),
     audit_refs: { operator: incident.operator_ref, reviewer: incident.reviewer_ref },
-    closable: incident.affected.every((a) => a.replacement) && !!incident.reviewer_ref,
+    closable: incident.affected.length > 0 && incident.affected.every(replaced) && !!incident.operator_ref && !!incident.reviewer_ref && incident.operator_ref !== incident.reviewer_ref,
   };
 }

@@ -122,6 +122,14 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const got = await getItem(db, pick.snapshot_id, SUBJECT_TYPE, id);
     if (got.status === 'integrity_error') return fail('registry_unavailable', 'the snapshot failed its integrity check; no item is served', { reason: 'integrity_error' });
     if (got.status !== 'ok' && got.status !== 'item_withheld') return fail('not_found', `asset ${id} is not in snapshot ${pick.snapshot_id}`, { reason: got.status });
+    // #754: a rolled-back model's rating is not a current one. The snapshot itself stays readable by id
+    // or as-of, marked model_withdrawn, but no cache or conditional read may confirm it.
+    const withdrawn = got.item.model_withdrawn === true;
+    if (withdrawn && !snapParam && !asOf.explicit) {
+      const body = errorBody('not_found', `the current rating of ${id} came from a withdrawn model version; no current rating is served`, { now, self });
+      Object.assign(body.data.error, { reason: 'model_withdrawn', snapshots: [{ snapshot_id: pick.snapshot_id, as_of: got.item.as_of }] });
+      return reply(body, { status: 404, cache: 'no-store' });
+    }
     const register = resolveRegister(opts, now);
     const data = await evidenceBody(db, got, { id, register, now });
     const body = envelope({
@@ -130,7 +138,7 @@ export async function handleV1Evidence(request, env, opts = {}) {
       methodologyUrl: data.snapshot.model_card_url || undefined,
     });
     body.meta.license_notice = LICENSE_NOTICE;
-    if (!format) return reply(body, { request, cache: MARKED, etagPrefix: data.snapshot.snapshot_id });
+    if (!format) return reply(body, { request, cache: withdrawn ? 'no-store' : MARKED, etagPrefix: data.snapshot.snapshot_id });
     const X = globalThis.DefiResearchExport;
     const x = X.build(data, register);
     const text = format === 'csv' ? X.toCSV(x) : X.toJSON(x);
@@ -138,9 +146,9 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const headers = {
       'content-type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
       'content-disposition': `attachment; filename="${X.fileName(x, format)}"`,
-      'cache-control': MARKED, etag, 'x-content-type-options': 'nosniff',
+      'cache-control': withdrawn ? 'no-store' : MARKED, etag, 'x-content-type-options': 'nosniff',
     };
-    if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    if (!withdrawn && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
     return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers });
   } catch (e) {
     console.error('[v1 evidence] read failed:', e?.message || e);
@@ -153,7 +161,7 @@ async function reply(body, { status = 200, cache, request = null, etagPrefix = n
   const digest = (await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 16);
   const etag = `"${etagPrefix ? etagPrefix + '.' : ''}${digest}"`;
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
-  if (request && status === 200 && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+  if (request && status === 200 && cache !== 'no-store' && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
   return new Response(request?.method === 'HEAD' ? null : JSON.stringify(body), { status, headers });
 }
 
@@ -206,6 +214,9 @@ function withheld(register, source) {
   return { withheld_under_licence: true, source, licence: e ? e.licence : 'not in the licence register' };
 }
 
+/** The status shown beside a withheld value. `observed_zero` would state the value (#222). */
+const withheldStatus = (status) => (status === 'observed_zero' ? 'observed' : status);
+
 /**
  * The response body. Shape: the research answer the browser export reads
  * ({ asset, snapshot, superseded_by }) so build() needs no adapter, plus the
@@ -223,7 +234,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
   const obsOut = (o, unit) => {
     const base = { observation_id: o.observation_id, metric_key: o.metric_key, unit, status: o.status, source: o.source_id, source_class: o.source_class,
       observed_at: o.observed_at, ingested_at: o.ingested_at, age_seconds: ageSeconds(o.observed_at, asOf), raw_ref: o.raw_hash ?? null };
-    if (o.value_text != null && !redistributable(register, o.source_id)) return { ...base, value: null, ...withheld(register, o.source_id) };
+    if (o.value_text != null && !redistributable(register, o.source_id)) return { ...base, status: withheldStatus(o.status), value: null, ...withheld(register, o.source_id) };
     return { ...base, value: o.value_text ?? null };
   };
   const byDim = new Map();
@@ -241,7 +252,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
       observed_at: f.window_end, computed_at: f.computed_at, age_seconds: ageSeconds(f.window_end, asOf),
       source: sources, sources, window: { start: f.window_start, end: f.window_end }, definition_version: f.definition_version,
       missingness: f.missingness || [], observations: f.observations.map((o) => obsOut(o, f.unit)),
-      ...(restrictedBy ? { value: null, ...withheld(register, restrictedBy) } : { value: f.value_text ?? null }),
+      ...(restrictedBy ? { status: withheldStatus(status), feature_status: withheldStatus(f.status), value: null, ...withheld(register, restrictedBy) } : { value: f.value_text ?? null }),
     };
     const dim = FEATURE_CONTRACTS[f.feature_key]?.factor;
     if (dim) { if (!byDim.has(dim)) byDim.set(dim, []); byDim.get(dim).push(out); } else unattributed.push(out);
@@ -300,6 +311,8 @@ export async function evidenceBody(db, got, { id, register, now }) {
       cap_usd: null, cap_status: 'unavailable', rank: null, rank_status: 'unavailable', rank_reason: 'not_in_risk_snapshot',
       links: { capitalization: `/api/v1/assets/${encodeURIComponent(id)}/capitalization`, item: item.url, reconstruct: item.url + '/reconstruct' },
       critical_condition: item.critical_condition,
+      // #184: the markers the published item carries. The export reads them, so they sit in the snapshot part.
+      overrides: item.overrides || [],
     },
     superseded_by,
     evidence_items: await evidenceItemsSection(db, id, item, register, now),

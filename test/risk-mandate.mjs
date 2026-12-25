@@ -1,4 +1,5 @@
 // Assurance X7 (#827): mandate editor and portfolio limit review. Synthetic portfolio.
+import { readFileSync } from "node:fs";
 import { validatePolicy, importSession, evaluatePolicy, dryRun, withExceptions, exportDecisionPair } from "../worker/lib/risk/mandate.js";
 
 const results = [];
@@ -70,18 +71,18 @@ const at = "2026-12-10T00:00:00Z";
 }
 {
   const ev = evaluatePolicy(policy(), book("9000", "1000"), { at });
-  const trace = [{ at: "2026-12-01T00:00:00Z", by: "mgr_test_1", action: "assigned" }];
-  const ok = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_version: "v1", assigned_to: "rev_test_1", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace }], { now: at });
+  const trace = [{ at: "2026-12-01T00:00:00Z", by: "mgr_test_1", action: "assigned" }, { at: "2026-12-02T00:00:00Z", by: "rev_test_1", role: "risk_committee", action: "approved" }];
+  const ok = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v1", assigned_to: "rev_test_1", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace }], { now: at });
   const a = ok.decisions.find((d) => d.key === "iss_A");
-  check("an assigned, approved exception with expiry and trace marks the breach excepted — still a breach", a.state === "breach" && a.excepted && a.exception.trace.length === 1);
-  const exp = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_version: "v1", assigned_to: "r", state: "approved", expires_at: "2026-12-05T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
+  check("an assigned, approved exception with expiry and trace marks the breach excepted — still a breach", a.state === "breach" && a.excepted && a.exception.trace.length === 2);
+  const exp = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v1", assigned_to: "r", state: "approved", expires_at: "2026-12-05T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
   check("an expired exception cannot hide the breach", exp.state === "breach" && !exp.excepted && exp.exception.state === "expired");
-  const rej = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_version: "v1", assigned_to: "r", state: "rejected", expires_at: "2026-12-31T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
+  const rej = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v1", assigned_to: "r", state: "rejected", expires_at: "2026-12-31T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
   check("a rejected exception cannot hide the breach", rej.state === "breach" && !rej.excepted);
-  const other = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_version: "v0", assigned_to: "r", state: "approved", expires_at: "2026-12-31T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
+  const other = withExceptions(ev, [{ id: "ex1", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v0", assigned_to: "r", state: "approved", expires_at: "2026-12-31T00:00:00Z" }], { now: at }).decisions.find((d) => d.key === "iss_A");
   check("an exception for another policy version does not apply", other.exception === null);
   for (const [expiry, now] of [[null, at], ["invalid", at], ["2026-12-31T00:00:00Z", "invalid"]]) {
-    const d = withExceptions(ev, [{ id: "ex_bad", key: "iss_A", policy_version: "v1", state: "approved", expires_at: expiry }],
+    const d = withExceptions(ev, [{ id: "ex_bad", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v1", state: "approved", expires_at: expiry }],
       { now }).decisions.find((row) => row.key === "iss_A");
     check(`an unverifiable expiry leaves the breach actionable (${expiry}, ${now})`,
       d.state === "breach" && d.excepted === false && d.exception.reason === "expiry_unverifiable");
@@ -94,6 +95,49 @@ const at = "2026-12-10T00:00:00Z";
     pair.rows[0].revised_exception.expires_at === "2026-12-31T00:00:00Z" &&
     pair.rows[0].revised_exception.trace[0].action === "assigned");
 
+}
+{
+  // Version 2: an exception excuses a breach only within the policy's own rules.
+  const ev = evaluatePolicy(policy(), book("9000", "1000"), { at });
+  const approval = { at: "2026-12-02T00:00:00Z", by: "rev_test_1", role: "risk_committee", action: "approved" };
+  const ex = (o = {}) => ({ id: "ex1", key: "iss_A", policy_id: "pol_test_conc", policy_version: "v1", assigned_to: "rev_test_1", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace: [approval], ...o });
+  const of = (list, now = at) => withExceptions(ev, list, { now }).decisions.find((d) => d.key === "iss_A");
+  check("the baseline exception excuses the breach", of([ex()]).excepted === true);
+  for (const [name, o, reason] of [
+    ["with no approval on record", { trace: [] }, "required_review_not_recorded"],
+    ["approved by another role", { trace: [{ ...approval, role: "manager" }] }, "required_review_not_recorded"],
+    ["approved after the check time", { trace: [{ ...approval, at: "2026-12-11T00:00:00Z" }] }, "required_review_not_recorded"],
+    ["assigned to no one", { assigned_to: null }, "not_assigned"],
+    ["one second past the policy's 30-day limit", { expires_at: "2027-01-01T00:00:01Z" }, "expiry_beyond_policy_limit"],
+  ]) check(`an exception ${name} does not excuse the breach`, of([ex(o)]).excepted === false && of([ex(o)]).exception.reason === reason, of([ex(o)]));
+  check("an exception exactly at the 30-day limit is accepted", of([ex({ expires_at: "2027-01-01T00:00:00Z" })]).excepted === true);
+  check("an exception expires at its expiry time, not after it", of([ex()], "2026-12-30T23:59:59Z").excepted === true && of([ex()], "2026-12-31T00:00:00Z").exception.state === "expired");
+  check("an exception for another policy with the same version and group does not apply", of([ex({ policy_id: "pol_other" })]).exception === null && of([ex({ policy_id: undefined })]).exception === null);
+  const either = (a, b) => [of([a, b]), of([b, a])];
+  const no = either(ex(), ex({ id: "ex2", state: "rejected" }));
+  check("a rejection overrides an approval of the same breach, in either order", no.every((d) => !d.excepted && d.exception.id === "ex2"), no);
+  const renewed = either(ex({ id: "ex0", expires_at: "2026-12-05T00:00:00Z" }), ex());
+  check("a renewed exception applies after the first one expired, in either order", renewed.every((d) => d.excepted && d.exception.id === "ex1"), renewed);
+
+  check("a policy without an expiry limit or a required review is refused", ["override_expiry_days", "required_review"].every((k) => policy({ [k]: undefined }) === undefined) && !policy({ override_expiry_days: -1 }));
+  const twice = evaluatePolicy(policy(), [...book("8000", "2000"), book("8000", "2000")[0]], { at });
+  check("a position listed twice counts once: exactly 80% stays clear", twice.decisions[0].state === "clear" && twice.decisions[0].share === "4/5", twice);
+  const clash = evaluatePolicy(policy(), [...book("7000", "3000"), { ...book("7000", "3000")[0], value: "9000" }], { at });
+  check("a position listed with two values gives no clear result", clash.decisions.every((d) => d.reason === "conflicting_position") && clash.unassessed.includes("p1"), clash);
+  for (const [value, reason] of [["-500", "negative_value"], ["n/a", "invalid_value"]]) {
+    const r = evaluatePolicy(policy({ denominator: "assessed_value" }), book("7000", value), { at });
+    check(`a value of ${value} makes the limit indeterminate`, r.decisions.every((d) => d.state === "indeterminate" && d.reason === reason), r);
+  }
+  check("an empty or zero-valued portfolio has no share to test", evaluatePolicy(policy(), [], { at }).decisions.length === 0
+    && evaluatePolicy(policy(), book("0", "0"), { at }).decisions.every((d) => d.reason === "zero_or_unknown_denominator"));
+}
+{
+  // Independent oracle: Python, trying every grouping of the unattributed holdings.
+  const { limits } = JSON.parse(readFileSync(new URL("./fixtures/risk-exit-mandate-oracle.json", import.meta.url), "utf8"));
+  const run = (c, positions) => evaluatePolicy(policy(c.policy), positions, { at }).decisions.map((d) => [d.key, d.state, d.reason ?? null]);
+  const wrong = limits.filter((c) => JSON.stringify(run(c, c.positions)) !== JSON.stringify(c.expected) || JSON.stringify(run(c, [...c.positions].reverse())) !== JSON.stringify(c.expected));
+  check(`the Python oracle agrees on all ${limits.length} portfolios, in both orders`, limits.length === 120 && !wrong.length, wrong[0] && { ...wrong[0], got: run(wrong[0], wrong[0].positions) });
+  check("the oracle portfolios reach every state", ["clear", "breach", "missing_valuation", "zero_or_unknown_denominator", "unattributed_exposure"].every((x) => limits.some((c) => c.expected.some((e) => e.includes(x)))));
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

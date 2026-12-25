@@ -396,3 +396,22 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
   color: #9ca3af;
 }
 [data-panel="health"] .ds-admin__table th { white-space: nowrap; }
+
+/* ---------- step-up dialog (#242, assets/js/admin-step-up.js) ---------- */
+.ds-stepup { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 18px; border: 1px solid var(--ds-muted); border-radius: 10px; background: var(--ds-surface); color: var(--ds-text); }
+.ds-stepup::backdrop { background: var(--ds-bg); opacity: .8; }
+.ds-stepup h2 { margin: 0 0 12px; font-size: 18px; }
+.ds-stepup dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 12px; }
+.ds-stepup dt { color: var(--ds-muted); }
+.ds-stepup dd { margin: 0; overflow-wrap: anywhere; }
+.ds-stepup pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--ds-border); border-radius: 6px; background: var(--ds-surface-2); font-size: 12px; }
+.ds-stepup__row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.ds-stepup__row .ds-admin__btn { min-height: 44px; }
+
+/* Read-only console pages (#244, #241) */
+a.ds-admin__tab { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; text-decoration: none; }
+.ds-admin-read > section { margin: 0 0 24px; }
+.ds-admin-read p, .ds-admin-read dd { overflow-wrap: anywhere; }
+.ds-admin-read__scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ds-admin__table th[scope="row"] { text-align: left; padding: 10px 12px; }
+.ds-admin__table caption { text-align: left; padding: 10px 12px; }

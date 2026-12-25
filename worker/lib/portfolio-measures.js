@@ -9,7 +9,8 @@
  *  - exitCapacity: per valued leg, the periods needed to exit at a stated
  *    depth per period and participation share. A leg with no depth evidence
  *    is `not_assessed` and is excluded from the assessed share, never given
- *    a zero or infinite time.
+ *    a zero or infinite time. Legs in one underlying share its depth:
+ *    `by_underlying` pools them, and is the figure to use for the portfolio.
  *
  *  - exitLadder: exit capacity per size of a ladder (#177's, passed in).
  *  - grossNetExposure: gross, debt, net, leverage and reuse chains; net
@@ -23,7 +24,7 @@
 import * as D from "./decimal.js";
 import { concentration } from "./lookthrough.js";
 
-export const MEASURES_VERSION = "portfolio-measures@0.2.0-research";
+export const MEASURES_VERSION = "portfolio-measures@0.3.0-research";
 const SHARE_SCALE = 12;
 
 /** Per-leg contributions of a peg_loss run. Other templates: not_available. */
@@ -40,7 +41,8 @@ export function scenarioContributions(run) {
   const part = (value, x) => D.neg(D.mul(value, x));
   const contributions = run.affected.map((l) => ({
     position_id: l.position_id, path: [...l.path], value: l.value,
-    value_change: part(l.value, d.value), low: part(l.value, d.high), high: part(l.value, d.low),
+    ...(l.shocked_value != null ? { shocked_value: l.shocked_value } : {}),
+    value_change: part(l.shocked_value ?? l.value, d.value), low: part(l.shocked_value ?? l.value, d.high), high: part(l.shocked_value ?? l.value, d.low),
   }));
   const sums = {
     value: D.sum(contributions.map((c) => c.value_change)),
@@ -87,19 +89,30 @@ const ceilDiv = (a, b) => {
   return D.cmp(prod, a) >= 0 ? (D.cmp(D.sub(prod, b), a) >= 0 ? D.sub(q, "1") : q) : D.add(q, "1");
 };
 
+const isShare = (x) => D.isDecimal(x) && D.cmp(x, "0") > 0 && D.cmp(x, "1") <= 0;
+const isPositive = (x) => D.isDecimal(x) && D.cmp(x, "0") > 0;
+/** Legs that can be sold: valued, not opaque, above zero (a net-negative lending leg is a debt). */
+const sellable = (legs) => legs.filter((l) => l.value != null && l.status !== "opaque" && isPositive(l.value));
+/** Values by underlying, in id order: the legs that draw on one depth. */
+function pools(rows) {
+  const m = new Map();
+  for (const r of rows) m.set(r.underlying_id, [...(m.get(r.underlying_id) ?? []), r]);
+  return [...m].sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([underlying_id, rs]) => ({ underlying_id, position_ids: rs.map((r) => r.position_id).sort(), value: D.sum(rs.map((r) => r.value)) }));
+}
+
 /**
  * Exit capacity. depth: { [underlying_id]: { usd_per_period, period, source, as_of } }.
  * participation: share of depth the holder can take per period (a stated
- * assumption, e.g. "0.1"). Returns per-leg periods and the share assessed.
+ * assumption, e.g. "0.1"). Returns per-leg periods (each leg sold alone), the
+ * pooled periods per underlying, and the share assessed.
  */
 export function exitCapacity(legs, depth, { participation }) {
-  if (participation == null || D.cmp(participation, "0") <= 0 || D.cmp(participation, "1") > 0) {
-    return { status: "invalid_request", reason: "participation must be in (0, 1]" };
-  }
-  const valued = legs.filter((l) => l.value != null && l.status !== "opaque");
+  if (!isShare(participation)) return { status: "invalid_request", reason: "participation must be in (0, 1]" };
+  const valued = sellable(legs);
   const rows = valued.map((l) => {
     const ev = depth[l.underlying_id];
-    if (!ev || ev.usd_per_period == null || D.cmp(ev.usd_per_period, "0") <= 0) {
+    if (!ev || !isPositive(ev.usd_per_period)) {
       return { position_id: l.position_id, underlying_id: l.underlying_id, value: l.value, status: "not_assessed", reason: ev ? "depth_not_positive" : "no_depth_evidence" };
     }
     const capacity = D.mul(ev.usd_per_period, participation);
@@ -110,11 +123,16 @@ export function exitCapacity(legs, depth, { participation }) {
     };
   });
   const total = D.sum(valued.map((l) => l.value));
-  const assessed = D.sum(rows.filter((r) => r.status === "assessed").map((r) => r.value));
+  const held = rows.filter((r) => r.status === "assessed");
+  const assessed = D.sum(held.map((r) => r.value));
   return {
-    status: rows.some((r) => r.status === "not_assessed") ? "partial" : "computed",
+    status: !rows.length ? "not_assessed" : rows.some((r) => r.status === "not_assessed") ? "partial" : "computed",
     assumptions: [{ key: "participation", value: participation, source: "request" }],
     rows: rows.sort((a, b) => (a.position_id < b.position_id ? -1 : a.position_id > b.position_id ? 1 : 0)),
+    by_underlying: pools(held).map((p) => {
+      const { capacity_per_period, period } = held.find((r) => r.underlying_id === p.underlying_id);
+      return { ...p, capacity_per_period, periods_to_exit: ceilDiv(p.value, capacity_per_period), period };
+    }),
     assessed_share: D.isZero(total) ? null : D.div(assessed, total, SHARE_SCALE),
     not_assessed: rows.filter((r) => r.status === "not_assessed").length,
   };
@@ -136,11 +154,9 @@ export function exitLadder(legs, depth, { ladder, participation }) {
   if (!Array.isArray(ladder) || !ladder.length || !ladder.every((s) => D.isDecimal(s) && D.cmp(s, "0") > 0)) {
     return { status: "invalid_request", reason: "ladder must be a non-empty list of positive decimal sizes" };
   }
-  if (participation == null || !D.isDecimal(participation) || D.cmp(participation, "0") <= 0 || D.cmp(participation, "1") > 0) {
-    return { status: "invalid_request", reason: "participation must be in (0, 1]" };
-  }
+  if (!isShare(participation)) return { status: "invalid_request", reason: "participation must be in (0, 1]" };
   const sizes = [...ladder].sort((a, b) => D.cmp(a, b));
-  const valued = legs.filter((l) => l.value != null && l.status !== "opaque" && D.cmp(l.value, "0") > 0);
+  const valued = sellable(legs);
   const total = D.sum(valued.map((l) => l.value));
   const rows = valued.map((l) => {
     const ev = depth[l.underlying_id];
@@ -159,11 +175,13 @@ export function exitLadder(legs, depth, { ladder, participation }) {
       period: ev?.period ?? null, depth_source: ev?.source ?? null, depth_as_of: ev?.as_of ?? null, rungs,
     };
   }).sort((a, b) => (a.position_id < b.position_id ? -1 : a.position_id > b.position_id ? 1 : 0));
-  // Per size: the assessed share of value, and the value exitable in one period over the assessed legs.
+  // Per size: the assessed share of value, and the value exitable in one period.
+  // Legs in one underlying share its depth, so the minimum is taken on the pool.
   const by_size = sizes.map((size) => {
     const here = rows.map((r) => ({ r, g: r.rungs.find((x) => x.size === size) })).filter((x) => x.g.status === "assessed");
     const assessed = D.sum(here.map((x) => x.r.value));
-    const exitable = D.sum(here.map((x) => D.min(x.r.value, x.g.capacity_per_period)));
+    const exitable = D.sum(pools(here.map((x) => x.r)).map((p) =>
+      D.min(p.value, here.find((x) => x.r.underlying_id === p.underlying_id).g.capacity_per_period)));
     return {
       size, assessed_value: assessed, assessed_share: D.isZero(total) ? null : D.div(assessed, total, SHARE_SCALE),
       exitable_one_period: exitable,
@@ -191,7 +209,8 @@ export function exitLadder(legs, depth, { ladder, participation }) {
  * gross = Σ unlevered leg values + Σ collateral; debt = Σ debt; net = gross − debt,
  * which must equal the look-through valued total exactly or the figure is withheld.
  * reuse_of names the lending position whose borrowed proceeds are posted here;
- * reused_value is how much of this collateral they are (≤ that position's debt).
+ * reused_value is how much of this collateral they are; over every position that
+ * names one source, the sum is ≤ that source's debt.
  */
 export function grossNetExposure(legs, { valued_total } = {}) {
   const valued = legs.filter((l) => l.value != null);
@@ -227,6 +246,13 @@ export function grossNetExposure(legs, { valued_total } = {}) {
     if (loop) { problems.push({ position_id: l.position_id, code: "reuse_cycle" }); continue; }
     reuse.push({ position_id: l.position_id, reuse_of: src, reused_value: rv, chain, depth: chain.length - 1 });
   }
+  // One borrowing can be posted in several places, but not for more than was borrowed.
+  for (const src of [...new Set(reuse.map((r) => r.reuse_of))].sort()) {
+    const users = reuse.filter((r) => r.reuse_of === src), posted = D.sum(users.map((r) => r.reused_value));
+    if (D.cmp(posted, lendingById.get(src).lending.debt_value) > 0) {
+      problems.push({ position_id: src, code: "reused_more_than_borrowed", reused_by: users.map((r) => r.position_id).sort(), reused_value: posted });
+    }
+  }
   reuse.sort((a, b) => (a.position_id < b.position_id ? -1 : 1));
   const net = D.sub(gross, debt);
   const total = valued_total ?? D.sum(valued.map((l) => l.value));
@@ -253,8 +279,8 @@ export const ADDITIVITY = Object.freeze({
   concentration_share: { additive: true, rule: "row shares of one dimension sum to 1 over the full denominator, opaque row included" },
   concentration_index: { additive: false, rule: "HHI: parts shown only as marginal change (with and without a position)" },
   scenario_contribution: { additive: true, rule: "per-leg value change sums exactly to the run's value_change (peg_loss)" },
-  exit_periods: { additive: false, rule: "per leg; the portfolio figure is the assessed share per ladder size, not a sum of periods" },
-  exit_exitable_value: { additive: true, rule: "Σ min(value, capacity) over assessed legs at one ladder size" },
+  exit_periods: { additive: false, rule: "per leg sold alone, or per underlying pool; the portfolio figure is the assessed share per ladder size, not a sum of periods" },
+  exit_exitable_value: { additive: true, rule: "over underlyings, not legs: Σ min(pooled value, capacity) at one ladder size, because legs in one underlying share its depth" },
   gross_exposure: { additive: true, rule: "sum over legs; reused collateral is counted at each step and stated" },
   net_exposure: { additive: true, rule: "equals the look-through valued total exactly" },
   leverage: { additive: false, rule: "ratio gross ÷ net" },

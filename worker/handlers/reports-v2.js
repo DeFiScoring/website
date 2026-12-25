@@ -8,6 +8,9 @@
 //   POST /api/v2/reports                             issue job { idempotency_key, book_id, review_id, formats[], archive }
 //   GET  /api/v2/reports/{job_id}                    job status (book members only)
 //   POST /api/v2/reports/{review_id}/approve         { expected_version } reviewer approval of that exact revision
+//   GET  /api/v2/reports/consents                    consent wording and the member's own receipts (#816)
+//   POST /api/v2/reports/consents                    give one: { scope, book_id?, text_digest }
+//   DELETE /api/v2/reports/consents/{scope}[?book=]  withdraw one scope; the others stay
 //   GET  /api/v2/reports/{artifact}/files/{format}   recipient retrieval: token in `Authorization: Bearer`, no-store
 //   GET  /api/v2/reports/{artifact}/history          recipient history view
 //
@@ -18,12 +21,27 @@
 // ----------------------------------------------------------------------------
 
 import { resolveCapabilities, can, DEFAULT_FLAGS, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
-import { authorizeBook, transition, activeConsent } from "../lib/pro/books.js";
+import { authorizeBook, transition, activeConsent, recordConsent, revokeConsent, listConsents, consentDigest, CONSENT_TEXT, BOOK_ONLY_CONSENTS } from "../lib/pro/books.js";
 import { createIssueJob, publicJob } from "../lib/pro/issuance.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
+import { opaqueRef } from "../lib/pi-hash.js";
 
 const NO_STORE = { "content-type": "application/json", "cache-control": "no-store, private" };
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...NO_STORE, ...extra } });
+
+// Optional read-only provider. It is absent in the live router until the
+// verified commentary release gate is enabled and a store is connected.
+async function commentaryCapability(provider, user, digest, now) {
+  const outcome = { account_ref: opaqueRef("acct", user.id), commentary_available: true };
+  if (!/^sha256:[a-f0-9]{64}$/.test(digest || "")) return outcome;
+  let accepted;
+  try { accepted = await provider({ user_id: user.id, revision_digest: digest, now }); } catch { return outcome; }
+  if (accepted?.authorized !== true || accepted.revision_digest !== digest || !Array.isArray(accepted.evidence_ids)
+      || !accepted.evidence_ids.length || !accepted.evidence_ids.every((id) => typeof id === "string")
+      || ![accepted.id, accepted.text, accepted.method, accepted.accepted_receipt].every((s) => typeof s === "string" && s.trim())) return outcome;
+  const { id, text, method, evidence_ids, accepted_receipt } = accepted;
+  return { ...outcome, accepted_commentary: { id, text, method, evidence_ids, accepted_receipt, revision_digest: digest, authorized: true } };
+}
 
 export function flagsOf(env) {
   try { return { ...DEFAULT_FLAGS, ...(env.PRO_REPORT_FLAGS ? JSON.parse(env.PRO_REPORT_FLAGS) : {}) }; }
@@ -51,20 +69,66 @@ export async function accountFor(env, user, nowMs = Date.now()) {
 /**
  * Restricted-action grants, from server-side records only; never from the request.
  *   issuance        env.PRO_ISSUANCE_ACCOUNTS (JSON array of user ids; unset = nobody)
- *   archive_consent an active `archive` consent receipt (book-scoped or account-wide)
- * A read failure grants nothing. The consent table is read only while
- * `report_issuance` is on: with it off, `archive` is refused as
+ *   archive_consent an active `archive` consent receipt for exactly this book (or the account, without one)
+ *   sync            an active `sync` consent receipt, matched the same way
+ * A read failure grants nothing. Each receipt is read only while its flag is
+ * on: with `report_issuance` or `report_sync` off the action is refused as
  * feature_disabled before any grant is looked at, so the lookup could not
  * change a decision (and its table may not be migrated yet).
  */
 export async function grantsFor(env, user, book_id = null) {
   let issuance = false;
   try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
-  let archive_consent = false;
-  if (flagsOf(env).report_issuance) {
-    try { archive_consent = await activeConsent(env.HEALTH_DB, { user_id: user.id, scope: "archive", book_id }); } catch { archive_consent = false; }
+  const flags = flagsOf(env);
+  const consented = async (scope) => {
+    try { return await activeConsent(env.HEALTH_DB, { user_id: user.id, scope, book_id }); } catch { return false; }
+  };
+  const grants = { issuance, archive_consent: flags.report_issuance ? await consented("archive") : false };
+  if (flags.report_sync) grants.sync = await consented("sync");
+  return grants;
+}
+
+/**
+ * The consent center (#816). A member sees and changes only their own receipts.
+ * Giving a consent for a book needs the owner role on it. Withdrawing needs only
+ * the receipt, so a member who has lost a book can still withdraw.
+ * A storage failure is 503, never an empty list or a withdrawal that did not happen.
+ */
+async function handleConsents(request, env, { user, parts, url, now }) {
+  const db = env.HEALTH_DB, user_id = user.id;
+  try {
+    if (request.method === "GET" && parts.length === 1) {
+      return json({
+        scopes: Object.entries(CONSENT_TEXT).map(([scope, text]) => ({ scope, text, text_digest: consentDigest(scope), book_required: BOOK_ONLY_CONSENTS.includes(scope) })),
+        receipts: await listConsents(db, { user_id }),
+      });
+    }
+    if (request.method === "POST" && parts.length === 1) {
+      let body; try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const scope = body?.scope, book_id = body?.book_id ?? null;
+      if (typeof scope !== "string" || !Object.hasOwn(CONSENT_TEXT, scope)) return json({ error: "unknown_scope" }, 400);
+      if (book_id !== null && (typeof book_id !== "string" || !book_id)) return json({ error: "invalid_book" }, 400);
+      if (!book_id && BOOK_ONLY_CONSENTS.includes(scope)) return json({ error: "book_required" }, 400);
+      // The receipt records the wording the member saw, so that wording must be the current one.
+      if (body.text_digest !== consentDigest(scope)) return json({ error: "consent_wording_changed" }, 409);
+      if (book_id) {
+        const a = await authorizeBook(db, { user_id, book_id, action: "assign", now }); // owner only
+        if (!a.ok) return json({ error: a.reason }, a.status);
+      }
+      const open = (await listConsents(db, { user_id })).find((r) => r.scope === scope && r.book_id === book_id && !r.revoked_at && r.text_digest === body.text_digest);
+      if (open) return json({ receipt: open });
+      const r = await recordConsent(db, { receipt_id: `cr_${crypto.randomUUID()}`, user_id, book_id, scope, now });
+      return json({ receipt: { ...r.receipt, revoked_at: null } }, 201);
+    }
+    if (request.method === "DELETE" && parts.length === 2) {
+      if (!Object.hasOwn(CONSENT_TEXT, parts[1])) return json({ error: "unknown_scope" }, 400);
+      const r = await revokeConsent(db, { user_id, scope: parts[1], book_id: url.searchParams.get("book") || null, now });
+      return json({ scope: parts[1], revoked: r.revoked, links_revoked: r.grants_revoked });
+    }
+  } catch {
+    return json({ error: "consent_unavailable" }, 503);
   }
-  return { issuance, archive_consent };
+  return json({ error: "not_found" }, 404);
 }
 
 /**
@@ -94,6 +158,10 @@ export async function handleReportsV2(request, env, deps) {
 
   const s = await deps.session(request, env);
   if (s instanceof Response) return s;
+  if (parts[0] === "consents") {
+    if (!flags.consent_center) return json({ error: "feature_disabled" }, 404);
+    return handleConsents(request, env, { user: s.user, parts, url, now });
+  }
   const account = await accountFor(env, s.user, Date.parse(now));
   const grants = await grantsFor(env, s.user);
 
@@ -108,7 +176,9 @@ export async function handleReportsV2(request, env, deps) {
       book = { id: bookId, kind: "client", owner_id: null, purpose: "client_review" };
     }
     const caps = resolveCapabilities({ account, book, flags, grants: bookId && bookId !== "personal" ? await grantsFor(env, s.user, bookId) : grants, quota: deps.quota || {} });
-    return json({ ...caps, messages: Object.fromEntries(Object.entries(caps.denied).map(([k, v]) => [k, DENIAL_REASONS[v]])) });
+    const commentary = !book && caps.allowed.includes("render_preview") && typeof deps.acceptedReportCommentary === "function"
+      ? await commentaryCapability(deps.acceptedReportCommentary, s.user, url.searchParams.get("revision"), now) : {};
+    return json({ ...caps, ...commentary, messages: Object.fromEntries(Object.entries(caps.denied).map(([k, v]) => [k, DENIAL_REASONS[v]])) });
   }
 
   if (request.method === "POST" && parts.length === 0) {
