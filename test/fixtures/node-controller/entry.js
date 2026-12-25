@@ -74,6 +74,7 @@ export class HaHolderDO {
         const r = await co.read(key);
         return Response.json(r.ok ? { ...r, stored: await this.publish(h, r) } : r);
       }
+      if (op === "publish") return Response.json({ stored: await this.publish(h, { key, checkpoint: 5, value: "7", instance: "a1", session: "none", epoch: 0 }) });
       if (op === "commit-twice") { await Promise.all([h.durable.commit(h.store), h.durable.commit(h.store)]); return Response.json({ ok: true }); }
       const actions = {
         connect: () => co.connect(id), disconnect: () => co.disconnect(id), tick: () => co.tick(),

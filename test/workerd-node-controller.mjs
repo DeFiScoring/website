@@ -101,7 +101,13 @@ async function boot(name) {
   await mf.ready;
   const db = await mf.getD1Database("HEALTH_DB");
   await (await mf.getKVNamespace("NODE_CACHE")).put("cp:identity", "kv:staging/node-cache");
-  const post = async (p, body = {}) => (await mf.dispatchFetch("http://worker.test/" + p, { method: "POST", body: JSON.stringify(body) })).json();
+  // A request that hangs fails its group; it does not hang the suite.
+  const post = async (p, body = {}) => {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("no answer: " + p)), 20_000); });
+    try { return await Promise.race([mf.dispatchFetch("http://worker.test/" + p, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json()), late]); }
+    finally { clearTimeout(timer); }
+  };
   const env = { HEALTH_DB: db, AUDIT_ENV: "test", ...SECRETS };
   return { mf, db, env, post, ha: (holder, op, o = {}) => post("ha/" + holder, { op, ...o }) };
 }
@@ -221,11 +227,12 @@ await run("fencing", async (rt) => {
   check("a delayed reply through a controller that lost the route is not stored", r0.stored && lost.reason === "version_conflict" && (await row(rt, "late")) === null, { lost });
   check("the new controller continues above the old epoch and session numbers", y.route.epoch > r0.epoch && (await routeRow(rt)).session_seq === 6, y);
   const fresh = await Promise.all(Array.from({ length: 6 }, () => rt.ha("Y", "read", { key: "k2" })));
-  check("six parallel reads of one key: one stored row, under the new epoch", fresh.filter((r) => r.stored).length === 1 && fresh.every((r) => r.ok || r.reason === "duplicate") && (await row(rt, "k2")).epoch === y.route.epoch, fresh);
+  check("six parallel reads of one key: one stored row, under the new epoch", fresh.filter((r) => r.stored).length === 1 && fresh.filter((r) => r.reason === "duplicate").length === 5 && (await row(rt, "k2")).epoch === y.route.epoch, fresh);
 
   // X comes back from the database, so it has loaded Y's commit but owns nothing yet.
   const idle = await rt.ha("X", "read", { key: "k3" });
-  check("a controller that only loaded the state cannot serve or store", !idle.ok && (await row(rt, "k3")) === null, idle);
+  const claim = await rt.ha("X", "publish", { key: "k3" });
+  check("a controller that only loaded the state cannot serve or store", !idle.ok && claim.reason === "commit_first" && (await row(rt, "k3")) === null, { idle, claim });
 
   // A reply that is late inside one controller: the route moved while the node was silent.
   const h2 = hold({ op: "call", key: "moved" });
