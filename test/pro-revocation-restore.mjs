@@ -57,6 +57,7 @@ const EXP = "2026-12-31T00:00:00Z";
 const bucket = new Map();
 const r2 = {
   async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); },
+  async delete(k) { bucket.delete(k); },
   async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; },
   async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; },
 };
@@ -179,9 +180,8 @@ async function world(db) {
   const pr2 = await processIssueJob(db, j2.job.id, deps);
   check("consent withdrawn during render: denied at the release recheck, nothing issued, replay is a duplicate",
     pr.state === "denied" && pr.reason === "archive_consent_withdrawn" && pr2.duplicate && !(await db.prepare("SELECT 1 FROM pro_issued WHERE job_id = ?").bind(j2.job.id).first()), { pr, pr2 });
-  // Known limitation, recorded rather than hidden: the R2 object written during render stays until a sweep removes it.
   const orphan = [...bucket.keys()].filter((k) => k.includes(j2.job.id));
-  check("(recorded limitation) a withdrawal during render leaves an unreferenced R2 object; it is never served", orphan.length === 1, orphan);
+  check("a withdrawal during render removes the file it had already stored", orphan.length === 0, orphan);
 }
 
 /* ================= 4. Restore of a backup taken before withdrawal (criterion 3) ================= */

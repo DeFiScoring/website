@@ -93,6 +93,7 @@ const modelI = previewModel(revI, defaultLayout(revI.sections), { audience: "rec
 const bucket = new Map();
 const r2 = {
   async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); },
+  async delete(k) { bucket.delete(k); },
   async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; },
   async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; },
 };
@@ -354,7 +355,7 @@ const setSub = (status, end, cancel = 0) => dbG.prepare("INSERT OR REPLACE INTO 
 const QUOTA = { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 1e6 } };
 const callG = async (method, p, { body, flags, extra = {}, quota = QUOTA } = {}) => {
   const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true, ...flags }), ...extra };
-  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota });
+  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota, queue: { async send() {} } });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 await setSub("past_due", NOWMS + 86400e3);
