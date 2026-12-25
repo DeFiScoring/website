@@ -365,6 +365,7 @@ const SUITES = [
   ["risk-evidence-register", "Assurance X1 (#821): evidence register. Sanitized study map; synthetic evidence events."],
   ["risk-exit-depth", "Assurance X5 (#825): exit depth, operational delays and overlapping liquidity claims. Fixtures only."],
   ["risk-explanation-eval", "Validation S4 (#804): explanation evaluation harness over the PG-A01–PG-A12 corpus."],
+  ["heldout-evidence-eval", "Agents A5 (#866): frozen evidence, blinded adjudication, bounded synthetic usage and an incident-paired report."],
   ["risk-fx-treasury", "Assurance X9 (#829): dated FX, payment calendars and unreliable settlement. Synthetic."],
   ["risk-governed-change", "Risk R4 (#763): reassessment of positions affected by a governed rule"],
   ["risk-liquidation-journal", "Risk R3 (#762): single-market liquidation journal on the issue's synthetic"],
