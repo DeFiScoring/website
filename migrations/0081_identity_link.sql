@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS principal_passkeys (
   sign_count     INTEGER NOT NULL DEFAULT 0,
   fingerprint    TEXT NOT NULL,
   syncable       INTEGER NOT NULL CHECK (syncable IN (0, 1)),
+  session_id     TEXT NOT NULL,  -- the session that registered it (no reference: it outlives the session)
   status         TEXT NOT NULL CHECK (status IN ('registered','proposed','active','revoked')),
   created_at     INTEGER NOT NULL,
   updated_at     INTEGER NOT NULL

@@ -52,6 +52,12 @@ People are named by role only: the designated owner, the verifier, the candidate
 | `passkey_challenges` | One-use challenges, valid for five minutes, bound to the session that asked |
 | `passkey_sessions` | The sessions in which the active passkey was used. The row ends with the session |
 
+Rules for changes that meet:
+
+- A passkey waiting to be verified cannot be exchanged from another open session (`passkey_from_other_session`). The person's page also marks a passkey that another session registered.
+- An activation, suspension or revocation applies to the link version that was signed. A later version answers 409 `version_conflict`.
+- An owner whose own link was suspended or revoked meanwhile cannot end someone else's, so two owners cannot end each other's links at once.
+
 No column holds a name, email, phone or document number; `test/identity-link.mjs` checks the columns. The database itself refuses a link that starts active, a change to a revoked link, and a verifier who is the candidate.
 
 ## States

@@ -194,7 +194,7 @@ export async function proposeLink(env, store, { principalId, verifierId, recordR
  * caller passes the result of checkStepUp for this change. Refuses while the
  * option or the link lifetime is unrecorded.
  */
-export async function activateLink(env, store, { principalId, actorId, stepUp, reason, now = Date.now() }) {
+export async function activateLink(env, store, { principalId, actorId, stepUp, version, reason, now = Date.now() }) {
   requireOption(env);
   const lifetime = linkLifetimeMs(env);
   if (lifetime == null) throw new IdentityLinkError("link_lifetime_unset", 503);
@@ -202,6 +202,8 @@ export async function activateLink(env, store, { principalId, actorId, stepUp, r
   if (!stepUp || stepUp.ok !== true) throw new IdentityLinkError("step_up_required", 403);
   const why = requireReasonText(reason);
   const cur = await store.get(String(principalId));
+  // The step-up names one version of the link. A later proposal, with another passkey, was not signed.
+  if (version != null && cur?.version !== version) throw new IdentityLinkError("version_conflict", 409);
   transition(cur, "active");
   if (cur.status === "pending" && String(cur.verifier_id) !== String(actorId)) throw new IdentityLinkError("activator_not_verifier", 403);
   // Lifting a suspension verifies nobody, so it keeps the end date it had.
@@ -220,11 +222,12 @@ export async function expireLink(env, store, { principalId, now = Date.now() }) 
 }
 
 /** Suspend or revoke, by a principal other than the link holder, with a reason. Never needs an option to be recorded: removal always works. */
-export async function endLink(env, store, { principalId, actorId, to, reason, now = Date.now() }) {
+export async function endLink(env, store, { principalId, actorId, to, version, reason, now = Date.now() }) {
   if (!["suspended", "revoked"].includes(to)) throw new IdentityLinkError("invalid_transition", 409, { to });
   if (String(principalId) === String(actorId)) throw new IdentityLinkError("self_change", 403);
   const why = requireReasonText(reason);
   const cur = await store.get(String(principalId));
+  if (version != null && cur?.version !== version) throw new IdentityLinkError("version_conflict", 409);
   const from = cur ? effectiveState(cur, now) : "none";
   transition(from === "expired" ? { status: "expired" } : cur, to);
   const link = { ...cur, status: to, version: cur.version + 1, updated_at: now };

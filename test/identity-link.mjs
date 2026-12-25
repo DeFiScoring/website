@@ -222,6 +222,10 @@ try {
   check("a method outside the option is refused", (await propose(owner, support, fSup, { method_class: "second_signer" })).error === "method_class_not_in_option");
   check("a reason is required", (await propose(owner, support, fSup, { reason: " " })).error === "reason_required");
   check("an unknown account: 404", (await propose(owner, { id: "nobody" }, fSup)).status === 404);
+  r = await register(support2, await authenticator());
+  check("another session cannot exchange the passkey that is waiting to be read out", r.status === 409 && r.error === "passkey_from_other_session", r);
+  const seen = async (p) => (await call(I, { cookie: p.cookie })).body.passkeys;
+  check("each session sees whether it registered the passkey itself, and not which one did", (await seen(support))[0].this_session === true && (await seen(support2))[0].this_session === false && !/session_id/.test(JSON.stringify(await seen(support2))));
   r = await propose(owner, support, fSup);
   check("a match makes a pending link; the answer leaves the private reference out", r.status === 201 && r.body.link.status === "pending" && !JSON.stringify(r.body).includes("test-record"), r);
   env.IDENTITY_LINK_MODE = "enforce"; check("pending: 403 identity_link_pending", (await NOTE(support)).error === "identity_link_pending"); env.IDENTITY_LINK_MODE = "off";
@@ -356,6 +360,34 @@ try {
   Object.assign(support, await signIn(0xb3));
   r = await post("/api/account/delete", support);
   check("an account with a link cannot be half deleted: 409, nothing erased", r.status === 409 && r.body.error === "role_records_retained" && !!(await link(support)), r);
+
+  // ---- a change signed for one version, and two owners ending each other -----------------------
+  {
+    const keep = env, S2 = 0xc1;
+    env = newEnv();
+    const a = await signIn(S2), b = await signIn(S2 + 1), c = await signIn(S2 + 2);
+    await assign(a, "owner"); await assign(b, "owner"); await assign(c, "support");
+    const f1 = (await register(c, await authenticator())).body.fingerprint;
+    await propose(a, c, f1);
+    // Between the check of the signature and the change, the link moves to another passkey.
+    const real = db().prepare.bind(db()); let reads = 0;
+    db().prepare = (q) => { if (/^SELECT \* FROM verified_identity WHERE principal_id/.test(q) && ++reads === 2) db().db.exec("UPDATE verified_identity SET version = version + 1"); return real(q); };
+    const s = await stepUp(a, "roles.grant", { principal_id: c.id }, { identity_link: "activate", version: 1 });
+    const moved = await post(`${I}/${c.id}/activate`, a, { reason: "x", step_up_grant: s.grant });
+    db().prepare = real;
+    check("a link that changed after the step-up check is not activated", reads >= 2 && moved.status === 409 && moved.error === "version_conflict" && (await link(c)).status === "pending", [reads, moved]);
+    for (const [p, v] of [[a, b], [b, a]]) {
+      await db().prepare("INSERT INTO verified_identity (principal_id, record_ref, option, method_class, verifier_id, status, version, updated_at) VALUES (?, 'test-record-7', 'passkey', 'passkey_in_person', ?, 'pending', 1, 1)").bind(p.id, v.id).run();
+      await db().prepare("UPDATE verified_identity SET status = 'active', verified_at = 1, expires_at = ? WHERE principal_id = ?").bind(Date.now() + 864e5, p.id).run();
+    }
+    const batch = db().batch.bind(db()); let held = [];
+    db().batch = (st) => new Promise((ok, no) => { held.push(() => batch(st).then(ok, no)); if (held.length === 2) { const go = held; held = null; db().batch = batch; go.reduce((q, f) => q.then(f), Promise.resolve()); } });
+    const both = await Promise.all([post(`${I}/${b.id}/revoke`, a, { reason: "x" }), post(`${I}/${a.id}/revoke`, b, { reason: "x" })]);
+    db().batch = batch;
+    check("two owners who revoke each other at the same moment: one succeeds, and one link stays active", held === null && both.map((x) => x.status).sort().join() === "200,409" &&
+      [await link(a), await link(b)].filter((x) => x.status === "active").length === 1, both);
+    env = keep;
+  }
 
   // ---- records ---------------------------------------------------------------------------------
   const rows = (await db().prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq").all()).results;

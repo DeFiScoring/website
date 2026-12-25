@@ -31,6 +31,7 @@
     staff_role_required: "Only people with a staff role can store a passkey.",
     passkey_not_enrolled: "This passkey is not the one your verifier confirmed.",
     passkey_already_registered: "This passkey is already registered.",
+    passkey_from_other_session: "A passkey registered in another session is waiting. If that was not you, sign out everywhere, then register again.",
     passkey_challenge_expired: "The request ran out of time. Try again.",
     passkey_challenge_used: "That request was already used. Try again.",
     passkey_challenge_not_found: "That request is no longer valid. Try again.",
@@ -129,7 +130,8 @@
     rows.forEach(function (r) { dl.appendChild(el("dt", null, r[0])); dl.appendChild(el("dd", null, r[1])); });
     var keys = me.passkeys.length
       ? el("ul", { "class": "ds-identity__keys" }, me.passkeys.map(function (k) {
-        return el("li", null, [el("code", null, groups(k.fingerprint)), " " + (KEY[k.status] || "Unknown") + (k.syncable ? ", can be copied to your other devices" : "")]);
+        return el("li", null, [el("code", null, groups(k.fingerprint)), " " + (KEY[k.status] || "Unknown") + (k.syncable ? ", can be copied to your other devices" : "") +
+          (k.status === "registered" && !k.this_session ? ". Registered in another session. If that was not you, sign out everywhere and register again." : "")]);
       }))
       : el("p", null, "No passkey yet.");
     var row = el("div", { "class": "ds-identity__row" });

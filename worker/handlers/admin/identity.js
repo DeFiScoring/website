@@ -19,7 +19,7 @@ import { checkStepUp } from "../../lib/step-up.js";
 import { proposeLink, activateLink, endLink, IdentityLinkError } from "../../lib/identity-link.js";
 import { PasskeyError } from "../../lib/passkey.js";
 import { d1LinkStore, identityStatus, listIdentityLinks, issuePasskeyChallenge, registerPasskey, assertPasskey, passkeyAdapter,
-  passkeysOnActivate, passkeysOnEnd, identityStoreReady } from "../../lib/identity-store.js";
+  passkeysOnActivate, passkeysOnEnd, stillAllowed, identityStoreReady } from "../../lib/identity-store.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 async function readBody(request) { try { const b = await request.json(); return b && typeof b === "object" ? b : {}; } catch { return {}; } }
@@ -78,7 +78,7 @@ export const handleAdminIdentityActivate = permitted("roles.grant", async (env, 
     payload: activationPayload(cur.version), grantId: readStepUpGrant(request, body), now, force: true });
   if (!stepUp.ok) return json(stepUp.body, stepUp.status);
   const store = d1LinkStore(env, { actor: user, request, stepUp, also: passkeysOnActivate(env, cur.status, now) });
-  const { link } = await activateLink(env, store, { principalId, actorId: user.id, stepUp, reason: body.reason, now });
+  const { link } = await activateLink(env, store, { principalId, actorId: user.id, stepUp, version: cur.version, reason: body.reason, now });
   return json({ success: true, link: shown(link) });
 });
 
@@ -88,8 +88,8 @@ const end = (to) => permitted("roles.revoke", async (env, { user, request, body,
   const stepUp = await checkStepUp(env, { principal: user, action: "roles.revoke", resource: { principal_id: principalId },
     payload: { identity_link: to, version: cur?.version ?? null }, grantId: readStepUpGrant(request, body), now });
   if (stepUp.required && !stepUp.ok) return json(stepUp.body, stepUp.status);
-  const store = d1LinkStore(env, { actor: user, request, stepUp: stepUp.required ? stepUp : null, also: passkeysOnEnd(env, now) });
-  const { link } = await endLink(env, store, { principalId, actorId: user.id, to, reason: body.reason, now });
+  const store = d1LinkStore(env, { actor: user, request, stepUp: stepUp.required ? stepUp : null, also: (link) => [stillAllowed(env.HEALTH_DB, user.id), ...passkeysOnEnd(env, now)(link)] });
+  const { link } = await endLink(env, store, { principalId, actorId: user.id, to, version: cur?.version, reason: body.reason, now });
   return json({ success: true, link: shown(link) });
 });
 export const handleAdminIdentitySuspend = end("suspended");

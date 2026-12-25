@@ -30,6 +30,13 @@ export async function identityStoreReady(db) {
   return !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").bind(TABLE).first());
 }
 const mustChange = (db) => db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1");
+/**
+ * In the batch of a suspension or revocation: abort it if the actor's own link
+ * was ended meanwhile. Without this, two owners could end each other's links
+ * at the same moment and leave nobody who can verify anyone.
+ */
+export const stillAllowed = (db, actorId) => db.prepare(
+  "INSERT INTO batch_guards (ok) SELECT NOT EXISTS (SELECT 1 FROM verified_identity WHERE principal_id = ? AND status IN ('suspended','revoked'))").bind(String(actorId));
 /** End what the old state allowed: the passkey sessions and any step-up already granted. */
 const endPrivilege = (db, principalId) => [
   db.prepare("DELETE FROM passkey_sessions WHERE principal_id = ?").bind(principalId),
@@ -146,13 +153,18 @@ export async function registerPasskey(env, { user, session, challengeId, respons
   const challenge = await takeChallenge(env, { user, session, kind: "register", id: challengeId, now });
   const k = await readRegistration(response, { challenge, rp });
   if (await db.prepare("SELECT 1 AS x FROM principal_passkeys WHERE credential_id = ?").bind(k.credentialId).first()) throw new PasskeyError("passkey_already_registered", 409);
+  // The person reads this fingerprint out to their verifier, so another open session may not exchange the passkey under them.
+  if (await db.prepare(
+    `SELECT 1 AS x FROM principal_passkeys p JOIN sessions s ON s.id = p.session_id
+      WHERE p.principal_id = ? AND p.status = 'registered' AND p.session_id <> ? AND s.expires_at > ?`
+  ).bind(user.id, session.id, now).first()) throw new PasskeyError("passkey_from_other_session", 409);
   await commitAudited(env, buildAuditRow(env, {
     actor: user, action: "identity.passkey_register", targetId: user.id, after: { fingerprint: k.fingerprint, syncable: k.syncable }, request, now,
   }), [
     db.prepare("DELETE FROM principal_passkeys WHERE principal_id = ? AND status = 'registered'").bind(user.id),
-    db.prepare(`INSERT INTO principal_passkeys (credential_id, principal_id, public_key, alg, sign_count, fingerprint, syncable, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'registered', ?, ?)`)
-      .bind(k.credentialId, user.id, k.publicKey, k.alg, k.signCount, k.fingerprint, k.syncable ? 1 : 0, now, now),
+    db.prepare(`INSERT INTO principal_passkeys (credential_id, principal_id, public_key, alg, sign_count, fingerprint, syncable, session_id, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'registered', ?, ?)`)
+      .bind(k.credentialId, user.id, k.publicKey, k.alg, k.signCount, k.fingerprint, k.syncable ? 1 : 0, session.id, now, now),
   ]);
   return { fingerprint: k.fingerprint, syncable: k.syncable };
 }
@@ -216,11 +228,11 @@ export function passkeysOnEnd(env, now) {
 export async function identityStatus(env, { principalId, sessionId, now = Date.now() }) {
   const db = env.HEALTH_DB;
   const link = await db.prepare("SELECT * FROM verified_identity WHERE principal_id = ?").bind(principalId).first();
-  const keys = (await db.prepare("SELECT fingerprint, syncable, status, created_at FROM principal_passkeys WHERE principal_id = ? AND status <> 'revoked' ORDER BY created_at").bind(principalId).all()).results || [];
+  const keys = (await db.prepare("SELECT fingerprint, syncable, status, created_at, session_id FROM principal_passkeys WHERE principal_id = ? AND status <> 'revoked' ORDER BY created_at").bind(principalId).all()).results || [];
   const used = await db.prepare("SELECT asserted_at FROM passkey_sessions WHERE session_id = ? AND principal_id = ?").bind(sessionId, principalId).first();
   return {
     mode: linkMode(env), state: effectiveState(link, now), expires_at: link?.expires_at ?? null,
-    passkeys: keys.map((k) => ({ ...k, syncable: !!k.syncable })), passkey_used_at: used?.asserted_at ?? null,
+    passkeys: keys.map(({ session_id, ...k }) => ({ ...k, syncable: !!k.syncable, this_session: session_id === sessionId })), passkey_used_at: used?.asserted_at ?? null,
   };
 }
 /** Every link, for the owner. The reference is left out: it belongs to the private record. */

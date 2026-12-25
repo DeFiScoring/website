@@ -13,3 +13,4 @@
 - The admin console has an Identity section for all of this. Someone who is refused because they have not used their passkey is told so, and the console stays open.
 - With staff roles, a section your role does not cover says so. Before, one such refusal closed the whole console.
 - It cannot be switched on usefully yet: the owner still has to set how long a link lasts and which host the passkeys belong to.
+- A passkey waiting for a verifier cannot be exchanged from another session, a confirmation covers one version of the link, and two owners cannot revoke each other at the same moment.
