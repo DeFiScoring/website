@@ -291,7 +291,8 @@ const re1 = await rerun(1);
 check("S05-N42: re-running the day-1 cutoff after the withhold expired still applies it (it was in force then) and yields the original snapshot",
   re1.snapshot_id === s1.snapshot.snapshot_id && re1.created === false, re1);
 const revErr = await err(() => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS,
-  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)" }));
+  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)",
+  revision: { revision_kind: "data_correction", actor_role: "data_steward" } }));
 check("S05-N43: a revision whose content equals the original is refused, and the original is not marked superseded",
   revErr?.code === "revision_without_change" && !(await getSnapshot(db, s3.snapshot.snapshot_id)).snapshot.superseded, { code: revErr?.code, msg: revErr?.message });
 const s4 = await publish(4);

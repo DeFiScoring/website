@@ -393,6 +393,18 @@ export class D1PortfolioStore {
   }
 
   /**
+   * The stored run with this look-through id (lkt_…), or null. Owner-scoped.
+   * The id covers the figures, not the date, so two runs can share it. The
+   * first one stored is used: a run stored later never changes what a pin opens.
+   */
+  async pinnedLookthroughRun(userId, portfolioId, lookthroughId) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    const row = await this.db.prepare(`SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND lookthrough_id = ?
+      ORDER BY created_at, rowid LIMIT 1`).bind(portfolioId, lookthroughId).first();
+    return row ? this.loadLookthroughRun(userId, row.id) : { ok: true, run: null, result: null };
+  }
+
+  /**
    * Recompute a stored run from its stored inputs. Without `graph` the
    * stored relationships are used; graph(registry_version) →
    * { registry_version, graph } | null compares with a registry instead. Returns { ok, identical,

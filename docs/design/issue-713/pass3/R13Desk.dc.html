@@ -23,7 +23,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
   <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
     <header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between">
       <div style="min-width: 0; flex: 1 1 520px">
-        <h1 style="margin: 0; font-size: 28px; letter-spacing: -0.02em">Research index · discovery and comparison</h1>
+        <h1 id="idx13" tabindex="-1" style="margin: 0; font-size: 28px; letter-spacing: -0.02em">Research index · discovery and comparison</h1>
         <div style="margin-top: 4px; font-size: 14px; color: #A3A3A3">Research prototype · simulated data · signed out · {{ clock }}</div>
         <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px">
           <span style="color: #C4C4C4; border: 1px solid #525252; border-radius: 4px; padding: 2px 6px">/research/ · Existing route · behaviour not verified</span>
@@ -67,12 +67,18 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
     </sc-if>
 
     <sc-if value="{{ vMain }}" hint-placeholder-val="{{ true }}">
-      <sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="display: flex; gap: 10px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 6px; padding: 12px 14px">
+      <div style="display: contents"><sc-if value="{{ linkNote }}" hint-placeholder-val="{{ false }}">
+        <div role="status" style="display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 4px 14px; min-height: 44px">
+          <span>{{ linkNote }}</span>
+          <sc-if value="{{ linkOk }}" hint-placeholder-val="{{ true }}"><a href="#cm13" style="min-height: 44px; display: flex; align-items: center">Go to the comparison</a></sc-if>
+        </div>
+      </sc-if></div>
+      <div style="display: contents"><sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}">
+        <div role="status" id="bn13" tabindex="-1" style="display: flex; gap: 10px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 6px; padding: 12px 14px">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="{{ bIcon }}"></path></svg>
           <span>{{ banner }}</span>
         </div>
-      </sc-if>
+      </sc-if></div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
         <section aria-labelledby="flt13" style="flex: 2 1 640px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
@@ -99,19 +105,19 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
             <sc-if value="{{ isShare }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ act }}" aria-expanded="{{ actExp }}" style="min-height: 48px; padding: 0 18px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">{{ actLabel }}</button></sc-if>
             <sc-if value="{{ notShare }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ act }}" style="min-height: 48px; padding: 0 18px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: #0A0A0A; background: #00F5FF">{{ actLabel }}</button></sc-if>
             <button type="button" onClick="{{ saveCurrent }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Save these filters</button>
-            <sc-if value="{{ canClear }}" hint-placeholder-val="{{ false }}">
+            <div style="display: contents"><sc-if value="{{ canClear }}" hint-placeholder-val="{{ false }}">
               <button type="button" onClick="{{ clearAll }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Clear search and filters</button>
-            </sc-if>
+            </sc-if></div>
             <span aria-live="polite" style="font-size: 14px; color: #C4C4C4">{{ savedNote }}</span>
           </div>
-          <sc-if value="{{ shareOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="display: contents"><sc-if value="{{ shareOpen }}" hint-placeholder-val="{{ false }}">
             <section aria-labelledby="sh13" style="background: #0A0A0A; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
               <h3 id="sh13" style="margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center">Public view link <span style="font-size: 12px; font-weight: 400; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 5px">Proposed</span></h3>
               <div style="font-family: ui-monospace, Menlo, monospace; font-size: 14px; overflow-wrap: anywhere">{{ shareUrl }}</div>
               <p style="margin: 0; color: #C4C4C4">Read-only and frozen at {{ asofLabel }}. A signed-out visitor sees these filters, this comparison and its dated label. Saved filters, account data and client books are never in the link.</p>
               <button type="button" onClick="{{ copy }}" style="align-self: flex-start; min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ copyLabel }}</button>
             </section>
-          </sc-if>
+          </sc-if></div>
         </section>
 
         <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
@@ -125,7 +131,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
             <div style="font-size: 13px; color: #A3A3A3">Total 25 at {{ asofLabel }}. Excluded subjects stay on the list as separate lines.</div>
           </section>
           <section aria-labelledby="sv13" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
-            <h2 id="sv13" style="margin: 0; font-size: 17px; display: flex; gap: 8px; align-items: center">Saved filters <span style="font-size: 12px; font-weight: 400; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 5px">Proposed</span></h2>
+            <h2 id="sv13" tabindex="-1" style="margin: 0; font-size: 17px; display: flex; gap: 8px; align-items: center">Saved filters <span style="font-size: 12px; font-weight: 400; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 5px">Proposed</span></h2>
             <sc-for list="{{ saved }}" as="sv" hint-placeholder-count="2">
               <div style="display: flex; gap: 6px; align-items: center">
                 <button type="button" onClick="{{ sv.apply }}" style="flex: 1; min-width: 0; min-height: 44px; text-align: left; font: inherit; font-size: 14px; color: #F5F5F5; background: #141414; border: 1px solid #333; border-radius: 4px; padding: 0 10px; cursor: pointer">{{ sv.label }}</button>
@@ -140,31 +146,36 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 
       <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
         <section aria-labelledby="co13" style="flex: 3 1 760px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
-          <h2 id="co13" style="margin: 0; font-size: 17px">Cohort at {{ liveLabel }}</h2>
-          <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
+          <h2 id="co13" tabindex="-1" style="margin: 0; font-size: 17px">Cohort at {{ liveLabel }}</h2>
+          <div style="display: contents"><sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
             <p role="status" style="margin: 0; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 4px; padding: 8px 10px">{{ msg }}</p>
-          </sc-if>
-          <sc-if value="{{ failedNow }}" hint-placeholder-val="{{ false }}">
+          </sc-if></div>
+          <div style="display: contents"><sc-if value="{{ failedNow }}" hint-placeholder-val="{{ false }}">
             <div style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 4px">
               <strong>Values unavailable</strong>
               <span>The 25 subjects are known, but no price, supply, market cap or rank is shown, and none is counted as zero. Retry from the filter panel. Request id rq-13-0042 (synthetic).</span>
             </div>
-          </sc-if>
-          <sc-if value="{{ noRows }}" hint-placeholder-val="{{ false }}">
+          </sc-if></div>
+          <div style="display: contents"><sc-if value="{{ loadingNow }}" hint-placeholder-val="{{ false }}">
+            <div style="background: #141414; border: 1px solid #333; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 4px">
+              <strong>Loading values</strong>
+              <span style="color: #C4C4C4">The 25 subjects are known. Prices, supply, market caps and ranks appear when the read answers; a blank is not zero.</span>
+            </div>
+          </sc-if></div>
+          <div style="display: contents"><sc-if value="{{ noRows }}" hint-placeholder-val="{{ false }}">
             <div style="background: #141414; border: 1px solid #333; border-radius: 6px; padding: 14px; color: #C4C4C4">{{ emptyText }}</div>
-          </sc-if>
+          </sc-if></div>
           <sc-if value="{{ showRows }}" hint-placeholder-val="{{ true }}">
+            <p aria-live="polite" style="margin: 0; font-size: 14px; color: #C4C4C4">{{ sortLine }}</p>
             <div role="region" aria-label="Cohort table, scrolls" tabindex="0" style="max-height: 640px; overflow: auto; border: 1px solid #222; border-radius: 4px">
-              <table class="t" style="width: 100%; min-width: 860px; font-size: 14px">
+              <table class="t" style="width: 100%; min-width: 740px; font-size: 14px">
                 <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px; background: #111">Cohort · {{ countLine }} · select a code for detail</caption>
                 <thead><tr>
-                  <th scope="col" style="width: 22%; position: sticky; top: 0; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Subject · chain</th>
-                  <th scope="col" style="width: 14%; position: sticky; top: 0; background: #141414; text-align: right; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Price · observed</th>
-                  <th scope="col" style="width: 16%; position: sticky; top: 0; background: #141414; text-align: right; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Supply · method</th>
-                  <th scope="col" style="width: 16%; position: sticky; top: 0; background: #141414; text-align: right; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Market cap</th>
-                  <th scope="col" style="width: 10%; position: sticky; top: 0; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Rank</th>
-                  <th scope="col" style="width: 12%; position: sticky; top: 0; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Status</th>
-                  <th scope="col" style="width: 10%; position: sticky; top: 0; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Compare</th>
+                  <sc-for list="{{ heads }}" as="hd" hint-placeholder-count="5">
+                    <th scope="col" aria-sort="{{ hd.sort }}" style="width: {{ hd.w }}; position: sticky; top: 0; z-index: 1; background: #141414; text-align: {{ hd.al }}; font-weight: 500; color: #A3A3A3; padding: 2px 4px"><button type="button" onClick="{{ hd.pick }}" style="width: 100%; min-height: 44px; display: flex; gap: 4px; align-items: center; justify-content: {{ hd.jc }}; text-align: {{ hd.al }}; font: inherit; color: {{ hd.fg }}; background: transparent; border: 0; border-radius: 4px; padding: 4px; cursor: pointer">{{ hd.label }}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true" style="flex: none"><path d="{{ hd.icon }}"></path></svg></button></th>
+                  </sc-for>
+                  <th scope="col" style="width: 14%; position: sticky; top: 0; z-index: 1; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Status</th>
+                  <th scope="col" style="width: 13%; position: sticky; top: 0; right: 0; z-index: 2; background: #141414; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Compare</th>
                 </tr></thead>
                 <tbody>
                   <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
@@ -175,7 +186,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
                       <td style="text-align: right; padding: 8px 10px; background: {{ r.rowBg }}"><span style="color: {{ r.cFg }}">{{ r.mcap }}</span><span style="display: block; font-size: 12px; color: #A3A3A3">{{ r.capWhy }}</span></td>
                       <td style="padding: 8px 10px; background: {{ r.rowBg }}; color: {{ r.rFg }}">{{ r.rank }}</td>
                       <td style="padding: 8px 10px; background: {{ r.rowBg }}"><span style="display: flex; gap: 6px; align-items: flex-start; color: {{ r.sFg }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ r.icon }}"></path></svg>{{ r.statusShort }}</span><span style="display: block; font-size: 12px; color: #A3A3A3">{{ r.missN }}</span></td>
-                      <td style="padding: 4px 6px; background: {{ r.rowBg }}">
+                      <td style="padding: 4px 6px; position: sticky; right: 0; background: {{ r.rowBg }}">
                         <sc-if value="{{ r.canAdd }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ r.toggle }}" aria-pressed="{{ r.on }}" aria-label="{{ r.addLabel }}" style="min-height: 44px; min-width: 84px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ r.tFg }}; background: {{ r.tBg }}; border: 1px solid {{ r.tBd }}">{{ r.tText }}</button></sc-if>
                         <sc-if value="{{ r.isGone }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #C4C4C4">History only</span></sc-if>
                       </td>
@@ -236,7 +247,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
           <sc-if value="{{ d.note }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #C4C4C4">{{ d.note }}</p></sc-if>
           <div style="display: flex; flex-wrap: wrap; gap: 8px">
             <sc-if value="{{ d.canAdd }}" hint-placeholder-val="{{ true }}">
-              <button type="button" onClick="{{ d.toggle }}" aria-pressed="{{ d.on }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ d.tText }}</button>
+              <button type="button" onClick="{{ d.toggle }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ d.tText }}</button>
             </sc-if>
             <sc-if value="{{ d.gone }}" hint-placeholder-val="{{ false }}">
               <button type="button" onClick="{{ goneCompare }}" style="min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Compare with sGOV-A at 31 Oct 2026</button>
@@ -252,7 +263,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
       <section aria-labelledby="cm13" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between">
           <div>
-            <h2 id="cm13" style="margin: 0; font-size: 17px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center">Synchronized comparison · {{ trayCount }} <span style="font-size: 12px; font-weight: 400; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 5px">Proposed</span></h2>
+            <h2 id="cm13" tabindex="-1" style="margin: 0; font-size: 17px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center">Synchronized comparison · {{ trayCount }} <span style="font-size: 12px; font-weight: 400; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 5px">Proposed</span></h2>
             <p style="margin: 2px 0 0 0; color: #C4C4C4">Every column is read at {{ asofLabel }}. A missing value is never filled from another time.</p>
           </div>
           <div role="group" aria-label="As-of time" style="display: flex; flex-wrap: wrap; gap: 6px">
@@ -337,9 +348,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
             </tr></thead>
             <tbody>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Observed provisional</th><td style="padding: 6px 8px">Read at 12:00:18 UTC, block 24,000,000</td><td style="padding: 6px 8px">Prices, measured supply, market caps, ranks 1–12 of 12 ranked</td><td style="padding: 6px 0 6px 8px">Share public view</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Loading</th><td style="padding: 6px 8px">Read started 12:00:16 UTC, no answer yet</td><td style="padding: 6px 8px">Subjects counted, no values, no zeros</td><td style="padding: 6px 0 6px 8px">Finish loading → live at 12:00:18 UTC</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">No matches</th><td style="padding: 6px 8px">Search or filters exclude all 25</td><td style="padding: 6px 8px">Plain message naming the filters; cohort still 25</td><td style="padding: 6px 0 6px 8px">Clear search and filters</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Source failed</th><td style="padding: 6px 8px">Index read fails</td><td style="padding: 6px 8px">No values, no zeros, request id; detail and comparison say Unavailable</td><td style="padding: 6px 0 6px 8px">Retry → recovered at 12:00:31 UTC</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Stale</th><td style="padding: 6px 8px">Clock 12:02:00, nothing newer than 12:00:00</td><td style="padding: 6px 8px">Live prices, caps and ranks withheld; history stays dated</td><td style="padding: 6px 0 6px 8px">Open dated snapshot → Check again</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Partial</th><td style="padding: 6px 8px">Supply for 4 vault shares did not answer</td><td style="padding: 6px 8px">Those 4 unranked with the reason; other ranks count only full reads</td><td style="padding: 6px 0 6px 8px">Read the missing supply again → 12:00:31 UTC</td></tr>
+              <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Offline</th><td style="padding: 6px 8px">Connection lost at 12:00:40 UTC</td><td style="padding: 6px 8px">Last read kept on this device, dated 12:00:00; search, filters, sorting and comparison still work</td><td style="padding: 6px 0 6px 8px">Try to reconnect → 12:00:52 UTC</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Unavailable · unranked</th><td style="padding: 6px 8px">Price missing, supply issuer-reported or unread</td><td style="padding: 6px 8px">Listed with reason, excluded from rank, never 0</td><td style="padding: 6px 0 6px 8px">Open detail for the reason</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Unsupported</th><td style="padding: 6px 8px">Chain outside proposed coverage</td><td style="padding: 6px 8px">Separate counted line, nothing computed</td><td style="padding: 6px 0 6px 8px">None needed</td></tr>
               <tr><th scope="row" style="text-align: left; font-weight: 500; padding: 6px 8px 6px 0">Corrected</th><td style="padding: 6px 8px">sVLT-D 30 Nov supply revised 2 Dec</td><td style="padding: 6px 8px">Corrected value with date; earlier value retracted</td><td style="padding: 6px 0 6px 8px">Detail shows the correction</td></tr>
@@ -369,34 +383,34 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["live","empty","failed","stale","flag","denied","delisted","mixed"],"default":"live"},"$preview":{"width":1440,"height":3000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["live","loading","empty","partial","failed","stale","offline","flag","denied","delisted","mixed"],"default":"live"},"compare":{"editor":"text","default":""},"as_of":{"editor":"text","default":""},"$preview":{"width":1440,"height":3000}}'>
 class Component extends DCLogic {
   constructor(p) {
     super(p);
     const k = (p && p.scenario) || (this.props && this.props.scenario) || 'live';
-    this.state = Object.assign({ saved: [{ id: 1, f: { chain: 'Ethereum', cls: 'Stablecoin', cov: 'All', fr: 'All' } }, { id: 2, f: { chain: 'All', cls: 'All', cov: 'unsup', fr: 'All' } }], nextId: 3, full: false, savedNote: '' }, this.preset(k));
+    this.state = Object.assign({ sortK: '', sortD: '', saved: [{ id: 1, f: { chain: 'Ethereum', cls: 'Stablecoin', cov: 'All', fr: 'All' } }, { id: 2, f: { chain: 'All', cls: 'All', cov: 'unsup', fr: 'All' } }], nextId: 3, full: false, savedNote: '' }, this.preset(k), this.fromLink(p || this.props || {}, k));
+  }
+  // ?compare=sGOV-A,sGOV-B&as_of=2026-10-31 opens those peers at that time, as in the public view link.
+  fromLink(p, k) {
+    const ids = String(p.compare || '').split(',').filter(Boolean), at = String(p.as_of || '');
+    if (!ids.length && !at) return {};
+    const D = this.cohort(), rows = ids.map((c) => D.find((r) => r[0] === c)), j = ['2026-09-30', '2026-10-31', '2026-11-30', '2026-12-15T12:00:00Z'].indexOf(at);
+    if (ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length || j < 0 || rows.some((r) => !r || r[1] !== rows[0][1])) return { link: 'bad' };
+    return { link: ids.join(',') + '@' + j, sel: ids, asof: j, det: ids[0], snap: k === 'stale' && j === 3 };
   }
   preset(k) {
-    const b = { scen: k, view: 'main', q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, failed: false, rec: false, stale: false, snap: false, chk: false, msg: '', sel: ['sUSD-A', 'sUSD-B'], asof: 3, det: 'sUSD-A', shareOpen: false, copied: false };
+    const b = { scen: k, view: 'main', q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, failed: false, loading: false, partial: false, offline: false, rec: null, stale: false, snap: false, chk: false, msg: '', sel: ['sUSD-A', 'sUSD-B'], asof: 3, det: 'sUSD-A', shareOpen: false, copied: false, link: '' };
     if (k === 'empty') b.f = { chain: 'Base', cls: 'Vault share', cov: 'All', fr: 'All' };
     if (k === 'failed') b.failed = true;
     if (k === 'stale') b.stale = true;
+    if (k === 'loading' || k === 'partial' || k === 'offline') b[k] = true;
     if (k === 'flag' || k === 'denied') b.view = k;
     if (k === 'delisted') b.det = 'sGOV-K';
     if (k === 'mixed') { b.sel = ['sUSD-A', 'sUSD-D', 'sUSD-C', 'sEUR-A']; b.det = 'sUSD-D'; }
     return b;
   }
-  renderVals() {
-    const s = this.state, set = (x) => this.setState(x);
-    const fmt = (n, dp) => { const t = Number(n).toFixed(dp || 0).split('.'); return t[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (t[1] ? '.' + t[1] : ''); };
-    const fmtP = (p) => '$' + fmt(p, p < 10 ? 4 : 2);
-    const short = (n) => n >= 1e9 ? '$' + (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? '$' + Math.round(n / 1e6) + 'M' : '$' + Math.round(n / 1e3) + 'K';
-    const TL = ['30 Sep', '31 Oct', '30 Nov', '15 Dec 12:00'];
-    const TLONG = ['30 Sep 2026 month-end', '31 Oct 2026 month-end', '30 Nov 2026 month-end', '15 Dec 2026 12:00:00 UTC'];
-    const ISO = ['2026-09-30', '2026-10-31', '2026-11-30', '2026-12-15T12:00:00Z'];
-    const KIND = { 'Stablecoin': 'stablecoin', 'Staking receipt': 'staking receipt', 'Wrapped asset': 'wrapped asset', 'Governance token': 'governance token', 'Vault share': 'vault share' };
-    const COV = { core: 'Aave V3 Core reserve · proposed coverage', index: 'Ethereum · index only', unsup: 'Unsupported chain' };
-    const D = [
+  cohort() {
+    return [
       ['sUSD-A', 'Stablecoin', 'Ethereum', 'core', 'm', 'fresh', 1.0002, 412500000, 'USD'], ['sUSD-B', 'Stablecoin', 'Ethereum', 'core', 'm', 'fresh', 0.9998, 268000000, 'USD', 'gapOct'],
       ['sUSD-C', 'Stablecoin', 'Base', 'unsup', '', 'none', null, null, 'USD'], ['sUSD-D', 'Stablecoin', 'Ethereum', 'index', 'issuer', 'fresh', 1.0000, 150000000, 'USD'],
       ['sEUR-A', 'Stablecoin', 'Ethereum', 'index', 'm', 'fresh', 1.0840, 38000000, 'EUR'], ['sUSD-E', 'Stablecoin', 'Ethereum', 'core', 'm', 'unavail', 1.0001, 96000000, 'USD'],
@@ -411,17 +425,33 @@ class Component extends DCLogic {
       ['sVLT-B', 'Vault share', 'Ethereum', 'index', 'm', 'fresh', 1.2380, 21500000], ['sVLT-C', 'Vault share', 'Ethereum', 'index', 'issuer', 'fresh', 1.0410, 30000000],
       ['sVLT-D', 'Vault share', 'Ethereum', 'index', 'm', 'fresh', 1.1020, 15400000, '', 'corrNov']
     ];
+  }
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x);
+    // After a click removes or replaces its own control, focus moves to the result.
+    const go = (x, id) => this.setState(x, () => { const el = document.getElementById(id); if (el) el.focus(); });
+    const noRead = s.failed || s.loading;
+    const fmt = (n, dp) => { const t = Number(n).toFixed(dp || 0).split('.'); return t[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (t[1] ? '.' + t[1] : ''); };
+    const fmtP = (p) => '$' + fmt(p, p < 10 ? 4 : 2);
+    const short = (n) => n >= 1e9 ? '$' + (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? '$' + Math.round(n / 1e6) + 'M' : '$' + Math.round(n / 1e3) + 'K';
+    const TL = ['30 Sep', '31 Oct', '30 Nov', '15 Dec 12:00'];
+    const TLONG = ['30 Sep 2026 month-end', '31 Oct 2026 month-end', '30 Nov 2026 month-end', '15 Dec 2026 12:00:00 UTC'];
+    const ISO = ['2026-09-30', '2026-10-31', '2026-11-30', '2026-12-15T12:00:00Z'];
+    const KIND = { 'Stablecoin': 'stablecoin', 'Staking receipt': 'staking receipt', 'Wrapped asset': 'wrapped asset', 'Governance token': 'governance token', 'Vault share': 'vault share' };
+    const COV = { core: 'Aave V3 Core reserve · proposed coverage', index: 'Ethereum · index only', unsup: 'Unsupported chain' };
+    const D = this.cohort();
     const items = D.map((r, i) => ({ code: r[0], cls: r[1], chain: r[2], cov: r[3], sup: r[4], fr: r[5], P: r[6], S: r[7], peg: r[8] || '', x: r[9] || '', i, name: 'Synthetic ' + KIND[r[1]] + ' ' + r[0] }));
     const byCode = {}; items.forEach((it) => { byCode[it.code] = it; });
-    const live = s.stale && !s.snap ? 'withheld' : (s.stale ? 'dated' : 'prov');
+    const live = s.stale && !s.snap ? 'withheld' : (s.stale || s.offline ? 'dated' : 'prov');
     const hist = (it, t) => {
-      if (s.failed) return { st: 'failed' };
+      if (noRead) return { st: s.loading ? 'loading' : 'failed' };
       if (it.cov === 'unsup') return { st: 'none' };
       if (it.fr === 'ended' && t >= 2) return { st: 'delisted' };
       if (t === 3) {
-        if (it.fr === 'unavail') return { st: 'unavail', s: it.S };
+        if (it.fr === 'unavail') return { st: 'unavail', s: live === 'withheld' ? null : it.S };
         if (it.fr === 'stale') return { st: 'stale' };
         if (live === 'withheld') return { st: 'withheld' };
+        if (s.partial && it.cls === 'Vault share') return { st: 'part', p: it.P };
         return { st: live, p: it.P, s: it.S };
       }
       const k = 1 + (((it.i * 7) % 5) - 2) * 0.01;
@@ -435,20 +465,20 @@ class Component extends DCLogic {
     const cap = (it, h) => (it.sup === 'm' && OK[h.st] && h.p != null && h.s != null) ? Math.round(h.p * h.s) : null;
     const rankAt = (t) => { const a = items.map((it) => ({ c: it.code, v: cap(it, hist(it, t)) })).filter((x) => x.v != null).sort((x, y) => y.v - x.v); const m = {}; a.forEach((x, j) => { m[x.c] = j + 1; }); return { m, n: a.length }; };
     const R = [0, 1, 2, 3].map(rankAt);
-    const reason = (it, h) => h.st === 'failed' ? 'index read failed' : it.cov === 'unsup' ? it.chain + ' unsupported' : h.st === 'delisted' ? 'delisted 28 Nov 2026' : it.sup === 'issuer' ? 'supply issuer-reported' : it.sup === 'none' ? 'no supply read' : h.st === 'withheld' ? 'stale at 12:02:00 UTC' : h.st === 'stale' ? 'no reading since ' + it.x + ' UTC' : h.st === 'unavail' ? 'price missing since 11:58:00 UTC' : h.st === 'missing' ? 'supply read missing' : '';
-    const ST = { prov: 'Observed · provisional', dated: 'Dated snapshot · not live', final: 'Finalized month-end', corrected: 'Corrected 2 Dec 2026', missing: 'Missing observation', withheld: 'Stale · withheld', stale: 'Stale · withheld', unavail: 'Unavailable', none: 'Unsupported · not computed', delisted: 'Delisted · history only', failed: 'Unavailable · read failed' };
+    const reason = (it, h) => h.st === 'failed' ? 'index read failed' : h.st === 'loading' ? 'still loading' : it.cov === 'unsup' ? it.chain + ' unsupported' : h.st === 'delisted' ? 'delisted 28 Nov 2026' : it.sup === 'issuer' ? 'supply issuer-reported' : it.sup === 'none' ? 'no supply read' : h.st === 'withheld' ? 'stale at 12:02:00 UTC' : h.st === 'stale' ? 'no reading since ' + it.x + ' UTC' : h.st === 'unavail' ? 'price missing since 11:58:00 UTC' : h.st === 'missing' ? 'supply read missing' : h.st === 'part' ? 'supply not read at 12:00:18 UTC' : '';
+    const ST = { prov: 'Observed · provisional', dated: 'Dated snapshot · not live', final: 'Finalized month-end', corrected: 'Corrected 2 Dec 2026', missing: 'Missing observation', withheld: 'Stale · withheld', stale: 'Stale · withheld', unavail: 'Unavailable', none: 'Unsupported · not computed', delisted: 'Delisted · history only', failed: 'Unavailable · read failed', loading: 'Loading · no value yet', part: 'Partial · supply not read' };
     const W = '#FACC15', N = '#A3A3A3', F = '#F5F5F5';
     const ICON = { ok: 'M5 12 L10 17 L19 7', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', box: 'M4 8 H20 V20 H4 Z M3 4 H21 V8 H3 Z M10 12 H14', redo: 'M4 12 A8 8 0 1 0 7 6 M4 4 V9 H9', flag: 'M5 21 V4 M5 4 H17 L14 8 L17 12 H5', lock: 'M6 11 H18 V20 H6 Z M8 11 V8 A4 4 0 0 1 16 8 V11' };
-    const stFg = (st) => ({ withheld: W, stale: W, unavail: W, missing: W, failed: W, none: N, delisted: '#C4C4C4' })[st] || F;
-    const stIcon = (st) => ({ withheld: ICON.clock, stale: ICON.clock, unavail: ICON.warn, missing: ICON.warn, failed: ICON.warn, none: ICON.minus, delisted: ICON.box, corrected: ICON.redo })[st] || ICON.ok;
-    const okP = (h) => h.p != null && (OK[h.st] || h.st === 'missing');
-    const priceTxt = (h) => okP(h) ? fmtP(h.p) : ({ withheld: 'Withheld', stale: 'Withheld', unavail: 'Unavailable', none: 'Not computed', delisted: 'No current price', failed: 'Unavailable' })[h.st];
-    const pMeta = (it, h, t) => t < 3 ? (okP(h) ? 'month-end close' : '') : ({ prov: '12:00:18 UTC', dated: 'dated 12:00:00 UTC', withheld: 'none after 12:00:00', stale: 'last ' + it.x + ' UTC', unavail: 'since 11:58:00 UTC', none: it.chain, delisted: 'since 28 Nov 2026', failed: 'read failed' })[h.st] || '';
-    const supTxt = (it, h) => it.cov === 'unsup' || h.st === 'failed' ? 'Not computed' : (h.s != null && (OK[h.st] || h.st === 'unavail') ? fmt(h.s) : (it.sup === 'none' ? 'Unavailable' : h.st === 'missing' ? 'Missing' : h.st === 'delisted' ? 'None' : 'Withheld'));
+    const stFg = (st) => ({ withheld: W, stale: W, unavail: W, missing: W, part: W, failed: W, loading: N, none: N, delisted: '#C4C4C4' })[st] || F;
+    const stIcon = (st) => ({ withheld: ICON.clock, stale: ICON.clock, unavail: ICON.warn, missing: ICON.warn, part: ICON.warn, loading: ICON.clock, failed: ICON.warn, none: ICON.minus, delisted: ICON.box, corrected: ICON.redo })[st] || ICON.ok;
+    const okP = (h) => h.p != null && (OK[h.st] || h.st === 'missing' || h.st === 'part');
+    const priceTxt = (h) => okP(h) ? fmtP(h.p) : ({ withheld: 'Withheld', stale: 'Withheld', unavail: 'Unavailable', none: 'Not computed', delisted: 'No current price', failed: 'Unavailable', loading: 'Loading' })[h.st];
+    const pMeta = (it, h, t) => t < 3 ? (okP(h) ? 'month-end close' : '') : ({ prov: '12:00:18 UTC', part: '12:00:18 UTC', loading: 'still loading', dated: 'dated 12:00:00 UTC', withheld: 'none after 12:00:00', stale: 'last ' + it.x + ' UTC', unavail: 'since 11:58:00 UTC', none: it.chain, delisted: 'since 28 Nov 2026', failed: 'read failed' })[h.st] || '';
+    const supTxt = (it, h) => h.st === 'loading' ? 'Loading' : it.cov === 'unsup' || h.st === 'failed' ? 'Not computed' : (h.s != null && (OK[h.st] || h.st === 'unavail') ? fmt(h.s) : (it.sup === 'none' ? 'Unavailable' : h.st === 'missing' ? 'Missing' : h.st === 'part' ? 'Unavailable' : h.st === 'delisted' ? 'None' : 'Withheld'));
     const methodTxt = (it) => it.cov === 'unsup' ? 'not read' : it.sup === 'm' ? 'measured onchain' : it.sup === 'issuer' ? 'issuer-reported' : 'no supply read';
-    const missOf = (it) => { const m = []; if (it.fr === 'unavail') m.push('Price since 11:58:00 UTC'); if (it.fr === 'stale') m.push('Price and supply after ' + it.x + ' UTC'); if (it.fr === 'fresh' && live === 'withheld') m.push('Any observation after 12:00:00 UTC'); if (it.sup === 'issuer') m.push('Independently measured supply'); if (it.sup === 'none') m.push('Supply read'); if (it.x === 'gapOct') m.push('Supply on 31 Oct 2026 (past gap, not zero)'); if (it.cov === 'unsup') m.push('All values: ' + it.chain + ' is unsupported in research mode'); if (it.fr === 'ended') m.push('Everything after 28 Nov 2026 (delisted)'); return m; };
+    const missOf = (it) => { const m = []; if (it.fr === 'unavail') m.push('Price since 11:58:00 UTC'); if (it.fr === 'unavail' && live === 'withheld') m.push('Supply after 12:00:00 UTC'); if (it.fr === 'stale') m.push('Price and supply after ' + it.x + ' UTC'); if (it.fr === 'fresh' && live === 'withheld') m.push('Any observation after 12:00:00 UTC'); if (s.partial && it.cls === 'Vault share') m.push('Supply read at 12:00:18 UTC'); if (it.sup === 'issuer') m.push('Independently measured supply'); if (it.sup === 'none') m.push('Supply read'); if (it.x === 'gapOct') m.push('Supply on 31 Oct 2026 (past gap, not zero)'); if (it.cov === 'unsup') m.push('All values: ' + it.chain + ' is unsupported in research mode'); if (it.fr === 'ended') m.push('Everything after 28 Nov 2026 (delisted)'); return m; };
     const noteOf = (it) => ({ 'sSTK-A': 'Issued by synthetic liquid-staking protocol LS-1.', 'sSTK-B': 'A pool oracle differs from this reference price by 3.00%: see protocol research.', 'sVLT-D': 'The 30 Nov 2026 supply was corrected on 2 Dec 2026; the earlier value is retracted, not shown as current.', 'sUSD-E': 'Its oracle price has been missing since 11:58:00 UTC, the same gap that leaves P-02 without a health factor.' })[it.code] || '';
-    const frKey = (it) => (it.fr === 'fresh' && live === 'withheld') ? 'stale' : it.fr;
+    const frKey = (it) => (s.partial && it.fr === 'fresh' && it.cls === 'Vault share') ? 'unavail' : (it.fr === 'fresh' && live === 'withheld') ? 'stale' : it.fr;
     const GROUPS = [
       ['chain', 'Chain', [['All', 'All'], ['Ethereum', 'Ethereum'], ['Base', 'Base'], ['Arbitrum One', 'Arbitrum One'], ['OP Mainnet', 'OP Mainnet']]],
       ['cls', 'Class', [['All', 'All'], ['Stablecoin', 'Stablecoin'], ['Staking receipt', 'Staking receipt'], ['Wrapped asset', 'Wrapped asset'], ['Governance token', 'Governance token'], ['Vault share', 'Vault share']]],
@@ -470,9 +500,13 @@ class Component extends DCLogic {
       set({ sel: s.sel.concat(it.code), msg: '' });
     };
     const t3 = R[3], t = s.asof;
-    const rows = s.failed ? [] : match.map((it) => {
+    // Sorting: subjects with no value for the chosen field stay last, in cohort order, in both directions.
+    const sortVal = (it) => { const h = hist(it, 3); return ({ code: it.code, price: okP(h) ? h.p : null, supply: it.sup === 'm' && h.s != null ? h.s : null, cap: cap(it, h), rank: R[3].m[it.code] })[s.sortK]; };
+    const has = (it) => sortVal(it) != null;
+    const ordered = !s.sortK ? match : match.filter(has).sort((a, b) => { const x = sortVal(a), y = sortVal(b); return (x < y ? -1 : x > y ? 1 : 0) * (s.sortD === 'asc' ? 1 : -1); }).concat(match.filter((it) => !has(it)));
+    const rows = noRead ? [] : ordered.map((it) => {
       const h = hist(it, 3), c = cap(it, h), rk = t3.m[it.code], on = s.sel.includes(it.code), gone = it.fr === 'ended', isDet = s.det === it.code, mc = missOf(it).length;
-      return { code: it.code, sub: it.chain + ' · ' + (it.cov === 'core' ? 'Aave V3 Core' : it.cov === 'index' ? 'index only' : 'unsupported'), openLabel: 'Open ' + it.code + ' in detail', isDet: isDet ? 'true' : 'false', rowBg: isDet ? '#1A1A1A' : 'transparent',
+      return { code: it.code, sub: it.chain + ' · ' + (it.cov === 'core' ? 'Aave V3 Core' : it.cov === 'index' ? 'index only' : 'unsupported'), openLabel: 'Open ' + it.code + ' in detail', isDet: isDet ? 'true' : 'false', rowBg: isDet ? '#1A1A1A' : '#111111',
         price: priceTxt(h), pMeta: pMeta(it, h, 3), pFg: okP(h) ? F : stFg(h.st), supply: supTxt(it, h), method: methodTxt(it), sFg2: h.s != null && it.sup === 'm' ? F : (it.cov === 'unsup' || gone ? N : '#FDE68A'),
         mcap: c != null ? '$' + fmt(c) : (h.st === 'withheld' || h.st === 'stale' ? 'Withheld' : 'Not computed'), capWhy: c != null ? (live === 'dated' ? 'dated 12:00:00' : 'price × measured supply') : reason(it, h), cFg: c != null ? F : (it.cov === 'unsup' || gone ? N : '#FDE68A'),
         rank: rk ? rk + ' of ' + t3.n : 'Unranked', rFg: rk ? F : '#C4C4C4', statusShort: ST[h.st], sFg: stFg(h.st), icon: stIcon(h.st), missN: mc ? mc + ' missing' : '',
@@ -480,27 +514,30 @@ class Component extends DCLogic {
         tFg: on ? '#0A0A0A' : '#F5F5F5', tBg: on ? '#E5E5E5' : 'transparent', tBd: on ? '#E5E5E5' : '#3A3A3A', toggle: toggleSel(it), open: () => set({ det: it.code, full: false }) };
     });
     const cat = { r: 0, sup: 0, pr: 0, un: 0, de: 0 };
-    items.forEach((it) => { const c = cap(it, hist(it, 3)); if (it.cov === 'unsup') cat.un++; else if (it.fr === 'ended') cat.de++; else if (it.sup !== 'm') cat.sup++; else if (c == null) cat.pr++; else cat.r++; });
-    const mix = s.failed ? ['25 listed · no values while the index read has failed', 'Counts return when the read succeeds'] : [cat.r + ' ranked', cat.sup + ' unranked: supply not independently measured', cat.pr + ' unranked: no current price (stale or unavailable)', cat.un + ' on unsupported chains: listed, nothing computed', cat.de + ' delisted: dated history only'];
+    items.forEach((it) => { const h = hist(it, t), c = cap(it, h); if (it.cov === 'unsup') cat.un++; else if (h.st === 'delisted') cat.de++; else if (it.sup !== 'm') cat.sup++; else if (c == null) cat.pr++; else cat.r++; });
+    const mix = s.loading ? ['25 listed · values still loading', 'Counts appear when the read answers'] : s.failed ? ['25 listed · no values while the index read has failed', 'Counts return when the read succeeds'] : [cat.r + ' ranked', cat.sup + ' unranked: supply not independently measured', cat.pr + (t < 3 ? ' unranked: no complete price and supply reading on this date' : s.partial ? ' unranked: price or supply not read (stale or unavailable)' : ' unranked: no current price (stale or unavailable)'), cat.un + ' on unsupported chains: listed, nothing computed', cat.de + (t < 2 ? ' delisted at this date: sGOV-K was delisted on 28 Nov 2026' : ' delisted: dated history only')];
     const sp = [['chain', s.f.chain], ['class', s.f.cls], ['coverage', s.f.cov], ['freshness', s.f.fr]].filter((x) => x[1] !== 'All').map((x) => x[0] + '=' + String(x[1]).toLowerCase().replace(/ /g, '-'));
     if (q) sp.push('q=' + encodeURIComponent(q));
     if (s.sel.length) sp.push('compare=' + s.sel.join(','));
     sp.push('as_of=' + ISO[t]);
-    const saved = s.saved.map((x) => ({ label: fDesc(x.f), removeLabel: 'Remove saved filter ' + fDesc(x.f), apply: () => set({ f: Object.assign({}, x.f), savedNote: 'Applied: ' + fDesc(x.f) }), remove: () => set({ saved: s.saved.filter((y) => y.id !== x.id), savedNote: 'Removed: ' + fDesc(x.f) }) }));
+    const saved = s.saved.map((x) => ({ label: fDesc(x.f), removeLabel: 'Remove saved filter ' + fDesc(x.f), apply: () => set({ f: Object.assign({}, x.f), savedNote: 'Applied: ' + fDesc(x.f) }), remove: () => go({ saved: s.saved.filter((y) => y.id !== x.id), savedNote: 'Removed: ' + fDesc(x.f) }, 'sv13') }));
     const dup = s.saved.some((x) => JSON.stringify(x.f) === JSON.stringify(s.f));
     let banner = '', bBg = '#1C1A0C', bBd = '#6B5A0A', bFg = '#FDE68A', bIcon = ICON.warn;
     if (s.failed) banner = 'Index read failed at 12:00:18 UTC (simulated). Nothing is shown in place of the values.';
-    else if (s.rec) { banner = 'Recovered: read again at 12:00:31 UTC. Values are observed provisional from block 24,000,000.'; bBg = '#141414'; bBd = '#333'; bFg = '#E5E5E5'; bIcon = ICON.ok; }
+    else if (s.loading) { banner = 'Loading: reading block 24,000,000 since 12:00:16 UTC (simulated). No value is shown until the read answers.'; bBg = '#141414'; bBd = '#333'; bFg = '#E5E5E5'; bIcon = ICON.clock; }
+    else if (s.partial) banner = 'Partial read at 12:00:18 UTC (simulated): supply for the 4 vault shares did not answer. They have no market cap or rank, and the other ranks count only the ' + R[3].n + ' subjects read in full.';
+    else if (s.offline) { banner = 'Offline since 12:00:40 UTC (simulated). These are the values last read on this device: 12:00:00 UTC, block 24,000,000, not live. Search, filters, sorting and comparison still work.'; bIcon = ICON.clock; }
+    else if (s.rec) { banner = s.rec.m + ' at ' + s.rec.t + ' UTC. Values are observed provisional from block 24,000,000.'; bBg = '#141414'; bBd = '#333'; bFg = '#E5E5E5'; bIcon = ICON.ok; }
     else if (s.stale && !s.snap) { banner = '12:02:00 UTC: no observation newer than 12:00:00 UTC. Live prices, market caps and ranks are withheld. Month-end history stays dated and visible.'; bIcon = ICON.clock; }
     else if (s.stale) { banner = s.chk ? 'Checked again at 12:02:05 UTC: still nothing newer. This is the dated 12:00:00 UTC snapshot, not live.' : 'Dated snapshot: 12:00:00 UTC, block 24,000,000. These are not live values.'; bIcon = ICON.clock; }
-    const SC = [['live', 'Live 12:00:18'], ['empty', 'No matches'], ['failed', 'Source failed'], ['stale', 'Stale 12:02:00'], ['mixed', 'Mixed methods'], ['delisted', 'Delisted subject'], ['flag', 'Flag off'], ['denied', 'Private link']];
+    const SC = [['live', 'Live 12:00:18'], ['loading', 'Loading'], ['partial', 'Partial read'], ['offline', 'Offline'], ['empty', 'No matches'], ['failed', 'Source failed'], ['stale', 'Stale 12:02:00'], ['mixed', 'Mixed methods'], ['delisted', 'Delisted subject'], ['flag', 'Flag off'], ['denied', 'Private link']];
     const scens = SC.map(([k, label]) => Object.assign({ label, pick: () => set(this.preset(k)) }, pill(s.scen === k)));
     // detail
     const DI = byCode[s.det] || items[0], dGone = DI.fr === 'ended';
     const addrOf = (it) => it.code === 'sGOV-K' ? '0x00000000000000000000000000000000005c0d1e' : '0x' + ('a5' + String(1000 + it.i)).padStart(40, '0');
     const dAddr = addrOf(DI), dh3 = hist(DI, 3), dOn = s.sel.includes(DI.code);
     const dHist = [0, 1, 2, 3].map((j) => { const h = hist(DI, j), c = cap(DI, h), rk = R[j].m[DI.code]; return { d: TL[j], p: priceTxt(h), pFg: okP(h) ? F : stFg(h.st), s: supTxt(DI, h), sFg: h.s != null && DI.sup === 'm' ? F : (DI.cov === 'unsup' || h.st === 'delisted' ? N : '#FDE68A'), c: c != null ? '$' + fmt(c) : (h.st === 'withheld' || h.st === 'stale' ? 'Withheld' : 'Not computed'), cFg: c != null ? F : (DI.cov === 'unsup' || h.st === 'delisted' ? N : '#FDE68A'), r: rk ? rk + ' of ' + R[j].n : 'Unranked', st: ST[h.st], stFg: OK[h.st] ? N : stFg(h.st) }; });
-    const dMiss = s.failed ? ['Every value: the index read failed'] : missOf(DI);
+    const dMiss = s.loading ? ['Every value: the index read has not answered yet'] : s.failed ? ['Every value: the index read failed'] : missOf(DI);
     const d = { title: DI.code + ' · ' + DI.name, sub: DI.cls + ' · ' + DI.chain + ' · ' + COV[DI.cov], gone: dGone,
       elig: DI.cov === 'unsup' ? 'Listed: ' + DI.chain + ' is outside proposed coverage, so nothing is computed' : dGone ? 'Kept as a dated record after delisting on 28 Nov 2026' : 'Included by [COHORT RULE] · fungible · ' + (DI.cov === 'core' ? 'Aave V3 Core reserve' : 'Ethereum, index only'),
       rank: R[t].m[DI.code] ? R[t].m[DI.code] + ' of ' + R[t].n + ' ranked' : 'Unranked · ' + (reason(DI, hist(DI, t)) || 'no complete observation'), method: methodTxt(DI),
@@ -509,10 +546,10 @@ class Component extends DCLogic {
     // comparison
     const selItems = s.sel.map((c) => byCode[c]).filter(Boolean);
     const COL = ['#A855F7', '#F5F5F5', '#C4C4C4', '#A3A3A3'], DASH = ['none', 'none', '6 4', '2 3'];
-    const tray = selItems.map((it, j) => ({ code: it.code, c: COL[j], dash: DASH[j], removeLabel: 'Remove ' + it.code + ' from comparison', remove: () => set({ sel: s.sel.filter((c) => c !== it.code), msg: '' }) }));
+    const tray = selItems.map((it, j) => ({ code: it.code, c: COL[j], dash: DASH[j], removeLabel: 'Remove ' + it.code + ' from comparison', remove: () => go({ sel: s.sel.filter((c) => c !== it.code), msg: '' }, 'cm13') }));
     const hasCmp = selItems.length >= 2;
     let verdict = [], vBg = '#141414', vBd = '#333', vFg = '#E5E5E5';
-    const iss = (it, h) => { if (h.st === 'failed') return [it.code + ': unavailable while the index read has failed.']; if (it.cov === 'unsup') return [it.code + ' is on ' + it.chain + ', unsupported in this research mode: nothing is computed for it.']; if (h.st === 'delisted') return [it.code + ' was delisted on 28 Nov 2026: no observation at this as-of.']; const w = []; if (it.sup !== 'm') w.push(it.code + (it.sup === 'issuer' ? ' supply is issuer-reported, not independently measured' : ' has no supply read') + ': market cap and rank are not compared.'); if (!OK[h.st]) w.push(it.code + ' has no complete observation at this as-of (' + ST[h.st].toLowerCase() + '). It is not filled from another time.'); return w; };
+    const iss = (it, h) => { if (h.st === 'failed') return [it.code + ': unavailable while the index read has failed.']; if (h.st === 'loading') return [it.code + ': still loading, so nothing is compared yet.']; if (it.cov === 'unsup') return [it.code + ' is on ' + it.chain + ', unsupported in this research mode: nothing is computed for it.']; if (h.st === 'delisted') return [it.code + ' was delisted on 28 Nov 2026: no observation at this as-of.']; const w = []; if (it.sup !== 'm') w.push(it.code + (it.sup === 'issuer' ? ' supply is issuer-reported, not independently measured' : ' has no supply read') + ': market cap and rank are not compared.'); if (!OK[h.st]) w.push(it.code + ' has no complete observation at this as-of (' + ST[h.st].toLowerCase() + '). It is not filled from another time.'); return w; };
     const H = selItems.map((it) => hist(it, t)), C = selItems.map((it, j) => cap(it, H[j]));
     selItems.forEach((it, j) => { verdict = verdict.concat(iss(it, H[j])); });
     const pegs = Array.from(new Set(selItems.filter((it) => it.peg).map((it) => it.peg)));
@@ -553,26 +590,41 @@ class Component extends DCLogic {
     const asofs = TL.map((label, j) => Object.assign({ label, pick: () => set({ asof: j }) }, pill(s.asof === j)));
     // primary action
     let isShare = false, act = () => set({ shareOpen: !s.shareOpen, copied: false }), actLabel = s.shareOpen ? 'Hide public view link' : 'Share public view', actExp = s.shareOpen ? 'true' : 'false';
-    if (s.failed) { actLabel = 'Retry the index read'; act = () => set({ failed: false, rec: true }); }
-    else if (s.stale && !s.snap) { actLabel = 'Open dated 12:00:00 snapshot'; act = () => set({ snap: true }); }
-    else if (s.stale && !s.chk) { actLabel = 'Check again for newer data'; act = () => set({ chk: true }); }
-    else if (!rows.length) { actLabel = 'Clear search and filters'; act = () => set({ q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, msg: '' }); }
+    if (s.failed) { actLabel = 'Retry the index read'; act = () => go({ failed: false, rec: { t: '12:00:31', m: 'Recovered: read again' } }, 'bn13'); }
+    else if (s.loading) { actLabel = 'Finish loading (simulated)'; act = () => go({ loading: false, scen: 'live' }, 'co13'); }
+    else if (s.partial) { actLabel = 'Read the missing supply again'; act = () => go({ partial: false, rec: { t: '12:00:31', m: 'Recovered: vault share supply read' } }, 'bn13'); }
+    else if (s.offline) { actLabel = 'Try to reconnect'; act = () => go({ offline: false, rec: { t: '12:00:52', m: 'Back online: read again' } }, 'bn13'); }
+    else if (s.stale && !s.snap) { actLabel = 'Open dated 12:00:00 snapshot'; act = () => go({ snap: true }, 'bn13'); }
+    else if (s.stale && !s.chk) { actLabel = 'Check again for newer data'; act = () => go({ chk: true }, 'bn13'); }
+    else if (!rows.length) { actLabel = 'Clear search and filters'; act = () => go({ q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, msg: '' }, 'co13'); }
     isShare = /public view link|Share public view/.test(actLabel);
     const NOTE = {
       flag: { nIcon: ICON.flag, nTitle: 'The research index is switched off here', nBody: '/research/ sits behind the research_index flag, which is off in this environment. Nothing failed and no sign-in is needed.', nList: ['The Research entry is hidden from navigation while the flag is off.', 'Shared links keep their filters and open the index once the flag is on.', 'Methodology and public status stay available.'], nHttp: 'HTTP 404 · X-Robots-Tag: noindex · no subject data in the response', nHref: 'T26Status.dc.html', nLink: 'Methodology and status' },
       denied: { nIcon: ICON.lock, nTitle: 'This saved view is private', nBody: 'The link /research/saved/SR-0041 belongs to a signed-in account. Signed out, nothing about it is shown: not its name, filters or owner.', nList: ['Ask whoever sent it for a public view link.', 'The public index stays open to everyone.'], nHttp: 'HTTP 403 · same response whether or not SR-0041 exists', nHref: 'I20Desk.dc.html', nLink: 'Sign in' }
     };
     const nt = NOTE[s.view] || NOTE.flag;
+    // Column headings sort: first press, the other direction, then back to the cohort order.
+    const HEAD = [['code', 'Subject · chain', '20%', 'subject code', 'A to Z', 'Z to A'], ['price', 'Price · observed', '14%', 'price', 'lowest first', 'highest first'], ['supply', 'Supply · method', '15%', 'measured supply', 'lowest first', 'highest first'], ['cap', 'Market cap', '14%', 'market cap', 'lowest first', 'highest first'], ['rank', 'Rank', '10%', 'rank', 'rank 1 first', 'rank 1 last']];
+    const heads = HEAD.map(([k, label, w]) => {
+      const on = s.sortK === k, first = k === 'code' || k === 'rank' ? 'asc' : 'desc', right = k === 'price' || k === 'supply' || k === 'cap';
+      return { label, w, al: right ? 'right' : 'left', jc: right ? 'flex-end' : 'flex-start', fg: on ? '#F5F5F5' : '#C4C4C4', sort: !on ? 'none' : s.sortD === 'asc' ? 'ascending' : 'descending',
+        icon: !on ? 'M8 9 L12 5 L16 9 M8 15 L12 19 L16 15' : s.sortD === 'asc' ? 'M6 15 L12 9 L18 15' : 'M6 9 L12 15 L18 9',
+        pick: () => set(!on ? { sortK: k, sortD: first } : s.sortD === first ? { sortD: first === 'asc' ? 'desc' : 'asc' } : { sortK: '', sortD: '' }) };
+    });
+    const SH = HEAD.find((x) => x[0] === s.sortK), lastN = SH ? match.filter((it) => !has(it)).length : 0;
+    const sortLine = !SH ? 'In cohort order. Select a column heading to sort.' : lastN === match.length ? 'No listed subject has a ' + SH[3] + ' now, so the cohort order is kept.' : 'Sorted by ' + SH[3] + ', ' + SH[s.sortD === 'asc' ? 4 : 5] + '.' + (lastN ? ' ' + lastN + ' without a ' + SH[3] + ' stay last with the reason.' : '');
+    const linkOk = s.link === s.sel.join(',') + '@' + s.asof;
+    const linkNote = s.link === 'bad' ? 'This link names peers or a time that cannot be compared here, so the default comparison is shown.' : linkOk ? 'Opened from a link: ' + s.sel.join(', ') + ' at ' + TLONG[s.asof] + '.' : '';
     return {
-      clock: s.stale ? 'clock 12:02:00 UTC' : (s.rec ? 'clock 12:00:31 UTC' : 'clock 12:00:18 UTC'), flagLine: s.view === 'flag' ? 'research_index flag: off' : 'research_index flag: on', scens,
-      vMain: s.view === 'main', vNotice: s.view !== 'main', nFlag: s.view === 'flag', nDenied: s.view === 'denied', nIcon: nt.nIcon, nTitle: nt.nTitle, nBody: nt.nBody, nList: nt.nList, nHttp: nt.nHttp, nHref: nt.nHref, nLink: nt.nLink, openPublic: () => set(this.preset('live')),
-      banner, bBg, bBd, bFg, bIcon, q: s.q, onQ: (e) => set({ q: e.target.value }), fChain: fOpts('chain'), fCls: fOpts('cls'), fCov: fOpts('cov'), fFr: fOpts('fr'),
-      countLine: s.failed ? '25 in cohort · values unavailable' : 'Showing ' + rows.length + ' of 25' + (25 - rows.length ? ' · ' + (25 - rows.length) + ' hidden by filters' : ''),
-      act, actLabel, actExp, isShare: isShare, notShare: !isShare, canClear: !noF || !!q, clearAll: () => set({ q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, msg: '' }),
+      clock: 'clock ' + (s.stale ? '12:02:00' : s.loading ? '12:00:16' : s.offline ? '12:00:40' : s.rec ? s.rec.t : '12:00:18') + ' UTC', flagLine: s.view === 'flag' ? 'research_index flag: off' : 'research_index flag: on', scens,
+      vMain: s.view === 'main', vNotice: s.view !== 'main', nFlag: s.view === 'flag', nDenied: s.view === 'denied', nIcon: nt.nIcon, nTitle: nt.nTitle, nBody: nt.nBody, nList: nt.nList, nHttp: nt.nHttp, nHref: nt.nHref, nLink: nt.nLink, openPublic: () => go(this.preset('live'), 'idx13'),
+      heads, sortLine, linkNote, linkOk, banner, bBg, bBd, bFg, bIcon, q: s.q, onQ: (e) => set({ q: e.target.value }), fChain: fOpts('chain'), fCls: fOpts('cls'), fCov: fOpts('cov'), fFr: fOpts('fr'),
+      countLine: noRead ? '25 in cohort · values ' + (s.loading ? 'loading' : 'unavailable') : 'Showing ' + rows.length + ' of 25' + (25 - rows.length ? ' · ' + (25 - rows.length) + ' hidden by filters' : ''),
+      act, actLabel, actExp, isShare: isShare, notShare: !isShare, canClear: !noF || !!q, clearAll: () => go({ q: '', f: { chain: 'All', cls: 'All', cov: 'All', fr: 'All' }, msg: '' }, 'co13'),
       saveCurrent: () => { if (noF) return set({ savedNote: 'Set at least one filter before saving.' }); if (dup) return set({ savedNote: 'Already saved: ' + fDesc(s.f) }); set({ saved: s.saved.concat({ id: s.nextId, f: Object.assign({}, s.f) }), nextId: s.nextId + 1, savedNote: 'Saved on this device: ' + fDesc(s.f) }); },
       savedNote: s.savedNote, saved, noSaved: !s.saved.length, shareOpen: s.shareOpen, shareUrl: '/research/?' + sp.join('&'), copy: () => set({ copied: true }), copyLabel: s.copied ? 'Link copied (simulated, nothing sent)' : 'Copy link',
-      mix, msg: s.msg, liveLabel: s.failed ? '12:00:18 UTC · read failed' : s.stale ? (s.snap ? '12:00:00 UTC · dated snapshot' : '12:02:00 UTC · live values withheld') : '15 Dec 2026 12:00:18 UTC · observed provisional',
-      failedNow: s.failed, noRows: !s.failed && !rows.length, showRows: !s.failed && rows.length > 0, rows,
+      mix, msg: s.msg, liveLabel: s.loading ? '12:00:16 UTC · loading' : s.offline ? '12:00:00 UTC · last read on this device' : s.partial ? '15 Dec 2026 12:00:18 UTC · partial read' : s.failed ? '12:00:18 UTC · read failed' : s.stale ? (s.snap ? '12:00:00 UTC · dated snapshot' : '12:02:00 UTC · live values withheld') : '15 Dec 2026 12:00:18 UTC · observed provisional',
+      failedNow: s.failed, loadingNow: s.loading, noRows: !noRead && !rows.length, showRows: !noRead && rows.length > 0, rows,
       emptyText: 'Nothing matches ' + (q ? '"' + s.q + '" with ' : '') + fDesc(s.f) + '. The cohort still has 25 subjects, and the ' + cat.un + ' on unsupported chains stay listed with no values.',
       d, asofShort: TL[t], toggleFull: () => set({ full: !s.full }), fullOn: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short address' : 'Show full address',
       goneCompare: () => set({ sel: ['sGOV-K', 'sGOV-A'], asof: 1, msg: '' }),

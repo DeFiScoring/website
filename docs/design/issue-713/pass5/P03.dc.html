@@ -57,10 +57,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
       </sc-if>
       <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
 
+        <sc-if value="{{ clockShown }}" hint-placeholder-val="{{ true }}">
         <div role="group" aria-label="Simulated clock" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
           <span style="font-size: 14px; color: #A3A3B2; width: 100%">Simulated clock</span>
           <sc-for list="{{ clocks }}" as="c" hint-placeholder-count="3"><button type="button" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button></sc-for>
         </div>
+        </sc-if>
         <sc-if value="{{ paused }}" hint-placeholder-val="{{ false }}">
           <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 8px; padding: 12px; display: flex; gap: 8px; align-items: flex-start"><span aria-hidden="true">⏱</span><span>Feed silent since 12:00:18 UTC. Current readings and totals are paused. The last reading stays visible with its date.</span></div>
         </sc-if>
@@ -78,11 +80,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           <p style="margin: 0; font-weight: 700">1 assessed · 1 missing price · 1 unsupported</p>
           <sc-for list="{{ sumBlocks }}" as="sb" hint-placeholder-count="2">
             <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 4px; border-top: 1px solid #26262E; padding-top: 8px">
-              <h3 style="margin: 0; font-size: 16px; font-weight: 600">{{ sb.title }}</h3>
-              <sc-for list="{{ sb.lines }}" as="ln" hint-placeholder-count="2"><p style="margin: 0">{{ ln.t }}</p></sc-for>
+              <h3 id="{{ sb.hid }}" tabindex="-1" style="margin: 0; font-size: 16px; font-weight: 600">{{ sb.title }}</h3>
+              <div role="{{ sb.role }}" style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><sc-for list="{{ sb.lines }}" as="ln" hint-placeholder-count="2"><p style="margin: 0">{{ ln.t }}</p></sc-for></div>
+              <sc-if value="{{ sb.compare }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ compare }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start; margin-top: 4px">Compare with 11:55:00 UTC</button></sc-if>
             </div>
           </sc-for>
-          <sc-if value="{{ allclear }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; color: #2BD4A4">✓ No rule needs review for P-01. This covers 1 of 3 positions; it says nothing about P-02 or P-03.</p></sc-if>
+          <sc-if value="{{ allclear }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; color: #2BD4A4">✓ No rule needs review for P-01. This covers 1 of 3 positions; it says nothing about P-02 or P-03.</p><p style="margin: 0">What-if reading: P-01 health factor 1.31, or 1.1135 at −15%, above the 1.10 review line. [SIMULATED READING · NO EVIDENCE ID]</p></sc-if>
         </section>
 
         <div style="display: grid; grid-template-columns: {{ cols3 }}; gap: 14px; align-items: start">
@@ -91,6 +94,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <div role="tablist" aria-label="Queue" style="display: flex; gap: 6px">
               <sc-for list="{{ queues }}" as="t" hint-placeholder-count="2"><button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}">{{ t.label }}</button></sc-for>
             </div>
+            <sc-if value="{{ queueEmpty }}" hint-placeholder-val="{{ false }}">
+              <h3 style="margin: 0; font-size: 16px; font-weight: 600">Nothing needs review</h3>
+              <p style="margin: 0">No position meets a review rule in this reading. Two positions have data gaps and could still be at risk.</p>
+              <button type="button" onClick="{{ showGaps }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Show data gaps (2)</button>
+            </sc-if>
+            <sc-if value="{{ queueFilled }}" hint-placeholder-val="{{ true }}">
             <label for="qsort" style="font-size: 14px; color: #A3A3B2">Sort measured positions</label>
             <select id="qsort" value="{{ sort }}" onChange="{{ onSort }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 8px"><option value="buffer">Smallest buffer</option><option value="debt">Largest known debt</option><option value="change">Last change</option><option value="owner">Owner</option></select>
             <ul role="list" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px">
@@ -105,6 +114,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
                 </li>
               </sc-for>
             </ul>
+            </sc-if>
           </section>
 
           <section aria-labelledby="ch-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
@@ -127,6 +137,11 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           <section aria-labelledby="ev-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
             <h2 id="ev-h" style="margin: 0; font-size: 18px; font-weight: 700">Evidence · {{ selId }}</h2>
             <sc-for list="{{ evid }}" as="e" hint-placeholder-count="4"><div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap"><span style="font-size: 14px; color: #A3A3B2">{{ e.k }}</span><span>{{ e.v }}</span></div></sc-for>
+            <sc-if value="{{ canCheck }}" hint-placeholder-val="{{ false }}">
+              <button type="button" onClick="{{ checkPrice }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Check for the price again</button>
+              <p style="margin: 0; font-size: 14px; color: #A3A3B2">When a price is read, P-02 is computed from that reading and shows its time.</p>
+              <p role="status" style="margin: 0">{{ checkMsg }}</p>
+            </sc-if>
             <a href="{{ evHref }}" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">{{ evLink }}</a>
           </section>
         </div>
@@ -144,7 +159,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"summary":{"editor":"enum","options":["change","exposure"],"default":"change"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { summary: (p && p.summary) || 'change', clock: '12:00:18', q: 'risk', sort: 'buffer', sel: 'P-01' }); }
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { summary: (p && p.summary) || 'change', clock: p && p.scenario === 'nochange' ? '12:01:00' : '12:00:18', checkedAt: '', q: 'risk', sort: 'buffer', sel: 'P-01' }); }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
@@ -192,30 +207,33 @@ class Component extends DCLogic {
     const b = this.baseVals('P03', {
       empty: { what: 'No wallet yet: no positions or watched addresses in this book.', rely: 'Nothing here is a zero exposure. Add an address to start.', action: 'Watch a public address', href: 'P02' + (this.props.vw >= 1024 ? '_1440' : (this.props.vw <= 340 ? '_320' : '')) + '.dc.html' },
       stale: { what: 'Source delayed. No observation newer than 12:00:00 UTC (block 24,000,000).', rely: 'Current health factors are hidden from 12:02:00 UTC. The 12:00:00 reading stays, dated.' }
-    }, { options: [['allclear', 'All clear'], ['returning', 'Returning advisor']] });
+    }, { options: [['allclear', 'All clear'], ['nochange', 'No change'], ['returning', 'Returning advisor']] });
     const s = this.state, sc = b.sc;
-    const clock = sc === 'stale' ? '12:02:00' : s.clock;
+    const clear = sc === 'allclear'; // what-if reading: P-01 at 1.31, so nothing dated 1.25 is shown
+    const clock = sc === 'stale' ? '12:02:00' : (clear ? '12:00:18' : s.clock);
     const paused = clock === '12:02:00';
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
-    const clocks = ['12:00:18', '12:01:00', '12:02:00'].map((t) => Object.assign(mk(clock === t), { label: t, pick: () => this.setState({ clock: t }) }));
+    const clocks = ['12:00:18', '12:01:00', '12:02:00'].map((t) => Object.assign(mk(clock === t), { label: t, pick: () => this.setState({ clock: t, checkedAt: '' }) }));
     const sums = [['change', 'Change first'], ['exposure', 'Exposure first']].map(([k, l]) => Object.assign(mk(s.summary === k), { label: l, pick: () => this.setState({ summary: k }) }));
-    const change = { title: 'What changed since 11:55:00 UTC', lines: [{ t: paused ? 'P-01 health factor: 1.31 → 1.25 at 12:00:00 UTC (last reading, dated). Collateral price −4.58%.' : 'P-01 health factor 1.31 → 1.25. Cause: collateral price −4.58%. Debt and model unchanged.' }, { t: 'The price of sUSD-E, the debt of P-02, became unavailable at 11:58:00 UTC.' }] };
-    const expo = { title: paused ? 'Exposure · paused, last totals at 12:00:00 UTC' : 'Exposure', lines: [{ t: 'Known debt $8,000.00 · eligible collateral $12,500.00 · 1 of 3 positions assessed.' }, { t: 'P-02 is not in these totals: its sUSD-E debt has no price. It is not counted as zero. P-03 on Base excluded from totals, still listed.' }] };
+    const same = sc === 'nochange' && !paused;
+    const change = same ? { title: 'What changed since 12:00:18 UTC', role: 'status', compare: true, lines: [{ t: 'No change to show. The latest reading is still EX-104 (block 24,000,000, 12:00:00 UTC), the one you last saw.' }, { t: 'This does not prove that nothing changed: no newer block has been read, and governance is not observed.' }] } : { title: 'What changed since 11:55:00 UTC', lines: [{ t: paused ? 'P-01 health factor: 1.31 → 1.25 at 12:00:00 UTC (last reading, dated). Collateral price −4.58%.' : 'P-01 health factor 1.31 → 1.25. Cause: collateral price −4.58%. Debt and model unchanged.' }, { t: 'The price of sUSD-E, the debt of P-02, became unavailable at 11:58:00 UTC.' }].slice(clear ? 1 : 0) };
+    const expo = { title: paused ? 'Exposure · paused, last totals at 12:00:00 UTC' : 'Exposure', lines: [{ t: 'Known debt $8,000.00 · eligible collateral ' + (clear ? '$13,100.00' : '$12,500.00') + ' · 1 of 3 positions assessed.' }, { t: 'P-02 is not in these totals: its sUSD-E debt has no price. It is not counted as zero. P-03 on Base excluded from totals, still listed.' }] };
+    change.hid = 'chg-h'; expo.hid = 'expo-h';
     const sumBlocks = s.summary === 'change' ? [change, expo] : [expo, change];
-    const queues = [['risk', 'Needs review (1)'], ['coverage', 'Data gaps (2)']].map(([k, l]) => Object.assign(mk(s.q === k), { label: l, pick: () => this.setState({ q: k }) }));
+    const queues = [['risk', clear ? 'Needs review (0)' : 'Needs review (1)'], ['coverage', 'Data gaps (2)']].map(([k, l]) => Object.assign(mk(s.q === k), { label: l, pick: () => this.setState({ q: k }) }));
     const P = {
       'P-01': { id: 'P-01', where: 'Aave V3 Core', sym: paused ? '⏱' : '▼', status: paused ? 'Stale · current hidden' : 'Under the 1.10 review line at −15%', line1: paused ? 'Last reading 1.25 at 12:00:00 UTC. No current value.' : 'Observed 1.25 · stressed (−15%) 1.0625 · $500.00 above threshold at −15%', line2: 'Known debt $8,000.00 · owner Analyst 2 · changed 12:00:00 UTC', buffer: 500, debt: 8000, change: 3, owner: 'Analyst 2' },
       'P-02': { id: 'P-02', where: 'Aave V3 Core', sym: '✕', status: 'Missing price', line1: 'Not computed. Could be at greater risk than P-01.', line2: 'Debt unknown · owner Reviewer 1 · price missing since 11:58:00 UTC', buffer: null, debt: null, change: 2, owner: 'Reviewer 1' },
       'P-03': { id: 'P-03', where: 'Base', sym: '⊖', status: 'Unsupported', line1: 'Not assessed: Base is outside research coverage.', line2: 'Listed, not counted · owner unassigned', buffer: null, debt: null, change: 1, owner: 'Unassigned' }
     };
     const key = { buffer: (x) => x.buffer, debt: (x) => -x.debt, change: (x) => -x.change, owner: (x) => x.owner };
-    const ids = s.q === 'risk' ? ['P-01'] : ['P-02', 'P-03'];
+    const ids = s.q === 'risk' ? (clear ? [] : ['P-01']) : ['P-02', 'P-03'];
     const measured = ids.filter((i) => P[i].buffer !== null), unmeasured = ids.filter((i) => P[i].buffer === null);
     measured.sort((a, c) => key[s.sort](P[a]) < key[s.sort](P[c]) ? -1 : 1);
     if (s.sort === 'owner' || s.sort === 'change') unmeasured.sort((a, c) => key[s.sort](P[a]) < key[s.sort](P[c]) ? -1 : 1);
     const order = measured.concat(unmeasured);
-    const rows = order.map((i, n) => { const on = s.sel === i; return Object.assign({}, P[i], { bid: 'row-' + i, on: on ? 'true' : 'false', bg: on ? '#14141C' : 'transparent', bd: on ? '#00F5FF' : '#26262E', head: (n === 0 && measured.length > 0 && measured.indexOf(i) === 0) || (unmeasured.indexOf(i) === 0), headText: measured.indexOf(i) === 0 ? 'Measured · sorted' : 'Not measured · never sorted as zero', pick: () => this.setState({ sel: i }) }); });
-    const sel = s.sel;
+    const sel = clear && s.sel === 'P-01' ? 'P-02' : s.sel;
+    const rows = order.map((i, n) => { const on = sel === i; return Object.assign({}, P[i], { bid: 'row-' + i, on: on ? 'true' : 'false', bg: on ? '#14141C' : 'transparent', bd: on ? '#00F5FF' : '#26262E', head: (n === 0 && measured.length > 0 && measured.indexOf(i) === 0) || (unmeasured.indexOf(i) === 0), headText: measured.indexOf(i) === 0 ? 'Measured · sorted' : 'Not measured · never sorted as zero', pick: () => this.setState({ sel: i }) }); });
     const hist = { 'P-01': [['11:50:00', 1.32], ['11:55:00', 1.31], ['12:00:00', 1.25]], 'P-02': [['11:50:00', null], ['11:55:00', null], ['12:00:00', null]], 'P-03': [] }[sel];
     const y = (h) => 150 - (h - 0.9) / 0.5 * 140, x = (i) => 34 + i * 125;
     const pts = sel === 'P-01' ? hist.map((v, i) => x(i) + ',' + y(v[1]).toFixed(1)).join(' ') : '';
@@ -225,7 +243,13 @@ class Component extends DCLogic {
       'P-03': { ev: [['Network', 'Base'], ['Coverage', 'Unsupported in research mode'], ['Effect', 'Listed, excluded from totals']], href: 'P02' + b.sfx + '.dc.html', link: 'Supported networks' }
     }[sel];
     return Object.assign(b, {
-      clocks, paused, returning: sc === 'returning', allclear: sc === 'allclear', sums, sumBlocks, queues, rows,
+      onSc: (e) => { const v = e.target.value; this.setState(Object.assign({ sc: v, checkedAt: '' }, v === 'allclear' ? { q: 'risk' } : {}, v === 'nochange' ? { clock: '12:01:00' } : {})); },
+      clockShown: !clear, queueEmpty: !rows.length, queueFilled: rows.length > 0,
+      showGaps: () => this.setState({ q: 'coverage', sel: 'P-02' }, () => this.focusId('row-P-02')),
+      compare: () => this.setState({ sc: 'default' }, () => this.focusId('chg-h')),
+      canCheck: sel === 'P-02', checkPrice: () => this.setState({ checkedAt: clock }),
+      checkMsg: s.checkedAt ? 'Checked again at ' + s.checkedAt + ' UTC (simulated). Still no sUSD-E price since 11:58:00 UTC. The P-02 health factor stays withheld. It is not zero.' : '',
+      clocks, paused, returning: sc === 'returning', allclear: clear, sums, sumBlocks, queues, rows,
       sort: s.sort, onSort: (e) => this.setState({ sort: e.target.value }),
       selId: sel, hasLine: sel === 'P-01', pts, cx: sel === 'P-01' ? x(2) : 0, cy: sel === 'P-01' ? y(1.25).toFixed(1) : 0, y1: y(1).toFixed(1), y1t: (y(1) - 4).toFixed(1),
       chartLabel: sel === 'P-01' ? 'P-01 health factor 1.32 at 11:50, 1.31 at 11:55, 1.25 at 12:00 UTC. Threshold 1.00.' : sel + ' has no computed health factor.',

@@ -27,6 +27,8 @@
 // PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066,
 // and portfolios, members, imports and snapshots (#847, handlePortfolioV1,
 // PORTFOLIO_ROUTES), behind PORTFOLIO_API_ENABLED and migrations 0056, 0059, 0069.
+// Stored reports (#234, handleReportRecords, REPORT_RECORD_ROUTES) sit behind
+// REPORT_RECORDS_ENABLED and migration 0072.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to
@@ -47,10 +49,14 @@ import { handleV1History } from './history.js';
 import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
+import { handleV1Compare } from './compare.js';
+import { handleV1Timeline } from './timeline.js';
+import { handleV1MethodologyChanges } from './methodology-changes.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
 import { handlePortfolioV1, PORTFOLIO_ROUTES } from '../portfolio-v1.js';
+import { handleReportRecords, REPORT_RECORD_ROUTES } from '../report-records.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -62,6 +68,10 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/assets/{id}/capitalization', handler: 'handleV1Rankings' },
   { method: 'GET', path: '/api/v1/assets/{id}/capitalization/history', handler: 'handleV1Rankings' },
   { method: 'GET', path: '/api/v1/assets/{id}/evidence', handler: 'handleV1Evidence' },
+  { method: 'GET', path: '/api/v1/assets/{id}/peers', handler: 'handleV1Compare' },
+  { method: 'GET', path: '/api/v1/compare', handler: 'handleV1Compare' },
+  { method: 'GET', path: '/api/v1/assets/{id}/timeline', handler: 'handleV1Timeline' },
+  { method: 'GET', path: '/api/v1/methodology/changes', handler: 'handleV1MethodologyChanges' },
   { method: 'GET', path: '/api/v1/coverage', handler: 'handleV1Coverage' },
   { method: 'GET', path: '/api/v1/assets', handler: 'handleV1Directory' },
   { method: 'GET', path: '/api/v1/assets/{id}', handler: 'handleV1Directory' },
@@ -92,13 +102,17 @@ export const V1_ROUTES = Object.freeze([
 // SAVED_VIEWS_API_ENABLED. Portfolio risk (#230, #231) is in
 // PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED. Portfolios (#847)
 // are in PORTFOLIO_ROUTES, behind PORTFOLIO_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES };
+// Stored reports (#234) are in REPORT_RECORD_ROUTES, behind REPORT_RECORDS_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
   ['handleV1Rankings', handleV1Rankings],
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
+  ['handleV1Compare', handleV1Compare],
+  ['handleV1Timeline', handleV1Timeline],
+  ['handleV1MethodologyChanges', handleV1MethodologyChanges],
   ['handleV1Directory', handleV1Directory],
   ['handleV1History', handleV1History],   // before handleV1Models: "history" is not a model id
   ['handleV1Models', handleV1Models],
@@ -108,6 +122,7 @@ const ORDER = [
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
   ['handlePortfolioV1', (request, env, opts) => (env?.PORTFOLIO_API_ENABLED === 'true' ? handlePortfolioV1(request, env, opts) : null)],
+  ['handleReportRecords', (request, env, opts) => (env?.REPORT_RECORDS_ENABLED === 'true' ? handleReportRecords(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next
