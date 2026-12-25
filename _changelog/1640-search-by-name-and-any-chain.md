@@ -1,4 +1,4 @@
-## Unreleased — Subject search finds issuers by name and addresses on any chain (#1639, #536, #157)
+## Unreleased — Subject search finds issuers by name and addresses on any chain (#1640, #536, #157)
 
 - **Address:** an address without a chain was tried on six chains, one request
   each, so an asset on any other chain was "not found". It is now looked up on
