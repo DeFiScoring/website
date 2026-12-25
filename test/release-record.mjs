@@ -602,6 +602,13 @@ try {
     check("CLI pages-upload → pages-verify → pages-finalize writes a verified Pages record bound to the deployment",
       a.status === 0 && b.status === 0 && c.status === 0 && out?.end_state === "published-verified" && out.upload.deployment_id === DEP && out.verify.deployment_id === DEP
       && buildLedger([out]).pages.rollback_target?.deployment_id === DEP, { a: a.stderr, b: b.stderr, c: c.stderr, out });
+    // A build that failed or was cancelled: still a record the ledger can read.
+    const o = path.join(d, "failed-build.json"), empty = path.join(d, "none"); fs.mkdirSync(empty);
+    const f = cli("pages-finalize", "--dir", empty, "--revision", REV, "--digest", "", "--build", "failure", "--upload", "skipped", "--verify", "skipped", "--run-id", "77", "--run-attempt", "1", "--superseded", "", "--out", o);
+    const fr = fs.existsSync(o) ? JSON.parse(fs.readFileSync(o, "utf8")) : null;
+    check("CLI pages-finalize after a failed build records the commit as not-published", f.status === 0 && fr?.commit === REV && fr.end_state === "not-published", { f: f.stderr, fr });
+    const o2 = path.join(d, "no-commit.json"), n = cli("pages-finalize", "--dir", empty, "--revision", "", "--build", "failure", "--upload", "skipped", "--verify", "skipped", "--run-id", "77", "--out", o2);
+    check("CLI pages-finalize without a commit is refused and writes nothing", n.status === 2 && /needs --revision/.test(n.stderr) && !fs.existsSync(o2), n.stderr);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 
