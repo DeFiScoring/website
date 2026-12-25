@@ -129,6 +129,14 @@ async function corrected(browser, base, vp) {
   const t = await page.textContent('[data-published-as="restated"]');
   ok(n("said in words, with the reason shown as text"), /^Correction\./.test(t) && t.includes("indexer <b>restated</b> its count") && /not a new observation/.test(t), t);
   ok(n("it stands before the attribution"), await page.evaluate(() => !!(document.querySelector("[data-published-as]").compareDocumentPosition(document.querySelector("[data-attribution]")) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  // A second correction within half an hour joins the incident: both reasons are shown, each with its time.
+  const next = w.db.db.prepare("SELECT snapshot_id FROM risk_snapshot_pointer_events ORDER BY event_id DESC").get().snapshot_id;
+  await w.publish(2, { [A]: { share: "0.45" } }, { coverage: {}, revision_of: next, revision_reason: "count restored", published_at: T(2, 16.25) });
+  await scanReviewIncidents(w.env, { now: Date.parse(T(2, 17.25)), evaluators: w.evaluators });
+  await page.reload();
+  await page.waitForSelector('[data-published-as="restated"] li');
+  const both = await page.locator('[data-published-as="restated"] li').allTextContents();
+  ok(n("two corrections in one incident: both reasons, each with its time"), both.length === 2 && both.some((x) => x.includes("<b>restated</b>")) && both.some((x) => x.includes("count restored")) && both.every((x) => /2026/.test(x)), both);
   ok(n("no sideways scroll, no page error"), !(await H.horizontalOverflow(page)) && !errors.length, errors);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/incident-correction-${vp}.png`, fullPage: true });
   await ctx.close();

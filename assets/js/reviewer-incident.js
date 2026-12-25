@@ -110,7 +110,10 @@
   function publishedAs(list) {
     var by = (list || []).filter(function (e) { return e.published_as; }), h = "";
     var restated = by.filter(function (e) { return e.published_as === "restated"; }), back = by.some(function (e) { return e.published_as === "rolled_back"; });
-    if (restated.length) {
+    if (restated.length > 1) {
+      h += '<div data-published-as="restated"><p><strong>Correction.</strong> Published figures were restated ' + restated.length + ' times. These changes are not new observations.</p><ul>' +
+        restated.map(function (e) { return "<li>" + esc(when(e.at)) + ": " + (e.revision_reason ? "“" + esc(e.revision_reason) + "”" : "no reason recorded") + "</li>"; }).join("") + "</ul></div>";
+    } else if (restated.length) {
       h += '<p data-published-as="restated"><strong>Correction.</strong> A published figure was restated' +
         (restated[0].revision_reason ? ": “" + esc(restated[0].revision_reason) + "”" : ", with no reason recorded") + ". This change is not a new observation.</p>";
     }

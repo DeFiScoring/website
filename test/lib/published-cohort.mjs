@@ -33,9 +33,10 @@ export async function publishedCohort(subjectIds) {
   for (const s of ["shadow", "canary", "active"]) await transition(db, v1, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
   await recordGateEvent(db, "stablecoin", "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
   const contextFor = (coverage = {}) => async (s) => ({ class: "stablecoin", coverage: coverage[s.subject_id] ?? 1, sources: 2, history_days: 60 });
-  /** A corrected share for the day's cutoff, on record a quarter of an hour after the first. */
+  /** A corrected share for the day's cutoff, each on record a quarter of an hour after the one before. */
+  const restated = {};
   const restate = async (d, inputs) => {
-    const at = new Date(Date.parse(T(d, 11)) + 15 * 60_000).toISOString();
+    const at = new Date(Date.parse(T(d, 11)) + (restated[d] = (restated[d] || 0) + 1) * 15 * 60_000).toISOString();
     for (const [subject_id, { share }] of Object.entries(inputs)) {
       const S = { subject_type: "asset", subject_id };
       await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: share, status: "observed", observed_at: T(d, 11), ingested_at: at });
@@ -62,7 +63,7 @@ export async function publishedCohort(subjectIds) {
           await recordFeature(db, feature, input_observation_ids);
         }
       }
-      const r = await runPublicationJob(db, { cohort_id, family_id: FAM, class_label: "stablecoin", subjects: only, as_of: T(d, 12), published_at: published_at || T(d, 12), evaluators: EVALUATORS, contextFor: contextFor(coverage), ...(revision_of ? { revision_of, revision_reason } : {}) });
+      const r = await runPublicationJob(db, { cohort_id, family_id: FAM, class_label: "stablecoin", subjects: only, as_of: T(d, 12), published_at: published_at || T(d, 12), evaluators: EVALUATORS, contextFor: contextFor(coverage), ...(revision_of ? { revision_of, revision_reason, revision: { revision_kind: "data_correction", actor_role: "data_steward" } } : {}) });
       if (r.state !== "published") throw new Error("the fixture did not publish: " + JSON.stringify(r).slice(0, 400));
       return r.snapshot_id;
     },
