@@ -181,6 +181,9 @@ def reserve_evidence(a):
         return {"state": "insufficient"}
     latest = max(ms(x["date"]) for x in dated)
     age = F(as_of - latest, DAY_MS)
+    newest = [x for x in dated if ms(x["date"]) == latest]
+    if age <= q(abst) and any(x.get(k) != newest[0].get(k) for x in newest for k in ("type", "period_end", "scope")):
+        return {"state": "conflicting"}
     return {"state": "stale" if age > q(abst) else "assessed", "age_days": float(age), "confidence_lowered": age > q(conf)}
 
 

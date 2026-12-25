@@ -165,10 +165,18 @@ export function reserveEvidence(attestations, { as_of, confidence_age_days, abst
   // An attestation counts only with a source (#189): an unsourced one is not evidence, whatever its date.
   const dated = (attestations || []).filter((a) => a.source && a.date && !Number.isNaN(ms(a.date)) && ms(a.date) <= ms(as_of));
   if (!dated.length) return { state: 'insufficient', reason: 'no_dated_reserve_evidence' };
-  const latest = dated.sort((a, b) => ms(b.date) - ms(a.date))[0];
+  // Ties are broken by source, so input order never decides. Reports on the latest date that state a different
+  // type, period or scope are a conflict, not a pick (the rule class-rwa.js has for same-day findings).
+  const top = Math.max(...dated.map((a) => ms(a.date)));
+  const sameDay = dated.filter((a) => ms(a.date) === top).sort((a, b) => (String(a.source) < String(b.source) ? -1 : 1));
+  const latest = sameDay[0];
+  const conflict = new Set(sameDay.map((a) => JSON.stringify([a.type ?? null, a.period_end ?? null, a.scope ?? null]))).size > 1;
   const age_days = (ms(as_of) - ms(latest.date)) / 86400000;
   // Reporting period and scope are named, or listed as missing; never assumed to cover all reserves.
   const period_end = latest.period_end ?? null, scope = latest.scope ?? null;
+  if (conflict && age_days <= abstain_age_days) {
+    return { state: 'conflicting', reason: 'same_date_reports_differ', age_days, sources: [...new Set(sameDay.map((a) => a.source))], as_of: latest.date };
+  }
   return { state: age_days > abstain_age_days ? 'stale' : 'assessed', age_days, latest, confidence_lowered: age_days > confidence_age_days,
     period_end, scope, missing: [...(period_end ? [] : ['period_end']), ...(scope ? [] : ['scope'])], source: latest.source, as_of: latest.date };
 }

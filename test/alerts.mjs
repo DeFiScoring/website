@@ -575,6 +575,80 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     check("budget 0: no live fetches attempted", fetches === 0, fetches);
   }
 
+  // =========================================================================
+  // 11. An edited rule passes the checks of a new one
+  // =========================================================================
+  {
+    const env11 = makeEnv(), call11 = makeCall(env11);
+    const w = await signIn(env11, call11, 35);
+    await setTier(env11, w, "pro");
+    const price = { token: USDC, threshold: 0.98, direction: "below" };
+    const mk = await call11("POST", "/api/alerts/rules", { wallet_address: w, kind: "price", params: price, channels: ["email"] });
+    const at = "/api/alerts/rules/" + mk.json.id;
+    const row = () => env11.HEALTH_DB.prepare("SELECT params_json, channels_json, is_active FROM alert_rules WHERE id = ?").bind(mk.json.id).first();
+    const before = JSON.stringify(await row());
+    for (const [label, body, error] of [
+      ["a price rule without a usable threshold", { params: { ...price, threshold: "abc" } }, "invalid_price_params"],
+      ["a price rule on an unknown chain", { params: { ...price, chain: "nochain" } }, "invalid_price_params"],
+      ["parameters that are not an object", { params: "x" }, "invalid_params"],
+      ["no channel", { channels: [] }, "invalid_channels"],
+      ["channels that are not a list", { channels: "email" }, "invalid_channels"],
+    ]) {
+      const r = await call11("PUT", at, body);
+      check(`edit refused: ${label}`, r.status === 400 && r.json.error === error, r);
+    }
+    check("a refused edit changes nothing", JSON.stringify(await row()) === before);
+    const good = await call11("PUT", at, { params: { ...price, threshold: 0.97 }, channels: ["email", "telegram"], is_active: false });
+    check("a valid edit is stored", good.status === 200 && JSON.parse((await row()).params_json).threshold === 0.97 && (await row()).is_active === 0, good);
+    check("a rule can be switched on again while its wallet is linked", (await call11("PUT", at, { is_active: true })).status === 200);
+
+    // The state unlinking leaves (handlers/wallets.js): a stopped rule on a wallet the account no longer has.
+    await env11.HEALTH_DB.prepare("UPDATE alert_rules SET is_active = 0, wallet_address = ?").bind("0x" + "9".repeat(40)).run();
+    const back = await call11("PUT", at, { is_active: true });
+    check("a rule on a wallet that was unlinked cannot be switched on again", back.status === 403 && back.json.error === "wallet_not_linked_to_user" && (await row()).is_active === 0, back);
+  }
+
+  // =========================================================================
+  // 12. A suspended account's rules are not checked and nothing is sent
+  // =========================================================================
+  {
+    const env12 = makeEnv(), call12 = makeCall(env12);
+    env12.TELEGRAM_BOT_TOKEN = "synthetic-bot-token";
+    const w = await signIn(env12, call12, 36);
+    await setTier(env12, w, "pro");
+    await env12.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+      .bind(w.toLowerCase(), 690, JSON.stringify({ health_factor: 1.05 }), Date.now()).run();
+    await env12.HEALTH_DB.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at)
+      SELECT 'ch_12', id, 'telegram', '424242', 1, 1 FROM users`).run();
+    await call12("POST", "/api/alerts/rules", { wallet_address: w, kind: "health_factor", params: { threshold: 1.5, direction: "below" }, channels: ["telegram"] });
+    let sent = 0;
+    const realFetch12 = globalThis.fetch;
+    globalThis.fetch = async (u) => {
+      if (new URL(String(u?.url || u)).hostname !== "api.telegram.org") throw new Error("no network in this test");
+      sent++; return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+    };
+    try {
+      await env12.HEALTH_DB.prepare("UPDATE users SET suspended_at = 5").run();
+      const off = await scanAlertRules(env12, { waitUntil() {} });
+      const rows = await env12.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM alert_deliveries").first();
+      check("suspended: no rule is checked, nothing is sent or recorded", off.ok && off.processed === 0 && sent === 0 && rows.n === 0, off);
+      check("suspended: its rules are not reported as waiting", off.waiting.not_evaluated_this_tick === 0, off.waiting);
+      await env12.HEALTH_DB.prepare("UPDATE users SET suspended_at = NULL").run();
+      let hit = false;
+      const db12 = env12.HEALTH_DB;      // suspended after the rule was read, before its channels are
+      const env12b = { ...env12, HEALTH_DB: new Proxy(db12, { get(t, k) {
+        if (k === "prepare") return (sql) => { if (/FROM health_scores/.test(sql)) { hit = true; t.db.exec("UPDATE users SET suspended_at = 5"); } return t.prepare(sql); };
+        return typeof t[k] === "function" ? t[k].bind(t) : t[k];
+      } }) };
+      const mid = await scanAlertRules(env12b, { waitUntil() {} });
+      check("suspended while its rule is being checked: nothing is sent", hit && mid.fired === 1 && sent === 0, { mid, hit });
+      await env12.HEALTH_DB.prepare("UPDATE users SET suspended_at = NULL").run();
+      await env12.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL, last_value = NULL").run();
+      const on = await scanAlertRules(env12, { waitUntil() {} });
+      check("after the suspension the rule is checked and sent again", on.fired === 1 && sent === 1, on);
+    } finally { globalThis.fetch = realFetch12; }
+  }
+
   const summary = results.filter((r) => !r.ok);
   console.log(`\n${results.length - summary.length}/${results.length} passed`);
   if (summary.length) process.exitCode = 1;

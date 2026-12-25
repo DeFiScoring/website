@@ -35,7 +35,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       </div>
       <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · Governance · /admin/models/ · simulated clock 12:02:00 UTC, 15 Dec 2026 · signed in as {{ roleName }}</p>
     </header>
+    <div style="display: contents"><sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
     <p role="note" style="margin: 0; color: #C4C4C4; max-width: 920px">Specimen models only. hf-demo models compute the health factor of Ethereum / Aave V3 Core positions. They do not produce the legacy wallet credit (300–850) or protocol safety (0–100) scales, and they never combine them into a new number.</p>
+    </sc-if></div>
 
     <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end">
       <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
@@ -66,16 +68,16 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <sc-if value="{{ failing }}" hint-placeholder-val="{{ false }}">
       <section role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 760px">
         <strong>Registry unavailable at 12:02:00 UTC</strong>
-        <span>No model state is shown. The last confirmed active model, hf-demo.1, keeps serving; nothing was promoted or rolled back.</span>
+        <span>No model state is shown. The last confirmed active model, {{ active }}, keeps serving. This failure promoted nothing and rolled back nothing.</span>
         <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; background: transparent; color: #FDE68A; border: 1px solid #6B5A0A; border-radius: 6px; padding: 0 14px; cursor: pointer">Try again</button>
       </section>
     </sc-if>
 
     <sc-if value="{{ ok }}" hint-placeholder-val="{{ true }}">
-      <sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">{{ msg }}</p></sc-if>
+      <div style="display: contents"><sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}"><p id="msgr" role="status" tabindex="-1" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">{{ msg }}</p></sc-if></div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <section aria-labelledby="ml" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
-          <h2 id="ml" style="margin: 0; font-size: 18px">Versions</h2>
+          <h2 id="ml" tabindex="-1" style="margin: 0; font-size: 18px">Versions</h2>
           <sc-for list="{{ models }}" as="m" hint-placeholder-count="4">
             <button type="button" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="min-height: 64px; text-align: left; font: inherit; background: {{ m.bg }}; color: #F5F5F5; border: 1px solid {{ m.bd }}; border-radius: 6px; padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px"><span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong>{{ m.id }}</strong><span style="font-size: 13px; color: {{ m.sFg }}">{{ m.state }}</span></span><span style="font-size: 13px; color: #A3A3A3">{{ m.sub }}</span></button>
           </sc-for>
@@ -146,9 +148,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
                   <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Backtests</caption>
                   <thead><tr><th scope="col" style="width: 14%; color: #A3A3A3">Run</th><th scope="col" style="width: 22%; color: #A3A3A3">Model · cohort</th><th scope="col" style="width: 30%; color: #A3A3A3">Blocks</th><th scope="col" style="width: 34%; color: #A3A3A3">Result</th></tr></thead>
                   <tbody>
-                    <tr><th scope="row">BT-7</th><td>hf-demo.1 · VC-1</td><td>23,900,000 to 24,000,000</td><td>Arithmetic matches reference on 228 of 228 computed</td></tr>
-                    <tr><th scope="row">BT-8</th><td>hf-demo.2 · VC-1</td><td>23,900,000 to 24,000,000</td><td>Same values; 14 results marked stale earlier</td></tr>
-                    <tr><th scope="row">BT-9</th><td>hf-demo.2b · VC-1</td><td>23,900,000 to 24,000,000</td><td>12 values produced from last known price · fails ME-1</td></tr>
+                    <tr><th scope="row">BT-7</th><td>hf-demo.1 · VC-1</td><td>23,900,000 to 23,999,900</td><td>Arithmetic matches reference on 228 of 228 computed</td></tr>
+                    <tr><th scope="row">BT-8</th><td>hf-demo.2 · VC-1</td><td>23,900,000 to 23,999,900</td><td>Same values; 14 results marked stale earlier</td></tr>
+                    <tr><th scope="row">BT-9</th><td>hf-demo.2b · VC-1</td><td>23,900,000 to 23,999,900</td><td>12 values produced from last known price · fails ME-1</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -166,7 +168,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
                   <tr><th scope="row">ME-2</th><td>Unsupported chain → exclude, keep as a separate line</td><td>P-03 on Base · 31 positions</td><td>Enforced</td></tr>
                   <tr><th scope="row">ME-3</th><td>Retracted evidence → mark corrected, link replacement</td><td>EX-103 → EX-104 at 12:00:40</td><td>Enforced</td></tr>
                   <tr><th scope="row">ME-4</th><td>Stale input past freshness limit → suppress live result</td><td>EX-104 at 12:02:00</td><td>Enforced</td></tr>
-                  <tr><th scope="row">OV-4</th><td>Withhold results for Synthetic stablecoin sUSD-A during peg review · Analyst 2, approved by Publisher 2</td><td>Positions using sUSD-A</td><td>Expired 11 Dec 2026</td></tr>
+                  <tr><th scope="row">OV-4</th><td>Withhold results for Synthetic stablecoin sUSD-G during peg review · Analyst 2, approved by Publisher 2</td><td>Positions using sUSD-G</td><td>Expired 11 Dec 2026</td></tr>
                 </tbody>
               </table>
             </div>
@@ -178,7 +180,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
               <div style="overflow-x: auto">
                 <table class="t" style="width: 100%; font-size: 14px">
                   <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Model-change impact · EX-104 · block 24,000,000</caption>
-                  <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3">Subject</th><th scope="col" style="width: 26%; color: #A3A3A3">hf-demo.1 (active before PR-14)</th><th scope="col" style="width: 26%; color: #A3A3A3">{{ cur.id }}</th><th scope="col" style="width: 28%; color: #A3A3A3">Change</th></tr></thead>
+                  <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3">Subject</th><th scope="col" style="width: 26%; color: #A3A3A3">{{ baseHead }}</th><th scope="col" style="width: 26%; color: #A3A3A3">{{ cur.id }}</th><th scope="col" style="width: 28%; color: #A3A3A3">Change</th></tr></thead>
                   <tbody>
                     <sc-for list="{{ impact }}" as="i" hint-placeholder-count="4">
                       <tr><th scope="row" style="font-weight: 500">{{ i.s }}</th><td>{{ i.a }}</td><td>{{ i.b }}</td><td style="color: {{ i.fg }}">{{ i.c }}</td></tr>
@@ -220,13 +222,14 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
             </table>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-            <button type="button" onClick="{{ proposeRb }}" disabled="{{ rbOff }}" style="min-height: 44px; font: inherit; background: transparent; color: {{ rbFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ rbLabel }}</button>
-            <span style="font-size: 14px; color: #C4C4C4">{{ rbWhy }}</span>
+            <button type="button" onClick="{{ rbAct }}" aria-disabled="{{ rbOff }}" aria-describedby="rbw" style="min-height: 44px; font: inherit; background: transparent; color: {{ rbFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ rbLabel }}</button>
+            <span id="rbw" aria-live="polite" style="font-size: 14px; color: {{ rbWhyFg }}">{{ rbWhy }}</span>
           </div>
         </section>
       </div>
     </sc-if>
 
+    <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
     <section aria-labelledby="stt" style="display: flex; flex-direction: column; gap: 8px">
       <h2 id="stt" style="margin: 0; font-size: 20px">State table</h2>
       <div style="overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
@@ -252,37 +255,43 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <li>POST /admin/api/models/{id}/promotions creates PR-n; POST …/approvals rejects approver_id = proposer_id (409) and any role other than publisher (403).</li>
         <li>Cohort rows must satisfy computed + abstained = positions; an abstention is never stored as 0.</li>
         <li>Rollback reuses the same two-person approval and appends to history; it never edits past evidence, it adds a correction.</li>
-        <li>Acceptance: Publisher 1 cannot approve PR-14; hf-demo.2b cannot be proposed; registry failure leaves hf-demo.1 serving.</li>
+        <li>Acceptance: Publisher 1 cannot approve PR-14; hf-demo.2b cannot be proposed; registry failure leaves the last confirmed active model serving; the RB-3 record keeps its own proposer_id, and only the other publisher can approve it.</li>
       </ul>
     </section>
+    </sc-if>
   </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2100}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { role: 'pub1', scen: 'normal', model: 'hf-demo.2', sec: 'lineage', approvedBy2: false, rb: 'none', msg: '', retried: false }; }
+  constructor(p) { super(p); this.state = { role: 'pub1', scen: 'normal', model: 'hf-demo.2', sec: 'lineage', approvedBy2: false, rb: 'none', rbBy: '', rbOut: '', msg: '', retried: false }; }
+  at(id) { return () => { const e = document.getElementById(id); if (e) e.focus(); }; }
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const R = [['pub1', 'Publisher 1 (proposer)'], ['pub2', 'Publisher 2'], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
-    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, msg: '' }) }));
+    const denied = st.role === 'support'; // Support gets nothing from the registry, including who proposed what
+    const by = st.rb === 'none' ? 'pub1' : st.rbBy; // who proposed the latest change: PR-14, then RB-3
+    const R = [['pub1', 'Publisher 1' + (by === 'pub1' && !denied ? ' (proposer)' : '')], ['pub2', 'Publisher 2' + (by === 'pub2' && !denied ? ' (proposer)' : '')], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
+    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, msg: '', rbOut: '' }) }));
     const scens = [['normal', 'Normal'], ['fail', 'Registry unavailable']].map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, retried: false }) }));
-    const denied = st.role === 'support';
     const failing = !denied && st.scen === 'fail' && !st.retried;
-    const promoted = st.approvedBy2;
+    const promoted = st.approvedBy2, rolled = st.rb === 'approved';
+    const active = promoted && !rolled ? 'hf-demo.2' : 'hf-demo.1';
+    const pname = (k) => (k === 'pub1' ? 'Publisher 1' : 'Publisher 2');
+    const other = pname(st.rbBy === 'pub1' ? 'pub2' : 'pub1');
     const MD = {
-      'hf-demo.1': { state: promoted ? 'Retired after PR-14' : 'Active', sub: 'Since 14 Nov 2026 · serving EX-104', lead: 'Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. Freshness limit 120 s.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000a71 (synthetic)'], ['Sources', 'src-eth-a (Ethereum, synthetic RPC) · oracle feed OF-1 (synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s · live result suppressed at 12:02:00 for EX-104'], ['Registered by', 'Analyst 2 · 02 Nov 2026'], ['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18']] },
-      'hf-demo.2': { state: promoted ? 'Active' : 'Proposed', sub: 'PR-14 · stricter freshness, finality label', lead: 'Same arithmetic. Freshness limit 90 s, and results stay “observed provisional” until the block is finalized.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000b02 (synthetic)'], ['Sources', 'src-eth-a · OF-1 · finality from src-eth-ref (all synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '90 s · would suppress EX-104 at 12:01:30'], ['Registered by', 'Analyst 2 · 09 Dec 2026'], ['Proposed by', 'Publisher 1 · 11:50:00 UTC today']],
+      'hf-demo.1': { state: active === 'hf-demo.1' ? 'Active' : 'Retired after PR-14', sub: rolled ? 'Active again after RB-3 · made EX-104' : promoted ? 'From 14 Nov 2026 until PR-14 · made EX-104' : 'Since 14 Nov 2026 · serving EX-104', lead: 'Health factor = collateral × liquidation threshold ÷ debt, at the evidence block. Freshness limit 120 s.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000a71 (synthetic)'], ['Sources', 'src-eth-a (Ethereum, synthetic RPC) · oracle feeds RF-1 and OF-1 (synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000 · used for EX-104'], ['Freshness limit', '120 s · live result suppressed at 12:02:00 for EX-104'], ['Finality', 'Observed provisional until finalized'], ['Registered by', 'Analyst 2 · 02 Nov 2026'], ['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18']] },
+      'hf-demo.2': { state: rolled ? 'Retired after RB-3' : promoted ? 'Active' : 'Proposed', sub: 'PR-14 · stricter freshness limit', lead: 'Same arithmetic and finality label. The freshness limit is 90 s instead of 120 s.',
+        lin: [['Build', 'b-00000000000000000000000000000000000000b02 (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1 · finality from src-eth-ref (all synthetic)'], ['Parameters', 'Aave V3 Core snapshot PS-23,900,000'], ['Freshness limit', '90 s · would suppress EX-104 at 12:01:30'], ['Finality', 'Observed provisional until finalized · same as hf-demo.1'], ['Registered by', 'Analyst 2 · 09 Dec 2026'], ['Proposed by', 'Publisher 1 · 11:50:00 UTC today']],
         imp: [['P-01', 'HF 1.25 · observed provisional', 'HF 1.25 · observed provisional', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:01:30', 'Stale 30 s sooner', '#FACC15'], ['P-02', 'Unavailable · missing price', 'Unavailable · missing price', 'No change', '#C4C4C4'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
         ci: 'Cohort VC-1: no health factor changes; 14 of 228 computed results would be labelled stale earlier in the replay.' },
       'hf-demo.2b': { state: 'Blocked', sub: 'Fills missing prices · fails ME-1', lead: 'Competing candidate. Uses the last known price when the oracle price is missing.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000b2b (synthetic)'], ['Sources', 'src-eth-a · OF-1 with last-value fallback'], ['Parameters', 'Aave V3 Core snapshot PS-24,000,000'], ['Freshness limit', '120 s'], ['Registered by', 'Analyst 3 · 10 Dec 2026'], ['Blocked by', 'Exception ME-1 · 10 Dec 2026']],
+        lin: [['Build', 'b-00000000000000000000000000000000000000b2b (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1, with last-value fallback'], ['Parameters', 'Aave V3 Core snapshot PS-23,900,000'], ['Freshness limit', '120 s'], ['Registered by', 'Analyst 3 · 10 Dec 2026'], ['Blocked by', 'Exception ME-1 · 10 Dec 2026']],
         imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-02', 'Unavailable · missing price', 'A number from a stale price', 'Not allowed: missing is not a value', '#FACC15'], ['P-03', 'Unsupported · Base', 'Unsupported · Base', 'No change', '#C4C4C4']],
         ci: 'Cohort VC-1: 12 abstentions would become values. That hides uncertainty, so the candidate is blocked.' },
       'hf-demo.0': { state: 'Retired', sub: 'Until 14 Nov 2026 · kept for reconstruction', lead: 'Earlier specimen. Kept so dated evidence created under it can be rebuilt.',
-        lin: [['Build', 'b-00000000000000000000000000000000000000a09 (synthetic)'], ['Sources', 'src-eth-a · OF-1'], ['Freshness limit', '300 s'], ['Retired', '14 Nov 2026, when hf-demo.1 became active']],
+        lin: [['Build', 'b-00000000000000000000000000000000000000a09 (synthetic)'], ['Sources', 'src-eth-a · RF-1 and OF-1'], ['Freshness limit', '300 s'], ['Retired', '14 Nov 2026, when hf-demo.1 became active']],
         imp: [['P-01', 'HF 1.25', 'HF 1.25', 'No value change', '#C4C4C4'], ['P-01 live view', 'Suppressed at 12:02:00', 'Suppressed at 12:05:00', 'Stale 3 min later', '#FACC15']],
         ci: 'Retired models are not compared for promotion.' }
     };
@@ -294,7 +303,7 @@ class Component extends DCLogic {
     const secs = S.map(([k, label]) => ({ label, ...chip(st.sec === k), pick: () => this.setState({ sec: k }) }));
     const isActive1 = st.model === 'hf-demo.1';
     const impact = (c.imp || []).map(([s, a, b, ch, fg]) => ({ s, a, b, c: ch, fg }));
-    const imp = isActive1 ? [{ s: 'All subjects', a: 'Active model', b: 'Same model', c: 'Choose a candidate to compare', fg: '#C4C4C4' }] : impact;
+    const imp = isActive1 ? [{ s: 'All subjects', a: active === 'hf-demo.1' ? 'Active model' : 'Retired model', b: 'Same model', c: 'Choose another version to compare', fg: '#C4C4C4' }] : impact;
     const cohortRows = {
       'hf-demo.1': [['VC-1 · Ethereum / Aave V3 Core', 240, 228, 12, 'Abstained: missing price'], ['VC-2 · stress windows', 60, 57, 3, 'Abstained: missing price']],
       'hf-demo.2': [['VC-1 · Ethereum / Aave V3 Core', 240, 228, 12, 'Same as hf-demo.1'], ['VC-2 · stress windows', 60, 57, 3, 'Same as hf-demo.1']],
@@ -306,29 +315,42 @@ class Component extends DCLogic {
     const steps = [
       { t: 'Proposed by Publisher 1 · 11:50:00 UTC · lineage and BT-8 attached', fg: '#F5F5F5' },
       { t: promoted ? 'Second approval by Publisher 2 · 12:02:00 UTC' : 'Second approval by a different publisher · waiting', fg: promoted ? '#F5F5F5' : '#FACC15' },
-      { t: promoted ? 'Promoted in prototype · hf-demo.1 retired, kept for reconstruction' : 'Promotion at [RELEASE WINDOW] after both approvals', fg: promoted ? '#F5F5F5' : '#A3A3A3' },
+      { t: promoted ? (rolled ? 'Promoted in prototype, then rolled back by RB-3 · hf-demo.1 is active again' : 'Promoted in prototype · hf-demo.1 retired, kept for reconstruction') : 'Promotion at [RELEASE WINDOW] after both approvals', fg: promoted ? '#F5F5F5' : '#A3A3A3' },
       { t: 'Public methodology version list updated with a dated entry', fg: promoted ? '#F5F5F5' : '#A3A3A3' }
     ];
     let apWhy = '', approveOff = true;
-    if (promoted) apWhy = 'Approved by two people. Nothing else to do.';
+    if (promoted) apWhy = rolled ? 'Approved by two people, then rolled back by RB-3. hf-demo.2 is not serving.' : 'Approved by two people. Nothing else to do.';
     else if (role === 'pub1') apWhy = 'You proposed PR-14. A different publisher must approve it.';
     else if (role === 'pub2') { apWhy = 'You did not propose PR-14, so you can give the second approval.'; approveOff = false; }
     else if (role === 'research') apWhy = 'Risk research can propose and validate, not approve a release.';
     else apWhy = 'Auditor: read-only.';
     const rbs = [{ id: 'RB-2', d: '14 Nov 2026', c: 'hf-demo.1-rc2 rolled back to hf-demo.1 after drift in VC-2', p: 'Publisher 2 proposed · Publisher 1 approved' }, { id: 'RB-1', d: '02 Oct 2026', c: 'hf-demo.0.9 rolled back to hf-demo.0 after a parameter snapshot error', p: 'Publisher 1 proposed · Publisher 2 approved' }];
-    if (st.rb === 'proposed') rbs.unshift({ id: 'RB-3', d: '15 Dec 2026', c: 'Proposed: hf-demo.2 back to hf-demo.1', p: (role === 'pub1' ? 'Publisher 1' : 'Publisher 2') + ' proposed · waiting for the other publisher' });
-    const canRb = (role === 'pub1' || role === 'pub2') && promoted && st.rb === 'none';
-    const rbWhy = !promoted ? 'Rollback applies to the active model; nothing to roll back while PR-14 is pending.' : (st.rb === 'proposed' ? 'RB-3 needs the other publisher. hf-demo.2 keeps serving until then.' : (canRb ? 'Proposing does not roll back; a second publisher must approve.' : 'Only publishers can propose a rollback.'));
+    if (st.rb !== 'none') rbs.unshift({ id: 'RB-3', d: '15 Dec 2026', c: rolled ? 'hf-demo.2 rolled back to hf-demo.1' : 'Proposed: hf-demo.2 back to hf-demo.1', p: pname(st.rbBy) + ' proposed · ' + (rolled ? other + ' approved' : 'waiting for the other publisher') });
+    const pub = role === 'pub1' || role === 'pub2', wait = st.rb === 'proposed', own = wait && role === st.rbBy;
+    const canRb = pub && promoted && !rolled && !own;
+    const rbLabel = rolled ? 'RB-3 applied' : !wait ? 'Propose rollback to hf-demo.1' : pub ? 'Approve RB-3' : 'RB-3 proposed';
+    const rbWhy = !promoted ? 'Rollback applies to the active model; nothing to roll back while PR-14 is pending.'
+      : rolled ? 'hf-demo.1 is active again. hf-demo.2 is kept for reconstruction.'
+      : own ? 'You proposed RB-3. ' + other + ' must approve it. hf-demo.2 keeps serving until then.'
+      : wait && pub ? pname(st.rbBy) + ' proposed RB-3. You can give the second approval. hf-demo.2 keeps serving until then.'
+      : wait ? 'RB-3 waits for ' + other + '. hf-demo.2 keeps serving until then.' + (role === 'auditor' ? ' Auditor: read-only.' : ' Only publishers can approve it.')
+      : pub ? 'Proposing does not roll back; a second publisher must approve.' : role === 'auditor' ? 'Auditor: read-only.' : 'Only publishers can propose or approve a rollback.';
+    const rbAct = () => {
+      if (own) this.setState({ msg: '', rbOut: 'Refused: the proposer cannot approve their own rollback. ' + other + ' must approve RB-3. Nothing changed. Attempt logged as AUD-5534.' });
+      else if (!canRb) return;
+      else if (!wait) this.setState({ rb: 'proposed', rbBy: role, msg: '', rbOut: 'RB-3 proposed by ' + pname(role) + '. It takes effect only after ' + pname(role === 'pub1' ? 'pub2' : 'pub1') + ' approves. hf-demo.2 keeps serving until then.' });
+      else this.setState({ rb: 'approved', msg: '', rbOut: 'RB-3 approved by ' + pname(role) + '. hf-demo.1 is active again; hf-demo.2 is retired and kept. Logged as AUD-5535.' });
+    };
     return {
-      roles, scens, denied, failing, ok: !denied && !failing, retry: () => this.setState({ retried: true }),
+      roles, scens, denied, failing, allowed: !denied, ok: !denied && !failing, retry: () => this.setState({ retried: true }, this.at('ml')),
       roleName: (R.find(r => r[0] === role) || R[0])[1], hasMsg: !!st.msg, msg: st.msg,
-      models, cur: { id: st.model, state: c.state, sFg: fgOf(c.state), lead: c.lead, cohortImpact: isActive1 ? (promoted ? 'Retired after PR-14 and kept so EX-104 can be reconstructed.' : 'This is the active model.') : c.ci },
+      models, cur: { id: st.model, state: c.state, sFg: fgOf(c.state), lead: c.lead, cohortImpact: isActive1 ? (active === 'hf-demo.1' ? (rolled ? 'This is the active model again after RB-3.' : 'This is the active model.') : 'Retired after PR-14 and kept so EX-104 can be reconstructed.') : c.ci },
       secs, secLineage: st.sec === 'lineage', secSubjects: st.sec === 'subjects', secValidation: st.sec === 'validation', secExceptions: st.sec === 'exceptions', secImpact: st.sec === 'impact',
       lineage: c.lin.map(([k, v]) => ({ k, v })), cohorts, impact: imp,
       steps, approveOff, apWhy, apBg: approveOff ? '#262626' : '#00F5FF', apFg: approveOff ? '#C4C4C4' : '#0A0A0A', apLabel: promoted ? 'Approved' : 'Give second approval',
-      approve: () => this.setState({ approvedBy2: true, msg: 'PR-14 approved by Publisher 2. hf-demo.2 is active in the prototype; hf-demo.1 is retired and kept. Logged as AUD-5531.' }),
-      rbs, rbOff: !canRb, rbFg: canRb ? '#E5E5E5' : '#A3A3A3', rbLabel: st.rb === 'proposed' ? 'RB-3 proposed' : 'Propose rollback to hf-demo.1', rbWhy,
-      proposeRb: () => this.setState({ rb: 'proposed', msg: 'Rollback RB-3 proposed. It takes effect only after the other publisher approves.' })
+      approve: () => this.setState({ approvedBy2: true, msg: 'PR-14 approved by Publisher 2. hf-demo.2 is active in the prototype; hf-demo.1 is retired and kept. Logged as AUD-5531.' }, this.at('msgr')),
+      active, baseHead: 'hf-demo.1 (active' + (rolled ? ' again after RB-3)' : promoted ? ' before PR-14)' : ')'),
+      rbs, rbOff: canRb ? 'false' : 'true', rbFg: canRb ? '#E5E5E5' : '#A3A3A3', rbLabel, rbWhy: st.rbOut || rbWhy, rbWhyFg: /^Refused/.test(st.rbOut) ? '#FDE68A' : '#C4C4C4', rbAct
     };
   }
 }
