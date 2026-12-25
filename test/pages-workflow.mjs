@@ -24,8 +24,12 @@ const secretUsers = Object.keys(jobs).filter((j) => JSON.stringify(jobs[j]).incl
 const CRED = ["preview", "rc", "production"];
 
 // ---- shape
-check("jobs: build, parity, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
-  ["build", "parity", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
+check("jobs: build, intent, preview, verify-preview, rc, verify-rc, production, verify-production",
+  ["build", "intent", "preview", "verify-preview", "rc", "verify-rc", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
+// Jekyll is retired (#79): no parity job, no Ruby, and nothing waits on one.
+check("no Jekyll parity job, no Ruby and no job needs `parity`",
+  !jobs.parity && !/setup-ruby|bundle exec|jekyll build/.test(text.replace(/^\s*#.*$/gm, "")) &&
+    Object.values(jobs).every((j) => ![].concat(j.needs || []).includes("parity")), Object.keys(jobs));
 check("workflow token is read-only", wf.permissions?.contents === "read" && Object.keys(wf.permissions).length === 1, wf.permissions);
 check("pull_request reruns on `labeled`, so adding pages-preview requests a preview",
   wf.on.pull_request.types.includes("labeled") && !("pull_request_target" in wf.on), wf.on);
@@ -77,10 +81,6 @@ for (const j of ["build", ...CRED])
   check(`${j}: the toolchain preflight runs after install and before any upload or test`,
     idx(j, "Toolchain preflight") > steps(j).findIndex((s) => /^npm ci/.test(s.run || "")) &&
       idx(j, "Toolchain preflight") < Math.max(idx(j, "Worker + site"), steps(j).findIndex((s) => s.id === "upload")));
-check("parity checks out the build revision and asserts the downloaded dist/ carries it",
-  steps("parity")[0].with?.ref === "${{ needs.build.outputs.revision }}" &&
-    idx("parity", "Same revision on both sides") > -1 && idx("parity", "Same revision on both sides") < steps("parity").findIndex((s) => /jekyll build/.test(s.run || "")));
-check("parity keeps the Jekyll gate on the downloaded artifact", step("parity", "Compare every file") && steps("parity").some((s) => /download-artifact@/.test(s.uses || "")));
 check("build exports revision, head_sha, digest and the Actions artifact id", ["revision", "head_sha", "digest", "artifact_id"].every((k) => jobs.build.outputs[k])
   && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
 check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
@@ -97,8 +97,8 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
 // ---- verify-then-promote on main (#81)
 {
   const v = (o) => ({ "github.event_name": "push", "github.ref": "refs/heads/main", "needs.current.outputs.superseded": "", ...o });
-  check("rc: runs for a push to main that is still main's head, after build, parity and the early current-main check",
-    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "parity", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
+  check("rc: runs for a push to main that is still main's head, after build and the early current-main check",
+    JSON.stringify(jobs.rc.needs) === JSON.stringify(["build", "current"]) && /github\.event_name == 'push'/.test(jobs.rc.if) &&
       /github\.ref == 'refs\/heads\/main'/.test(jobs.rc.if) && /needs\.current\.outputs\.superseded == ''/.test(jobs.rc.if), [jobs.rc.needs, jobs.rc.if]);
   check("production: needs the release candidate and runs only once verify-rc succeeded",
     ["rc", "verify-rc"].every((j) => jobs.production.needs.includes(j)) && /needs\.verify-rc\.result == 'success'/.test(jobs.production.if), [jobs.production.needs, jobs.production.if]);
@@ -141,11 +141,11 @@ for (const j of ["verify-preview", "verify-rc", "verify-production"]) {
   check("production: a failed promote check is reported as pre-upload (nothing was sent)",
     step("production", "Report failed phase").env.PROMOTE === "${{ steps.promote.outcome }}" && /"\$PROMOTE" != success/.test(step("production", "Report failed phase").run));
   // CI verdict (#698, the required check on main per the #78 decision) can
-// only take the credential-free Pages checks: build and parity must stay
-// separable from the credentialed lanes (docs/release-promote.md §4).
-check("build and parity hold no secret, name no environment and need nothing outside themselves (separable for CI verdict)",
-  ["build", "parity"].every((j) => !JSON.stringify(jobs[j]).includes("secrets.") && !jobs[j].environment) &&
-    !jobs.build.needs && JSON.stringify([].concat(jobs.parity.needs)) === JSON.stringify(["build"]), [jobs.build.needs, jobs.parity.needs]);
+// only take the credential-free Pages checks: build must stay separable
+// from the credentialed lanes (docs/release-promote.md §4). The Jekyll
+// parity job was retired with Jekyll (#79).
+check("build holds no secret, names no environment and needs nothing (separable for CI verdict)",
+  !JSON.stringify(jobs.build).includes("secrets.") && !jobs.build.environment && !jobs.build.needs, [jobs.build.needs]);
 check("Pages result: needs the release candidate and its verification",
     ["rc", "verify-rc"].every((j) => jobs.result.needs.includes(j)), jobs.result.needs);
   check("production: the verify-production job (immutable URL, then alias) is unchanged by the promote lane",
@@ -253,20 +253,6 @@ fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
 r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "1" });
 check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
 
-// Parity: the Jekyll side must be the build revision, and so must the downloaded dist/.
-const same = step("parity", "Same revision on both sides").run;
-fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
-fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: merge }));
-r = bash(same, { REVISION: merge }, repo);
-check("parity: checkout and dist/ both at the build revision → proceeds", r.code === 0, r.log);
-r = bash(same, { REVISION: head }, repo);
-check("parity: a checkout that is not the build revision fails before Jekyll runs", r.code !== 0 && /is not the build revision/.test(r.log), r.log);
-fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: head }));
-r = bash(same, { REVISION: merge }, repo);
-check("parity: a dist/ stamped with another revision fails", r.code !== 0 && /downloaded dist\/ is stamped/.test(r.log), r.log);
-r = bash(same, { REVISION: "" }, repo);
-check("parity: an empty build revision fails", r.code !== 0, r.log);
-fs.rmSync(path.join(repo, "dist"), { recursive: true });
 
 // Release-candidate upload: only this revision's rc-<sha12> (#81), refused
 // before Wrangler runs (no wrangler on PATH here: a refusal must not need one).

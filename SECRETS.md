@@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
 
 ## Architecture (why this split)
 
-- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static Jekyll site (`assets.directory: ./_site` in `wrangler.jsonc`).
+- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static site built by `scripts/build-site.mjs --target worker` (`assets.directory: ./_site` in `wrangler.jsonc`).
 - **Static site** is fully prerendered — it never reads `process.env` / `import.meta.env` at runtime. Public values it needs (e.g. `STRIPE_PUBLISHABLE_KEY`) are fetched from Worker endpoints like `/api/billing/config` so they can rotate without a rebuild.
 - **`scripts/refresh-scores.mjs`** is a local-dev helper that hits the deployed Worker. It only needs non-secret config (`WORKER_BASE_URL`, `REQUEST_TIMEOUT`).
 - **GitHub Actions** (added in `.github/workflows/deploy.yml`) needs exactly **one** secret to deploy: `CLOUDFLARE_API_TOKEN`.

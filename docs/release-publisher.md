@@ -6,7 +6,8 @@ audit of `.github/workflows/deploy.yml`, which built on #132 and #77.
 Toolchain pins (Node, Wrangler) are in `docs/release-toolchain.md`.
 
 This file is an owner runbook. `_config.yml` excludes it from the public site,
-unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
+as it excludes every `docs/*.md` file (scripts/build-site.mjs publishes
+nothing under docs/).
 
 ## 1. Publishers today, and only one should be authoritative
 
@@ -206,7 +207,7 @@ candidate that passed every gate:
    fixtures. Beside it, `browser` runs every pull-request browser check
    (`tests.yml` with `scope: site`, #571). Then `build` checks the evidence of
    both and runs the whole PR gate on the candidate itself: the
-   credential-free `wrangler deploy --dry-run` (Jekyll via `build.command`,
+   credential-free `wrangler deploy --dry-run` (the Node site build via `build.command`,
    Worker bundle, pinned config facts), its live negative fixtures, and the
    Playwright browser checks against the built `_site`. Any failure stops the
    run before the token is in scope.
