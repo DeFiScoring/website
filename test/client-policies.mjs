@@ -144,6 +144,14 @@ const row = async (share = 81) => (await act("u-owner", "review", undefined, sha
   const took = await act("u-reviewer", "accept", 2, 81, { dry_run_digest: dry });
   const mine = (await call("u-owner", "GET", LIST)).body.policies.find((x) => x.policy_id === "issuer-limit");
   check("once a version is accepted, proposals made against the old one leave the list and cannot be accepted", took.status === 200 && mine.in_force.version === 2 && mine.proposed.length === 0 && (await act("u-reviewer", "preview", 3)).body.error === "policy_in_force_changed", [took.body, mine]);
+
+  const made = await call("u-owner", "POST", LIST, { policy: policy("60", { effective_from: iso(T + 10 * DAY) }) }), v = made.body.version;
+  const seenLater = await act("u-reviewer", "preview", v), later = await act("u-reviewer", "accept", v, 81, { dry_run_digest: seenLater.body.dry_run_digest });
+  const listed = (await call("u-owner", "GET", LIST)).body.policies.find((x) => x.policy_id === "issuer-limit"), one = (await call("u-owner", "GET", ONE)).body, now = (await act("u-owner", "review")).body;
+  check("a version accepted for a later date is announced as next, and today's limit still decides", later.status === 200 && seenLater.body.tested_as_of === iso(T + 10 * DAY)
+    && [listed.in_force, one].every((x) => x.version === 2) && [listed, one].every((x) => x.next.version === v && x.next.effective_from === iso(T + 10 * DAY)) && now.policy_version === 2 && now.decisions.length > 0, [made.body, later.body, listed, one, now]);
+  const again = await call("u-owner", "POST", LIST, { policy: policy("65") });
+  check("a proposal made while one waits to start is based on the waiting one and stays open", again.body.based_on === v && (await call("u-owner", "GET", LIST)).body.policies.find((x) => x.policy_id === "issuer-limit").proposed.map((r) => r.version).join() === String(again.body.version), again.body);
 }
 console.log(`\nclient-policies: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

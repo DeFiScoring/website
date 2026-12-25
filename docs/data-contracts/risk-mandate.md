@@ -34,6 +34,9 @@ Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies
 
 - **Putting a policy in force.** An owner or analyst proposes a revision. A reviewer who did not propose it runs the dry run and accepts it by naming that dry run's digest. A different portfolio or a new policy in force gives a different answer, and the acceptance is refused. Of two revisions proposed from the same version, only one can be accepted.
 - **`required_review` must be `reviewer`.** That is the only role in a book that reviews. A policy that names another review is refused, because no exception to it could ever be approved.
+- **Start and end dates.** An accepted version applies from `effective_from`. Until then the version before it stays in force, with its exceptions, and `next` names the one to come. From its start, the newest accepted version replaces every older one, including one that had not started. When it reaches `effective_to`, no older version comes back: the answer is `no_policy_in_force`, never a clear result.
+- **Which date decides.** A review uses the version that applied on the portfolio's own date `at`. A request or an approval uses the version in force now. A portfolio dated before that version started cannot support a request, and gets `portfolio_outside_policy_dates`.
+- **Dry run of a later start.** The version is tested as of its start against the one it would replace, on the portfolio given. `tested_as_of` names that date.
 - **Requesting an exception.** The policy in force must show a breach for that group on the portfolio passed in. A clear or indeterminate result has nothing to excuse. The person assigned must have access to the book, and the expiry must be within `override_expiry_days`.
 - **Deciding.** A reviewer who did not ask for it approves or rejects, with a reason. A rejection is final and stands until its own expiry, also against a second request that was approved. An approval can be withdrawn. A withdrawn exception stays in the history and is no longer shown beside the breach.
 - **A new policy version drops the exceptions of the old one.** They stay in the history.
@@ -48,10 +51,10 @@ Handler `worker/handlers/client-policies.js`; test `test/client-policies.mjs`, t
 
 | Route | Who | Notes |
 | --- | --- | --- |
-| `GET /books/{id}/policies` | owner, analyst, reviewer | Each policy: the version in force and the proposals that can still be accepted. |
+| `GET /books/{id}/policies` | owner, analyst, reviewer | Each policy: the version in force now or null, `next` (the accepted version that starts next, or null), and the proposals that can still be accepted. |
 | `POST /books/{id}/policies` | owner, analyst | Body `{policy}`. The answer gives the version number. |
-| `GET /books/{id}/policies/{policy_id}` | owner, analyst, reviewer | The version in force, or `404 no_policy_in_force`. |
-| `POST /books/{id}/policies/{policy_id}` | by action | Body `{action, version?, positions, at, dry_run_digest?}`. `preview` is the dry run. `accept` needs a reviewer and the digest of the dry run they saw. `review` tests the policy in force and adds its exceptions. |
+| `GET /books/{id}/policies/{policy_id}` | owner, analyst, reviewer | The version in force now and `next`, or `404 no_policy_in_force` with `next`. |
+| `POST /books/{id}/policies/{policy_id}` | by action | Body `{action, version?, positions, at, dry_run_digest?}`. `preview` is the dry run. `accept` needs a reviewer and the digest of the dry run they saw. `review` uses the version that applied at `at` and adds its exceptions. |
 | `GET /books/{id}/exceptions` | owner, analyst, reviewer | Every request with its trace. `expired` is worked out when asked. |
 | `POST /books/{id}/exceptions` | owner, analyst | Body `{policy_id, group_key, assigned_to, expires_at, reason, evidence_ids, positions, at}`. |
 | `POST /exceptions/{id}/state` | by role | Body `{to, expected_version, reason}`. The version must be the one on screen. |

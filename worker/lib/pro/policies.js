@@ -8,8 +8,8 @@
 //   proposeRevision(db, { book_id, actor, policy, now })             a new version; nothing changes yet
 //   previewRevision(db, { book_id, policy_id, version, actor, positions, at, now })   the dry run
 //   acceptRevision(db, { ...the same, dry_run_digest })              a reviewer puts it in force
-//   policyInForce(db, { book_id, policy_id, actor, now })
-//   listPolicies(db, { book_id, actor, now })                        in force and still open to a decision
+//   policyInForce(db, { book_id, policy_id, actor, now })          the version that applies now, and the next to start
+//   listPolicies(db, { book_id, actor, now })                        in force, next to start, and still open to a decision
 //   listExceptions(db, { book_id, actor, now })                      every request with its trace
 //   requestException(db, { exception_id, book_id, policy_id, group_key, actor, assigned_to, expires_at, reason, evidence_ids, positions, at, now })
 //   decideException(db, { exception_id, to, actor, reason, expected_version, now })
@@ -42,10 +42,25 @@ function typed(p, version) {
 const read = (r) => ({ policy: JSON.parse(r.policy_json), version: r.version, based_on: r.based_on, policy_digest: r.policy_digest, proposed_by: r.proposed_by, proposed_at: r.proposed_at,
   accepted_by: r.accepted_by, accepted_at: r.accepted_at, positions_digest: r.positions_digest, dry_run_digest: r.dry_run_digest });
 
-async function current(db, book_id, policy_id) {
-  const r = await db.prepare("SELECT * FROM pro_policy_revisions WHERE book_id = ? AND policy_id = ? AND accepted_at IS NOT NULL ORDER BY version DESC LIMIT 1").bind(book_id, policy_id).first();
-  return r ? read(r) : null;
+/** The accepted versions, oldest first. The last one is what the next proposal is based on, whether or not it has started. */
+async function accepted(db, book_id, policy_id) {
+  return (await db.prepare("SELECT * FROM pro_policy_revisions WHERE book_id = ? AND policy_id = ? AND accepted_at IS NOT NULL ORDER BY version").bind(book_id, policy_id).all()).results.map(read);
 }
+/** The newest accepted version that has started at `at`. It replaces every older one from its start, also when it has since ended. */
+export const startedAt = (list, at) => list.filter((r) => Date.parse(r.policy.effective_from) <= Date.parse(at)).at(-1) ?? null;
+/** The version whose limit applies at `at`, or null. An ended version does not bring an older one back. */
+export function inForceAt(list, at) {
+  const r = startedAt(list, at);
+  return r && (r.policy.effective_to == null || Date.parse(r.policy.effective_to) > Date.parse(at)) ? r : null;
+}
+/** The accepted version that starts next after `at`, or null. One that a newer version replaces before or as it starts never applies. */
+export function nextAfter(list, at) {
+  const from = (r) => Date.parse(r.policy.effective_from), t = Date.parse(at);
+  const later = list.filter((r) => from(r) > t && !list.some((n) => n.version > r.version && from(n) <= from(r)));
+  const r = later.sort((a, b) => from(a) - from(b))[0];
+  return r ? { version: r.version, effective_from: r.policy.effective_from } : null;
+}
+const none = (list, at) => no(404, "no_policy_in_force", { next: nextAfter(list, at) });
 /** A member who can work on the book now: a client viewer or an ended mandate does not count. */
 async function works(db, user_id, book_id, now) {
   return typeof user_id === "string" && (await authorizeBook(db, { user_id, book_id, action: "read", now })).ok;
@@ -62,7 +77,7 @@ export async function proposeRevision(db, { book_id, actor, policy, now }) {
   if (policy.required_review !== REVIEW_ROLE) return no(400, "required_review_is_not_a_book_role", { allowed: [REVIEW_ROLE] });
   if (!(await works(db, policy.owner, book_id, at))) return no(400, "policy_owner_has_no_access");
   const last = await db.prepare("SELECT MAX(version) AS v FROM pro_policy_revisions WHERE book_id = ? AND policy_id = ?").bind(book_id, policy.id).first();
-  const version = (last?.v || 0) + 1, based_on = (await current(db, book_id, policy.id))?.version ?? 0;
+  const version = (last?.v || 0) + 1, based_on = (await accepted(db, book_id, policy.id)).at(-1)?.version ?? 0;
   const stored = typed(policy, version), policy_digest = digestOf(stored);
   try {
     await db.prepare("INSERT INTO pro_policy_revisions (book_id, policy_id, version, based_on, policy_json, policy_digest, proposed_by, proposed_at) VALUES (?,?,?,?,?,?,?,?)")
@@ -71,19 +86,26 @@ export async function proposeRevision(db, { book_id, actor, policy, now }) {
   return { ok: true, policy_id: policy.id, version, based_on, policy_digest, accepted: false };
 }
 
-/** The dry run of a proposed revision against the policy in force, on one frozen portfolio. */
+/**
+ * The dry run of a proposed revision against the version it would replace, on
+ * one frozen portfolio. A revision that starts after the portfolio's date is
+ * tested as of its start (`tested_as_of`): before that it has no limit to show,
+ * and every breach would seem to disappear.
+ */
 async function compare(db, { book_id, policy_id, version, positions, at }) {
   const row = await db.prepare("SELECT * FROM pro_policy_revisions WHERE book_id = ? AND policy_id = ? AND version = ?").bind(book_id, policy_id, version ?? null).first();
   if (!row) return no(404, "not_found");
   if (!frozen(positions)) return no(400, "positions_required");
   if (!instant(at)) return no(400, "invalid_cutoff");
-  const revision = read(row), inForce = await current(db, book_id, policy_id);
+  const revision = read(row), list = await accepted(db, book_id, policy_id), last = list.at(-1)?.version ?? 0;
   if (revision.accepted_at) return no(409, "already_accepted");
-  if ((inForce?.version ?? 0) !== revision.based_on) return no(409, "policy_in_force_changed", { in_force: inForce?.version ?? null });
-  const comparison = inForce ? dryRun(inForce.policy, revision.policy, positions, { at })
-    : { current: null, proposed: evaluatePolicy(revision.policy, positions, { at }), changes: [], accepted: false };
+  if (last !== revision.based_on) return no(409, "policy_in_force_changed", { in_force: last || null });
+  const cutoff = instant(at), from = revision.policy.effective_from, tested_as_of = Date.parse(from) > Date.parse(cutoff) ? from : cutoff;
+  const replaced = startedAt(list, tested_as_of);
+  const comparison = replaced ? dryRun(replaced.policy, revision.policy, positions, { at: tested_as_of })
+    : { current: null, proposed: evaluatePolicy(revision.policy, positions, { at: tested_as_of }), changes: [], accepted: false };
   const positions_digest = digestOf(positions);
-  return { ok: true, revision, comparison, positions_digest, dry_run_digest: digestOf({ policy_digest: revision.policy_digest, based_on: revision.based_on, positions_digest, at: instant(at), comparison }) };
+  return { ok: true, revision, comparison, tested_as_of, positions_digest, dry_run_digest: digestOf({ policy_digest: revision.policy_digest, based_on: revision.based_on, positions_digest, at: instant(at), comparison }) };
 }
 
 export async function previewRevision(db, { book_id, policy_id, version, actor, positions, at, now }) {
@@ -112,8 +134,8 @@ export async function acceptRevision(db, { book_id, policy_id, version, actor, p
 export async function policyInForce(db, { book_id, policy_id, actor, now }) {
   const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now });
   if (!auth.ok) return auth;
-  const c = await current(db, book_id, policy_id);
-  return c ? { ok: true, ...c } : no(404, "no_policy_in_force");
+  const time = instant(now), list = await accepted(db, book_id, policy_id), c = inForceAt(list, time);
+  return c ? { ok: true, ...c, next: nextAfter(list, time) } : none(list, time);
 }
 
 export async function requestException(db, { exception_id, book_id, policy_id, group_key, actor, assigned_to, expires_at, reason, evidence_ids = [], positions, at, now }) {
@@ -127,10 +149,12 @@ export async function requestException(db, { exception_id, book_id, policy_id, g
   if (!Array.isArray(evidence_ids) || evidence_ids.length > EVIDENCE_MAX || !evidence_ids.every((e) => text(e, KEY_MAX))) return no(400, "invalid_evidence");
   if (!(await works(db, assigned_to, book_id, time))) return no(400, "assignee_has_no_access");
   if (!frozen(positions)) return no(400, "positions_required");
-  const inForce = await current(db, book_id, policy_id);
-  if (!inForce) return no(404, "no_policy_in_force");
+  const list = await accepted(db, book_id, policy_id), inForce = inForceAt(list, time);
+  if (!inForce) return none(list, time);
   if (Date.parse(expiry) - Date.parse(time) > inForce.policy.override_expiry_days * 864e5) return no(400, "expiry_beyond_policy_limit", { days: inForce.policy.override_expiry_days });
-  const decision = evaluatePolicy(inForce.policy, positions, { at }).decisions.find((d) => d.key === key);
+  const tested = evaluatePolicy(inForce.policy, positions, { at }), decision = tested.decisions.find((d) => d.key === key);
+  // A portfolio from before today's limit started cannot show a breach of it.
+  if (tested.state === "not_effective") return no(409, "portfolio_outside_policy_dates", { policy_version: inForce.version });
   if (decision?.state !== "breach") return no(409, "no_breach", { state: decision?.state ?? null });
   try {
     await db.batch([
@@ -158,7 +182,7 @@ export async function decideException(db, { exception_id, to, actor, reason, exp
   if (to !== "withdrawn" && ex.requested_by === actor) return no(403, "self_approval");
   if (to === "approved") {
     if (!stillValid(ex.expires_at, time)) return no(409, "exception_expired");
-    if ((await current(db, ex.book_id, ex.policy_id))?.version !== ex.policy_version) return no(409, "policy_in_force_changed");
+    if (inForceAt(await accepted(db, ex.book_id, ex.policy_id), time)?.version !== ex.policy_version) return no(409, "policy_in_force_changed");
     if (!(await works(db, ex.assigned_to, ex.book_id, time))) return no(409, "assignee_has_no_access");
   }
   const v = expected_version ?? ex.row_version;
@@ -170,14 +194,16 @@ export async function decideException(db, { exception_id, to, actor, reason, exp
   return res[0].meta.changes === 1 ? { ok: true, exception_id, state: to, version: v + 1 } : no(409, "stale_version");
 }
 
-/** Each policy of the book: what is in force, and the proposals a reviewer could still accept. */
+/** Each policy of the book: what is in force now, what starts next, and the proposals a reviewer could still accept. */
 export async function listPolicies(db, { book_id, actor, now }) {
-  const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now });
+  const time = instant(now);
+  if (!time) return no(400, "invalid_clock");
+  const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now: time });
   if (!auth.ok) return auth;
   const all = (await db.prepare("SELECT * FROM pro_policy_revisions WHERE book_id = ? ORDER BY policy_id, version").bind(book_id).all()).results.map((r) => ({ policy_id: r.policy_id, ...read(r) }));
   return { ok: true, policies: [...new Set(all.map((r) => r.policy_id))].map((policy_id) => {
-    const mine = all.filter((r) => r.policy_id === policy_id), in_force = mine.filter((r) => r.accepted_at).at(-1) ?? null;
-    return { policy_id, in_force, proposed: mine.filter((r) => !r.accepted_at && r.based_on === (in_force?.version ?? 0)) };
+    const mine = all.filter((r) => r.policy_id === policy_id), done = mine.filter((r) => r.accepted_at);
+    return { policy_id, in_force: inForceAt(done, time), next: nextAfter(done, time), proposed: mine.filter((r) => !r.accepted_at && r.based_on === (done.at(-1)?.version ?? 0)) };
   }) };
 }
 
@@ -204,13 +230,20 @@ async function exceptionsOf(db, book_id, policy_id, version) {
     evidence_ids: JSON.parse(r.evidence_json), trace: trace(events, r.exception_id) }));
 }
 
-/** The policy in force tested on a frozen portfolio, with its stored exceptions. A breach stays a breach. */
+/**
+ * A frozen portfolio tested by the version that applied on the portfolio's own
+ * date `at`, with the exceptions of that version as they stand at `now`. A
+ * breach stays a breach.
+ */
 export async function reviewPolicy(db, { book_id, policy_id, actor, positions, at, now }) {
   const time = instant(now);
   if (!time) return no(400, "invalid_clock");
-  const p = await policyInForce(db, { book_id, policy_id, actor, now: time });
-  if (!p.ok) return p;
+  const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now: time });
+  if (!auth.ok) return auth;
   if (!frozen(positions)) return no(400, "positions_required");
+  if (!instant(at)) return no(400, "invalid_cutoff");
+  const list = await accepted(db, book_id, policy_id), p = inForceAt(list, at);
+  if (!p) return none(list, at);
   const evaluation = evaluatePolicy(p.policy, positions, { at });
   return { ok: true, policy_digest: p.policy_digest, positions_digest: digestOf(positions), ...withExceptions(evaluation, await exceptionsOf(db, book_id, policy_id, p.version), { now: time }) };
 }

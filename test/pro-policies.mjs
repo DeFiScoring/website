@@ -79,6 +79,66 @@ console.log("a policy revision");
   check("the database refuses a second successor of one version", /UNIQUE/.test(race), race);
 }
 
+console.log("a version that starts later");
+{
+  const { db, book_id } = await setup();
+  const propose = (more = {}) => P.proposeRevision(db, { book_id, actor: "u-owner", policy: { ...POLICY, ...more }, now: NOW });
+  const inForce = (now) => P.policyInForce(db, { book_id, policy_id: POLICY.id, actor: "u-owner", now });
+  const on = (at, positions, now = at) => P.reviewPolicy(db, { book_id, policy_id: POLICY.id, actor: "u-owner", positions, at, now });
+  await propose(); await accept(db, book_id, 1, book(81));
+  await ask(db, book_id, { expires_at: day(30) });
+  await P.decideException(db, { exception_id: "ex1", to: "approved", actor: "u-reviewer", reason: "Until the rebalance.", now: NOW });
+
+  await propose({ threshold: { percent: "70", op: "gt" }, effective_from: day(30) });
+  const seen = await P.previewRevision(db, { book_id, policy_id: POLICY.id, version: 2, actor: "u-reviewer", positions: book(75), at: AT, now: NOW });
+  check("its dry run tests it as of its start, against the version it replaces", seen.tested_as_of === day(30) && row(seen.comparison.proposed)?.state === "breach" && row(seen.comparison.current)?.state === "clear" && seen.comparison.changes.find((c) => c.key === "issuer-x").changed, seen);
+  const a2 = await accept(db, book_id, 2, book(75)), today = await on(NOW, book(81));
+  check("accepting it leaves today's limit and today's exception in place", a2.ok && today.policy_version === 1 && row(today)?.state === "breach" && row(today).excepted === true, today);
+  const now1 = await inForce(NOW);
+  check("the version in force is the old one, and the next one is announced with its date", now1.version === 1 && now1.next?.version === 2 && now1.next.effective_from === day(30), now1);
+  const asked = await ask(db, book_id, { exception_id: "ex2" }), ok = await P.decideException(db, { exception_id: "ex2", to: "approved", actor: "u-reviewer", reason: "Fine.", now: NOW });
+  check("an exception to today's limit can still be asked for and approved", asked.ok && asked.policy_version === 1 && ok.ok, { asked, ok });
+  await ask(db, book_id, { exception_id: "ex3", expires_at: day(30) });
+
+  const ms = (n, d) => new Date(T0 + n * DAY + d).toISOString();
+  const last = await on(ms(30, -1), book(75)), first = await on(day(30), book(75));
+  check("one millisecond before the start the old limit applies, and at the start the new one", last.policy_version === 1 && row(last).state === "clear" && first.policy_version === 2 && row(first).state === "breach" && row(first).exception === null, { last, first });
+  check("the version in force changes at the same instant", (await inForce(ms(30, -1))).version === 1 && (await inForce(day(30))).version === 2 && (await inForce(day(30))).next === null, null);
+  const past = await on(day(5), book(81), day(40));
+  check("an older portfolio reviewed later is tested by the limit of its own date", past.policy_version === 1 && past.at === day(5) && row(past).state === "breach", past);
+  const lateAsk = await ask(db, book_id, { exception_id: "ex4", at: day(5), now: day(40), expires_at: day(45) }), lateOk = await P.decideException(db, { exception_id: "ex3", to: "approved", actor: "u-reviewer", reason: "x", now: day(30) });
+  check("a portfolio from before the limit started cannot support an exception to it", !lateAsk.ok && lateAsk.reason === "portfolio_outside_policy_dates" && lateAsk.policy_version === 2 && !lateOk.ok, { lateAsk, lateOk });
+
+  const interim = await propose({ threshold: { percent: "90", op: "gt" } }), dry = await P.previewRevision(db, { book_id, policy_id: POLICY.id, version: interim.version, actor: "u-reviewer", positions: book(81), at: AT, now: NOW });
+  check("a dry run compares with the version it replaces on that date, not with one still to start", dry.ok && dry.tested_as_of === AT && dry.comparison.current?.policy_version === 1 && row(dry.comparison.current)?.state === "breach", dry);
+
+  const v3 = await propose({ threshold: { percent: "60", op: "gt" }, effective_from: day(10), effective_to: day(20) }), a3 = await accept(db, book_id, v3.version, book(65));
+  check("the next proposal is based on the last accepted version, started or not", v3.based_on === 2 && a3.ok, { v3, a3 });
+  const at15 = await on(day(15), book(65)), at20 = await on(day(20), book(81)), at35 = await inForce(day(35)), now3 = await inForce(NOW);
+  check("a newer version replaces every older one from its start, including one that had not started", at15.policy_version === 4 && row(at15).state === "breach" && now3.version === 1 && now3.next.version === 4 && now3.next.effective_from === day(10), { at15, now3 });
+  check("when it ends, no older limit comes back by itself: the answer says none is in force, never clear", !at20.ok && at20.reason === "no_policy_in_force" && !("decisions" in at20) && at35.reason === "no_policy_in_force" && at35.next === null, { at20, at35 });
+  const v0 = await setup("u-second", db), first0 = { ...POLICY, owner: "u-second", effective_from: day(3) };
+  await P.proposeRevision(db, { book_id: v0.book_id, actor: "u-second", policy: first0, now: NOW }); await accept(db, v0.book_id, 1, book(81));
+  const soon = await P.policyInForce(db, { book_id: v0.book_id, policy_id: POLICY.id, actor: "u-second", now: NOW });
+  check("a first policy that has not started is not in force, and its start is named", !soon.ok && soon.reason === "no_policy_in_force" && soon.next.effective_from === day(3), soon);
+}
+{
+  // Every order of starts and ends, against a direct reading of the rule, one day at a time.
+  let seed = 827, bad = null, tested = 0;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  for (let i = 0; i < 2000 && !bad; i++) {
+    const list = Array.from({ length: 1 + rnd(5) }, (_, k) => { const from = rnd(12), to = rnd(3) ? null : from + 1 + rnd(6); return { version: k + 1, from, to, policy: { effective_from: day(from), effective_to: to === null ? null : day(to) } }; });
+    const at = (t) => { let v = null; for (const r of list) if (r.from <= t) v = r; return v && (v.to === null || t < v.to) ? v.version : null; };
+    const top = (t) => { let v = null; for (const r of list) if (r.from <= t) v = r; return v?.version ?? null; };
+    for (let t = -1; t < 20; t++) {
+      let next = null; for (let u = t + 1; u < 20 && next === null; u++) if (top(u) !== top(u - 1)) next = top(u);
+      const got = [P.inForceAt(list, day(t))?.version ?? null, P.nextAfter(list, day(t))?.version ?? null];
+      tested++; if (got[0] !== at(t) || got[1] !== next) bad = { list, t, got, want: [at(t), next] };
+    }
+  }
+  check(`the version in force and the next one match a day-by-day reading of the rule (${tested} dates)`, !bad && tested === 42000, bad);
+}
+
 console.log("an exception");
 {
   const { db, book_id } = await setup();
