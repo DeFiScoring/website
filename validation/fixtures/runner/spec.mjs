@@ -32,7 +32,7 @@ export function spec({ eventSubjects, model, folds = null, embargo_days = 5, hor
     step_seconds: DAY,
     embargo_seconds: embargo_days * DAY,
     horizon_seconds: horizon_days * DAY,
-    regimes: { version: "fixture-regime-1", frozen: true, labels: ["all"], classify: () => "all" },
+    regimes: { version: "fixture-regime-1", frozen: true, labels: ["all"], params: {}, classify: () => "all" },
     warning_rule: { min_severity: Number.MAX_SAFE_INTEGER },
     outcome: { definition_version: "fixture-event-1", label: (_e, s) => (eventSubjects.has(s) ? [{ type: "fixture_event", start: day(EVENT_DAY, "00:00") }] : []) },
     min_events: 3, min_subjects: 10,

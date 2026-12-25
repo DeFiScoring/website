@@ -4,7 +4,7 @@
 // The site and the Worker bundle are built ONCE, in deploy.yml's credential-
 // free `build` job, by the same dry-run gate pull requests run
 // (scripts/check-dryrun.mjs). The `upload` job — the only one holding the
-// Cloudflare token — must not run Jekyll, Bundler or any other build tool: in
+// Cloudflare token — must not run the site build or any other build tool: in
 // wrangler.jsonc `build.command` runs inside `wrangler deploy` and inherits
 // its environment, token included, and wrangler has no flag to skip it. So
 // the upload job deploys with a derived config that has no `build` key, and

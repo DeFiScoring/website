@@ -7,7 +7,8 @@
 // measured fit time and memory. No model is activated; no real data is used.
 import {
   simulate, toEntries, tailRiskAt, fitGarch11, fitGjrT, fitGpd, thresholdStability, realizedVol, varEs,
-  assertLabelled, UnlabelledFigureError, exceedanceBacktest, compareWithBaseline, resultHash, kupiec,
+  assertLabelled, UnlabelledFigureError, exceedanceBacktest, compareWithBaseline, resultHash, kupiec, christoffersen,
+  mcneilFrey, studentSf, gpdVarEs,
   REFERENCE_PARAMS, REPORT_LANGUAGE, normInv,
 } from "../scripts/validation/tail-risk.mjs";
 import { lintReportText } from "../scripts/validation/walk-forward.mjs";
@@ -129,7 +130,8 @@ const full = tailRiskAt(long, { subject_id: "SYN-GARCH", as_of: asOf });
 {
   const flat = toEntries("SYN-FLAT", new Array(800).fill(0));
   const o = tailRiskAt(flat, { subject_id: "SYN-FLAT", as_of: after(lastTime(flat), 0.5), methods: ["garch11", "fhs_garch11"] });
-  check("degenerate series: GARCH fit fails and yields no number", ["garch11", "fhs_garch11"].every((m) => o.methods[m].state === "fit_failed" && !o.methods[m].figures && !o.methods[m].params), o.methods);
+  check("degenerate series: GARCH fit fails and yields no number", fitGarch11(new Array(800).fill(0)).ok === false && fitGjrT(new Array(800).fill(0)).ok === false
+    && ["garch11", "fhs_garch11"].every((m) => o.methods[m].state === "withheld" && !o.methods[m].figures && !o.methods[m].params), o.methods);
 }
 
 // --- exceedance backtests and the baseline comparison -----------------------------------
@@ -157,6 +159,61 @@ const bt = {};
   check("Kupiec: exactly nominal exceedances give LR 0 and p = 1", Math.abs(k.lr) < 1e-9 && Math.abs(k.p_value - 1) < 1e-6, k);
   const k2 = kupiec([...new Array(970).fill(false), ...new Array(30).fill(true)], 0.99);
   check("Kupiec: three times nominal exceedances are rejected at 1%", k2.p_value < 0.01, k2);
+}
+
+// --- separate reference, ties, horizon (scripts/oracle/tail_risk_oracle.py, frozen) ---------
+{
+  const ref = JSON.parse(fs.readFileSync(new URL("./fixtures/tail-risk-oracle.json", import.meta.url), "utf8"));
+  const num = (f) => { const [a, b = "1"] = f.split("/"); return Number(a) / Number(b); };
+  const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+  const h = ref.historical.filter((c) => { const v = varEs(c.thousandths.map((x) => x / 1000), Number(c.level)); return !near(v.var, num(c.var), 1e-12) || !near(v.es, num(c.es), 1e-12); });
+  check(`historical VaR and ES agree with exact fractions on ${ref.historical.length} samples, many with ties`, ref.historical.length === 60 && !h.length, h[0]?.level);
+  check("Student t tail areas agree with numerical integration", ref.student_t.every((c) => near(studentSf(c.t, c.df), c.sf, 1e-9)));
+  check("generalized Pareto VaR and ES agree with numerical integration", ref.gpd.every((c) => { const g = gpdVarEs(c, c.level); return near(g.var, c.var, 1e-8) && near(g.es, c.es, 1e-6); }),
+    ref.gpd.map((c) => [c.xi, c.level, gpdVarEs(c, c.level).es, c.es]));
+  check("Kupiec and Christoffersen ratios agree with the reference", ref.coverage.every((c) => {
+    const hits = Array.from({ length: c.n }, (_, i) => c.hit_days.includes(i));
+    const k = kupiec(hits, Number(c.level));
+    return near(k.lr, c.kupiec_lr, 1e-8) && near(k.p_value, c.kupiec_p, 1e-6) && near(christoffersen(hits, Number(c.level)).lr_ind, c.independence_lr, 1e-8);
+  }));
+
+  const tied = varEs([...new Array(980).fill(0), ...new Array(20).fill(0.1)], 0.975);
+  check("a price that rarely moves: 20 losses of 10% in 1000 days give ES(97.5%) = 8%, not 0.2%", tied.var === 0 && near(tied.es, 0.08, 1e-12), tied);
+
+  const from = Date.parse("2020-01-01T00:00:00Z");
+  const every = (hours, r, source = () => "synthetic") => { let p = 100; return [0, ...r].map((x, i) => { p *= Math.exp(x); const t = new Date(from + i * hours * 3600e3).toISOString();
+    return { kind: "observation", subject_id: "SYN-I", source: source(i), dataset: "price", observed_at: t, ingested_at: t, value: p, status: "ok" }; }); };
+  const run = (e, o = {}) => tailRiskAt(e, { subject_id: "SYN-I", as_of: after(lastTime(e), 0.1), ...o });
+  const none = (o, reason) => Object.values(o.methods).every((m) => m.state === "withheld" && m.reason === reason && !m.figures);
+  const r = simulate(P.constant, 1200, 71);
+  check("hourly prices are refused, not read as daily returns", none(run(every(1, r)), "series_not_daily"));
+  check("a price every second day is refused too; daily prices with one two-day step are used and the step is counted",
+    none(run(every(48, r.slice(0, 400))), "series_not_daily") && (() => { const o = run(toEntries("SYN-I", r, { skip: [600] })); return o.series.state === "ok" && o.series.multi_day_returns === 1 && o.methods.historical.state === "assessed"; })());
+  const mixed = every(24, r, (i) => (i % 2 ? "a" : "b"));
+  check("two sources are never joined into one series; naming one is required", none(run(mixed), "source_not_chosen"));
+  const flat = every(24, new Array(600).fill(0));
+  check("a price that never changed gives no figure, not a loss of 0", none(run(flat), "price_never_changed"));
+  const lateStart = run(every(24, [...new Array(30).fill(0), ...r.slice(0, 900)]), { methods: ["fhs_ewma", "historical"] });
+  check("a filter with no variance at the start fails and gives no number; the plain historical figure stands",
+    lateStart.methods.fhs_ewma.state === "fit_failed" && !lateStart.methods.fhs_ewma.figures && lateStart.methods.historical.state === "assessed", lateStart.methods.fhs_ewma);
+
+  const weekly = r.map((_, i) => i).filter((i) => i > 100 && i % 7 === 0).map((i) => new Date(from + i * 864e5 + 36e5 * 12).toISOString());
+  const w = exceedanceBacktest(toEntries("SYN-I", r), { subject_id: "SYN-I", decision_times: weekly, method: "realized_vol", level: 0.99, params: { ...REFERENCE_PARAMS, backtest_min_obs: 5 } });
+  check("a week's loss is not scored against a one-day figure", w.n === 0 && w.state === "insufficient" && w.abstained_wrong_horizon === weekly.length - 1, w);
+
+  const day = (loss, sigma = 0.01) => ({ loss, var: 0.03, es: 0.04, sigma });
+  const three = mcneilFrey([day(0.05), day(0.055), day(0.06)]);
+  check("ES backtest with three exceedances uses t with 2 degrees of freedom: p = 0.0176, not 0.0000001", near(three.t, 5.196152422706636, 1e-9) && Math.abs(three.p_value - 0.0175) < 5e-4, three);
+  check("equal residuals, and days with no scale, give no test result", mcneilFrey([day(0.05), day(0.05)]).p_value === null && mcneilFrey([day(0.05), day(0.06, null)]).n === 1);
+
+  const g = { ok: true, u: 0.03, xi: 0.1, beta: 0.01, n: 1000, n_exceed: 50 };
+  check("a level below the fitted threshold has no figure, and neither has a tail with no finite mean",
+    gpdVarEs(g, 0.9).var === null && gpdVarEs(g, 0.9).reason === "level_below_threshold" && gpdVarEs({ ...g, xi: 1 }, 0.99).es === null);
+  const heavy = every(24, simulate({ kind: "student", nu: 4, scale: 0.02 }, 1100, 72));
+  const low = run(heavy, { methods: ["pot_gpd"], params: { ...REFERENCE_PARAMS, levels: [0.9, 0.99] } }).methods.pot_gpd;
+  check("tail fit: the refused level is listed with its reason", low.figures.length === 1 && low.levels_without_figure[0].level === 0.9 && low.levels_without_figure[0].reason === "level_below_threshold", low);
+  const st = thresholdStability(simulate({ kind: "student", nu: 4, scale: 0.02 }, 1000, 73).map((x) => -x), [0.9, 0.95, 0.99], 0.95);
+  check("a threshold that could not be fitted leaves stability open (null), never 'stable'", st.rows.some((x) => x.failed) && st.stable !== true, st);
 }
 
 // --- language ------------------------------------------------------------------------------

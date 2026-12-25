@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { build, chunks, update } from '../tools/intel/code/index.mjs';
@@ -8,7 +9,7 @@ import { canonical, HELDOUT_FLAGS, sha256, runBenchmark } from '../tools/intel/l
 import { assembleContext, digestOf } from '../tools/intel/lib/context.js';
 import { createStore, ingest } from '../tools/intel/lib/crosswalk.js';
 import { HELDOUT_MANIFEST, HELDOUT_TASK, heldoutReferences, openHeldoutDataset, pinHeldoutDataset } from '../tools/intel/lib/heldout-datasets.js';
-import { gateHeldoutUse } from '../tools/intel/lib/heldout-policy.js';
+import { gateHeldoutUse, isHeldoutPath } from '../tools/intel/lib/heldout-policy.js';
 import { createLedger, recordRight, evaluate } from '../tools/intel/lib/rights.js';
 import { createMockRuntime } from '../tools/intel/lib/routing.js';
 import { defaultPolicy, planLaunch } from '../tools/intel/sandbox/sandbox.mjs';
@@ -275,6 +276,21 @@ check('INT-054 integration keeps scorer canaries out of runtime requests', () =>
   assert.equal(runtimeCalls, tasks.tasks.length);
   assert.equal(leakedAtRuntime, false);
   assert.equal(bench.record.provenance.evidence_status, 'not_capability_evidence');
+});
+
+check('a repeated key in a task document is refused', () => {
+  const text = readFileSync(new URL('../tools/intel/bench/tasks.synthetic.v1.json', import.meta.url), 'utf8');
+  assert.throws(() => pinHeldoutDataset(text.replace('"may_index": false', '"may_index": true, "may_index": false'), answerText));
+  assert(pinHeldoutDataset(text, answerText));
+});
+check('no checked-in document marked may_index:false sits where the index would take it', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.json'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const marked = files.filter((file) => {
+    try { return JSON.parse(readFileSync(join(root, file), 'utf8'))?.metadata?.may_index === false; } catch { return false; }
+  });
+  assert(marked.length >= 4, marked.join());
+  assert.deepEqual(marked.filter((file) => !isHeldoutPath(file)), []);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
