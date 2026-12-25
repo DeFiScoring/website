@@ -176,7 +176,7 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
     "test/v1-payloads.mjs": "nostore", "test/lib/provider-faults.mjs": "nostore",
     "test/validation-ops-adapter.mjs": "untimed", "test/release-candidates.mjs": "untimed",
     "test/ingest-market-sink.mjs": "other", "test/ingest-market.mjs": "other", "test/source-trace.mjs": "other",
-    "test/pro-acceptance.mjs": "other", "test/pro-review.mjs": "other", "test/pro-storage.mjs": "other",
+    "test/pro-acceptance.mjs": "other", "test/pro-review.mjs": "other", "test/pro-storage.mjs": "other", "test/client-books.mjs": "other", "test/issue-queue.mjs": "other",
     "test/provider-matrix.mjs": "untimed",
     "test/evidence-store.mjs": "other", "test/workerd-evidence.mjs": "other", "test/evidence-runtime.mjs": "other", "test/lib/replay.mjs": "other", "test/lib/fake-r2.mjs": "other",
     "test/gas-route.mjs": "untimed", "test/lib/cohorts-d1-checks.mjs": "fails",

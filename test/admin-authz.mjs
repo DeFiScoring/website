@@ -39,6 +39,7 @@ import { STEP_UP_POLICY, policyFor, checkStepUp, issueChallenge, verifyChallenge
 import { revokeAllRoles, changeRole, loadAssignments } from "../worker/lib/roles.js";
 import { handleAdminRoleGrant, handleAdminRoleRevoke, handleAdminRolesMe } from "../worker/handlers/admin/roles.js";
 import { handleAdminCredentialAdd } from "../worker/handlers/admin/credentials.js";
+import { GOVERNANCE_ROUTES } from "../worker/handlers/admin/governance.js";
 import { handleAdminNodeRegister, handleAdminNodeTransition } from "../worker/handlers/admin/nodes.js";
 import { planBackfill } from "../worker/lib/backfill.js";
 import worker from "../worker/index.js";
@@ -83,9 +84,11 @@ const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|su
 
 // ---- coverage guard: router ↔ table ↔ matrix ---------------------------------
 const indexSrc = fs.readFileSync("worker/index.js", "utf8");
-const routed = new Set([...indexSrc.matchAll(/return (handleAdmin\w+)\(/g)].map((m) => m[1]));
+const routed = new Set([...indexSrc.matchAll(/(?:return|const res = await) (handleAdmin\w+)\(/g)].map((m) => m[1]));
 const tabled = new Set(ROUTES.map((r) => r.handler));
-const untabled = [...routed].filter((h) => !tabled.has(h) && !STEP_UP.includes(h));
+// Staff roles and the owner's lifecycle go through one dispatcher with its own table, off by default; its cells are below.
+const DISPATCHERS = ["handleAdminGovernance"];
+const untabled = [...routed].filter((h) => !tabled.has(h) && !STEP_UP.includes(h) && !DISPATCHERS.includes(h));
 const unrouted = [...tabled].filter((h) => !routed.has(h));
 
 // ---- harness -----------------------------------------------------------------
@@ -498,6 +501,167 @@ const assign = (p, role, extra = {}) => db.prepare(
     lib.lastOwner += 4;
   }
 
+  // Route level (#239, #240, #243): the same handlers through worker/index.js. Every principal is sent to every
+  // governance route, then one owner's whole life is played through the router on a fresh database.
+  const gov = { cells: 0 };
+  {
+    const gEnv = { ...env, ADMIN_ROLES_API_ENABLED: "true", ADMIN_BOOTSTRAP_ADDRESS: addrFor(0xee), DEFI_CACHE: null };   // no cache, so no rate limit here
+    const bodyFor = { "roles.grant": { role_id: "analyst" }, "nominee": {}, "beneficiary": { kind: "lost_key", subject_owner_id: "nobody", record_ref: "fixture-ref" } };
+    const target = await signIn(n++), owner = await signIn(n++);   // the first owner fixture was revoked above
+    await assign(target, "analyst"); await assign(owner, "owner");
+    const people = principals.map((p) => (p.name === "owner" ? { ...p, cookie: owner.cookie } : p));
+    const held = (await db.prepare("SELECT id FROM role_assignments WHERE principal_id = ? AND status = 'active'").bind(target.id).first()).id;
+    const send = (r, p, id, e = gEnv) => call(r.path.replace("{id}", id), { cookie: p.cookie, method: r.method, e,
+      body: r.method === "GET" ? undefined : { reason: "authz fixture: route cell", expires_at: null, principal_id: target.id, ...bodyFor[r.action] } });
+    const rows = async () => JSON.stringify((await db.prepare("SELECT id, status, expires_at, scope_json FROM role_assignments ORDER BY id").all()).results);
+
+    check("governance · every route's action is a declared permission or a named fixed rule",
+      GOVERNANCE_ROUTES.every((r) => PERMISSIONS[r.action] || ["self", "nominee", "beneficiary"].includes(r.action)), GOVERNANCE_ROUTES.map((r) => r.action));
+    for (const value of [undefined, "", "false", "1", "TRUE"]) {
+      const e = { ...gEnv, ADMIN_ROLES_API_ENABLED: value }, got = [];
+      for (const r of GOVERNANCE_ROUTES) got.push((await send(r, owner, held, e)).status);
+      check(`governance · switch ${JSON.stringify(value) ?? "unset"}: all ${GOVERNANCE_ROUTES.length} paths are unknown, even to an owner`, got.every((x) => x === 404), got);
+    }
+    // Refusals first: none of these may change an assignment.
+    const start = await rows();
+    for (const p of people) {
+      for (const r of GOVERNANCE_ROUTES) {
+        const may = p.roles.some((role) => MATRIX[role].includes(r.action));
+        if (may) continue;   // allowed cells below
+        // Someone without a role reaches the two fixed rules: not the nominee; no waiting period, so no recovery.
+        const want = p.expect === "401" ? 401 : r.action === "self" ? 200 : r.action === "beneficiary" ? 503 : 403;
+        for (const id of r.path.includes("{id}") ? [held, "no_such_id"] : ["-"]) {
+          const res = await send(r, p, id);
+          check(`governance · ${p.name} × ${r.method} ${r.path} (${id === held ? "real id" : id}) [${r.action}] → ${want}`, res.status === want
+            && !/"matrix"|"assignments?"|assignment_not_found|"bootstrap"/.test(res.text), [res.status, res.text.slice(0, 160)]);
+          gov.cells++;
+        }
+      }
+    }
+    check("governance · no refusal changed an assignment", (await rows()) === start, null);
+    const mine = JSON.parse((await call("/api/admin/roles/me", { cookie: byRole.auditor.cookie, e: gEnv })).text);
+    check("governance · roles/me answers about the caller only: the auditor's own permissions", mine.permissions.slice().sort().join() === MATRIX.auditor.slice().sort().join(), mine);
+    // The legacy flag holder of today gets nothing here in any mode it is read in.
+    for (const mode of ["legacy", "dual"]) {
+      const got = [];
+      for (const r of GOVERNANCE_ROUTES.filter((x) => PERMISSIONS[x.action])) got.push((await send(r, legacy, held, { ...gEnv, AUTHZ_MODE: mode })).status);
+      check(`governance · AUTHZ_MODE=${mode}: the admin flag opens no role, owner or recovery route`, got.every((x) => x === 403), got);
+    }
+    for (const r of GOVERNANCE_ROUTES.filter((x) => MATRIX.owner.includes(x.action))) {
+      const res = await send(r, owner, "no_such_id");
+      const want = r.action === "recovery.execute" ? 503 : r.path.includes("{id}") ? (r.path.endsWith("revoke-all") ? 409 : 404) : r.method === "GET" ? 200 : 409;
+      check(`governance · owner × ${r.method} ${r.path} (nothing to act on) → ${want}`, res.status === want, [res.status, res.text.slice(0, 160)]);
+      gov.cells++;
+    }
+    const wrong = await call("/api/admin/roles", { cookie: owner.cookie, method: "DELETE", e: gEnv });
+    check("governance · another method on a known path → 405", wrong.status === 405, wrong);
+    const odd = await call("/api/admin/roles/assignments/" + encodeURIComponent("a/../b") + "/revoke", { cookie: owner.cookie, method: "POST", body: { reason: "x" }, e: gEnv });
+    check("governance · an id that is not an id → 404", odd.status === 404, odd);
+    const lim = { ...gEnv, DEFI_CACHE: new KV() }, seen = [];
+    const failures = async () => (await db.prepare("SELECT COUNT(*) AS c FROM admin_audit_log WHERE action = 'owner.bootstrap'").first()).c;
+    const boots = await failures();
+    for (let i = 0; i < 35; i++) seen.push((await call("/api/admin/owner/bootstrap", { cookie: noRole.cookie, method: "POST", body: { reason: "again" }, e: lim })).status);
+    check("governance · repeated attempts from one place stop at 30 a minute, so refusals cannot fill the audit log",
+      seen.slice(0, 30).every((x) => x === 403) && seen.slice(30).every((x) => x === 429) && (await failures()) - boots === 30, [seen, (await failures()) - boots]);
+  }
+  {
+    // One life, only through the router: ceremony → grant → change → last-owner refusal → second owner → revocation.
+    const e = { ...env, HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ADMIN_ROLES_API_ENABLED: "true", STEP_UP_ENFORCE: "all", ADMIN_BOOTSTRAP_ADDRESS: addrFor(1) };
+    const d = e.HEALTH_DB;
+    const send = async (p, method, path, body) => { const r = await call(path, { cookie: p.cookie, method, body, e: { ...e, DEFI_CACHE: null } }); return { status: r.status, json: JSON.parse(r.text) }; };
+    const enter = async (k) => {
+      const address = addrFor(k), nonce = JSON.parse((await call("/api/auth/nonce?address=" + address, { e })).text);
+      const msg = ["defiscoring.com wants you to sign in with your Ethereum account:", nonce.address_checksum, "", "Sign in to DeFi Scoring.", "",
+        "URI: https://defiscoring.com/", "Version: 1", "Chain ID: 1", "Nonce: " + nonce.nonce, "Issued At: " + iso(Date.now())].join("\n");
+      const r = await worker.fetch(new Request(ORIGIN + "/api/auth/verify", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ message: msg, signature: sign(msg, k) }) }), e, ctx);
+      return { n: k, id: (await d.prepare("SELECT id FROM users WHERE primary_wallet = ?").bind(address).first()).id, cookie: (r.headers.get("set-cookie") || "").split(";")[0] };
+    };
+    const confirm = async (p, action, resource, payload) => {
+      const c = await send(p, "POST", "/api/admin/step-up/challenge", { action, resource, payload });
+      if (c.status !== 201) return c;
+      const v = await send(p, "POST", "/api/admin/step-up/verify", { challenge_id: c.json.challenge_id, signature: sign(c.json.statement, p.n) });
+      return v.json.step_up_grant || v.json.grant_id || v;
+    };
+    const count = async (sql, ...a) => (await d.prepare(sql).bind(...a).first()).c;
+    const [first, second, staff] = [await enter(1), await enter(2), await enter(3)];
+    const A = "/api/admin/roles/assignments";
+    const grantBody = (p, role_id, extra = {}) => ({ principal_id: p.id, role_id, reason: "life: grant", ...extra });
+    const payload = (role_id) => ({ role_id, scope: null, expires_at: null });
+
+    let r = await send(first, "POST", A, grantBody(staff, "analyst"));
+    check("life · before the ceremony nobody, the nominee included, can grant a role", r.status === 403 && r.json.error === "forbidden", r);
+    r = await send(first, "POST", "/api/admin/owner/bootstrap", { reason: "life: first owner" });
+    check("life · the ceremony needs a confirmation", r.status === 403 && r.json.error === "step_up_required", r);
+    const boot = await confirm(first, "roles.grant", { principal_id: first.id }, { role_id: "owner", bootstrap: true });
+    r = await send(second, "POST", "/api/admin/owner/bootstrap", { reason: "life: someone else", step_up_grant: boot });
+    check("life · someone else cannot use the nominee's confirmation", r.status === 403 && r.json.error === "not_nominated", r);
+    r = await send(first, "POST", "/api/admin/owner/bootstrap", { reason: "life: first owner", step_up_grant: boot });
+    check("life · the nominee becomes the first owner", r.status === 201, [boot, r]);
+    const firstA = r.json.assignment_id;
+    r = await send(first, "GET", "/api/admin/owner/status");
+    check("life · status: one owner", r.status === 200 && r.json.state === "one_owner", r);
+
+    r = await send(first, "POST", A, grantBody(staff, "analyst"));
+    check("life · a grant needs its own confirmation", r.status === 403 && r.json.error === "step_up_required", r);
+    let g = await confirm(first, "roles.grant", { principal_id: staff.id }, payload("analyst"));
+    r = await send(first, "POST", A, grantBody(staff, "support", { step_up_grant: g }));
+    check("life · a confirmation for one role does not grant another", r.status === 403, r);
+    r = await send(first, "POST", A, grantBody(second, "analyst", { step_up_grant: g }));
+    check("life · … nor the same role to someone else", r.status === 403, r);
+    r = await send(first, "POST", A, grantBody(staff, "analyst", { step_up_grant: g }));
+    check("life · the confirmed grant is made", r.status === 201, r);
+    const staffA = r.json.assignment?.id;
+    r = await send(first, "POST", `${A}/${staffA}/revoke`, { reason: "life: replay", step_up_grant: g });
+    check("life · a used confirmation is not accepted again", r.status === 403, r);
+    r = await send(staff, "GET", "/api/admin/users");
+    check("life · the new analyst reads what an analyst may", r.status === 200, r.status);
+    r = await send(staff, "GET", "/api/admin/roles");
+    check("life · … and not the role list", r.status === 403, r.status);
+
+    g = await confirm(first, "roles.revoke", { assignment_id: firstA }, {});
+    r = await send(first, "POST", `${A}/${firstA}/revoke`, { reason: "life: leave", step_up_grant: typeof g === "string" ? g : undefined });
+    check("life · an owner cannot revoke their own role", r.status === 403 && /self_revoke/.test(r.json.reason || ""), r);
+    // A second owner whose role ends is not a durable owner, so the first is still the last one.
+    const soon = Date.now() + 3_600_000;
+    g = await confirm(first, "roles.grant", { principal_id: second.id }, { role_id: "owner", scope: null, expires_at: soon });
+    r = await send(first, "POST", A, grantBody(second, "owner", { expires_at: soon, step_up_grant: g }));
+    check("life · a second owner with an end date is granted", r.status === 201, r);
+    const secondA = r.json.assignment?.id;
+    g = await confirm(second, "roles.revoke", { assignment_id: firstA }, {});
+    r = await send(second, "POST", `${A}/${firstA}/revoke`, { reason: "life: last owner", step_up_grant: g });
+    check("life · route-level last owner: revoking the only lasting owner → 409 last_owner, still active, refusal recorded",
+      r.status === 409 && r.json.error === "last_owner" && await count("SELECT COUNT(*) c FROM role_assignments WHERE id = ? AND status = 'active'", firstA) === 1
+        && await count("SELECT COUNT(*) c FROM admin_audit_log WHERE outcome = 'failed' AND target_id = ? AND after_json LIKE '%last_owner%'", firstA) === 1, r);
+    g = await confirm(second, "roles.revoke", { principal_id: first.id }, { all: true });
+    r = await send(second, "POST", `/api/admin/roles/principals/${first.id}/revoke-all`, { reason: "life: last owner", step_up_grant: g });
+    check("life · route-level last owner: revoking all of their roles → 409 last_owner", r.status === 409 && r.json.error === "last_owner", r);
+    g = await confirm(first, "roles.grant", { assignment_id: secondA }, { expires_at: null });
+    r = await send(first, "PATCH", `${A}/${secondA}`, { expires_at: null, reason: "life: lasting", step_up_grant: g });
+    check("life · the end date is removed, with a confirmation", r.status === 200, r);
+
+    g = await confirm(first, "roles.revoke", { assignment_id: staffA }, {});
+    await d.prepare("UPDATE step_up_grants SET grant_expires_at = ? WHERE id = ?").bind(Date.now() - 1, g).run();
+    r = await send(first, "POST", `${A}/${staffA}/revoke`, { reason: "life: late", step_up_grant: g });
+    check("life · an expired confirmation revokes nothing", r.status === 403 && await count("SELECT COUNT(*) c FROM role_assignments WHERE id = ? AND status = 'active'", staffA) === 1, r);
+    g = await confirm(first, "roles.revoke", { assignment_id: staffA }, {});
+    r = await send(first, "POST", `${A}/${staffA}/revoke`, { reason: "life: done", step_up_grant: g });
+    check("life · the analyst's role is revoked", r.status === 200, r);
+    r = await send(staff, "GET", "/api/admin/users");
+    check("life · … and their session ends with it: the next request is 401", r.status === 401, r.status);
+    g = await confirm(second, "roles.revoke", { principal_id: first.id }, { all: true });
+    r = await send(second, "POST", `/api/admin/roles/principals/${first.id}/revoke-all`, { reason: "life: handover", step_up_grant: g });
+    check("life · with a second lasting owner the first can go", r.status === 200, r);
+    r = await send(first, "GET", "/api/admin/roles");
+    check("life · … and is signed out", r.status === 401, r.status);
+    r = await send(second, "POST", "/api/admin/owner/recovery", { kind: "lost_key", subject_owner_id: first.id, record_ref: "fixture-ref", reason: "life: recovery" });
+    check("life · recovery stays shut: no request table yet, and no waiting period decided", r.status === 503 && r.json.error === "recovery_store_unavailable", r);
+    const list = await send(second, "GET", "/api/admin/audit?limit=500&verify=1");
+    const wrote = await count("SELECT COUNT(*) c FROM admin_audit_log WHERE outcome = 'succeeded' AND step_up_json IS NOT NULL");
+    check("life · the six changes each have one succeeded row with its confirmation, and the audit chain verifies",
+      wrote === 6 && list.json.chain?.ok === true, [wrote, list.json.chain]);
+    gov.cells += 12;
+  }
+
   // Console parity (#244): only permitted sections, only held actions, the node console read-only.
   {
     const tabs = [...fs.readFileSync("admin/index.html", "utf8").matchAll(/data-tab="([a-z_]+)"/g)].map((m) => m[1]).sort();
@@ -522,16 +686,15 @@ const assign = (p, role, extra = {}) => db.prepare(
   // Route-level cells that wait for S03 to route the handlers (worker/index.js), counted so they are not forgotten.
   const stepUpUncovered = Object.entries(STEP_UP_POLICY).filter(([a, p]) => p.required && !stepUpCovered.has(a)).map(([a]) => a);
   const PENDING = [
-    ["route-level step-up cells through worker/index.js for roles, credentials and nodes (handler-level above), and cells for "
+    ["route-level step-up cells through worker/index.js for credentials and nodes (handler-level above), and cells for "
       + stepUpUncovered.join(", ") + " once a handler serves them", "#242, S03 routing"],
     ["403 identity_link_required for a privileged action without an active link", "#238 owner decision + identity-link module"],
-    ["route-level 409 last_owner on POST /api/admin/roles/assignments/{id}/revoke", "#243, S03 routing"],
     ["console renders from consoleView(GET /api/admin/roles/me) in a browser", "#244 console adoption"],
   ];
   if (waitingPolicy.length) PENDING.push([`step-up policy row for ${[...new Set(waitingPolicy)].join(", ")}`, "#242 STEP_UP_POLICY"]);
   const failed = results.filter((x) => !x.ok);
   console.log(`\nmatrix: ${counts.cells} cells (${counts.allowed} allowed, ${counts.denied} denied 403, ${counts.unauth} unauthenticated 401) across ${routedActions.size} actions and ${ROUTES.length} routes`);
-  console.log(`library-level cells: ${lib.stepUp} step-up, ${lib.identity} identity, ${lib.lastOwner} last owner, ${lib.console} console`);
+  console.log(`library-level cells: ${lib.stepUp} step-up, ${lib.identity} identity, ${lib.lastOwner} last owner, ${lib.console} console; ${gov.cells} governance route cells`);
   console.log(`pending route-level (${PENDING.length}): ` + PENDING.map(([d, i]) => `${d} [${i}]`).join("; "));
   console.log(`runtime: ${Date.now() - t0} ms`);
   console.log(`${results.length - failed.length}/${results.length} passed`);

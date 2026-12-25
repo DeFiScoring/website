@@ -157,6 +157,9 @@ action whose `STEP_UP_POLICY` row is `required: true`, assert the following:
 - with the window unset, the result is 403 `step_up_unavailable`;
 - a denied principal still gets 403 `forbidden`, because step-up never reveals more than the permission check.
 
+Status (2026-12-24): `roles.grant` and `roles.revoke` also run through the router, with a used, an expired and
+someone else's confirmation refused (`test/admin-authz.mjs`, "life").
+
 Status (2026-12-15): these four cells run in `test/admin-authz.mjs` for `users.admin_flag` through the router and
 for `roles.grant`, `roles.revoke`, `credentials.rotate`, `registry.endpoint.update`, `endpoint.quarantine` and
 `registry.endpoint.retire` through their handlers. Every handler answers a step-up refusal, `step_up_unavailable`
