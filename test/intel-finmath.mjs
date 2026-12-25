@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as F from "../tools/intel/lib/finmath.js";
+import * as N from "../tools/intel/lib/numref.js";
 import * as prodDecimal from "../worker/lib/decimal.js";
 import { roundHalfEven as capRoundHalfEven } from "../worker/lib/cap-math.js";
 import * as tailRisk from "../scripts/validation/tail-risk.mjs";
@@ -69,6 +70,18 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
 {
   const shifted = [1e9 + 4, 1e9 + 7, 1e9 + 13, 1e9 + 16];
   check("variance: shift-invariant at 1e9 offset (naive E[x^2]-E[x]^2 fails here)", F.variance(shifted) === 30, F.variance(shifted));
+  // Values so close to their mean that its rounding error is as large as the spread.
+  const tight = [85893556484.55124, 85893556484.55261, 85893556484.55254], want = N.ratToNumber(N.varianceRef(tight, 1));
+  check("variance: the rounding error of the mean is taken out", close(F.variance(tight), want, { rel: 1e-12 }) && F.variance([1e16, 1e16 + 2]) === 2 && F.variance([1, 1 + 2 ** -52]) === 2 ** -105, [F.variance(tight), want]);
+  const rnd = (() => { let a = 20261225; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+  let off = 0;
+  for (let i = 0; i < 400; i++) {
+    const base = 10 ** Math.floor(rnd() * 14), xs = Array.from({ length: 2 + Math.floor(rnd() * 8) }, () => base + Math.floor(rnd() * 8) * base * 2 ** -50);
+    const w = N.ratToNumber(N.varianceRef(xs, 1)), g = F.variance(xs);
+    if (w === 0 ? g !== 0 : Math.abs(g / w - 1) > 1e-12) off++;
+  }
+  check("variance: 400 samples a few steps apart agree with the exact fraction", off === 0, off);
+  check("ES: an alpha too small for its denominator to be a double still gives the average loss", [1.234567890123e-300, 1e-310, 5e-324].every((a) => close(F.historicalEs([1, 2, 3, -4], a), -0.5, { rel: 1e-15 })));
   check("variance: population ddof=0", F.variance([1, 2, 3, 4], { ddof: 0 }) === 1.25);
   check("stddev = sqrt(variance)", F.stddev([2, 4, 4, 4, 5, 5, 7, 9], { ddof: 0 }) === 2);
 }

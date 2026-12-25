@@ -26,7 +26,7 @@
  * defaults are PENDING, exactly as model-monitoring does. Nothing here
  * claims what a "safe" PSI or KS is.
  */
-import { canonicalJson, digest, plainSnapshot, trySnapshot, isIsoTime } from "./methodology.js";
+import { MethodologyError, canonicalJson, digest, plainSnapshot, trySnapshot, isIsoTime } from "./methodology.js";
 
 export const DRIFT_SCHEMA = "intel.drift-scan/2";
 export const ROUND_DP = 9;
@@ -198,6 +198,7 @@ export function driftScan(input) {
     });
   } catch (e) {
     if (e instanceof DriftError) return seal({ ...base, valid: false, problem: e.code, indicators: [] });
+    if (e instanceof MethodologyError) return seal({ ...base, valid: false, problem: `result_${e.code}`, indicators: [] });
     throw e;
   }
 }

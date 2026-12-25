@@ -24,9 +24,9 @@ what must hold for *every* position in a declared domain, generate a few
 hundred positions per invariant from a fixed seed (over-sampling the boundaries:
 0, 1, the largest value, one step at a scale, values exactly equal to a
 threshold), and report the smallest counterexample they can find. A mutation
-check then applies a fixed list of 48 mutants (17 written with the suite, 31
-from an independent review) and shows that each one is detected by an invariant
-in its own area. That is evidence about these 48 changes only: it does not show
+check then applies a fixed list of 65 mutants (17 written with the suite, 48
+from the later checks listed below) and shows that each one is detected by an invariant
+in its own area. That is evidence about these 65 changes only: it does not show
 that every realistic bug in the lending math would be caught. The review of the
 first version found 11 mutants that survived it; the invariants added since are
 listed below.
@@ -185,7 +185,8 @@ Where expected values come from:
   that shifts both sides equally is not seen there): PM-01, PM-02 and PM-12
   (monotonicity), PM-05 (scaling), PM-06 and LH-06 (permutation), LH-03 (each
   scope against itself computed alone, with only the scope count from the
-  reference), LH-04 (monotonicity part) and LH-08 (with and without duplicates).
+  reference), LH-04 (monotonicity part), LH-08 (with and without duplicates),
+  PM-14 (with and without the flag) and LH-10 (one row or two).
 
 ## Invariants and applicability
 
@@ -205,7 +206,8 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
 | PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | none |
 | PM-12 | Shock | HF non-increasing as the debt shock rises, non-decreasing as the threshold override rises | outcome `computed`; debt > 0; one shock varied at a time | none |
-| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, price not positive, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | none |
+| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, price not positive, unknown price status, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | none |
+| PM-14 | Bounds | debt counts in full: `collateral_enabled: false` on a debt leg changes nothing | outcome `computed`; debt > 0 | none |
 | LH-01 | Liquidation boundary | breached iff exact W < D, at_threshold iff equal, healthy iff greater | values ≤ 18 places (a quarter below 1 with ≤ 14 places, so nothing truncates and D < 1); no missing price; debt > 0; no shocks | DIV-002 |
 | LH-02 | Rounding direction | rounding is conservative except DIV-003: an exactly breached scope is never reported better; a worse state only within DIV-002 | 18-place values, 4-place thresholds (products below one step), collateral and debt shocks; a quarter of cases are `mirrorGen` scopes | DIV-002, DIV-003 |
 | LH-03 | Scope netting | one result per (protocol, account, isolated market); each scope equals itself computed alone; no cross-scope field | unique claim ids; scope identity from the reference | — |
@@ -215,6 +217,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | LH-07 | Applicability | missing price or threshold ⇒ scope `unknown`, no HF, every missing input counted; other scopes unaffected | missing = `null`, more than 18 places, or no threshold | — |
 | LH-08 | Scope netting | rows with one claim id that agree count once, in any order, and are listed in `duplicate_claims`; when they disagree, every scope they name is `unknown` and the id is in `conflicting_claims`; other scopes are unchanged | copies placed at random among the originals, sometimes with another scope or value | — |
 | LH-09 | Applicability | a negative value, a threshold outside [0, 1] or a shock below −100% ⇒ scope `unknown`, no HF, deficit or buffer, counted as missing, nothing added to the known totals; other scopes unaffected | one position, or one asset's shock, out of domain; 0, 1 and −100% are in domain | — |
+| LH-10 | Shock | a claim reported under several assets takes the worst shock named (lowest for collateral, highest for debt), in either order; a differing threshold is a dispute | one claim repeated under a second asset | — |
 | DEC-01 | Decimal rounding | `div(a, b, s)` is a/b rounded half even | b ≠ 0; s in [0, 20] | — |
 | DEC-02 | Decimal rounding | `add`, `sub`, `mul` exact; `cmp` is the sign; `round` half even; `normalize` canonical | canonical decimal strings | — |
 | DEC-03 | Decimal rounding | division by zero throws `RangeError`, however zero is written | b ∈ {0, 0.0, 0.000, −0} | — |
@@ -263,7 +266,7 @@ replay reports the entry as resolved and it moves to `fixed`.
 
 ## Mutation check
 
-58 mutants of the real modules, each applied alone to a temporary copy by
+65 mutants of the real modules, each applied alone to a temporary copy by
 `runMutants`; the suite is re-run with `--properties-only`. All 58 are detected
 in their own area at seed 1114 (the first 48 also at 2, 77 and 123456). The run takes about 30 s.
 
@@ -351,6 +354,18 @@ mutant depended on three of its checks. These four do:
 | W02 | Applicability | loan-health.js | a collateral shock of exactly −100% refused | LH-09 |
 | W03 | Applicability | loan-health.js | collateral with a threshold above 1 added to the known total | LH-09 |
 | W04 | Applicability | loan-health.js | a threshold above 1 counted as two missing inputs | LH-09 |
+
+Fourth check (2026-12-25). A review session wrote a list of mutants of
+position-math, loan-health and decimal. These five survived; PM-14, LH-10 and the unknown price
+status in PM-13 were added for them:
+
+| Id | Area | File | Change | Killed by (own area) |
+| --- | --- | --- | --- | --- |
+| X01 | Bounds | position-math.js | debt left out when the leg has `collateral_enabled: false` | PM-14 |
+| X02 | Shock | loan-health.js | the first of two shocks is taken, not the worst | LH-10 |
+| X03 | Shock | loan-health.js | the lowest shock is taken for debt | LH-10 |
+| X04 | Shock | loan-health.js | two thresholds for one claim are not a dispute | LH-10 |
+| X05 | Applicability | position-math.js | an unknown price status is computed through | PM-13 |
 
 No mutant targets PM-02 (Monotonicity) alone: every change that breaks
 monotonicity in this list also breaks conservation, bounds or a shock

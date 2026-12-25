@@ -22,3 +22,4 @@
   - Evaluation records outside their declared window are a leakage finding. Answers hidden by sentence ends, invisible characters or combining marks are found.
   - Malformed or throwing input is refused rather than thrown.
 - The gate now also refuses impossible collection, calibration and admission dates, records without a time, and drift values that contradict the counts stored beside them. The leakage scan is version 3. Pre-release versions sort by the SemVer 2.0 rules.
+- A role, hash or version inside a list is refused: it could pass as another person or hide a duplicate. An executed calibration must hold a number. The leakage scan refuses record fields it does not read, flags a record from the very start of the evaluation, and no longer throws on very large or long input.

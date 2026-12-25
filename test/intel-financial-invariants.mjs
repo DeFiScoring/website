@@ -128,6 +128,12 @@ const MUTANTS = [
   { id: "W02", area: "Applicability", file: LH_FILE, before: "t > S || sh === null || sh < -S", after: "t > S || sh === null || sh <= -S" },
   { id: "W03", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol++; if (t > S) gross += v ?? 0n; continue; }" },
   { id: "W04", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol += t > S ? 2 : 1; continue; }" },
+  // Third review (2026-12-25): these survived the 27-invariant version.
+  { id: "X01", area: "Bounds", file: PM_FILE, before: 'const debt = sum(per_leg.filter((l) => l.side === "debt")', after: 'const debt = sum(per_leg.filter((l) => l.side === "debt" && legs.find((x) => x.id === l.id).collateral_enabled !== false)' },
+  { id: "X02", area: "Shock", file: LH_FILE, before: "? b > a : b < a) ? b : a", after: "? false : false) ? b : a" },
+  { id: "X03", area: "Shock", file: LH_FILE, before: "p.side === 'debt' ? b > a : b < a", after: "b < a" },
+  { id: "X04", area: "Shock", file: LH_FILE, before: "p.side === 'debt' ? null : num(p.threshold)", after: "null" },
+  { id: "X05", area: "Applicability", file: PM_FILE, before: 'if (l.price_status !== "observed") return', after: 'if (l.price_status === "zzz") return' },
 ];
 
 // ================================================================ properties
@@ -349,6 +355,7 @@ async function fullSuite() {
     check("reach: LH-01 reaches breached, at_threshold and healthy exactly", ["breached", "at_threshold", "healthy"].every((k) => tagsOf("LH-01")[`state:${k}`] > 0), tagsOf("LH-01"));
     // LH-02's values are below the 18-place step by construction, so an exact at_threshold is rare there (LH-01 covers it).
     check("reach: LH-02 reaches breached and healthy exactly", ["breached", "healthy"].every((k) => tagsOf("LH-02")[`state:${k}`] > 0), tagsOf("LH-02"));
+    check("reach: LH-10 repeats collateral, debt and disputed claims", ["collateral", "debt", "dispute"].every((k) => tagsOf("LH-10")[`repeat:${k}`] > 0), tagsOf("LH-10"));
     check("reach: LH-04 sees strictly lower weighted collateral under a deeper shock", tagsOf("LH-04").strictly_lower > 0);
   }
   // ---- catalogue, interfaces and contract ----

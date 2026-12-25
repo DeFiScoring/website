@@ -62,7 +62,7 @@
  * Deterministic: findings are sorted; the result carries leakage_hash over
  * its canonical JSON. Pure; node:crypto via methodology.js only.
  */
-import { digest, plainSnapshot, trySnapshot, isIsoTime, SOURCE_ROLES, EVAL_ROLES, HASH } from "./methodology.js";
+import { MethodologyError, digest, plainSnapshot, trySnapshot, isIsoTime, SOURCE_ROLES, EVAL_ROLES, HASH } from "./methodology.js";
 
 export const LEAKAGE_SCHEMA = "intel.leakage-scan/3";
 export const SEVERITIES = Object.freeze(["critical", "high", "medium"]);
@@ -80,6 +80,7 @@ export const LEAKAGE_CODES = Object.freeze({
 });
 export const DEFAULT_MIN_ANSWER_CHARS = 24;
 export const MAX_RECORDS = 1000000;
+const RECORD_KEYS = ["key", "content_hash", "observed_at"];
 
 /* Small, documented confusables set: Cyrillic and Greek lower-case letters
  * (after lower-casing) that render like Latin letters, plus dotless i. */
@@ -130,8 +131,15 @@ function finding(code, evalName, sourceName, detail) {
  * Never throws: invalid input is one input_invalid finding (clean: false).
  */
 export function detectLeakage(input) {
+  try { return scan(input); } catch (e) {
+    if (!(e instanceof MethodologyError)) throw e;
+    return seal({ schema: LEAKAGE_SCHEMA, clean: false, findings: [finding("input_invalid", null, null, `result_${e.code}`)], checked: null, inputs: null, embargo_seconds: null });
+  }
+}
+
+function scan(input) {
   const s = trySnapshot(input, { maxNodes: MAX_RECORDS * 4 + 1000 });
-  const fail = (detail) => seal({ schema: LEAKAGE_SCHEMA, clean: false, findings: [finding("input_invalid", null, null, detail)], checked: null, inputs: null, embargo_seconds: null });
+  const fail = (reason) => seal({ schema: LEAKAGE_SCHEMA, clean: false, findings: [finding("input_invalid", null, null, reason.slice(0, 200))], checked: null, inputs: null, embargo_seconds: null });
   if (!s.ok) return fail(s.problem);
   if (!s.value || typeof s.value !== "object" || Array.isArray(s.value)) return fail("not_an_object");
   const { datasets = [], embargo_seconds, answer_keys = [], corpora = [], min_answer_chars = DEFAULT_MIN_ANSWER_CHARS } = s.value;
@@ -142,6 +150,8 @@ export function detectLeakage(input) {
     if (!d || typeof d !== "object" || ![...SOURCE_ROLES, ...EVAL_ROLES].includes(d.role) || !HASH.test(d.content_hash ?? "") || typeof d.name !== "string") return fail(`dataset_invalid:${d?.name ?? "?"}`);
     if (!isIsoTime(d.as_of?.start) || !isIsoTime(d.as_of?.end) || ms(d.as_of.start) > ms(d.as_of.end)) return fail(`dataset_window_invalid:${d.name}`);
     if (d.records != null && !Array.isArray(d.records)) return fail(`records_invalid:${d.name}`);
+    // A field that is ignored (a publication time, say) must not read as checked.
+    for (const r of d.records || []) if (r && Object.keys(r).some((k) => !RECORD_KEYS.includes(k))) return fail(`record_field_unknown:${d.name}`);
     for (const r of d.records || []) if (!r || typeof r.key !== "string" || !HASH.test(r.content_hash ?? "") || (r.observed_at != null && !isIsoTime(r.observed_at))) return fail(`record_invalid:${d.name}`);
   }
   if (new Set(datasets.map((d) => d.name)).size !== datasets.length) return fail("dataset_name_duplicated");
@@ -172,7 +182,7 @@ export function detectLeakage(input) {
       for (const r of src.records || []) {
         if (eHashes.has(r.content_hash)) hashHits.add(r.content_hash);
         if (eKeys.has(r.key) && eKeys.get(r.key) !== r.content_hash) keyHits.add(r.key);
-        if (r.observed_at != null && ms(r.observed_at) + emb > es) aheadHits.add(r.key);
+        if (r.observed_at != null && (ms(r.observed_at) >= es || ms(r.observed_at) + emb > es)) aheadHits.add(r.key);
       }
       for (const h of [...hashHits].sort()) out.push(finding("record_hash_overlap", e.name, src.name, h));
       for (const k of [...keyHits].sort()) out.push(finding("record_key_overlap", e.name, src.name, k));
@@ -212,13 +222,13 @@ export function detectLeakage(input) {
 }
 
 function seal(r) {
-  const body = plainSnapshot(r);
+  const body = plainSnapshot(r, { maxNodes: MAX_RECORDS * 4 + 1000 });
   return Object.freeze({ ...body, leakage_hash: digest(body) });
 }
 
 /** Recompute leakage_hash. */
 export function verifyLeakage(r) {
-  const s = trySnapshot(r);
+  const s = trySnapshot(r, { maxNodes: MAX_RECORDS * 4 + 1000 });
   if (!s.ok || !s.value || typeof s.value !== "object" || !s.value.leakage_hash) return false;
   const body = { ...s.value };
   delete body.leakage_hash;

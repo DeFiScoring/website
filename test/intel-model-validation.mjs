@@ -304,6 +304,33 @@ const DAY = 86400;
   check("report hash fixture: A matches expected.json (reproducible across runs)", A.report.report_hash === expected.A.report_hash, A.report.report_hash);
   check("report hash fixture: B matches expected.json", B.report.report_hash === expected.B.report_hash, B.report.report_hash);
   check("report hash fixture: methodology ids match expected.json", A.methodology.id === expected.A.methodology_id && B.methodology.id === expected.B.methodology_id, [A.methodology.id, B.methodology.id]);
+  {
+    // One-element lists that print like the text they hold.
+    const go = (edit) => { const c = clone(fixture.candidates.A); edit(c); try { return pipeline(c); } catch (e) { return { refused: e.code ?? e.message }; } };
+    const reviewer = fixture.candidates.A.evidence.find((e) => e.review).review.reviewer_role;
+    const m = clone(fixture.candidates.A.methodology), one = (field, v) => M.methodologyProblems({ ...m, [field]: v });
+    check("lists: a role, hash, version or name inside a list is refused in the methodology", one("author_role", [reviewer]).includes("author_role_invalid") && one("document_hash", [m.document_hash]).includes("document_hash_invalid")
+      && one("semver", [m.semver]).includes("semver_invalid") && one("methodology_id", [m.methodology_id]).includes("methodology_id_invalid")
+      && M.datasetProblems({ ...m.datasets[0], content_hash: [m.datasets[0].content_hash] }).includes("dataset_content_hash_invalid"));
+    const e = fixture.candidates.A.evidence.find((x) => x.review), ad = fixture.candidates.A.admission;
+    check("lists: and in evidence and admission, where they would pass as another person", V.evidenceProblems({ ...e, executor_role: [reviewer] }).includes("executor_role_invalid") && V.evidenceProblems({ ...e, review: { ...e.review, reviewer_role: [reviewer] } }).includes("reviewer_role_invalid")
+      && V.evidenceProblems({ ...e, artifact_hash: [e.artifact_hash] }).includes("executed_without_artifact_hash") && V.admissionProblems({ ...ad, reviewer_role: [ad.reviewer_role] }).includes("reviewer_role_invalid"));
+    check("calibration: executed with a measurement that holds no number is refused", [{}, [], { note: "good" }, { brier: null }, { brier: "0.1" }, [0.1]].every((measured) => M.calibrationProblems({ ...m.calibration, measured }, m.datasets).includes("calibration_executed_without_measurement"))
+      && [{ brier: 0.1 }, { bins: { low: 0.2 } }].every((measured) => !M.calibrationProblems({ ...m.calibration, measured }, m.datasets).includes("calibration_executed_without_measurement")));
+    check("calibration: no methodology version can be made from an empty measurement", !!go((c) => { c.methodology.calibration.measured = {}; }).refused && !go((c) => { c.methodology.calibration.measured = { brier: 0.1 }; }).refused);
+    const H = (n) => `sha256:${n.toString(16).padStart(64, "0")}`, T0 = "2026-01-01T00:00:00Z";
+    const scan = (train, hold, over = {}) => L.detectLeakage({ datasets: [{ name: "tr", role: "train", content_hash: H(1), as_of: { start: "2025-01-01T00:00:00Z", end: "2025-12-31T23:59:59Z" }, records: train }, { name: "ho", role: "holdout", content_hash: H(2), as_of: { start: T0, end: "2026-06-01T00:00:00Z" }, records: hold }], embargo_seconds: 0, answer_keys: [], corpora: [], ...over });
+    const codes = (r) => r.findings.map((f) => f.code);
+    const held = [{ key: "b", content_hash: H(6), observed_at: T0 }];
+    check("leakage: a duplicate hidden by putting its hash in a list is refused", codes(scan([{ key: "a", content_hash: [H(6)] }], held)).join() === "input_invalid");
+    check("leakage: a training record from the instant the evaluation starts is look-ahead", codes(scan([{ key: "a", content_hash: H(5), observed_at: T0 }], held)).includes("record_look_ahead") && scan([{ key: "a", content_hash: H(5), observed_at: "2025-12-31T23:59:59Z" }], held).clean);
+    check("leakage: a record field the scan does not read is refused, not ignored", codes(scan([{ key: "a", content_hash: H(5), observed_at: "2025-02-01T00:00:00Z", published_at: "2026-05-01T00:00:00Z" }], held)).join() === "input_invalid");
+    const many = Array.from({ length: 40_000 }, (_, i) => ({ key: `k${i}`, content_hash: H(i + 10) }));
+    const big = scan(many, many);
+    check("leakage: 40,000 overlapping records are all reported and the result verifies", !big.clean && big.findings.length === 40_000 && L.verifyLeakage(big), big.findings.length);
+    const long = L.detectLeakage({ datasets: [{ name: "x".repeat(8192), role: "zzz" }], embargo_seconds: 0 });
+    check("leakage and drift: a name as long as the limit gives a refusal, never a throw", !long.clean && codes(long).join() === "input_invalid" && D.driftScan({ reference: { features: { ["f".repeat(8190)]: [1] } }, current: { features: {} } }).valid === false);
+  }
   check("report: evidence order in the input does not change the hash", V.buildValidationReport({ methodology: A.methodology, evidence: [...fixture.candidates.A.evidence].reverse(), leakage: A.leakage, drift: A.drift, admission: fixture.candidates.A.admission, claims: fixture.candidates.A.claims, now: NOW, synthetic: true }).report_hash === A.report.report_hash);
   check("report: `now` is the only time source and changes the hash", V.buildValidationReport({ methodology: A.methodology, evidence: fixture.candidates.A.evidence, leakage: A.leakage, drift: A.drift, admission: fixture.candidates.A.admission, claims: fixture.candidates.A.claims, now: "2026-12-20T00:00:00Z", synthetic: true }).report_hash !== A.report.report_hash);
   check("report: now is required (no clock read)", (() => { try { V.buildValidationReport({ methodology: A.methodology }); return false; } catch (e) { return e instanceof TypeError; } })());

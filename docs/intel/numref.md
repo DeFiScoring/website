@@ -26,7 +26,7 @@ A test that compares a library with itself, or with values the library produced,
 | exp, ln, √, π | `Math.*` | BigInt fixed point: argument halving with Taylor and squaring; Halley on exp; integer Newton √; Machin's formula |
 | quantiles, VaR | sort and select | exact rational order statistics |
 | ES | closed-form tail weights | exact integral of the type-1 quantile function over (α, 1) |
-| PD, ECL | expm1/log1p, pow | rationals, with exp/ln at 60 digits |
+| PD, ECL | expm1/log1p, pow | rationals, with exp/ln at 60 digits, and more for tiny inputs so that small probabilities keep theirs |
 
 The test also checks that numref uses none of finmath's inverse-normal coefficients, and no continued fraction or compensated summation.
 

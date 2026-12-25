@@ -59,6 +59,7 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
     - The independent oracle is numref's exact rationals and its own rounding code, compared as strings with no tolerance: 700 seeded cases and 35 constructed ties, across all seven modes.
   - Staging (SICR) is **pending**: it is a methodology decision for INT-048 (#1116).
 - **Historical VaR** is the type-1 (inverse empirical CDF) quantile of losses: the k-th smallest loss, with k = ⌈nα⌉.
+- **Variance** is a corrected two-pass sum: the rounding error of the mean is taken out, which matters when values differ by a few units in the last place.
 - **Historical ES** follows Acerbi & Tasche (2002). It is the average of the empirical loss quantile function over (α, 1):
   `ES = [Σ of the ⌊m⌋ worst losses + (m − ⌊m⌋)·next worst] / m`, where `m = n(1−α)` is computed exactly.
   - With fewer than one tail observation, ES is exactly the worst loss.

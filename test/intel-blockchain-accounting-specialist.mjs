@@ -290,6 +290,26 @@ check('a field the tool does not know is refused, not ignored', () => {
   const [name] = Object.keys(ledger.tokens);
   refused(run(ledgerOp, { ...ledger, tokens: { ...ledger.tokens, [name]: { ...ledger.tokens[name], decimal: 6 } } }), 'invalid_inputs');
 });
+check('a misspelt or extra field is refused at every depth, not ignored', () => {
+  const spot = (x, at, extra) => { const y = structuredClone(x); const o = at.reduce((v, k) => v[k], y); Object.assign(o, extra); return y; };
+  // Ignored, this one would drop the check that finality never goes back.
+  const { previous_finalized, ...rest } = ledger.chain;
+  refused(run(ledgerOp, { ...ledger, chain: { ...rest, previous_finalised: previous_finalized } }), 'invalid_finality');
+  for (const at of [['chain'], ['chain', 'blocks', 1]]) refused(run(ledgerOp, spot(ledger, at, { note: 'x' })), 'invalid_finality');
+  for (const at of [['observed_snapshot'], ['observations', 0]]) refused(run(ledgerOp, spot(ledger, at, { fee: '1' })), 'invalid_inputs');
+  refused(run(ledgerOp, spot(ledger, ['observations', 0, 'event'], { fee: '1' })), 'invalid_event');
+  for (const at of [['decimals'], ['snapshot']]) refused(run(bridgeOp, spot(bridge, at, { fee: '1' })), 'invalid_inputs');
+  refused(run(exposureOp, spot(exposure, ['holdings', 0], { decimals: 6 })), 'invalid_inputs');
+});
+check('a base token that names a backing, or a token of another chain, is refused', () => {
+  const [base] = Object.entries(exposure.tokens).find(([, t]) => t.kind === 'base');
+  const other = Object.keys(exposure.tokens).find((t) => t !== base);
+  const withToken = (extra) => run(exposureOp, { ...exposure, tokens: { ...exposure.tokens, [base]: { ...exposure.tokens[base], ...extra } } });
+  refused(withToken({ of: other }), 'invalid_token');
+  refused(withToken({ ratio: { num: '2', den: '1' } }), 'invalid_token');
+  refused(withToken({ chain: 'synthetic:elsewhere' }), 'invalid_chain');
+  assert.notEqual(withToken({ chain: exposure.chain.chain_id }).status, 'refused');
+});
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;

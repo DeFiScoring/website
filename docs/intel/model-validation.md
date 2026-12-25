@@ -49,7 +49,7 @@ The gate trusts nothing stored in the report except its inputs, and trusts the c
 - Fields (an allowlist, `FIELDS`; any other field is `unknown_field`): `schema`, `methodology_id` (slug), `semver`, `parent` (an id or null), `document_hash`, `parameters_hash`, `datasets[]`, `calibration`, `limitations[]` (required and non-empty), `created_at`, `author_role` (a role name, never a person), `validation_inputs`.
 - `DatasetVersion`: `name`, `content_hash`, `role` ∈ `train`, `calibration`, `validation`, `holdout`, `retrieval`; `as_of {start, end}`; `provenance {source, collected_by_role, collected_at}`; `rights {status ∈ cleared|pending|restricted|refused, ref}`. At least one `validation` or `holdout` dataset is required.
 - `validation_inputs` declares what the scans must cover: `embargo_seconds` (the minimum embargo), `answer_keys` (`leakage.answerKeysHash(...)` or `"none"`), `corpora` (`leakage.corporaHash(...)` or `"none"`), `drift_indicators` (`score`, `feature:<key>`) and `drift_min_samples`.
-- `calibration`: `status` is `executed` (requires `measured`, `executed_at` and a declared calibration dataset), `proposed` (may not carry results) or `not_applicable` (requires a reason).
+- `calibration`: `status` is `executed` (requires `measured` with at least one finite number, `executed_at` and a declared calibration dataset), `proposed` (may not carry results) or `not_applicable` (requires a reason).
 - Timestamps are checked with `isIsoTime`: the ISO pattern plus a round trip through `Date`. `24:00:01`, month 13 and 30 February are refused, not rolled over.
 - `methodologyProblems(record)`, `verifyMethodology(record)`. The second recomputes the id; a record mutated after hashing gives `content_hash_mismatch`.
 - `diffMethodology(a, b)` returns the semver bump, whether the parameters changed, field changes (including `validation_inputs`), datasets added/removed/changed, and limitations added/removed. For a direct child it also flags `semver_not_increased` and `parameters_changed_in_patch`.
@@ -69,10 +69,10 @@ The gate trusts nothing stored in the report except its inputs, and trusts the c
 | `window_overlap` | critical | The `as_of` windows intersect; touching end points count |
 | `window_after_eval` | critical | The source window starts after the evaluation window ends |
 | `window_embargo` | high | `source.end + embargo > eval.start`; the walk-forward rule in `scripts/validation/walk-forward.mjs` |
-| `record_look_ahead` | high | A source record has `observed_at + embargo > eval.start` |
+| `record_look_ahead` | high | A source record has `observed_at + embargo > eval.start`, or `observed_at` at or after `eval.start` |
 | `record_outside_window` | high | An evaluation record has `observed_at` outside its own dataset's `as_of` window. The window checks rest on that window, so a wrong one would hide an overlap |
 | `answer_key_in_corpus` | critical | An evaluation answer key is found in a corpus (see matching) |
-| `input_invalid` | critical | The input could not be checked, including any timestamp that fails `isIsoTime` |
+| `input_invalid` | critical | The input could not be checked, including any timestamp that fails `isIsoTime` and any record field other than `key`, `content_hash` and `observed_at` |
 
 Normalisation (`normaliseText`): remove format and default-ignorable characters (zero-width spaces and joiners, soft hyphens, bidi marks, variation selectors, the grapheme joiner, Hangul fillers), apply NFKC and lower case, fold `CONFUSABLES` (Cyrillic and Greek letters that look like Latin ones, and dotless i), remove combining marks and accents, then turn every run of non-letter, non-digit characters into one space.
 

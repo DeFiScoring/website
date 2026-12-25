@@ -101,7 +101,10 @@ export function variance(xs, { ddof = 1 } = {}) {
   if (ddof !== 0 && ddof !== 1) fail("out_of_range", "ddof must be 0 or 1");
   if (v.length - ddof <= 0) fail("empty_input", `variance needs more than ${ddof} value(s)`);
   const m = mean(v);
-  return sum(v.map((x) => (x - m) * (x - m))) / (v.length - ddof);
+  // The rounded mean is not the exact one; the second term takes its error out
+  // (Chan, Golub and LeVeque 1983).
+  const d = v.map((x) => x - m), e = sum(d);
+  return Math.max(0, sum(d.map((x) => x * x)) - (e / v.length) * e) / (v.length - ddof);
 }
 
 export function stddev(xs, opts) { return Math.sqrt(variance(xs, opts)); }
@@ -497,6 +500,9 @@ export function historicalVar(pnl, alpha) {
   return quantile(losses, alpha, "type1");
 }
 
+// a / b for integers of any size: a tiny alpha has a denominator beyond the range of a double.
+const bigRatio = (a, b) => { const cut = BigInt(Math.max(0, b.toString(2).length - 1000)); return Number(a >> cut) / Number(b >> cut); };
+
 // Historical ES (Acerbi & Tasche 2002): the average of the empirical loss
 // quantile function over (alpha, 1),
 //   ES = 1/((1-alpha) n) * ( sum of the floor(m) worst losses + (m - floor(m)) * next worst ),
@@ -513,8 +519,8 @@ export function historicalEs(pnl, alpha) {
   const fracNum = tailNum % den; // fractional part of m, over den
   if (whole === 0) return losses[0]; // less than one tail observation: exactly the worst loss
   const parts = losses.slice(0, whole);
-  if (whole < n && fracNum !== 0n) parts.push(losses[whole] * (Number(fracNum) / Number(den)));
-  const m = Number(tailNum) / Number(den);
+  if (whole < n && fracNum !== 0n) parts.push(losses[whole] * bigRatio(fracNum, den));
+  const m = bigRatio(tailNum, den);
   // An average of losses at or beyond VaR lies between VaR and the worst loss;
   // the division can miss that by one rounding step.
   return Math.min(losses[0], Math.max(quantile(losses, alpha, "type1"), sum(parts) / m));
