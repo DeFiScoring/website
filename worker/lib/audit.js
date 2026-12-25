@@ -45,7 +45,7 @@ export const ACTIONS = Object.freeze({
   "sub.tier_override": { criticality: "critical", resource: "subscription",   fields: ["tier", "manual_override"] },
   "alert.replay":      { criticality: "routine",  resource: "alert_delivery", fields: ["new_delivery_id", "status", "error"], external: true },
   // What became of a send with no known outcome (#757). Sends nothing.
-  "alert.reconcile":   { criticality: "critical", resource: "alert_delivery", fields: ["status", "event_id"] },
+  "alert.reconcile":   { criticality: "critical", resource: "alert_delivery", fields: ["status", "event_id", "source", "alerts"] },
   "lead.opt_out":      { criticality: "routine",  resource: "lead",           fields: ["marketing_opt_out"] },
   "lead.delete":       { criticality: "critical", resource: "lead",           fields: ["existed", "deleted"] },
   "retention.run":     { criticality: "critical", resource: "retention",      fields: ["ok", "deleted", "cutoff_ms"] },

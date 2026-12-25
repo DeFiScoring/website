@@ -100,6 +100,10 @@ sitemap: false
       <header class="ds-admin__panel-head">
         <h2>Alert deliveries</h2>
         <div class="ds-admin__filters">
+          <select id="alerts-source" aria-label="Which alerts">
+            <option value="">Wallet alerts</option>
+            <option value="subject">Asset, watchlist and portfolio alerts</option>
+          </select>
           <select id="alerts-status">
             <option value="">All statuses</option>
             <option value="sent">sent</option>

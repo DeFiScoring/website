@@ -49,6 +49,8 @@ export const REASON = Object.freeze({
   DIGEST: "digest",
   DIGEST_OVERFLOW: "digest_overflow",   // past digest_max_items: counted in the digest's overflow summary
   GROUPED: "grouped",
+  EXPIRED: "expired",                       // found too late to send as news
+  RECIPIENT_REMOVED: "recipient_removed",   // held, and the rule stopped naming the channel meanwhile
 });
 
 export const SEVERITY = Object.freeze({ info: 1, warning: 2, critical: 3 });
@@ -250,24 +252,16 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   for (const [chId, list] of groupBy(due, (r) => r.channel_id)) {
     const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));
     if (summary && items.length > rawCap) {
-      items.forEach((r, i) => put({ ...r, status: STATUS.QUEUED, reason: i < rawCap ? REASON.DIGEST : REASON.DIGEST_OVERFLOW }));
-      const m = message(chId, items[0].channel_kind, items, true);
-      const rest = items.slice(rawCap);
-      m.items = m.items.slice(0, rawCap);
-      m.overflow = {
-        count: rest.length, first_at: rest[0].occurred_at, last_at: rest.at(-1).occurred_at,
-        by_subject: Object.fromEntries(groupBy(rest, (r) => r.subject ?? "unknown").map(([k, v]) => [k, v.length])),
-        event_ids: rest.map((r) => r.event_id),
-      };
-      messages.push(m);
+      items.forEach((r, i) => put({ ...r, status: STATUS.QUEUED, reason: i < rawCap ? REASON.DIGEST : REASON.DIGEST_OVERFLOW, digest: { shown: rawCap, part: null } }));
+      messages.push(withOverflow(message(chId, items[0].channel_kind, items, true), items, rawCap));
       continue;
     }
     const cap = rawCap == null ? items.length : Math.max(1, Math.floor(rawCap));
-    for (const r of items) put({ ...r, status: STATUS.QUEUED, reason: REASON.DIGEST });
     const parts = Math.ceil(items.length / cap);
     for (let k = 0; k < parts; k++) {
       const m = message(chId, items[0].channel_kind, items.slice(k * cap, (k + 1) * cap), true);
       if (parts > 1) m.digest_part = { index: k + 1, of: parts };
+      for (const r of items.slice(k * cap, (k + 1) * cap)) put({ ...r, status: STATUS.QUEUED, reason: REASON.DIGEST, digest: { shown: null, part: m.digest_part ?? null } });
       messages.push(m);
     }
   }
@@ -318,6 +312,18 @@ function message(channelId, kind, rows, digest) {
   };
 }
 
+/** A capped digest: the oldest `shown` items in full, the rest as a summary. */
+function withOverflow(m, items, shown) {
+  const rest = items.slice(shown);
+  m.items = m.items.slice(0, shown);
+  m.overflow = {
+    count: rest.length, first_at: rest[0].occurred_at, last_at: rest.at(-1).occurred_at,
+    by_subject: Object.fromEntries(groupBy(rest, (r) => r.subject ?? "unknown").map(([k, v]) => [k, v.length])),
+    event_ids: rest.map((r) => r.event_id),
+  };
+  return m;
+}
+
 /* ---------- dispatch (injected ledger + sender) ---------- */
 
 /** Backoff for the given attempt number (1-based), capped, deterministic jitter from the id. */
@@ -363,11 +369,19 @@ export async function dispatch(messages, { ledger, sender, now, policy = DEFAULT
   return report;
 }
 
-/** Rows due for another attempt, as messages (one per row, retries are not regrouped). */
+/**
+ * Rows due for another attempt, as the messages they were first sent in: a
+ * group or digest is one message again, with the same id and idempotency key.
+ */
 export function retryMessages(rows, now) {
-  return rows.filter((r) => r.status === STATUS.RETRY_SCHEDULED && r.next_at <= now)
-    .sort((a, b) => cmp(a.id, b.id))
-    .map((r) => message(r.channel_id, r.channel_kind, [r], false));
+  const due = rows.filter((r) => r.status === STATUS.RETRY_SCHEDULED && r.next_at <= now);
+  return groupBy(due, (r) => `${r.channel_id}|${r.message_id ?? r.id}`).map(([, list]) => {
+    const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));
+    const digest = items.find((r) => r.digest)?.digest;
+    const m = message(items[0].channel_id, items[0].channel_kind, items, !!digest);
+    if (digest?.part) m.digest_part = digest.part;
+    return Number.isInteger(digest?.shown) && digest.shown < items.length ? withOverflow(m, items, digest.shown) : m;
+  });
 }
 
 /** Stale claims: the send may or may not have happened. Recorded, never resent. */
@@ -433,6 +447,8 @@ const REASON_TEXT = {
   digest: "sent in a digest",
   digest_overflow: "counted in a digest summary (the digest was capped)",
   grouped: "sent with related alerts",
+  expired: "found too late to send",
+  recipient_removed: "you removed this channel from the rule",
 };
 
 /** What the user and operator lists show. Throws on a status outside the vocabulary. */

@@ -17,7 +17,7 @@ is not set in any environment. To turn it on, the owner:
 
 | Step | Rule |
 |---|---|
-| Accounts | Not suspended, with an active rule or an open delivery. Taken in id order from where the last run stopped. |
+| Accounts | Not suspended, with an active rule or an open delivery. Taken in id order from where the last run stopped. An account that needs more than a whole D1 budget is taken first in its run, longest unchecked rules first, and finished over later runs. |
 | Observe | The current published item (`worker/lib/subject-alert-source.js`). A snapshot that fails its integrity check, a withdrawn model, an asset in no current snapshot and a list the user does not own are gaps, never values. |
 | Commit | New state, observation and events in one batch, with compare-and-set on the state version. |
 | Plan | Every committed event with no delivery row, for all of the account's rules together. |
@@ -26,7 +26,7 @@ is not set in any environment. To turn it on, the owner:
 
 An event is planned from the table, not from memory, so a run that stops after
 the commit loses nothing. The next run sends it. After 24 hours it is no longer
-sent, and the event stays readable.
+sent. The event stays readable, with a `suppressed: expired` row.
 
 ## Outcomes of a send
 
@@ -37,7 +37,13 @@ sent, and the event stays readable.
 | Other 3xx or 4xx, unsafe address, channel removed or unverified | `failed: rejected` | no |
 | Timeout, connection lost, anything unclear | `failed: outcome_unknown` | no: the receiver may have it |
 
-A retry that falls into quiet hours waits until they end.
+A retry that falls into quiet hours waits until they end. A group or digest is
+retried as one message with the same key.
+
+A held or waiting alert is not sent to a channel that its rule no longer names
+(`suppressed: recipient_removed`). The channel and the account are read again
+at each send, so a removed or unverified channel, or an account suspended in
+the middle of a run, receives nothing more.
 
 ## Missing data
 
@@ -48,9 +54,14 @@ nothing is sent. No maximum age is set for a snapshot, because no freshness
 budget has been approved. `maxAgeSeconds` applies one, and an older snapshot
 is then a gap.
 
+A watchlist takes its worst asset. If the asset past the limit is the one that
+lost its data, the other assets do not clear the rule: the run is a gap, and
+the `coverage_lost` event names no other asset's figure.
+
 ## Corrections
 
-When the current snapshot revises the one an alert cited:
+When the current snapshot revises the one an alert cited, directly or through
+revisions published in between:
 
 - still past the limit with another value: one `corrected` event per revision, with both values and the published reason;
 - back inside the limit: the `cleared` event carries `correction.corrects_event_id`.

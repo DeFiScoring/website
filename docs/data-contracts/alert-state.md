@@ -26,7 +26,7 @@ ticks}` while a dwell runs), `coverage`, `gap_since`. Times are epoch ms.
 
 ## Observation (one per tick)
 
-`{ at, status, value, reason? }`. `status` uses the #119 words.
+`{ at, status, value, reason?, beyond?, missing? }`. `status` uses the #119 words.
 
 - Usable for alerts: `observed`, `observed_zero`, `partial`.
 - A gap: `stale`, `unavailable`, `insufficient`, `unpriced`, `demo`,
@@ -36,6 +36,11 @@ ticks}` while a dwell runs), `coverage`, `gap_since`. Times are epoch ms.
 - `value: null` with a usable status is **observed none** (for example no
   leveraged position). It is recorded, never breaches, clears an open breach,
   and never raises coverage loss.
+- `beyond` and `missing` are for lists: the ids of the members not on the clear
+  side, and of the members without a usable value. While the rule is
+  `breached`, a clear value is a gap (`past_limit_member_missing`) if a member
+  in `memory.beyond` is in `missing`: that member has not recovered, it cannot
+  be read. A member that is no longer in the list does not hold the rule.
 
 ## Rules
 
