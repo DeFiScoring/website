@@ -123,7 +123,8 @@
     } else {
       bits.push(read + " of " + factors.length + " pillars read");
       if (by.estimated.length) bits.push(B.nameList(by.estimated) + " could not be read");
-      bits.push(read === factors.length ? "no activity to measure yet" : "nothing to measure yet");
+      // With a read missing, nobody knows whether there is anything to measure.
+      if (read === factors.length) bits.push("no activity to measure yet");
     }
     var legend = bits.join(" · ");
     return '<div class="defi-cov__head">' +

@@ -257,12 +257,12 @@ const unscored = { ...s3, scored: false, score: null, coverage: undefined, pilla
 const nothing = await page({ ...unscored, reason: "no_onchain_history", explanation: "x" });
 check("unscored, everything answered: no on-chain activity was found", /no on-chain activity was found for this wallet/.test(nothing.headline) && /5 of 5 pillars read · no activity to measure yet/.test(nothing.legend), nothing);
 const partly = await page({ ...unscored, reason: "no_onchain_history", explanation: "x", inputs_failed: lending("aave-v3") });
-check("unscored with a failed read: the headline is limited to the sources that answered", /found in the sources that answered/.test(partly.headline) && /4 of 5 pillars read · loan reliability could not be read/.test(partly.legend), partly);
+check("unscored with a failed read: the headline is limited to the sources that answered", /found in the sources that answered/.test(partly.headline) && /4 of 5 pillars read · loan reliability could not be read/.test(partly.legend) && !/to measure/.test(partly.legend), partly);
 const silentReason = await page({ ...unscored, explanation: "x" });
 check("unscored without a reason: no cause is claimed", silentReason.headline === "No score yet for this wallet. This is not a zero.", silentReason.headline);
 const outage = await page({ ...unscored, reason: "data_unavailable", explanation: "x", pillars: { ...poor, governance: govDown.governance, account_age: { real: false, value: 50, weight: 0.15, rationale: "x" } } });
 check("unscored because nothing answered: every pillar is unread and the headline blames the sources", outage.states === Array(5).fill(UNREAD).join(" | ") &&
-  /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend), outage);
+  /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend) && !/to measure/.test(outage.legend), outage);
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through DefiAPI.getPublicScore(): what the public view gets to show, and every
