@@ -36,6 +36,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const sandbox = { window: {} };
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/data-table.js"), "utf8"), sandbox); // the page loads it first (#535)
+vm.runInContext(readFileSync(path.join(ROOT, "assets/js/table-money.js"), "utf8"), sandbox);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/portfolio-analysis.js"), "utf8"), sandbox);
 const P = sandbox.window.DefiPortfolio;
 ok("DefiPortfolio is exposed without a document", !!P && typeof P.render === "function");
@@ -47,7 +48,7 @@ ok("money: negative uses a true minus", P.money("-88.012475", "USD") === M + "$8
 ok("money: rounding to zero drops the sign", P.money("-0.004", "USD") === "$0.00");
 ok("money: no value is said, never $0.00", P.money(null, "USD") === "no value" && P.money("abc", "USD") === "no value");
 ok("money: other currency is suffixed", P.money("12.5", "EUR") === "12.50 EUR");
-ok("pct: shares as percent with one decimal", P.pct("0.857832937887") === "85.8%" && P.pct("1") === "100.0%" && P.pct("0") === "0.0%" && P.pct("0.142167062113") === "14.2%");
+ok("pct: shares as percent with one decimal", P.pct("0.857832937887") === "85.8%" && P.pct("1") === "100%" && P.pct("0") === "0%" && P.pct("0.142167062113") === "14.2%");
 ok("round: index to 3 places", P.round("0.756088822874", 3) === "0.756" && P.round("1", 3) === "1.000");
 ok("round: exact beyond float precision", P.round("90071992547409931.5", 0) === "90,071,992,547,409,932");
 
@@ -93,13 +94,13 @@ ok("scenario: every result has a range and its basis", G.scenario.results.every(
 ok("scenario: provisional bounds labelled with their source", /data-provisional[^>]*>template:provisional \(until #113 parameters\)/.test(scn));
 ok("scenario: partial status says how many were left out", /Partial: 1 position was left out/.test(text(scn)) && /Read failed: no value, not zero \(no value to shock\)/.test(text(scn)));
 ok("scenario: not-modelled list shown", G.scenario.not_modelled.every((x) => scn.includes(x)));
-ok("scenario: shares as percent", /Share of priced exposure in the shocked asset, before 100\.0%/.test(text(scn)));
+ok("scenario: shares as percent", /Share of priced exposure in the shocked asset, before 100%/.test(text(scn)));
 
 const nr = clone(G); nr.scenario.results[1] = { metric: "value_change", unit: "USD", value: null, low: null, high: null, range_basis: null, status: "range_not_available", reason: "no stated parameter range" };
 ok("scenario: range not available says why, no figure", /Scenario value change no value Range not available: no stated parameter range/.test(text(P.render(nr))));
 const nd = clone(G); nd.scenario.results[3] = { metric: "concentration_share_after", unit: "fraction of valued exposure", value: null, low: null, high: null, range_basis: null, status: "not_defined", reason: "zero_valued_exposure: nothing valued is left after the loss" };
 const ndText = text(P.render(nd));
-ok("scenario: a not_defined share says so with its reason and shows no 0%", /not defined Not defined: zero_valued_exposure/.test(ndText) && !/after 0\.0%/.test(ndText), ndText.slice(ndText.indexOf("after"), ndText.indexOf("after") + 160));
+ok("scenario: a not_defined share says so with its reason and shows no 0%", /not defined Not defined: zero_valued_exposure/.test(ndText) && !/after 0(\.0)?%/.test(ndText), ndText.slice(ndText.indexOf("after"), ndText.indexOf("after") + 160));
 const nb = clone(G); Object.assign(nb.scenario.results[3], { low: null, undefined_bounds: ["low"], reason: "zero_valued_exposure: nothing valued is left after the loss" });
 const nbHtml = P.render(nb);
 ok("scenario: one undefined bound is named, the other bound and the value stay", /data-undefined-bounds="low"/.test(nbHtml) && /not defined to /.test(text(nbHtml)), text(nbHtml).slice(text(nbHtml).indexOf("after"), text(nbHtml).indexOf("after") + 200));

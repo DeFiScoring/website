@@ -203,6 +203,12 @@
           : "This wallet has no on-chain history yet, so there is nothing to score."));
         return;
       }
+      // #820: a price feed has stopped, so this is not a current score.
+      if (data.current_score_hold) {
+        $("defi-health-body").hidden = true;
+        setNotice("Current scores are paused because a price feed has stopped. Your score history is unaffected. Try again later.");
+        return;
+      }
       setNotice(null);
       $("defi-health-body").hidden = false;
       renderGauge(data.score);

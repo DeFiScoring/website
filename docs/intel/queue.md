@@ -343,23 +343,14 @@ Replay and reconcile refusals: `denied`, `local_client_denied`,
 `audit_failed`, `enqueue_failed`, `replay_incomplete`, `inventory_incomplete`,
 `store_error`.
 
-## Intended D1 shape (owned by INT-019, DeFiScoring/website#1087; no migration here)
+## D1 adapters
 
-| Table | Columns |
-| --- | --- |
-| `intel_queue_messages` | `message_id` (PK), `effect_key`, `first_seen_at`, `last_seen_at`, `deliveries` |
-| `intel_queue_effects` | `effect_key` (PK), `kind`, `digest`, `provenance_id`, `state`, `attempts`, `owner`, `lease_until`, `message_id`, `body`, `result`, `last_error_class`, `last_error`, `dead_reason`, `replays`, `first_seen_at`, `updated_at`, `done_at` |
-| `intel_queue_replays` | `effect_key`, `message_id`, `count`, `parent`, `root`, `audit_id`, `at`; PK `(effect_key, count)` |
-| `intel_queue_attempts` | `effect_key`, `message_id`, `owner`, `outcome`, `error_class`, `error_message`, `at`; append-only |
-| `intel_queue_findings` | `kind`, `key`, `digest`, `first_seen_at`; PK `(kind, key)` |
-| `intel_queue_dlq` | the dead-letter record fields; PK `dlq_id` |
-| `intel_queue_audit` | `audit_id`, `action`, `actor_role`, `actor_id`, `at`, `reason`, `message_id`, `effect_key`, `prior_state`, `replay_count`, `new_message_id`, `outcome`, `step`; append-only |
-
-Each ledger method maps to one conditional statement, for example claim:
-`INSERT ... ON CONFLICT(effect_key) DO UPDATE SET state='processing',
-attempts=attempts+1, owner=?, lease_until=? WHERE state IN ('received','retry') OR
-(state='processing' AND lease_until <= ?) RETURNING *`, and complete:
-`UPDATE ... SET state='done' WHERE effect_key=? AND state='processing' AND owner=?`.
+`tools/intel/lib/d1-stores.mjs` implements the ledger, dead letters, findings
+and audit on migration `0004_intel_pipeline_state.sql` (tables `ei_queue_*`;
+columns in [d1-schema.md](d1-schema.md)). Each method is one conditional
+statement, or one D1 batch whose statements repeat the condition.
+`INTEL_STORES=d1 node test/intel-queue.mjs` runs this contract's whole suite on
+them.
 
 ## Proposed Wrangler configuration (not applied)
 
@@ -403,11 +394,9 @@ owner, the intended consumer configuration is:
 
 ## Limitations
 
-- In-memory adapters only. The D1 ledger, DLQ, findings and audit adapters
-  belong with the schema (DeFiScoring/website#1087). Their compare-and-set
-  statements must be verified against D1 in that work.
-- The Worker `queue()` entry point and producer wiring belong to the authenticated
-  ingest Worker (DeFiScoring/website#1081); this module is the library it calls.
+- The Worker runs this with `max_attempts` 3, because the provisioned queue has
+  `max_retries` 3, and recovers messages the platform gave up on from the ledger
+  ([pipeline.md](pipeline.md)). `intakeDeadLetters` is not wired to anything.
 - Leases are wall-clock based and never renewed; clock skew between consumers
   shortens or extends them. Keep `lease_s` above the p99 handler run time.
 - Redaction is pattern based (best effort). It over-redacts (any 64-hex run,

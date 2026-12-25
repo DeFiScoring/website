@@ -260,7 +260,7 @@
       ],
       "owners": ["INT-002", "INT-013"],
       "negative_tests": [
-        { "id": "NT-T17-a", "test": "An ingest Worker config that binds evidence, releases or D1 is refused by the isolation check.", "owner": "INT-002", "status": "specified" }
+        { "id": "NT-T17-a", "test": "An ingest Worker config that binds evidence, releases or D1 is refused by the isolation check.", "owner": "INT-002", "status": "implemented", "file": "test/intel-isolation.mjs" }
       ]
     },
     {

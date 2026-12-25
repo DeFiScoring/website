@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 function build(fixDir) {
-  const rows = JSON.parse(fs.readFileSync(path.join(fixDir, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+  const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(fixDir, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
   const id = (sym, not) => rows.find((r) => r.symbol === sym && !(not && not.test(r.name))).asset_id;
   const AUR = id("AUR", /Bridged/), FLX = id("FLX"), CVO = id("CVO");
   const metrics = {
