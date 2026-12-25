@@ -65,8 +65,8 @@ export function buildContract(dir = MIGRATIONS_DIR) {
     current_schema_version: migrations.length,
     migrations,
     identities: {
-      collector: "writes ei_artifacts and ei_provenance; stages ei_evidence",
-      processor: "proposes ei_candidates",
+      collector: "holds no database grant; its signed requests are recorded by the Worker",
+      processor: "the Worker: writes the 0004 pipeline state, ei_artifacts and ei_provenance; stages ei_evidence; proposes ei_candidates",
       reviewer: "records ei_admission_decisions (never the proposer)",
       release: "signs ei_releases built from admitted candidates",
     },

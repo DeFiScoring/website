@@ -11,7 +11,8 @@
     "rate": "0.92",
     "as_of": "2026-12-01T00:00:00Z"
   },
-  "unit": "1000",
+  "unit": "1",
+  "display_unit": "1000",
   "cutoff": "2026-12-01T00:00:00Z",
   "observed_at": "2026-12-01T00:00:00Z",
   "mode": "current",
@@ -267,6 +268,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:28ce239f0f1fe7812511b6c4384f0e933d175aaf712fc9429272d2e7515d4522"
+    "content_digest": "sha256:5f376ac029abc97a460e2025d8d6013c6611fca76652c41f754bd9ee1f03bc40"
   }
 }
