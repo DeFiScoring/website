@@ -41,6 +41,17 @@
       "demo_label": "demo"
     },
     {
+      "$comment": "The second page holds the unranked assets, whose rank cell carries a badge and a reason instead of a number.",
+      "path": "/research/?page=2",
+      "heading": "research index",
+      "present": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo"
+    },
+    {
       "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
       "heading": "Corvid Oracle",
       "present": true,
@@ -127,25 +138,5 @@
     }
   ],
   "known_deviations": {},
-  "known_failures": [
-    {
-      "issue": "#139 (#217, introduced cd6f083 on #267's stack)",
-      "check": "focused control visible",
-      "detail": "button.rs-sort focused under",
-      "views": [
-        "/research/",
-        "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity"
-      ],
-      "note": "At 390px and 200% the table becomes cards; the column sort buttons stay in the tab order but render off-screen (x=-3) under the rows: invisible focus stops (WCAG 2.4.7/2.4.11)."
-    },
-    {
-      "issue": "#139 (#219)",
-      "check": "focused control visible",
-      "detail": "a focused under header.ds-nav",
-      "views": [
-        "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s"
-      ],
-      "note": "At 640x400 (200%) the asset links in the comparison column headers take focus under the sticky header (WCAG 2.4.11)."
-    }
-  ]
+  "known_failures": []
 }

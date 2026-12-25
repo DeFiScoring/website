@@ -1,6 +1,7 @@
 /* DeFiScoring – Admin: platform health
  *
  *   GET /api/admin/health
+ *   GET /api/admin/health?view=baseline   the one-week job baseline export (#148)
  *
  * Answers the questions whose failure mode is SILENCE — the ones where
  * everything looks fine until a customer tells you their alerts stopped
@@ -15,11 +16,13 @@
  * guessing when it cannot tell.
  */
 
+import { feedMonitorStatus } from "../feed-monitor.js";
 import { requirePermission } from "../../lib/admin.js";
 import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
-import { allJobLag, parseDisabledJobs } from "../../lib/job-lag.js";
+import { allJobLag, parseDisabledJobs, slotReport } from "../../lib/job-lag.js";
+import { disabledJobs, weekBaseline } from "../../lib/health-baseline.js";
 import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
 import { queueMetrics, STATE } from "../../lib/review-queue.js";
@@ -119,11 +122,42 @@ async function researchQueueHealth(db, now) {
   }
 }
 
+// Newest stored value for the datasets kept in D1 (#146): one fresh subject
+// makes the dataset read fresh, so rows are labelled `newest_stored`. A row that
+// records an outage has no value and does not count. A table that is
+// absent or empty leaves its dataset out, which reads as `unknown-age`. The
+// request-time datasets (catalog, votes, NFT floors) have no stored as-of.
+const STORED_AS_OF = {
+  wallet_score: "SELECT MAX(computed_at) AS at FROM health_scores",
+  price_observation: "SELECT MAX(observed_at) AS at FROM price_observations WHERE price IS NOT NULL",
+  supply_observation: "SELECT MAX(observed_at) AS at FROM supply_observations WHERE amount_base IS NOT NULL",
+};
+async function datasetAsOf(env) {
+  const out = {};
+  await Promise.all(Object.entries(STORED_AS_OF).map(async ([dataset, sql]) => {
+    try {
+      const row = await env.HEALTH_DB.prepare(sql).first();
+      if (row?.at != null) out[dataset] = row.at;
+    } catch { /* unknown-age */ }
+  }));
+  return out;
+}
+
+// Jobs that are off on purpose: DISABLED_JOBS, and ingestion while INGEST_ENABLED is not "1" (#753).
+function jobsOff(env) {
+  const off = parseDisabledJobs(env.DISABLED_JOBS);
+  for (const job of disabledJobs(env)) off[job] ??= { reason: "INGEST_ENABLED is not 1" };
+  return off;
+}
+
 export async function handleAdminHealth(request, env) {
   const auth = await requirePermission(request, env, "health.read");
   if (auth instanceof Response) return auth;
 
   const now = Date.now();
+  if (new URL(request.url).searchParams.get("view") === "baseline") {
+    return json({ success: true, baseline: await weekBaseline(env, { now }) });
+  }
   const since = now - 7 * DAY_MS;
   const stats = await deliveryStats(env, since);
 
@@ -170,21 +204,30 @@ export async function handleAdminHealth(request, env) {
   // above keeps its meaning. Null when migration 0016 is not applied.
   let job_queues = null;
   try {
-    job_queues = await allJobLag(env, { now, queues: { ingest: ingestLagQueue }, disabled: parseDisabledJobs(env.DISABLED_JOBS) });
+    const configured = parseDisabledJobs(env.DISABLED_JOBS), off = jobsOff(env);
+    job_queues = await allJobLag(env, { now, queues: { ingest: ingestLagQueue }, disabled: off });
     if (job_queues.every((j) => j.available === false)) job_queues = null;
-    for (const j of job_queues || []) if (j.warning && j.state !== "unknown") warnings.push(j.warning);
+    const slots = job_queues && await slotReport(env, { now });
+    for (const j of job_queues || []) {
+      // Expected runs of the last 24 h; null for a job that is off, whose empty slots are not missed.
+      j.slots = j.state === "disabled" ? null : slots?.[j.job] ?? null;
+      // The shipped default (ingestion off, nothing due) needs no action today.
+      const byDefault = j.state === "disabled" && !configured[j.job] && !j.depth;
+      if (j.warning && j.state !== "unknown" && !byDefault) warnings.push(j.warning);
+    }
   } catch (e) {
     console.error("[admin/health] job lag unavailable:", (e && e.message) || e);
   }
 
   // Per-dataset freshness against the #146 registry, worst first. Additive
-  // and fed only with what this handler already knows: the sanctions feed's
-  // updated_at. Every other dataset reports `unknown-age` until health has a
-  // cheap as-of for it (no new queries here). Null if the report throws —
-  // health must never fail because of it.
+  // and fed with the sanctions feed's updated_at and the newest as-of stored
+  // in D1. Any other dataset reports `unknown-age`. Null if the report throws
+  // — health must never fail because of it.
   let freshnessRows = null;
   try {
-    freshnessRows = freshnessReport({ sanctions_list: sanctions.updated_at ?? undefined }, now);
+    const stored = await datasetAsOf(env);
+    freshnessRows = freshnessReport({ ...stored, sanctions_list: sanctions.updated_at ?? undefined }, now)
+      .map((r) => (Object.hasOwn(stored, r.dataset) ? { ...r, basis: "newest_stored" } : r));
   } catch (e) {
     console.error("[admin/health] freshness report unavailable:", (e && e.message) || e);
   }
@@ -199,6 +242,15 @@ export async function handleAdminHealth(request, env) {
     console.error("[admin/health] backfill progress unavailable:", (e && e.message) || e);
   }
 
+  // Read-only source monitor (#201): on or off, and the state of each source in
+  // the plan. The plan is empty today, so the list is empty and nothing is read.
+  let feed_monitor = null;
+  try {
+    feed_monitor = await feedMonitorStatus(env, { now });
+  } catch (e) {
+    console.error("[admin/health] feed monitor unavailable:", (e && e.message) || e);
+  }
+
   return json({
     success: true,
     checked_at: now,
@@ -209,6 +261,7 @@ export async function handleAdminHealth(request, env) {
     job_queues,
     freshness: freshnessRows,
     backfills,
+    feed_monitor,
     review_queue: await researchQueueHealth(env.HEALTH_DB, now),
   });
 }

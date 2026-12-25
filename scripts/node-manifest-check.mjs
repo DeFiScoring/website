@@ -135,6 +135,9 @@ export function preflight(m) {
   (m.triggers || []).forEach((t, i) => { if (!allowedT.has(canonical(t))) err("unexpected_trigger", `triggers[${i}]`); });
 
   (m.credential_refs || []).forEach((c, i) => {
+    // A reference and its state, nothing else: an extra key could carry the value
+    // itself. Its name is not echoed either.
+    if (Object.keys(c).some((k) => k !== "ref" && k !== "state")) err("unknown_credential_field", `credential_refs[${i}]`);
     if (!CRED.test(c.ref || "")) err("malformed_credential_ref", `credential_refs[${i}].ref`);
     if (!CRED_STATES.includes(c.state)) err("unknown_credential_state", `credential_refs[${i}].state`);
     if (ISOLATED_ENVS.has(env) && c.state === "active" && !/^cred:SIM_/.test(c.ref)) err("live_credential_in_isolated_env", `credential_refs[${i}]`);
@@ -163,7 +166,7 @@ export function reconcile(desired, effective) {
   if (!effective) return { status: "awaiting_binding", ...base, diff: [{ path: "(effective)", kind: "not_observed" }], preflight: pre };
   // an effective manifest carrying secret-shaped or foreign-environment values blocks
   const effErrors = preflight({ ...effective, allowed: desired.allowed, required_bindings: [] }).errors
-    .filter((e) => /value$|cross_environment_reference|live_target|live_credential|dispatch_binding/.test(e.code));
+    .filter((e) => /value$|cross_environment_reference|live_target|live_credential|unknown_credential_field|dispatch_binding/.test(e.code));
   if (effErrors.length) return { status: "blocked", ...base, diff: effErrors.map((e) => ({ path: e.path, kind: e.code })), preflight: pre };
 
   const diff = [];

@@ -1,0 +1,20 @@
+{
+  "contract": "model-validation-policy",
+  "version": "1.2.0",
+  "decided": true,
+  "issue": "#527",
+  "decided_by_role": "owner",
+  "decided_at": "2026-12-18T15:00:00Z",
+  "amended_at": "2026-12-23T21:00:00Z",
+  "option": "separate_person",
+  "record": "docs/models/validation-decision-527.md",
+  "tiers": {
+    "tier_1": { "independence": "separate_person", "scopes": ["conceptual_soundness", "implementation_check"], "max_age_days": 365 },
+    "tier_2": { "independence": "separate_person", "scopes": ["conceptual_soundness", "implementation_check"], "max_age_days": 365 },
+    "tier_3": { "independence": "separate_person", "scopes": ["conceptual_soundness", "implementation_check"], "max_age_days": 365 }
+  },
+  "fallback_when_no_validator": "unpublished",
+  "external_quotes": "not_obtained",
+  "legal_advice": "not_obtained",
+  "enforced": "after_governance_cutover"
+}
